@@ -31,7 +31,7 @@ pub fn lay_circuits(
 
 /// The circuit findings `cairn check` reports: the pinned edition's, at the pinned version when
 /// `target` names one it ships, or without a pin those each edition raises at the same span and
-/// each edition's own, which touch a line under its guards (`spec/lint` "Error vs warning").
+/// each edition's own, which touch a line only its build reads (`spec/lint` "Error vs warning").
 #[must_use]
 pub fn check_circuits(
     ir: &IntentModule,
@@ -51,11 +51,11 @@ pub fn check_circuits(
             lay_circuits(ir, &mut built, edition, &registry)
         })
         .collect();
-    let guarded: Vec<Vec<&Span>> = editions
+    let own_lines: Vec<Vec<&Span>> = editions
         .iter()
-        .map(|&edition| ir.lines_guarded_for(edition))
+        .map(|&edition| ir.lines_read_only_by(edition))
         .collect();
-    kept_findings(&runs, |run, finding| finding.touches(&guarded[run]))
+    kept_findings(&runs, |run, finding| finding.touches(&own_lines[run]))
 }
 
 /// Each distinct finding of `runs` that every other run raises with the same code at the same span.

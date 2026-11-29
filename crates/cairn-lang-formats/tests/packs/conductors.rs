@@ -104,6 +104,25 @@ fn the_blocks_bedrock_makes_conduct_otherwise_are_read_at_each_version() {
 }
 
 #[test]
+fn a_bedrock_state_is_read_as_the_java_block_its_id_writes_it_as() {
+    let latest = builtin_pack(Edition::Bedrock)
+        .data_versions()
+        .latest
+        .as_str();
+    for version in [None, Some(latest)] {
+        let bedrock = |id, properties| conducts(Edition::Bedrock, version, &state(id, properties));
+        assert_eq!(
+            [
+                bedrock("torch", &[("facing", "east")]),
+                bedrock("redstone_torch", &[("facing", "east"), ("lit", "true")]),
+            ],
+            [NO, NO],
+            "{version:?}",
+        );
+    }
+}
+
+#[test]
 fn a_double_slab_conducts_however_its_bedrock_id_spells_it() {
     let bedrock = |version, id, properties: &[(&str, &str)]| {
         conducts(Edition::Bedrock, version, &state(id, properties))

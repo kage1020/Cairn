@@ -337,11 +337,15 @@ check runs where the ID check runs and nowhere else
 both to a build that pins one.
 
 A state literal ([Syntax](/spec/syntax/)) is checked at its token, and the member or walkway that
-binds it is not built. A state a member's own line writes, such as a `note_block`'s `instrument=`
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), is checked
-the same way at its value. The finding names the pair, the values the property takes, or the
-properties the block has when it has no such property, and the other versions whose tables take the
-pair: a domain that changed between releases is the likeliest cause of a literal that is valid
+binds it is not built. Where Bedrock writes a canonical token's own Java block under the token's ID,
+the token's literal is checked against that block's states, as on Java ([Materials and Themes
+§7.2](/spec/materials-themes/#72-canonical-vocabulary)), even where other Java blocks are written
+under that ID too: `@torch[facing=east]` is outside `torch`'s states on both editions, and a wall
+torch is `@wall_torch[facing=east]`. A state a member's own line writes, such as a `note_block`'s
+`instrument=` ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)),
+is checked the same way at its value. The finding names the pair, the values the property takes, or
+the properties the block has when it has no such property, and the other versions whose tables take
+the pair: a domain that changed between releases is the likeliest cause of a literal that is valid
 somewhere, and the repair is then a target rather than an edit. Lowering checks the states it
 derives as well (a stair's `facing`, `half` and `shape`), at the member, so a derivation the
 target's block cannot hold is refused rather than written; that is a defect in Cairn or the pack's
@@ -1610,11 +1614,13 @@ alone. A line of that layer in a `site` body is `E_MISPLACED_MEMBER`, with a gua
 so a guard there holds nothing that builds.
 
 A pinned build keeps the lines under its own edition's guards and drops the other edition's, with
-the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)).
+the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)),
+and each `raw_repeat` whose raw members it all drops, since that repeat has nothing to write there.
 `cairn compile --edition java` builds the snippet's `minecraft:light` and never builds
 `light_block_15`. Lowering that pins no edition keeps neither: `cairn lower` without `--edition`
-prints the edition-neutral pivot, so it leaves every guarded line out and a note says how many. It
-still reports what each edition's branch finds on those lines, and exits 1 on an error there.
+prints the edition-neutral pivot, so it leaves every guarded line out, with what goes with it, and a
+note says how many guarded lines it leaves out. It still reports what each edition's branch finds on
+the lines it leaves out, and exits 1 on an error there.
 
 Two lines under guards for different editions never build together, so they may share an `id=`.
 A guarded line and an unguarded one, or two under guards for one edition, are both built by that

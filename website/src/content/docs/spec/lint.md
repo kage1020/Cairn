@@ -169,7 +169,7 @@ to compare.
 | `E_INTENDED_TARGET_CAP` | Every version `@intended_targets` names is below a floor the same file declares. |
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
 | `W_INTENDED_TARGET_UNSUPPORTED` | `@intended_targets` names a version no `--target` of the edition can build. |
-| `E_INCOMPATIBLE_MATERIAL` | A member whose geometry attaches blockstates is bound to a material that cannot carry them. |
+| `E_INCOMPATIBLE_MATERIAL` | A member whose geometry attaches blockstates is bound to a material that cannot carry them, or a `pressure_plate` to a block that is no pressure plate. |
 | `E_MISSING_MATERIAL` | A member whose only route to a block is `mat_slot=` was written without one. |
 | `E_UNRESOLVED_SLOT` | A member whose role reads a `mat_slot=` names a slot the bound theme does not declare. |
 | `E_UNKNOWN_SLOT_TARGET` | A `slot NAME -> VALUE` whose value is neither a canonical nor an abstract material token nor a member form a `hologram` is built as, or a key a `theme` selector row's keyword binds ([Materials and Themes](/spec/materials-themes/#selector-bindings)) whose value is neither a canonical nor an abstract material token ([Materials and Themes](/spec/materials-themes/)). |
@@ -260,11 +260,13 @@ otherwise answered in full at its next pull.
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
 outside the door family ([Syntax §5.4](/spec/syntax/#54-selectors)), a `chest` bound outside the
 chest family ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)),
-a `button` bound outside the button family ([Redstone §14.2](/spec/redstone/#142-signal-binding)),
-or a `trapdoor` bound outside the trapdoor family, a `beam` bound to a block whose `axis` does not
-take `x`, `y` and `z`, an `arch` bound outside the stair family, a `sign` bound to a block that is
-no standing sign with a wall sign at the target, or a `bed` bound outside the bed family
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)).
+a `button` bound outside the button family, a `pressure_plate` bound outside the pressure plate
+family ([Redstone §14.2](/spec/redstone/#142-signal-binding)), a `trapdoor` bound outside the
+trapdoor family, a
+`beam` bound to a block whose `axis` does not take `x`, `y` and `z`, an `arch` bound outside the
+stair family, a `sign` bound to a block that is no standing sign with a wall sign at the target, or
+a `bed` bound outside the bed family ([Blockstate Model
+§6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)).
 
 `E_THEME_VARIANT_MISSING` fires only under `--edition`, and is reported **once per logical theme**
 however many scopes read it, since they all want the same edit in the same `theme` block. Every
@@ -619,7 +621,7 @@ member keeps out: a `door` or `window` in a course whose `walls` paint nothing o
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
 whose line writes what the pass does not lower yet: a `floor` or `roof` under a raised `level`, a
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
-whose slot binds a state literal. And part of a member that is built: the mirror of a `sym=true`
+whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of a `sym=true`
 window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
 or button that takes its own. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
@@ -1055,8 +1057,8 @@ versions of the edition whose tables take the pair, oldest first; each is absent
 `E_INCOMPATIBLE_MATERIAL` follows the same idea: `slot` is the `mat_slot=` name the member read and
 is absent when it carries no binding, and a dotted `token` (`roof.dark_wood`) means the pack's
 mapping is what to correct rather than the source line. `required` is `stair`, `door`, `chest`,
-`button`, `trapdoor`, `pillar`, `sign` or `bed`, named rather than implied so that a further family
-is a new value here, not a new code.
+`button`, `trapdoor`, `pillar`, `sign`, `bed` or `pressure_plate`, named rather than implied so that
+a further family is a new value here, not a new code.
 
 `W_TRUTH_TABLE_PARTIAL.missing` is a **sample** rather than the set: twenty inputs have a million
 combinations. Take the count from `2^inputs - covered`, never from `missing.len()`. `inputs` is
@@ -1143,17 +1145,22 @@ its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a pinn
 edition does, since the rule behind it reads no version ([Entities
 §8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,
 with that edition's guards: a finding whose span is on a line only one edition's variant reads, or
-whose span or one of whose notes' spans is on a line under that edition's guard, is that edition's
-verdict and is reported, and any other finding is reported when every edition raises it with the
-same code at the same span, once for each wording the editions give it. When no error is reported
-otherwise but every edition raises one, so that a check or build pinned to either edition fails,
-each edition's errors are reported too, each with a note naming its edition, and `cairn check`
-counts its circuit findings among them: a line two editions refuse for different reasons, or a
-source they refuse at different lines, fails the check as it fails the build for each edition. Where
-some line stands under a guard, resolution's findings are kept by the same rule, each edition's
-branch resolved with no variant pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT`
-([§11.1](#materials-and-targets)) holds on every line as it does in a source with no guard. A check
-with `--target` lowers once, against the target, so no finding is reported twice.
+whose span or one of whose notes' spans is on a line only that edition's build reads, is that
+edition's verdict and is reported, and any other finding is reported when every edition raises it
+with the same code at the same span, once for each wording the editions give it. The lines only an
+edition's build reads are those under its guards, with the lines indented under them, and each line
+its build keeps only along with them: a `trade` of a villager only its guards hold, and a
+`raw_repeat` whose raw members all stand under its guards ([Versioning and
+Editions](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). When no error is
+reported otherwise but every edition raises one, so that a check or build pinned to either edition
+fails, each edition's errors are reported too, each with a note naming its edition, and
+`cairn check` counts its circuit findings among them: a line two editions refuse for different
+reasons, or a source they refuse at different lines, fails the check as it fails the build for each
+edition. Where some line stands under a guard, resolution's findings are kept by the same rule, each
+edition's branch resolved with no variant pinned, so the edition-variant softening of
+`E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
+with no guard. A check with `--target` lowers once, against the target, so no finding is reported
+twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a
