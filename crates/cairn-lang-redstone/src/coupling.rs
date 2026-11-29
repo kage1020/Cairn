@@ -68,8 +68,8 @@ impl Painter {
         }
     }
 
-    /// What paints a cell holding `state` at `edition`, or `None` when power neither moves it nor
-    /// gives it.
+    /// What paints a cell holding `state` at `edition`, or `None` when power does not move it and
+    /// it gives none.
     fn of_block(edition: Edition, state: &BlockState) -> Option<Self> {
         Some(match powered(edition, &state.id)? {
             Powered::Moves => Self::Actuator,
@@ -94,12 +94,12 @@ impl Painter {
 pub(crate) struct Column {
     /// The base-plane cell holds a block.
     pub(crate) filled: bool,
-    /// The cell is air, or a block no component paints.
+    /// The cell is air, or a block nothing paints.
     pub(crate) plain: bool,
     /// The cell is plain and nothing beside or over it signals into it, so dust may run under it.
     pub(crate) quiet: bool,
-    /// The column of the one component beside or over the cell that signals into it, if one does
-    /// and no other.
+    /// The column of the one cell beside or over it that signals into it, if one does and no
+    /// other.
     pub(crate) heard: Option<(i32, i32)>,
 }
 
@@ -278,8 +278,8 @@ pub(crate) fn couple(
     (coupled, diagnostics)
 }
 
-/// The riser column `(x, z)` of `component`, or, when the block the riser powers touches other
-/// components it would drive too, why and their lines.
+/// The riser column `(x, z)` of `component`, or, when the block the riser powers touches another
+/// component, or a block that power moves, that it would drive too, why and their lines.
 fn unshared<'a>(
     component: &Component<'_>,
     (x, z): (u32, u32),
@@ -307,8 +307,8 @@ fn unshared<'a>(
     }
     Err((
         Unreachable::new(
-            "the block that drives it from under the floor would power the component beside that block too",
-            "move it, or the component beside the block under it, so that no other actuator, block power moves, Tier 0 part or raw member touches that block",
+            "the block that drives it from under the floor would power what stands beside that block too",
+            "move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
         ),
         sharing,
     ))
@@ -324,7 +324,8 @@ fn has_sinks(netlist: &EditionNetlistIr, net: NetRef) -> bool {
 }
 
 /// What paints each cell that a sensor, an actuator, a Tier 0 part or a raw member holds, and
-/// each other cell of the base plane and the row over it whose block power moves or gives.
+/// each other cell of the base plane and the row over it that holds a block that power moves or
+/// that gives power.
 fn painted(resolved: &[ResolvedMember], edition: Edition) -> HashMap<Cell, Paint<'_>> {
     let mut by_cell = HashMap::new();
     let mut laid = HashMap::new();

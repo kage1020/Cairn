@@ -1,5 +1,5 @@
-//! The blocks power moves and the blocks that give power, by the ids each edition writes them
-//! under (`spec/redstone` "Place-and-route").
+//! The blocks that power moves and the blocks that give power, by their canonical tokens' ids and
+//! the ids Bedrock writes in their place (`spec/redstone` "Place-and-route").
 
 use cairn_lang_core::Edition;
 
@@ -14,7 +14,8 @@ pub(super) enum Powered {
     Both,
 }
 
-/// What power does with the block `id` at `edition`, or `None` when it neither moves nor gives.
+/// What power does with the block `id` at `edition`, or `None` when power does not move it and it
+/// gives none.
 pub(super) fn powered(edition: Edition, id: &str) -> Option<Powered> {
     let name = id.strip_prefix("minecraft:")?;
     canonical(name).or_else(|| match edition {
@@ -23,7 +24,7 @@ pub(super) fn powered(edition: Edition, id: &str) -> Option<Powered> {
     })
 }
 
-/// What power does with the canonical block `name`, the spelling both editions' palettes hold.
+/// What power does with the block the canonical token `name` spells.
 fn canonical(name: &str) -> Option<Powered> {
     if name.ends_with("_door")
         || name.ends_with("_trapdoor")
@@ -46,11 +47,17 @@ fn canonical(name: &str) -> Option<Powered> {
                 | "command_block"
                 | "chain_command_block"
                 | "repeating_command_block"
+                | "big_dripleaf"
+                | "dragon_head"
+                | "dragon_wall_head"
+                | "piglin_head"
+                | "piglin_wall_head"
         )
     {
         Some(Powered::Moves)
     } else if name.ends_with("_button")
         || name.ends_with("_pressure_plate")
+        || name.ends_with("lightning_rod")
         || matches!(
             name,
             "redstone_block"
@@ -64,7 +71,6 @@ fn canonical(name: &str) -> Option<Powered> {
                 | "detector_rail"
                 | "sculk_sensor"
                 | "calibrated_sculk_sensor"
-                | "lightning_rod"
         )
     {
         Some(Powered::Gives)
@@ -78,12 +84,11 @@ fn canonical(name: &str) -> Option<Powered> {
     }
 }
 
-/// What power does with a block Bedrock writes under an id of its own.
+/// What power does with a block Bedrock writes under an id no canonical token spells.
 fn bedrock(name: &str) -> Option<Powered> {
     match name {
-        "noteblock" | "trapdoor" | "fence_gate" | "golden_rail" | "lit_redstone_lamp" => {
-            Some(Powered::Moves)
-        }
+        "noteblock" | "trapdoor" | "fence_gate" | "golden_rail" | "lit_redstone_lamp"
+        | "underwater_tnt" => Some(Powered::Moves),
         "daylight_detector_inverted" => Some(Powered::Gives),
         "unpowered_repeater"
         | "powered_repeater"
