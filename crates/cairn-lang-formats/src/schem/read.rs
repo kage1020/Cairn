@@ -15,7 +15,7 @@ use indexmap::IndexMap;
 use thiserror::Error;
 
 use super::STATE_SEPARATORS;
-use crate::read_stream::{Held, lists_compounds, next_inside};
+use crate::read_stream::{Held, HeldError, lists_compounds, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity};
 
@@ -66,7 +66,10 @@ pub enum SchemReadError {
         expected: &'static str,
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
-    #[error("`{path}` holds more NBT than the {limit} bytes a reader holds whole of one file")]
+    #[error(
+        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together"
+    )]
     HeldTooMuch {
         /// The field, as `Schematic.Entities[0]`.
         path: String,
@@ -172,10 +175,15 @@ pub enum SchemReadError {
     },
 }
 
-fn held_too_much(path: impl Into<String>) -> SchemReadError {
-    SchemReadError::HeldTooMuch {
-        path: path.into(),
-        limit: MAX_HELD_NBT,
+impl From<HeldError> for SchemReadError {
+    fn from(err: HeldError) -> Self {
+        match err {
+            HeldError::Nbt(err) => Self::Nbt(err),
+            HeldError::TooMuch(path) => Self::HeldTooMuch {
+                path,
+                limit: MAX_HELD_NBT,
+            },
+        }
     }
 }
 
@@ -458,13 +466,14 @@ fn read_entries<R: Read>(
                         read_entries(nbt, held, fields, Container::SchematicBlocks)?;
                     }
                     Field::Metadata if fields.metadata.is_none() => {
-                        let metadata = held.rest_of_compound(nbt)?;
-                        fields.metadata = Some(metadata.ok_or_else(|| {
-                            held_too_much(format!("{}{name}", container.prefix()))
-                        })?);
+                        fields.metadata =
+                            Some(held.rest_of_compound(nbt, || {
+                                format!("{}{name}", container.prefix())
+                            })?);
                     }
                     Field::Palette if fields.palette.is_none() => {
-                        fields.palette = Some(read_palette_entries(nbt)?);
+                        let path = format!("{}{name}", container.prefix());
+                        fields.palette = Some(read_palette_entries(nbt, held, &path)?);
                     }
                     _ => nbt.skip_rest()?,
                 }
@@ -504,8 +513,18 @@ fn read_entries<R: Read>(
     }
 }
 
-/// The entries of the open `Palette` compound, none held past [`PALETTE_CAPACITY`].
-fn read_palette_entries<R: Read>(nbt: &mut NbtReader<R>) -> Result<StoredPalette, NbtReadError> {
+/// An estimate of the memory a palette key takes beside its name: its entry, and two slots of the
+/// index over the entries, each a `usize` and a control byte.
+const PALETTE_KEY_BYTES: usize =
+    size_of::<(usize, String, Option<i32>)>() + 2 * (size_of::<usize>() + 1);
+
+/// The entries of the open `Palette` compound at `path`, kept in `held` and none past
+/// [`PALETTE_CAPACITY`].
+fn read_palette_entries<R: Read>(
+    nbt: &mut NbtReader<R>,
+    held: &mut Held,
+    path: &str,
+) -> Result<StoredPalette, SchemReadError> {
     let mut palette = StoredPalette {
         entries: IndexMap::new(),
         len: 0,
@@ -535,6 +554,18 @@ fn read_palette_entries<R: Read>(nbt: &mut NbtReader<R>) -> Result<StoredPalette
         };
         palette.len += 1;
         if palette.len <= PALETTE_CAPACITY {
+            let entries = &mut palette.entries;
+            let more = if entries.len() == entries.capacity() {
+                entries.len().max(3)
+            } else {
+                0
+            };
+            held.charge(
+                more.saturating_mul(PALETTE_KEY_BYTES)
+                    .saturating_add(name.len()),
+                || path.to_owned(),
+            )?;
+            entries.reserve_exact(more);
             match palette.entries.entry(name) {
                 indexmap::map::Entry::Occupied(first) => {
                     palette.repeated.get_or_insert_with(|| first.key().clone());
@@ -564,20 +595,19 @@ fn each_compound<R: Read, T>(
     let mut items = Vec::new();
     loop {
         match next_inside(nbt)? {
-            Event::Compound { name: None } => match item(
-                held.rest_of_compound(nbt)?
-                    .ok_or_else(|| held_too_much(format!("{path}[{}]", items.len())))?,
-            ) {
-                Ok(read) => items.push(read),
-                Err((field, expected)) => {
-                    let fault = ListFault {
-                        item: Some((items.len(), field)),
-                        expected,
-                    };
-                    nbt.skip_rest()?;
-                    return Ok(Err(fault));
+            Event::Compound { name: None } => {
+                match item(held.rest_of_compound(nbt, || format!("{path}[{}]", items.len()))?) {
+                    Ok(read) => items.push(read),
+                    Err((field, expected)) => {
+                        let fault = ListFault {
+                            item: Some((items.len(), field)),
+                            expected,
+                        };
+                        nbt.skip_rest()?;
+                        return Ok(Err(fault));
+                    }
                 }
-            },
+            }
             Event::End => return Ok(Ok(items)),
             event => unreachable!("a list of compounds holds only compounds, got {event:?}"),
         }

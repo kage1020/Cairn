@@ -12,7 +12,7 @@ use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use crate::dims::{read_extents, saturating_volume};
-use crate::read_stream::Held;
+use crate::read_stream::{Held, HeldError, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
 
@@ -65,7 +65,10 @@ pub enum StructureReadError {
         limit: usize,
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
-    #[error("`{path}` holds more NBT than the {limit} bytes a reader holds whole of one file")]
+    #[error(
+        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together"
+    )]
     HeldTooMuch {
         /// The field, as `entities`.
         path: String,
@@ -123,10 +126,15 @@ fn malformed(path: impl Into<String>, expected: &'static str) -> StructureReadEr
     }
 }
 
-fn held_too_much(path: impl Into<String>) -> StructureReadError {
-    StructureReadError::HeldTooMuch {
-        path: path.into(),
-        limit: MAX_HELD_NBT,
+impl From<HeldError> for StructureReadError {
+    fn from(err: HeldError) -> Self {
+        match err {
+            HeldError::Nbt(err) => Self::Nbt(err),
+            HeldError::TooMuch(path) => Self::HeldTooMuch {
+                path,
+                limit: MAX_HELD_NBT,
+            },
+        }
     }
 }
 
@@ -187,9 +195,7 @@ pub fn read_structure<R: Read>(reader: R) -> Result<StoredStructure, StructureRe
                 ..
             } => match name.as_str() {
                 "size" => {
-                    let (Tag::List(list), _) =
-                        held.read(&mut nbt)?.ok_or_else(|| held_too_much("size"))?
-                    else {
+                    let Tag::List(list) = held.passing(&mut nbt, || "size".to_owned())? else {
                         unreachable!("the rest of a list reads as a list");
                     };
                     let ints = list.items.iter().map(|item| match item {
@@ -214,13 +220,13 @@ pub fn read_structure<R: Read>(reader: R) -> Result<StoredStructure, StructureRe
     decode(fields)
 }
 
-/// The compounds of the open list `path`, held in `held`.
+/// The compounds of the open list `path`, kept in `held`.
 fn compounds<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
     path: &str,
 ) -> Result<Vec<Compound>, StructureReadError> {
-    let Tag::List(list) = held.rest(nbt)?.ok_or_else(|| held_too_much(path))? else {
+    let Tag::List(list) = held.rest(nbt, || path.to_owned())? else {
         unreachable!("the rest of a list reads as a list");
     };
     list.items
@@ -291,32 +297,11 @@ fn read_blocks<R: Read>(
         match nbt.next_event()? {
             Some(Event::Compound { name: None }) => {
                 let at = blocks.len();
-                let path = || format!("blocks[{at}]");
-                let (Tag::Compound(mut entry), taken) =
-                    held.read(nbt)?.ok_or_else(|| held_too_much(path()))?
-                else {
-                    unreachable!("the rest of a compound reads as a compound");
-                };
-                let Some(&Tag::Int(state)) = entry.entries.get("state") else {
-                    return Err(malformed(format!("{}.state", path()), "an int"));
-                };
-                let pos = match entry.entries.get("pos") {
-                    Some(Tag::List(list)) => match list.items.as_slice() {
-                        [Tag::Int(x), Tag::Int(y), Tag::Int(z)] => Some([*x, *y, *z]),
-                        _ => None,
-                    },
-                    _ => None,
+                let (listed, data) = read_block(nbt, held, at)?;
+                if let Some(data) = data {
+                    fields.block_entities.push((at, data));
                 }
-                .ok_or_else(|| malformed(format!("{}.pos", path()), "a list of three ints"))?;
-                match entry.entries.swap_remove("nbt") {
-                    None => {}
-                    Some(Tag::Compound(data)) => {
-                        held.keep(taken);
-                        fields.block_entities.push((at, data));
-                    }
-                    Some(_) => return Err(malformed(format!("{}.nbt", path()), "a compound")),
-                }
-                blocks.push(Listed { pos, state });
+                blocks.push(listed);
             }
             Some(Event::End) | None => break,
             Some(Event::List { .. } | Event::Value { .. } | Event::Compound { .. }) => {
@@ -326,6 +311,68 @@ fn read_blocks<R: Read>(
     }
     fields.blocks = Some(blocks);
     Ok(())
+}
+
+/// The open entry `blocks[at]`, the last of each field standing: its `state` and `pos`, and its
+/// `nbt` kept in `held`, every other field skipped unheld.
+fn read_block<R: Read>(
+    nbt: &mut NbtReader<R>,
+    held: &mut Held,
+    at: usize,
+) -> Result<(Listed, Option<Compound>), StructureReadError> {
+    let path = |field: &str| format!("blocks[{at}].{field}");
+    let (mut state, mut pos, mut data) = (None, None, None);
+    loop {
+        match next_inside(nbt)? {
+            Event::End => break,
+            Event::Value {
+                name: Some(name),
+                tag: Tag::Int(value),
+            } if name == "state" => state = Some(Some(value)),
+            Event::List {
+                name: Some(name), ..
+            } if name == "pos" => {
+                let Tag::List(list) = held.passing(nbt, || path("pos"))? else {
+                    unreachable!("the rest of a list reads as a list");
+                };
+                pos = Some(match list.items.as_slice() {
+                    [Tag::Int(x), Tag::Int(y), Tag::Int(z)] => Some([*x, *y, *z]),
+                    _ => None,
+                });
+            }
+            Event::Compound { name: Some(name) } if name == "nbt" => {
+                data = Some(Some(held.rest_of_compound(nbt, || path("nbt"))?));
+            }
+            other => {
+                let name = match other {
+                    Event::Compound { name } | Event::List { name, .. } => {
+                        nbt.skip_rest()?;
+                        name
+                    }
+                    Event::Value { name, .. } => name,
+                    Event::End => unreachable!("an entry's end is matched first"),
+                };
+                match name.as_deref() {
+                    Some("state") => state = Some(None),
+                    Some("pos") => pos = Some(None),
+                    Some("nbt") => data = Some(None),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let state = state
+        .flatten()
+        .ok_or_else(|| malformed(path("state"), "an int"))?;
+    let pos = pos
+        .flatten()
+        .ok_or_else(|| malformed(path("pos"), "a list of three ints"))?;
+    let data = match data {
+        None => None,
+        Some(Some(data)) => Some(data),
+        Some(None) => return Err(malformed(path("nbt"), "a compound")),
+    };
+    Ok((Listed { pos, state }, data))
 }
 
 fn decode(fields: Fields) -> Result<StoredStructure, StructureReadError> {

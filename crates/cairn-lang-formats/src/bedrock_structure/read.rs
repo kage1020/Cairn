@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use thiserror::Error;
 
 use crate::dims::{read_extents, saturating_volume};
-use crate::read_stream::{Held, next_inside};
+use crate::read_stream::{Held, HeldError, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{StoredBlockEntity, VolumeError};
 
@@ -176,7 +176,10 @@ pub enum McStructureReadError {
         limit: usize,
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
-    #[error("`{path}` holds more NBT than the {limit} bytes a reader holds whole of one file")]
+    #[error(
+        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together"
+    )]
     HeldTooMuch {
         /// The field, as `structure.entities`.
         path: String,
@@ -217,10 +220,15 @@ fn malformed(path: impl Into<String>, expected: &'static str) -> McStructureRead
     }
 }
 
-fn held_too_much(path: impl Into<String>) -> McStructureReadError {
-    McStructureReadError::HeldTooMuch {
-        path: path.into(),
-        limit: MAX_HELD_NBT,
+impl From<HeldError> for McStructureReadError {
+    fn from(err: HeldError) -> Self {
+        match err {
+            HeldError::Nbt(err) => Self::Nbt(err),
+            HeldError::TooMuch(path) => Self::HeldTooMuch {
+                path,
+                limit: MAX_HELD_NBT,
+            },
+        }
     }
 }
 
@@ -278,7 +286,7 @@ fn ints<R: Read>(
     held: &Held,
     path: &str,
 ) -> Result<Option<Vec<i32>>, McStructureReadError> {
-    let (Tag::List(list), _) = held.read(nbt)?.ok_or_else(|| held_too_much(path))? else {
+    let Tag::List(list) = held.passing(nbt, || path.to_owned())? else {
         unreachable!("the rest of a list reads as a list");
     };
     Ok(list
@@ -305,8 +313,7 @@ fn read_structure<R: Read>(
                 "block_indices" => fields.layers = Some(read_layers(nbt)?),
                 "entities" => {
                     let path = "structure.entities";
-                    let Tag::List(list) = held.rest(nbt)?.ok_or_else(|| held_too_much(path))?
-                    else {
+                    let Tag::List(list) = held.rest(nbt, || path.to_owned())? else {
                         unreachable!("the rest of a list reads as a list");
                     };
                     fields.entities = list
@@ -331,21 +338,29 @@ fn read_structure<R: Read>(
     }
 }
 
-/// The open `structure.palette` compound, holding only its `default` palette.
+/// The open `structure.palette` compound, holding only its last `default` palette.
 fn read_palettes<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
 ) -> Result<Compound, McStructureReadError> {
     let mut palettes = Compound::new();
     loop {
-        match next_inside(nbt)? {
+        let name = match next_inside(nbt)? {
             Event::Compound { name: Some(name) } if name == "default" => {
                 let default = read_default(nbt, held)?;
                 palettes.insert(name, Tag::Compound(default));
+                continue;
             }
-            Event::Compound { .. } | Event::List { .. } => nbt.skip_rest()?,
-            Event::Value { .. } => {}
+            Event::Compound { name } | Event::List { name, .. } => {
+                nbt.skip_rest()?;
+                name
+            }
+            Event::Value { name, .. } => name,
             Event::End => return Ok(palettes),
+        };
+        if let Some(name) = name.filter(|name| name == "default") {
+            // Unheld, it stands for a `default` that is no compound, which `decode` refuses.
+            palettes.insert(name, Tag::Byte(0));
         }
     }
 }
@@ -373,14 +388,13 @@ fn read_default<R: Read>(
             | Event::List {
                 name: Some(name), ..
             } if name == "block_palette" || name == "block_position_data" => {
-                let path = format!("structure.palette.default.{name}");
-                let tag = held.rest(nbt)?.ok_or_else(|| held_too_much(path))?;
+                let tag = held.rest(nbt, || format!("structure.palette.default.{name}"))?;
                 (name, tag)
             }
+            // Unheld, it stands for a value `decode` refuses in either field.
             Event::Value {
-                name: Some(name),
-                tag,
-            } if name == "block_palette" || name == "block_position_data" => (name, tag),
+                name: Some(name), ..
+            } if name == "block_palette" || name == "block_position_data" => (name, Tag::Byte(0)),
             Event::Compound { .. } | Event::List { .. } => {
                 nbt.skip_rest()?;
                 continue;

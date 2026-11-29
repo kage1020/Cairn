@@ -11,7 +11,7 @@ use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use super::{bits_per_entry, long_count};
-use crate::read_stream::{Held, lists_compounds, next_inside};
+use crate::read_stream::{Held, HeldError, lists_compounds, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
 
@@ -139,7 +139,10 @@ pub enum LitematicReadError {
         len: usize,
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
-    #[error("`{path}` holds more NBT than the {limit} bytes a reader holds whole of one file")]
+    #[error(
+        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together"
+    )]
     HeldTooMuch {
         /// The field, as `Regions.house.Entities[0]`.
         path: String,
@@ -224,10 +227,15 @@ fn malformed(path: impl Into<String>, expected: &'static str) -> LitematicReadEr
     }
 }
 
-fn held_too_much(path: impl Into<String>) -> LitematicReadError {
-    LitematicReadError::HeldTooMuch {
-        path: path.into(),
-        limit: MAX_HELD_NBT,
+impl From<HeldError> for LitematicReadError {
+    fn from(err: HeldError) -> Self {
+        match err {
+            HeldError::Nbt(err) => Self::Nbt(err),
+            HeldError::TooMuch(path) => Self::HeldTooMuch {
+                path,
+                limit: MAX_HELD_NBT,
+            },
+        }
     }
 }
 
@@ -237,7 +245,7 @@ fn passing_compound<R: Read>(
     held: &Held,
     path: &str,
 ) -> Result<Compound, LitematicReadError> {
-    let (Tag::Compound(compound), _) = held.read(nbt)?.ok_or_else(|| held_too_much(path))? else {
+    let Tag::Compound(compound) = held.passing(nbt, || path.to_owned())? else {
         unreachable!("the rest of a compound reads as a compound");
     };
     Ok(compound)
@@ -421,9 +429,7 @@ fn each_compound<R: Read>(
     for index in 0.. {
         match next_inside(nbt)? {
             Event::Compound { name: None } => {
-                let entry = held
-                    .rest_of_compound(nbt)?
-                    .ok_or_else(|| held_too_much(format!("{path}[{index}]")))?;
+                let entry = held.rest_of_compound(nbt, || format!("{path}[{index}]"))?;
                 item(index, entry)?;
             }
             Event::End => break,

@@ -151,7 +151,7 @@ fn every_shipped_example_reads_back_as_the_bedrock_blocks_its_arrays_translate_t
 }
 
 /// A one-voxel structure of stone, at 1.21.60.
-fn one_stone() -> Compound {
+pub(crate) fn one_stone() -> Compound {
     let target = target("1.21.60");
     let array =
         crate::common::array_of("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"], &[1]);

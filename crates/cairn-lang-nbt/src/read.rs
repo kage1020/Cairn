@@ -13,6 +13,9 @@ pub const MAX_DEPTH: usize = 512;
 /// The most items or bytes a declared length reserves memory for before any of them is read.
 const PREALLOCATE_AT_MOST: usize = 1 << 16;
 
+/// How many bytes of an array are read at a time.
+const ARRAY_BLOCK: usize = 1 << 12;
+
 macro_rules! scalar_readers {
     ($($name:ident: $ty:ty),* $(,)?) => {
         impl Dialect {
@@ -103,11 +106,12 @@ pub struct NbtReader<R: Read> {
     state: State,
     max_list_len: usize,
     max_array_len: usize,
-    /// The memory left for the call of [`Self::read_rest_within`] under way, if one is.
+    /// The limit and the memory taken of the call of [`Self::read_rest_within`] under way, if one
+    /// is.
     holding: Option<Held>,
 }
 
-/// The memory a call of [`NbtReader::read_rest_within`] may still take, and has taken.
+/// The most memory a call of [`NbtReader::read_rest_within`] may take, and what it has taken.
 #[derive(Debug, Clone, Copy)]
 struct Held {
     limit: usize,
@@ -192,11 +196,11 @@ impl<R: Read> NbtReader<R> {
     ///
     /// When no compound or list is open.
     pub fn read_rest(&mut self) -> Result<Tag, NbtReadError> {
-        self.read_rest_within(usize::MAX).map(|(tag, _)| tag)
+        self.build_rest()
     }
 
-    /// [`Self::read_rest`], refused once the tags it builds would take more than `max_bytes` of
-    /// memory; returns the tag and the memory, about, that it takes.
+    /// [`Self::read_rest`] within `max_bytes` of memory, which a declared length may reserve before
+    /// its items arrive; returns the tag and an estimate of the memory it takes.
     ///
     /// # Errors
     ///
@@ -217,14 +221,14 @@ impl<R: Read> NbtReader<R> {
 
     /// What is left of the innermost open compound or list, built as one tag.
     fn build_rest(&mut self) -> Result<Tag, NbtReadError> {
-        let mut open = vec![
-            match self.stack.last().expect("a compound or list is open") {
-                Frame::Compound => Partial::Compound(None, Compound::new()),
-                Frame::List {
-                    element_type_id, ..
-                } => Partial::List(None, *element_type_id, Vec::new()),
-            },
-        ];
+        let first = match *self.stack.last().expect("a compound or list is open") {
+            Frame::Compound => Partial::Compound(None, Compound::new()),
+            Frame::List {
+                element_type_id,
+                remaining,
+            } => Partial::List(None, element_type_id, self.list_items(remaining)?),
+        };
+        let mut open = vec![first];
         loop {
             let event = self
                 .next_event()?
@@ -239,9 +243,7 @@ impl<R: Read> NbtReader<R> {
                     element_type_id,
                     len,
                 } => {
-                    let reserved = len.min(PREALLOCATE_AT_MOST);
-                    self.hold(reserved.saturating_mul(size_of::<Tag>()))?;
-                    let items = Vec::with_capacity(reserved);
+                    let items = self.list_items(len)?;
                     open.push(Partial::List(name, element_type_id, items));
                     continue;
                 }
@@ -263,9 +265,22 @@ impl<R: Read> NbtReader<R> {
             let into = open
                 .last_mut()
                 .expect("a value belongs to an open container");
-            self.hold(into.room_for(&finished))?;
-            into.push(finished);
+            let more = into.growth();
+            self.hold(into.room_for(finished.0.as_deref(), more))?;
+            into.push(more, finished);
         }
+    }
+
+    /// Room for the `len` items a list declares: all of them, charged, while memory is held, and
+    /// otherwise as many as a false length may reserve.
+    fn list_items(&mut self, len: usize) -> Result<Vec<Tag>, NbtReadError> {
+        let reserved = if self.holding.is_some() {
+            len
+        } else {
+            len.min(PREALLOCATE_AT_MOST)
+        };
+        self.hold(reserved.saturating_mul(size_of::<Tag>()))?;
+        Ok(Vec::with_capacity(reserved))
     }
 
     /// Takes `bytes` more of the memory the call of [`Self::read_rest_within`] under way may take.
@@ -462,9 +477,7 @@ impl<R: Read> NbtReader<R> {
                     self.discard(len)?;
                     return Ok(Payload::Skipped);
                 }
-                self.hold(len)?;
-                let bytes = self.read_growing(len)?;
-                Tag::ByteArray(bytes.into_iter().map(|b| i8::from_ne_bytes([b])).collect())
+                Tag::ByteArray(self.read_items(len, i8::from_ne_bytes)?)
             }
             8 if skip => {
                 let len = usize::from(self.dialect.u16(self.read_bytes()?));
@@ -473,40 +486,22 @@ impl<R: Read> NbtReader<R> {
             }
             8 => Tag::String(self.read_string()?),
             11 => {
-                let len = self.read_len("int_array")?.saturating_mul(4);
+                let len = self.read_len("int_array")?;
                 if skip {
-                    self.discard(len)?;
+                    self.discard(len.saturating_mul(4))?;
                     return Ok(Payload::Skipped);
                 }
-                self.hold(len)?;
-                let bytes = self.read_growing(len)?;
                 let dialect = self.dialect;
-                Tag::IntArray(
-                    bytes
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|c| dialect.i32(*c))
-                        .collect(),
-                )
+                Tag::IntArray(self.read_items(len, |bytes| dialect.i32(bytes))?)
             }
             12 => {
-                let len = self.read_len("long_array")?.saturating_mul(8);
+                let len = self.read_len("long_array")?;
                 if skip {
-                    self.discard(len)?;
+                    self.discard(len.saturating_mul(8))?;
                     return Ok(Payload::Skipped);
                 }
-                self.hold(len)?;
-                let bytes = self.read_growing(len)?;
                 let dialect = self.dialect;
-                Tag::LongArray(
-                    bytes
-                        .as_chunks::<8>()
-                        .0
-                        .iter()
-                        .map(|c| dialect.i64(*c))
-                        .collect(),
-                )
+                Tag::LongArray(self.read_items(len, |bytes| dialect.i64(bytes))?)
             }
             _ => unreachable!("type ids are checked before their payload is read"),
         };
@@ -580,18 +575,31 @@ impl<R: Read> NbtReader<R> {
         Ok(())
     }
 
-    /// `len` bytes, the buffer growing as they arrive so a false length cannot reserve memory.
-    fn read_growing(&mut self, len: usize) -> Result<Vec<u8>, NbtReadError> {
-        let mut bytes = Vec::with_capacity(len.min(PREALLOCATE_AT_MOST));
-        let len = u64::try_from(len).expect("a usize fits u64");
-        let read = (&mut self.reader).take(len).read_to_end(&mut bytes)?;
-        self.offset += read as u64;
-        if bytes.len() as u64 != len {
-            return Err(NbtReadError::Truncated {
-                offset: self.offset,
-            });
+    /// An array's `len` elements of `N` bytes each, charged before any is read and decoded a block
+    /// at a time; all of them are reserved while memory is held, and otherwise as many as a false
+    /// length may reserve.
+    fn read_items<const N: usize, T>(
+        &mut self,
+        len: usize,
+        item: impl Fn([u8; N]) -> T,
+    ) -> Result<Vec<T>, NbtReadError> {
+        self.hold(len.saturating_mul(size_of::<T>()))?;
+        let reserved = if self.holding.is_some() {
+            len
+        } else {
+            len.min(PREALLOCATE_AT_MOST / N)
+        };
+        let mut items = Vec::with_capacity(reserved);
+        let mut block = [0; ARRAY_BLOCK];
+        let mut left = len;
+        while left > 0 {
+            let take = left.min(ARRAY_BLOCK / N);
+            let bytes = &mut block[..take * N];
+            self.fill(bytes)?;
+            items.extend(bytes.as_chunks::<N>().0.iter().map(|chunk| item(*chunk)));
+            left -= take;
         }
-        Ok(bytes)
+        Ok(items)
     }
 
     fn read_string(&mut self) -> Result<String, NbtReadError> {
@@ -617,30 +625,49 @@ enum Partial {
 }
 
 impl Partial {
-    /// The memory, about, that pushing `entry` takes beyond what it holds itself: a compound's
-    /// slot for it and its name, or a full list's next block of slots, which it reserves.
-    fn room_for(&mut self, (name, _): &(Option<String>, Tag)) -> usize {
+    /// How many more entries or items to make room for before the next one joins, `0` while there
+    /// is room.
+    fn growth(&self) -> usize {
         match self {
-            Partial::Compound(..) => {
-                size_of::<(u64, String, Tag)>()
-                    + size_of::<usize>()
-                    + name.as_ref().map_or(0, String::len)
+            Partial::Compound(_, compound) => {
+                let entries = &compound.entries;
+                if entries.len() == entries.capacity() {
+                    entries.len().max(3)
+                } else {
+                    0
+                }
             }
-            Partial::List(_, _, items) if items.len() == items.capacity() => {
-                let more = items.capacity().max(4);
-                items.reserve_exact(more);
-                more.saturating_mul(size_of::<Tag>())
-            }
+            Partial::List(_, _, items) if items.len() == items.capacity() => items.len().max(4),
             Partial::List(..) => 0,
         }
     }
 
-    fn push(&mut self, (name, tag): (Option<String>, Tag)) {
+    /// An estimate of the memory that room for `more` entries or items takes, with an entry's
+    /// `name`.
+    fn room_for(&self, name: Option<&str>, more: usize) -> usize {
+        let name = name.map_or(0, str::len);
         match self {
             Partial::Compound(_, compound) => {
+                let len = compound.entries.len();
+                more.saturating_mul(size_of::<(usize, String, Tag)>())
+                    .saturating_add(index_bytes(len.saturating_add(more)) - index_bytes(len))
+                    .saturating_add(name)
+            }
+            Partial::List(..) => more.saturating_mul(size_of::<Tag>()),
+        }
+    }
+
+    /// Makes room for `more`, then adds the entry or item.
+    fn push(&mut self, more: usize, (name, tag): (Option<String>, Tag)) {
+        match self {
+            Partial::Compound(_, compound) => {
+                compound.entries.reserve_exact(more);
                 compound.insert(name.expect("a compound entry is named"), tag);
             }
-            Partial::List(_, _, items) => items.push(tag),
+            Partial::List(_, _, items) => {
+                items.reserve_exact(more);
+                items.push(tag);
+            }
         }
     }
 
@@ -652,6 +679,25 @@ impl Partial {
             }
         }
     }
+}
+
+/// An estimate of the memory a compound's hash index takes with room for `entries`: a power of
+/// two of slots with one, or an eighth, left free, each a `usize` and a control byte, and a group
+/// of control bytes more.
+fn index_bytes(entries: usize) -> usize {
+    if entries == 0 {
+        return 0;
+    }
+    let slots = if entries < 8 {
+        (entries + 1).next_power_of_two().max(4)
+    } else {
+        (entries.saturating_mul(8) / 7)
+            .checked_next_power_of_two()
+            .unwrap_or(usize::MAX)
+    };
+    slots
+        .saturating_mul(size_of::<usize>() + 1)
+        .saturating_add(16)
 }
 
 fn check_type(id: u8, offset: u64) -> Result<(), NbtReadError> {
