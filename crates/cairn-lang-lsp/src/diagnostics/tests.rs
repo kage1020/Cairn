@@ -255,17 +255,24 @@ fn a_source_every_edition_refuses_beside_a_warning_is_reported_for_each_edition_
 }
 
 #[test]
-fn a_source_only_circuits_refuse_on_every_edition_is_left_to_cairn_check() {
-    let source = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
-                  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
-                  roof kind=flat mat_slot=wall overhang=1\n  \
-                  dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n  \
-                  lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
-                  logic sig.p = not sig.a\n  circuit region=floor void=4\n";
-    assert_eq!(
-        located(&compute_diagnostics(&uri(), source, &Pin::Nothing)),
-        []
+fn an_edition_only_its_circuit_refuses_is_left_to_cairn_check() {
+    let dispenser = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
+                     floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+                     roof kind=flat mat_slot=wall overhang=1\n  \
+                     dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n  \
+                     lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
+                     logic sig.p = not sig.a\n  circuit region=floor void=4\n";
+    let beside_a_bedrock_refusal = dispenser.replace(
+        "  logic",
+        "  item_display id=d at=1,1,1 item=diamond_sword\n  logic",
     );
+    for source in [dispenser, &beside_a_bedrock_refusal] {
+        assert_eq!(
+            located(&compute_diagnostics(&uri(), source, &Pin::Nothing)),
+            [],
+            "{source}"
+        );
+    }
 }
 
 #[test]
