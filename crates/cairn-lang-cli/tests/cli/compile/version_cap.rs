@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-use crate::common::{Fixture, assert_stream, cargo_bin, compile_as};
+use crate::common::{Fixture, assert_stream, buildable_row, cargo_bin, compile_as};
 
 /// A struct with one painted floor, so a failure cannot be mistaken for an empty build.
 const BUILD: &str =
@@ -724,5 +724,43 @@ fn an_unplaceable_floor_after_a_cap_is_reported_as_unplaceable() {
     assert_the_unplaceable_floor_is_reported_beside_a_cap(
         "@requires version>=1.21.60\n@requires version>=1.21.4\n",
         2,
+    );
+}
+
+/// A `blob` def floored at 1.21.4 and a struct whose one body `place` is written `use=written`,
+/// then edited to `use=set`.
+fn edited_place(written: &str, set: &str) -> Fixture {
+    Fixture::new(&format!(
+        "theme t:\n  slot a -> @oak_planks\n\ndef blob size=1x1:\n  requires version>=1.21.4\n  \
+         fill mat_slot=a from=0,0,0 to=0,0,0\n\nstruct s size=5x5:\n  walls mat_slot=a \
+         height=3\n  place use={written} at=1,1,1\n\nedit place[0] set use={set}\n"
+    ))
+}
+
+#[test]
+fn an_edit_that_sets_a_body_places_use_to_a_floored_def_is_held_to_its_floor() {
+    let fixture = edited_place("table", "blob");
+    let out = compile_as(&fixture, "java", "1.20.4");
+    let stderr = String::from_utf8(out.stderr).expect("utf-8");
+    assert_eq!(out.status.code(), Some(1), "stderr={stderr}");
+    assert_stream(&stderr, &[(5, 3, "error", "E_VERSION_CAP")]);
+    assert_eq!(
+        buildable_row(&fixture),
+        "buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)   Bedrock: none \
+         (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)",
+    );
+}
+
+#[test]
+fn an_edit_that_sets_a_body_places_use_away_from_a_floored_def_frees_its_floor() {
+    let fixture = edited_place("blob", "table");
+    let out = compile_as(&fixture, "java", "1.20.4");
+    let stderr = String::from_utf8(out.stderr).expect("utf-8");
+    assert_eq!(out.status.code(), Some(0), "stderr={stderr}");
+    assert_stream(&stderr, &[(4, 1, "warning", "W_UNUSED_DEF")]);
+    assert_eq!(
+        buildable_row(&fixture),
+        "buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, \
+         1.21.60, 1.26.60",
     );
 }

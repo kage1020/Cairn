@@ -19,7 +19,8 @@ format `--structure-format` names:
 
 The format changes the files and nothing else. The block array is the same, an artifact is named by
 the same rule and refused by the same guards, which under `litematic` also catch a struct and a
-site of one name, and the lockfile is the same, byte for byte, whichever format is written.
+site, or two sites, whose names match ignoring case, and the lockfile is the same, byte for byte,
+whichever format is written.
 Bedrock has one structure format, so `--structure-format` with `--edition bedrock` is a usage
 error, exit 2, refused before the source is read.
 
@@ -33,7 +34,9 @@ its array would be (`home1`, `hamlet_walkway_home1_entry__home2_entry`). Each re
 struct of its own, its name and corner kept as provenance
 ([§12.4](#124-import-stamping-and-pitfalls)). A site and a struct that share a name would write one
 file, and the compile refuses the pair before writing anything, as it refuses two `.nbt` files of
-one name.
+one name. The names of sites and structs are compared ignoring case, as `.nbt` names are: `site s`
+and `site S`, or `site s` and `struct S`, are refused on every host, not only on a case-insensitive
+file system.
 
 The root holds:
 
@@ -139,7 +142,9 @@ file itself: one that reaches it, or whose `.tmp` or `.bak` scratch path the sou
 through does, by any spelling or link, counted as the paths that reach a compile's source are
 ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)).
 `<stem>.raw.crn` is refused the same way when a link makes one of its paths the file, and a path the
-file system cannot answer for refuses the import with exit 1.
+file system cannot answer for refuses the import with exit 1. An entry already at either scratch
+path refuses the import as it refuses a compile, here with exit 1 before the file to import is
+read.
 `raw` is the one mode, since L1 is the compiler's ceiling
 ([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
 

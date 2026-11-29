@@ -3,7 +3,9 @@
 
 use std::process::Command;
 
-use crate::common::{Fixture, assert_stream, cairn_argv, cargo_bin, compile_as, stderr_of};
+use crate::common::{
+    Fixture, assert_stream, buildable_row, cairn_argv, cargo_bin, compile_as, stderr_of,
+};
 
 /// A struct with one painted floor whose `slot floor` binds `{id}`.
 fn source_binding(id: &str) -> String {
@@ -249,24 +251,6 @@ fn a_binding_in_a_def_nothing_places_is_not_judged() {
         !stderr.contains("no_such_binding_block"),
         "nothing lowers the def, so nothing judges the binding's value: {stderr}",
     );
-}
-
-/// The `buildable targets:` row `cairn info` prints for the fixture's source.
-fn buildable_row(fixture: &Fixture) -> String {
-    let source = fixture.source();
-    let out = cairn_argv(&["info", source.to_str().expect("utf-8 path")]);
-    let stdout = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "stdout: {stdout}\nstderr: {}",
-        stderr_of(&out),
-    );
-    stdout
-        .lines()
-        .find(|line| line.starts_with("buildable targets:"))
-        .unwrap_or_else(|| panic!("the row is printed: {stdout}"))
-        .to_owned()
 }
 
 #[test]
