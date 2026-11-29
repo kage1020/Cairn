@@ -102,9 +102,10 @@ pub trait TargetRegistry {
         StateDomain::Unrecorded
     }
 
-    /// [`Self::state_domain`] for the state a canonical token names: its own block's, though the
-    /// target writes other blocks under its id, and the meaning token [`Self::meant`] reads
-    /// (`spec/materials-themes` "Mappings across version and edition").
+    /// [`Self::state_domain`] for a canonical token's literal: its own block's states where its id
+    /// names one, even where the target writes other blocks under that id, with the meaning token
+    /// [`Self::meant`] reads (`spec/versioning-editions` "A state is checked against its block's
+    /// states at the target").
     fn token_state_domain(&self, state: &BlockState) -> StateDomain {
         self.state_domain(state)
     }

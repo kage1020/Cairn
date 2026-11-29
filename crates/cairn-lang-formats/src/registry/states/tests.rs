@@ -27,7 +27,8 @@ fn blocks() -> BlocksIndex {
             "wall_banner": { "facing_direction": [2, 3] },
             "bed": { "head_piece_bit": [false, true] },
             "birch_slab": { "minecraft:vertical_half": ["bottom", "top"] },
-            "birch_double_slab": { "minecraft:vertical_half": ["bottom", "top"] }
+            "birch_double_slab": { "minecraft:vertical_half": ["bottom", "top"] },
+            "torch": { "torch_facing_direction": ["top", "east"] }
         } },
         "diffs": [{
             "mc_version": "1.1",
@@ -182,6 +183,17 @@ fn edge_families() -> Vec<Value> {
             "java": { "type": ["double"], "waterlogged": ["true"] },
             "defaults": { "type": "bottom", "waterlogged": "false" },
             "states": { "minecraft:vertical_half": { "value": "bottom" } }
+        }),
+        json!({
+            "mc_versions": both(), "ids": ["torch"],
+            "java": {}, "defaults": {},
+            "states": { "torch_facing_direction": { "value": "top" } }
+        }),
+        json!({
+            "mc_versions": both(), "ids": ["torch=wall_torch"],
+            "java": { "facing": ["east"] }, "defaults": { "facing": "east" },
+            "states": { "torch_facing_direction":
+                { "reads": ["facing"], "map": { "east": "east" } } }
         }),
     ]
 }
@@ -1094,4 +1106,15 @@ fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
         json!({ "1.0": ["jigsaw", "skull=creeper_head", "frame=white_bed"] }),
     );
     assert!(!apart(refused, "minecraft:white_bed"));
+}
+
+#[test]
+fn a_token_takes_its_own_java_blocks_states_where_other_blocks_share_its_bedrock_id() {
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    let facing = Some(IndexMap::from([("facing".to_owned(), names(&["east"]))]));
+    assert_eq!(at.token_domain("minecraft:torch"), Some(IndexMap::new()));
+    assert_eq!(at.canonical_domain("minecraft:torch"), facing);
+    assert_eq!(at.token_domain("minecraft:wall_torch"), facing);
+    assert_eq!(at.canonical_domain("minecraft:wall_torch"), facing);
 }

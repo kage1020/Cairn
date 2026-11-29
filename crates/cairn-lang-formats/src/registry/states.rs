@@ -965,8 +965,9 @@ impl VersionStates<'_> {
     }
 
     /// Every canonical property the canonical token `id` takes here with the values it holds: its
-    /// own Java block's where the id names one, though other blocks share its Bedrock spelling, and
-    /// otherwise as [`Self::canonical_domain`].
+    /// own Java block's where `id` writes that block here, even where other Java blocks are written
+    /// under `id` too, and otherwise those of the blocks written under it, as
+    /// [`Self::canonical_domain`].
     #[must_use]
     pub fn token_domain(&self, id: &str) -> Option<IndexMap<String, Vec<String>>> {
         self.domain(id, false)

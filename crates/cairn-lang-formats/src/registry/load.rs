@@ -488,12 +488,13 @@ fn gives(domain: &Domain, properties: &IndexMap<String, String>) -> bool {
         .all(|(key, value)| domain.get(key).is_some_and(|values| values.contains(value)))
 }
 
-/// What a Bedrock domain is read for, where several Java blocks may be written under one id.
+/// What a state's domain is read for, where one Bedrock id may write several Java blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reading {
     /// A palette entry, which may be any block written under its id.
     Entry,
-    /// A canonical token's literal, which names its own Java block.
+    /// A canonical token's literal, which names its own Java block where its id is one, with the
+    /// meaning token and the values it takes.
     Token,
 }
 
@@ -604,8 +605,7 @@ impl<'a> PackView<'a> {
         respelled_at(self.blocks, self.aliases, self.state_maps, version, id)
     }
 
-    /// What the pinned version's tables say about `state`'s properties, with `meaning`, a meaning
-    /// token and the values it takes, read as one of them.
+    /// What the pinned version's tables say about `state`'s properties read as `reading`.
     fn domain_check(&self, state: &BlockState, reading: Reading) -> StateDomain {
         let Some(version) = self.mc_version else {
             return StateDomain::Unpinned;
@@ -2015,7 +2015,7 @@ fn validate_meanings(
         }
         let has_state = |version: &str| match maps(states, version) {
             Some(map) => map
-                .canonical_domain(token)
+                .token_domain(token)
                 .is_some_and(|domain| domain.contains_key(meaning)),
             None => blocks
                 .states_of(version, token)

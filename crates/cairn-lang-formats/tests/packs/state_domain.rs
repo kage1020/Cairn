@@ -235,13 +235,34 @@ fn a_canonical_tokens_literal_takes_its_java_blocks_states_on_every_version_of_b
             );
         }
     }
-    // The wall torch a `facing` names is its own token.
-    assert_eq!(
-        builtin_pack(Edition::Bedrock)
-            .view(Some("1.21.60"))
-            .token_state_domain(&state("wall_torch", &[("facing", "east")])),
-        StateDomain::Checked(Vec::new()),
+}
+
+#[test]
+fn a_bedrock_torch_entry_reads_every_block_its_id_writes_and_its_token_only_its_own() {
+    let bedrock = builtin_pack(Edition::Bedrock);
+    let torch = state("torch", &[("facing", "east")]);
+    let no_facing = outside(
+        "facing",
+        "east",
+        DomainFault::UnknownProperty {
+            properties: Vec::new(),
+        },
+        &[],
     );
+    for version in supported_versions(bedrock) {
+        let view = bedrock.view(Some(version));
+        assert_eq!(view.token_state_domain(&torch), no_facing, "{version}");
+        assert_eq!(
+            view.state_domain(&torch),
+            StateDomain::Checked(Vec::new()),
+            "{version}"
+        );
+        assert_eq!(
+            view.token_state_domain(&state("wall_torch", &[("facing", "east")])),
+            StateDomain::Checked(Vec::new()),
+            "{version}",
+        );
+    }
 }
 
 #[test]
