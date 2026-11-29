@@ -53,8 +53,9 @@ holds a raw member ([Versioning and Editions
 the compound over what it writes for the entity, key by key at the top level: a key the compound
 names replaces the writer's own, and every other key is added. A `raw_block`'s compound is the
 block entity of its block, written as given. The compiler checks the compound's syntax and nothing
-in it; a writer refuses a compound whose text holds a character outside ASCII, which the NBT it
-writes does not carry, and names the entity's cell.
+in it. A string keeps every character it is written with, in the Modified UTF-8 of Java's NBT or
+the UTF-8 of Bedrock's, and a writer refuses one longer than an NBT string holds, 65,535 bytes in
+that encoding, and names the entity's cell.
 
 A villager trading hall is a staple build and display entities are core to modern decoration.
 Sending them to `nbt={}` would cost generation quality and edit stability, so they are structured.
@@ -226,10 +227,11 @@ text, a bed's colour, and the strength a circuit comparator outputs ([Redstone
 §14.5](/spec/redstone/#145-place-and-route)), which only a Java circuit lays. The block array holds
 each beside its block's cell: a sign's text and a bed's colour in no edition's shape, and a
 comparator's strength under the id and field Java gives it, which the Bedrock writer maps to
-Bedrock's. Each writer saves them in its own edition's shape: Java as the `nbt` of the block's entry
-in the `blocks` of its `.nbt`, and Bedrock under the `block_position_data` of its `.mcstructure`,
-keyed by the block's place in `block_indices`. A block entity is kept only while the member that set
-it holds its block's cell, so a member that builds over a sign later takes the sign's text with it.
+Bedrock's. It lists them in the order of their cells, x fastest, then z, then y. Each writer saves
+them in its own edition's shape: Java as the `nbt` of the block's entry in the `blocks` of its
+`.nbt`, and Bedrock under the `block_position_data` of its `.mcstructure`, keyed by the block's place
+in `block_indices`. A block entity is kept only while the member that set it holds its block's cell,
+so a member that builds over a sign later takes the sign's text with it.
 A member of the same phase that builds the same block over it with another block entity, such as a
 sign of the same wood with other text, is a contest as one that builds another block is
 ([Compilation Model §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). Every
@@ -251,9 +253,11 @@ is `E_INVALID_MEMBER`, whatever its lines hold, and no sign is built; a value of
 item of a list included, is `W_IGNORED_ARGUMENT`, which leaves that face blank or its text unlit.
 Text is black. Java saves each face as four messages with `has_glowing_text`, each message a JSON
 string before 1.21.5 and a plain string from it, as each release reads one. Bedrock saves each face
-as one `Text`, its lines joined by line breaks, with `IgnoreLighting` for glowing. A writer refuses
-a sign whose text the NBT it writes cannot carry, a character outside ASCII or text longer than an
-NBT string holds, and names the sign's cell.
+as one `Text`, its lines joined by line breaks, with `IgnoreLighting` for glowing. Text keeps every
+character it is written with. A writer refuses a sign whose text is longer than the 65,535 bytes an
+NBT string holds, and names the sign's cell. Java counts each message as it saves it, in Modified
+UTF-8, so before 1.21.5 the count takes in the JSON string's quotes and escapes; Bedrock counts the
+joined `Text`, in UTF-8.
 
 Java names a bed's colour in its block, as `blue_bed`, and keeps nothing for it in a block entity.
 Bedrock has one bed block, `bed`, and keeps the colour in the block entity of each half, as the
