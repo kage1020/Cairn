@@ -19,7 +19,8 @@ format `--structure-format` names:
 
 The format changes the files and nothing else. The block array is the same, an artifact is named by
 the same rule and refused by the same guards, which under `litematic` also catch a struct and a
-site of one name, and the lockfile is the same, byte for byte, whichever format is written.
+site, or two sites, whose names match ignoring case, and the lockfile is the same, byte for byte,
+whichever format is written.
 Bedrock has one structure format, so `--structure-format` with `--edition bedrock` is a usage
 error, exit 2, refused before the source is read.
 
@@ -33,9 +34,9 @@ its array would be (`home1`, `hamlet_walkway_home1_entry__home2_entry`). Each re
 struct of its own, its name and corner kept as provenance
 ([§12.4](#124-import-stamping-and-pitfalls)). A site and a struct that share a name would write one
 file, and the compile refuses the pair before writing anything, as it refuses two `.nbt` files of
-one name. The names of sites and structs are compared ignoring case, as `.nbt` names are, so
-`site s` beside `site S` or `struct S` is refused on every host, not only where the file system
-makes them one file.
+one name. The names of sites and structs are compared ignoring case, as `.nbt` names are: `site s`
+and `site S`, or `site s` and `struct S`, are refused on every host, not only on a case-insensitive
+file system.
 
 The root holds:
 

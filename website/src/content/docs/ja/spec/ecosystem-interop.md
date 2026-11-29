@@ -14,11 +14,11 @@ block-array IR をシリアライズすると、`.nbt` / `.litematic` / `.schem`
 | `litematic` | struct ごと、site ごとに 1 つの Litematica schematic ([§12.1.1](#1211-litematica)) | 1 ファイルにまとめ、配置ごと、通路ごとに 1 つのリージョン |
 | `schem` | struct、配置、通路ごとに 1 つの Sponge Schematic ([§12.1.2](#1212-sponge-schematic)) | 配置ごと、通路ごとに 1 ファイル。それぞれ site の中の原点だけずらす |
 
-形式で変わるのはファイルだけです。block array は同じで、ロックファイルはどの形式で書き出してもバイト単位で同じです。成果物は同じ規則で名付けて同じ検査で拒否し、`litematic` ではこの検査が同じ名前の struct と site も捕らえます。Bedrock の構造形式は 1 つだけなので、`--edition bedrock` と一緒に `--structure-format` を指定すると使い方の誤り (終了コード 2) になり、ソースを読む前に拒否します。
+形式で変わるのはファイルだけです。block array は同じで、ロックファイルはどの形式で書き出してもバイト単位で同じです。成果物は同じ規則で名付けて同じ検査で拒否し、`litematic` ではこの検査が、大文字と小文字を区別せずに比べて名前が同じ struct と site、または 2 つの site も捕らえます。Bedrock の構造形式は 1 つだけなので、`--edition bedrock` と一緒に `--structure-format` を指定すると使い方の誤り (終了コード 2) になり、ソースを読む前に拒否します。
 
 ### 12.1.1 Litematica
 
-`.litematic` は、Litematica が保存して読み込む、gzip で包んだ Java の NBT です。struct はそれだけで 1 ファイルになり、struct の名前を付けて (`cottage.litematic`)、原点に 1 つのリージョンを置きます。site は site の名前を付けた 1 ファイル (`hamlet.litematic`) になり、配置ごと、通路ごとに 1 つのリージョンを、ソルバーが決めた原点に置きます。この原点はロックファイルに記録するものです。リージョンには、その配列を `.nbt` に書き出すときのファイル名を付けます (`home1`、`hamlet_walkway_home1_entry__home2_entry`)。リージョンはそれぞれ、読み戻すと 1 つの struct になり、その名前と角を来歴として残します ([§12.4](#124-取り込み時の記録と落とし穴))。同じ名前の site と struct は 1 つのファイルに書き出すことになるので、`.nbt` のファイル名が重なる 2 つを拒否するのと同じく、何も書き出す前に拒否します。site と struct の名前は、`.nbt` の名前と同じく大文字と小文字を区別せずに比べるので、`site s` と並ぶ `site S` や `struct S` は、ファイルシステムがそれらを 1 つのファイルにする環境だけでなく、どの環境でも拒否します。
+`.litematic` は、Litematica が保存して読み込む、gzip で包んだ Java の NBT です。struct はそれだけで 1 ファイルになり、struct の名前を付けて (`cottage.litematic`)、原点に 1 つのリージョンを置きます。site は site の名前を付けた 1 ファイル (`hamlet.litematic`) になり、配置ごと、通路ごとに 1 つのリージョンを、ソルバーが決めた原点に置きます。この原点はロックファイルに記録するものです。リージョンには、その配列を `.nbt` に書き出すときのファイル名を付けます (`home1`、`hamlet_walkway_home1_entry__home2_entry`)。リージョンはそれぞれ、読み戻すと 1 つの struct になり、その名前と角を来歴として残します ([§12.4](#124-取り込み時の記録と落とし穴))。同じ名前の site と struct は 1 つのファイルに書き出すことになるので、`.nbt` のファイル名が重なる 2 つを拒否するのと同じく、何も書き出す前に拒否します。site と struct の名前は、`.nbt` の名前と同じく大文字と小文字を区別せずに比べます。`site s` と `site S`、`site s` と `struct S` は、大文字と小文字を区別しないファイルシステムに限らず、どの環境でも拒否します。
 
 ルートには次のものを入れます。
 

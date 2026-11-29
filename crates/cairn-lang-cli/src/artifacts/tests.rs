@@ -290,6 +290,103 @@ fn two_litematics_whose_names_differ_only_in_case_collide_on_every_host() {
 }
 
 #[test]
+fn two_schems_whose_names_differ_only_in_case_are_two_files_where_out_keeps_case() {
+    let target = latest_java();
+    let ResolvedTarget::Java(java) = &target else {
+        panic!("a Java target");
+    };
+    let out_dir = Path::new("out");
+    let paths = prepared_paths(prepare_artifacts(
+        &rekeyed_probe(&["struct::hut", "struct::HUT"]),
+        Backend::Schem(java),
+        out_dir,
+        NameCase::Sensitive,
+    ))
+    .unwrap_or_else(|refusal| {
+        panic!(
+            "`hut.schem` and `HUT.schem` are two files where `--out` keeps case, got {refusal:?}"
+        )
+    });
+    assert_eq!(
+        paths,
+        [out_dir.join("hut.schem"), out_dir.join("HUT.schem")]
+    );
+}
+
+#[test]
+fn a_collision_notes_the_fix_its_format_and_its_scopes_call_for() {
+    let out_dir = Path::new("out");
+    let collision = |first: &str, first_file: &str, scope: &str, file: &str, litematic: bool| {
+        ArtifactCollision {
+            first: first.to_owned(),
+            first_path: out_dir.join(first_file),
+            scope: scope.to_owned(),
+            path: out_dir.join(file),
+            litematic,
+        }
+        .message()
+        .notes
+    };
+    let shown = |file: &str| out_dir.join(file).display().to_string();
+    let differ_in_case = |first: &str, second: &str| {
+        format!(
+            "`{}` and `{}` differ only in case, which makes them one file on the case-insensitive \
+             file systems macOS and Windows use by default",
+            shown(first),
+            shown(second),
+        )
+    };
+    let rename_scopes = "rename one of the scopes so their names differ by more than case";
+    let site_or_struct = "rename the site or the struct, or compile with `--structure-format nbt`, \
+                          which writes the site as a file per placement";
+    let two_sites = "rename one of the sites, or compile with `--structure-format nbt`, which \
+                     writes each site as a file per placement";
+    assert_eq!(
+        [
+            collision("struct::hut", "hut.nbt", "site::s::hut", "hut.nbt", false),
+            collision("struct::hut", "hut.nbt", "struct::HUT", "HUT.nbt", false),
+            collision(
+                "struct::hut",
+                "hut.litematic",
+                "site::hut",
+                "hut.litematic",
+                true
+            ),
+            collision("struct::S", "S.litematic", "site::s", "s.litematic", true),
+            collision("site::s", "s.litematic", "site::S", "S.litematic", true),
+            collision(
+                "struct::hut",
+                "hut.litematic",
+                "struct::HUT",
+                "HUT.litematic",
+                true
+            ),
+        ],
+        [
+            vec![],
+            vec![RunLevelNote::note(format!(
+                "`{}` and `{}` name one file on this file system; {rename_scopes}",
+                shown("hut.nbt"),
+                shown("HUT.nbt"),
+            ))],
+            vec![RunLevelNote::note(site_or_struct)],
+            vec![
+                RunLevelNote::note(differ_in_case("S.litematic", "s.litematic")),
+                RunLevelNote::note(site_or_struct),
+            ],
+            vec![
+                RunLevelNote::note(differ_in_case("s.litematic", "S.litematic")),
+                RunLevelNote::note(two_sites),
+            ],
+            vec![RunLevelNote::note(format!(
+                "{}; {rename_scopes}",
+                differ_in_case("hut.litematic", "HUT.litematic"),
+            ))],
+        ]
+    );
+}
+
+#[test]
 fn a_site_a_litematic_cannot_hold_exits_1_before_any_io() {
     let target = latest_java();
     let mut block_ir = rekeyed_probe(&["site::s::far"]);

@@ -6,7 +6,9 @@ use std::process::ExitCode;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_formats::build::artifact::{PreparedArtifact, prepare_artifact};
-use cairn_lang_formats::build::run_level::{RunLevelNote, artifact_collision, backend_refusal};
+use cairn_lang_formats::build::run_level::{
+    RunLevelMessage, RunLevelNote, artifact_collision, backend_refusal,
+};
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
 use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
@@ -265,13 +267,13 @@ impl Claims<'_> {
 /// Why [`prepare_artifacts`] refused.
 #[derive(Debug)]
 pub(crate) enum PrepareRefusal {
-    /// Two scopes name one directory entry; the caller prints it.
+    /// Two scopes would write one file; the caller prints it.
     Collision(ArtifactCollision),
     /// Any other refusal, already printed, with its exit code.
     Other(ExitCode),
 }
 
-/// Two scopes whose artifacts are one directory entry, the one that claimed it first leading.
+/// Two scopes whose artifacts would be one file, the one that claimed it first leading.
 #[derive(Debug)]
 pub(crate) struct ArtifactCollision {
     first: String,
@@ -282,9 +284,13 @@ pub(crate) struct ArtifactCollision {
 }
 
 impl ArtifactCollision {
-    /// Print the refusal, with a note on the fix when the collision is one of a format or of a
-    /// case-folding file system.
+    /// Print [`Self::message`].
     pub(crate) fn report(&self) {
+        report_structure_message(&self.message());
+    }
+
+    /// The refusal, with a note on the fix when the collision is one of a format or of letter case.
+    fn message(&self) -> RunLevelMessage {
         let Self {
             first,
             first_path,
@@ -293,36 +299,38 @@ impl ArtifactCollision {
             litematic,
         } = self;
         let mut refusal = artifact_collision(&path.display().to_string(), first, scope);
-        let (first_shown, shown) = (first_path.display(), path.display());
-        if first_path != path {
-            refusal.notes.push(RunLevelNote::note(if *litematic {
-                format!(
-                    "`{first_shown}` and `{shown}` differ only in case, which makes them one file \
-                     on the case-insensitive file systems macOS and Windows use by default; \
-                     rename one of the scopes so their names differ by more than case"
-                )
-            } else {
-                format!(
-                    "`{first_shown}` and `{shown}` name one file on this file system; rename one \
-                     of the scopes so their names differ by more than case"
-                )
-            }));
-        }
-        // Only a site written as one `.litematic` takes a name a struct or another site can have.
         let sites = [first, scope]
             .iter()
             .filter(|key| key.starts_with("site::"))
             .count();
-        if *litematic && sites > 0 {
-            refusal.notes.push(RunLevelNote::note(if sites == 2 {
-                "rename one of the sites, or compile with `--structure-format nbt`, which writes \
-                 each site as a file per placement"
+        // Under `nbt` a struct still writes the one file its name gives; a site writes one per
+        // placement.
+        let format_fix = (*litematic && sites > 0).then_some(if sites == 2 {
+            "rename one of the sites, or compile with `--structure-format nbt`, which writes each \
+             site as a file per placement"
+        } else {
+            "rename the site or the struct, or compile with `--structure-format nbt`, which writes \
+             the site as a file per placement"
+        });
+        if first_path != path {
+            let (first_shown, shown) = (first_path.display(), path.display());
+            let why = if *litematic {
+                format!(
+                    "`{first_shown}` and `{shown}` differ only in case, which makes them one file \
+                     on the case-insensitive file systems macOS and Windows use by default"
+                )
             } else {
-                "rename the site or the struct, or compile with `--structure-format nbt`, which \
-                 writes the site as a file per placement"
+                format!("`{first_shown}` and `{shown}` name one file on this file system")
+            };
+            refusal.notes.push(RunLevelNote::note(match format_fix {
+                Some(_) => why,
+                None => format!(
+                    "{why}; rename one of the scopes so their names differ by more than case"
+                ),
             }));
         }
-        report_structure_message(&refusal);
+        refusal.notes.extend(format_fix.map(RunLevelNote::note));
+        refusal
     }
 }
 

@@ -202,21 +202,28 @@ fn a_site_named_like_another_site_or_a_struct_but_for_case_is_refused_as_litemat
         "theme t:\n  slot floor -> @oak_planks\n\ndef hut size=3x3:\n  floor mat_slot=floor\n\n";
     let site =
         |name: &str, id: &str| format!("site {name}:\n  place id={id} use=hut theme=t at=origin\n");
-    for (second, scope, fix) in [
+    // Structs claim their files before sites do.
+    for (extra, first, second, first_file, second_file, fix) in [
         (
             site("S", "b"),
+            "site::s",
             "site::S",
+            "s.litematic",
+            "S.litematic",
             "rename one of the sites, or compile with `--structure-format nbt`, which writes each \
              site as a file per placement",
         ),
         (
             "struct S size=3x3\n  floor mat_slot=floor\n".to_owned(),
             "struct::S",
+            "site::s",
+            "S.litematic",
+            "s.litematic",
             "rename the site or the struct, or compile with `--structure-format nbt`, which \
              writes the site as a file per placement",
         ),
     ] {
-        let source = format!("{hut}{}{second}", site("s", "a"));
+        let source = format!("{hut}{}{extra}", site("s", "a"));
         compile_with(&Fixture::new(&source), &[]);
         let fixture = Fixture::new(&source);
         let out = fixture.out();
@@ -234,16 +241,7 @@ fn a_site_named_like_another_site_or_a_struct_but_for_case_is_refused_as_litemat
                 "litematic",
             ],
         );
-        let (first_path, path) = if scope == "site::S" {
-            (out.join("s.litematic"), out.join("S.litematic"))
-        } else {
-            (out.join("S.litematic"), out.join("s.litematic"))
-        };
-        let (first, second) = if scope == "site::S" {
-            ("site::s", scope)
-        } else {
-            (scope, "site::s")
-        };
+        let (first_path, second_path) = (out.join(first_file), out.join(second_file));
         assert_eq!(
             (
                 result.status.code(),
@@ -254,16 +252,15 @@ fn a_site_named_like_another_site_or_a_struct_but_for_case_is_refused_as_litemat
                 format!(
                     "error: output filename `{}` collides between scopes `{first}` and \
                      `{second}`\n  note: `{}` and `{}` differ only in case, which makes them one \
-                     file on the case-insensitive file systems macOS and Windows use by default; \
-                     rename one of the scopes so their names differ by more than case\n  note: \
-                     {fix}\n",
-                    path.display(),
+                     file on the case-insensitive file systems macOS and Windows use by default\n  \
+                     note: {fix}\n",
+                    second_path.display(),
                     first_path.display(),
-                    path.display(),
+                    second_path.display(),
                 )
                 .into()
             ),
-            "{scope}"
+            "{second}"
         );
         assert!(fixture.artifacts().is_empty(), "{:?}", fixture.artifacts());
     }
