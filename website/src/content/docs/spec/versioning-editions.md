@@ -337,11 +337,15 @@ check runs where the ID check runs and nowhere else
 both to a build that pins one.
 
 A state literal ([Syntax](/spec/syntax/)) is checked at its token, and the member or walkway that
-binds it is not built. A state a member's own line writes, such as a `note_block`'s `instrument=`
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), is checked
-the same way at its value. The finding names the pair, the values the property takes, or the
-properties the block has when it has no such property, and the other versions whose tables take the
-pair: a domain that changed between releases is the likeliest cause of a literal that is valid
+binds it is not built. Where Bedrock writes a canonical token's own Java block under the token's ID,
+the token's literal is checked against that block's states, as on Java ([Materials and Themes
+§7.2](/spec/materials-themes/#72-canonical-vocabulary)), even where other Java blocks are written
+under that ID too: `@torch[facing=east]` is outside `torch`'s states on both editions, and a wall
+torch is `@wall_torch[facing=east]`. A state a member's own line writes, such as a `note_block`'s
+`instrument=` ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)),
+is checked the same way at its value. The finding names the pair, the values the property takes, or
+the properties the block has when it has no such property, and the other versions whose tables take
+the pair: a domain that changed between releases is the likeliest cause of a literal that is valid
 somewhere, and the repair is then a target rather than an edit. Lowering checks the states it
 derives as well (a stair's `facing`, `half` and `shape`), at the member, so a derivation the
 target's block cannot hold is refused rather than written; that is a defect in Cairn or the pack's
@@ -473,7 +477,10 @@ its own requirements instead of every consumer restating them.
 **Which parts a build inherits from.** A `def` a `place use=` names, and a `theme` a scope binds. A
 part nothing instantiates contributes nothing: a `def` no `place` names builds no voxels (and is
 already `W_UNUSED_DEF`), so refusing a target over it would be refusing over a template the author
-left in the file.
+left in the file. A body's `place` builds the def its `use=` names once every `edit` is applied, so
+an `edit` that sets `use=` moves the floor with the def. `E_VERSION_CAP` then points at the
+`requires` line and, for each `place` an edit moved to that def from another, at the last `edit`
+that set its `use=`.
 
 **A theme's floor applies when the theme is bound**, whether or not a member reads a slot from it.
 Binding a theme is the act of taking on what it declares. Charging the floor only once one of its
@@ -666,7 +673,7 @@ answers, and only the first is exact:
 | The floor | Placed as | Because |
 |---|---|---|
 | Names a row (a missing trailing component is zero, and a leading zero in a numeric component is padding: `1.21` is Bedrock's `1.21.0`, `1.020` is Java's `1.20`) | That row's key | Exact. |
-| Names a pre-release of a row (`1.21.4-rc1`) | That row's key | Nothing ships between a release candidate and its release, so no supported target lies between them either. |
+| Names a pre-release of a row (`1.21.4-rc1`, `26.3-rc-1`, `26.3-snapshot-1`) | That row's key | Targets are releases, and no other release's key lies between a release and its own pre-releases or snapshots. |
 | Sits below every row, or above every one | Met by every target, or by none | Reached by comparing the floor's label against the first and last rows' *labels*, while which rows those are is decided by their *keys*, so it holds exactly when the table's labels sort the same way by text as by key. The registry pack loader checks that at load time. The floor's own label must be a dotted decimal to be compared at all. |
 | Anything else: inside the table's span, naming no row | Not placed at all | It has no key, and there is none to give it. `E_REQUIRES_UNORDERABLE`. |
 
@@ -680,10 +687,10 @@ names (a row of its table, or the pre-release of one) is a floor written in the 
 and `E_REQUIRES_UNORDERABLE` names it and offers the scope. A label the other edition does not name
 gets no scope offered, because recommending one would be recommending a guess: scoped to an edition
 that does not name it either, the floor goes inert there and the constraint disappears. That covers
-a label neither edition can place, such as a snapshot, and also one the other edition places only
-below or above every row. Those two placements are comparisons rather than releases: they say
-nothing about which numbering the author meant, and scoped there the floor is met by every target
-of that edition or by none.
+a label neither edition can place, such as the snapshot `24w14a`, and also one the other edition
+places only below or above every row. Those two placements are comparisons rather than releases:
+they say nothing about which numbering the author meant, and scoped there the floor is met by every
+target of that edition or by none.
 
 ### A floor may name its edition
 
@@ -720,9 +727,16 @@ inferred.
 
 Every label shape [§10.1](#101-the-target-is-a-compile-time-parameter) says will exist is accepted
 by the directive: the semver-ish `1.21.4`, the pre-release `1.21.4-rc1`, a snapshot `24w14a`, and
-whatever a date-based scheme spells. The shape rule is dot-separated components that each begin
-with a digit and carry only letters and digits, with an optional `-` and a pre-release tag of the
-same. `1.a` and `x` name no version in any scheme and are `E_INVALID_REQUIRES`.
+whatever a date-based scheme spells, such as `26.3-rc-1`, `26.3-pre-1` and `26.3-snapshot-1`. The
+shape rule is dot-separated components that each begin with a digit and carry only letters and
+digits, with an optional `-` and a pre-release tag: runs of letters and digits, each separated from
+the next by a `.` or a `-`. `1.a`, `x` and `26.3-rc-` name no version in any scheme and are
+`E_INVALID_REQUIRES`.
+
+A tag after a release's number makes the label a pre-release of that release, whatever the tag
+says: `26.3-snapshot-1` is placed at `26.3`, as `26.3-rc-1` is
+([§10.4](#ordering-is-by-dataversion-per-edition)). A snapshot spelled without a release's number,
+such as `24w14a`, names no release and is placed by no table.
 
 Accepting a label is not claiming it can be ordered. Whether a given label has a `DataVersion` is
 the table's answer, and it is asked per edition: `cairn compile --target` refuses the build, and
@@ -1330,7 +1344,11 @@ blocks as the target does, and each `reason` is the row's reason and boundary as
 A compile writes each of its files, every artifact and the lock, through two scratch paths beside
 it: the file is written at its path with `.tmp` added and renamed into place, and a file already at
 its path is moved aside to the path with `.bak` added until the new one is there. A build that
-fails partway puts the directory back as it was.
+fails partway puts the directory back as it was. Neither scratch path may already hold an entry,
+whether a file, a directory or a symbolic link, since the compile would write through it or delete
+it: once lowering has said where each file goes, such an entry refuses the compile, exit 1, before
+any artifact or lockfile is written, and the refusal names each entry to move aside. A scratch path
+the file system cannot answer for refuses it the same way.
 
 A compile never writes over the source it compiles. No path it writes a file through, the file's
 own or either scratch path, may name the source, and every path that reaches the source's file
