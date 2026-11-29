@@ -2,10 +2,12 @@
 //! writers could not stream.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
+use cairn_lang_core::block_array::{
+    BlockArray, BlockState, Dims, Entity, EntityData, Face, Palette, PaletteIndex,
+};
 use cairn_lang_formats::bedrock_structure::{
-    BedrockStructureError, ParityNote, build_mcstructure_tag, prepare_mcstructure,
-    write_mcstructure,
+    BedrockStructureError, ParityNote, build_mcstructure_tag, frames_as_blocks,
+    prepare_mcstructure, write_mcstructure,
 };
 use cairn_lang_formats::data_version::{
     BedrockTarget, resolve_bedrock_target, resolve_java_target,
@@ -20,7 +22,8 @@ use cairn_lang_nbt::tag::Tag;
 use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
-    block_palette, comparator_array, examples, latest, lower_source, states_for, supported_versions,
+    block_palette, comparator_array, examples, ir_of, latest, lower_source, states_for,
+    supported_versions,
 };
 
 /// Asserts two encodings match, reporting the first offset where they differ.
@@ -298,8 +301,8 @@ fn bedrock_grid_refusal(err: &BedrockStructureError) -> Option<GridRefusal> {
     }
 }
 
-#[test]
-fn a_grid_that_disagrees_with_its_dims_is_refused_by_every_builder_before_a_byte_is_written() {
+/// Grids that disagree with their dims, each with how both backends refuse it.
+fn disagreeing_grids() -> [(&'static str, BlockArray, GridRefusal); 4] {
     let small = Dims { x: 2, y: 2, z: 2 };
     // Each axis fits an `i32`, and the product overflows `usize`.
     let huge = Dims {
@@ -307,7 +310,7 @@ fn a_grid_that_disagrees_with_its_dims_is_refused_by_every_builder_before_a_byte
         y: 2_100_000_000,
         z: u32::try_from(i32::MAX).expect("fits"),
     };
-    let cases = [
+    [
         (
             "short",
             grid(small, 3),
@@ -341,10 +344,14 @@ fn a_grid_that_disagrees_with_its_dims_is_refused_by_every_builder_before_a_byte
                 z: huge.z,
             },
         ),
-    ];
+    ]
+}
+
+#[test]
+fn a_grid_that_disagrees_with_its_dims_is_refused_by_every_builder_before_a_byte_is_written() {
     let java = resolve_java_target("latest").expect("latest");
     let bedrock = resolve_bedrock_target("latest").expect("latest");
-    for (label, array, expected) in cases {
+    for (label, array, expected) in disagreeing_grids() {
         let mut written = Vec::new();
         let java_refusals = [
             ("prepare_structure", prepare_structure(&array, &java).err()),
@@ -393,6 +400,30 @@ fn a_grid_that_disagrees_with_its_dims_is_refused_by_every_builder_before_a_byte
                 "{label} grid, {builder}: got {err:?}",
             );
         }
+    }
+}
+
+#[test]
+fn an_item_frame_on_a_grid_that_disagrees_with_its_dims_is_left_where_it_is() {
+    for (label, mut array, _) in disagreeing_grids() {
+        let Dims { x, y, z } = array.dims;
+        let far = (
+            x.saturating_sub(1),
+            y.saturating_sub(1),
+            z.saturating_sub(1),
+        );
+        array.entities.push(Entity {
+            id: "minecraft:item_frame".to_owned(),
+            pos: (f64::from(far.0), f64::from(far.1), f64::from(far.2)),
+            block_pos: far,
+            data: EntityData::ItemFrame {
+                facing: Face::North,
+                item: None,
+            },
+            nbt: None,
+        });
+        let ir = ir_of(array);
+        assert_eq!(frames_as_blocks(&ir), ir, "{label} grid");
     }
 }
 

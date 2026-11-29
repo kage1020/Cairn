@@ -302,11 +302,16 @@ impl std::fmt::Debug for McStructure<'_> {
 }
 
 /// `block_ir` with each item frame's cell holding the block Bedrock builds the frame as, by its
-/// id alone, as an import reads that block back (`spec/ecosystem-interop` "Diffing a lift").
+/// id alone, as an import reads that block back (`spec/ecosystem-interop` "Diffing a lift"),
+/// and each array whose grid is not one voxel per cell of its dims left as it is.
 #[must_use]
 pub fn frames_as_blocks(block_ir: &BlockArrayIr) -> BlockArrayIr {
     let mut saved = block_ir.clone();
     for array in saved.structures.values_mut() {
+        // The writer refuses such an array, and its dims locate no cell of its grid.
+        if array.dims.checked_volume() != Some(array.voxels.len()) {
+            continue;
+        }
         let frames: Vec<_> = array
             .entities
             .iter()
