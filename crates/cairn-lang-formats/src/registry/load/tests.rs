@@ -2405,6 +2405,33 @@ fn a_meaning_token_the_state_map_gives_its_block_is_refused() {
     );
 }
 
+/// Bedrock writes `wall_torch` under `torch`, whose own block takes no `facing`, as on Java.
+#[test]
+fn a_meaning_token_only_another_block_under_its_bedrock_id_has_is_taken() {
+    let files = BuiltinFiles {
+        meanings: r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "tokens": [{ "token": "torch", "meaning": "facing", "blocks": { "north": "oak_planks" } }]
+        }"#,
+        ..BUILTIN_BEDROCK
+    };
+    let pack = load_pack(&files, Edition::Bedrock).expect("no block of the token's takes `facing`");
+    let view = pack.view(Some(pack.data_versions().latest.as_str()));
+    let mut asked = BlockState::bare("minecraft:torch");
+    asked
+        .properties
+        .insert("facing".to_owned(), "north".to_owned());
+    assert_eq!(
+        view.token_state_domain(&asked),
+        StateDomain::Checked(Vec::new())
+    );
+    assert_eq!(
+        view.meant(&asked),
+        Some(BlockState::bare("minecraft:oak_planks"))
+    );
+}
+
 /// A Bedrock pack whose state map holds `oak_log` and whose one material is `material`.
 fn bedrock_material(material: &str) -> Result<RegistryPack, RegistryError> {
     bedrock_dir(|dir| {

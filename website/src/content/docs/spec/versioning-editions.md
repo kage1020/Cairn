@@ -337,11 +337,15 @@ check runs where the ID check runs and nowhere else
 both to a build that pins one.
 
 A state literal ([Syntax](/spec/syntax/)) is checked at its token, and the member or walkway that
-binds it is not built. A state a member's own line writes, such as a `note_block`'s `instrument=`
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), is checked
-the same way at its value. The finding names the pair, the values the property takes, or the
-properties the block has when it has no such property, and the other versions whose tables take the
-pair: a domain that changed between releases is the likeliest cause of a literal that is valid
+binds it is not built. Where Bedrock writes a canonical token's own Java block under the token's ID,
+the token's literal is checked against that block's states, as on Java ([Materials and Themes
+§7.2](/spec/materials-themes/#72-canonical-vocabulary)), even where other Java blocks are written
+under that ID too: `@torch[facing=east]` is outside `torch`'s states on both editions, and a wall
+torch is `@wall_torch[facing=east]`. A state a member's own line writes, such as a `note_block`'s
+`instrument=` ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)),
+is checked the same way at its value. The finding names the pair, the values the property takes, or
+the properties the block has when it has no such property, and the other versions whose tables take
+the pair: a domain that changed between releases is the likeliest cause of a literal that is valid
 somewhere, and the repair is then a target rather than an edit. Lowering checks the states it
 derives as well (a stair's `facing`, `half` and `shape`), at the member, so a derivation the
 target's block cannot hold is refused rather than written; that is a defect in Cairn or the pack's
