@@ -6,17 +6,15 @@ use std::io::BufReader;
 use std::path::Path;
 use std::process::ExitCode;
 
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::import::ImportFormat;
 
-/// Open a structure file, or report why not: exit 2 for a path that names nothing, 1 for anything
-/// else.
+/// Open a structure file, or report why not: exit 2 for a path that reaches nothing, 1 for
+/// anything else.
 pub(crate) fn open_structure(file: &Path) -> Result<BufReader<File>, ExitCode> {
     File::open(file).map(BufReader::new).map_err(|err| {
         eprintln!("error: cannot read `{}`: {err}", file.display());
-        match err.kind() {
-            std::io::ErrorKind::NotFound => ExitCode::from(2),
-            _ => ExitCode::from(1),
-        }
+        ExitCode::from(if is_absent(&err) { 2 } else { 1 })
     })
 }
 

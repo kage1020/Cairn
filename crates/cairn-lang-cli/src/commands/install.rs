@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::suggest::{candidate_list, did_you_mean, nearest_match};
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use cairn_lang_formats::world::{
     CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
@@ -158,7 +159,7 @@ fn check_structure(
             path.display(),
         );
         eprintln!("  fix: name a structure file `cairn compile --edition java` wrote");
-        if err.kind() == io::ErrorKind::NotFound {
+        if is_absent(&err) {
             NOT_LOCATED
         } else {
             REFUSED
@@ -244,12 +245,7 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             return None;
         }
         Ok(_) => true,
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
+        Err(err) if is_absent(&err) => {
             if let Some(blocked) = file_on_the_way(target) {
                 eprintln!(
                     "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and \
