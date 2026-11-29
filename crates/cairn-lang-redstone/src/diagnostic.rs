@@ -32,8 +32,8 @@ pub enum DiagnosticCode {
     RouteUnreachableComponent,
     /// A part of a circuit is built of a token the target's pack declares no block for.
     UnknownAbstractToken,
-    /// A macro has more stages than its dust carries, or a wire past
-    /// [`crate::delay::DUST_ATTENUATION_LIMIT`] blocks has nowhere a buffer repeater fits.
+    /// A macro has more stages than its dust carries, or an input reads its signal weaker than it
+    /// needs with nowhere on its wire a buffer repeater fits.
     AttenuationLimit,
     /// Lowering a `logic` binding descended past [`crate::synth::MAX_LOWERING_DEPTH`].
     LogicNestingTooDeep,

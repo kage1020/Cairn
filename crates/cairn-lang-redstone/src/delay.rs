@@ -10,7 +10,9 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, error_with_footer, overlappi
 use crate::geometry::{SIDES, Voxel};
 use crate::grid::{Collision, Grid, Label, Slot};
 use crate::part::{Part, RepeaterDelay};
-use crate::placement_ir::{Buffer, CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind};
+use crate::placement_ir::{
+    Buffer, CircuitLayout, LayoutStage, NetSink, ScopedCircuitLayout, TileKind,
+};
 use crate::tile::{Strength, TilePort};
 
 /// Tick delay of one buffer repeater: a repeater at its shortest delay.
@@ -81,7 +83,7 @@ fn buffer_layout(scope: &str, routed: &CircuitLayout) -> Result<CircuitLayout, D
                     let level = reach.power.get(&at).copied().unwrap_or(0);
                     weakest = weakest.min(level);
                     if level < port.need && failing.is_none() {
-                        failing = Some((sink_index, at, group));
+                        failing = Some((sink_index, at, group, port.need));
                     }
                 }
                 ports.insert(
@@ -89,13 +91,15 @@ fn buffer_layout(scope: &str, routed: &CircuitLayout) -> Result<CircuitLayout, D
                     weakest,
                 );
             }
-            let Some((sink_index, at, group)) = failing else {
+            let Some((sink_index, at, group, need)) = failing else {
                 break;
             };
-            let Some(buffer) = site(&grid, &graph, &reaches[group], at) else {
-                let shortfall = Shortfall::at(&graph, &reaches[group], at);
+            let way = way_back(&graph, &reaches[group], at);
+            let Some(buffer) = site(&grid, &graph, &reaches[group], &way) else {
+                let sink = layout.nets[net].sinks[sink_index];
+                let shortfall = Shortfall::along(&graph, &reaches[group], &way);
                 return Err(unreachable_input(
-                    scope, &layout, net, sink_index, shortfall,
+                    scope, &layout, net, sink, need, shortfall,
                 ));
             };
             grid.lay_buffer(buffer);
@@ -144,19 +148,25 @@ fn sources(
         .collect()
 }
 
-/// The voxel nearest `at`, on its way back to what last restored the signal, where a repeater
-/// still reads power: the most one repeater can lift `at` by.
-fn site(grid: &Grid, graph: &NetGraph, reach: &Reach, at: Voxel) -> Option<Buffer> {
-    let mut path = vec![at];
+/// The dust from `at` back to what last restored the signal `reach` carries, or to the part
+/// driving the net, nearest first.
+fn way_back(graph: &NetGraph, reach: &Reach, at: Voxel) -> Vec<Voxel> {
+    let mut way = vec![at];
     let mut cursor = at;
     while let Some(&from) = reach.came.get(&cursor) {
-        path.push(from);
+        way.push(from);
         cursor = from;
         if graph.restorers.contains(&from) {
             break;
         }
     }
-    path.windows(3).find_map(|window| {
+    way
+}
+
+/// The voxel along `way` nearest the input it starts at where a repeater still reads power: the
+/// most one repeater can lift that input by.
+fn site(grid: &Grid, graph: &NetGraph, reach: &Reach, way: &[Voxel]) -> Option<Buffer> {
+    way.windows(3).find_map(|window| {
         let (next, here, prev) = (window[0], window[1], window[2]);
         let face = Grid::toward(prev, here)?;
         let straight = here.step(face) == next && prev.y == here.y && next.y == here.y;
@@ -353,63 +363,44 @@ impl Grid {
     }
 }
 
-/// What an input no buffer lifts far enough reads, and over how much of its net's dust.
+/// What an input no buffer lifts far enough reads, and the dust its signal runs over to it.
 #[derive(Debug, Clone, Copy)]
 struct Shortfall {
     /// The strength the input reads.
     reads: u8,
-    /// The blocks of dust the signal runs over since the part that last restored it.
-    dust: u32,
+    /// The strength the signal leaves what last restored it, or the part driving the net, at.
+    leaves: u8,
+    /// The blocks of dust the signal runs over from there, the input's own included.
+    blocks: u32,
+    /// Whether a buffer repeater last restored the signal.
+    buffered: bool,
 }
 
 impl Shortfall {
-    /// What `reach` leaves at `at`, the input's voxel.
-    fn at(graph: &NetGraph, reach: &Reach, at: Voxel) -> Self {
-        let mut dust = 0;
-        let mut cursor = at;
-        while let Some(&from) = reach.came.get(&cursor) {
-            dust += 1;
-            if graph.restorers.contains(&from) {
-                break;
-            }
-            cursor = from;
-        }
+    /// What `reach` leaves along `way`, from the input back.
+    fn along(graph: &NetGraph, reach: &Reach, way: &[Voxel]) -> Self {
+        let strength = |at: &Voxel| reach.power.get(at).copied().unwrap_or(0);
         Self {
-            reads: reach.power.get(&at).copied().unwrap_or(0),
-            dust,
+            reads: way.first().map_or(0, strength),
+            leaves: way.last().map_or(0, strength),
+            blocks: u32::try_from(way.len()).unwrap_or(u32::MAX),
+            buffered: way.last().is_some_and(|at| graph.restorers.contains(at)),
         }
     }
 }
 
-/// `E_ATTENUATION_LIMIT` at the tile whose input `sink` of `net` reads `shortfall`, naming the
-/// input, the signal, and the strength it reads and needs.
+/// `E_ATTENUATION_LIMIT` at the tile whose input `sink` of `net` reads `shortfall` and needs
+/// `need`, naming the input, the signal and the dust it runs over.
 fn unreachable_input(
     scope: &str,
     layout: &CircuitLayout,
     net: usize,
-    sink: usize,
+    sink: NetSink,
+    need: u8,
     shortfall: Shortfall,
 ) -> Diagnostic {
-    let (Some(circuit), Some(sink)) = (
-        layout.nets.get(net),
-        layout
-            .nets
-            .get(net)
-            .and_then(|circuit| circuit.sinks.get(sink)),
-    ) else {
-        return error_with_footer(
-            DiagnosticCode::AttenuationLimit,
-            layout.region.span.clone(),
-            format!("{scope} the circuit's dust cannot be laid as routed"),
-            "Fix: widen the struct's `size=WxH` or increase `void`",
-        );
-    };
+    let circuit = &layout.nets[net];
     let tile = &layout.tiles[sink.tile];
-    let needs = tile
-        .kind
-        .template()
-        .port(sink.port)
-        .map_or(1, |port| port.need);
     let input = match (tile.kind, sink.port) {
         (TileKind::Cell { cell }, TilePort::Cell(port)) => {
             format!(
@@ -421,44 +412,62 @@ fn unreachable_input(
         (TileKind::Cell { cell }, _) => {
             format!("the feedback input of this `{}` cell", cell.name())
         }
-        (TileKind::Pad { .. }, _) => "this sensor's pad".to_owned(),
-        (TileKind::Riser, _) => "the riser under this actuator".to_owned(),
+        _ => "the riser under this actuator".to_owned(),
     };
     let signal = layout
-        .signal_defs
-        .iter()
-        .find(|(_, defines)| **defines == circuit.source)
-        .map(|(name, _)| format!("`{name}`"));
-    let driver = match layout.tiles[circuit.driver].kind {
-        TileKind::Cell { cell } => format!("the `{}` cell", cell.name()),
-        TileKind::Pad { .. } | TileKind::Riser => "its sensor".to_owned(),
+        .riser_signals
+        .get(&sink.tile)
+        .or_else(|| {
+            layout
+                .signal_defs
+                .iter()
+                .find(|(_, defines)| **defines == circuit.source)
+                .map(|(name, _)| name)
+        })
+        .map(|name| format!("`{name}`"));
+    let cell = match layout.tiles[circuit.driver].kind {
+        TileKind::Cell { cell } => Some(format!("the `{}` cell", cell.name())),
+        _ => None,
     };
+    let driver = cell.as_deref().unwrap_or("its sensor's pad");
     let read = signal
         .clone()
         .unwrap_or_else(|| format!("the output of {driver}"));
-    let Shortfall { reads, dust } = shortfall;
-    let past = if dust >= DUST_ATTENUATION_LIMIT {
-        format!(", more than the {DUST_ATTENUATION_LIMIT} a signal runs,")
+    let Shortfall {
+        reads,
+        leaves,
+        blocks,
+        buffered,
+    } = shortfall;
+    let origin = if buffered {
+        "a buffer repeater"
+    } else {
+        driver
+    };
+    let past = if blocks > DUST_ATTENUATION_LIMIT {
+        format!(", more than the {DUST_ATTENUATION_LIMIT} a signal runs")
     } else {
         String::new()
     };
-    let fix = match &signal {
-        Some(signal) => format!(
-            "Fix: move what drives {signal} nearer, or line it up with this input so that its \
-             wire runs straight and level for three blocks, where a buffer repeater fits"
+    // The compiler places cells, so only a sensor's line can bring the driver nearer.
+    let fix = match (&cell, &signal) {
+        (None, Some(signal)) => format!(
+            "Fix: move the sensor that drives {signal} nearer this input or line it up with it, \
+             or widen the struct's `size=WxH` or increase `void`, so the wire has room for a \
+             buffer repeater"
         ),
-        None => format!(
-            "Fix: move what feeds {driver} nearer this input, or line them up so that the wire \
-             runs straight and level for three blocks, where a buffer repeater fits"
+        _ => format!(
+            "Fix: widen the struct's `size=WxH` or increase `void`, so the wire from {driver} has \
+             room for a buffer repeater"
         ),
     };
     error_with_footer(
         DiagnosticCode::AttenuationLimit,
         tile.span.clone(),
         format!(
-            "{scope} {input} reads {read} at {reads} over {dust} blocks of dust{past} and needs \
-             {needs}, and no stretch of that dust runs straight and level where a buffer repeater \
-             fits"
+            "{scope} {input} reads {read} at {reads} and needs {need}: the signal leaves {origin} \
+             at {leaves} and runs over {blocks} blocks of dust{past}, and no block of that dust is \
+             a spot where a buffer repeater fits"
         ),
         fix,
     )
