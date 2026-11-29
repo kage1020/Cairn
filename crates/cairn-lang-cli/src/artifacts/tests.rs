@@ -1,5 +1,6 @@
 use cairn_lang_core::Edition;
-use cairn_lang_formats::data_version::resolve_target;
+use cairn_lang_core::block_array::BlockState;
+use cairn_lang_formats::data_version::{resolve_java_target, resolve_target};
 
 use crate::name_case::NameCase;
 use crate::pipeline::lowered_probe;
@@ -259,47 +260,130 @@ fn a_litematic_whose_file_name_leaves_out_dir_writes_nothing() {
 }
 
 #[test]
-fn two_litematics_whose_names_differ_only_in_case_collide_only_where_out_folds_case() {
+fn two_litematics_whose_names_differ_only_in_case_collide_on_every_host() {
     let target = latest_java();
     let out_dir = Path::new("out");
     let block_ir = rekeyed_probe(&["struct::hut", "struct::HUT"]);
-    match prepare_artifacts(
-        &block_ir,
-        litematic(&target),
-        out_dir,
-        NameCase::Insensitive,
-    ) {
-        Err(PrepareRefusal::Collision(collision)) => assert_eq!(
-            (
-                collision.first.as_str(),
-                collision.first_path.as_path(),
-                collision.scope.as_str(),
-                collision.path.as_path(),
-                collision.litematic,
+    for case in [NameCase::Insensitive, NameCase::Sensitive] {
+        match prepare_artifacts(&block_ir, litematic(&target), out_dir, case) {
+            Err(PrepareRefusal::Collision(collision)) => assert_eq!(
+                (
+                    collision.first.as_str(),
+                    collision.first_path.as_path(),
+                    collision.scope.as_str(),
+                    collision.path.as_path(),
+                    collision.litematic,
+                ),
+                (
+                    "struct::hut",
+                    out_dir.join("hut.litematic").as_path(),
+                    "struct::HUT",
+                    out_dir.join("HUT.litematic").as_path(),
+                    true,
+                ),
             ),
-            (
-                "struct::hut",
-                out_dir.join("hut.litematic").as_path(),
-                "struct::HUT",
-                out_dir.join("HUT.litematic").as_path(),
-                true,
+            other => panic!(
+                "`hut.litematic` and `HUT.litematic` collide whatever `--out` folds, got {:?}",
+                prepared_paths(other),
             ),
-        ),
-        other => panic!(
-            "`hut.litematic` and `HUT.litematic` are one file where `--out` folds case, got {:?}",
-            prepared_paths(other),
-        ),
+        }
     }
+}
+
+#[test]
+fn two_schems_whose_names_differ_only_in_case_are_two_files_where_out_keeps_case() {
+    let target = latest_java();
+    let ResolvedTarget::Java(java) = &target else {
+        panic!("a Java target");
+    };
+    let out_dir = Path::new("out");
     let paths = prepared_paths(prepare_artifacts(
-        &block_ir,
-        litematic(&target),
+        &rekeyed_probe(&["struct::hut", "struct::HUT"]),
+        Backend::Schem(java),
         out_dir,
         NameCase::Sensitive,
     ))
-    .unwrap_or_else(|refusal| panic!("two files where `--out` keeps case, got {refusal:?}"));
+    .unwrap_or_else(|refusal| {
+        panic!(
+            "`hut.schem` and `HUT.schem` are two files where `--out` keeps case, got {refusal:?}"
+        )
+    });
     assert_eq!(
         paths,
-        [out_dir.join("hut.litematic"), out_dir.join("HUT.litematic")]
+        [out_dir.join("hut.schem"), out_dir.join("HUT.schem")]
+    );
+}
+
+#[test]
+fn a_collision_notes_the_fix_its_format_and_its_scopes_call_for() {
+    let out_dir = Path::new("out");
+    let collision = |first: &str, first_file: &str, scope: &str, file: &str, litematic: bool| {
+        ArtifactCollision {
+            first: first.to_owned(),
+            first_path: out_dir.join(first_file),
+            scope: scope.to_owned(),
+            path: out_dir.join(file),
+            litematic,
+        }
+        .message()
+        .notes
+    };
+    let shown = |file: &str| out_dir.join(file).display().to_string();
+    let differ_in_case = |first: &str, second: &str| {
+        format!(
+            "`{}` and `{}` differ only in case, which makes them one file on the case-insensitive \
+             file systems macOS and Windows use by default",
+            shown(first),
+            shown(second),
+        )
+    };
+    let rename_scopes = "rename one of the scopes so their names differ by more than case";
+    let site_or_struct = "rename the site or the struct, or compile with `--structure-format nbt`, \
+                          which writes the site as a file per placement";
+    let two_sites = "rename one of the sites, or compile with `--structure-format nbt`, which \
+                     writes each site as a file per placement";
+    assert_eq!(
+        [
+            collision("struct::hut", "hut.nbt", "site::s::hut", "hut.nbt", false),
+            collision("struct::hut", "hut.nbt", "struct::HUT", "HUT.nbt", false),
+            collision(
+                "struct::hut",
+                "hut.litematic",
+                "site::hut",
+                "hut.litematic",
+                true
+            ),
+            collision("struct::S", "S.litematic", "site::s", "s.litematic", true),
+            collision("site::s", "s.litematic", "site::S", "S.litematic", true),
+            collision(
+                "struct::hut",
+                "hut.litematic",
+                "struct::HUT",
+                "HUT.litematic",
+                true
+            ),
+        ],
+        [
+            vec![],
+            vec![RunLevelNote::note(format!(
+                "`{}` and `{}` name one file on this file system; {rename_scopes}",
+                shown("hut.nbt"),
+                shown("HUT.nbt"),
+            ))],
+            vec![RunLevelNote::note(site_or_struct)],
+            vec![
+                RunLevelNote::note(differ_in_case("S.litematic", "s.litematic")),
+                RunLevelNote::note(site_or_struct),
+            ],
+            vec![
+                RunLevelNote::note(differ_in_case("s.litematic", "S.litematic")),
+                RunLevelNote::note(two_sites),
+            ],
+            vec![RunLevelNote::note(format!(
+                "{}; {rename_scopes}",
+                differ_in_case("hut.litematic", "HUT.litematic"),
+            ))],
+        ]
     );
 }
 
@@ -366,5 +450,37 @@ fn a_litematic_refusal_another_format_avoids_says_so() {
             ),
             None,
         ]
+    );
+}
+
+#[test]
+fn a_schem_palette_key_nbt_cannot_hold_is_sent_to_a_format_that_stores_properties_apart() {
+    let mut block_ir = lowered_probe(Edition::Java);
+    let array = block_ir
+        .structures
+        .values_mut()
+        .next()
+        .expect("the probe lowers to one structure");
+    let mut stairs = BlockState::bare("minecraft:oak_stairs");
+    stairs
+        .properties
+        .insert("facing".to_owned(), "n".repeat(usize::from(u16::MAX)));
+    array.voxels[0] = array.palette.intern(stairs);
+    let file = schem_files(&block_ir)
+        .into_iter()
+        .next()
+        .expect("the probe writes one file");
+    let target = resolve_java_target("latest").expect("the latest target resolves");
+    let refusal = prepare_schem(file, &target).expect_err("the key runs past 65,535 bytes");
+    assert!(
+        matches!(refusal, SchemError::UnencodableState { .. }),
+        "got {refusal:?}"
+    );
+    assert_eq!(
+        schem_fix(&refusal),
+        Some(
+            "compile with `--structure-format nbt` or `litematic`, which store each property \
+             apart rather than spelled into one key"
+        )
     );
 }
