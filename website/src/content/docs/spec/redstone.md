@@ -512,22 +512,26 @@ left. Every choice in them is ordered, so one source lays one circuit.
 3. **Delay insertion.** A signal leaves a part that restores it, a pad, a torch, a repeater or a
    cell that restores strength ([§14.6](#146-edition-differences)), at strength 15, and loses one
    for each block of dust. The Java `ComparatorAND` restores nothing: it passes on the strength its
-   rear input reads. Each input reads what its net's dust carries to it from each part that drives
-   the net on its own, and needs at least 1, or more where its tile's own dust carries the signal on
-   past the port. Where an input would read less than it needs, a buffer repeater replaces a block
-   of the net's own dust, at the spot nearest the input, on the way back to the part that last
-   restored the signal, where a repeater fits: where the dust runs straight and level through three
-   blocks, joins nothing else, still carries power into the repeater, and is not driven from the
-   side. Repeaters go in one at a time until every input reads what it needs. An input that no such
-   spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the tile that reads it. The message
-   names the input, the signal it reads and the strength it reads there and needs. It names where
-   the signal last starts, the nearest buffer repeater on the way or else the part that drives the
-   net, the strength it leaves there, which is 15 but for a Java `ComparatorAND`, and the blocks of
-   dust it runs over from there, the input's own included, saying they are more than the 15 a signal
-   runs only where they are. It ends by saying that no block of that dust is a spot where a repeater
-   fits. The fix offers moving a sensor that drives the net nearer the input or lining it up with
-   it, and a wider struct or a deeper `void` so the wire has room for a repeater, which is all it
-   offers where a cell drives the net, since the compiler places cells.
+   rear input reads. One whose rear input reads 0, as where that input is a sensor deferred as
+   `W_DEFERRED_MEMBER`, whose signal reaches the netlist with no component behind it
+   ([§14.2](#142-signal-binding)), drives no dust: no buffer goes on its net, and the inputs that
+   net feeds are not held to what they need. Each input reads what its net's dust carries to it from
+   each part that drives the net on its own, and needs at least 1, or more where its tile's own dust
+   carries the signal on past the port. Where an input would read less than it needs, a buffer
+   repeater replaces a block of the net's own dust, at the spot nearest the input, on the way back
+   to the part that last restored the signal, where a repeater fits: where the dust runs straight
+   and level through three blocks, joins nothing else, still carries power into the repeater, and is
+   not driven from the side. Repeaters go in one at a time until every input reads what it needs. An
+   input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the tile that
+   reads it. The message names the input, the signal it reads and the strength it reads there and
+   needs. It names where the signal last starts, the nearest buffer repeater on the way or else the
+   part that drives the net, the strength it leaves there, which is 15 but for a Java
+   `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
+   they are more than the 15 a signal runs only where they are. It ends by saying that no block of
+   that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net
+   nearer the input or lining it up with it, and a wider struct or a deeper `void` so the wire has
+   room for a repeater, which is all it offers where a cell drives the net, since the compiler
+   places cells.
 4. **Legalization.** Every part becomes the block it is built as, its id the target's for the part's
    token: `@redstone_dust.default` for dust, `@redstone_torch.wall` for a torch, `@repeater.default`
    for a repeater, `@comparator.default` for a comparator, and `@circuit.block` for every other
@@ -854,7 +858,8 @@ edition. `cairn check` and `cairn info` run the passes for each edition they rea
 they report its findings. Otherwise they report the ones every edition raises at the same place,
 once for each wording the editions give it, as an `E_SIM_ASSERTION_FAILED` that fails "on java" and
 "on bedrock" is reported twice. `check` also reports an edition's own finding, whose span or one of
-whose notes' spans is on a line under that edition's guard
+whose notes' spans is on a line under that edition's guard, and each edition's errors when every
+edition refuses the source and no error is reported otherwise
 ([Lint](/spec/lint/#113-error-vs-warning)), and `info` reports each edition's own under that
 edition. `cairn synth --experimental-logic-synth` prints each IR on the way.
 

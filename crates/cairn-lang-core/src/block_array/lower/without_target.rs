@@ -73,7 +73,7 @@ fn lowers_alike(a: &Resolution, b: &Resolution, apart: bool) -> bool {
 }
 
 /// The findings [`agreed`] keeps of `lowerings`, where a theme only one lowering binds is that
-/// lowering's own, like the lines under its edition's guards.
+/// lowering's own, like the lines only its edition's build reads.
 fn agreed_lowerings(
     intent: &IntentModule,
     lowerings: Vec<(Resolution, Vec<Diagnostic>)>,
@@ -93,9 +93,9 @@ fn agreed_lowerings(
         .enumerate()
         .map(|(i, found)| EditionFindings {
             found,
-            guarded: resolutions[i]
+            own_lines: resolutions[i]
                 .edition
-                .map(|edition| intent.lines_guarded_for(edition))
+                .map(|edition| intent.lines_read_only_by(edition))
                 .unwrap_or_default(),
             themes: intent
                 .themes
@@ -108,21 +108,18 @@ fn agreed_lowerings(
     agreed(editions)
 }
 
-/// The findings each edition's lowering raises on the lines under its `@edition` guards, which a
-/// lowering that pins no edition leaves out; `tables` is [`findings_without_target`]'s.
+/// The findings each edition's lowering raises on the lines a lowering that pins no edition leaves
+/// out, those under `@edition` guards and what goes with them; `tables` is
+/// [`findings_without_target`]'s.
 #[must_use]
 pub fn findings_under_guards(intent: &IntentModule, tables: &dyn EditionTables) -> Vec<Diagnostic> {
-    let guarded: Vec<&Span> = intent
-        .guarded_members()
-        .into_iter()
-        .map(|(_, member)| &member.span)
-        .collect();
-    if guarded.is_empty() {
+    let left_out: Vec<&Span> = intent.lines_left_out_unpinned();
+    if left_out.is_empty() {
         return Vec::new();
     }
     findings_without_target(intent, None, tables)
         .into_iter()
-        .filter(|finding| finding.touches(&guarded))
+        .filter(|finding| finding.touches(&left_out))
         .collect()
 }
 

@@ -12,8 +12,8 @@ use super::{IntentModule, Member, MemberRole};
 
 impl IntentModule {
     /// The module as `edition`'s build reads it, with each guarded member kept only under its
-    /// guard's edition, so `None` keeps none of them, and each `trade` of a villager it drops
-    /// dropped with it.
+    /// guard's edition, so `None` keeps none of them, and each `trade` of a villager it drops and
+    /// each `raw_repeat` whose raw members it all drops dropped with them.
     #[must_use]
     pub fn branch_for(&self, edition: Option<Edition>) -> Cow<'_, Self> {
         if !self.has_edition_guards() {
@@ -45,14 +45,32 @@ impl IntentModule {
             .any(|members| any_member_of(members, holds))
     }
 
-    /// The lines of the members under an `@edition` guard for `edition`, which only its build reads.
+    /// The lines of the members `edition`'s build reads and the other edition's build drops: each
+    /// under `edition`'s guards, with what [`Self::branch_for`] drops along with it.
     #[must_use]
-    pub fn lines_guarded_for(&self, edition: Edition) -> Vec<&Span> {
-        self.guarded_members()
+    pub fn lines_read_only_by(&self, edition: Edition) -> Vec<&Span> {
+        if !self.has_edition_guards() {
+            return Vec::new();
+        }
+        let read = self.lines_read_by(Some(edition));
+        let read_by_other = self.lines_read_by(Some(edition.other()));
+        self.lines_where(|line| read.contains(line) && !read_by_other.contains(line))
+    }
+
+    /// The lines of the members some edition's build reads and a build that pins no edition drops.
+    #[must_use]
+    pub fn lines_left_out_unpinned(&self) -> Vec<&Span> {
+        if !self.has_edition_guards() {
+            return Vec::new();
+        }
+        let unpinned = self.lines_read_by(None);
+        let read: Vec<HashSet<Span>> = Edition::weighed(None)
             .into_iter()
-            .filter(|(guard, _)| *guard == edition)
-            .map(|(_, member)| &member.span)
-            .collect()
+            .map(|edition| self.lines_read_by(Some(edition)))
+            .collect();
+        self.lines_where(|line| {
+            !unpinned.contains(line) && read.iter().any(|lines| lines.contains(line))
+        })
     }
 
     /// Every member under an `@edition` guard, at any depth, with its guard, in source order.
@@ -73,6 +91,38 @@ impl IntentModule {
             .map(|s| &s.members)
             .chain(self.defs.iter().map(|d| &d.members))
             .chain(self.sites.iter().map(|s| &s.placements))
+    }
+
+    /// The line of every member, at any depth, of `edition`'s branch.
+    fn lines_read_by(&self, edition: Option<Edition>) -> HashSet<Span> {
+        let branch = self.branch_for(edition);
+        let mut lines = HashSet::new();
+        for members in branch.member_lists() {
+            for_each_member(members, &mut |member| {
+                lines.insert(member.span.clone());
+            });
+        }
+        lines
+    }
+
+    /// The line of every member, at any depth, that `keep` holds of.
+    fn lines_where(&self, keep: impl Fn(&Span) -> bool) -> Vec<&Span> {
+        let mut lines = Vec::new();
+        for members in self.member_lists() {
+            for_each_member(members, &mut |member| {
+                if keep(&member.span) {
+                    lines.push(&member.span);
+                }
+            });
+        }
+        lines
+    }
+}
+
+fn for_each_member<'a>(members: &'a [Member], visit: &mut dyn FnMut(&'a Member)) {
+    for member in members {
+        visit(member);
+        for_each_member(&member.children.members, visit);
     }
 }
 
@@ -96,25 +146,38 @@ fn keep_branch(members: &mut Vec<Member>, edition: Option<Edition>) {
     }
 }
 
-/// Drop each member of `members` under another edition's guard, at any depth, adding the `id=` of
-/// each villager among them to `dropped`.
+/// Drop each member of `members` under another edition's guard, at any depth, and each
+/// `raw_repeat` left with no raw member to write, adding the `id=` of each villager among them to
+/// `dropped`.
 fn drop_other_branches(
     members: &mut Vec<Member>,
     edition: Option<Edition>,
     dropped: &mut Vec<String>,
 ) {
-    members.retain(|member| {
-        let keep = member
+    members.retain_mut(|member| {
+        let mut keep = member
             .edition_guard
             .is_none_or(|guard| Some(guard) == edition);
+        if keep {
+            let repeats = repeats_raw(member);
+            drop_other_branches(&mut member.children.members, edition, dropped);
+            keep = !repeats || repeats_raw(member);
+        }
         if !keep {
             collect_villager_ids(std::slice::from_ref(member), dropped);
         }
         keep
     });
-    for member in members {
-        drop_other_branches(&mut member.children.members, edition, dropped);
-    }
+}
+
+/// Whether `member` is a `raw_repeat` with a raw member under it.
+fn repeats_raw(member: &Member) -> bool {
+    matches!(member.role, MemberRole::RawRepeat)
+        && member
+            .children
+            .members
+            .iter()
+            .any(|child| child.role.is_repeatable())
 }
 
 fn collect_villager_ids(members: &[Member], into: &mut Vec<String>) {

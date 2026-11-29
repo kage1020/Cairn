@@ -132,3 +132,25 @@ fn no_circuit_delays_to_nothing() {
     assert_eq!(out.diagnostics, []);
     assert_eq!(out.scoped, ScopedCircuitLayout::default());
 }
+
+/// A chain of `and`s whose first operand is a plate deferred beside walls no theme paints, so the
+/// Java `and` reading it on its rear drives nothing, nor the `and` reading that one on its rear.
+const AND_OF_A_DEFERRED_PLATE: &str = "struct s size=28x14\n  floor mat_slot=w\n  \
+    walls mat_slot=w height=3\n  pressure_plate id=p1 at=inside.back offset=1 y=2 -> sig.a\n  \
+    pressure_plate id=p2 at=inside.front offset=1 y=0 -> sig.b\n  \
+    pressure_plate id=p3 at=inside.left offset=1 y=0 -> sig.c\n  \
+    pressure_plate id=p4 at=inside.right offset=1 y=0 -> sig.d\n  \
+    logic sig.f = (sig.a and sig.b) and (sig.c and sig.d)\n  \
+    lamp id=l at=inside.back offset=10 y=0 lit_by=sig.f\n  circuit region=floor void=4\n";
+
+#[test]
+fn a_gate_whose_rear_input_reads_nothing_lays_no_buffer_on_its_net() {
+    for (edition, expected) in [
+        (Edition::Java, [0, 0, 1, 0, 0, 0]),
+        (Edition::Bedrock, [0, 0, 2, 0, 1, 0]),
+    ] {
+        let out = compile_delay(&routed(AND_OF_A_DEFERRED_PLATE, edition));
+        assert_eq!(out.diagnostics, [], "{edition:?}");
+        assert_eq!(buffers(&out.scoped.scopes[0].ir), expected, "{edition:?}");
+    }
+}

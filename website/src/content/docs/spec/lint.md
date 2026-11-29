@@ -227,7 +227,8 @@ pins to them as well. So at a target the floors refuse, the two commands name di
 `check` pins the target and reports the ids it lacks, with `E_PARTIAL_BUILD` for a scope the missing
 ids leave empty, while `compile` checks no id and reports the floor ([Versioning and
 Editions](/spec/versioning-editions/#the-declared-floor-is-enforced)). Leaving the flag off still
-lowers, with no target, and reports only the findings every target that reads their line raises
+lowers, with no target, and reports the findings every target that reads their line raises, and with
+no `--edition` either, each edition's errors when every edition refuses the source
 ([§11.3](#113-error-vs-warning)). See [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
@@ -327,7 +328,10 @@ edition-specific and comes into scope only once a pin narrows the theme to one v
 and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). A `place ...
 theme=NAME` is softened the same way only when `NAME` names the logical theme, because naming a
 variant asks about that variant's slots alone. Two placements can therefore bind one theme and
-disagree about one slot.
+disagree about one slot. The softening does not let through a source every edition refuses: when no
+other error is reported but every edition raises one, as when each variant lacks a slot the source
+reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
+them ([§11.3](#113-error-vs-warning)).
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -781,7 +785,8 @@ Every command that builds a struct's circuit reports these ([Redstone
 §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)), and most depend on the edition, so a
 command that pins none reports the ones every edition raises at the same place, once for each
 wording the editions give it, and an edition's own by the rule for its guards
-([§11.3](#113-error-vs-warning)).
+([§11.3](#113-error-vs-warning)). `cairn check` also reports each edition's errors when every
+edition refuses the source and no error is reported otherwise, by the same section's rule.
 
 | Code | Meaning |
 |---|---|
@@ -1140,13 +1145,22 @@ its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a pinn
 edition does, since the rule behind it reads no version ([Entities
 §8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,
 with that edition's guards: a finding whose span is on a line only one edition's variant reads, or
-whose span or one of whose notes' spans is on a line under that edition's guard, is that edition's
-verdict and is reported, and any other finding is reported when every edition raises it with the
-same code at the same span, once for each wording the editions give it. Where some line stands under
-a guard, resolution's findings are kept by the same rule, each edition's branch resolved with no
-variant pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT`
-([§11.1](#materials-and-targets)) holds on every line as it does in a source with no guard. A check
-with `--target` lowers once, against the target, so no finding is reported twice.
+whose span or one of whose notes' spans is on a line only that edition's build reads, is that
+edition's verdict and is reported, and any other finding is reported when every edition raises it
+with the same code at the same span, once for each wording the editions give it. The lines only an
+edition's build reads are those under its guards, with the lines indented under them, and each line
+its build keeps only along with them: a `trade` of a villager only its guards hold, and a
+`raw_repeat` whose raw members all stand under its guards ([Versioning and
+Editions](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). When no error is
+reported otherwise but every edition raises one, so that a check or build pinned to either edition
+fails, each edition's errors are reported too, each with a note naming its edition, and
+`cairn check` counts its circuit findings among them: a line two editions refuse for different
+reasons, or a source they refuse at different lines, fails the check as it fails the build for each
+edition. Where some line stands under a guard, resolution's findings are kept by the same rule, each
+edition's branch resolved with no variant pinned, so the edition-variant softening of
+`E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
+with no guard. A check with `--target` lowers once, against the target, so no finding is reported
+twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a
