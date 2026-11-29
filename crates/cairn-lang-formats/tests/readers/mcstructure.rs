@@ -9,8 +9,8 @@ use cairn_lang_formats::bedrock_structure::{
 };
 use cairn_lang_formats::data_version::{BedrockTarget, resolve_bedrock_target};
 use cairn_lang_formats::volume::StoredBlockEntity;
-use cairn_lang_nbt::NbtReadError;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
+use cairn_lang_nbt::{CompoundStream, NbtReadError, stream_bedrock_uncompressed};
 
 use crate::common::{comparator_array, examples, latest, lower_example, states_for};
 
@@ -312,6 +312,78 @@ fn one_stone_with_position_data(key: &str, entry: Compound) -> Compound {
         default.insert("block_position_data", Tag::Compound(data));
     }
     root
+}
+
+/// The bytes of [`one_stone`] with `block_position_data` holding `entries` in order, a key given
+/// twice stored twice.
+fn one_stone_storing_position_data(entries: &[(&str, Compound)]) -> Vec<u8> {
+    let stone = one_stone();
+    let with_entries = |default: &Compound, stream: &mut CompoundStream<'_, Vec<u8>>| {
+        for (name, tag) in &default.entries {
+            stream.tag(name, tag)?;
+        }
+        stream.compound("block_position_data", |data| {
+            entries
+                .iter()
+                .try_for_each(|(key, entry)| data.compound_tag(key, entry))
+        })
+    };
+    let mut bytes = Vec::new();
+    stream_bedrock_uncompressed(&mut bytes, "", |root| {
+        for (name, tag) in &stone.entries {
+            let Tag::Compound(structure) = tag else {
+                root.tag(name, tag)?;
+                continue;
+            };
+            root.compound(name, |root| {
+                for (name, tag) in &structure.entries {
+                    let Tag::Compound(palettes) = tag else {
+                        root.tag(name, tag)?;
+                        continue;
+                    };
+                    root.compound(name, |root| {
+                        palettes.entries.iter().try_for_each(|(name, tag)| {
+                            let Tag::Compound(default) = tag else {
+                                return root.tag(name, tag);
+                            };
+                            root.compound(name, |root| with_entries(default, root))
+                        })
+                    })?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })
+    .expect("the root writes");
+    bytes
+}
+
+#[test]
+fn a_position_key_stored_twice_is_refused() {
+    let mut chest = Compound::new();
+    chest.insert("id", Tag::String("Chest".to_owned()));
+    let mut entry = Compound::new();
+    entry.insert("block_entity_data", Tag::Compound(chest));
+    let once =
+        read_mcstructure(one_stone_storing_position_data(&[("0", entry.clone())]).as_slice())
+            .expect("the file reads");
+    assert_eq!(once.volume.block_entities().len(), 1);
+    let twice = one_stone_storing_position_data(&[("0", entry.clone()), ("0", entry)]);
+    let err = read_mcstructure(twice.as_slice()).expect_err("the key is stored twice");
+    assert!(
+        matches!(
+            &err,
+            McStructureReadError::StoredTwice { path }
+                if path == "structure.palette.default.block_position_data.0"
+        ),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "`structure.palette.default.block_position_data.0` is stored twice, where a compound \
+         holds each name once"
+    );
 }
 
 #[test]

@@ -236,6 +236,63 @@ fn a_tile_entity_keeps_every_field_but_its_id_and_position() {
 }
 
 #[test]
+fn a_second_tile_entity_at_one_voxel_is_refused_by_its_path() {
+    let entity = |id: &str, x: i32| {
+        let mut entity = Compound::new();
+        entity.insert("id", Tag::String(id.to_owned()));
+        for (axis, value) in [("x", x), ("y", 0), ("z", 0)] {
+            entity.insert(axis, Tag::Int(value));
+        }
+        entity
+    };
+    let mut stored = region([0, 0, 0], [2, 1, 1], vec![0]);
+    stored.insert(
+        "TileEntities",
+        Tag::List(List::of_compounds(vec![
+            entity("minecraft:chest", 1),
+            entity("minecraft:barrel", 0),
+            entity("minecraft:chest", 1),
+        ])),
+    );
+    let err = read_error(&litematic_with(7, stored));
+    assert!(
+        matches!(
+            &err,
+            LitematicReadError::DuplicatePosition { path, first: 0 }
+                if path == "Regions.r.TileEntities[2]"
+        ),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "`Regions.r.TileEntities[2]` is at block entity 0's position too, where a voxel holds \
+         one block entity"
+    );
+}
+
+#[test]
+fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
+    let mut stored = region([0, 0, 0], [1, 1, 1], vec![0]);
+    stored.insert(
+        "BlockStatePalette",
+        Tag::List(List::of_compounds(vec![
+            named("air"),
+            named("stone"),
+            named("cairn:block_1"),
+        ])),
+    );
+    let read = read_litematic(litematic_with(7, stored).as_slice()).expect("the file reads");
+    assert_eq!(
+        read.regions[0].volume.palette(),
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:stone"),
+            BlockState::bare("cairn:block_1"),
+        ]
+    );
+}
+
+#[test]
 fn fields_a_region_does_not_return_are_skipped() {
     let mut padded = region([0, 0, 0], [1, 1, 1], vec![0]);
     padded.insert(
