@@ -1,11 +1,16 @@
 //! `@cairn`, `@requires` and a part's `requires` take raw text to end of line; anywhere else the
 //! same text is refused with the error [`lex`] reports.
 
-use cairn_lang_core::ast::Header;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
+
+use cairn_lang_core::ast::{Header, Item, Module};
 use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::error::ParseError;
 use cairn_lang_core::lex::lex;
 use cairn_lang_core::{check, lower, parse};
+
+use crate::pos;
 
 /// The body under every header fixture, so the header is the only variable.
 const BODY: &str = "\ntheme t:\n  slot wall -> @stone\n";
@@ -261,4 +266,48 @@ fn a_stray_past_a_raw_value_behind_a_parse_error_is_refused() {
             "{source:?}"
         );
     }
+}
+
+/// `parse(source)`, on a thread of its own so a parse that outgrows its input fails here rather
+/// than hanging the suite.
+fn parsed_in_time(source: String) -> Result<Module, ParseError> {
+    let (tx, rx) = mpsc::channel();
+    let parsing = std::thread::spawn(move || {
+        let _ = tx.send(parse(&source));
+    });
+    match rx.recv_timeout(Duration::from_secs(30)) {
+        Ok(parsed) => parsed,
+        Err(RecvTimeoutError::Timeout) => panic!("the source was not parsed within 30 seconds"),
+        Err(RecvTimeoutError::Disconnected) => match parsing.join() {
+            Err(payload) => std::panic::resume_unwind(payload),
+            Ok(()) => panic!("the parsing thread ended without a result"),
+        },
+    }
+}
+
+/// Lines enough that a parse taking time quadratic in them runs for minutes.
+const LINES: usize = 200_000;
+
+#[test]
+fn many_unlexable_raw_values_parse_in_time_linear_in_their_number() {
+    let floors = "  requires version~=1.21\n".repeat(LINES);
+    let module = parsed_in_time(format!("def d size=3x3:\n{floors}")).expect("each floor is raw");
+    let [Item::Def { requires, .. }] = &module.items[..] else {
+        panic!("expected one `def`, got {:?}", module.items);
+    };
+    assert_eq!(requires.len(), LINES);
+
+    let headers = "@requires version~=1.21\n".repeat(LINES);
+    let module = parsed_in_time(format!("{headers}struct s size=3x3\n")).expect("each is raw");
+    assert_eq!(module.headers.len(), LINES);
+
+    let err = parsed_in_time(format!("def d size=3x3:\n  window size=\n{floors}"))
+        .expect_err("`size=` needs a value");
+    assert_eq!(
+        (err.position(), err.user_message()),
+        (
+            pos(2, 15),
+            "unexpected end of line in value position".to_owned()
+        ),
+    );
 }
