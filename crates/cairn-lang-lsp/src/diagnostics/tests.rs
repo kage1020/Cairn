@@ -218,6 +218,56 @@ fn a_line_each_edition_refuses_with_its_own_code_is_reported_for_each_edition_un
     );
 }
 
+/// Each diagnostic's code and last line of message.
+fn last_lines(diagnostics: &[lsp_types::Diagnostic]) -> Vec<(&str, &str)> {
+    diagnostics
+        .iter()
+        .map(|d| (code_of(d), d.message.lines().last().unwrap_or_default()))
+        .collect()
+}
+
+#[test]
+fn a_source_every_edition_refuses_beside_a_warning_is_reported_for_each_edition_unpinned() {
+    let source = "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n\n\
+                  def unused size=4x4:\n  walls mat_slot=wall height=3\n\n\
+                  struct room size=5x5:\n  floor mat_slot=floor\n  walls mat_slot=wall height=3\n  \
+                  item_display id=a at=1,1,1\n";
+    let raised = |edition| {
+        format!(
+            "note: raised with `cairn.edition` set to `{edition}`; every edition refuses this \
+             source, each with errors of its own"
+        )
+    };
+    let (java, bedrock) = (raised("java"), raised("bedrock"));
+    let diagnostics = compute_diagnostics(&uri(), source, &Pin::Nothing);
+    assert_eq!(
+        last_lines(&diagnostics),
+        [
+            (
+                "W_UNUSED_DEF",
+                "note: remove the def, or place an instance via `site ... place use=...`, or \
+                 build one inside a body with `place use=...` there"
+            ),
+            ("E_INVALID_MEMBER", java.as_str()),
+            ("E_PARITY_UNSUPPORTED", bedrock.as_str()),
+        ],
+    );
+}
+
+#[test]
+fn a_source_only_circuits_refuse_on_every_edition_is_left_to_cairn_check() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
+                  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+                  roof kind=flat mat_slot=wall overhang=1\n  \
+                  dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n  \
+                  lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
+                  logic sig.p = not sig.a\n  circuit region=floor void=4\n";
+    assert_eq!(
+        located(&compute_diagnostics(&uri(), source, &Pin::Nothing)),
+        []
+    );
+}
+
 #[test]
 fn an_id_no_shipped_version_declares_is_left_to_a_pinned_check() {
     let source = "theme t:\n  slot wall -> @cobblestone\n  slot roof -> @oak_stair\n\n\

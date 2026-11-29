@@ -68,8 +68,15 @@ pub(crate) fn run_check(
                 .map(Found::Circuit),
         );
     }
-    if edition.is_none() && !diagnostics.iter().any(|d| d.severity() == Severity::Error) {
-        diagnostics.extend(refused_by_every_edition(&module, &ir, true));
+    if edition.is_none() {
+        let refused = refused_by_every_edition(
+            &module,
+            &ir,
+            diagnostics.iter().map(Found::severity),
+            true,
+            &|edition| format!("raised for `--edition {edition}`"),
+        );
+        diagnostics.extend(refused);
     }
     let has_error = diagnostics.iter().any(|d| d.severity() == Severity::Error);
     let lines = LineStarts::new(&source);

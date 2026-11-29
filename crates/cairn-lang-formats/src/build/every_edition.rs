@@ -1,5 +1,5 @@
-//! The errors an unpinned check reports when every edition refuses a source the findings it keeps
-//! let through (`spec/lint` "Error vs warning").
+//! The errors an unpinned check adds when it reports no other error but every edition refuses the
+//! source (`spec/lint` "Error vs warning").
 
 use cairn_lang_core::ast::Module;
 use cairn_lang_core::check::DiagnosticNote;
@@ -11,11 +11,23 @@ use super::finding::{Finding, Found};
 use super::gate::build_diagnostics;
 use super::lowering::check_lowering;
 
-/// Each edition's errors under `cairn check --edition`, each noted with its edition, when every
-/// edition raises one; empty when some edition raises none. An edition's circuit findings count
-/// when `circuits` is set and its other findings hold no error.
+/// Each edition's errors as a check pinned to it reports them, noted with what `raised` says of
+/// that edition, or none when `reported` holds an error or some edition raises none; an edition's
+/// circuit findings count only with `circuits` and no other error.
 #[must_use]
-pub fn refused_by_every_edition(module: &Module, ir: &IntentModule, circuits: bool) -> Vec<Found> {
+pub fn refused_by_every_edition(
+    module: &Module,
+    ir: &IntentModule,
+    reported: impl IntoIterator<Item = Severity>,
+    circuits: bool,
+    raised: &dyn Fn(Edition) -> String,
+) -> Vec<Found> {
+    if reported
+        .into_iter()
+        .any(|severity| severity == Severity::Error)
+    {
+        return Vec::new();
+    }
     let mut refused = Vec::new();
     for edition in Edition::weighed(None) {
         let lowering = check_lowering(ir, Some(edition), None).diagnostics;
@@ -39,8 +51,8 @@ pub fn refused_by_every_edition(module: &Module, ir: &IntentModule, circuits: bo
         let note = DiagnosticNote {
             span: None,
             message: format!(
-                "raised for `--edition {edition}`; every edition refuses this source, each with \
-                 errors of its own"
+                "{}; every edition refuses this source, each with errors of its own",
+                raised(edition)
             ),
         };
         for error in &mut errors {

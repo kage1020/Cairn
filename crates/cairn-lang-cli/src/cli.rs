@@ -62,6 +62,10 @@ pub(crate) enum Command {
             findings follow the lowering's: the pinned edition's, at the `--target` version when \
             one is given, or without `--edition` the ones each edition raises at the same \
             place.\n\n\
+            Without `--edition`, a source every edition refuses fails even when no other error is \
+            reported: each edition's errors are reported, its lowering's or, when that raises \
+            none, its circuit's, each noted with the `--edition` that raises it (`spec/lint` \
+            \"Error vs warning\").\n\n\
             The two run-level refusals — an unshipped `--target` and a lost scope — are reported \
             on stderr and by the exit code in both formats, never as elements of the `--format \
             json` array: neither is a finding at a span in the file, and inventing one would put a \
@@ -86,11 +90,13 @@ pub(crate) enum Command {
                 (`spec/versioning-editions` \"Java / Bedrock portability\") are resolved for the \
                 picked edition specifically — a `mat_slot=X` reference to a slot only the *other* \
                 variant declares fires `E_UNRESOLVED_SLOT`. When omitted, the resolver unions slot \
-                names across both variants of one logical theme so the file passes `check` \
-                regardless of which edition it ends up compiling for. Without `--target`, \
-                lowering runs with no target for the pinned edition, or for both when none is \
-                pinned: a finding on a line only one edition's variant reads is that edition's, \
-                and any other is reported when each edition raises it at the same place.\n\n\
+                names across both variants of one logical theme, so a slot either variant \
+                declares resolves. Without `--target`, lowering runs with no target for the \
+                pinned edition, or for both when none is pinned: a finding on a line only one \
+                edition's variant reads is that edition's, and any other is reported when each \
+                edition raises it at the same place. When no other error is reported but every \
+                edition raises one, each edition's errors are reported too, since the file builds \
+                for neither.\n\n\
                 The pin also names the version table `@intended_targets` is weighed in. Without \
                 one both editions weigh it, since a floor refusing every version the same file \
                 says it is for is a mistake either way; `W_INTENDED_TARGET_UNSUPPORTED` is the one \
@@ -122,8 +128,9 @@ pub(crate) enum Command {
                 version's answer. A version the edition does not ship \
                 still lowers, against the same unpinned view `cairn lower` uses, so every finding \
                 that needs no id table is reported before the target is refused. Leaving the flag \
-                off still lowers, with no target, and reports only the findings every target that \
-                reads their line raises."
+                off still lowers, with no target, and reports the findings every target that \
+                reads their line raises, plus each edition's errors when no `--edition` is pinned \
+                and every edition refuses the file (see `--edition`)."
         )]
         target: Option<String>,
         /// Output format for the diagnostics.

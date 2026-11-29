@@ -52,15 +52,19 @@ fn findings(module: &Module, pin: &Pin) -> Vec<CoreDiagnostic> {
         check_with_intended_targets(module, &ir, edition, &Edition::weighed(edition), &tables);
     let Pin::Target(target) = pin else {
         found.extend(findings_without_target(&ir, edition, &BuiltinEditions));
-        if edition.is_none() && !found.iter().any(|d| d.severity() == Severity::Error) {
-            found.extend(
-                refused_by_every_edition(module, &ir, false)
-                    .into_iter()
-                    .filter_map(|d| match d {
-                        Found::Core(d) => Some(d),
-                        Found::Circuit(_) => None,
-                    }),
+        if edition.is_none() {
+            let refused = refused_by_every_edition(
+                module,
+                &ir,
+                found.iter().map(CoreDiagnostic::severity),
+                false,
+                &|edition| format!("raised with `cairn.edition` set to `{edition}`"),
             );
+            // Without circuits each edition's errors are its core findings alone.
+            found.extend(refused.into_iter().filter_map(|d| match d {
+                Found::Core(d) => Some(d),
+                Found::Circuit(_) => None,
+            }));
         }
         return found;
     };

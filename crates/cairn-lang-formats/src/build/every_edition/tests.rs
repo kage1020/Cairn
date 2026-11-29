@@ -1,4 +1,4 @@
-use cairn_lang_core::{lower, parse};
+use cairn_lang_core::{Severity, lower, parse};
 
 use super::*;
 
@@ -12,8 +12,8 @@ fn trophy(extra: &str) -> String {
     )
 }
 
-/// A dispenser Java refuses for its lever's quasi-connectivity and Bedrock for the lever no
-/// route reaches.
+/// A dispenser Java refuses because its lever powers only the cell above it, and Bedrock for the
+/// lever no route reaches.
 const DISPENSER: &str = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
                          floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
                          roof kind=flat mat_slot=wall overhang=1\n  \
@@ -21,18 +21,34 @@ const DISPENSER: &str = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=
                          lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
                          logic sig.p = not sig.a\n  circuit region=floor void=4\n";
 
-/// Each error [`refused_by_every_edition`] reports on `source`, as its code, the line its span
-/// starts on and its last note.
-fn refused(source: &str, circuits: bool) -> Vec<(&'static str, usize, String)> {
+/// Each error [`refused_by_every_edition`] reports on `source` beside findings of `reported`, as
+/// its code, the line its span starts on and its last note.
+fn refused_beside(
+    source: &str,
+    reported: &[Severity],
+    circuits: bool,
+) -> Vec<(&'static str, usize, String)> {
     let module = parse(source).expect("the source parses");
-    refused_by_every_edition(&module, &lower(&module), circuits)
-        .iter()
-        .map(|d| {
-            let line = source[..d.span_start()].matches('\n').count() + 1;
-            let note = d.notes().last().expect("a note").message.clone();
-            (d.code_str(), line, note)
-        })
-        .collect()
+    let raised = |edition| format!("raised for `--edition {edition}`");
+    refused_by_every_edition(
+        &module,
+        &lower(&module),
+        reported.iter().copied(),
+        circuits,
+        &raised,
+    )
+    .iter()
+    .map(|d| {
+        let line = source[..d.span_start()].matches('\n').count() + 1;
+        let note = d.notes().last().expect("a note").message.clone();
+        (d.code_str(), line, note)
+    })
+    .collect()
+}
+
+/// [`refused_beside`] with nothing else reported.
+fn refused(source: &str, circuits: bool) -> Vec<(&'static str, usize, String)> {
+    refused_beside(source, &[], circuits)
 }
 
 fn raised_for(edition: &str) -> String {
@@ -68,4 +84,69 @@ fn a_source_each_edition_refuses_at_its_own_line_reports_each_editions_circuit_e
 #[test]
 fn a_source_one_edition_builds_reports_nothing() {
     assert_eq!(refused(&trophy(" item=diamond_sword"), true), []);
+}
+
+#[test]
+fn a_warning_reported_beside_them_still_lets_each_editions_errors_through() {
+    let each = [
+        ("E_INVALID_MEMBER", 8, raised_for("java")),
+        ("E_PARITY_UNSUPPORTED", 8, raised_for("bedrock")),
+    ];
+    assert_eq!(
+        refused_beside(&trophy(""), &[Severity::Warning], true),
+        each
+    );
+    assert_eq!(
+        refused_beside(&trophy(""), &[Severity::Warning, Severity::Error], true),
+        []
+    );
+}
+
+#[test]
+fn a_source_only_the_second_edition_builds_reports_nothing() {
+    let source = "theme t_java:\n  slot stone -> @cobblestone\n  slot ft -> @cobblestone\n\n\
+                  theme t_bedrock:\n  slot stone -> @cobblestone\n  slot ft -> sign glowing=true\n\n\
+                  struct shop size=9x7\n  floor mat_slot=stone\n  walls mat_slot=stone height=4\n  \
+                  hologram id=s at=4,1,2 text=\"W\" mat_slot=ft\n";
+    assert_eq!(refused(source, true), []);
+}
+
+#[test]
+fn a_hologram_only_the_bedrock_variants_row_refuses_reports_nothing() {
+    let source = "theme t_java:\n  slot stone -> @cobblestone\n  slot ft -> text_display\n\n\
+                  theme t_bedrock:\n  slot stone -> @cobblestone\n  slot ft -> text_display\n\n\
+                  struct shop size=9x7\n  floor mat_slot=stone\n  walls mat_slot=stone height=4\n  \
+                  hologram id=s at=4,1,2 text=\"W\" mat_slot=ft\n";
+    assert_eq!(refused(source, true), []);
+}
+
+#[test]
+fn an_edition_refused_only_by_its_circuit_counts_beside_one_refused_by_its_lowering() {
+    let source = DISPENSER.replace(
+        "  logic",
+        "  item_display id=d at=1,1,1 item=diamond_sword\n  logic",
+    );
+    assert_eq!(
+        refused(&source, true),
+        [
+            ("E_NO_PORTABLE_IMPL", 8, raised_for("java")),
+            ("E_PARITY_UNSUPPORTED", 10, raised_for("bedrock")),
+        ],
+    );
+    assert_eq!(refused(&source, false), []);
+}
+
+#[test]
+fn a_slot_only_the_other_editions_variant_declares_refuses_each_edition_where_it_is_read() {
+    let source = "theme t_java:\n  slot wall -> @stone_bricks\n\n\
+                  theme t_bedrock:\n  slot roofs -> @oak_planks\n\n\
+                  struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+                  roof kind=flat mat_slot=roofs\n";
+    assert_eq!(
+        refused(source, true),
+        [
+            ("E_UNRESOLVED_SLOT", 9, raised_for("java")),
+            ("E_UNRESOLVED_SLOT", 8, raised_for("bedrock")),
+        ],
+    );
 }

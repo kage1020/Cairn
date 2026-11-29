@@ -45,6 +45,25 @@ fn a_circuit_finding_one_edition_alone_raises_is_reported_unpinned_when_each_edi
     }
 }
 
+#[test]
+fn a_warning_beside_them_still_lets_each_editions_circuit_errors_through_unpinned() {
+    let source = QUASI_CONNECTED_DISPENSER.replacen(
+        "struct",
+        "def unused size=4x4:\n  walls mat_slot=wall height=3\n\nstruct",
+        1,
+    );
+    let run = check(&source, &[]);
+    assert_eq!(run.code, Some(1), "stderr={}", run.stderr);
+    assert_stream(
+        &run.stderr,
+        &[
+            (4, 1, "warning", "W_UNUSED_DEF"),
+            (11, 3, "error", "E_NO_PORTABLE_IMPL"),
+            (12, 3, "error", "E_ROUTE_UNREACHABLE_COMPONENT"),
+        ],
+    );
+}
+
 /// The raw block only Bedrock builds stands beside the lamp, so the block that lights the lamp
 /// would power it too.
 const GUARDED_NEIGHBOUR: &str = concat!(
