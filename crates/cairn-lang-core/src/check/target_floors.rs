@@ -66,14 +66,14 @@ fn version_cap(
     pin_target: &dyn Fn(&str) -> String,
 ) -> Diagnostic {
     let mut notes = spanless(floor.inheritance().into_iter().collect());
-    if let (Some(edit), FloorOrigin::Def(name)) = (&floor.edit, &floor.origin) {
-        notes.push(DiagnosticNote {
+    if let FloorOrigin::Def(name) = &floor.origin {
+        notes.extend(floor.edits.iter().map(|edit| DiagnosticNote {
             span: Some(edit.clone()),
             message: format!(
                 "this `edit` sets `use={name}`, so the `place` it selects builds `def {name}` and \
                  inherits its floor"
             ),
-        });
+        }));
     }
     let keyword = floor.keyword();
     if let Some(lowest) = valid.first() {

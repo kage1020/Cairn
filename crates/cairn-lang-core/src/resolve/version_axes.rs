@@ -2,7 +2,7 @@
 //! ranges, per-edition portability, semantic-sensitive members, the buildable targets, and the
 //! versions worth testing a build in.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -10,7 +10,7 @@ use crate::ast::{Arg, Header, Item, ItemKind, Module, RawRequirement, Statement}
 use crate::diagnostic::RenderedDiagnostic;
 use crate::edition::Edition;
 use crate::error::{Position, Span};
-use crate::intent::{IntentModule, Member, MemberRole, guarded_lines, lower};
+use crate::intent::{EditIr, IntentModule, Member, MemberRole, guarded_lines, lower};
 use crate::version::{FloorVerdict, VersionOrder, compare_versions, parse_min_version};
 
 use super::theme_variant::{bound_theme_name, pick_variant, single_logical_theme};
@@ -529,8 +529,8 @@ fn collect_floors(module: &Module, scope: FloorScope) -> Vec<VersionFloor> {
         if let Some(parsed) = parse_min_version(requirement.as_str())
             && scope.keeps(parsed.edition)
         {
-            let edit = match origin {
-                FloorOrigin::Def(name) => edit_placing(&edited, name),
+            let edits = match origin {
+                FloorOrigin::Def(name) => instantiated.edits.get(name.as_str()).cloned(),
                 _ => None,
             };
             floors.push(VersionFloor {
@@ -538,7 +538,7 @@ fn collect_floors(module: &Module, scope: FloorScope) -> Vec<VersionFloor> {
                 edition: parsed.edition,
                 origin: origin.clone(),
                 span: span.clone(),
-                edit,
+                edits: edits.unwrap_or_default(),
             });
         }
     };
@@ -565,26 +565,14 @@ fn collect_floors(module: &Module, scope: FloorScope) -> Vec<VersionFloor> {
     floors
 }
 
-/// The first `edit` line of `edited` that selects a member and sets its `use=` to `def`.
-fn edit_placing(edited: &IntentModule, def: &str) -> Option<Span> {
-    edited
-        .edits
-        .iter()
-        .find(|edit| {
-            !edit.selected.is_empty()
-                && edit
-                    .set
-                    .get("use")
-                    .and_then(|value| value.value.as_label_str())
-                    == Some(def)
-        })
-        .map(|edit| edit.span.clone())
-}
-
 /// The parts of a module a build actually instantiates, by declared name.
 struct InstantiatedParts<'a> {
-    /// Defs some `place use=NAME` in a `site`, a `struct` or a placed def's body names.
+    /// Defs some `place use=NAME` names in a `site`, or in a `struct` or site-placed def's body
+    /// once every `edit` is applied.
     defs: HashSet<&'a str>,
+    /// For each of [`Self::defs`], the last `edit` to set `use=` on each body `place` one moved to
+    /// it, in source order.
+    edits: HashMap<&'a str, Vec<Span>>,
     /// Themes some scope binds.
     themes: HashSet<&'a str>,
 }
@@ -611,6 +599,7 @@ impl<'a> InstantiatedParts<'a> {
 
         let mut parts = Self {
             defs: HashSet::new(),
+            edits: HashMap::new(),
             themes: HashSet::new(),
         };
         let declares_a_struct = module
@@ -632,7 +621,7 @@ impl<'a> InstantiatedParts<'a> {
             let Item::Site { body, .. } = item else {
                 continue;
             };
-            parts.walk(body, &declared_defs, Some((&declared_themes, scope)));
+            parts.walk(body, &declared_defs, &declared_themes, scope);
         }
         // A body's `place` builds a def one level down, and its `theme=` binds nothing.
         let placed_from_sites = parts.defs.clone();
@@ -643,32 +632,49 @@ impl<'a> InstantiatedParts<'a> {
                 .filter(|d| placed_from_sites.contains(d.name.as_str()))
                 .map(|d| &d.members),
         );
+        let edits = PlaceEdits::of(edited);
         for members in bodies {
-            parts.place_members(members, &declared_defs);
+            parts.place_members(members, &declared_defs, &edits);
+        }
+        for spans in parts.edits.values_mut() {
+            spans.sort_by_key(|span| span.start);
+            spans.dedup();
         }
         parts
     }
 
     /// Collects the defs the `place` members of one edited body and the bodies under it name.
-    fn place_members(&mut self, members: &[Member], declared_defs: &HashSet<&'a str>) {
+    fn place_members(
+        &mut self,
+        members: &[Member],
+        declared_defs: &HashSet<&'a str>,
+        edits: &PlaceEdits<'_>,
+    ) {
         for member in members {
-            self.place_members(&member.children.members, declared_defs);
+            self.place_members(&member.children.members, declared_defs, edits);
             if matches!(member.role, MemberRole::Place)
                 && let Some(name) = member.used_def()
                 && let Some(declared) = declared_defs.get(name)
             {
                 self.defs.insert(declared);
+                if let Some(edit) = edits.moving(member, name) {
+                    self.edits
+                        .entry(declared)
+                        .or_default()
+                        .push(edit.span.clone());
+                }
             }
         }
     }
 
-    /// Collects the `place` lines of one body and the bodies under it, and the themes their
-    /// `theme=` binds among `themes` under its scope when the body is a site's.
+    /// Collects the `place` lines of one site body and the bodies under it, and the themes their
+    /// `theme=` binds among `declared_themes` under `scope`.
     fn walk(
         &mut self,
         body: &'a [Statement],
         declared_defs: &HashSet<&'a str>,
-        themes: Option<(&[&'a str], FloorScope)>,
+        declared_themes: &[&'a str],
+        scope: FloorScope,
     ) {
         for (_, statement) in guarded_lines(body) {
             let Statement::Generic {
@@ -680,7 +686,7 @@ impl<'a> InstantiatedParts<'a> {
             else {
                 continue;
             };
-            self.walk(children, declared_defs, themes);
+            self.walk(children, declared_defs, declared_themes, scope);
             if keyword != "place" {
                 continue;
             }
@@ -689,8 +695,7 @@ impl<'a> InstantiatedParts<'a> {
             {
                 self.defs.insert(declared);
             }
-            if let Some((declared_themes, scope)) = themes
-                && let Some(written) = label_arg(args, "theme")
+            if let Some(written) = label_arg(args, "theme")
                 && let Some(bound) = bound_alike(
                     declared_themes,
                     written,
@@ -703,6 +708,51 @@ impl<'a> InstantiatedParts<'a> {
                 self.themes.insert(bound);
             }
         }
+    }
+}
+
+/// A module's `edit` lines beside the `use=` each body `place` has as written.
+struct PlaceEdits<'m> {
+    edits: &'m [EditIr],
+    /// Each `place` member's `use=` as written, by the start of its line.
+    written: HashMap<usize, Option<&'m str>>,
+}
+
+impl<'m> PlaceEdits<'m> {
+    fn of(edited: &'m IntentModule) -> Self {
+        fn collect<'m>(members: &'m [Member], written: &mut HashMap<usize, Option<&'m str>>) {
+            for member in members {
+                collect(&member.children.members, written);
+                if matches!(member.role, MemberRole::Place) {
+                    written.insert(member.span.start, member.used_def());
+                }
+            }
+        }
+        let mut written = HashMap::new();
+        if let Some(as_written) = edited.as_written.as_deref() {
+            let bodies = as_written.structs.iter().map(|s| &s.members);
+            for members in bodies.chain(as_written.defs.iter().map(|d| &d.members)) {
+                collect(members, &mut written);
+            }
+        }
+        Self {
+            edits: &edited.edits,
+            written,
+        }
+    }
+
+    /// The last `edit` to set `use=` on `place`, when its line names a def other than `def`.
+    fn moving(&self, place: &Member, def: &str) -> Option<&'m EditIr> {
+        if self.written.get(&place.span.start).copied().flatten() == Some(def) {
+            return None;
+        }
+        self.edits.iter().rev().find(|edit| {
+            edit.set.contains_key("use")
+                && edit
+                    .selected
+                    .iter()
+                    .any(|line| line.start == place.span.start)
+        })
     }
 }
 
@@ -742,8 +792,9 @@ pub struct VersionFloor {
     pub origin: FloorOrigin,
     /// Byte range of the `@requires` directive or `requires` line.
     pub span: Span,
-    /// The `edit` line that sets a body placement's `use=` to the def that declares the floor.
-    pub edit: Option<Span>,
+    /// For each body `place` an `edit` moves to the def declaring the floor, the last `edit` line
+    /// that set its `use=`, in source order.
+    pub edits: Vec<Span>,
 }
 
 impl VersionFloor {

@@ -168,45 +168,123 @@ site v:
     );
 }
 
-/// A struct whose one body `place` names `line`, a `blob` def floored at 1.21.4 beside it, and
-/// `edit`.
-fn placed(line: &str, edit: &str) -> String {
+/// A `blob` def floored at 1.21.4, a struct whose body is `places`, and `edits` after it.
+fn placed(places: &str, edits: &str) -> String {
     format!(
         "theme t:\n  slot a -> @oak_planks\n\ndef blob size=1x1:\n  requires version>=1.21.4\n  \
          fill mat_slot=a from=0,0,0 to=0,0,0\n\nstruct s size=5x5:\n  walls mat_slot=a \
-         height=3\n  place use={line} at=1,1,1\n\n{edit}"
+         height=3\n{places}\n{edits}"
     )
 }
 
-#[test]
-fn an_edit_that_sets_a_body_places_use_moves_the_floor_with_the_def() {
-    let source = placed("table", "edit place[0] set use=blob\n");
-    let d = weighed(&source, "1.20.4").expect("the edited place builds the floored def");
-    assert_eq!(
-        (d.code.as_str(), slice(&source, &d)),
-        ("E_VERSION_CAP", "requires version>=1.21.4")
-    );
-    let edit = d
-        .notes
+/// Every note of `d`, the text its span covers beside its message.
+fn spanned_notes<'a>(source: &'a str, d: &'a Diagnostic) -> Vec<(Option<&'a str>, &'a str)> {
+    d.notes
         .iter()
-        .find_map(|note| note.span.clone())
-        .expect("a note at the edit");
-    assert_eq!(
-        (&source[edit], notes(&d)),
-        (
-            "edit place[0] set use=blob",
-            vec![
-                "`def blob` declares it, and every `place use=blob` inherits it",
-                "this `edit` sets `use=blob`, so the `place` it selects builds `def blob` and \
-                 inherits its floor",
-                "valid java targets: 1.21.4, 26.3",
-                "fix: --target 1.21.4, or lower the `requires` floor",
-            ]
-        ),
-    );
+        .map(|note| {
+            let at = note.span.clone().map(|span| &source[span]);
+            (at, note.message.as_str())
+        })
+        .collect()
+}
 
-    let source = placed("blob", "edit place[0] set use=table\n");
+/// `blob`'s refusal of 1.20.4 with a note at each of `edits`, which set `use=blob`.
+fn refused_with_notes_at(source: &str, edits: &[&str]) {
+    let d = weighed(source, "1.20.4").expect("a place builds the floored def");
+    let mut expected = vec![(
+        None,
+        "`def blob` declares it, and every `place use=blob` inherits it",
+    )];
+    expected.extend(edits.iter().map(|edit| {
+        (
+            Some(*edit),
+            "this `edit` sets `use=blob`, so the `place` it selects builds `def blob` and inherits \
+             its floor",
+        )
+    }));
+    expected.extend([
+        (None, "valid java targets: 1.21.4, 26.3"),
+        (None, "fix: --target 1.21.4, or lower the `requires` floor"),
+    ]);
+    assert_eq!(
+        (
+            d.code.as_str(),
+            slice(source, &d),
+            spanned_notes(source, &d)
+        ),
+        ("E_VERSION_CAP", "requires version>=1.21.4", expected),
+    );
+}
+
+#[test]
+fn an_edit_that_sets_a_body_places_use_to_a_floored_def_adds_its_floor_noted_at_the_edit() {
+    let source = placed(
+        "  place use=table at=1,1,1\n",
+        "edit place[0] set use=blob\n",
+    );
+    refused_with_notes_at(&source, &["edit place[0] set use=blob"]);
+}
+
+#[test]
+fn an_edit_that_sets_a_body_places_use_away_from_a_floored_def_frees_its_floor() {
+    let source = placed(
+        "  place use=blob at=1,1,1\n",
+        "edit place[0] set use=table\n",
+    );
     assert_eq!(weighed(&source, "1.20.4"), None, "no place builds `blob`");
+}
+
+#[test]
+fn the_note_names_the_last_edit_to_set_each_moved_places_use() {
+    let source = placed(
+        "  place id=p use=table at=1,1,1\n  place id=q use=table at=3,3,1\n",
+        "edit place[id=p] set use=other\nedit place[id=p] set use=blob\nedit place[id=q] set \
+         use=blob\n",
+    );
+    refused_with_notes_at(
+        &source,
+        &[
+            "edit place[id=p] set use=blob",
+            "edit place[id=q] set use=blob",
+        ],
+    );
+}
+
+#[test]
+fn a_floor_a_written_place_brings_notes_no_edit_a_later_edit_undid() {
+    let source = placed(
+        "  place id=p use=table at=1,1,1\n  place id=q use=blob at=3,3,1\n",
+        "edit place[id=p] set use=blob\nedit place[id=p] set use=other\n",
+    );
+    refused_with_notes_at(&source, &[]);
+}
+
+#[test]
+fn a_floor_a_written_place_brings_notes_no_edit_in_a_def_nothing_places() {
+    let source = format!(
+        "{}\ndef shed size=3x3:\n  place id=p use=table at=1,1,1\n\nedit place[id=p] set \
+         use=blob\n",
+        placed("  place use=blob at=1,1,1\n", "")
+    );
+    refused_with_notes_at(&source, &[]);
+}
+
+#[test]
+fn an_edit_that_sets_use_on_a_member_that_is_no_place_notes_nothing() {
+    let source = placed(
+        "  place use=blob at=1,1,1\n",
+        "edit walls[0] set use=blob\n",
+    );
+    refused_with_notes_at(&source, &[]);
+}
+
+#[test]
+fn an_edit_that_repeats_a_places_written_use_notes_nothing() {
+    let source = placed(
+        "  place id=p use=blob at=1,1,1\n",
+        "edit place[id=p] set use=blob\n",
+    );
+    refused_with_notes_at(&source, &[]);
 }
 
 #[test]
