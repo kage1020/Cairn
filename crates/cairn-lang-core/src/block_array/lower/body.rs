@@ -44,7 +44,7 @@ use super::written::{Written, written_members};
 pub(super) struct BodyInputs<'a> {
     /// The compile target's registry view.
     pub(super) registry: Option<&'a dyn TargetRegistry>,
-    /// The edition the build is for, or `None` for one that pins none.
+    /// The edition this lowering builds for, or `None` for the edition-neutral lowering.
     pub(super) edition: Option<Edition>,
     /// The file's defs, which a body's `place` builds ahead of the furniture library's.
     pub(super) defs: &'a [DefIr],
@@ -139,11 +139,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         written: Written::of(&written_members, interior_w, interior_h).raised_to(imported),
         patched,
         repeats,
-        openings: flattened
-            .iter()
-            .copied()
-            .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
-            .collect(),
+        openings: openings_of(&flattened),
         villagers: villagers_of(&flattened),
         paint_set: flattened.iter().map(|&(_, member)| member).collect(),
     };
@@ -172,7 +168,11 @@ pub(super) fn lower_body_to_block_array<'a>(
 
     let mut array = finished_array(dims, palette, voxels, body.source_scope, &derived);
     array.block_entities = canvas.block_entities();
-    let placed = kept_entities(&canvas, &flattened, &array, overhang, bodies, diagnostics);
+    let grid = Grid {
+        array: &array,
+        overhang,
+    };
+    let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
     if let Some(registry) = registry {
@@ -197,19 +197,18 @@ pub(super) fn lower_body_to_block_array<'a>(
 }
 
 /// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
-/// cells of `array`, whose interior starts `overhang` cells in.
+/// cells of `grid`, where the body's findings start at `raised`.
 fn kept_entities(
     canvas: &Canvas,
     flattened: &[(u32, &Member)],
-    array: &BlockArray,
-    overhang: u32,
+    grid: &Grid<'_>,
     bodies: BodyInputs<'_>,
+    raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<(u32, Entity)> {
     let mut placed = canvas.entities();
     if bodies.edition == Some(Edition::Bedrock) {
-        let grid = Grid { array, overhang };
-        refuse_taken_frame_cells(flattened, canvas, &grid, &mut placed, diagnostics);
+        refuse_taken_frame_cells(flattened, canvas, grid, &mut placed, raised, diagnostics);
     }
     placed
 }
@@ -252,6 +251,15 @@ fn placed_entities<'a>(
                 entity,
             }
         })
+        .collect()
+}
+
+/// Every `door` and `window` of `flattened`, with its index.
+fn openings_of<'a>(flattened: &[(u32, &'a Member)]) -> Vec<(u32, &'a Member)> {
+    flattened
+        .iter()
+        .copied()
+        .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
         .collect()
 }
 

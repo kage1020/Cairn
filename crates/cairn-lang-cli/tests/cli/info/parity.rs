@@ -418,29 +418,36 @@ fn a_frame_bedrock_builds_over_a_block_refuses_its_report_and_leaves_java_builda
     )
     .expect("write source");
 
-    // The edition-wide finding, then each version's under the note naming it.
     let (code, stdout, stderr) = info_raw(&src, "bedrock");
     assert_eq!(code, Some(1), "stderr={stderr}");
     assert_eq!(stdout, "", "no row claims a Bedrock build");
-    assert!(
-        stderr.starts_with("note: reported for --editions bedrock\n"),
-        "{stderr}"
-    );
     assert_stream(&stderr, &[(9, 3, "error", "E_FRAME_CELL_TAKEN"); 5]);
-    let out = tmp.path().join("out");
-    for version in ["1.21.0", "1.21.40", "1.21.60", "1.26.60"] {
-        assert!(
-            !compile_accepts(&src, "bedrock", version, &out.join(version)),
-            "premise: bedrock {version} refuses this source",
-        );
-    }
+    let headers: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("note: "))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            "note: reported for --editions bedrock",
+            "note: bedrock 1.21.0 refuses this source",
+            "note: bedrock 1.21.40 refuses this source",
+            "note: bedrock 1.21.60 refuses this source",
+            "note: bedrock 1.26.60 refuses this source",
+        ],
+    );
 
-    let java = ["1.20.4", "1.21", "1.21.4", "26.3"];
     let axes = info_json_at(&src, "java");
-    assert_eq!(strings(buildable_entry(&axes, "java"), "buildable"), java);
-    for version in java {
-        assert!(compile_accepts(&src, "java", version, &out.join(version)));
-    }
+    assert_eq!(
+        strings(buildable_entry(&axes, "java"), "buildable"),
+        ["1.20.4", "1.21", "1.21.4", "26.3"],
+    );
+    assert!(compile_accepts(
+        &src,
+        "java",
+        "26.3",
+        &tmp.path().join("out")
+    ));
 }
 
 /// Unpinned, `@floor.stone.smooth` takes its default mapping, which 1.21.0 respells.

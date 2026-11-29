@@ -523,13 +523,40 @@ fn a_frame_only_bedrock_refuses_is_reported_for_bedrock_and_where_its_guard_hold
         [("E_FRAME_CELL_TAKEN", "8:3".to_owned())],
     );
     assert_eq!(without_target(&source, Some(Edition::Java)), []);
-    assert_eq!(without_target(&source, None), [], "Java reads the line too");
+    assert_eq!(
+        without_target(&source, None),
+        [],
+        "Java reads the frame's line and raises nothing there",
+    );
 
     let guarded = framed_block("@edition bedrock\n    raw_block mat=minecraft:stone at=2,1,2");
     assert_eq!(
         positioned(&guarded, &without_target(&guarded, None)),
         [("E_FRAME_CELL_TAKEN", "9:3".to_owned())],
         "its note is on a line only Bedrock reads",
+    );
+}
+
+#[test]
+fn a_frame_in_a_stand_in_s_cell_says_a_block_holds_it() {
+    let source = "theme t:\n  slot a -> @floor.stone.smooth\n  slot b -> @wall.wood.conifer\n\n\
+                  struct room size=9x9:\n  floor mat_slot=a\n  walls mat_slot=a height=3\n  \
+                  fill mat_slot=a from=1,1,1 to=1,1,1\n  fill mat_slot=b from=4,1,4 to=4,1,4\n  \
+                  item_frame id=f at=4,1,4 facing=up\n";
+    let found = without_target(source, Some(Edition::Bedrock));
+    assert_eq!(
+        worded(source, &found),
+        [(
+            "E_FRAME_CELL_TAKEN",
+            "item_frame id=f at=4,1,4 facing=up",
+            "`item_frame` hangs `minecraft:item_frame` at 4,1,4, a cell that holds a block, and \
+             Bedrock builds an item frame as a block of its cell",
+            vec![
+                "`fill` builds a block at 4,1,4",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
+                "move the frame, or the block, to a cell of its own",
+            ],
+        )],
     );
 }
 

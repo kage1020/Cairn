@@ -103,7 +103,7 @@ pub enum DiagnosticCode {
     /// A member its own line keeps the block-array pass from building, whatever else builds.
     InvalidMember,
     /// In a Bedrock build, an `item_frame` that hangs in a cell a member built a block in, or
-    /// another frame hangs in.
+    /// another frame an earlier line hangs in.
     FrameCellTaken,
     /// A `key=` no pass read on the line it was written on.
     IgnoredArgument,

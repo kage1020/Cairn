@@ -46,7 +46,7 @@ pub(super) fn constraint_findings(
         .collect()
 }
 
-/// The array the checks read, and where its interior starts.
+/// A lowered array, and where its interior starts.
 pub(super) struct Grid<'a> {
     pub(super) array: &'a BlockArray,
     pub(super) overhang: u32,

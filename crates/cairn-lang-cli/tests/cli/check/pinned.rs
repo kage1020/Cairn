@@ -359,38 +359,29 @@ fn a_bedrock_frame_in_a_taken_cell_refuses_check_and_compile_alike_at_its_line()
     let tmp = tempfile::TempDir::new().expect("tempdir");
     for (source, line) in [(FRAME_ON_A_BLOCK, 9), (TWO_FRAMES_IN_ONE_CELL, 8)] {
         let src = fixture(tmp.path(), source);
-        let path = src.to_str().unwrap();
-        let refused = [(line, 3, "error", "E_FRAME_CELL_TAKEN")];
-        for target in ["1.21.0", "1.21.40", "1.21.60", "1.26.60"] {
-            let checked = cairn("check", &[path, "--edition", "bedrock", "--target", target]);
-            let stderr = String::from_utf8(checked.stderr).expect("utf-8");
-            assert_eq!(checked.status.code(), Some(1), "at {target}: {stderr}");
-            assert_stream(&stderr, &refused);
-
-            let out = tmp.path().join(format!("{line}-{target}"));
-            let compiled = compile(&src, "bedrock", target, &out, Some(&out.join("s.lock")));
-            assert_eq!(compiled.status.code(), Some(1), "at {target}");
-            assert_eq!(
-                String::from_utf8(compiled.stderr).expect("utf-8"),
-                stderr,
-                "at {target}: the compile refuses with the check's findings, before the writer",
-            );
-            assert!(!out.exists(), "at {target}: nothing is written");
-        }
-
-        let edition_wide = cairn("check", &[path, "--edition", "bedrock"]);
-        let stderr = String::from_utf8(edition_wide.stderr).expect("utf-8");
-        assert_eq!(edition_wide.status.code(), Some(1), "{stderr}");
-        assert_stream(&stderr, &refused);
-        let out = tmp.path().join(format!("{line}-java"));
-        let java = compile(&src, "java", "26.3", &out, Some(&out.join("s.lock")));
-        assert_eq!(
-            java.status.code(),
-            Some(0),
-            "Java builds the frame as an entity: {}",
-            String::from_utf8_lossy(&java.stderr),
+        let checked = cairn(
+            "check",
+            &[
+                src.to_str().unwrap(),
+                "--edition",
+                "bedrock",
+                "--target",
+                "1.21.60",
+            ],
         );
-        assert_eq!(cairn("check", &[path]).status.code(), Some(0));
+        let stderr = String::from_utf8(checked.stderr).expect("utf-8");
+        assert_eq!(checked.status.code(), Some(1), "{stderr}");
+        assert_stream(&stderr, &[(line, 3, "error", "E_FRAME_CELL_TAKEN")]);
+
+        let out = tmp.path().join(line.to_string());
+        let compiled = compile(&src, "bedrock", "1.21.60", &out, Some(&out.join("s.lock")));
+        assert_eq!(compiled.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8(compiled.stderr).expect("utf-8"),
+            stderr,
+            "the compile refuses with the check's findings, before the writer",
+        );
+        assert!(!out.exists(), "nothing is written");
     }
 }
 

@@ -386,7 +386,7 @@ fn a_bedrock_frame_in_a_cell_a_block_holds_is_refused_with_the_line_that_built_i
              `minecraft:cobblestone`, and Bedrock builds an item frame as a block of its cell",
             vec![
                 "`fill` builds `minecraft:cobblestone` at 2,1,2",
-                "an item frame hangs only in a cell that holds air and no other frame",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
                 "move the frame, or the block, to a cell of its own",
             ],
         )],
@@ -421,7 +421,7 @@ fn a_bedrock_frame_in_a_cell_an_earlier_line_hangs_a_frame_in_is_refused_and_tha
              in, and Bedrock builds an item frame as a block of its cell",
             vec![
                 "`item_frame` hangs `minecraft:item_frame` at 2,1,2 first",
-                "an item frame hangs only in a cell that holds air and no other frame",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
                 "move one of the two frames to a cell of its own",
             ],
         )],
@@ -443,6 +443,135 @@ fn a_bedrock_frame_in_a_cell_an_earlier_line_hangs_a_frame_in_is_refused_and_tha
             ("minecraft:item_frame".to_owned(), (2, 1, 2)),
             ("minecraft:glow_item_frame".to_owned(), (2, 1, 2)),
         ],
+    );
+}
+
+#[test]
+fn a_bedrock_frame_in_a_cell_a_later_line_builds_a_block_in_is_refused_with_that_line() {
+    let src = room(
+        "item_frame id=f at=2,1,2 facing=up\n  \
+         fill mat_slot=wall from=2,1,2 to=2,1,2",
+    );
+    let bedrock = lowered_for(&src, Edition::Bedrock);
+    assert_eq!(
+        findings(&src, &bedrock),
+        [(
+            DiagnosticCode::FrameCellTaken,
+            "item_frame id=f at=2,1,2 facing=up",
+            "`item_frame` hangs `minecraft:item_frame` at 2,1,2, a cell that holds \
+             `minecraft:cobblestone`, and Bedrock builds an item frame as a block of its cell",
+            vec![
+                "`fill` builds `minecraft:cobblestone` at 2,1,2",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
+                "move the frame, or the block, to a cell of its own",
+            ],
+        )],
+    );
+    assert_eq!(
+        noted_lines(&src, &bedrock),
+        [["fill mat_slot=wall from=2,1,2 to=2,1,2"]]
+    );
+    assert_eq!(placed(&bedrock), []);
+}
+
+#[test]
+fn a_refused_bedrock_frame_names_its_cell_as_its_line_wrote_it_under_an_overhang() {
+    let src = format!(
+        "{THEME}struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         roof kind=flat mat_slot=wall overhang=2\n  \
+         fill mat_slot=wall from=2,1,2 to=2,1,2\n  \
+         item_frame id=f at=2,1,2 facing=up\n"
+    );
+    let bedrock = lowered_for(&src, Edition::Bedrock);
+    assert_eq!(
+        findings(&src, &bedrock),
+        [(
+            DiagnosticCode::FrameCellTaken,
+            "item_frame id=f at=2,1,2 facing=up",
+            "`item_frame` hangs `minecraft:item_frame` at 2,1,2, a cell that holds \
+             `minecraft:cobblestone`, and Bedrock builds an item frame as a block of its cell",
+            vec![
+                "`fill` builds `minecraft:cobblestone` at 2,1,2",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
+                "move the frame, or the block, to a cell of its own",
+            ],
+        )],
+    );
+    assert_eq!(placed(&bedrock), []);
+}
+
+#[test]
+fn every_later_bedrock_frame_in_a_frame_s_cell_is_refused_with_the_frame_kept_there() {
+    let src = room(
+        "item_frame id=a at=2,1,2 facing=up\n  \
+         item_frame id=b at=2,1,2 facing=north\n  \
+         item_frame id=c at=2,1,2 facing=south",
+    );
+    let bedrock = lowered_for(&src, Edition::Bedrock);
+    let refused = |line| {
+        (
+            DiagnosticCode::FrameCellTaken,
+            line,
+            "`item_frame` hangs `minecraft:item_frame` at 2,1,2, a cell another frame hangs in, \
+             and Bedrock builds an item frame as a block of its cell",
+            vec![
+                "`item_frame` hangs `minecraft:item_frame` at 2,1,2 first",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
+                "move one of the two frames to a cell of its own",
+            ],
+        )
+    };
+    assert_eq!(
+        findings(&src, &bedrock),
+        [
+            refused("item_frame id=b at=2,1,2 facing=north"),
+            refused("item_frame id=c at=2,1,2 facing=south"),
+        ],
+    );
+    assert_eq!(
+        noted_lines(&src, &bedrock),
+        [
+            ["item_frame id=a at=2,1,2 facing=up"],
+            ["item_frame id=a at=2,1,2 facing=up"],
+        ],
+    );
+    assert_eq!(
+        cells(&bedrock),
+        [("minecraft:item_frame".to_owned(), (2, 1, 2))]
+    );
+}
+
+#[test]
+fn an_unread_argument_of_a_refused_bedrock_frame_says_the_frame_is_not_built() {
+    let src = room(
+        "fill mat_slot=wall from=2,1,2 to=2,1,2\n  \
+         item_frame id=f at=2,1,2 facing=up item=4",
+    );
+    let ignored = |note| {
+        (
+            DiagnosticCode::IgnoredArgument,
+            "4",
+            "`item=` must be an id such as `diamond` or `minecraft:diamond`, not integer `4`; the \
+             value was ignored",
+            vec![note],
+        )
+    };
+    let bedrock = lowered_for(&src, Edition::Bedrock);
+    let bedrock = findings(&src, &bedrock);
+    assert_eq!(
+        bedrock.iter().map(|finding| finding.0).collect::<Vec<_>>(),
+        [
+            DiagnosticCode::FrameCellTaken,
+            DiagnosticCode::IgnoredArgument
+        ],
+    );
+    assert_eq!(
+        bedrock[1],
+        ignored("this entity is not built either way — see the finding on the same line"),
+    );
+    assert_eq!(
+        findings(&src, &lowered_for(&src, Edition::Java)),
+        [ignored("the frame is hung empty")],
     );
 }
 
