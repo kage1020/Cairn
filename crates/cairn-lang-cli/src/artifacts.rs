@@ -6,7 +6,9 @@ use std::process::ExitCode;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_formats::build::artifact::{PreparedArtifact, prepare_artifact};
-use cairn_lang_formats::build::run_level::{RunLevelNote, artifact_collision, backend_refusal};
+use cairn_lang_formats::build::run_level::{
+    RunLevelMessage, RunLevelNote, artifact_collision, backend_refusal,
+};
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
 use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
@@ -91,6 +93,7 @@ pub(crate) fn prepare_artifacts<'a>(
         case,
         litematic: matches!(backend, Backend::Litematic(_)),
         seen: std::collections::HashMap::with_capacity(block_ir.structures.len()),
+        folded: std::collections::HashMap::new(),
     };
     let target = match backend {
         Backend::PerArray(target) => target,
@@ -212,12 +215,29 @@ struct Claims<'o> {
     case: NameCase,
     litematic: bool,
     seen: std::collections::HashMap<EntryLocation, (PathBuf, String)>,
+    /// Under `litematic`, each file name folded to lower case, which no resolver check compares
+    /// for a site (`spec/ecosystem-interop` "Litematica").
+    folded: std::collections::HashMap<String, (PathBuf, String)>,
 }
 
 impl Claims<'_> {
     /// Where `scope`'s artifact `file_name` goes, refused when an earlier scope's goes there too.
     fn claim(&mut self, scope: &str, file_name: &str) -> Result<PathBuf, PrepareRefusal> {
         let path = artifact_path(self.out_dir, scope, file_name)?;
+        if self.litematic {
+            let claimed = (path.clone(), scope.to_owned());
+            if let Some((first_path, first)) = self.folded.insert(file_name.to_lowercase(), claimed)
+                && first_path != path
+            {
+                return Err(PrepareRefusal::Collision(ArtifactCollision {
+                    first,
+                    first_path,
+                    scope: scope.to_owned(),
+                    path,
+                    litematic: true,
+                }));
+            }
+        }
         // Distinct scope keys can name one file, and the resolver's `E_OUTPUT_NAME_COLLISION`
         // sees only resolved scopes.
         let location = entry_location(&path, self.case).map_err(|err| {
@@ -247,13 +267,13 @@ impl Claims<'_> {
 /// Why [`prepare_artifacts`] refused.
 #[derive(Debug)]
 pub(crate) enum PrepareRefusal {
-    /// Two scopes name one directory entry; the caller prints it.
+    /// Two scopes would write one file; the caller prints it.
     Collision(ArtifactCollision),
     /// Any other refusal, already printed, with its exit code.
     Other(ExitCode),
 }
 
-/// Two scopes whose artifacts are one directory entry, the one that claimed it first leading.
+/// Two scopes whose artifacts would be one file, the one that claimed it first leading.
 #[derive(Debug)]
 pub(crate) struct ArtifactCollision {
     first: String,
@@ -264,9 +284,13 @@ pub(crate) struct ArtifactCollision {
 }
 
 impl ArtifactCollision {
-    /// Print the refusal, with a note on the fix when the collision is one of a format or of a
-    /// case-folding file system.
+    /// Print [`Self::message`].
     pub(crate) fn report(&self) {
+        report_structure_message(&self.message());
+    }
+
+    /// The refusal, with a note on the fix when the collision is one of a format or of letter case.
+    fn message(&self) -> RunLevelMessage {
         let Self {
             first,
             first_path,
@@ -275,23 +299,38 @@ impl ArtifactCollision {
             litematic,
         } = self;
         let mut refusal = artifact_collision(&path.display().to_string(), first, scope);
-        // Only a site written as one `.litematic` takes a name a struct can also have.
-        let site = first.starts_with("site::") || scope.starts_with("site::");
-        if *litematic && site && first_path == path {
-            refusal.notes.push(RunLevelNote::note(
-                "rename the site or the struct, or compile with `--structure-format nbt`, which \
-                 writes the site as a file per placement",
-            ));
-        }
+        let sites = [first, scope]
+            .iter()
+            .filter(|key| key.starts_with("site::"))
+            .count();
+        // Under `nbt` a struct still writes the one file its name gives; a site writes one per
+        // placement.
+        let format_fix = (*litematic && sites > 0).then_some(if sites == 2 {
+            "rename one of the sites, or compile with `--structure-format nbt`, which writes each \
+             site as a file per placement"
+        } else {
+            "rename the site or the struct, or compile with `--structure-format nbt`, which writes \
+             the site as a file per placement"
+        });
         if first_path != path {
-            refusal.notes.push(RunLevelNote::note(format!(
-                "`{}` and `{}` name one file on this file system; rename one of the scopes so \
-                 their names differ by more than case",
-                first_path.display(),
-                path.display(),
-            )));
+            let (first_shown, shown) = (first_path.display(), path.display());
+            let why = if *litematic {
+                format!(
+                    "`{first_shown}` and `{shown}` differ only in case, which makes them one file \
+                     on the case-insensitive file systems macOS and Windows use by default"
+                )
+            } else {
+                format!("`{first_shown}` and `{shown}` name one file on this file system")
+            };
+            refusal.notes.push(RunLevelNote::note(match format_fix {
+                Some(_) => why,
+                None => format!(
+                    "{why}; rename one of the scopes so their names differ by more than case"
+                ),
+            }));
         }
-        report_structure_message(&refusal);
+        refusal.notes.extend(format_fix.map(RunLevelNote::note));
+        refusal
     }
 }
 
