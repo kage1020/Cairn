@@ -1,6 +1,7 @@
 //! Stage 3 of `spec/redstone` "Place-and-route": measures the strength each net's dust carries to
 //! every input it feeds, from each part that drives it alone, and puts a repeater in the dust
-//! wherever an input would read less than it needs.
+//! wherever an input would read less than it needs, save on a net whose driver passes on a reading
+//! of 0.
 
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -29,8 +30,8 @@ pub struct DelayOutput {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Puts the buffer repeaters every circuit of `routed` needs, leaving out one where some input
-/// cannot be reached at the strength it needs.
+/// Puts the buffer repeaters every circuit of `routed` needs, leaving out one where some input on
+/// a net its driver powers cannot be reached at the strength it needs.
 ///
 /// # Panics
 ///
@@ -115,8 +116,8 @@ fn sink_index_of(layout: &CircuitLayout, tile: usize, port: crate::tile::TilePor
         .unwrap_or(0)
 }
 
-/// The dust each part driving `net` powers on its own, and the strength it holds there; none for
-/// a part that passes on a reading of 0, which carries nothing to measure.
+/// The dust each part of the tile driving `net` powers on its own and the strength it holds
+/// there, or nothing where that tile passes on a rear input reading 0.
 fn sources(
     layout: &CircuitLayout,
     net: usize,
