@@ -92,7 +92,7 @@ fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnos
             .into_iter()
             .map(|edition| EditionFindings {
                 found: crate::resolve::findings_on_branch(ir, edition),
-                guarded: ir.lines_guarded_for(edition),
+                own_lines: ir.lines_read_only_by(edition),
                 themes: Vec::new(),
             })
             .collect(),
