@@ -9,6 +9,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote, Severity};
 use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::{DefIr, Member, MemberRole, Size, patched_actuator, role_of};
+use crate::prose::and_list;
 use crate::resolve::ScopeResolution;
 
 use crate::block_array::geometry::Declared;
@@ -34,8 +35,8 @@ use super::members::{MemberDisposition, StructCtx, flatten_members, member_dispo
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
 use super::place::reads_a_slot;
-use super::repeat::{imported_rows, is_imported};
-use super::sizing::{max_roof_extra_height, max_roof_overhang, max_wall_top, painting_walls};
+use super::repeat::is_imported;
+use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{Written, written_members};
 
@@ -106,18 +107,18 @@ pub(super) fn lower_body_to_block_array<'a>(
             body.header_span,
         ));
     }
-    let overhang = max_roof_overhang(&flattened, diagnostics);
+    let raisers = Raisers::of(&flattened, &repeats, (interior_w, interior_h), diagnostics);
+    let (overhang, roof_extra, imported) = (raisers.overhang(), raisers.rise(), raisers.imported());
     // One walk over the walls, read twice, so the volume and the carve see one list.
     let painting_walls: Vec<(u32, u32)> =
         painting_walls(&flattened, scope, registry, theme_missing).collect();
     let max_wall_top = max_wall_top(&painting_walls);
     let wall_column = WallColumn::from_walls(painting_walls.iter().copied());
-    let roof_extra = max_roof_extra_height(&flattened, interior_w, interior_h, overhang);
-    let imported = imported_rows(&flattened, &repeats);
     let height = 1u32.saturating_add(max_wall_top).saturating_add(roof_extra);
     let dims = body_dims(interior_w, interior_h, overhang, height.max(imported));
     if !dims.fits_volume_budget() {
-        diagnostics.push(diag_structure_too_large(&body, dims));
+        let walls = tallest_walls(&flattened, scope, registry, theme_missing);
+        diagnostics.push(diag_structure_too_large(&body, &raisers, walls));
         return None;
     }
     let mut palette = ScopePalette::with_capacity(palette_capacity);
@@ -767,22 +768,123 @@ fn diag_palette_too_large(
     }
 }
 
-/// The scope asked for more voxels than [`MAX_STRUCTURE_VOLUME`] allows.
-fn diag_structure_too_large(body: &BodyDescriptor<'_>, dims: Dims) -> Diagnostic {
+/// The scope asked for more voxels than [`MAX_STRUCTURE_VOLUME`] allows, with the exact extent
+/// `raisers` and the tallest `walls` set and a note naming what sets each axis.
+fn diag_structure_too_large(
+    body: &BodyDescriptor<'_>,
+    raisers: &Raisers<'_>,
+    walls: Option<(&Member, u32, u32)>,
+) -> Diagnostic {
+    let past_the_maximum = |voxels: Option<u128>| {
+        voxels
+            .and_then(|voxels| usize::try_from(voxels).ok())
+            .is_none_or(|voxels| voxels > MAX_STRUCTURE_VOLUME)
+    };
+    let size = format!("`size={}x{}`", body.size.w, body.size.h);
+    let widest = raisers.widest.filter(|&(_, overhang)| overhang > 0);
+    let widened =
+        |side: u32| u128::from(side) + 2 * u128::from(widest.map_or(0, |(_, overhang)| overhang));
+    let (x, z) = (widened(body.size.w.get()), widened(body.size.h.get()));
+    let mut notes = vec![match widest {
+        Some((roof, overhang)) => DiagnosticNote {
+            span: Some(roof.span.clone()),
+            message: format!("X and Z are {size} and twice this roof's `overhang={overhang}`"),
+        },
+        None => DiagnosticNote {
+            span: None,
+            message: format!("X and Z are {size}"),
+        },
+    }];
+    let (extent, fix) = if past_the_maximum(x.checked_mul(z)) {
+        let fix = if widest.is_some() {
+            "shrink `size=` or the roof's `overhang=`"
+        } else {
+            "shrink `size=`"
+        };
+        (
+            format!("a footprint of {x}x{z} voxels, whose base row alone is"),
+            fix,
+        )
+    } else {
+        let (y, raised_by) = height_of(raisers, walls);
+        notes.extend(raised_by);
+        (
+            format!("an extent of {x}x{y}x{z} voxels,"),
+            "reduce whichever of these is out of scale",
+        )
+    };
+    notes.push(DiagnosticNote {
+        span: None,
+        message: fix.to_owned(),
+    });
     Diagnostic {
         code: DiagnosticCode::StructureTooLarge,
         span: body.header_span.clone(),
         primary: format!(
-            "`{}` derives a {}x{}x{} voxel extent, past the \
-             {MAX_STRUCTURE_VOLUME}-voxel maximum; block-array lowering skipped it",
-            body.scope_label, dims.x, dims.y, dims.z,
+            "`{}` derives {extent} past the {MAX_STRUCTURE_VOLUME}-voxel maximum; block-array \
+             lowering skipped it",
+            body.scope_label,
         ),
-        notes: vec![DiagnosticNote {
-            span: None,
-            message: "the extent is derived from `size=` plus the tallest `height=` \
-                      and the largest `overhang=`; reduce whichever of those is out of scale"
-                .to_owned(),
-        }],
+        notes,
         data: None,
     }
+}
+
+/// The `y` extent `raisers` and the tallest `walls` set, exactly, and the note at the member that
+/// sets it.
+fn height_of(
+    raisers: &Raisers<'_>,
+    walls: Option<(&Member, u32, u32)>,
+) -> (u128, Option<DiagnosticNote>) {
+    let at = |member: &Member, message: String| DiagnosticNote {
+        span: Some(member.span.clone()),
+        message,
+    };
+    let rows = |count: u32| match count {
+        1 => "1 row".to_owned(),
+        _ => format!("{count} rows"),
+    };
+    let wall_top = walls.map_or(0, |(_, y_offset, h)| u128::from(y_offset) + u128::from(h));
+    let rise = raisers.roof.filter(|&(_, rise)| rise > 0);
+    let built = 1 + wall_top + rise.map_or(0, |(_, rise)| u128::from(rise));
+    if let Some(raw) = raisers.raw.filter(|raw| raw.rows > built) {
+        let row = raw.rows - 1;
+        let names = if raw.repeat.repeats() {
+            format!(
+                "the last of this imported raw member's {} lands on row {row}",
+                raw.repeat.copies(),
+            )
+        } else {
+            format!("this imported raw member names row {row}")
+        };
+        let level = match raw.y_offset {
+            0 => String::new(),
+            y => format!(", counting `level y={y}`"),
+        };
+        let note = at(raw.member, format!("Y is {}, as {names}{level}", raw.rows));
+        return (raw.rows, Some(note));
+    }
+    let note = match (walls, rise) {
+        (Some((walls, y_offset, h)), rise) => {
+            let mut parts = vec!["the base row".to_owned()];
+            if y_offset > 0 {
+                parts.push(format!("`level y={y_offset}`"));
+            }
+            parts.push(format!("these walls' `height={h}`"));
+            if let Some((_, rise)) = rise {
+                parts.push(format!("the {} the roof over them rises", rows(rise)));
+            }
+            let parts = and_list(&parts).expect("the base row and the walls are listed");
+            Some(at(walls, format!("Y is {built}: {parts}")))
+        }
+        (None, Some((roof, rise))) => Some(at(
+            roof,
+            format!(
+                "Y is {built}: the base row and the {} this roof rises",
+                rows(rise)
+            ),
+        )),
+        (None, None) => None,
+    };
+    (built, note)
 }

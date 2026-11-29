@@ -269,8 +269,30 @@ pub(super) fn origin_refusal(member: &Member) -> Option<Diagnostic> {
     ))
 }
 
-/// The `y` extent the imported raw members of `flattened` reach with every copy, `0` with none.
-pub(super) fn imported_rows(flattened: &[(u32, &Member)], repeats: &Repeats) -> u32 {
+/// The imported raw member whose rows reach highest, which sets the `y` extent it reaches.
+#[derive(Clone, Copy)]
+pub(super) struct HighestImport<'a> {
+    pub(super) member: &'a Member,
+    /// The offset of the `level` it is written under, `0` in the body.
+    pub(super) y_offset: u32,
+    /// One more than the highest row it names with every copy.
+    pub(super) rows: u128,
+    pub(super) repeat: Repeat,
+}
+
+impl HighestImport<'_> {
+    /// The `y` extent it reaches, saturating at `u32::MAX`.
+    pub(super) fn extent(self) -> u32 {
+        u32::try_from(self.rows).unwrap_or(u32::MAX)
+    }
+}
+
+/// The imported raw member of `flattened` whose rows reach highest with every copy, the first of
+/// a tie, or `None` with none.
+pub(super) fn highest_import<'a>(
+    flattened: &[(u32, &'a Member)],
+    repeats: &Repeats,
+) -> Option<HighestImport<'a>> {
     flattened
         .iter()
         .filter(|(_, member)| member.role.is_repeatable() && is_imported(member))
@@ -292,12 +314,20 @@ pub(super) fn imported_rows(flattened: &[(u32, &Member)], repeats: &Repeats) -> 
                 .get(&member.span.start)
                 .copied()
                 .unwrap_or(Repeat::ONCE);
-            let rows = top
-                .saturating_add(repeat.reach().1)
-                .saturating_add(u64::from(y_offset))
-                .saturating_add(1);
-            Some(u32::try_from(rows).unwrap_or(u32::MAX))
+            // A row near `i64::MAX` with its copies' reach passes `u64`.
+            let rows = u128::from(top) + u128::from(repeat.reach().1) + u128::from(y_offset) + 1;
+            Some(HighestImport {
+                member,
+                y_offset,
+                rows,
+                repeat,
+            })
         })
-        .max()
-        .unwrap_or(0)
+        .reduce(|highest, next| {
+            if next.rows > highest.rows {
+                next
+            } else {
+                highest
+            }
+        })
 }

@@ -1,4 +1,4 @@
-//! How the `walls` and `roof` members of a paint set size its volume.
+//! How the `walls`, `roof` and imported raw members of a paint set size its volume.
 
 use crate::diagnostic::Diagnostic;
 use crate::intent::{Member, MemberRole};
@@ -8,8 +8,59 @@ use crate::block_array::args::{diag_invalid_member, nonneg_int_or_ignore};
 use crate::block_array::material::TargetRegistry;
 
 use super::members::member_will_paint;
+use super::repeat::{HighestImport, Repeats, highest_import};
 use super::roof_kind::{roof_draws, roof_rise};
 use super::written::height_value;
+
+/// The roofs and imported raw members that set a body's extent past its `size=` and its walls,
+/// which the finding refusing the extent names (`spec/compilation` "Level grouping and volume
+/// derivation").
+pub(super) struct Raisers<'a> {
+    /// The roof with the largest `overhang=`, and that overhang.
+    pub(super) widest: Option<(&'a Member, u32)>,
+    /// The roof that rises most over the walls, and its rise.
+    pub(super) roof: Option<(&'a Member, u32)>,
+    pub(super) raw: Option<HighestImport<'a>>,
+}
+
+impl<'a> Raisers<'a> {
+    /// The raisers of `flattened` on an `interior_w` by `interior_h` interior, reporting an
+    /// unreadable `overhang=` on every roof.
+    pub(super) fn of(
+        flattened: &[(u32, &'a Member)],
+        repeats: &Repeats,
+        (interior_w, interior_h): (u32, u32),
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Self {
+        let widest = widest_roof(flattened, diagnostics);
+        let overhang = widest.map_or(0, |(_, overhang)| overhang);
+        Self {
+            widest,
+            roof: tallest_roof(flattened, interior_w, interior_h, overhang),
+            raw: highest_import(flattened, repeats),
+        }
+    }
+
+    /// The largest `overhang=` of a roof that draws, `0` with none.
+    pub(super) fn overhang(&self) -> u32 {
+        self.widest.map_or(0, |(_, overhang)| overhang)
+    }
+
+    /// The tallest rise of a roof that draws, `0` with none.
+    pub(super) fn rise(&self) -> u32 {
+        self.roof.map_or(0, |(_, rise)| rise)
+    }
+
+    /// The `y` extent the imported raw members reach, saturating at `u32::MAX`, `0` with none.
+    pub(super) fn imported(&self) -> u32 {
+        self.raw.map_or(0, HighestImport::extent)
+    }
+}
+
+/// The first of `terms` with the largest value, or `None` with none.
+fn largest<'a>(terms: impl Iterator<Item = (&'a Member, u32)>) -> Option<(&'a Member, u32)> {
+    terms.reduce(|largest, next| if next.1 > largest.1 { next } else { largest })
+}
 
 /// Highest wall row across `(y_offset, height)` pairs, `0` with none.
 pub(super) fn max_wall_top(walls: &[(u32, u32)]) -> u32 {
@@ -32,54 +83,84 @@ pub(super) fn painting_walls<'a>(
     registry: Option<&'a dyn TargetRegistry>,
     theme_missing: bool,
 ) -> impl Iterator<Item = (u32, u32)> + 'a {
+    painting_wall_members(flattened, scope, registry, theme_missing)
+        .map(|(_, y_offset, h)| (y_offset, h))
+}
+
+/// The [`painting_walls`] member whose top row is highest, the first of a tie, with its pair.
+pub(super) fn tallest_walls<'a>(
+    flattened: &'a [(u32, &'a Member)],
+    scope: Option<&'a ScopeResolution>,
+    registry: Option<&'a dyn TargetRegistry>,
+    theme_missing: bool,
+) -> Option<(&'a Member, u32, u32)> {
+    let top = |(_, y_offset, h): (&Member, u32, u32)| u64::from(y_offset) + u64::from(h);
+    painting_wall_members(flattened, scope, registry, theme_missing).reduce(|tallest, next| {
+        if top(next) > top(tallest) {
+            next
+        } else {
+            tallest
+        }
+    })
+}
+
+/// Every walls member of `flattened` that will stand and paint, with its pair.
+fn painting_wall_members<'a>(
+    flattened: &'a [(u32, &'a Member)],
+    scope: Option<&'a ScopeResolution>,
+    registry: Option<&'a dyn TargetRegistry>,
+    theme_missing: bool,
+) -> impl Iterator<Item = (&'a Member, u32, u32)> + 'a {
     flattened
         .iter()
         .filter(|(_, m)| matches!(m.role, MemberRole::Walls))
         .filter(move |(_, m)| member_will_paint(m, scope, registry, theme_missing))
-        .filter_map(|(y_offset, m)| height_value(m).map(|h| (*y_offset, h)))
+        .filter_map(|&(y_offset, m)| height_value(m).map(|h| (m, y_offset, h)))
 }
 
-/// Largest `overhang=` across the roofs that draw, reporting an unreadable one on every roof.
+/// The roof that draws with the largest `overhang=`, the first of a tie, and that overhang,
+/// reporting an unreadable one on every roof.
 ///
 /// The one reader that reports `overhang=`, so a value not checked here is reported nowhere.
-pub(super) fn max_roof_overhang(
-    flattened: &[(u32, &Member)],
+fn widest_roof<'a>(
+    flattened: &[(u32, &'a Member)],
     diagnostics: &mut Vec<Diagnostic>,
-) -> u32 {
-    flattened
-        .iter()
-        .map(|(_, m)| *m)
-        .filter(|m| matches!(m.role, MemberRole::Roof))
-        .filter_map(|m| {
-            let draws = roof_draws(m);
-            let consequence = if draws.is_some() {
-                "the roof is drawn flush with the wall line"
-            } else {
-                "this roof draws nothing either way — see the finding on the same line"
-            };
-            let read = nonneg_int_or_ignore(m, "overhang", consequence, diagnostics);
-            draws.and(read)
-        })
-        .max()
-        .unwrap_or(0)
+) -> Option<(&'a Member, u32)> {
+    largest(
+        flattened
+            .iter()
+            .map(|(_, m)| *m)
+            .filter(|m| matches!(m.role, MemberRole::Roof))
+            .filter_map(|m| {
+                let draws = roof_draws(m);
+                let consequence = if draws.is_some() {
+                    "the roof is drawn flush with the wall line"
+                } else {
+                    "this roof draws nothing either way — see the finding on the same line"
+                };
+                let read = nonneg_int_or_ignore(m, "overhang", consequence, diagnostics);
+                draws.and(read).map(|overhang| (m, overhang))
+            }),
+    )
 }
 
-/// Tallest rise of any roof that draws, measured on the overhang-inflated box.
-pub(super) fn max_roof_extra_height(
-    flattened: &[(u32, &Member)],
+/// The roof that draws with the tallest rise, the first of a tie, and that rise, measured on the
+/// overhang-inflated box.
+fn tallest_roof<'a>(
+    flattened: &[(u32, &'a Member)],
     interior_w: u32,
     interior_h: u32,
     overhang: u32,
-) -> u32 {
+) -> Option<(&'a Member, u32)> {
     let roof_w = interior_w.saturating_add(overhang.saturating_mul(2));
     let roof_h = interior_h.saturating_add(overhang.saturating_mul(2));
-    flattened
-        .iter()
-        .map(|(_, m)| *m)
-        .filter(|m| matches!(m.role, MemberRole::Roof))
-        .filter_map(|m| roof_rise(m, roof_w, roof_h))
-        .max()
-        .unwrap_or(0)
+    largest(
+        flattened
+            .iter()
+            .map(|(_, m)| *m)
+            .filter(|m| matches!(m.role, MemberRole::Roof))
+            .filter_map(|m| roof_rise(m, roof_w, roof_h).map(|rise| (m, rise))),
+    )
 }
 
 /// The note on a `walls` refused for its `height=`, saying what one is.
