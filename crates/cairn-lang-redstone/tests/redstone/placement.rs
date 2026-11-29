@@ -481,16 +481,16 @@ fn actuators_out_of_reach() -> [Unreachable; 7] {
             refused: &[
                 (
                     "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
-                    "the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power the component beside that block too",
+                    "the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power what stands beside that block too",
                     &["lamp id=n at=inside.left offset=5 y=0 lit_by=sig.b"],
                 ),
                 (
                     "lamp id=n at=inside.left offset=5 y=0 lit_by=sig.b",
-                    "the lamp `n` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power the component beside that block too",
+                    "the lamp `n` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power what stands beside that block too",
                     &["lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a"],
                 ),
             ],
-            fix: "Fix: move it, or the component beside the block under it, so that no other actuator, Tier 0 part or raw member touches that block",
+            fix: "Fix: move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
         },
         Unreachable {
             body: "  lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
@@ -498,10 +498,10 @@ fn actuators_out_of_reach() -> [Unreachable; 7] {
                    raw_block mat=minecraft:stone at=2,0,4\n",
             refused: &[(
                 "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
-                "the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power the component beside that block too",
+                "the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power what stands beside that block too",
                 &["raw_block mat=minecraft:stone at=2,0,4"],
             )],
-            fix: "Fix: move it, or the component beside the block under it, so that no other actuator, Tier 0 part or raw member touches that block",
+            fix: "Fix: move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
         },
         Unreachable {
             body: "  lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
@@ -509,10 +509,10 @@ fn actuators_out_of_reach() -> [Unreachable; 7] {
                    redstone_dust at=2,0,4\n",
             refused: &[(
                 "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
-                "the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power the component beside that block too",
+                "the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power what stands beside that block too",
                 &["redstone_dust at=2,0,4"],
             )],
-            fix: "Fix: move it, or the component beside the block under it, so that no other actuator, Tier 0 part or raw member touches that block",
+            fix: "Fix: move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
         },
     ]
 }
@@ -552,6 +552,116 @@ fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason()
                 })
                 .collect();
             assert_eq!(findings(&source, &out.diagnostics), expected, "{source}");
+        }
+    }
+}
+
+/// A room with a lamp in its floor row and `beside` the line of a member, bound to `@{token}`
+/// through the slot `b`, that lays a block beside the lamp.
+fn lamp_beside(token: &str, beside: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @oak_planks\n  slot b -> @{token}\n\n\
+         struct room size=15x11\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         door id=d side=front at=center\n  \
+         lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
+         lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a\n  \
+         {beside}\n  circuit region=floor void=3\n"
+    )
+}
+
+#[test]
+fn an_actuator_beside_or_under_a_block_that_power_moves_is_refused_whatever_member_lays_it() {
+    let both = [Edition::Java, Edition::Bedrock].as_slice();
+    let bedrock = [Edition::Bedrock].as_slice();
+    let cases = [
+        (
+            "oak_trapdoor",
+            "trapdoor id=h at=inside.left offset=5 y=0 mat_slot=b",
+            [Edition::Java, Edition::Bedrock].as_slice(),
+        ),
+        (
+            "note_block",
+            "fill mat_slot=b from=2,0,4 to=2,0,4",
+            &[Edition::Java, Edition::Bedrock],
+        ),
+        (
+            "redstone_lamp",
+            "floor mat_slot=b from=2,0,3 to=3,0,5",
+            &[Edition::Java, Edition::Bedrock],
+        ),
+        ("note_block", "fill mat_slot=b from=1,1,4 to=1,1,4", both),
+        ("redstone_wire", "fill mat_slot=b from=2,0,4 to=2,0,4", both),
+        ("piglin_head", "fill mat_slot=b from=2,0,4 to=2,0,4", both),
+        ("noteblock", "fill mat_slot=b from=2,0,4 to=2,0,4", bedrock),
+        ("trapdoor", "fill mat_slot=b from=2,0,4 to=2,0,4", bedrock),
+        (
+            "golden_rail",
+            "fill mat_slot=b from=2,0,4 to=2,0,4",
+            bedrock,
+        ),
+        (
+            "unpowered_repeater",
+            "fill mat_slot=b from=2,0,4 to=2,0,4",
+            bedrock,
+        ),
+        (
+            "lit_redstone_lamp",
+            "fill mat_slot=b from=2,0,4 to=2,0,4",
+            bedrock,
+        ),
+        (
+            "underwater_tnt",
+            "fill mat_slot=b from=2,0,4 to=2,0,4",
+            bedrock,
+        ),
+    ];
+    for (token, beside, editions) in cases {
+        let source = lamp_beside(token, beside);
+        for &edition in editions {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [(
+                    "E_ROUTE_UNREACHABLE_COMPONENT",
+                    "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
+                    "struct=room: the lamp `m` at y=0 cannot reach the circuit under the floor: the block that drives it from under the floor would power what stands beside that block too".to_owned(),
+                    vec![
+                        (
+                            Some(beside),
+                            "the block that drives it touches this member, which it would power too"
+                                .to_owned(),
+                        ),
+                        (
+                            None,
+                            "Fix: move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block".to_owned(),
+                        ),
+                    ],
+                )],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+#[test]
+fn an_actuator_beside_a_block_that_only_gives_power_or_that_power_does_not_move_is_placed() {
+    let cases = [
+        (
+            "redstone_block",
+            [Edition::Java, Edition::Bedrock].as_slice(),
+        ),
+        ("lever", &[Edition::Java, Edition::Bedrock]),
+        ("waxed_lightning_rod", &[Edition::Java, Edition::Bedrock]),
+        ("noteblock", &[Edition::Java]),
+        ("trapdoor", &[Edition::Java]),
+    ];
+    for (token, editions) in cases {
+        let source = lamp_beside(token, "fill mat_slot=b from=2,0,4 to=2,0,4");
+        for &edition in editions {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [],
+                "{edition:?}\n{source}",
+            );
         }
     }
 }
@@ -991,4 +1101,43 @@ fn multiple_scopes_place_independently() {
     assert_eq!(names, ["alpha"], "beta declares no reservation");
     let codes: Vec<&str> = out.diagnostics.iter().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, ["E_NO_CIRCUIT_REGION"]);
+}
+
+#[test]
+fn an_actuator_over_a_floor_of_a_block_that_power_moves_is_refused_and_a_sensor_is_placed() {
+    let source = floored("@command_block");
+    let refused = |line: &'static str, named: &str| -> Finding<'static> {
+        (
+            "E_ROUTE_UNREACHABLE_COMPONENT",
+            line,
+            format!(
+                "struct=room: {named} at y=1 cannot reach the circuit under the floor: the block \
+                 that drives it from under the floor would power what stands beside that block too"
+            ),
+            vec![
+                (
+                    Some("floor mat_slot=fl"),
+                    "the block that drives it touches this member, which it would power too"
+                        .to_owned(),
+                ),
+                (
+                    None,
+                    "Fix: move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block".to_owned(),
+                ),
+            ],
+        )
+    };
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(&source, &placement_of(&source, edition).diagnostics),
+            [
+                refused(
+                    "lamp id=m at=inside.left offset=4 y=1 lit_by=sig.b",
+                    "the lamp `m`"
+                ),
+                refused("door id=d side=front at=center", "the door `d`"),
+            ],
+            "{edition:?}",
+        );
+    }
 }

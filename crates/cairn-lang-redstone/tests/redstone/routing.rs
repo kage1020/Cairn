@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use cairn_lang_core::block_array::{BlockArrayIr, Face, ResolvedBlock};
+use cairn_lang_core::block_array::{BlockArrayIr, Face};
 use cairn_lang_core::intent::{Actuator, SENSOR_HOSTS};
 use cairn_lang_core::{Edition, lower, parse};
 use cairn_lang_redstone::geometry::Voxel;
@@ -32,20 +32,93 @@ struct reach size=40x6
   circuit region=floor void=4
 ";
 
+/// [`FLOOR_ROW`] with a row of `@{token}` laid at height `y` over where the lever's wire would run.
+fn floor_row_with(token: &str, y: u32) -> String {
+    FLOOR_ROW
+        .replace(
+            "  slot wall -> @oak_planks\n",
+            &format!("  slot wall -> @oak_planks\n  slot laid -> @{token}\n"),
+        )
+        .replace(
+            "  circuit region=floor",
+            &format!("  fill mat_slot=laid from=32,{y},1 to=36,{y},1\n  circuit region=floor"),
+        )
+}
+
 /// Every source routed by the tests that walk each circuit's dust.
 fn routed_sources() -> Vec<String> {
     EXAMPLES
         .iter()
         .map(|(name, _)| load_example(name))
         .chain([LONG_WIRE_SOURCE.to_owned(), FLOOR_ROW.to_owned()])
+        .chain(
+            [
+                ("redstone_block", 0),
+                ("redstone_block", 1),
+                ("lever", 0),
+                ("waxed_lightning_rod", 0),
+                ("note_block", 0),
+                ("redstone_wire", 1),
+            ]
+            .map(|(token, y)| floor_row_with(token, y)),
+        )
         .collect()
 }
 
 /// Cells of a struct, `(x, y, z)` from its origin.
 type Cells = BTreeSet<(i32, i32, i32)>;
 
-/// The floor-row cells of `key` a component holds, and those of a sensor, a Tier 0 part or a raw
-/// member, which power what is beside them, the row over the floor row's included.
+/// The blocks that power moves, as `spec/redstone` "Place-and-route" names them, by the end of
+/// their ids.
+const MOVED: [&str; 21] = [
+    "_door",
+    "_trapdoor",
+    "_fence_gate",
+    "note_block",
+    "redstone_lamp",
+    "piston",
+    "dispenser",
+    "dropper",
+    "hopper",
+    "crafter",
+    "powered_rail",
+    "activator_rail",
+    "tnt",
+    "bell",
+    "copper_bulb",
+    "command_block",
+    "big_dripleaf",
+    "dragon_head",
+    "dragon_wall_head",
+    "piglin_head",
+    "piglin_wall_head",
+];
+
+/// The blocks that give power, those that power also moves among them, by the end of their ids.
+const GIVING: [&str; 18] = [
+    "redstone_block",
+    "lever",
+    "_button",
+    "_pressure_plate",
+    "tripwire_hook",
+    "trapped_chest",
+    "daylight_detector",
+    "observer",
+    "target",
+    "lectern",
+    "detector_rail",
+    "sculk_sensor",
+    "lightning_rod",
+    "redstone_wire",
+    "repeater",
+    "comparator",
+    "redstone_torch",
+    "redstone_wall_torch",
+];
+
+/// The floor-row cells of `key` that a component, or a block that power moves or that gives
+/// power, holds, and those of a sensor, a Tier 0 part, a raw member or a block that gives power,
+/// which power what is beside them, the row over the floor row's included.
 fn components(built: &BlockArrayIr, key: &str) -> (Cells, Cells) {
     let unknown = [
         "repeater",
@@ -60,24 +133,29 @@ fn components(built: &BlockArrayIr, key: &str) -> (Cells, Cells) {
     for member in &built.members[key] {
         let role = member.role.as_str();
         let signals = SENSOR_HOSTS.contains(&role) || unknown.contains(&role);
-        if !signals
-            && !Actuator::ALL
+        let component = signals
+            || Actuator::ALL
                 .iter()
-                .any(|actuator| actuator.keyword() == role)
-        {
-            continue;
-        }
-        for (x, y, z) in member.resolved_state.iter().flat_map(ResolvedBlock::cells) {
-            let cell = (
-                i32::try_from(x).expect("small"),
-                i32::try_from(y).expect("small"),
-                i32::try_from(z).expect("small"),
-            );
-            if y == 0 {
-                held.insert(cell);
-            }
-            if signals && y <= 1 {
-                signalling.insert(cell);
+                .any(|actuator| actuator.keyword() == role);
+        for block in &member.resolved_state {
+            let ends = |names: &[&str]| names.iter().any(|name| block.state.id.ends_with(name));
+            let (holds, gives) = if component {
+                (true, signals)
+            } else {
+                (ends(&MOVED) || ends(&GIVING), ends(&GIVING))
+            };
+            for (x, y, z) in block.cells() {
+                let cell = (
+                    i32::try_from(x).expect("small"),
+                    i32::try_from(y).expect("small"),
+                    i32::try_from(z).expect("small"),
+                );
+                if holds && y == 0 {
+                    held.insert(cell);
+                }
+                if gives && y <= 1 {
+                    signalling.insert(cell);
+                }
             }
         }
     }
