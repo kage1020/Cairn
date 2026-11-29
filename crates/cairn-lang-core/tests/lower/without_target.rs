@@ -138,6 +138,17 @@ fn whether_an_abstract_token_is_a_stair_is_the_targets_to_say() {
 }
 
 #[test]
+fn whether_the_default_plate_token_is_a_pressure_plate_is_the_targets_to_say() {
+    let source = concat!(
+        "theme t:\n",
+        "  slot p -> @pressure_plate.default\n\n",
+        "struct s size=3x3\n",
+        "  pressure_plate at=inside.front offset=1 mat_slot=p\n",
+    );
+    assert_eq!(without_target(source, None), []);
+}
+
+#[test]
 fn whether_an_eave_stair_is_bound_to_a_stair_is_the_targets_to_say_only_for_a_token() {
     let eave = |block: &str| {
         format!(

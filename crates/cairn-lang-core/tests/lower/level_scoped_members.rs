@@ -14,7 +14,7 @@ const PRELUDE: &str = "theme t:\n  \
                        slot wall -> @cobblestone\n  \
                        slot roof -> @spruce_stairs\n  \
                        slot deck -> @oak_planks\n  \
-                       slot plate -> @oak_pressure_plate\n\n\
+                       slot plate -> @stone_pressure_plate\n\n\
                        struct t size=9x7\n  \
                        walls mat_slot=wall height=3\n";
 
@@ -178,7 +178,7 @@ fn a_pressure_plate_under_a_raised_level_lands_at_that_level() {
             .palette
             .entries
             .iter()
-            .any(|s| s.id == "minecraft:oak_pressure_plate"),
+            .any(|s| s.id == "minecraft:stone_pressure_plate"),
         "the plate must paint for this comparison to mean anything",
     );
 }

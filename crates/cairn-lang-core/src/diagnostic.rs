@@ -123,7 +123,8 @@ pub enum DiagnosticCode {
     StateUnmapped,
     /// A block state's property or value its block does not take at the pinned target.
     StateDomain,
-    /// A member whose geometry attaches blockstates is bound to a material that cannot carry them.
+    /// A member whose geometry attaches blockstates is bound to a material that cannot carry them,
+    /// or a `pressure_plate` to a block that is no pressure plate.
     IncompatibleMaterial,
     /// A `struct` has no `size=WxH` header, so block-array lowering skips it.
     StructNoSize,
@@ -535,8 +536,8 @@ pub enum DiagnosticData {
     IncompatibleMaterial {
         /// The fully namespaced id the member was bound to.
         id: String,
-        /// Family the member's geometry needs, as a bare noun: `stair`, `door`, `chest`, `button`,
-        /// `trapdoor` or `pillar`.
+        /// Family the member needs, as a bare noun: `stair`, `door`, `chest`, `button`, `trapdoor`,
+        /// `pillar`, `sign`, `bed` or `pressure_plate`.
         required: String,
         /// `mat_slot=` name the member read, when it has one.
         #[serde(skip_serializing_if = "Option::is_none")]

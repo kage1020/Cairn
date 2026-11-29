@@ -28,28 +28,52 @@ fn plate(out: &BlockArrayIr) -> &str {
 
 #[test]
 fn a_plate_is_built_from_the_pressure_plate_its_slot_binds_as_each_target_spells_it() {
+    // The token, the id it resolves to on Java and on Bedrock, and the block Bedrock writes.
     let bound = [
-        ("oak_pressure_plate", "wooden_pressure_plate"),
-        ("stone_pressure_plate", "stone_pressure_plate"),
+        (
+            "oak_pressure_plate",
+            "oak_pressure_plate",
+            "oak_pressure_plate",
+            "wooden_pressure_plate",
+        ),
+        (
+            "stone_pressure_plate",
+            "stone_pressure_plate",
+            "stone_pressure_plate",
+            "stone_pressure_plate",
+        ),
         (
             "heavy_weighted_pressure_plate",
             "heavy_weighted_pressure_plate",
+            "heavy_weighted_pressure_plate",
+            "heavy_weighted_pressure_plate",
+        ),
+        (
+            "pressure_plate.default",
+            "oak_pressure_plate",
+            "wooden_pressure_plate",
+            "wooden_pressure_plate",
         ),
     ];
     for edition in [Edition::Java, Edition::Bedrock] {
         for version in supported_versions(builtin_pack(edition)) {
-            for (token, bedrock) in bound {
+            for (token, java, bedrock, written) in bound {
                 let out = lower_source(&plated(token), edition, Some(version));
                 assert_eq!(out.diagnostics, [], "{token} at {edition:?} {version}");
+                let id = if edition == Edition::Java {
+                    java
+                } else {
+                    bedrock
+                };
                 assert_eq!(
                     plate(&out),
-                    format!("minecraft:{token}"),
-                    "{token} at {version}"
+                    format!("minecraft:{id}"),
+                    "{token} at {edition:?} {version}"
                 );
                 if edition == Edition::Bedrock {
                     assert_eq!(
                         written_plates(&out, version),
-                        [format!("minecraft:{bedrock}[redstone_signal=0]")],
+                        [format!("minecraft:{written}[redstone_signal=0]")],
                         "{token} at {version}",
                     );
                 }

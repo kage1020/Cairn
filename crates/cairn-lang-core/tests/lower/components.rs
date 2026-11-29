@@ -287,7 +287,7 @@ fn a_pressure_plate_bound_outside_the_plate_family_is_refused_and_built_from_the
             DiagnosticCode::IncompatibleMaterial,
             "@oak_planks",
             "pressure_plate senses what stands on it and `minecraft:oak_planks` is not a pressure \
-             plate, so nothing would sense it",
+             plate, so nothing would sense what stands there",
             vec![
                 "bind the slot to a `*_pressure_plate` material — the registry pack's \
                  `pressure_plate.default` resolves to one",

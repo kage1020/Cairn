@@ -68,10 +68,11 @@ fn place_plate(
     }
 }
 
-/// The block id a `pressure_plate` paints: its `mat_slot=`, or the pack's default; `None` for a
-/// binding whose state literal the target refused, which paints nothing.
+/// The block id a `pressure_plate` paints: its `mat_slot=` when that binds a pressure plate, else
+/// the pack's default; `None` for a binding whose state literal the target refused.
 ///
-/// A taken state literal defers and paints nothing; an unresolved binding was already reported.
+/// A pressure plate's taken state literal defers and paints nothing; an unresolved binding, already
+/// reported, falls back with no further finding.
 fn plate_id_for_member(
     member: &Member,
     ctx: &StructCtx<'_>,
@@ -95,6 +96,7 @@ fn plate_id_for_member(
         MemberState::Bound(state) => {
             let shape = GeometryMemberDescription {
                 subject: PLATE.keyword.to_owned(),
+                // No message reads it: a plate derives no states.
                 states_from: "the cell it stands in",
                 requires: Some(Family::PressurePlate),
             };

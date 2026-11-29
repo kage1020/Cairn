@@ -259,8 +259,9 @@ otherwise answered in full at its next pull.
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
 outside the door family ([Syntax §5.4](/spec/syntax/#54-selectors)), a `chest` bound outside the
 chest family ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)),
-a `button` or a `pressure_plate` bound outside the button or pressure plate family ([Redstone
-§14.2](/spec/redstone/#142-signal-binding)), or a `trapdoor` bound outside the trapdoor family, a
+a `button` bound outside the button family, a `pressure_plate` bound outside the pressure plate
+family ([Redstone §14.2](/spec/redstone/#142-signal-binding)), a `trapdoor` bound outside the
+trapdoor family, a
 `beam` bound to a block whose `axis` does not take `x`, `y` and `z`, an `arch` bound outside the
 stair family, a `sign` bound to a block that is no standing sign with a wall sign at the target, or
 a `bed` bound outside the bed family ([Blockstate Model
@@ -615,7 +616,7 @@ member keeps out: a `door` or `window` in a course whose `walls` paint nothing o
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
 whose line writes what the pass does not lower yet: a `floor` or `roof` under a raised `level`, a
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
-whose slot binds a state literal. And part of a member that is built: the mirror of a `sym=true`
+whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of a `sym=true`
 window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
 or button that takes its own. The `place` and `connect` rows of a site it covers are in [Components, Editing, and
 Multi-building](/spec/components-editing-sites/).

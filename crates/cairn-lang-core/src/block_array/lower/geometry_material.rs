@@ -1,5 +1,6 @@
 //! The block a member whose geometry derives its blockstates paints, and the family that block
-//! has to belong to for those states to have somewhere to go.
+//! has to belong to: one with somewhere for those states to go, or the pressure plates a
+//! `pressure_plate` senses through.
 
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
@@ -12,7 +13,8 @@ use crate::block_array::material::{StateDomain, UnknownId, is_stand_in, validate
 use crate::block_array::roof::is_stair;
 use crate::block_array::{BlockState, TargetRegistry};
 
-/// A block family whose blockstates a member's geometry derives.
+/// A block family a member's material must belong to: one whose blockstates its geometry derives,
+/// or the pressure plates a `pressure_plate` senses through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Family {
     /// The `*_stairs` blocks a sloped roof, an eave `stair` and an `arch` lay.
@@ -174,8 +176,8 @@ impl Family {
         }
     }
 
-    /// The primary of a finding on `subject`, whose states come from `states_from`, bound to `id`
-    /// outside this family.
+    /// The primary of a finding on `subject` bound to `id` outside this family; `states_from` is
+    /// where the states it derives come from, and a pressure plate derives none.
     fn outside(self, subject: &str, states_from: &str, id: &str) -> String {
         let derived = match self {
             Self::Stair => "`facing` / `half` / `shape`",
@@ -189,7 +191,7 @@ impl Family {
             Self::PressurePlate => {
                 return format!(
                     "{subject} senses what stands on it and `{id}` is not a pressure plate, so \
-                     nothing would sense it"
+                     nothing would sense what stands there"
                 );
             }
         };
@@ -250,7 +252,8 @@ pub(super) struct GeometryMemberDescription {
     pub(super) subject: String,
     /// Where its blockstates come from, as a noun phrase.
     pub(super) states_from: &'static str,
-    /// The family whose blockstates it attaches, and so the family its material must be from.
+    /// The family its material must be from: the one whose blockstates it attaches, or the
+    /// pressure plates a `pressure_plate` senses through.
     pub(super) requires: Option<Family>,
 }
 
@@ -306,7 +309,8 @@ pub(super) fn geometry_material_id<E>(
 }
 
 /// The `E_INCOMPATIBLE_MATERIAL` on `member`, bound to `state`, when `state` is outside the family
-/// `shape` requires at the target, or `None` when it is in it or the pack is to say.
+/// `shape` requires at the target, or `None` when `shape` requires no family, `state` is in it, or
+/// `state` is a stand-in whose family the target's pack decides.
 pub(super) fn incompatible_material(
     member: &Member,
     scope: Option<&ScopeResolution>,
@@ -328,8 +332,8 @@ pub(super) fn incompatible_material(
     ))
 }
 
-/// A member whose geometry attaches blockstates was bound to a material outside the family it
-/// needs at the target.
+/// A member was bound to a material outside the family it needs at the target: one its geometry
+/// attaches blockstates from, or the pressure plates a `pressure_plate` senses through.
 ///
 /// Anchored on the theme's slot value when there is one, since that is where the fix goes.
 fn diag_incompatible_material(

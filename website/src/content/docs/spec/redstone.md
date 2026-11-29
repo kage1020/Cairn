@@ -238,7 +238,7 @@ those states is written on its line, and `facing=` is the one state promoted to 
 must bind a block of their kind, one whose id ends in `_pressure_plate` or `_button`, as Bedrock's
 `wooden_pressure_plate` does: any other block is `E_INCOMPATIBLE_MATERIAL`, and the plate or button
 is built from `@pressure_plate.default` or `@button.default` instead. With no `mat_slot=` it is
-built from that token. Every other component is built from its tier-1 tokens ([Materials and
+built from its own default token. Every other component is built from its tier-1 tokens ([Materials and
 Themes](/spec/materials-themes/#tier-1-tokens)), a piston from `@piston.default` or, with
 `sticky=true`, `@piston.sticky`. No `mat_slot=` chooses among them, so one on it is
 `W_IGNORED_ARGUMENT`.
