@@ -1,6 +1,7 @@
 //! A [`BlockArrayIr`]'s structures as `.litematic` files: each struct in a file of its own, and
 //! each site's placements and walkways in one file, a region each at its site position.
 
+use std::collections::HashSet;
 use std::io::Write;
 
 use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState};
@@ -108,6 +109,16 @@ pub enum LitematicError {
         /// The encoder's refusal.
         source: NbtIoError,
     },
+    /// A region named as an earlier one is, which `Regions` would hold under one key.
+    #[error(
+        "two regions are named `{}`, where `Regions` holds each region under its own name. Fix: \
+         give each region a name no other region of the file has",
+        excerpt(name)
+    )]
+    DuplicateRegion {
+        /// The name.
+        name: String,
+    },
     /// A region's far corner lies past the `i32` a Litematica position holds.
     #[error("region `{region}` reaches {value} on {axis}, past the i32 a position holds")]
     CornerOverflow {
@@ -156,8 +167,14 @@ pub fn prepare_litematic<'a>(
     let mut min = [i64::MAX; 3];
     let mut max = [i64::MIN; 3];
     let (mut total_volume, mut total_blocks) = (0_i64, 0_i64);
+    let mut names = HashSet::with_capacity(file.regions.len());
     for region in &file.regions {
         check_java_string(&region.name).map_err(|source| unencodable(&region.name, source))?;
+        if !names.insert(region.name.as_str()) {
+            return Err(LitematicError::DuplicateRegion {
+                name: region.name.clone(),
+            });
+        }
         prepare_structure(region.block_array, target).map_err(|source| LitematicError::Region {
             region: region.name.clone(),
             source: Box::new(source),

@@ -559,6 +559,25 @@ fn a_name_the_nbt_encoder_cannot_write_is_refused() {
 }
 
 #[test]
+fn a_second_region_of_one_name_is_refused() {
+    let array = array_of("probe", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    let mut file = one_region(&array);
+    let mut apart = file.regions[0].clone();
+    apart.min_corner = (10, 0, 0);
+    file.regions.push(apart);
+    let err = prepare_litematic(file, &target("1.21.4")).expect_err("one name twice");
+    assert!(
+        matches!(&err, LitematicError::DuplicateRegion { name } if name == "probe"),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "two regions are named `probe`, where `Regions` holds each region under its own name. \
+         Fix: give each region a name no other region of the file has"
+    );
+}
+
+#[test]
 fn a_region_reaching_past_i32_is_refused() {
     let array = array_of("probe", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
     let mut file = one_region(&array);
