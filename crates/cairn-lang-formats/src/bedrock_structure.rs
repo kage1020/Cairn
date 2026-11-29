@@ -577,7 +577,7 @@ fn position_data(
                     }
                 };
                 let key = index((x, y, z)).to_string();
-                if let Some(written) = written_at(&data, &key) {
+                if let Some(written) = take_written(&mut data, &key) {
                     put_over(&mut nbt, written);
                 }
                 data.insert(key, placed(nbt, (x, y, z))?);
@@ -606,13 +606,14 @@ fn position_data(
     Ok((data, notes))
 }
 
-/// The `block_entity_data` of the entry `data` stores at `key`, as a member wrote it.
-fn written_at(data: &Compound, key: &str) -> Option<Compound> {
-    let Some(Tag::Compound(block)) = data.entries.get(key) else {
+/// The `block_entity_data` of the entry `data` stores at `key`, as a member wrote it, taken out of
+/// the entry, which keeps its place.
+fn take_written(data: &mut Compound, key: &str) -> Option<Compound> {
+    let Some(Tag::Compound(block)) = data.entries.get_mut(key) else {
         return None;
     };
-    match block.entries.get("block_entity_data") {
-        Some(Tag::Compound(written)) => Some(written.clone()),
+    match block.entries.get_mut("block_entity_data") {
+        Some(Tag::Compound(written)) => Some(std::mem::take(written)),
         _ => None,
     }
 }
