@@ -506,6 +506,60 @@ fn two_placements_that_share_a_cell_are_reported_with_no_target() {
     }
 }
 
+/// A room with a frame hung in the cell `block` builds a block in.
+fn framed_block(block: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size=5x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         {block}\n  item_frame at=2,1,2 facing=up\n"
+    )
+}
+
+#[test]
+fn a_frame_only_bedrock_refuses_is_reported_for_bedrock_and_where_its_guard_holds_the_block() {
+    let source = framed_block("fill mat_slot=wall from=2,1,2 to=2,1,2");
+    assert_eq!(
+        positioned(&source, &without_target(&source, Some(Edition::Bedrock))),
+        [("E_FRAME_CELL_TAKEN", "8:3".to_owned())],
+    );
+    assert_eq!(without_target(&source, Some(Edition::Java)), []);
+    assert_eq!(
+        without_target(&source, None),
+        [],
+        "Java reads the frame's line and raises nothing there",
+    );
+
+    let guarded = framed_block("@edition bedrock\n    raw_block mat=minecraft:stone at=2,1,2");
+    assert_eq!(
+        positioned(&guarded, &without_target(&guarded, None)),
+        [("E_FRAME_CELL_TAKEN", "9:3".to_owned())],
+        "its note is on a line only Bedrock reads",
+    );
+}
+
+#[test]
+fn a_frame_in_a_stand_in_s_cell_says_a_block_holds_it() {
+    let source = "theme t:\n  slot a -> @floor.stone.smooth\n  slot b -> @wall.wood.conifer\n\n\
+                  struct room size=9x9:\n  floor mat_slot=a\n  walls mat_slot=a height=3\n  \
+                  fill mat_slot=a from=1,1,1 to=1,1,1\n  fill mat_slot=b from=4,1,4 to=4,1,4\n  \
+                  item_frame id=f at=4,1,4 facing=up\n";
+    let found = without_target(source, Some(Edition::Bedrock));
+    assert_eq!(
+        worded(source, &found),
+        [(
+            "E_FRAME_CELL_TAKEN",
+            "item_frame id=f at=4,1,4 facing=up",
+            "`item_frame` hangs `minecraft:item_frame` at 4,1,4, a cell that holds a block, and \
+             Bedrock builds an item frame as a block of its cell",
+            vec![
+                "`fill` builds a block at 4,1,4",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
+                "move the frame, or the block, to a cell of its own",
+            ],
+        )],
+    );
+}
+
 #[test]
 fn a_finding_on_a_line_both_editions_read_needs_each_to_raise_it_there() {
     // Java's roof alone drops its state literal's properties, on the shared `roof` line.

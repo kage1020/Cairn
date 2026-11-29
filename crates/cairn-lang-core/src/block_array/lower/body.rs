@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use indexmap::IndexMap;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote, Severity};
+use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::{DefIr, Member, MemberRole, Size, patched_actuator, role_of};
 use crate::resolve::ScopeResolution;
@@ -23,11 +24,12 @@ use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::cell_box::Cell;
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
 use super::connections::derive_connections;
-use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
+use super::constraints::{Built, Grid, PlacedEntity, constraint_findings, entity_findings};
 use super::diag::{VoxelSource, diag_no_theme_bound_generic};
 use super::door::{hang_doors, split_doors};
 use super::fill::pour_fluids;
 use super::frame::lay_frames;
+use super::hanging::refuse_taken_frame_cells;
 use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
@@ -42,6 +44,8 @@ use super::written::{Written, written_members};
 pub(super) struct BodyInputs<'a> {
     /// The compile target's registry view.
     pub(super) registry: Option<&'a dyn TargetRegistry>,
+    /// The edition this lowering builds for, or `None` for the edition-neutral lowering.
+    pub(super) edition: Option<Edition>,
     /// The file's defs, which a body's `place` builds ahead of the furniture library's.
     pub(super) defs: &'a [DefIr],
     /// The entries each body's palette may hold, air included.
@@ -82,6 +86,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         registry,
         defs,
         palette_capacity,
+        ..
     } = bodies;
     let (interior_w, interior_h) = (body.size.w.get(), body.size.h.get());
     let raised = diagnostics.len();
@@ -134,11 +139,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         written: Written::of(&written_members, interior_w, interior_h).raised_to(imported),
         patched,
         repeats,
-        openings: flattened
-            .iter()
-            .copied()
-            .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
-            .collect(),
+        openings: openings_of(&flattened),
         villagers: villagers_of(&flattened),
         paint_set: flattened.iter().map(|&(_, member)| member).collect(),
     };
@@ -167,7 +168,11 @@ pub(super) fn lower_body_to_block_array<'a>(
 
     let mut array = finished_array(dims, palette, voxels, body.source_scope, &derived);
     array.block_entities = canvas.block_entities();
-    let placed = canvas.entities();
+    let grid = Grid {
+        array: &array,
+        overhang,
+    };
+    let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
     if let Some(registry) = registry {
@@ -189,6 +194,23 @@ pub(super) fn lower_body_to_block_array<'a>(
         walls: ctx.wall_column,
         cut,
     })
+}
+
+/// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
+/// cells of `grid`, where the body's findings start at `raised`.
+fn kept_entities(
+    canvas: &Canvas,
+    flattened: &[(u32, &Member)],
+    grid: &Grid<'_>,
+    bodies: BodyInputs<'_>,
+    raised: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<(u32, Entity)> {
+    let mut placed = canvas.entities();
+    if bodies.edition == Some(Edition::Bedrock) {
+        refuse_taken_frame_cells(flattened, canvas, grid, &mut placed, raised, diagnostics);
+    }
+    placed
 }
 
 /// The findings `registry`, a pinned target's, gives on `built` and its `entities`: the constraint
@@ -229,6 +251,15 @@ fn placed_entities<'a>(
                 entity,
             }
         })
+        .collect()
+}
+
+/// Every `door` and `window` of `flattened`, with its index.
+fn openings_of<'a>(flattened: &[(u32, &'a Member)]) -> Vec<(u32, &'a Member)> {
+    flattened
+        .iter()
+        .copied()
+        .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
         .collect()
 }
 
