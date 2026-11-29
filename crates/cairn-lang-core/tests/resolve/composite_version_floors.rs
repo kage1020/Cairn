@@ -31,6 +31,33 @@ fn render(floors: Vec<VersionFloor>) -> Vec<(String, FloorOrigin)> {
         .collect()
 }
 
+/// [`floors`] for Java, each beside the `edit` lines its notes point at.
+fn floors_and_edits(source: &str) -> Vec<(String, FloorOrigin, Vec<&str>)> {
+    declared_version_floors(
+        &parse(source).expect("the fixtures all parse"),
+        Edition::Java,
+    )
+    .into_iter()
+    .map(|floor| {
+        let edits = floor
+            .edits
+            .iter()
+            .map(|span| &source[span.clone()])
+            .collect();
+        (floor.version, floor.origin, edits)
+    })
+    .collect()
+}
+
+/// `blob`, floored at 1.21.4, as the only floor, its notes at `edits`.
+fn blob_floor(edits: &[&'static str]) -> Vec<(String, FloorOrigin, Vec<&'static str>)> {
+    vec![(
+        "1.21.4".to_owned(),
+        FloorOrigin::Def("blob".to_owned()),
+        edits.to_vec(),
+    )]
+}
+
 /// A theme, a def that declares a floor, and a site that places it.
 const PLACED: &str = "\
 theme medieval:
@@ -111,6 +138,61 @@ site hamlet:
     // Only `shed`, which no site places, places `blob` now.
     let unplaced = source.replacen("  place use=blob at=1,1,1\n", "", 1);
     assert_eq!(floors(&unplaced, Edition::Java), vec![]);
+}
+
+/// A `blob` def floored at 1.21.4 and a `table` def with none.
+const BLOB_AND_TABLE: &str = "\
+theme t:
+  slot a -> @oak_planks
+
+def blob size=1x1:
+  requires version>=1.21.4
+  fill mat_slot=a from=0,0,0 to=0,0,0
+
+def table size=1x1:
+  fill mat_slot=a from=0,0,0 to=0,0,0
+";
+
+#[test]
+fn a_site_placed_def_lends_the_floor_of_the_def_an_edit_moves_its_body_place_to() {
+    let source = format!(
+        "{BLOB_AND_TABLE}\ndef cottage size=5x5:\n  walls mat_slot=a height=3\n  place id=p \
+         use=table at=1,1,1\n\nsite hamlet:\n  place id=a use=cottage theme=t at=origin\n\nedit \
+         place[id=p] set use=blob\n"
+    );
+    assert_eq!(
+        floors_and_edits(&source),
+        blob_floor(&["edit place[id=p] set use=blob"])
+    );
+}
+
+#[test]
+fn a_place_under_a_level_lends_the_floor_of_the_def_an_edit_moves_it_to() {
+    let source = format!(
+        "{BLOB_AND_TABLE}\nstruct s size=5x5\n  walls mat_slot=a height=6\n  level id=up y=4\n    \
+         place id=p use=table at=1,1,0\n\nedit place[id=p] set use=blob\n"
+    );
+    assert_eq!(
+        floors_and_edits(&source),
+        blob_floor(&["edit place[id=p] set use=blob"])
+    );
+}
+
+#[test]
+fn the_last_edit_to_set_a_places_use_decides_the_def_it_lends() {
+    let struct_with = |edits: &str| {
+        format!(
+            "{BLOB_AND_TABLE}\nstruct s size=5x5\n  walls mat_slot=a height=3\n  place id=p \
+             use=table at=1,1,1\n\n{edits}"
+        )
+    };
+    let to_table = struct_with("edit place[id=p] set use=blob\nedit place[id=p] set use=table\n");
+    assert_eq!(floors_and_edits(&to_table), vec![]);
+    let to_blob = struct_with("edit place[id=p] set use=table\nedit place[id=p] set use=blob\n");
+    assert_eq!(
+        floors_and_edits(&to_blob),
+        blob_floor(&["edit place[id=p] set use=blob"])
+    );
 }
 
 #[test]
