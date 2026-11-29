@@ -61,6 +61,10 @@ const PINNED: Table = &[
     ),
     ("minecraft:oak_planks", &[]),
     (
+        "minecraft:oak_pressure_plate",
+        &[("powered", &["true", "false"])],
+    ),
+    (
         "minecraft:oak_trapdoor",
         &[
             ("facing", &["north", "south", "west", "east"]),
@@ -329,8 +333,8 @@ fn a_pressure_plate_whose_material_is_outside_its_block_is_not_placed() {
     assert_eq!(found, [(DiagnosticCode::StateDomain, "@oak_log[axis=q]")]);
     assert_eq!(solid_cells(only_structure(&out)), 0, "no default plate");
 
-    // A literal the target takes still defers, since a plate's states are its own.
-    let source = plated("@oak_log[axis=x]");
+    // A literal the target takes on a plate still defers, since a plate's states are its own.
+    let source = plated("@oak_pressure_plate[powered=true]");
     let out = lowered_at(&source, &Tables::pinned());
     let found: Vec<(DiagnosticCode, &str)> = findings(&source, &out)
         .into_iter()
@@ -344,6 +348,19 @@ fn a_pressure_plate_whose_material_is_outside_its_block_is_not_placed() {
         )]
     );
     assert_eq!(solid_cells(only_structure(&out)), 0);
+
+    // One on a block that is no plate falls back to the default plate.
+    let source = plated("@oak_log[axis=x]");
+    let out = lowered_at(&source, &Tables::pinned());
+    let found: Vec<(DiagnosticCode, &str)> = findings(&source, &out)
+        .into_iter()
+        .map(|(code, at, ..)| (code, at))
+        .collect();
+    assert_eq!(
+        found,
+        [(DiagnosticCode::IncompatibleMaterial, "@oak_log[axis=x]")]
+    );
+    assert!(painted(&out, "minecraft:oak_pressure_plate"));
 }
 
 #[test]

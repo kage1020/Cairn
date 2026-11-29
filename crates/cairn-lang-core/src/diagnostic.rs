@@ -102,6 +102,9 @@ pub enum DiagnosticCode {
     DeferredMember,
     /// A member its own line keeps the block-array pass from building, whatever else builds.
     InvalidMember,
+    /// In a Bedrock build, an `item_frame` that hangs in a cell a member built a block in, or
+    /// another frame an earlier line hangs in.
+    FrameCellTaken,
     /// A `key=` no pass read on the line it was written on.
     IgnoredArgument,
     /// A body with no theme in which a lowered member reads a `mat_slot=`.
@@ -123,7 +126,8 @@ pub enum DiagnosticCode {
     StateUnmapped,
     /// A block state's property or value its block does not take at the pinned target.
     StateDomain,
-    /// A member whose geometry attaches blockstates is bound to a material that cannot carry them.
+    /// A member whose geometry attaches blockstates is bound to a material that cannot carry them,
+    /// or a `pressure_plate` to a block that is no pressure plate.
     IncompatibleMaterial,
     /// A `struct` has no `size=WxH` header, so block-array lowering skips it.
     StructNoSize,
@@ -250,6 +254,7 @@ impl DiagnosticCode {
             Self::EditRipple => "W_EDIT_RIPPLE",
             Self::DeferredMember => "W_DEFERRED_MEMBER",
             Self::InvalidMember => "E_INVALID_MEMBER",
+            Self::FrameCellTaken => "E_FRAME_CELL_TAKEN",
             Self::IgnoredArgument => "W_IGNORED_ARGUMENT",
             Self::NoThemeBound => "W_NO_THEME_BOUND",
             Self::AbstractTokenDeferred => "W_ABSTRACT_TOKEN_DEFERRED",
@@ -335,6 +340,7 @@ impl DiagnosticCode {
             | Self::StateDomain
             | Self::IncompatibleMaterial
             | Self::InvalidMember
+            | Self::FrameCellTaken
             | Self::UnresolvedPlaceRef
             | Self::UnresolvedThemeRef
             | Self::ThemeVariantMissing
@@ -535,8 +541,8 @@ pub enum DiagnosticData {
     IncompatibleMaterial {
         /// The fully namespaced id the member was bound to.
         id: String,
-        /// Family the member's geometry needs, as a bare noun: `stair`, `door`, `chest`, `button`,
-        /// `trapdoor` or `pillar`.
+        /// Family the member needs, as a bare noun: `stair`, `door`, `chest`, `button`, `trapdoor`,
+        /// `pillar`, `sign`, `bed` or `pressure_plate`.
         required: String,
         /// `mat_slot=` name the member read, when it has one.
         #[serde(skip_serializing_if = "Option::is_none")]
