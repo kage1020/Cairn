@@ -1,5 +1,6 @@
 //! Bytes the reader refuses, each with the offset where the fault starts.
 
+use cairn_lang_nbt::tag::Tag;
 use cairn_lang_nbt::{
     MAX_DEPTH, NbtReadError, NbtReader, read_bedrock_uncompressed, read_java_uncompressed,
 };
@@ -291,4 +292,190 @@ fn finishing_a_reader_whose_root_is_open_panics() {
     let mut reader = NbtReader::java(bytes.as_slice());
     reader.next_event().expect("the root opens");
     let _ = reader.finish();
+}
+
+/// The tree `bytes` holds under its root, read with [`NbtReader::read_rest_within`] at `limit`.
+fn within(bytes: &[u8], limit: usize) -> Result<(Tag, usize), NbtReadError> {
+    let mut reader = NbtReader::java(bytes);
+    reader.next_event().expect("the root opens");
+    reader.read_rest_within(limit)
+}
+
+#[test]
+fn a_tree_read_within_exactly_what_it_takes_reads_and_one_byte_less_is_refused_at_its_last_entry() {
+    let bytes = java_bytes("", &every_tag());
+    let (tree, taken) = within(&bytes, usize::MAX).expect("the tree reads");
+    assert_eq!(tree, Tag::Compound(every_tag()));
+    assert_eq!(
+        within(&bytes, taken).expect("the tree reads"),
+        (tree, taken)
+    );
+    let err = within(&bytes, taken - 1).expect_err("one byte less is refused");
+    let before_end = bytes.len() as u64 - 1;
+    assert!(
+        matches!(err, NbtReadError::HeldTooMuch { limit, offset } if limit == taken - 1 && offset == before_end),
+        "got {err:?}"
+    );
+}
+
+/// An unnamed Java root holding one entry of type `id` named `name`, its payload, and the root's
+/// end.
+fn root_holding(id: u8, name: &[u8], payload: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![10, 0, 0, id];
+    bytes.extend(u16::try_from(name.len()).expect("a name").to_be_bytes());
+    bytes.extend(name);
+    bytes.extend(payload);
+    bytes.push(0);
+    bytes
+}
+
+#[test]
+fn a_string_is_charged_its_bytes() {
+    let mut payload = 10_000_u16.to_be_bytes().to_vec();
+    payload.extend([b'a'; 10_000]);
+    let err = within(&root_holding(8, b"s", &payload), 9_999).expect_err("the string is refused");
+    assert!(
+        matches!(
+            err,
+            NbtReadError::HeldTooMuch {
+                limit: 9_999,
+                offset: 10_009,
+            }
+        ),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn an_entry_is_charged_its_name() {
+    let err =
+        within(&root_holding(1, &[b'n'; 10_000], &[0]), 9_999).expect_err("the name is refused");
+    assert!(
+        matches!(
+            err,
+            NbtReadError::HeldTooMuch {
+                limit: 9_999,
+                offset: 10_007,
+            }
+        ),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn an_entry_is_charged_at_least_its_name_and_its_tag() {
+    let limit = size_of::<(String, Tag)>() - 1;
+    let err = within(&root_holding(1, b"b", &[0]), limit).expect_err("the entry is refused");
+    assert!(
+        matches!(err, NbtReadError::HeldTooMuch { limit: at, offset: 8 } if at == limit),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn a_compound_is_charged_an_index_slot_beside_each_entry() {
+    let bytes = [
+        10, 0, 0, 1, 0, 1, b'a', 0, 1, 0, 1, b'b', 0, 1, 0, 1, b'c', 0, 0,
+    ];
+    let limit = 3 * (size_of::<(usize, String, Tag)>() + size_of::<usize>() + 1) - 1;
+    let err = within(&bytes, limit).expect_err("the compound is refused");
+    assert!(
+        matches!(err, NbtReadError::HeldTooMuch { limit: at, offset: 8 } if at == limit),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn an_int_or_long_array_is_charged_before_its_elements_are_read() {
+    for (id, element) in [(11, 4), (12, 8)] {
+        let bytes = root_holding(id, b"a", &1_000_i32.to_be_bytes());
+        let bytes = &bytes[..bytes.len() - 1];
+        let err = within(bytes, 1_000 * element - 1).expect_err("the array is refused");
+        assert!(
+            matches!(err, NbtReadError::HeldTooMuch { offset: 11, .. }),
+            "type {id}: got {err:?}"
+        );
+        let err = within(bytes, 1_000 * element).expect_err("the array ends early");
+        assert!(
+            matches!(err, NbtReadError::Truncated { offset: 11 }),
+            "type {id}: got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn an_array_past_the_limit_is_refused_at_its_prefix_and_the_reader_reads_no_further() {
+    let mut bytes = root_with_entry(10, &[7, 0, 1, b'a']);
+    bytes.extend(2000_i32.to_be_bytes());
+    bytes.extend([0; 2000]);
+    bytes.extend([0, 0]);
+    let mut reader = NbtReader::java(bytes.as_slice());
+    reader.next_event().expect("the root opens");
+    reader.next_event().expect("`l` opens");
+    let err = reader
+        .read_rest_within(1000)
+        .expect_err("the array is refused");
+    assert!(
+        matches!(
+            err,
+            NbtReadError::HeldTooMuch {
+                limit: 1000,
+                offset: 15,
+            }
+        ),
+        "got {err:?}"
+    );
+    let err = reader
+        .next_event()
+        .expect_err("the reader reads no further");
+    assert!(
+        matches!(err, NbtReadError::AfterFailure { offset: 15 }),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn a_list_inside_the_tree_is_charged_its_declared_tags_when_it_opens() {
+    let mut payload = vec![1];
+    payload.extend(100_i32.to_be_bytes());
+    payload.extend([0; 100]);
+    let limit = 100 * size_of::<Tag>() - 1;
+    let err = within(&root_holding(9, b"l", &payload), limit).expect_err("the list is refused");
+    assert!(
+        matches!(err, NbtReadError::HeldTooMuch { limit: at, offset: 12 } if at == limit),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn an_open_list_is_charged_its_tags_not_the_bytes_that_encode_them() {
+    let len: i32 = 1 << 16;
+    let count = usize::try_from(len).expect("a length");
+    let mut bytes = root_with_entry(9, &[1]);
+    bytes.extend(len.to_be_bytes());
+    bytes.extend(vec![0; count]);
+    bytes.push(0);
+    let read = |limit: usize| {
+        let mut reader = NbtReader::java(bytes.as_slice());
+        reader.next_event().expect("the root opens");
+        reader.next_event().expect("`l` opens");
+        reader.read_rest_within(limit)
+    };
+    let limit = count * size_of::<Tag>();
+    let (tag, taken) = read(limit).expect("the list reads");
+    assert_eq!(
+        (tag, taken),
+        (
+            Tag::List(cairn_lang_nbt::tag::List::of_tags(
+                1,
+                vec![Tag::Byte(0); count]
+            )),
+            limit
+        )
+    );
+    let err = read(limit - 1).expect_err("one byte less is refused");
+    assert!(
+        matches!(err, NbtReadError::HeldTooMuch { limit: at, offset: 12 } if at == limit - 1),
+        "got {err:?}"
+    );
 }
