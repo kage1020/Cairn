@@ -335,28 +335,35 @@ impl<'a> Placing<'a> {
             ctx.interior_w,
             ctx.interior_h,
         );
-        let last = offset.saturating_add(w).saturating_sub(1);
-        if offset == 0 || last.saturating_add(2) > length || d.saturating_add(2) > across {
+        let last = u64::from(offset) + u64::from(w) - 1;
+        if offset == 0 || last + 2 > u64::from(length) || d.saturating_add(2) > across {
             let wall = side_name(side);
-            let mut notes = vec![format!(
-                "a def by a wall stands strictly inside the wall ring: along the {wall} wall, \
-                 columns 1 to {}, and at most {} rows into the struct",
-                length.saturating_sub(2),
-                across.saturating_sub(2),
-            )];
-            if length < 3 || across < 3 {
-                notes.push("an interior needs a size of at least 3 on both axes".to_owned());
-            }
+            let notes = if length < 3 || across < 3 {
+                vec![
+                    "a def by a wall stands strictly inside the wall ring".to_owned(),
+                    "an interior needs a size of at least 3 on both axes".to_owned(),
+                ]
+            } else {
+                vec![format!(
+                    "a def by a wall stands strictly inside the wall ring: along the {wall} wall, \
+                     {}, and at most {} into the struct",
+                    columns(1, u64::from(length - 2)),
+                    rows(across - 2),
+                )]
+            };
             return Err(Box::new(diag_invalid_member(
                 member,
                 format!(
                     "def `{}` is {w} wide and {d} deep, so by the {wall} wall at `offset={offset}` \
-                     it takes columns {offset} to {last} and {d} rows in",
+                     it takes {} and {} in",
                     self.def.name,
+                    columns(u64::from(offset), last),
+                    rows(d),
                 ),
                 notes,
             )));
         }
+        let last = u32::try_from(last).expect("the def's last column lies on the wall");
         let (dx, dz) = side.outward_normal();
         let mut low: Option<Cell> = None;
         for u in offset..=last {
@@ -519,5 +526,23 @@ impl<'a> Placing<'a> {
             },
         ];
         Err(Box::new(finding))
+    }
+}
+
+/// How a message names the wall columns `first` to `last`: `column 6`, or `columns 2 to 4`.
+fn columns(first: u64, last: u64) -> String {
+    if first == last {
+        format!("column {first}")
+    } else {
+        format!("columns {first} to {last}")
+    }
+}
+
+/// How a message counts `count` rows: `1 row`, or `3 rows`.
+fn rows(count: u32) -> String {
+    if count == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{count} rows")
     }
 }

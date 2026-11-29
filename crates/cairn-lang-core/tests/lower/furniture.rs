@@ -245,7 +245,7 @@ fn a_def_by_a_wall_stands_strictly_inside_the_ring() {
             DiagnosticCode::InvalidMember,
             "place use=table at=inside.back offset=0 y=1".to_owned(),
             "def `table` is 1 wide and 1 deep, so by the back wall at `offset=0` it takes \
-             columns 0 to 0 and 1 rows in"
+             column 0 and 1 row in"
                 .to_owned(),
             vec![ring("back", 5, 3)],
         )],
@@ -256,10 +256,74 @@ fn a_def_by_a_wall_stands_strictly_inside_the_ring() {
             DiagnosticCode::InvalidMember,
             "place use=fireplace at=inside.left offset=2 y=1".to_owned(),
             "def `fireplace` is 3 wide and 1 deep, so by the left wall at `offset=2` it takes \
-             columns 2 to 4 and 1 rows in"
+             columns 2 to 4 and 1 row in"
                 .to_owned(),
             vec![ring("left", 3, 5)],
         )],
+    );
+}
+
+#[test]
+fn a_def_by_a_wall_at_the_last_offset_names_the_columns_it_takes_in_order() {
+    let ring = "a def by a wall stands strictly inside the wall ring: along the back wall, \
+                columns 1 to 5, and at most 3 rows into the struct";
+    assert_eq!(
+        refused("place use=table at=inside.back offset=4294967295 y=1"),
+        invalid(
+            "place use=table at=inside.back offset=4294967295 y=1",
+            "def `table` is 1 wide and 1 deep, so by the back wall at `offset=4294967295` it \
+             takes column 4294967295 and 1 row in",
+            &[ring],
+        ),
+    );
+    assert_eq!(
+        refused("place use=fireplace at=inside.back offset=4294967295 y=1"),
+        invalid(
+            "place use=fireplace at=inside.back offset=4294967295 y=1",
+            "def `fireplace` is 3 wide and 1 deep, so by the back wall at `offset=4294967295` \
+             it takes columns 4294967295 to 4294967297 and 1 row in",
+            &[ring],
+        ),
+    );
+}
+
+#[test]
+fn a_ring_one_cell_inside_is_named_as_one_column_and_one_row() {
+    let src = format!(
+        "{THEME}struct s size=3x3\n  walls mat_slot=wall height=3\n  \
+         place use=fireplace at=inside.back offset=1 y=1\n"
+    );
+    assert_eq!(
+        found(&src),
+        invalid(
+            "place use=fireplace at=inside.back offset=1 y=1",
+            "def `fireplace` is 3 wide and 1 deep, so by the back wall at `offset=1` it takes \
+             columns 1 to 3 and 1 row in",
+            &[
+                "a def by a wall stands strictly inside the wall ring: along the back wall, \
+               column 1, and at most 1 row into the struct"
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_struct_with_no_interior_names_no_columns_for_a_def_by_its_wall() {
+    let src = format!(
+        "{THEME}struct s size=2x7\n  walls mat_slot=wall height=3\n  \
+         place use=table at=inside.back offset=1 y=1\n"
+    );
+    assert_eq!(
+        found(&src),
+        invalid(
+            "place use=table at=inside.back offset=1 y=1",
+            "def `table` is 1 wide and 1 deep, so by the back wall at `offset=1` it takes \
+             column 1 and 1 row in",
+            &[
+                "a def by a wall stands strictly inside the wall ring",
+                "an interior needs a size of at least 3 on both axes",
+            ],
+        ),
     );
 }
 
