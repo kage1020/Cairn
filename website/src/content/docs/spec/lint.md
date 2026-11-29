@@ -1132,13 +1132,17 @@ these apart, a source with a painting, a display or a `hologram` is lowered once
 as one with an `@edition` guard is. `--edition` alone picks that edition's theme variants and keeps
 its `@edition` guards. With neither flag, each edition's variants are lowered, with that edition's
 guards: a finding whose span is on a line only one edition's variant reads, or whose span or one of
-whose notes' spans is on a line under that edition's guard, is that edition's verdict and is
+whose notes' spans is on a line only that edition's build reads, is that edition's verdict and is
 reported, and any other finding is reported when every edition raises it with the same code at the
-same span, once for each wording the editions give it. Where some line stands under a guard,
-resolution's findings are kept by the same rule, each edition's branch resolved with no variant
-pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets))
-holds on every line as it does in a source with no guard. A check with `--target` lowers once,
-against the target, so no finding is reported twice.
+same span, once for each wording the editions give it. The lines only an edition's build reads are
+those under its guards, with the lines indented under them, and each line its build keeps only along
+with them: a `trade` of a villager only its guards hold, and a `raw_repeat` whose raw members all
+stand under its guards ([Versioning and
+Editions](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). Where some line
+stands under a guard, resolution's findings are kept by the same rule, each edition's branch
+resolved with no variant pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT`
+([§11.1](#materials-and-targets)) holds on every line as it does in a source with no guard. A check
+with `--target` lowers once, against the target, so no finding is reported twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a

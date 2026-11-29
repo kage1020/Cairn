@@ -2,7 +2,9 @@
 //! reports a guarded line's findings from that edition's lowering
 //! (`spec/versioning-editions` "An `@edition` guard holds the escape hatch").
 
-use cairn_lang_core::block_array::{BlockArrayIr, findings_without_target, lower_to_block_array};
+use cairn_lang_core::block_array::{
+    BlockArrayIr, findings_under_guards, findings_without_target, lower_to_block_array,
+};
 use cairn_lang_core::{Edition, lower, parse, resolve};
 
 use crate::common::{DECLARED, bin, blocks_where, only_structure, slice};
@@ -31,6 +33,15 @@ fn raw_blocks(out: &BlockArrayIr) -> Vec<Built> {
 fn unpinned(source: &str, edition: Option<Edition>) -> Vec<(&'static str, &str)> {
     let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
     findings_without_target(&lower(&module), edition, &DECLARED)
+        .iter()
+        .map(|d| (d.code.as_str(), slice(source, d)))
+        .collect()
+}
+
+/// The findings each edition raises on the lines of `source` a lowering of no edition leaves out.
+fn left_out(source: &str) -> Vec<(&'static str, &str)> {
+    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
+    findings_under_guards(&lower(&module), &DECLARED)
         .iter()
         .map(|d| (d.code.as_str(), slice(source, d)))
         .collect()
@@ -238,4 +249,78 @@ fn a_raw_repeat_with_no_raw_line_under_it_is_refused_by_every_edition() {
             "{edition:?}",
         );
     }
+}
+
+/// A `raw_repeat` with `arguments` over a raw line under `guard`, or over one under each edition's
+/// guard with none.
+fn guarded_repeat(arguments: &str, guard: Option<Edition>) -> String {
+    let lines = match guard {
+        Some(edition) => {
+            format!("@edition {edition}\n      raw_block mat=minecraft:glass at=0,1,1")
+        }
+        None => "@edition java\n      raw_block mat=minecraft:light at=0,1,1\n    \
+                 @edition bedrock\n      raw_block mat=minecraft:light_block_15 at=0,1,1"
+            .to_owned(),
+    };
+    bin(&format!("raw_repeat {arguments}\n    {lines}"))
+}
+
+#[test]
+fn an_unpinned_check_reports_the_refusal_of_a_raw_repeat_only_one_edition_builds() {
+    for arguments in ["count=0 step=2,0,0", "count=2", "count=2 step=0,0,0"] {
+        let source = guarded_repeat(arguments, Some(Edition::Bedrock));
+        let line = format!("raw_repeat {arguments}");
+        let refused = [("E_INVALID_MEMBER", line.as_str())];
+        assert_eq!(unpinned(&source, None), refused, "{arguments}");
+        assert_eq!(
+            unpinned(&source, Some(Edition::Bedrock)),
+            refused,
+            "{arguments}"
+        );
+        assert_eq!(unpinned(&source, Some(Edition::Java)), [], "{arguments}");
+        assert_eq!(left_out(&source), refused, "{arguments}");
+    }
+}
+
+#[test]
+fn an_unpinned_lowering_reports_the_refusal_of_a_raw_repeat_over_both_editions_lines() {
+    let source = guarded_repeat("count=0 step=2,0,0", None);
+    assert_eq!(lowered_for(&source, None).diagnostics, []);
+    assert_eq!(
+        left_out(&source),
+        [("E_INVALID_MEMBER", "raw_repeat count=0 step=2,0,0")],
+    );
+}
+
+#[test]
+fn an_unpinned_check_reports_a_finding_on_a_line_under_a_guarded_line_from_its_edition() {
+    let source = bin(
+        "@edition bedrock\n    raw_repeat count=4 step=2,0,0\n      \
+         raw_block mat=minecraft:light_block_15 at=0,1,1",
+    );
+    let outside = [(
+        "E_INVALID_MEMBER",
+        "raw_block mat=minecraft:light_block_15 at=0,1,1",
+    )];
+    assert_eq!(unpinned(&source, None), outside);
+    assert_eq!(unpinned(&source, Some(Edition::Bedrock)), outside);
+    assert_eq!(unpinned(&source, Some(Edition::Java)), []);
+    assert_eq!(left_out(&source), outside);
+}
+
+#[test]
+fn an_unpinned_check_reports_a_finding_on_a_trade_only_one_editions_villager_makes() {
+    let source = bin(
+        "@edition java\n    villager id=lib at=2,1,2 nbt={NoAI:1b}\n  \
+         trade villager=lib buy=book count=0 sell=emerald",
+    );
+    for edition in [None, Some(Edition::Java)] {
+        assert_eq!(
+            unpinned(&source, edition),
+            [("W_IGNORED_ARGUMENT", "0")],
+            "{edition:?}"
+        );
+    }
+    assert_eq!(unpinned(&source, Some(Edition::Bedrock)), []);
+    assert_eq!(left_out(&source), [("W_IGNORED_ARGUMENT", "0")]);
 }
