@@ -46,9 +46,10 @@ Add these when the change reaches them:
   `pnpm test` opens VS Code and skips on Windows. CI runs it on Linux only, as
   `xvfb-run -a pnpm test`, which is also how to run it without a display.
 - `examples/`, `cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats` and its registry packs,
-  `cairn-lang-cli` or `Cargo.lock`: the `Minecraft` workflow's `Examples load in Minecraft Java`
-  check loads every example's `.nbt` in the game at each shipped Java target. To run it, with Java
-  25 (or `--java <path>`) and network access to Mojang: `cargo build -p cairn-lang-cli`, then
+  `cairn-lang-redstone`, `cairn-lang-cli` or `Cargo.lock`: the `Minecraft` workflow's
+  `Examples load in Minecraft Java` check loads every example's `.nbt` in the game at each shipped
+  Java target. To run it, with Java 25 (or `--java <path>`) and network access to Mojang:
+  `cargo build -p cairn-lang-cli`, then
   `python3 .github/scripts/minecraft_load.py --cairn ./target/debug/cairn`.
 - `crates/cairn-lang-formats/registry-data/` or `.github/scripts/extract_registry.py`: the same
   workflow's `Registry tables match the game` check reruns the extraction. Run
