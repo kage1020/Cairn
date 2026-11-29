@@ -12,8 +12,8 @@ use crate::part::{Part, RepeaterDelay};
 /// its repeaters, and dust carries 15 blocks.
 pub const MAX_PULSE_STAGES: u32 = 6;
 
-/// The most stages a `counter` cell holds: its operand and the operand inverted each run along
-/// every stage on one strand of dust.
+/// The most stages a `counter` cell holds: its inverted operand runs along every stage on one
+/// strand of dust, and dust carries 15 blocks.
 pub const MAX_COUNTER_STAGES: u32 = 4;
 
 /// The delay of each repeater a `delay` or `pulse` runs its operand through: a repeater stretches
@@ -508,9 +508,8 @@ fn edge_falling() -> Template {
         .done()
 }
 
-/// The output torch the NOR of `reset` and a second torch, which is the NOR of the output and
-/// of `set` gated by `reset` held two ticks past its fall; `reset` enters by a repeater, since its
-/// dust runs on to both.
+/// The output torch is the NOR of `reset` and a second torch, which is the NOR of the output and
+/// of `set` gated by `reset` held two ticks past its fall.
 fn latch() -> Template {
     Builder::default()
         .port(-6, 2, PortName::Set, 2)
@@ -533,8 +532,7 @@ fn latch() -> Template {
         .dust(2, 1)
         .repeater(-1, 4, Face::North, RepeaterDelay::TWO)
         .dust(-1, 3)
-        .port(-3, 5, PortName::Reset, 1)
-        .repeater(-2, 5, Face::East, RepeaterDelay::ONE)
+        .port(-2, 5, PortName::Reset, 10)
         .row(-1, 5, 5)
         .dust(5, 4)
         .dust(5, 3)
@@ -545,8 +543,8 @@ fn latch() -> Template {
 }
 
 /// `stages` master–slave pairs of repeaters, masters locked by `a` and slaves by `not a`, the
-/// last slave fed back inverted to the first master over the inverter of `a`; `a` enters by a
-/// repeater, since its dust runs on past every stage.
+/// last slave fed back inverted to the first master over the inverter of `a`, with `a` entering by
+/// a repeater since the wire's dust would otherwise have to carry it past every stage.
 fn counter(stages: u32) -> Template {
     let n = coord(usize::try_from(stages.clamp(1, MAX_COUNTER_STAGES)).unwrap_or(1));
     let mut builder = Builder::default();

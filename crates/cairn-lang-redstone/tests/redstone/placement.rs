@@ -340,7 +340,7 @@ fn a_macro_of_more_stages_than_its_dust_carries_is_refused_at_its_line() {
         (
             "counter",
             "logic sig.p = counter(sig.a, 5)",
-            "a `counter`'s operand and the operand inverted run past every stage on one strand of dust",
+            "a `counter`'s inverted operand runs past every stage on one strand of dust",
             4,
             "",
         ),

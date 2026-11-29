@@ -197,8 +197,8 @@ pub fn placement_of(source: &str, edition: Edition) -> PlacementOutput {
     compile_placement(&netlist, &intent, &built(&intent, edition), Some(&Named))
 }
 
-/// `source`'s circuits placed, failing on any finding, the lowering's included.
-pub fn placed(source: &str, edition: Edition) -> ScopedCircuitLayout {
+/// The placement pass over `source`, its findings kept, failing on any error lowering reports.
+pub fn placement_of_lowered(source: &str, edition: Edition) -> PlacementOutput {
     let (netlist, intent) = edition_netlist_from_source(source, edition);
     let built = built(&intent, edition);
     assert!(
@@ -209,7 +209,12 @@ pub fn placed(source: &str, edition: Edition) -> ScopedCircuitLayout {
         "the fixture must lower: {:#?}",
         built.diagnostics,
     );
-    let out = compile_placement(&netlist, &intent, &built, Some(&Named));
+    compile_placement(&netlist, &intent, &built, Some(&Named))
+}
+
+/// `source`'s circuits placed, failing on any finding, the lowering's included.
+pub fn placed(source: &str, edition: Edition) -> ScopedCircuitLayout {
+    let out = placement_of_lowered(source, edition);
     assert_clean("placement", &out.diagnostics);
     out.scoped
 }

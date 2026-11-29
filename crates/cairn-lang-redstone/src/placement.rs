@@ -261,7 +261,7 @@ fn refusal(
             | EditionCell::BedrockRepeaterCounter { stages } => (
                 stages,
                 MAX_COUNTER_STAGES,
-                "a `counter`'s operand and the operand inverted run past every stage on one strand of dust",
+                "a `counter`'s inverted operand runs past every stage on one strand of dust",
                 "",
             ),
             _ => continue,

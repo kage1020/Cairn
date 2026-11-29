@@ -532,25 +532,34 @@ fn edge_falling_pulses_once_on_each_fall() {
     }
 }
 
-/// A `latch` sets in four ticks, resets in two, re-arms six ticks after `reset` falls under a
+/// A `latch` sets in four ticks, resets in one, re-arms five ticks after `reset` falls under a
 /// held `set`, and stays off when both fall together.
 #[test]
 fn latch_sets_resets_and_lets_reset_win() {
+    let cell = EditionCell::JavaTorchLatch;
+    assert_eq!(cell.port_delay_ticks(PortName::Set), 4);
+    assert_eq!(cell.port_delay_ticks(PortName::Reset), 5);
     let set = TilePort::Cell(PortName::Set);
     let reset = TilePort::Cell(PortName::Reset);
     for (rotation, order) in variants() {
-        let mut bench = Bench::cell(EditionCell::JavaTorchLatch, rotation, order);
+        let mut bench = Bench::cell(cell, rotation, order);
         assert!(!bench.out());
         bench.set(set, true);
-        assert_eq!(last_change(&bench.run(8), false), (4, true));
+        let sets = cell.port_delay_ticks(PortName::Set);
+        assert_eq!(last_change(&bench.run(8), false), (sets, true));
         bench.set(set, false);
         assert_eq!(last_change(&bench.run(8), true), (0, true), "holds");
         bench.set(reset, true);
-        assert_eq!(last_change(&bench.run(8), true), (2, false));
+        assert_eq!(last_change(&bench.run(8), true), (1, false));
         bench.set(set, true);
         assert_eq!(last_change(&bench.run(8), false), (0, false), "reset wins");
         bench.set(reset, false);
-        assert_eq!(last_change(&bench.run(10), false), (6, true), "re-arms");
+        let rearms = cell.port_delay_ticks(PortName::Reset);
+        assert_eq!(
+            last_change(&bench.run(10), false),
+            (rearms, true),
+            "re-arms"
+        );
         bench.set(reset, true);
         bench.run(8);
         bench.set(reset, false);
@@ -564,10 +573,11 @@ fn latch_sets_resets_and_lets_reset_win() {
 #[test]
 fn counter_toggles_every_n_rises_four_ticks_after_each() {
     for stages in 1..=MAX_COUNTER_STAGES {
+        let cell = EditionCell::JavaRepeaterCounter {
+            stages: stage_count(stages),
+        };
+        assert_eq!(cell.port_delay_ticks(PortName::A), 4);
         for (rotation, order) in variants() {
-            let cell = EditionCell::JavaRepeaterCounter {
-                stages: stage_count(stages),
-            };
             let mut bench = Bench::cell(cell, rotation, order);
             let fed = bench
                 .at(bench.template.port(TilePort::Feedback).expect("fb").at)
@@ -590,7 +600,11 @@ fn counter_toggles_every_n_rises_four_ticks_after_each() {
                     "{stages} stages, rise {rise}, {rotation:?} {order:?}"
                 );
                 if value != before {
-                    assert_eq!(tick, 4, "{stages} stages, rise {rise}");
+                    assert_eq!(
+                        tick,
+                        cell.port_delay_ticks(PortName::A),
+                        "{stages} stages, rise {rise}"
+                    );
                 }
                 outs.push(value);
                 bench.set(a(), false);
@@ -601,6 +615,43 @@ fn counter_toggles_every_n_rises_four_ticks_after_each() {
                 }
                 assert_eq!(bench.out(), value, "holds while a is off");
             }
+        }
+    }
+}
+
+/// A `counter` whose operand is on for one stage at a time steps on each rise, its output
+/// changing four ticks after every `n`-th.
+#[test]
+fn a_counter_steps_on_a_rise_held_for_one_stage() {
+    const PERIOD: u64 = 8;
+    for stages in 1..=MAX_COUNTER_STAGES {
+        let cell = EditionCell::JavaRepeaterCounter {
+            stages: stage_count(stages),
+        };
+        let ticks = cell.port_delay_ticks(PortName::A);
+        let rises = 4 * u64::from(stages);
+        let expected: Vec<bool> = (1..=PERIOD * rises)
+            .map(|tick| {
+                let stepped = (0..rises)
+                    .filter(|rise| PERIOD * rise + ticks <= tick)
+                    .count();
+                stepped / usize::try_from(stages).expect("a stage count fits usize") % 2 == 1
+            })
+            .collect();
+        for (rotation, order) in variants() {
+            let mut bench = Bench::cell(cell, rotation, order);
+            let fed = bench
+                .at(bench.template.port(TilePort::Feedback).expect("fb").at)
+                .up();
+            let mut trace = Vec::new();
+            for tick in 0..PERIOD * rises {
+                bench.set(a(), tick % PERIOD < 2);
+                bench.sim.step();
+                let out = bench.out();
+                bench.sim.set_input(fed, if out { 15 } else { 0 });
+                trace.push(out);
+            }
+            assert_eq!(trace, expected, "{stages} stages, {rotation:?} {order:?}");
         }
     }
 }
@@ -645,7 +696,7 @@ type Held<'a> = &'a [(TilePort, bool)];
 fn a_port_rating_is_the_weakest_signal_that_drives_the_tile() {
     let sel = TilePort::Cell(PortName::Sel);
     let set = TilePort::Cell(PortName::Set);
-    let cases: [(EditionCell, TilePort, Held<'_>); 12] = [
+    let cases: [(EditionCell, TilePort, Held<'_>); 13] = [
         (EditionCell::JavaInverterTorch, a(), &[]),
         (EditionCell::JavaTorchNor, a(), &[]),
         (EditionCell::JavaTorchNor, b(), &[]),
@@ -667,6 +718,13 @@ fn a_port_rating_is_the_weakest_signal_that_drives_the_tile() {
             EditionCell::JavaTorchLatch,
             TilePort::Cell(PortName::Reset),
             &[(set, true)],
+        ),
+        (
+            EditionCell::JavaRepeaterCounter {
+                stages: stage_count(1),
+            },
+            a(),
+            &[],
         ),
     ];
     for (cell, port, context) in cases {

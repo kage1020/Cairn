@@ -165,11 +165,11 @@ impl EditionCell {
                 PortName::A => 1,
                 PortName::B | PortName::Sel | PortName::Set | PortName::Reset => 2,
             },
-            // A falling `reset` re-arms `set` through its repeater, its two-tick hold and three
-            // torches. Asked for a port a latch does not have, it errs on the slow side.
+            // A falling `reset` re-arms `set` through its two-tick hold and three torches. Asked
+            // for a port a latch does not have, it errs on the slow side.
             Self::JavaTorchLatch | Self::BedrockTorchLatch => match port {
                 PortName::Set => 4,
-                PortName::A | PortName::B | PortName::Sel | PortName::Reset => 6,
+                PortName::A | PortName::B | PortName::Sel | PortName::Reset => 5,
             },
             Self::JavaRepeaterDelay { stages } | Self::BedrockRepeaterDelay { stages } => {
                 2 * u64::from(stages.get())
