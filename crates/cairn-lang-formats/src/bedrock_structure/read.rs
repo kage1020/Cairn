@@ -154,7 +154,14 @@ pub enum McStructureReadError {
         expected: &'static str,
     },
     /// A `format_version` other than the one the game saves.
-    #[error("`.mcstructure` `format_version` {version} is not one this reader reads (1)")]
+    #[error(
+        "`.mcstructure` `format_version` {version} is {}",
+        if *version > FORMAT_VERSION {
+            "newer than this reader reads (1); a newer `cairn` may read it"
+        } else {
+            "not one this reader reads (1)"
+        }
+    )]
     UnsupportedFormatVersion {
         /// The version.
         version: i32,
@@ -196,10 +203,10 @@ pub enum McStructureReadError {
         /// The voxels.
         needed: usize,
     },
-    /// An index past the end of the palette.
+    /// An index that is neither a structure void nor a palette entry's.
     #[error(
-        "`block_indices[{layer}]` has palette index {index} at voxel {voxel}, past the palette's \
-         {len} entries"
+        "`block_indices[{layer}]` has palette index {index} at voxel {voxel}, {}",
+        off_palette(*index, *len)
     )]
     PaletteIndexOutOfRange {
         /// The layer, 0 or 1.
@@ -211,6 +218,24 @@ pub enum McStructureReadError {
         /// The palette's length.
         len: usize,
     },
+}
+
+/// Which side of a palette of `len` entries `index` falls off, and the indices a layer holds.
+fn off_palette(index: i32, len: usize) -> String {
+    let side = if index < -1 {
+        "below -1"
+    } else {
+        "past the palette's end"
+    };
+    match len {
+        0 => format!("{side}; the palette is empty, so an index is -1, a structure void"),
+        1 => format!("{side}; an index is -1, a structure void, or 0, the palette's one entry"),
+        len => format!(
+            "{side}; an index is -1, a structure void, or 0 to {}, one of the palette's {len} \
+             entries",
+            len - 1
+        ),
+    }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> McStructureReadError {

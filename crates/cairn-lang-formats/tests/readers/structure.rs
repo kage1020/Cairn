@@ -164,8 +164,12 @@ fn of_several_palettes_the_first_is_read_and_the_rest_counted() {
 #[test]
 fn a_block_entry_the_palette_or_size_cannot_place_is_refused() {
     let stone = || vec![named("minecraft:stone")];
+    let two = || vec![named("minecraft:stone"), named("minecraft:dirt")];
     let refused: Vec<String> = [
         structure([2, 1, 1], stone(), vec![block(1, [0, 0, 0])]),
+        structure([2, 1, 1], two(), vec![block(2, [0, 0, 0])]),
+        structure([2, 1, 1], two(), vec![block(-1, [0, 0, 0])]),
+        structure([2, 1, 1], vec![], vec![block(0, [0, 0, 0])]),
         structure([2, 1, 1], stone(), vec![block(0, [2, 0, 0])]),
         structure([2, 1, 1], stone(), vec![block(0, [-1, 0, 0])]),
         structure(
@@ -181,7 +185,13 @@ fn a_block_entry_the_palette_or_size_cannot_place_is_refused() {
     assert_eq!(
         refused,
         [
-            "`blocks[0]` has state 1, past the palette's 1 entries",
+            "`blocks[0]` has state 1, past the palette's end; a state is 0, the palette's one \
+             entry",
+            "`blocks[0]` has state 2, past the palette's end; a state is 0 to 1, one of the \
+             palette's 2 entries",
+            "`blocks[0]` has state -1, below 0; a state is 0 to 1, one of the palette's 2 entries",
+            "`blocks[0]` has state 0, past the palette's end; the palette has no entries for a \
+             state to name",
             "`blocks[0]` is at 2,0,0, outside the structure's 2x1x1",
             "`blocks[0]` is at -1,0,0, outside the structure's 2x1x1",
             "`blocks[1]` is at 1,0,0, where an earlier entry already is",

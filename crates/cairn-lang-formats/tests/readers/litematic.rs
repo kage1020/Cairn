@@ -260,13 +260,26 @@ fn versions_5_to_7_read_and_the_versions_around_them_are_refused() {
         })
         .collect();
     assert_eq!(read, [5, 6, 7]);
-    for version in [4, 8] {
-        let err = read_error(&litematic_with(version, region([0; 3], [1; 3], vec![0])));
-        assert!(
-            matches!(err, LitematicReadError::UnsupportedVersion { version: v } if v == version),
-            "version {version}: got {err:?}"
-        );
-    }
+    let refused: Vec<String> = [4, 8]
+        .into_iter()
+        .map(|version| {
+            let err = read_error(&litematic_with(version, region([0; 3], [1; 3], vec![0])));
+            assert!(
+                matches!(err, LitematicReadError::UnsupportedVersion { version: v } if v == version),
+                "version {version}: got {err:?}"
+            );
+            err.to_string()
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            "litematic `Version` 4 is not one this reader reads (5 to 7); a file older than 5 \
+             predates the flattening",
+            "litematic `Version` 8 is newer than this reader reads (5 to 7); a newer `cairn` may \
+             read it",
+        ]
+    );
 }
 
 #[test]

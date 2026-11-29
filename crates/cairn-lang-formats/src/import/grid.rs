@@ -198,7 +198,7 @@ fn typed_states(states: &Compound) -> Option<Vec<(String, StateValue)>> {
         .collect()
 }
 
-/// A Bedrock block as `name[state=value,...]`.
+/// A Bedrock block as `name[state=value,...]`, a value of a type no state map reads in SNBT.
 fn spelled(name: &str, states: &Compound) -> String {
     if states.entries.is_empty() {
         return name.to_owned();
@@ -210,10 +210,46 @@ fn spelled(name: &str, states: &Compound) -> String {
             Tag::String(value) => format!("{key}={value}"),
             Tag::Byte(value) => format!("{key}={value}"),
             Tag::Int(value) => format!("{key}={value}"),
-            other => format!("{key}={other:?}"),
+            other => format!("{key}={}", snbt(other)),
         })
         .collect();
     format!("{name}[{}]", pairs.join(","))
+}
+
+/// `tag` as SNBT spells it.
+fn snbt(tag: &Tag) -> String {
+    fn joined<T>(items: impl IntoIterator<Item = T>, spell: impl Fn(T) -> String) -> String {
+        items.into_iter().map(spell).collect::<Vec<_>>().join(",")
+    }
+    match tag {
+        Tag::Byte(value) => format!("{value}b"),
+        Tag::Short(value) => format!("{value}s"),
+        Tag::Int(value) => value.to_string(),
+        Tag::Long(value) => format!("{value}L"),
+        Tag::Float(value) => format!("{value:?}f"),
+        Tag::Double(value) => format!("{value:?}d"),
+        Tag::String(value) => quoted(value),
+        Tag::List(list) => format!("[{}]", joined(&list.items, snbt)),
+        Tag::Compound(compound) => {
+            let entries = joined(&compound.entries, |(key, value)| {
+                let bare = !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'));
+                let key = if bare { key.clone() } else { quoted(key) };
+                format!("{key}:{}", snbt(value))
+            });
+            format!("{{{entries}}}")
+        }
+        Tag::ByteArray(values) => format!("[B;{}]", joined(values, |value| format!("{value}b"))),
+        Tag::IntArray(values) => format!("[I;{}]", joined(values, i32::to_string)),
+        Tag::LongArray(values) => format!("[L;{}]", joined(values, |value| format!("{value}L"))),
+    }
+}
+
+/// `text` as an SNBT quoted string.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The ids of `entities`, each named by its `id`, `Id` or `identifier`, or `nbt.id`, counted.

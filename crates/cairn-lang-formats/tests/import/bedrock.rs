@@ -368,6 +368,42 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 }
 
 #[test]
+fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
+    let mut root = root(
+        &array("odd", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+        "1.21.60",
+    );
+    let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    let mut quoted = Compound::new();
+    quoted.insert("two words", Tag::String("say \"hi\"".to_owned()));
+    let mut odd = Compound::new();
+    odd.insert("float", Tag::Float(1.0));
+    odd.insert("double", Tag::Double(0.5));
+    odd.insert("short", Tag::Short(3));
+    odd.insert("long", Tag::Long(-4));
+    odd.insert("list", Tag::List(List::of_ints([1, 2])));
+    odd.insert("compound", Tag::Compound(quoted));
+    odd.insert("bytes", Tag::ByteArray(vec![1, -2]));
+    odd.insert("ints", Tag::IntArray(vec![3]));
+    odd.insert("longs", Tag::LongArray(vec![5, 6]));
+    dirt.insert("states", Tag::Compound(odd));
+    let import = imported(&root, "odd.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "odd",
+            LossKind::Unspelled,
+            "`minecraft:dirt[float=1.0f,double=0.5d,short=3s,long=-4L,list=[1,2],\
+             compound={\"two words\":\"say \\\"hi\\\"\"},bytes=[B;1b,-2b],ints=[I;3],\
+             longs=[L;5L,6L]]` (1 cell) has no canonical state at bedrock 1.21.60, so it is \
+             written by its id alone and builds that block's default states"
+        )]
+    );
+}
+
+#[test]
 fn a_block_version_between_shipped_targets_is_stamped_with_the_next() {
     let mut root = root(
         &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
