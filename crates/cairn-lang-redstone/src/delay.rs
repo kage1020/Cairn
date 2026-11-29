@@ -1,6 +1,7 @@
 //! Stage 3 of `spec/redstone` "Place-and-route": measures the strength each net's dust carries to
 //! every input it feeds, from each part that drives it alone, and puts a repeater in the dust
-//! wherever an input would read less than it needs.
+//! wherever an input would read less than it needs, save on a net whose driver passes on a reading
+//! of 0.
 
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -29,8 +30,8 @@ pub struct DelayOutput {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Puts the buffer repeaters every circuit of `routed` needs, leaving out one where some input
-/// cannot be reached at the strength it needs.
+/// Puts the buffer repeaters every circuit of `routed` needs, leaving out one where some input on
+/// a net its driver powers cannot be reached at the strength it needs.
 ///
 /// # Panics
 ///
@@ -76,17 +77,17 @@ fn buffer_layout(scope: &str, routed: &CircuitLayout) -> Result<CircuitLayout, D
                     continue;
                 };
                 let at = tile.at(port.at);
-                let mut weakest = u8::MAX;
+                let mut weakest = None;
                 for (group, reach) in reaches.iter().enumerate() {
                     let level = reach.power.get(&at).copied().unwrap_or(0);
-                    weakest = weakest.min(level);
+                    weakest = Some(weakest.map_or(level, |weakest: u8| weakest.min(level)));
                     if level < port.need && failing.is_none() {
                         failing = Some((sink_index, at, group));
                     }
                 }
                 ports.insert(
                     (sink.tile, sink_index_of(&layout, sink.tile, sink.port)),
-                    weakest,
+                    weakest.unwrap_or(0),
                 );
             }
             let Some((sink_index, at, group)) = failing else {
@@ -115,7 +116,8 @@ fn sink_index_of(layout: &CircuitLayout, tile: usize, port: crate::tile::TilePor
         .unwrap_or(0)
 }
 
-/// The dust each part driving `net` powers on its own, and the strength it holds there.
+/// The dust each part of the tile driving `net` powers on its own and the strength it holds
+/// there, or nothing where that tile passes on a rear input reading 0.
 fn sources(
     layout: &CircuitLayout,
     net: usize,
@@ -134,6 +136,9 @@ fn sources(
             .unwrap_or(0),
         _ => 15,
     };
+    if level == 0 {
+        return Vec::new();
+    }
     template
         .groups
         .iter()
