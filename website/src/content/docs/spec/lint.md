@@ -578,6 +578,7 @@ the author to a line that is correct.
 |---|---|
 | `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
+| `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
 | `W_DEF_NO_SIZE` | The same on a `def`, so every `place use=` of it is skipped. |
 | `W_STRUCTURE_TOO_LARGE` | A scope's derived extent exceeds the volume the block-array pass will allocate for. |
@@ -1121,8 +1122,8 @@ the sign whose wall sign it is, no `W_PHASE_CONFLICT` between it and another blo
 overwritten by air, or air by a stand-in, is still a `W_PHASE_CONFLICT`, since no pack names air. A
 `beam`, `column`, `arch`, `door`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, sensor or
 actuator built from its default block takes the block the pack names for it, so it is such a block
-too, and a `W_WALKWAY_BLOCKED` note says "a block" where a pinned check would name it.
-`E_UNKNOWN_ID`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a
+too, and a `W_WALKWAY_BLOCKED` note and an `E_FRAME_CELL_TAKEN` say "a block" where a pinned check
+would name it. `E_UNKNOWN_ID`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a
 block and `E_UNKNOWN_ABSTRACT_TOKEN` are the pack's verdicts and are not raised, nor are
 `W_STATE_LITERAL_UNCHECKED`, which is about a pinned target's tables, the four [constraint
 checks](#constraint-checks), which read the pinned version's blocks, and `E_PARTIAL_BUILD`, which
@@ -1133,14 +1134,16 @@ edition lacks is `E_PARITY_UNSUPPORTED` ([Versioning and Editions
 §10.7](/spec/versioning-editions/#a-block-only-the-other-edition-has)). Since each edition answers
 these apart, a source with a painting, a display or a `hologram` is lowered once for each edition,
 as one with an `@edition` guard is. `--edition` alone picks that edition's theme variants and keeps
-its `@edition` guards. With neither flag, each edition's variants are lowered, with that edition's
-guards: a finding whose span is on a line only one edition's variant reads, or whose span or one of
-whose notes' spans is on a line only that edition's build reads, is that edition's verdict and is
-reported, and any other finding is reported when every edition raises it with the same code at the
-same span, once for each wording the editions give it. The lines only an edition's build reads are
-those under its guards, with the lines indented under them, and each line its build keeps only along
-with them: a `trade` of a villager only its guards hold, and a `raw_repeat` whose raw members all
-stand under its guards ([Versioning and
+its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a pinned check of the
+edition does, since the rule behind it reads no version ([Entities
+§8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,
+with that edition's guards: a finding whose span is on a line only one edition's variant reads, or
+whose span or one of whose notes' spans is on a line only that edition's build reads, is that
+edition's verdict and is reported, and any other finding is reported when every edition raises it
+with the same code at the same span, once for each wording the editions give it. The lines only an
+edition's build reads are those under its guards, with the lines indented under them, and each line
+its build keeps only along with them: a `trade` of a villager only its guards hold, and a
+`raw_repeat` whose raw members all stand under its guards ([Versioning and
 Editions](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). Where some line
 stands under a guard, resolution's findings are kept by the same rule, each edition's branch
 resolved with no variant pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT`
