@@ -8,7 +8,7 @@
   and to one cell of torches and repeaters on both editions. A `latch` or `counter` keeps its
   feedback inside its cell, so the Logic IR stays a DAG and a signal read back through a macro is
   still `E_LOGIC_CYCLE`. A stage of `delay` or `pulse` is two ticks: `delay(x, n)` takes `2n`
-  ticks, `pulse(x, n)` `2n + 2`, `edge_rising` 4, `edge_falling` 3, a `counter` 3 and a `latch` 4
+  ticks, `pulse(x, n)` `2n + 2`, `edge_rising` 4, `edge_falling` 3, a `counter` 4 and a `latch` 4
   from `set` and 5 from `reset`, counted to the last change one change at the port makes, and
   `assert latency` counts them on the path. Every one restores strength.
 - *(tree-sitter)* The grammar reads `latch` as a `call_expression` and the other macros as

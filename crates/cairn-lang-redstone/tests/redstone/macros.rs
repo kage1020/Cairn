@@ -7,14 +7,20 @@ use std::fmt::Write as _;
 use cairn_lang_core::logic_library::StageCount;
 use cairn_lang_core::{Edition, lower, parse};
 use cairn_lang_redstone::{
-    CellPortDriver, EditionCell, GateKind, LogicalCell, NetRef, PortName, SignalRef,
-    compile_netlist, verify_latency,
+    CellPortDriver, Diagnostic, EditionCell, GateKind, LogicalCell, NetRef, PortName, SignalRef,
+    compile_delay, compile_netlist, compile_routing, verify_latency,
 };
 
-use crate::common::{cells, legalized, synth_source};
+use crate::common::{cells, legalized, placement_of_lowered, synth_source};
 
 /// A struct with a lever on each of `inputs` and a door that `expression` opens, then `tail`.
 fn source(inputs: &[&str], expression: &str, tail: &str) -> String {
+    sized_source("21x15", 4, inputs, expression, tail)
+}
+
+/// A struct of `size` with a lever on each of `inputs` and a door that `expression` opens over a
+/// reservation of `void`, then `tail`.
+fn sized_source(size: &str, void: u32, inputs: &[&str], expression: &str, tail: &str) -> String {
     let mut levers = String::new();
     for (input, offset) in inputs.iter().zip((2..).step_by(4)) {
         writeln!(
@@ -25,9 +31,9 @@ fn source(inputs: &[&str], expression: &str, tail: &str) -> String {
     }
     format!(
         "theme t:\n  slot wall -> @oak_planks\n\n\
-         struct s size=21x15\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  door id=d side=front at=center\n\
+         struct s size={size}\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  door id=d side=front at=center\n\
          {levers}  logic sig.out = {expression}\n  door[id=d] opened_by=sig.out\n  \
-         circuit region=floor void=4\n{tail}"
+         circuit region=floor void={void}\n{tail}"
     )
 }
 
@@ -249,5 +255,51 @@ fn a_latency_bound_counts_a_macro_by_the_port_it_enters() {
                 ),
             ],
         );
+    }
+}
+
+/// The codes of the first of placement, routing and delay insertion to report on `source`'s
+/// circuit, or none.
+fn laid(source: &str, edition: Edition) -> Vec<&'static str> {
+    let codes = |found: &[Diagnostic]| -> Vec<&'static str> {
+        found.iter().map(|d| d.code.as_str()).collect()
+    };
+    let placed = placement_of_lowered(source, edition);
+    if !placed.diagnostics.is_empty() {
+        return codes(&placed.diagnostics);
+    }
+    let routed = compile_routing(&placed.scoped);
+    if !routed.diagnostics.is_empty() {
+        return codes(&routed.diagnostics);
+    }
+    codes(&compile_delay(&routed.scoped).diagnostics)
+}
+
+#[test]
+fn every_macro_clears_delay_insertion_from_20x16_to_32x28_at_void_4_to_6() {
+    let cases: [(&str, &[&str]); 9] = [
+        ("delay(sig.a, 3)", &["sig.a"]),
+        ("pulse(sig.a, 3)", &["sig.a"]),
+        ("edge_rising(sig.a)", &["sig.a"]),
+        ("edge_falling(sig.a)", &["sig.a"]),
+        ("latch(set=sig.a, reset=sig.f)", &["sig.a", "sig.f"]),
+        ("counter(sig.a, 1)", &["sig.a"]),
+        ("counter(sig.a, 2)", &["sig.a"]),
+        ("counter(sig.a, 3)", &["sig.a"]),
+        ("counter(sig.a, 4)", &["sig.a"]),
+    ];
+    for (expression, inputs) in cases {
+        for size in ["20x16", "24x20", "32x28"] {
+            for void in 4..=6 {
+                let source = sized_source(size, void, inputs, expression, "");
+                for edition in [Edition::Java, Edition::Bedrock] {
+                    assert_eq!(
+                        laid(&source, edition),
+                        Vec::<&str>::new(),
+                        "{expression} at {size} void={void} on {edition:?}"
+                    );
+                }
+            }
+        }
     }
 }

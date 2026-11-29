@@ -179,11 +179,11 @@ impl EditionCell {
             Self::JavaTorchPulse { stages } | Self::BedrockTorchPulse { stages } => {
                 2 * u64::from(stages.get()) + 2
             }
-            Self::JavaTorchEdgeRising | Self::BedrockTorchEdgeRising => 4,
-            Self::JavaRepeaterCounter { .. }
-            | Self::BedrockRepeaterCounter { .. }
-            | Self::JavaTorchEdgeFalling
-            | Self::BedrockTorchEdgeFalling => 3,
+            Self::JavaTorchEdgeRising
+            | Self::BedrockTorchEdgeRising
+            | Self::JavaRepeaterCounter { .. }
+            | Self::BedrockRepeaterCounter { .. } => 4,
+            Self::JavaTorchEdgeFalling | Self::BedrockTorchEdgeFalling => 3,
             Self::JavaRepeaterOr
             | Self::BedrockRepeaterOr
             | Self::JavaInverterTorch
