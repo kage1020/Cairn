@@ -578,6 +578,7 @@ the author to a line that is correct.
 |---|---|
 | `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
+| `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
 | `W_DEF_NO_SIZE` | The same on a `def`, so every `place use=` of it is skipped. |
 | `W_STRUCTURE_TOO_LARGE` | A scope's derived extent exceeds the volume the block-array pass will allocate for. |
@@ -616,8 +617,10 @@ whose line writes what the pass does not lower yet: a `floor` or `roof` under a 
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
 whose slot binds a state literal. And part of a member that is built: the mirror of a `sym=true`
 window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
-or button that takes its own. The `place` and `connect` rows of a site it covers are in [Components, Editing, and
-Multi-building](/spec/components-editing-sites/).
+or button that takes its own. The `place` and `connect` rows of a site it covers are in
+[Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
+refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect`
+in a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
 
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
@@ -1015,11 +1018,12 @@ replacement carries both only when no version of the edition declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
-names are one block, so a quick-fix may apply an alias unasked and should not apply a suggestion. It
-holds every ID the target declares for that block, the closed set, never a pick from it, in the
-pack's own order, and is absent when the pack names none. The rendered note prints the first few and
-counts the rest; the payload is where the whole set lives. See [Versioning and Editions
-§10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
+names are one block, so a quick-fix may apply an alias unasked when it is the only one, and should
+not apply a suggestion. It holds every ID the target declares for that block, the closed set, never
+a pick from it, in the pack's own order, and is absent when the pack names none. A set of two or
+more is a block the target split, and picking one of them is the author's choice. The rendered note
+prints the first few and counts the rest; the payload is where the whole set lives. See [Versioning
+and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
 `since` and `until` are the targets of the edition nearest the pinned one that do declare the ID,
 as bare version labels: `since` the first after it and `until` the last before it. They are the
@@ -1057,9 +1061,9 @@ holds `2^130`.
 
 **Quick-fixes** in the language server are built from these payloads and from nothing else:
 `primary` and the notes are prose for a person. An `authored` `E_UNKNOWN_ID` offers each of its
-`aliases`, the first as the preferred fix, then its `suggestion`, which is not preferred; a
-`catalog` or `builtin` one offers nothing, since the repair is in the pack. `E_UNKNOWN_KEYWORD` and
-`E_UNKNOWN_ARGUMENT` offer their `suggestion`, not preferred. `E_VERSION_CAP` offers lowering
+`aliases`, preferred only when it is the only alias, then its `suggestion`, which is not preferred;
+a `catalog` or `builtin` one offers nothing, since the repair is in the pack. `E_UNKNOWN_KEYWORD`
+and `E_UNKNOWN_ARGUMENT` offer their `suggestion`, not preferred. `E_VERSION_CAP` offers lowering
 `floor` to `target` on the floor's line and, alongside it, to a client that says it runs the
 `cairn.setTarget` command, pinning the first of `valid`. That command's arguments are the `edition`
 and the version, and the client pins the version only while it still pins that edition. A fix
@@ -1119,8 +1123,8 @@ the sign whose wall sign it is, no `W_PHASE_CONFLICT` between it and another blo
 overwritten by air, or air by a stand-in, is still a `W_PHASE_CONFLICT`, since no pack names air. A
 `beam`, `column`, `arch`, `door`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, sensor or
 actuator built from its default block takes the block the pack names for it, so it is such a block
-too, and a `W_WALKWAY_BLOCKED` note says "a block" where a pinned check would name it.
-`E_UNKNOWN_ID`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a
+too, and a `W_WALKWAY_BLOCKED` note and an `E_FRAME_CELL_TAKEN` say "a block" where a pinned check
+would name it. `E_UNKNOWN_ID`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a
 block and `E_UNKNOWN_ABSTRACT_TOKEN` are the pack's verdicts and are not raised, nor are
 `W_STATE_LITERAL_UNCHECKED`, which is about a pinned target's tables, the four [constraint
 checks](#constraint-checks), which read the pinned version's blocks, and `E_PARTIAL_BUILD`, which
@@ -1131,19 +1135,22 @@ edition lacks is `E_PARITY_UNSUPPORTED` ([Versioning and Editions
 §10.7](/spec/versioning-editions/#a-block-only-the-other-edition-has)). Since each edition answers
 these apart, a source with a painting, a display or a `hologram` is lowered once for each edition,
 as one with an `@edition` guard is. `--edition` alone picks that edition's theme variants and keeps
-its `@edition` guards. With neither flag, each edition's variants are lowered, with that edition's
-guards: a finding whose span is on a line only one edition's variant reads, or whose span or one of
-whose notes' spans is on a line under that edition's guard, is that edition's verdict and is
-reported, and any other finding is reported when every edition raises it with the same code at the
-same span, once for each wording the editions give it. When none of the findings these rules keep
-is an error but every edition raises one, so that `--edition` refuses the source whichever edition
-it names, each edition's errors are reported too, each with a note naming its edition, and
-`cairn check` counts its circuit findings among them: a line two editions refuse for different
-reasons, or a source they refuse at different lines, fails the check as it fails every build. Where some line stands under a guard,
-resolution's findings are kept by the same rule, each edition's branch resolved with no variant
-pinned, so the edition-variant softening of `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets))
-holds on every line as it does in a source with no guard. A check with `--target` lowers once,
-against the target, so no finding is reported twice.
+its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a pinned check of the
+edition does, since the rule behind it reads no version ([Entities
+§8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,
+with that edition's guards: a finding whose span is on a line only one edition's variant reads, or
+whose span or one of whose notes' spans is on a line under that edition's guard, is that edition's
+verdict and is reported, and any other finding is reported when every edition raises it with the
+same code at the same span, once for each wording the editions give it. When none of the findings
+these rules keep is an error but every edition raises one, so that `--edition` refuses the source
+whichever edition it names, each edition's errors are reported too, each with a note naming its
+edition, and `cairn check` counts its circuit findings among them: a line two editions refuse for
+different reasons, or a source they refuse at different lines, fails the check as it fails every
+build. Where some line stands under a guard, resolution's findings are kept by the same rule, each
+edition's branch resolved with no variant pinned, so the edition-variant softening of
+`E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
+with no guard. A check with `--target` lowers once, against the target, so no finding is reported
+twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a

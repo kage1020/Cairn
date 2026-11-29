@@ -7,7 +7,7 @@ use cairn_lang_core::block_array::{
     Vertical, lower_to_block_array,
 };
 use cairn_lang_core::resolve::resolve;
-use cairn_lang_core::{DiagnosticCode, lower, parse};
+use cairn_lang_core::{DiagnosticCode, Edition, lower, parse};
 
 use crate::common::{bin, findings, lowered_with};
 
@@ -526,5 +526,32 @@ fn a_line_of_a_placed_def_the_resolver_refuses_leaves_its_body_unjudged() {
             DiagnosticCode::UnresolvedSlot,
             "fill mat_slot=nope from=0,0,0 to=0,0,0"
         )],
+    );
+}
+
+#[test]
+fn a_frame_bedrock_refuses_keeps_the_body_from_the_constraint_checks() {
+    let torch = "raw_block mat=minecraft:torch at=1,2,2";
+    let bedrock = |source: &str| {
+        let ir = lower(&parse(source).expect("parses"));
+        let out = lower_to_block_array(&ir, &resolve(&ir, Some(Edition::Bedrock)), Some(&Catalog));
+        findings(source, &out)
+            .into_iter()
+            .map(|(code, line, _, _)| (code, line.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let framed = floored(&format!(
+        "fill mat_slot=stone from=2,1,2 to=2,1,2\n  item_frame at=2,1,2 facing=up\n  {torch}"
+    ));
+    assert_eq!(
+        bedrock(&framed),
+        [(
+            DiagnosticCode::FrameCellTaken,
+            "item_frame at=2,1,2 facing=up".to_owned()
+        )],
+    );
+    assert_eq!(
+        bedrock(&floored(torch)),
+        [(DiagnosticCode::UnsupportedBlock, torch.to_owned())],
     );
 }

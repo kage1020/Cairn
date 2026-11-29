@@ -329,6 +329,24 @@ pub fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+/// The `buildable targets:` row `cairn info` prints for the fixture's source.
+pub fn buildable_row(fixture: &Fixture) -> String {
+    let source = fixture.source();
+    let out = cairn_argv(&["info", source.to_str().expect("utf-8 path")]);
+    let stdout = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout: {stdout}\nstderr: {}",
+        stderr_of(&out),
+    );
+    stdout
+        .lines()
+        .find(|line| line.starts_with("buildable targets:"))
+        .unwrap_or_else(|| panic!("the row is printed: {stdout}"))
+        .to_owned()
+}
+
 /// The gunzipped NBT inside a Java `.nbt` artifact.
 pub fn nbt_body(path: &Path) -> Vec<u8> {
     let bytes = fs::read(path).expect("read artifact");
