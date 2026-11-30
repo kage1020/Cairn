@@ -1685,8 +1685,9 @@ semantic layer is meant to carry.
 
 With no `--edition` pin, nothing re-picks a variant the author named. A declared name binds
 verbatim. A name written *without* a suffix resolves through the same unpinned order the
-module-level pick uses. A name written *with* a suffix the module does not declare is
-`E_UNRESOLVED_THEME_REF`.
+module-level pick uses ([Materials and Themes
+§7.1](/spec/materials-themes/#71-slots-as-dependency-injection)). A name written *with* a suffix
+the module does not declare is `E_UNRESOLVED_THEME_REF`.
 
 ### Cross-version application
 
