@@ -8,6 +8,7 @@ use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::furniture;
 use crate::ids::{FORBIDDEN_IDENT_PUNCTUATION, IdError, PlaceId, shown_char};
 use crate::intent::{DefIr, Member, MemberRole, SiteIr};
 use crate::prose::{and_list, windows_device_name_note};
@@ -98,13 +99,8 @@ pub(super) fn resolve_site_placements(
             continue;
         };
         let Some(def) = use_def else {
-            ctx.diagnostics.push(unresolved_ref_diag(
-                DiagnosticCode::UnresolvedPlaceRef,
-                &format!("`use={use_name}` references an unknown def"),
-                member.span.clone(),
-                use_name,
-                def_names.iter().copied(),
-            ));
+            ctx.diagnostics
+                .push(unknown_def_diag(member, use_name, &def_names));
             continue;
         };
 
@@ -130,6 +126,35 @@ pub(super) fn resolve_site_placements(
             .entry(place_scope_key(&site.name, place_id))
             .or_insert(resolution);
         place_def.insert(place_id.to_owned(), use_name.to_owned());
+    }
+}
+
+/// The `E_UNRESOLVED_PLACE_REF` on a `place` row whose `use=` names none of `def_names`, the
+/// file's defs.
+fn unknown_def_diag(member: &Member, use_name: &str, def_names: &[&str]) -> Diagnostic {
+    if furniture::def(use_name).is_none() {
+        return unresolved_ref_diag(
+            DiagnosticCode::UnresolvedPlaceRef,
+            &format!("`use={use_name}` references an unknown def"),
+            member.span.clone(),
+            use_name,
+            def_names.iter().copied(),
+        );
+    }
+    // The library's def is the name as written, so no def of the file is a nearer match.
+    Diagnostic {
+        code: DiagnosticCode::UnresolvedPlaceRef,
+        span: member.span.clone(),
+        primary: format!("`use={use_name}` names no def of this file"),
+        notes: vec![DiagnosticNote {
+            span: None,
+            message: format!(
+                "`{use_name}` is a def of the furniture library, which only a body's `place` \
+                 builds: a `site`'s `use=` names the file's defs alone, so declare a \
+                 `def {use_name}` in this file to place one here"
+            ),
+        }],
+        data: None,
     }
 }
 

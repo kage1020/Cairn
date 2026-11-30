@@ -441,9 +441,37 @@ impl MemberState {
     }
 }
 
+/// The line a slot's refusal names as reading the slot.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SlotReader<'a> {
+    /// The member's own line.
+    Line,
+    /// A `fill` of the furniture library's def of this name, which is no line of the file.
+    Library(&'a str),
+}
+
 /// Resolve a member's `mat_slot=` binding into a [`MemberState`], with each finding it raises.
 pub(super) fn resolve_member_state(
     member: &Member,
+    scope: Option<&ScopeResolution>,
+    registry: Option<&dyn TargetRegistry>,
+    diagnostics: &mut Vec<Diagnostic>,
+    theme_missing: bool,
+) -> MemberState {
+    resolve_slot_state(
+        member,
+        SlotReader::Line,
+        scope,
+        registry,
+        diagnostics,
+        theme_missing,
+    )
+}
+
+/// [`resolve_member_state`], its findings naming `reader` as the line that reads the slot.
+pub(super) fn resolve_slot_state(
+    member: &Member,
+    reader: SlotReader<'_>,
     scope: Option<&ScopeResolution>,
     registry: Option<&dyn TargetRegistry>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -461,7 +489,7 @@ pub(super) fn resolve_member_state(
         return MemberState::Unbound;
     };
     if member_form(&slot_value.value).is_some() {
-        diagnostics.push(diag_member_form_bound(member, slot_value));
+        diagnostics.push(diag_member_form_bound(member, reader, slot_value));
         return MemberState::Unbound;
     }
     let unbound = match resolve_block_state(slot_value, registry) {
@@ -503,21 +531,32 @@ pub(super) fn resolve_member_state(
 }
 
 /// The `E_INVALID_MEMBER` on a member other than a `hologram` whose slot binds a member form.
-fn diag_member_form_bound(member: &Member, slot_value: &ValueWithSpan) -> Diagnostic {
+fn diag_member_form_bound(
+    member: &Member,
+    reader: SlotReader<'_>,
+    slot_value: &ValueWithSpan,
+) -> Diagnostic {
     let keyword = member.role.keyword();
     let slot = member.read_slot().unwrap_or_default();
-    let mut diagnostic = diag_invalid_member(
-        member,
-        format!(
-            "{keyword} `mat_slot={slot}` binds the member form `{}`, which only a `hologram` is \
-             built as",
-            form_word(&slot_value.value),
+    let form = form_word(&slot_value.value);
+    let bind = format!("bind `{slot}` to a block, as `slot {slot} -> @oak_planks`");
+    let (primary, note) = match reader {
+        SlotReader::Line => (
+            format!(
+                "{keyword} `mat_slot={slot}` binds the member form `{form}`, which only a \
+                 `hologram` is built as"
+            ),
+            format!("{bind}, or give the {keyword} a slot that binds one"),
         ),
-        vec![format!(
-            "bind `{slot}` to a block, as `slot {slot} -> @oak_planks`, or give the {keyword} a \
-             slot that binds one"
-        )],
-    );
+        SlotReader::Library(def) => (
+            format!(
+                "slot `{slot}`, which the furniture library's `{def}` builds a block from, binds \
+                 the member form `{form}`, which only a `hologram` is built as"
+            ),
+            format!("{bind}, or drop the row so the library's own theme binds it"),
+        ),
+    };
+    let mut diagnostic = diag_invalid_member(member, primary, vec![note]);
     diagnostic.span = member_or_slot_span(member, slot_value);
     diagnostic
 }
