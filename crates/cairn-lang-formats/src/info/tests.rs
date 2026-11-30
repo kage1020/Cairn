@@ -108,9 +108,28 @@ fn a_report_carries_the_lock_it_read_and_sends_the_note_explaining_it() {
         value["verified_target"],
         json!({ "path": LOCK, "status": "missing" }),
     );
-    assert!(
-        value.get("registry_compat").is_some(),
-        "the axes sit beside the row, not under a key: {value}",
+    // Sorted, since the key order follows whether `preserve_order` is unified into the build.
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("the report is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "buildable_targets",
+            "edition_portability",
+            "inferred_range",
+            "intended_targets",
+            "recommended_test_targets",
+            "registry_compat",
+            "respelled",
+            "semantic_sensitive",
+            "verified_target",
+        ],
+        "the axes sit beside the row, one key for each: {value}",
     );
     assert_eq!(
         sent,
@@ -118,6 +137,39 @@ fn a_report_carries_the_lock_it_read_and_sends_the_note_explaining_it() {
             "note: no lockfile at {LOCK}, so no target is verified; no/such/dir is not a \
              directory, so `cairn compile --lock {LOCK}` cannot write one there"
         )],
+    );
+}
+
+#[test]
+fn the_declared_rows_carry_the_floor_and_the_targets_as_written_beside_the_versions_that_build() {
+    let source = format!(
+        "@requires version>=1.21\n@intended_targets [\"1.21.40\", \"1.21.4\", \"1.21.4\"]\n\n{HUT}"
+    );
+    let (result, _) = run(&source, ReportFormat::Json);
+    let value = serde_json::to_value(result.expect("a clean source is reported on"))
+        .expect("the document serialises");
+    assert_eq!(
+        (
+            &value["registry_compat"],
+            &value["buildable_targets"],
+            &value["intended_targets"],
+        ),
+        (
+            &json!({ "min": "1.21", "max": "latest" }),
+            &json!([
+                {
+                    "edition": "java",
+                    "buildable": ["1.21", "1.21.4", "26.3"],
+                    "considered": ["1.20.4", "1.21", "1.21.4", "26.3"],
+                },
+                {
+                    "edition": "bedrock",
+                    "buildable": ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
+                    "considered": ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
+                },
+            ]),
+            &json!(["1.21.40", "1.21.4", "1.21.4"]),
+        ),
     );
 }
 
