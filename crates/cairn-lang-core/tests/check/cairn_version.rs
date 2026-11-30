@@ -6,7 +6,7 @@ use cairn_lang_core::calver::{LanguageVersion, parse_language_version};
 use cairn_lang_core::check::{DiagnosticCode, LineStarts, Severity};
 use cairn_lang_core::{CAIRN_VERSION, Diagnostic, diagnose_parse_failure, parse};
 
-use crate::common::{codes, diagnose, with_header};
+use crate::common::{codes, diagnose, positioned, with_header};
 
 /// The one finding of `code` this header earns.
 fn only(header: &str, code: DiagnosticCode) -> Diagnostic {
@@ -160,16 +160,35 @@ fn a_value_that_is_not_a_version_has_no_version_to_compare() {
     assert!(!found.contains(&"W_FUTURE_CAIRN_VERSION"), "{found:?}");
 }
 
+/// `spec/lint` "Duplicates": the first `@cairn` is the one read.
 #[test]
-fn each_repeated_header_is_judged_on_its_own_line() {
-    let header = "@cairn banana\n@cairn 9999.12\n";
-    let found = codes(&with_header(header));
-    assert!(found.contains(&"E_DUPLICATE_HEADER"), "{found:?}");
-    let invalid = only(header, DiagnosticCode::InvalidCairnVersion);
-    let future = only(header, DiagnosticCode::FutureCairnVersion);
-    let source = with_header(header);
-    assert_eq!(&source[invalid.span.clone()], "@cairn banana");
-    assert_eq!(&source[future.span.clone()], "@cairn 9999.12");
+fn a_repeated_header_earns_the_duplicate_finding_alone() {
+    let source = with_header("@cairn 2026.6\n@cairn banana\n@cairn 9999.12\n");
+    assert_eq!(
+        positioned(&source, &diagnose(&source)),
+        [
+            ("E_DUPLICATE_HEADER", "2:1".to_owned()),
+            ("E_DUPLICATE_HEADER", "3:1".to_owned()),
+        ],
+    );
+}
+
+#[test]
+fn the_first_header_is_weighed_whatever_follows_it() {
+    for (headers, code) in [
+        ("@cairn banana\n@cairn 2026.6\n", "W_INVALID_CAIRN_VERSION"),
+        ("@cairn 9999.12\n@cairn 2026.6\n", "W_FUTURE_CAIRN_VERSION"),
+    ] {
+        let source = with_header(headers);
+        assert_eq!(
+            positioned(&source, &diagnose(&source)),
+            [
+                (code, "1:1".to_owned()),
+                ("E_DUPLICATE_HEADER", "2:1".to_owned())
+            ],
+            "{headers:?}",
+        );
+    }
 }
 
 // -- what the finding carries --------------------------------------------

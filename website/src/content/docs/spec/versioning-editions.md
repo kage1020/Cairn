@@ -553,7 +553,9 @@ of them would decide a build and the other would not. That is the worst arrangem
 header that reads like an instruction would be the ignored one.
 
 So each version the header names is placed in the target edition's table and answered in one of
-three ways:
+three ways. Two labels of the list that name one version
+([§10.1](#101-the-target-is-a-compile-time-parameter)) are one entry, weighed once and quoted as
+first written:
 
 | The version | The finding |
 |---|---|
