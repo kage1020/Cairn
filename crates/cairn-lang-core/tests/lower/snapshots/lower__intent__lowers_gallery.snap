@@ -1,0 +1,203 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: museum
+    slots:
+      floor:
+        kind: Token
+        value: polished_andesite
+      wall:
+        kind: Token
+        value: calcite
+      roof:
+        kind: Token
+        value: dark_oak_stairs
+      plinth:
+        kind: Token
+        value: chiseled_deepslate
+      model:
+        kind: Token
+        value: bell
+    selectors: []
+defs: []
+sites: []
+structs:
+  - name: gallery
+    size:
+      w: 9
+      h: 7
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: wall
+        arguments:
+          height:
+            kind: Int
+            value: 4
+        intent_state: {}
+      - address: "door@front[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: gable
+          overhang:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: plinths
+        address: "column[0]"
+        role:
+          kind: Column
+        mat_slot: plinth
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 2
+          height:
+            kind: Int
+            value: 1
+          repeat:
+            kind: Int
+            value: 3
+          step:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 0
+        intent_state: {}
+      - id: model
+        address: "block_display[0]"
+        role:
+          kind: BlockDisplay
+        mat_slot: model
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 2
+              y: 2
+              z: 2
+          scale:
+            kind: Decimal
+            value: "0.5"
+          nbt:
+            kind: Nbt
+            value: "{brightness:{block:15,sky:15}}"
+        intent_state: {}
+        edition_guard: java
+      - id: sword
+        address: "item_display[0]"
+        role:
+          kind: ItemDisplay
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 4
+              y: 2
+              z: 2
+          item:
+            kind: Ident
+            value: diamond_sword
+          nbt:
+            kind: Nbt
+            value: "{brightness:{block:15,sky:15}}"
+        intent_state: {}
+        edition_guard: java
+      - id: shield
+        address: "item_display[1]"
+        role:
+          kind: ItemDisplay
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 2
+              z: 2
+          item:
+            kind: Ident
+            value: shield
+          scale:
+            kind: Decimal
+            value: "0.75"
+          nbt:
+            kind: Nbt
+            value: "{brightness:{block:15,sky:15}}"
+        intent_state: {}
+        edition_guard: java
+      - id: cat
+        address: "spawn[0]"
+        role:
+          kind: Spawn
+        arguments:
+          type:
+            kind: Ident
+            value: cat
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 5
+          facing:
+            kind: Ident
+            value: west
+          nbt:
+            kind: Nbt
+            value: "{variant:\"minecraft:black\"}"
+        intent_state: {}
+        edition_guard: java
+      - id: cat
+        address: "spawn[1]"
+        role:
+          kind: Spawn
+        arguments:
+          type:
+            kind: Ident
+            value: cat
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 5
+          facing:
+            kind: Ident
+            value: west
+        intent_state: {}
+        edition_guard: bedrock

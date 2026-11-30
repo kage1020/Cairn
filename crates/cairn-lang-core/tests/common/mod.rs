@@ -12,7 +12,7 @@ use cairn_lang_core::block_array::{
 use cairn_lang_core::{Diagnostic, DiagnosticCode, Edition, check, lower, parse, resolve};
 
 /// The number of `.crn` files `examples/` ships, pinned so a sweep cannot pass over fewer.
-pub const SHIPPED_EXAMPLES: usize = 17;
+pub const SHIPPED_EXAMPLES: usize = 22;
 
 /// `n` blocks, as a painting's side.
 ///

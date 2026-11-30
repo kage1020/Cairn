@@ -1,0 +1,213 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: brick
+    slots:
+      floor:
+        kind: Token
+        value: oak_planks
+      wall:
+        kind: Token
+        value: mud_bricks
+      roof:
+        kind: Token
+        value: dark_oak_stairs
+      glass:
+        kind: Token
+        value: glass_pane
+      green:
+        kind: Token
+        value: green_stained_glass_pane
+    selectors: []
+defs: []
+sites: []
+structs:
+  - name: townhouse
+    size:
+      w: 9
+      h: 7
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: wall
+        arguments:
+          height:
+            kind: Int
+            value: 8
+        intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: gable
+          overhang:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: entry
+        address: "door@front[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state:
+          hinge:
+            kind: Ident
+            value: right
+      - id: ground
+        address: "level[0]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 0
+        intent_state: {}
+        children:
+          members:
+            - class: sash
+              address: "level[0].window@front[0]"
+              role:
+                kind: Window
+              mat_slot: green
+              arguments:
+                side:
+                  kind: Ident
+                  value: front
+                offset:
+                  kind: Int
+                  value: 1
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 2
+                    h: 2
+                sym:
+                  kind: Bool
+                  value: true
+              intent_state: {}
+      - id: upper
+        address: "level[1]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 4
+        intent_state: {}
+        children:
+          members:
+            - class: sash
+              address: "level[1].window@front[0]"
+              role:
+                kind: Window
+              mat_slot: glass
+              arguments:
+                side:
+                  kind: Ident
+                  value: front
+                offset:
+                  kind: Int
+                  value: 1
+                y:
+                  kind: Int
+                  value: 1
+                size:
+                  kind: Size
+                  value:
+                    w: 3
+                    h: 3
+                sym:
+                  kind: Bool
+                  value: true
+                shape:
+                  kind: Ident
+                  value: arch
+              intent_state: {}
+            - class: sash
+              address: "level[1].window@back[0]"
+              role:
+                kind: Window
+              mat_slot: glass
+              arguments:
+                side:
+                  kind: Ident
+                  value: back
+                offset:
+                  kind: Int
+                  value: 3
+                y:
+                  kind: Int
+                  value: 1
+                size:
+                  kind: Size
+                  value:
+                    w: 3
+                    h: 3
+                shape:
+                  kind: Ident
+                  value: arch
+              intent_state: {}
+edits:
+  - target:
+      kind: Selector
+      keyword: window
+      attrs:
+        - key: class
+          value:
+            kind: Ident
+            value: sash
+        - key: level
+          value:
+            kind: Ident
+            value: upper
+    set:
+      shape:
+        kind: Ident
+        value: arch
+  - target:
+      kind: Address
+      address: "level[0].window@front[0]"
+    set:
+      mat_slot:
+        kind: Ident
+        value: green
+  - target:
+      kind: Selector
+      keyword: door
+      attrs:
+        - key: id
+          value:
+            kind: Ident
+            value: entry
+    set:
+      hinge:
+        kind: Ident
+        value: right

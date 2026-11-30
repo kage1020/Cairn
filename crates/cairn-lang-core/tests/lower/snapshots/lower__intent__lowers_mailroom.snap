@@ -1,0 +1,235 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: post
+    slots:
+      floor:
+        kind: Token
+        value: spruce_planks
+      wall:
+        kind: Token
+        value: polished_andesite
+      roof:
+        kind: Token
+        value: spruce_stairs
+      relay:
+        kind: Token
+        value: smooth_stone
+    selectors: []
+defs: []
+sites: []
+structs:
+  - name: mailroom
+    size:
+      w: 9
+      h: 7
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: wall
+        arguments:
+          height:
+            kind: Int
+            value: 3
+        intent_state: {}
+      - address: "door@front[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: gable
+          overhang:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: letters
+        address: "chest@inside.left[0]"
+        role:
+          kind: Chest
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - left
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - address: "comparator[0]"
+        role:
+          kind: Comparator
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 2
+        intent_state:
+          facing:
+            kind: Ident
+            value: east
+          mode:
+            kind: Ident
+            value: compare
+      - address: "repeater[0]"
+        role:
+          kind: Repeater
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 3
+              y: 1
+              z: 2
+        intent_state:
+          facing:
+            kind: Ident
+            value: east
+          delay:
+            kind: Int
+            value: 1
+      - address: "redstone_dust[0]"
+        role:
+          kind: RedstoneDust
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 4
+              y: 1
+              z: 2
+        intent_state: {}
+      - address: "redstone_dust[1]"
+        role:
+          kind: RedstoneDust
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 5
+              y: 1
+              z: 2
+        intent_state: {}
+      - address: "redstone_dust[2]"
+        role:
+          kind: RedstoneDust
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 2
+        intent_state: {}
+      - id: mail
+        address: "lamp@inside.right[1]"
+        role:
+          kind: Lamp
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 4
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - address: "redstone_dust[3]"
+        role:
+          kind: RedstoneDust
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 5
+              y: 1
+              z: 3
+        intent_state: {}
+      - id: relay
+        address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: relay
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 5
+              y: 1
+              z: 4
+          to:
+            kind: Coord
+            value:
+              x: 5
+              y: 1
+              z: 4
+        intent_state: {}
+      - address: "redstone_torch[0]"
+        role:
+          kind: RedstoneTorch
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 4
+        intent_state:
+          facing:
+            kind: Ident
+            value: east
+      - id: empty
+        address: "lamp@inside.right[0]"
+        role:
+          kind: Lamp
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}

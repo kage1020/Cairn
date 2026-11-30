@@ -639,6 +639,11 @@ const DEFER_FREE_EXAMPLES: &[(&str, &str)] = &[
     ("roof-shed.crn", "roof_shed.nbt"),
     ("roof-hip.crn", "roof_hip.nbt"),
     ("roof-flat.crn", "roof_flat.nbt"),
+    ("tavern.crn", "tavern.nbt"),
+    ("cloister.crn", "cloister.nbt"),
+    ("mailroom.crn", "mailroom.nbt"),
+    ("gallery.crn", "gallery.nbt"),
+    ("townhouse.crn", "townhouse.nbt"),
 ];
 
 #[test]
