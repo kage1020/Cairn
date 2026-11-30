@@ -275,6 +275,16 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
              \nsite s:\n  place id=hut use=house theme=t at=origin\n",
         ),
     ),
+    (
+        "E_SELF_CONNECT",
+        Source::WithPrologue(
+            "def hut size=3x3:\n  floor id=floor mat_slot=floor\n\
+             \x20\x20walls id=w mat_slot=wall height=3\n\
+             \x20\x20door id=entry side=front at=center\n\
+             \nsite s:\n  place id=a use=hut theme=t at=origin\n\
+             \x20\x20connect a.entry to a.entry path=@gravel\n",
+        ),
+    ),
 ];
 
 /// Every fixture, each a source `check` refuses with the one code it names.
