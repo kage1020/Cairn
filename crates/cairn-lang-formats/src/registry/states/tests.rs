@@ -28,7 +28,9 @@ fn blocks() -> BlocksIndex {
             "bed": { "head_piece_bit": [false, true] },
             "birch_slab": { "minecraft:vertical_half": ["bottom", "top"] },
             "birch_double_slab": { "minecraft:vertical_half": ["bottom", "top"] },
-            "torch": { "torch_facing_direction": ["top", "east"] }
+            "torch": { "torch_facing_direction": ["top", "east"] },
+            "redstone_torch": { "torch_facing_direction": ["top", "north"] },
+            "unlit_redstone_torch": { "torch_facing_direction": ["top", "north"] }
         } },
         "diffs": [{
             "mc_version": "1.1",
@@ -195,7 +197,31 @@ fn edge_families() -> Vec<Value> {
             "states": { "torch_facing_direction":
                 { "reads": ["facing"], "map": { "east": "east" } } }
         }),
+        redstone_torch("redstone_torch", true),
+        redstone_torch("unlit_redstone_torch=redstone_torch", false),
+        redstone_wall_torch("redstone_torch=redstone_wall_torch", true),
+        redstone_wall_torch("unlit_redstone_torch=redstone_wall_torch", false),
     ]
+}
+
+/// The standing redstone torch's family at `lit`, written as the Bedrock block `ids` names.
+fn redstone_torch(ids: &str, lit: bool) -> Value {
+    json!({
+        "mc_versions": both(), "ids": [ids],
+        "java": { "lit": [lit.to_string()] }, "defaults": { "lit": "true" },
+        "states": { "torch_facing_direction": { "value": "top" } }
+    })
+}
+
+/// The redstone wall torch's family at `lit`, written as the Bedrock block `ids` names.
+fn redstone_wall_torch(ids: &str, lit: bool) -> Value {
+    json!({
+        "mc_versions": both(), "ids": [ids],
+        "java": { "facing": ["north"], "lit": [lit.to_string()] },
+        "defaults": { "facing": "north", "lit": "true" },
+        "states": { "torch_facing_direction":
+            { "reads": ["facing"], "map": { "north": "north" } } }
+    })
 }
 
 fn sensitivity() -> Value {
@@ -1117,4 +1143,65 @@ fn a_token_takes_its_own_java_blocks_states_where_other_blocks_share_its_bedrock
     assert_eq!(at.canonical_domain("minecraft:torch"), facing);
     assert_eq!(at.token_domain("minecraft:wall_torch"), facing);
     assert_eq!(at.canonical_domain("minecraft:wall_torch"), facing);
+}
+
+#[test]
+fn states_the_map_writes_under_another_bedrock_id_are_unmapped_naming_that_id() {
+    let unlit_wall = [("facing", "north"), ("lit", "false")];
+    for version in ["1.0", "1.1"] {
+        assert_eq!(
+            resolve(version, "minecraft:redstone_torch", &unlit_wall),
+            Err(unmapped(
+                "its state map there writes `minecraft:redstone_wall_torch` with these states as \
+                 `minecraft:unlit_redstone_torch`"
+            )),
+            "no version is named, since each refuses the line alike",
+        );
+    }
+    assert_eq!(
+        resolve("1.0", "minecraft:unlit_redstone_torch", &unlit_wall),
+        Ok(form(
+            "minecraft:unlit_redstone_torch",
+            &[("torch_facing_direction", s("north"))],
+        )),
+    );
+    assert_eq!(
+        resolve("1.0", "minecraft:redstone_torch", &[("lit", "false")]),
+        Ok(form(
+            "minecraft:unlit_redstone_torch",
+            &[("torch_facing_direction", s("top"))],
+        )),
+    );
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let state = BlockState {
+        id: "minecraft:redstone_torch".to_owned(),
+        properties: unlit_wall
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect(),
+    };
+    assert_eq!(
+        index.at("1.0").and_then(|at| at.spelling(&state)),
+        Some("minecraft:unlit_redstone_torch"),
+    );
+    assert_eq!(
+        index.versions_writing(&state).collect::<Vec<_>>(),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn another_versions_map_is_named_only_where_it_has_a_form_for_the_whole_state() {
+    assert_eq!(
+        resolve(
+            "1.0",
+            "minecraft:cherry_wood",
+            &[("axis", "x"), ("waterlogged", "maybe")]
+        ),
+        Err(StateRefusal::UnknownProperty {
+            key: "waterlogged".to_owned(),
+            valid: names(&["axis"]),
+        }),
+        "1.1 holds `waterlogged` but not `waterlogged=maybe`",
+    );
 }

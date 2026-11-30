@@ -1,11 +1,11 @@
 //! The id a target spells a state with when that state makes it another block there, as Bedrock
 //! spells an unlit torch, a powered repeater and a powered comparator each as a block of its own.
 
-use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
+use cairn_lang_core::{DiagnosticCode, Edition};
 use cairn_lang_formats::registry::builtin_pack;
 
-use crate::common::supported_versions;
+use crate::common::{lower_source, supported_versions};
 
 fn state(id: &str, properties: &[(&str, &str)]) -> BlockState {
     let mut state = BlockState::bare(id);
@@ -67,6 +67,59 @@ fn bedrock_spells_a_lit_or_powered_state_with_the_block_that_holds_it() {
             spelled,
             "{state:?} unpinned"
         );
+    }
+}
+
+/// A wall-mounted unlit redstone torch written as a raw block under `id`.
+fn raw_unlit_wall_torch(id: &str) -> String {
+    format!(
+        "struct wt size=3x3\n  \
+         raw_fill mat=minecraft:stone from=0,0,0 to=2,0,2 origin=imported\n  \
+         raw_fill mat=minecraft:stone from=0,1,2 to=2,1,2 origin=imported\n  \
+         raw_block mat=minecraft:{id}[facing=north,lit=false] at=0,1,1 origin=imported\n"
+    )
+}
+
+#[test]
+fn a_raw_block_whose_states_bedrock_writes_under_another_id_is_refused_naming_that_id() {
+    let pack = builtin_pack(Edition::Bedrock);
+    for version in supported_versions(pack) {
+        let refused = lower_source(
+            &raw_unlit_wall_torch("redstone_torch"),
+            Edition::Bedrock,
+            Some(version),
+        );
+        let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = refused
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|n| n.message.as_str()).collect();
+                (d.code, d.primary.as_str(), notes)
+            })
+            .collect();
+        let primary = format!(
+            "`minecraft:redstone_torch[facing=north,lit=false]` has no form at bedrock {version}: \
+             its state map there writes `minecraft:redstone_wall_torch` with these states as \
+             `minecraft:unlit_redstone_torch`"
+        );
+        let note = format!(
+            "set `mat=` to a block bedrock {version} has a form for, or build for the other edition"
+        );
+        assert_eq!(
+            found,
+            [(
+                DiagnosticCode::StateUnmapped,
+                primary.as_str(),
+                vec![note.as_str()]
+            )],
+            "at {version}",
+        );
+        let spelled = lower_source(
+            &raw_unlit_wall_torch("unlit_redstone_torch"),
+            Edition::Bedrock,
+            Some(version),
+        );
+        assert_eq!(spelled.diagnostics, [], "at {version}");
     }
 }
 
