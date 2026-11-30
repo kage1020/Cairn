@@ -66,6 +66,36 @@ impl fmt::Display for CommitFailure {
     }
 }
 
+/// A file that could not be staged, nothing of which is left behind.
+#[derive(Debug)]
+pub struct StageFailure {
+    kind: Kind,
+    final_path: PathBuf,
+    /// The scratch path when creating it failed, so the message names the path refused.
+    uncreated: Option<PathBuf>,
+    source: io::Error,
+}
+
+impl fmt::Display for StageFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            kind,
+            final_path,
+            uncreated,
+            source,
+        } = self;
+        let shown = final_path.display();
+        match uncreated {
+            Some(scratch) => write!(
+                f,
+                "creating scratch file `{}` for {kind} `{shown}`: {source}",
+                scratch.display(),
+            ),
+            None => write!(f, "writing {kind} `{shown}`: {source}"),
+        }
+    }
+}
+
 /// A file written beside its destination, waiting to be renamed there.
 struct Staged {
     kind: Kind,
@@ -188,15 +218,22 @@ impl StagedSet {
         final_path: &Path,
         kind: Kind,
         write: impl FnOnce(&mut io::BufWriter<fs::File>) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> Result<(), StageFailure> {
         use std::io::Write as _;
 
         let tmp_path = Scratch::Staged.of(final_path);
+        let failure = |uncreated: Option<PathBuf>, source| StageFailure {
+            kind,
+            final_path: final_path.to_path_buf(),
+            uncreated,
+            source,
+        };
         // `create_new` neither truncates an entry there nor follows a symbolic link.
         let created = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&tmp_path)?;
+            .open(&tmp_path)
+            .map_err(|err| failure(Some(tmp_path.clone()), err))?;
         let result = (|| {
             let mut file = io::BufWriter::new(created);
             write(&mut file)?;
@@ -206,7 +243,7 @@ impl StagedSet {
         })();
         if let Err(err) = result {
             remove_staged(&tmp_path);
-            return Err(err);
+            return Err(failure(None, err));
         }
         self.entries.push(Staged {
             kind,

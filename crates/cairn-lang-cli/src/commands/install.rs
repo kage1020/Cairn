@@ -17,6 +17,7 @@ use cairn_lang_formats::world::{
 use cairn_lang_formats::write_path::scratch_paths;
 
 use crate::cli::InstallArgs;
+use crate::folders::{make_folders, remove_folders};
 use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
@@ -456,7 +457,7 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
                     file.write_all(&plan.bytes)
                 })
                 .err()
-                .map(|err| format!("writing `{}`: {err}", plan.target.display())),
+                .map(|failure| failure.to_string()),
         };
         if let Some(failure) = failure {
             staged.discard();
@@ -484,31 +485,6 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             report_unwritable_fix(world);
             ExitCode::from(REFUSED)
         }
-    }
-}
-
-/// Makes `folder` and the folders above it that are missing, adding each made to `made`, the
-/// outermost first.
-///
-/// # Errors
-///
-/// The folder that could not be made, with why.
-fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> Result<(), (PathBuf, io::Error)> {
-    let missing: Vec<&Path> = folder
-        .ancestors()
-        .take_while(|ancestor| fs::symlink_metadata(ancestor).is_err())
-        .collect();
-    for folder in missing.into_iter().rev() {
-        fs::create_dir(folder).map_err(|err| (folder.to_path_buf(), err))?;
-        made.push(folder.to_path_buf());
-    }
-    Ok(())
-}
-
-/// Removes the folders a failed run made, innermost first, leaving any that is not empty.
-fn remove_folders(made: &[PathBuf]) {
-    for folder in made.iter().rev() {
-        let _ = fs::remove_dir(folder);
     }
 }
 

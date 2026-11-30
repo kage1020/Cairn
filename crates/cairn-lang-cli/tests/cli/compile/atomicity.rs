@@ -9,8 +9,8 @@ use tempfile::TempDir;
 
 use crate::check::parity::all_fixtures;
 use crate::common::{
-    Fixture, assert_stream, cargo_bin, compile, compile_as, examples_dir, folds_case, nbt_body,
-    snapshot, stderr_of,
+    Fixture, Run, assert_stream, cargo_bin, compile, compile_as, examples_dir, folds_case,
+    nbt_body, snapshot, stderr_of,
 };
 
 struct Build {
@@ -242,26 +242,36 @@ fn a_failed_build_says_which_file_stopped_it() {
 }
 
 #[test]
-fn a_lock_that_cannot_be_staged_throws_away_the_artifacts_staged_before_it() {
+fn a_lock_in_a_missing_directory_is_refused_before_anything_is_written() {
     let build = first_successful_build();
     let before = snapshot(&build.out_dir);
     let before_lock = fs::read(&build.lock).expect("read lockfile");
     change_the_source(&build.source);
-    let lock = build.lock_dir().join("missing").join("village.crn.lock");
+    let missing = build.lock_dir().join("missing");
+    let lock = missing.join("village.crn.lock");
 
     let run = compile(&build.source, "java", "latest", &build.out_dir, Some(&lock));
     let stderr = stderr_of(&run);
     assert_eq!(
         (
             run.status.code(),
-            String::from_utf8_lossy(&run.stdout).as_ref()
+            String::from_utf8_lossy(&run.stdout).as_ref(),
+            stderr.as_str()
         ),
-        (Some(1), ""),
-        "stderr={stderr}"
-    );
-    assert!(
-        stderr.starts_with(&format!("error: writing lockfile `{}`: ", lock.display())),
-        "the write fails with the platform's own words: {stderr}",
+        (
+            Some(1),
+            "",
+            format!(
+                "error: lockfile `{}` would be written in `{}`, which does not exist\n  note: a \
+                 compile makes its `--out` directory and no other; create `{}`, or give \
+                 `--lock` a path in a directory that exists, or leave it out to write `{}`\n",
+                lock.display(),
+                missing.display(),
+                missing.display(),
+                build.lock.display(),
+            )
+            .as_str()
+        ),
     );
     assert_eq!(
         snapshot(&build.out_dir),
@@ -270,6 +280,55 @@ fn a_lock_that_cannot_be_staged_throws_away_the_artifacts_staged_before_it() {
     );
     assert_eq!(fs::read(&build.lock).ok(), Some(before_lock));
     assert_eq!(build.scratch(), Vec::<String>::new(), "stderr={stderr}");
+    assert!(!missing.exists(), "no directory is made for the lock");
+}
+
+/// The source of two artifacts `--structure-format litematic` writes to one `hamlet.litematic`.
+const LITEMATIC_COLLISION: &str = "@cairn 2026.06\n\n\
+def box size=3x3:\n  walls mat_slot=w height=2\n\n\
+theme t:\n  slot w -> @stone\n\n\
+site hamlet:\n  place id=a use=box theme=t at=origin\n\n\
+struct hamlet size=3x3\n  walls mat_slot=w height=2\n";
+
+#[test]
+fn a_refused_compile_removes_the_directories_it_made_for_out() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("col.crn"), LITEMATIC_COLLISION).expect("write source");
+    fs::create_dir(tmp.path().join("a")).expect("make the directory already there");
+
+    let run = Run::from(
+        Command::new(cargo_bin())
+            .current_dir(tmp.path())
+            .args(["compile", "col.crn", "--edition", "java"])
+            .args(["--structure-format", "litematic", "--out", "a/b/c"])
+            .output()
+            .expect("run cairn"),
+    );
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(1),
+            "",
+            "error: output filename `a/b/c/hamlet.litematic` collides between scopes \
+             `struct::hamlet` and `site::hamlet`\n  note: rename the site or the struct, or \
+             compile with `--structure-format nbt`, which writes the site as a file per \
+             placement\n"
+        ),
+    );
+    let mut left: Vec<_> = fs::read_dir(tmp.path())
+        .expect("list the directory")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["a", "col.crn"]);
+    assert!(
+        fs::read_dir(tmp.path().join("a"))
+            .expect("the directory already there stays")
+            .next()
+            .is_none(),
+        "every directory made for `--out` is removed",
+    );
 }
 
 #[test]

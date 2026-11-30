@@ -141,7 +141,7 @@ fn write(out: &Path, source: &str) -> Result<(), String> {
     let mut staged = StagedSet::default();
     staged
         .stage(out, Kind::Source, |file| file.write_all(source.as_bytes()))
-        .map_err(failed)?;
+        .map_err(|failure| failure.to_string())?;
     staged
         .commit()
         .map(drop)
