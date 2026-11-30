@@ -14,7 +14,7 @@ use crate::report::{FailureReport, report_failure_document};
 /// Read a source, or report why not: exit 2 for a path that names nothing, 1 for anything else.
 pub(crate) fn read_source(file: &Path) -> Result<String, ExitCode> {
     std::fs::read_to_string(file).map_err(|err| {
-        eprintln!("error: cannot read `{}`: {err}", file.display());
+        errln!("error: cannot read `{}`: {err}", file.display());
         match err.kind() {
             std::io::ErrorKind::NotFound => ExitCode::from(2),
             _ => ExitCode::from(1),

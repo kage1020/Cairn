@@ -34,7 +34,7 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
             return ExitCode::from(2);
         }
         Err(err) => {
-            eprintln!("error: {err}");
+            errln!("error: {err}");
             return match err {
                 DecodeFileError::Io { source, .. } if source.kind() == ErrorKind::NotFound => {
                     ExitCode::from(2)
@@ -55,7 +55,7 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
         return ExitCode::from(1);
     };
     if let Some(unread) = uncompared(&decoded) {
-        eprintln!(
+        errln!(
             "note: only blocks are compared, not the {unread} `{}` holds",
             structure.display()
         );
@@ -199,11 +199,11 @@ fn print_text(structure: &Path, file: &Path, decoded: &DecodedStructure, verdict
 /// `E_DECOMPILE_DIFF` on stderr, with what would converge and how to get there.
 fn report_unconverged(file: &Path, verdict: &DiffReport) {
     let at = &verdict.thresholds;
-    eprintln!(
+    errln!(
         "error[E_DECOMPILE_DIFF]: {}",
         verdict.metrics.shortfalls(at).join(", ")
     );
-    eprintln!(
+    errln!(
         "  note: a lift converges at block IoU >= {}, state_accuracy >= {} and residual raw <= {}",
         at.block_iou,
         at.state_accuracy,
@@ -211,18 +211,16 @@ fn report_unconverged(file: &Path, verdict: &DiffReport) {
     );
     let file = file.display();
     if verdict.patch.is_some() {
-        eprintln!(
+        errln!(
             "  note: append the suggested patch to `{file}`, or edit what the regions name, and \
              run `cairn diff-blocks` again"
         );
     } else if verdict.regions.is_empty() {
-        eprintln!(
+        errln!(
             "  note: every cell matches; name what the `raw_block`, `raw_fill` and `raw_repeat` \
              lines of `{file}` build as the members they are, and run `cairn diff-blocks` again"
         );
     } else {
-        eprintln!(
-            "  note: edit what the regions name in `{file}`, and run `cairn diff-blocks` again"
-        );
+        errln!("  note: edit what the regions name in `{file}`, and run `cairn diff-blocks` again");
     }
 }

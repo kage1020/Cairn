@@ -36,11 +36,11 @@ pub(crate) fn run_compile(
     lock: Option<&Path>,
 ) -> ExitCode {
     if edition == Edition::Bedrock && structure_format.is_some() {
-        eprintln!(
+        errln!(
             "error: `--structure-format` picks a Java format; `--edition bedrock` writes only \
              `.mcstructure`"
         );
-        eprintln!("  note: drop `--structure-format`, or compile with `--edition java`");
+        errln!("  note: drop `--structure-format`, or compile with `--edition java`");
         return ExitCode::from(2);
     }
     if let Some(lock) = lock {
@@ -111,11 +111,9 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
         LockPathRefusal::Source(reached) => {
             match reached.path {
                 WritePath::Final => {
-                    eprintln!(
-                        "error: `--lock {shown}` names `{source}`, the source being compiled"
-                    );
+                    errln!("error: `--lock {shown}` names `{source}`, the source being compiled");
                 }
-                WritePath::Scratch(scratch) => eprintln!(
+                WritePath::Scratch(scratch) => errln!(
                     "error: `--lock {shown}` would put its scratch file `{}` over `{source}`, the \
                      source being compiled",
                     scratch.of(lock).display(),
@@ -129,7 +127,7 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
             }
         }
         LockPathRefusal::SourceName => {
-            eprintln!(
+            errln!(
                 "error: `--lock {shown}` names a `.crn` file, and a lockfile is never a Cairn \
                  source"
             );
@@ -146,7 +144,7 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
         ),
         Ok(Some(_)) | Err(_) => String::new(),
     };
-    eprintln!("  note: {fix}{leave_out}");
+    errln!("  note: {fix}{leave_out}");
 }
 
 /// Check every structure, then write them all and the lockfile of `file`.

@@ -12,7 +12,7 @@ pub(crate) fn run_docs(page: Option<&str>, title: Option<&str>, toc: bool) -> Ex
     };
     let (path, fragment) = split_link(written);
     if path.is_empty() {
-        eprintln!(
+        errln!(
             "error: `{written}` is the site's home page, which this build does not carry; \
              `cairn docs` lists every page it does"
         );
@@ -20,7 +20,7 @@ pub(crate) fn run_docs(page: Option<&str>, title: Option<&str>, toc: bool) -> Ex
     }
     let Some(page) = cairn_lang_docs::page(&path) else {
         let near = nearest_match(&path, pages().iter().map(Page::path));
-        eprintln!(
+        errln!(
             "error: this build carries no page `{path}`{}; `cairn docs` lists every page",
             hint(near)
         );
@@ -28,14 +28,14 @@ pub(crate) fn run_docs(page: Option<&str>, title: Option<&str>, toc: bool) -> Ex
     };
     match (fragment, title) {
         (Some(_), Some(_)) => {
-            eprintln!(
+            errln!(
                 "error: both `#fragment` and TITLE name a part of `{}`; give one of the two",
                 page.path()
             );
             ExitCode::from(2)
         }
         (Some(_), None) if toc => {
-            eprintln!("error: `--toc` lists a whole page's headings; drop the `#fragment`");
+            errln!("error: `--toc` lists a whole page's headings; drop the `#fragment`");
             ExitCode::from(2)
         }
         (Some(fragment), None) => print_anchored(page, &fragment),
@@ -74,7 +74,7 @@ fn print_anchored(page: &Page, fragment: &str) -> ExitCode {
         .collect();
     let written = format!("#{fragment}");
     let near = nearest_match(&written, anchors.iter().map(String::as_str));
-    eprintln!(
+    errln!(
         "error: `{}` has no heading whose anchor is `{written}`{}; `cairn docs {} --toc` lists \
          each heading's anchor",
         page.path(),
@@ -97,7 +97,7 @@ fn print_cited(page: &Page, title: &str) -> ExitCode {
         [] => {
             let titles = page.titles();
             let near = nearest_match(title, titles.iter().copied());
-            eprintln!(
+            errln!(
                 "error: `{}` has no heading, term or title \"{title}\"{}; `cairn docs {} --toc` \
                  lists its headings",
                 page.path(),
@@ -107,7 +107,7 @@ fn print_cited(page: &Page, title: &str) -> ExitCode {
             ExitCode::from(2)
         }
         parts => {
-            eprintln!("{}", ambiguous(page, title, parts));
+            errln!("{}", ambiguous(page, title, parts));
             ExitCode::from(2)
         }
     }
@@ -158,7 +158,7 @@ fn print_part(page: &Page, part: &Part) {
 fn print_toc(page: &Page) {
     let headings = page.headings();
     if headings.is_empty() {
-        eprintln!(
+        errln!(
             "note: `{}` has no headings; `cairn docs {}` prints it whole",
             page.path(),
             page.path()
