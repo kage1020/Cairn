@@ -319,6 +319,10 @@ topological order. A signal that reads itself back is still `E_LOGIC_CYCLE`, thr
 
 ## 14.4 Time model
 
+A tick is a redstone tick: two game ticks, 0.1 s at 20 game ticks a second, the delay of a torch or
+a one-tick repeater. Every count of time in this chapter is in ticks, and so is every bound an
+assertion takes ([§14.7](#147-verification)).
+
 In v1 only the macros carry time: `delay`, `pulse`, `edge_rising`, `edge_falling`, `latch`, and
 `counter`. There is no tick operator to write. A macro's count is of stages, never of ticks. A
 stage of `delay` or `pulse` is two ticks on both editions, so `delay(sig.x, 3)` lowers to repeaters
