@@ -2110,8 +2110,85 @@ impl<'a> Parser<'a> {
             }
             other => Err(ParseError::Syntax {
                 position,
-                message: format!("unexpected {other} in value position"),
+                message: self
+                    .why_no_value_starts_here(&other)
+                    .unwrap_or_else(|| format!("unexpected {other} in value position")),
             }),
+        }
+    }
+
+    /// Why no value starts at the next token, `found`, when it is a `-`, a `,` continuing an
+    /// integer or a `:` after a name, each of which stands only where something else would.
+    fn why_no_value_starts_here(&self, found: &TokenKind) -> Option<String> {
+        let at = |offset: isize| {
+            self.pos
+                .checked_add_signed(offset)
+                .and_then(|i| self.tokens.get(i))
+        };
+        let touch = |before: &Token, after: &Token| before.span.end == after.span.start;
+        let here = at(0)?;
+        match found {
+            TokenKind::Minus => Some(
+                match at(1).filter(|next| {
+                    touch(here, next)
+                        && matches!(next.kind, TokenKind::Int { .. } | TokenKind::Decimal { .. })
+                }) {
+                    Some(number) => format!(
+                        "a value is never negative, so `-{}` does not parse: offsets, positions, \
+                         distances and scales all count up from 0; write a number of 0 or more",
+                        &self.source[number.span.clone()],
+                    ),
+                    None => "no value starts with `-`; delete it".to_owned(),
+                },
+            ),
+            TokenKind::Comma => {
+                let first =
+                    at(-1).filter(|t| matches!(t.kind, TokenKind::Int { .. }) && touch(t, here))?;
+                at(1).filter(|t| {
+                    matches!(t.kind, TokenKind::Int { .. } | TokenKind::Minus) && touch(here, t)
+                })?;
+                let mut end = here.span.end;
+                for token in &self.tokens[self.pos + 1..] {
+                    if token.span.start != end
+                        || !matches!(
+                            token.kind,
+                            TokenKind::Int { .. } | TokenKind::Comma | TokenKind::Minus
+                        )
+                    {
+                        break;
+                    }
+                    end = token.span.end;
+                }
+                let written = &self.source[first.span.start..end];
+                Some(format!(
+                    "a bare value or a `->` binding reads one integer, and `{written}` is a \
+                     coordinate triple, which is a `key=` value: write it after the key that \
+                     reads it, as `at={written}` or `from={written}`"
+                ))
+            }
+            TokenKind::Colon => {
+                let namespace =
+                    at(-1).filter(|t| matches!(t.kind, TokenKind::Ident(_)) && touch(t, here))?;
+                // A name a `:`, `.` or `@` joins to the one before it is no block id's namespace.
+                if at(-2).is_some_and(|t| {
+                    matches!(t.kind, TokenKind::Colon | TokenKind::Dot | TokenKind::At)
+                        && touch(t, namespace)
+                }) {
+                    return None;
+                }
+                let path =
+                    at(1).filter(|t| matches!(t.kind, TokenKind::Ident(_)) && touch(here, t))?;
+                let id = &self.source[namespace.span.start..path.span.end];
+                let repair = match id.strip_prefix("minecraft:") {
+                    Some(token) => format!("write its canonical token, `@{token}`"),
+                    None => "write a canonical token, as `@stone`".to_owned(),
+                };
+                Some(format!(
+                    "`{id}` is a block id, a `key=` value only the `mat=` of a raw member reads: \
+                     write `mat={id}` on a `raw_block` or `raw_fill`, or {repair}"
+                ))
+            }
+            _ => None,
         }
     }
 

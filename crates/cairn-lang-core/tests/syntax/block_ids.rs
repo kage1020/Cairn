@@ -142,3 +142,40 @@ fn a_slot_row_binding_a_block_id_is_told_to_write_a_canonical_token() {
         );
     }
 }
+
+#[test]
+fn a_block_id_outside_a_key_value_is_told_which_key_reads_one() {
+    let stone = "`minecraft:stone` is a block id, a `key=` value only the `mat=` of a raw member \
+                 reads: write `mat=minecraft:stone` on a `raw_block` or `raw_fill`, or write its \
+                 canonical token, `@stone`";
+    for (member, message, col) in [
+        (
+            "raw_block mat=[minecraft:stone] at=0,0,0",
+            stone.to_owned(),
+            27,
+        ),
+        ("raw_block -> minecraft:stone", stone.to_owned(), 25),
+        ("raw_block minecraft:stone", stone.to_owned(), 22),
+        (
+            "raw_block mat=[my_mod:copper_lamp]",
+            "`my_mod:copper_lamp` is a block id, a `key=` value only the `mat=` of a raw member \
+             reads: write `mat=my_mod:copper_lamp` on a `raw_block` or `raw_fill`, or write a \
+             canonical token, as `@stone`"
+                .to_owned(),
+            24,
+        ),
+        // A token or a dotted name before the `:` is no namespace.
+        (
+            "floor mat_slot=@minecraft:stone",
+            "unexpected `:` in value position".to_owned(),
+            28,
+        ),
+        (
+            "lever -> sig.a:b",
+            "unexpected `:` in value position".to_owned(),
+            17,
+        ),
+    ] {
+        assert_eq!(member_refusal(member), (message, col), "{member:?}");
+    }
+}

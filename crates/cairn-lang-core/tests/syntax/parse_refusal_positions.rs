@@ -13,6 +13,14 @@ fn refusal(source: &str) -> String {
 
 // -- values ---------------------------------------------------------------
 
+/// The refusal of a `-` before `number`, which no value starts with.
+fn negative(number: &str) -> String {
+    format!(
+        "a value is never negative, so `-{number}` does not parse: offsets, positions, distances \
+         and scales all count up from 0; write a number of 0 or more"
+    )
+}
+
 #[test]
 fn a_negative_gap_is_refused_at_its_sign() {
     for (selector, column) in [("east_of", 44), ("north_of", 45)] {
@@ -20,10 +28,32 @@ fn a_negative_gap_is_refused_at_its_sign() {
             "site s:\n  place id=a use=box theme=t at=origin\n  \
              place id=b use=box theme=t {selector}=a gap=-3\n"
         );
-        assert_eq!(
-            refusal(&source),
-            format!("3:{column}: unexpected `-` in value position"),
-        );
+        assert_eq!(refusal(&source), format!("3:{column}: {}", negative("3")));
+    }
+}
+
+#[test]
+fn a_negative_number_is_refused_at_its_sign_wherever_a_value_starts() {
+    for (member, expected) in [
+        (
+            "door side=front offset=-1",
+            format!("2:26: {}", negative("1")),
+        ),
+        ("window scale=-1.5", format!("2:16: {}", negative("1.5"))),
+        ("floor mat_slot=f -2", format!("2:20: {}", negative("2"))),
+        ("floor tags=[1, -2]", format!("2:18: {}", negative("2"))),
+        ("lever -> -1", format!("2:12: {}", negative("1"))),
+        (
+            "door side=front offset=- 1",
+            "2:26: no value starts with `-`; delete it".to_owned(),
+        ),
+        (
+            "floor mat_slot=-f",
+            "2:18: no value starts with `-`; delete it".to_owned(),
+        ),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(refusal(&source), expected, "{member:?}");
     }
 }
 
