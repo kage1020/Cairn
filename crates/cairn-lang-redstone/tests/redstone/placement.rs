@@ -268,26 +268,51 @@ fn a_reservation_past_the_structure_volume_is_refused() {
     );
 }
 
+/// Every tile stands in the cells' layer, so a deeper `void` is no fix, and a lone cell cannot be
+/// split off.
 #[test]
 fn a_cell_longer_than_the_struct_is_refused_at_that_cell() {
-    let source = room(
-        "  door id=d side=front at=center\n  \
-         lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
-         logic sig.p = pulse(sig.a, 6)\n  \
-         door[id=d] opened_by=sig.p\n  \
-         circuit region=floor void=3\n",
-    );
-    let out = java(&source);
+    for void in [3, 8] {
+        let source = room(&format!(
+            "  door id=d side=front at=center\n  \
+             lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
+             logic sig.p = pulse(sig.a, 6)\n  \
+             door[id=d] opened_by=sig.p\n  \
+             circuit region=floor void={void}\n",
+        ));
+        let out = java(&source);
+        assert!(out.scoped.scopes.is_empty(), "a refused scope is left out");
+        assert_eq!(
+            only_finding(&source, &out),
+            (
+                "E_ROUTE_CONGESTION",
+                "logic sig.p = pulse(sig.a, 6)",
+                format!("struct=room: the reservation has no room left for this `TorchPulse` cell: its tile needs 19x3 columns clear of the other tiles' (region 15x11, void={void})"),
+                vec![(
+                    None,
+                    "Fix: widen the struct's `size=WxH` so the region has room for the tile's 19x3 columns clear of the other tiles'".to_owned(),
+                )],
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_cell_with_no_room_beside_the_others_is_offered_a_split_of_the_logic() {
+    let source = load_example("crossbar.crn")
+        .replace("struct crossbar size=12x10", "struct crossbar size=8x6")
+        .replace("void=4", "void=5");
+    let out = placement_of(&source, Edition::Bedrock);
     assert!(out.scoped.scopes.is_empty(), "a refused scope is left out");
     assert_eq!(
         only_finding(&source, &out),
         (
             "E_ROUTE_CONGESTION",
-            "logic sig.p = pulse(sig.a, 6)",
-            "struct=room: the reservation has no room left for this `TorchPulse` cell: its tile needs 19x3 columns clear of the other tiles' (region 15x11, void=3)".to_owned(),
+            "logic sig.f1 = sig.a and sig.b",
+            "struct=crossbar: the reservation has no room left for this `TorchAND` cell: its tile needs 9x3 columns clear of the other tiles' (region 10x8, void=5)".to_owned(),
             vec![(
                 None,
-                "Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line".to_owned(),
+                "Fix: widen the struct's `size=WxH` so the region has room for the tile's 9x3 columns clear of the other tiles', or split the logic across several scopes, each with its own `circuit` line".to_owned(),
             )],
         ),
     );
@@ -554,6 +579,146 @@ fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason()
             assert_eq!(findings(&source, &out.diagnostics), expected, "{source}");
         }
     }
+}
+
+/// The refusal of `named` on `line`, standing at `row` under `level y={lift}`, with `reason`,
+/// the notes `laid` and `fix`.
+fn lifted(
+    line: &'static str,
+    (named, row, lift): (&str, u32, u32),
+    reason: &str,
+    laid: Option<(&'static str, &str)>,
+    fix: &str,
+) -> Finding<'static> {
+    let laid = laid.map(|(line, note)| (Some(line), note.to_owned()));
+    (
+        "E_ROUTE_UNREACHABLE_COMPONENT",
+        line,
+        format!(
+            "struct=room: {named} at y={row}, under `level y={lift}`, cannot reach the circuit \
+             under the floor: {reason}"
+        ),
+        laid.into_iter()
+            .chain([(None, format!("Fix: {fix}"))])
+            .collect(),
+    )
+}
+
+#[test]
+fn a_component_a_level_lifts_out_of_reach_is_moved_out_of_the_level() {
+    let source = room(
+        "  lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
+         raw_block mat=minecraft:glass at=1,0,8\n  \
+         level y=2\n    \
+         button id=b at=inside.back offset=8 y=0 -> sig.b\n    \
+         pressure_plate id=p at=inside.front offset=3 y=0 -> sig.c\n    \
+         lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a\n  \
+         level y=1\n    \
+         observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d\n    \
+         door id=d side=front at=center\n    \
+         lamp id=n at=inside.left offset=8 y=0 lit_by=sig.a\n  \
+         logic sig.e = sig.b or sig.c or sig.d\n  \
+         door[id=d] opened_by=sig.e\n  \
+         circuit region=floor void=3\n",
+    );
+    let out_of_level = "move it out of the `level` to the scope's top level, and set `y=0` on it";
+    let expected = [
+        lifted(
+            "button id=b at=inside.back offset=8 y=0 -> sig.b",
+            ("the button `b`", 2, 2),
+            "a lever or button reaches the layer under the floor only from the floor row `y = 0`, \
+             the row over it",
+            None,
+            out_of_level,
+        ),
+        lifted(
+            "pressure_plate id=p at=inside.front offset=3 y=0 -> sig.c",
+            ("the pressure_plate `p`", 2, 2),
+            "a pressure plate reaches the layer under the floor from the floor row `y = 0`, or \
+             from `y = 1` standing on a block that passes power, which it powers whole",
+            None,
+            "move the plate out of the `level` to the scope's top level, and set `y=0` on it, or \
+             `y=1` over a floor block that passes power",
+        ),
+        lifted(
+            "observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d",
+            ("the observer `o`", 2, 1),
+            "an observer reaches the layer under the floor only looking up, so that its back \
+             powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block \
+             that passes power",
+            None,
+            "write `facing=up` on the observer, move it out of the `level` to the scope's top \
+             level, and set `y=0` on it, or `y=1` over a floor block that passes power",
+        ),
+        lifted(
+            "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
+            ("the lamp `m`", 2, 2),
+            "an actuator is driven from the layer under the floor, so it must stand in the floor \
+             row `y = 0`, or at `y = 1` over a floor block that passes power",
+            None,
+            &format!("{out_of_level}, or `y=1` over a floor block that passes power"),
+        ),
+        lifted(
+            "lamp id=n at=inside.left offset=8 y=0 lit_by=sig.a",
+            ("the lamp `n`", 1, 1),
+            "the floor block under it, `minecraft:glass`, passes no power between it and the \
+             layer under the floor",
+            Some((
+                "raw_block mat=minecraft:glass at=1,0,8",
+                "the `minecraft:glass` under the lamp `n` is laid here",
+            )),
+            &format!(
+                "{out_of_level}, or build the floor under it of a block that passes power, such \
+                 as `@stone`"
+            ),
+        ),
+        lifted(
+            "door id=d side=front at=center",
+            ("the door `d`", 2, 1),
+            "a door is driven through the block under its lower half, so it must stand at \
+             `y = 1` over a floor block that passes power",
+            None,
+            "move the door out of the `level` to the scope's top level, and stand it on a floor \
+             block that passes power",
+        ),
+    ];
+    for edition in [Edition::Java, Edition::Bedrock] {
+        let out = placement_of(&source, edition);
+        assert!(out.scoped.scopes.is_empty(), "{edition:?}");
+        assert_eq!(findings(&source, &out.diagnostics), expected, "{edition:?}");
+    }
+}
+
+#[test]
+fn a_level_at_y_0_lifts_nothing_and_one_onto_a_floor_block_keeps_a_component_in_reach() {
+    let source = room(
+        "  door id=d side=front at=center\n  \
+         level y=0\n    \
+         lever id=l at=inside.back offset=4 y=2 -> sig.a\n  \
+         door[id=d] opened_by=sig.a\n  \
+         circuit region=floor void=3\n",
+    );
+    assert_eq!(
+        findings(&source, &java(&source).diagnostics),
+        [(
+            "E_ROUTE_UNREACHABLE_COMPONENT",
+            "lever id=l at=inside.back offset=4 y=2 -> sig.a",
+            "struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever \
+             or button reaches the layer under the floor only from the floor row `y = 0`, the row \
+             over it"
+                .to_owned(),
+            vec![(None, "Fix: set `y=0` on it".to_owned())],
+        )],
+    );
+    let source = room(
+        "  lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
+         level y=1\n    \
+         lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a\n  \
+         circuit region=floor void=3\n",
+    );
+    let out = java(&source);
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(out.scoped.scopes.len(), 1);
 }
 
 /// A room with a lamp in its floor row and `beside` the line of a member, bound to `@{token}`

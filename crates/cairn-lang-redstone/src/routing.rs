@@ -10,8 +10,10 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, error_with_footer, overlappi
 use crate::geometry::{SIDES, Voxel};
 use crate::grid::{Collision, Grid, Label, Slot};
 use crate::part::Part;
-use crate::placement::{CONGESTION_FIX, MARGINS, relay};
-use crate::placement_ir::{CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind, Wire};
+use crate::placement::{MARGINS, SPLIT_FIX, relay};
+use crate::placement_ir::{
+    CircuitLayout, LayoutStage, MAX_CIRCUIT_LAYERS, ScopedCircuitLayout, TileKind, Wire,
+};
 
 /// How many times one wire is searched again around a voxel its last try could not take.
 const BANS: usize = 8;
@@ -405,6 +407,11 @@ fn unroutable(scope: &str, layout: &CircuitLayout, net: usize) -> Diagnostic {
         TileKind::Pad { .. } => "the sensor's signal".to_owned(),
         TileKind::Riser => "the riser's signal".to_owned(),
     };
+    let deeper = if layout.region.void < MAX_CIRCUIT_LAYERS {
+        " increase `void`,"
+    } else {
+        ""
+    };
     error_with_footer(
         DiagnosticCode::RouteCongestion,
         driver.span.clone(),
@@ -414,7 +421,7 @@ fn unroutable(scope: &str, layout: &CircuitLayout, net: usize) -> Diagnostic {
             depth = layout.region.depth,
             void = layout.region.void,
         ),
-        CONGESTION_FIX,
+        format!("Fix: widen the struct's `size=WxH`,{deeper} or {SPLIT_FIX}"),
     )
 }
 

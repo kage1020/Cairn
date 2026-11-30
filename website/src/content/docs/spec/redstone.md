@@ -466,6 +466,15 @@ room.crn:5:3:   note: the `minecraft:glass` under the pressure_plate `p` is laid
   note: Fix: set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`
 ```
 
+A `level` whose `y=` is above 0 stands each member under it that many rows over its own `y=`, so no
+`y=` the member is written with brings it down to the floor row. The message names the `level`
+beside the row, and the fix moves the component out of the `level` to the scope's top level:
+
+```text
+room.crn:10:5: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2, under `level y=2`, cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
+  note: Fix: move it out of the `level` to the scope's top level, and set `y=0` on it
+```
+
 Coupling reads the floor row and the row over it by block as well as by member: whatever member lays
 it, a block that **power moves** counts there as an actuator, and a block that **gives power** as a
 sensor. Power moves a door, a trapdoor, a fence gate, a note block, a redstone lamp, a piston, a
@@ -501,7 +510,9 @@ left. Every choice in them is ordered, so one source lays one circuit.
    and output laid so far a side a wire can still reach it from. The cells are laid at margins of 2,
    1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles they share nets with
    is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at its `logic` line, and
-   the message names the columns its tile needs.
+   the message names the columns its tile needs. Every tile stands in the cells' layer, so the fix
+   offers a wider `size=WxH` and no deeper `void`, and splitting the logic across several scopes
+   only where the scope's logic has more than one cell.
 
    A `pulse` of more than 6 stages or a `counter` of more than 4 is `E_ATTENUATION_LIMIT` at its
    `logic` line before anything is laid. The operand inverted runs a block of dust past each of a
@@ -525,6 +536,9 @@ left. Every choice in them is ordered, so one source lays one circuit.
    crossbar.crn:25:3: error[E_ROUTE_CONGESTION]: struct=crossbar: the sensor's signal finds no way to every input it feeds through the reservation (region 14x12, void=3) without running beside another signal's dust
      note: Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line
    ```
+
+   The fix offers a deeper `void` only while it is under 5, since the circuit lies in at most 5
+   layers.
 3. **Delay insertion.** A signal leaves a part that restores it, a pad, a torch, a repeater or a
    cell that restores strength ([§14.6](#146-edition-differences)), at strength 15, and loses one
    for each block of dust. The Java `ComparatorAND` restores nothing: it passes on the strength its

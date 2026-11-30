@@ -34,8 +34,9 @@ pub const MIN_COUNTER_VOID: u32 = 4;
 /// placement tries.
 pub(crate) const MARGINS: [i32; 3] = [2, 1, 0];
 
-/// The `Fix:` footer of a reservation too small for its circuit.
-pub(crate) const CONGESTION_FIX: &str = "Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line";
+/// The remedy, besides a wider struct, for a circuit that does not fit its reservation.
+pub(crate) const SPLIT_FIX: &str =
+    "split the logic across several scopes, each with its own `circuit` line";
 
 /// Output of a [`compile_placement`] run: the placed circuits and the findings.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -671,6 +672,11 @@ pub(crate) fn lay_cells(
         .map(|&i| footprint(&layout.tiles[i], &layout.tiles[i].kind.template()))
         .collect();
     let top = layout.region.top();
+    let split = if cells.len() > 1 {
+        format!(", or {SPLIT_FIX}")
+    } else {
+        String::new()
+    };
     for index in cells {
         let template = layout.tiles[index].kind.template();
         let ends = labels(layout, index);
@@ -719,19 +725,21 @@ pub(crate) fn lay_cells(
             let TileKind::Cell { cell } = layout.tiles[index].kind else {
                 unreachable!("only cells are laid here")
             };
+            let (w, d) = bounds_of(&template);
+            // Every tile stands in the one cells' layer, so a deeper `void` gives it no room.
             return Err(error_with_footer(
                 DiagnosticCode::RouteCongestion,
                 layout.tiles[index].span.clone(),
                 format!(
                     "{scope} the reservation has no room left for this `{name}` cell: its tile needs {w}x{d} columns clear of the other tiles' (region {width}x{depth}, void={void})",
                     name = cell.name(),
-                    w = bounds_of(&template).0,
-                    d = bounds_of(&template).1,
                     width = layout.region.width,
                     depth = layout.region.depth,
                     void = layout.region.void,
                 ),
-                CONGESTION_FIX,
+                format!(
+                    "Fix: widen the struct's `size=WxH` so the region has room for the tile's {w}x{d} columns clear of the other tiles'{split}"
+                ),
             ));
         }
         grid.lay_tile(index, &tile, &template, &ends)
@@ -864,7 +872,7 @@ fn congestion(scope: &str, layout: &CircuitLayout) -> Diagnostic {
             depth = layout.region.depth,
             void = layout.region.void,
         ),
-        CONGESTION_FIX,
+        format!("Fix: widen the struct's `size=WxH`, or {SPLIT_FIX}"),
     )
 }
 
