@@ -4,7 +4,7 @@
 
 use crate::ast::{
     Arg, DottedRef, Expr, Header, Item, MemberRequires, Module, NamedOperand, RawRequirement,
-    RawVersion, Statement, ThemeRule, TruthRow, Value, ValueKind,
+    RawVersion, Statement, StatementKeyword, ThemeRule, TruthRow, Value, ValueKind,
 };
 use crate::calver::future_version_note;
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
@@ -23,7 +23,28 @@ mod edit;
 pub use edit::{EDIT, SET};
 
 /// The word that introduces a version floor, after `@` or at the start of a body line.
-const REQUIRES: &str = "requires";
+const REQUIRES: &str = StatementKeyword::Requires.keyword();
+
+/// The word that opens a `logic` line.
+const LOGIC: &str = StatementKeyword::Logic.keyword();
+
+/// The word that opens an `assert` line.
+const ASSERT: &str = StatementKeyword::Assert.keyword();
+
+/// The word after `assert` that names a truth table.
+const TRUTH: &str = "truth";
+
+/// The word after `assert` that names a bounded-eventually property.
+const ALWAYS: &str = "always";
+
+/// The word after `assert` that names a latency bound.
+const LATENCY: &str = "latency";
+
+/// The word between an `always` property's two signals.
+const EVENTUALLY: &str = "eventually";
+
+/// The word before an `always` property's bound.
+const WITHIN: &str = "within";
 
 /// The word after `@` that opens an edition guard inside a body.
 const EDITION: &str = "edition";
@@ -782,8 +803,8 @@ impl<'a> Parser<'a> {
         let start_byte = self.current_byte();
         let keyword = self.expect_ident()?;
         match keyword.as_str() {
-            "logic" => return self.parse_logic_command(start_byte),
-            "assert" => return self.parse_assert_command(start_byte),
+            LOGIC => return self.parse_logic_command(start_byte),
+            ASSERT => return self.parse_assert_command(start_byte),
             _ => {}
         }
         let selector = if self.peek_is(&TokenKind::LBracket) {
@@ -940,9 +961,9 @@ impl<'a> Parser<'a> {
         let position = self.position();
         let head = self.expect_ident()?;
         match head.as_str() {
-            "truth" => self.parse_assert_truth(start_byte),
-            "always" => self.parse_assert_always(start_byte),
-            "latency" => self.parse_assert_latency(start_byte),
+            TRUTH => self.parse_assert_truth(start_byte),
+            ALWAYS => self.parse_assert_always(start_byte),
+            LATENCY => self.parse_assert_latency(start_byte),
             other => Err(ParseError::Syntax {
                 position,
                 message: format!(
@@ -1058,7 +1079,7 @@ impl<'a> Parser<'a> {
         let antecedent = self.parse_dotted_ref()?;
         self.expect(&TokenKind::Arrow)?;
         let eventually_pos = self.position();
-        if !self.match_keyword("eventually") {
+        if !self.match_keyword(EVENTUALLY) {
             return Err(ParseError::Syntax {
                 position: eventually_pos,
                 message: "expected `eventually` after `->` in always(...)".into(),
@@ -1066,7 +1087,7 @@ impl<'a> Parser<'a> {
         }
         let consequent = self.parse_dotted_ref()?;
         let within_pos = self.position();
-        if !self.match_keyword("within") {
+        if !self.match_keyword(WITHIN) {
             return Err(ParseError::Syntax {
                 position: within_pos,
                 message: "expected `within N` in always(...)".into(),
