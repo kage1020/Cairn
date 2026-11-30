@@ -51,10 +51,20 @@ impl Session {
 
     /// A session whose findings `diagnose` computes.
     fn start_diagnosing(client: Client, diagnose: Diagnose) -> Self {
+        Self::start_running(client, diagnose, HoverDocument::hover)
+    }
+
+    /// A session with a client that takes pushed diagnostics, whose hovers `describe` answers.
+    fn start_describing(describe: Describe) -> Self {
+        Self::start_running(PUSHED, compute_diagnostics, describe)
+    }
+
+    fn start_running(client: Client, diagnose: Diagnose, describe: Describe) -> Self {
         let (server, end) = Connection::memory();
         let (report_end, ended) = mpsc::channel();
         thread::spawn(move || {
-            let teardown = main_loop(&server, client, diagnose).map_err(|err| err.to_string());
+            let teardown =
+                main_loop(&server, client, diagnose, describe).map_err(|err| err.to_string());
             // A test no longer waiting for the end has failed already.
             let _ = report_end.send(teardown);
         });
@@ -923,9 +933,22 @@ fn a_report_cancelled_while_queued_is_answered_cancelled() {
     );
 }
 
+/// The [`Workers`] a test drives by hand, with the receiving end of each queue.
+fn workers() -> (Workers, mpsc::Receiver<Job>, mpsc::Receiver<HoverJob>) {
+    let (diagnostics, queued) = mpsc::channel();
+    let (hovers, pointed) = mpsc::channel();
+    let workers = Workers {
+        diagnostics,
+        diagnostics_ended: crossbeam_channel::never(),
+        hovers,
+        hovers_ended: crossbeam_channel::never(),
+    };
+    (workers, queued, pointed)
+}
+
 #[test]
-fn a_cancel_request_is_handed_to_the_diagnostics_thread_in_either_mode() {
-    let (queue, queued) = mpsc::channel();
+fn a_cancel_request_is_handed_to_both_threads_in_either_mode() {
+    let (workers, queued, pointed) = workers();
     let mut store = DocumentStore::new();
     for mode in [DiagnosticsMode::Push, DiagnosticsMode::Pull] {
         for id in [serde_json::json!(5), serde_json::json!("pull-5")] {
@@ -933,15 +956,20 @@ fn a_cancel_request_is_handed_to_the_diagnostics_thread_in_either_mode() {
                 "$/cancelRequest".to_owned(),
                 serde_json::json!({ "id": id }),
             );
-            handle_notification(&queue, &mut store, cancel, mode, &Pin::Nothing)
-                .expect("the queue is open");
+            handle_notification(&workers, &mut store, cancel, mode, &Pin::Nothing)
+                .expect("the queues are open");
         }
     }
-    let by_number = || Job::Cancel(RequestId::from(5));
-    let by_name = || Job::Cancel(RequestId::from("pull-5".to_owned()));
+    let by_number = || RequestId::from(5);
+    let by_name = || RequestId::from("pull-5".to_owned());
+    let ids = [by_number(), by_name(), by_number(), by_name()];
     assert_eq!(
         queued.try_iter().collect::<Vec<_>>(),
-        [by_number(), by_name(), by_number(), by_name()],
+        ids.clone().map(Job::Cancel),
+    );
+    assert_eq!(
+        pointed.try_iter().collect::<Vec<_>>(),
+        ids.map(HoverJob::Cancel),
     );
 }
 
@@ -1214,6 +1242,131 @@ fn a_hover_on_an_unopened_document_or_with_malformed_params_is_invalid_params() 
     let malformed = session.read_response(73);
     assert_eq!(malformed["error"]["code"], serde_json::json!(-32602));
     session.shutdown();
+}
+
+const FLOOR: &str = "struct s size=2x2\n  floor\n";
+const TOWER: &str = "struct s size=2x2\n  tower\n";
+
+/// A [`HoverJob::Hover`] on the second line of `text`, which is [`TEST_URI`]'s `revision`.
+fn pointed(id: i32, text: &str, revision: u64) -> HoverJob {
+    HoverJob::Hover(Pointed {
+        id: RequestId::from(id),
+        uri: lsp_types::Uri::from_str(TEST_URI).expect("valid uri"),
+        text: text.to_owned(),
+        revision: Revision::numbered(revision),
+        position: lsp_types::Position::new(1, 3),
+    })
+}
+
+#[test]
+fn a_hover_is_handed_to_the_hover_thread_with_the_stored_text_and_its_revision() {
+    let (server, client) = Connection::memory();
+    let (workers, _, pointed_at) = workers();
+    let mut store = DocumentStore::new();
+    store.open(
+        lsp_types::Uri::from_str(TEST_URI).expect("valid uri"),
+        FLOOR.to_owned(),
+    );
+    let request = Request::new(
+        RequestId::from(74),
+        HoverRequest::METHOD.to_owned(),
+        serde_json::json!({
+            "textDocument": { "uri": TEST_URI },
+            "position": { "line": 1, "character": 3 },
+        }),
+    );
+    handle_hover(&server, &workers.hovers, &store, request).expect("the queue is open");
+    assert_eq!(
+        pointed_at.try_iter().collect::<Vec<_>>(),
+        [pointed(74, FLOOR, 1)]
+    );
+    assert_eq!(sent(&client), Vec::<serde_json::Value>::new());
+}
+
+#[test]
+fn hovers_read_the_document_kept_for_their_revision_until_it_is_closed() {
+    let (server, client) = Connection::memory();
+    let (queue, queued) = mpsc::channel();
+    let uri = lsp_types::Uri::from_str(TEST_URI).expect("valid uri");
+    for job in [
+        pointed(1, FLOOR, 1),
+        pointed(2, TOWER, 1),
+        pointed(3, TOWER, 2),
+        HoverJob::Forget(uri),
+        pointed(4, FLOOR, 2),
+    ] {
+        queue.send(job).expect("the queue is open");
+    }
+    drop(queue);
+    serve_hovers(&server, &queued, HoverDocument::hover).expect("every hover is answered");
+
+    let floor = crate::hover::hover(FLOOR, lsp_types::Position::new(1, 3));
+    assert!(floor.is_some(), "`floor` has a hover");
+    let answer = |id: i32, hover: &Option<lsp_types::Hover>| serde_json::json!({ "id": id, "result": hover });
+    assert_eq!(
+        sent(&client),
+        [
+            answer(1, &floor),
+            answer(2, &floor),
+            answer(3, &None),
+            answer(4, &floor),
+        ],
+    );
+}
+
+#[test]
+fn a_hover_cancelled_while_queued_is_answered_cancelled() {
+    let (server, client) = Connection::memory();
+    let (queue, queued) = mpsc::channel();
+    for job in [
+        pointed(5, TOWER, 1),
+        pointed(6, TOWER, 1),
+        HoverJob::Cancel(RequestId::from(5)),
+        HoverJob::Cancel(RequestId::from(8)),
+    ] {
+        queue.send(job).expect("the queue is open");
+    }
+    drop(queue);
+    serve_hovers(&server, &queued, HoverDocument::hover).expect("every hover is answered");
+
+    assert_eq!(
+        sent(&client),
+        [
+            serde_json::json!({
+                "id": 5,
+                "error": {
+                    "code": -32800,
+                    "message": "`textDocument/hover` cancelled by the client before it was \
+                                answered",
+                },
+            }),
+            serde_json::json!({ "id": 6, "result": null }),
+        ],
+    );
+}
+
+/// A hover that is never answered: describing the document panics.
+fn panicking_hover(_: &HoverDocument, _: lsp_types::Position) -> Option<lsp_types::Hover> {
+    panic!("the description failed");
+}
+
+#[test]
+fn a_panic_on_the_hover_thread_ends_the_session() {
+    let session = Session::start_describing(panicking_hover);
+    session.did_open(FLOOR, 1);
+    session.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 75,
+        "method": "textDocument/hover",
+        "params": {
+            "textDocument": { "uri": TEST_URI },
+            "position": { "line": 1, "character": 3 },
+        },
+    }));
+    assert_eq!(
+        session.join(),
+        Err("the hover thread panicked: the description failed".to_owned()),
+    );
 }
 
 #[test]

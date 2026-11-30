@@ -454,8 +454,78 @@ fn a_member_under_a_level_shows_its_own_resolved_state() {
     );
 }
 
+const DESK: &str = "\
+theme t:
+  slot f -> @oak_planks
+  slot w -> @cobblestone
+  slot top -> @oak_slab
+def desk size=1x1:
+  fill id=top mat_slot=top from=0,0,0 to=0,0,0
+struct s size=5x5
+  floor mat_slot=f
+  walls mat_slot=w height=3
+  place use=desk at=2,1,2 facing=north
+site town:
+  place id=d1 use=desk theme=t at=origin
+";
+
 #[test]
-fn a_place_level_or_circuit_row_shows_no_resolved_state_of_its_own() {
+fn a_place_in_a_struct_body_shows_the_cells_it_builds_there() {
+    let built = "\n- `struct::s`: `minecraft:oak_slab` in 1 cell";
+    assert_eq!(
+        shown(DESK, "place use").map(|(text, _)| text),
+        Some(format!(
+            "{}\n\n---\n\n\
+             **`intent_state`**: nothing written\n\n\
+             **`resolved_state`** on java, with no version pinned:{built}\n\n\
+             **`resolved_state`** on bedrock, with no version pinned:{built}",
+            quoted("place"),
+        )),
+    );
+}
+
+#[test]
+fn a_line_of_a_def_names_the_place_in_a_body_that_holds_its_cells() {
+    let built = "\n- `struct::s`: among the cells of the `place` on line 10\n\
+                 - `site::town::d1`: `minecraft:oak_slab` in 1 cell";
+    assert_eq!(
+        shown(DESK, "fill").map(|(text, _)| text),
+        Some(format!(
+            "{}\n\n---\n\n\
+             `id=top`\n\n\
+             **`intent_state`**: nothing written\n\n\
+             **`resolved_state`** on java, with no version pinned:{built}\n\n\
+             **`resolved_state`** on bedrock, with no version pinned:{built}",
+            quoted("fill"),
+        )),
+    );
+}
+
+#[test]
+fn a_document_is_lowered_on_the_first_hover_that_reads_a_member_and_kept() {
+    let index = LineIndex::new(KEEP);
+    let at = |needle: &str| index.position(KEEP, KEEP.find(needle).expect("needle in source"));
+    let document = HoverDocument::new(KEEP.to_owned());
+    assert_eq!(document.hover(at("struct")), hover(KEEP, at("struct")));
+    assert!(
+        document.lowered.get().is_none(),
+        "a keyword reads no lowering"
+    );
+    for needle in ["floor mat_slot", "walls id"] {
+        assert_eq!(
+            document.hover(at(needle)),
+            hover(KEEP, at(needle)),
+            "`{needle}`"
+        );
+        assert!(
+            document.lowered.get().is_some(),
+            "`{needle}` reads the lowering"
+        );
+    }
+}
+
+#[test]
+fn a_site_place_level_or_circuit_row_shows_no_resolved_state_of_its_own() {
     assert_eq!(
         shown(VILLAGE, "place").map(|(text, _)| text),
         Some(format!(
