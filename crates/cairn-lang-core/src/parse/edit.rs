@@ -14,6 +14,11 @@ pub const EDIT: &str = "edit";
 /// The word that opens an edit's `key=value` list.
 pub const SET: &str = "set";
 
+/// The refusal for an `edit` line written in a body.
+pub(super) const EDIT_IN_A_BODY: &str = "an `edit` line is a top-level line, never one in a body: \
+     it selects among the members of every `struct` and `def` body, so write it at the start of a \
+     line, before or after the bodies it changes";
+
 impl Parser<'_> {
     /// The rest of an `edit` line, its keyword consumed from `start_byte`.
     pub(super) fn parse_edit(&mut self, start_byte: usize) -> Result<Edit, ParseError> {
@@ -53,12 +58,7 @@ impl Parser<'_> {
                 Some(TokenKind::Int { .. })
             );
         if opens_attrs {
-            let mut attrs = Vec::new();
-            while self.peek_is(&TokenKind::LBracket) {
-                self.advance();
-                attrs.extend(self.parse_arg_list_until(&TokenKind::RBracket)?);
-                self.expect(&TokenKind::RBracket)?;
-            }
+            let attrs = self.parse_selector_brackets()?;
             return Ok(EditTarget::Selector {
                 keyword,
                 attrs,

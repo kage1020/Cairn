@@ -102,3 +102,14 @@ edit window[] set shape=arch
       (attribute
         (identifier)
         (identifier)))))
+
+==================
+An edit line indented into a body is rejected
+:error
+==================
+
+struct s size=3x3
+  window side=front
+  edit window@front[0] set y=2
+
+---

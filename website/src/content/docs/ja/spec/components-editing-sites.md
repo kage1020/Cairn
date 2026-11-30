@@ -117,7 +117,7 @@ edit window@front[0]                  set mat_slot=accent_glass
 edit door[id=entry]                   set side=front at=center
 ```
 
-**行の形。** 編集はトップレベルの行で、`edit TARGET set key=value …` と書き、`set` の後に `key=value` を 1 つ以上書きます。アイテムの間のどこに置いてもよく、変更する本体の前でも後でも構いません。対象 (TARGET) の書き方は次の 2 つです。
+**行の形。** 編集はトップレベルの行で、`edit TARGET set key=value …` と書き、`set` の後に `key=value` を 1 つ以上書きます。アイテムの間のどこに置いてもよく、変更する本体の前でも後でも構いません。どの本体も編集を読まないので、`struct`、`def`、`site` の本体の中にインデントして書いた `edit` は、深さや対象の書き方にかかわらず、その `edit` の位置で `E_PARSE` になります。対象 (TARGET) の書き方は次の 2 つです。
 
 - **セレクタ**。メンバーのキーワードと、角括弧に入れた属性で、`theme` のセレクタの行と同じ文法です ([マテリアルとテーマ §7.1](/ja/spec/materials-themes/#71-依存性注入としてのスロット))。そのキーワードのメンバーのうち、どの属性にも合うものをすべて選ぶので、`window[]` はすべての窓を選びます。角括弧は続けて書けて、`window[class=vent][level=floor2]` は `window[class=vent,level=floor2]` と同じです。`level=NAME` は、`id=` が `NAME` の `level` の下に立つメンバーに合います。それ以外の属性は、メンバーの行でそのキーが持つ値に合い、`class=`、`id=`、`mat_slot=` はラベルの文字列として比べます。
 - **アドレス** ([構文 §5.5](/ja/spec/syntax/#55-idクラスアドレス))。`window@front[0]` や `level[1].door@inside.back[0]` のように書き、各本体でそのアドレスを持つメンバーを選びます。整数が入った角括弧はアドレスの段なので、`roof[0]` は最初の `roof` を指します。角括弧にそれ以外のものが入っていれば、セレクタの属性です。

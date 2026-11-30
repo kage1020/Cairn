@@ -1,7 +1,7 @@
 //! A top-level `edit` line parses to its target and the keys it sets, and a malformed one is
 //! refused where it goes wrong (`spec/components-editing-sites` "Editing model").
 
-use cairn_lang_core::ast::{EditTarget, ThemeRule, ValueKind};
+use cairn_lang_core::ast::{EditTarget, Item, Statement, ThemeRule, ValueKind};
 use cairn_lang_core::parse;
 
 /// The text of `span` in `source`.
@@ -164,6 +164,52 @@ fn a_malformed_edit_is_refused_where_it_goes_wrong() {
     ] {
         assert_eq!(refusal(source), expected, "{source:?}");
     }
+}
+
+#[test]
+fn an_edit_line_in_a_body_is_refused_at_its_edit_whatever_its_target() {
+    let refused = "an `edit` line is a top-level line, never one in a body: it selects among the \
+                   members of every `struct` and `def` body, so write it at the start of a line, \
+                   before or after the bodies it changes";
+    for (source, at) in [
+        ("struct s size=5x5\n  edit floor set mat_slot=g\n", "2:3"),
+        (
+            "struct s size=5x5\n  edit floor[class=a] set mat_slot=g\n",
+            "2:3",
+        ),
+        ("struct s size=5x5\n  edit window@front[0] set y=2\n", "2:3"),
+        ("struct s size=5x5\n  edit roof[0] set overhang=1\n", "2:3"),
+        ("def d size=5x5\n  edit floor[] set y=1\n", "2:3"),
+        ("site s\n  edit place[id=a] set gap=1\n", "2:3"),
+        (
+            "struct s size=5x5\n  level y=2\n    edit floor[class=a] set y=1\n",
+            "3:5",
+        ),
+        (
+            "struct s size=5x5\n  @edition java\n    edit raw_block[0] set at=1,1,1\n",
+            "3:5",
+        ),
+        ("theme t:\n  edit window[class=a] set y=1\n", "2:3"),
+    ] {
+        assert_eq!(refusal(source), format!("{at}: {refused}"), "{source:?}");
+    }
+}
+
+#[test]
+fn edit_is_still_a_name_inside_a_body() {
+    let source = "struct s size=5x5\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n";
+    let module = parse(source).expect("parses");
+    let Item::Struct { body, .. } = &module.items[0] else {
+        panic!("expected a struct, got {:?}", module.items[0]);
+    };
+    let keywords: Vec<&str> = body
+        .iter()
+        .map(|line| match line {
+            Statement::Generic { keyword, .. } => keyword.as_str(),
+            other => panic!("expected a member line, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(keywords, ["floor", "lever"]);
 }
 
 #[test]

@@ -4,8 +4,8 @@
 use std::num::{IntErrorKind, NonZeroU32};
 
 use cairn_lang_core::ast::{
-    DottedRef, Expr, Header, Item, NamedOperand, RawRequirement, RawVersion, Statement, ThemeRule,
-    Value, ValueKind,
+    Arg, DottedRef, Expr, Header, Item, NamedOperand, RawRequirement, RawVersion, Statement,
+    ThemeRule, Value, ValueKind,
 };
 use cairn_lang_core::error::IntContext;
 use cairn_lang_core::logic_library::{LogicPrimitive, Notation, StageCount};
@@ -212,6 +212,40 @@ fn parses_command_with_selector_head() {
     assert_eq!(args[0].key, "opened_by");
     assert!(
         matches!(&args[0].value, Value { kind: ValueKind::DotRef(r), .. } if r == &dr(&["sig", "open"]))
+    );
+}
+
+#[test]
+fn a_member_lines_brackets_read_as_one_selector() {
+    for line in [
+        "door[id=a][class=b] opened_by=sig.p",
+        "door[id=a] [class=b] opened_by=sig.p",
+        "door[id=a,class=b] opened_by=sig.p",
+    ] {
+        let module = parse(&format!("struct s\n  {line}\n")).expect("parse");
+        let Item::Struct { body, .. } = &module.items[0] else {
+            panic!("not a struct");
+        };
+        let Statement::Generic { selector, args, .. } = &body[0] else {
+            panic!("expected Generic, got {:?}", body[0]);
+        };
+        let keys = |args: &[Arg]| args.iter().map(|arg| arg.key.clone()).collect::<Vec<_>>();
+        let selector = selector.as_deref().map(keys);
+        assert_eq!(
+            selector,
+            Some(vec!["id".into(), "class".into()]),
+            "{line:?}"
+        );
+        assert_eq!(keys(args), ["opened_by"], "{line:?}");
+    }
+}
+
+#[test]
+fn a_bracket_after_a_members_selector_holds_attributes_only() {
+    let err = parse("struct s\n  door[id=a] [1,2]\n").expect_err("a selector holds attributes");
+    assert_eq!(
+        format!("{}: {}", err.position(), err.user_message()),
+        "2:15: expected identifier, got integer `1`",
     );
 }
 

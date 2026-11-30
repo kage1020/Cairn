@@ -68,6 +68,8 @@ module.exports = grammar({
   reserved: {
     global: _ => ['true', 'false'],
     operand: _ => ['true', 'false', 'and', 'or', 'xor', 'nand', 'nor'],
+    // An `edit` line is a top-level line, so the word opens no line of a body.
+    member: _ => ['true', 'false', 'edit'],
   },
 
   conflicts: $ => [
@@ -277,11 +279,12 @@ module.exports = grammar({
     ),
 
     _member_stmt_head: $ => seq(
-      field('keyword', alias($.identifier, $.member_keyword)),
+      field('keyword', alias(reserved('member', $.identifier), $.member_keyword)),
       choice(
+        // Every `[` after the keyword or a `]` is the selector's, so no argument opens with one.
         seq(
-          field('selector', alias($.selector_filter, $.selector)),
-          optional(field('args', $.command_arg_list)),
+          repeat1(field('selector', alias($.selector_filter, $.selector))),
+          optional(field('args', alias($._command_arg_list_no_leading_list, $.command_arg_list))),
         ),
         field('args', alias($._command_arg_list_no_leading_list, $.command_arg_list)),
         blank(),

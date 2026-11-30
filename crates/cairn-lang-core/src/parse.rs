@@ -587,20 +587,17 @@ impl<'a> Parser<'a> {
             });
         }
         // Selector form: KEYWORD ('[' attrs ']')+ '->' key=value (key=value)*
-        let attrs = if self.peek_is(&TokenKind::LBracket) {
-            let mut attrs = Vec::new();
-            while self.peek_is(&TokenKind::LBracket) {
-                self.advance();
-                attrs.extend(self.parse_arg_list_until(&TokenKind::RBracket)?);
-                self.expect(&TokenKind::RBracket)?;
-            }
-            attrs
-        } else {
+        if !self.peek_is(&TokenKind::LBracket) {
             return Err(ParseError::Syntax {
                 position,
-                message: format!("expected `slot` or `<keyword>[..]`, got `{kw}`"),
+                message: if kw == edit::EDIT {
+                    edit::EDIT_IN_A_BODY.into()
+                } else {
+                    format!("expected `slot` or `<keyword>[..]`, got `{kw}`")
+                },
             });
-        };
+        }
+        let attrs = self.parse_selector_brackets()?;
         self.expect(&TokenKind::Arrow)?;
         let (bindings, positional) = self.parse_line_tail(None)?;
         let span = start_byte..self.last_byte();
@@ -779,6 +776,9 @@ impl<'a> Parser<'a> {
         if self.peek_is(&TokenKind::At) {
             return self.parse_edition_guard(policy);
         }
+        if self.peek_is_ident(edit::EDIT) {
+            return Err(self.syntax_here(edit::EDIT_IN_A_BODY));
+        }
         let start_byte = self.current_byte();
         let keyword = self.expect_ident()?;
         match keyword.as_str() {
@@ -787,10 +787,7 @@ impl<'a> Parser<'a> {
             _ => {}
         }
         let selector = if self.peek_is(&TokenKind::LBracket) {
-            self.advance();
-            let attrs = self.parse_arg_list_until(&TokenKind::RBracket)?;
-            self.expect(&TokenKind::RBracket)?;
-            Some(attrs)
+            Some(self.parse_selector_brackets()?)
         } else {
             None
         };
@@ -1656,6 +1653,18 @@ impl<'a> Parser<'a> {
             }
         }
         Ok((args, positional))
+    }
+
+    /// The attributes of the brackets at the parser's position, which may follow one another and
+    /// read as one selector.
+    fn parse_selector_brackets(&mut self) -> Result<Vec<Arg>, ParseError> {
+        let mut attrs = Vec::new();
+        while self.peek_is(&TokenKind::LBracket) {
+            self.advance();
+            attrs.extend(self.parse_arg_list_until(&TokenKind::RBracket)?);
+            self.expect(&TokenKind::RBracket)?;
+        }
+        Ok(attrs)
     }
 
     fn parse_arg_list_until(&mut self, end: &TokenKind) -> Result<Vec<Arg>, ParseError> {
