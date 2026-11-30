@@ -1156,9 +1156,11 @@ fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
         &[
             OneRefusal::says("  circuit void=2\n", &["region="]),
             OneRefusal::says("  circuit region=floor\n", &["void="]),
-            OneRefusal::says("  circuit region=floor void=0\n", &["void=0"]),
-            // Past `u32`: reported once, by `nonneg_int_or_refuse`.
-            OneRefusal::says("  circuit region=floor void=99999999999\n", &["void="]),
+            OneRefusal::says("  circuit region=floor void=0\n", &["integer `0`"]),
+            OneRefusal::says(
+                "  circuit region=floor void=99999999999\n",
+                &["integer `99999999999`"],
+            ),
             OneRefusal::says("  circuit region=\"\" void=2\n", &["non-empty"]),
             OneRefusal::says(
                 "  circuit region=42 void=2\n",

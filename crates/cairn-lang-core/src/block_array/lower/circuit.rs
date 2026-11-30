@@ -6,13 +6,12 @@ use indexmap::IndexMap;
 use crate::ast::{SIGNAL_HEAD, Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{
-    Actuator, Member, PatchTargetError, SENSOR_HOSTS, ValueWithSpan, actuator_patch_target,
+    Actuator, MIN_COUNTER_VOID, MIN_VOID, Member, PatchTargetError, SENSOR_HOSTS, ValueWithSpan,
+    actuator_patch_target,
 };
 use crate::prose::or_list;
 
-use crate::block_array::args::{
-    NonNegRead, diag_deferred_member_noted, diag_invalid_member, nonneg_int_or_refuse,
-};
+use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 
 /// Check a `circuit region=<label> void=<N>` line's shape without emitting voxels, a `void` that
 /// reserves no layer included (`spec/redstone` "Place-and-route").
@@ -44,26 +43,39 @@ pub(super) fn recognize_circuit_region(member: &Member, diagnostics: &mut Vec<Di
         ));
         return;
     }
-    // `nonneg_int_or_refuse` has already reported a `Refused` value.
-    match nonneg_int_or_refuse(member, "void", diagnostics) {
-        NonNegRead::Valid(0) => {
-            diagnostics.push(diag_invalid_member(
-                member,
-                "circuit `void=0` reserves no layer under the base plane; use a whole number of at least 1"
-                    .to_owned(),
-                Vec::new(),
-            ));
-        }
-        NonNegRead::Absent => {
-            diagnostics.push(diag_invalid_member(
-                member,
-                "circuit requires `void=<N>`, the layers it reserves under the base plane, at least 1"
-                    .to_owned(),
-                Vec::new(),
-            ));
-        }
-        NonNegRead::Valid(_) | NonNegRead::Refused => {}
-    }
+    let (primary, verb) = match member.written("void") {
+        Some(raw) if reserves_layers(&raw.value.kind) => return,
+        Some(raw) => (
+            format!(
+                "circuit `void=` must be a whole number from 1 to {}, the layers it reserves under \
+                 the base plane, not {}",
+                u32::MAX,
+                raw.value.describe(),
+            ),
+            "set",
+        ),
+        None => (
+            format!(
+                "circuit requires `void=<N>`, the layers it reserves under the base plane, a whole \
+                 number from 1 to {}",
+                u32::MAX,
+            ),
+            "add",
+        ),
+    };
+    diagnostics.push(diag_invalid_member(
+        member,
+        primary,
+        vec![format!(
+            "Fix: {verb} `void={MIN_VOID}`, or `void={MIN_COUNTER_VOID}` when the logic holds a \
+             `counter`"
+        )],
+    ));
+}
+
+/// Whether a `void=` value reserves layers: a whole number from 1 to [`u32::MAX`].
+fn reserves_layers(value: &ValueKind) -> bool {
+    matches!(value, ValueKind::Int(layers) if *layers >= 1 && u32::try_from(*layers).is_ok())
 }
 
 /// The selector attributes an actuator patch reads.

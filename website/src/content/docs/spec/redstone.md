@@ -379,9 +379,11 @@ A scope needs the line once its logic has a cell to build or an actuator to driv
 one is `E_NO_CIRCUIT_REGION` at its first cell, or at its first actuator binding when it has no
 cell. A scope with no `size=WxH` has no footprint to reserve under, so its line is
 `E_NO_CIRCUIT_REGION` on that line. A line with no `region=` label, or with a `void=` that is not a
-whole number of at least 1, reserves nothing and is `E_INVALID_MEMBER` on that line
-([Lint](/spec/lint/#lowering)). Such logic in a `site` is `E_NO_CIRCUIT_REGION` too, since a `site`
-has no base plane to reserve under.
+whole number from 1 to 4294967295, reserves nothing and is `E_INVALID_MEMBER` on that line
+([Lint](/spec/lint/#lowering)). The message names that range whatever the line writes for `void=`,
+or leaves out, and the fix offers `void=3`, or `void=4` when the logic holds a `counter`, the
+fewest layers a reservation needs. Such logic in a `site` is `E_NO_CIRCUIT_REGION` too, since a
+`site` has no base plane to reserve under.
 
 **The reservation.** `void=N` reserves `N` layers under the base plane, across the whole footprint
 the struct is built on, the ring a roof's `overhang=` adds included. The built struct is `N`

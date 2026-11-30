@@ -24,11 +24,7 @@ use crate::placement_ir::{
 use crate::saturating_index;
 use crate::tile::{self, MAX_COUNTER_STAGES, MAX_PULSE_STAGES, Template, TilePort};
 
-/// The fewest layers a reservation needs: the bottom one, the cells' and the one under the floor.
-pub const MIN_VOID: u32 = 3;
-
-/// The fewest layers a reservation holding a `counter` needs, its feedback crossing a layer up.
-pub const MIN_COUNTER_VOID: u32 = 4;
+pub use cairn_lang_core::intent::{MIN_COUNTER_VOID, MIN_VOID};
 
 /// The clear columns between the parts of a cell's tile and another tile's, widest first, that
 /// placement tries.

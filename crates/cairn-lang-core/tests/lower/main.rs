@@ -9,6 +9,7 @@ mod at_side_walkway;
 mod beam;
 mod bed;
 mod chest_block;
+mod circuit_line;
 mod column;
 mod components;
 mod conditional_arguments;
