@@ -615,7 +615,7 @@ so the note asks a build that pins one to split the scope rather than to pin a t
 for the reason above.
 
 `W_DEFERRED_MEMBER` keeps a partial build inspectable rather than failing the module: the rest of
-the scope lowers, and the finding names what is missing from it. In a struct body it covers three
+the scope lowers, and the finding names what is missing from it. In a struct body it covers four
 things, and in none of them does the member's own line keep it from being built. A member another
 member keeps out: a `door` or `window` in a course whose `walls` paint nothing or beside `walls`
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
@@ -623,7 +623,11 @@ whose line writes what the pass does not lower yet: a `floor` or `roof` under a 
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
 whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of a `sym=true`
 window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
-or button that takes its own. The `place` and `connect` rows of a site it covers are in
+or button that takes its own. And, with no `--edition` pin, a member built from its default block
+because only a sibling variant of its theme binds the slot its `mat_slot=` names, which the
+softening in [Materials and targets](#materials-and-targets) leaves no other finding to report; a
+member that falls back after its slot's own finding, or under the scope's `W_NO_THEME_BOUND`, draws
+no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
 refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect`
 in a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.

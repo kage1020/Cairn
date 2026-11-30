@@ -549,7 +549,7 @@ place id=b use=shed theme=plain east_of=a gap=8\n"
         );
     }
 
-    /// `a` does not lower, so `b` (off `a`) and `c` (off `b`) earn byte-identical messages.
+    /// `a` does not lower, so `b` and `c`, both off `a`, earn byte-identical messages.
     #[test]
     fn two_place_rows_earning_one_message_both_survive() {
         let found = of_code(
@@ -562,7 +562,7 @@ walls mat_slot=wall height=3\n\n\
 site s:\n  \
 place id=a use=nosize theme=plain at=origin\n  \
 place id=b use=hut theme=plain east_of=a gap=5\n  \
-place id=c use=hut theme=plain east_of=b gap=5\n"
+place id=c use=hut theme=plain east_of=a gap=5\n"
             ),
             DiagnosticCode::DeferredMember,
         );

@@ -742,15 +742,46 @@ fn a_painting_hangs_at_the_size_its_edition_s_tables_give_it() {
         (located(&source, &java), java[0].primary.as_str()),
         (
             vec![("W_DEFERRED_MEMBER", line)],
-            "painting resolved to a voxel outside the struct's block array",
+            "painting `variant=pointer` covers 4 by 4 cells, so its last column and its top row \
+             leave the struct's block array",
         ),
         "a 4x4 painting from y=1 reaches above the 4-row array",
+    );
+    assert_eq!(
+        notes(&java[0]),
+        [
+            "a painting runs right and up from the cell its line names, seen from in front of \
+             it, and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, or move \
+             it along the wall with `offset=` and lower it with `y=`, so that every cell of it \
+             lies inside"
+        ],
     );
     let bedrock = without_target_hanging(&source, Some(Edition::Bedrock));
     assert_eq!(located(&source, &bedrock), [("E_INVALID_MEMBER", line)]);
     assert_eq!(without_target_hanging(&source, None), []);
     let kebab = room_with("painting at=inside.front offset=2 y=1 variant=kebab");
     assert_eq!(without_target_hanging(&kebab, None), []);
+}
+
+#[test]
+fn a_painting_at_a_triple_that_leaves_the_array_is_moved_with_at() {
+    let line = "painting at=0,1,1 facing=north variant=pointer";
+    let source = room_with(line);
+    let java = without_target_hanging(&source, Some(Edition::Java));
+    assert_eq!(
+        worded(&source, &java),
+        [(
+            "W_DEFERRED_MEMBER",
+            line,
+            "painting `variant=pointer` covers 4 by 4 cells, so its last 3 columns and its top \
+             row leave the struct's block array",
+            vec![
+                "a painting runs right and up from the cell its line names, seen from in front \
+                 of it, and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, \
+                 or move it with `at=`, so that every cell of it lies inside",
+            ],
+        )],
+    );
 }
 
 /// What a text display is on Bedrock, which has none.

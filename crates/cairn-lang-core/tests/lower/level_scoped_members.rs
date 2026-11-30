@@ -3,7 +3,7 @@
 
 use cairn_lang_core::block_array::BlockArrayIr;
 
-use crate::common::{codes, lowered, only_structure};
+use crate::common::{codes, lowered, notes, only_structure};
 
 fn defer_reasons(ir: &BlockArrayIr) -> Vec<String> {
     ir.diagnostics.iter().map(|d| d.primary.clone()).collect()
@@ -79,6 +79,40 @@ fn a_deferred_floor_under_a_raised_level_does_not_inflate_the_volume() {
     assert_eq!(
         defer_reasons(&with_floor),
         vec!["level-scoped `floor` is not yet supported".to_owned()],
+    );
+}
+
+#[test]
+fn a_floor_or_roof_under_a_raised_level_says_how_to_build_it_in_the_body() {
+    let ir = lowered(&source(
+        "\n  level id=upper y=5\n    floor mat_slot=deck\n    \
+         roof kind=gable mat_slot=roof overhang=1\n",
+    ));
+    let found: Vec<(&str, Vec<&str>)> = ir
+        .diagnostics
+        .iter()
+        .map(|d| (d.primary.as_str(), notes(d)))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "level-scoped `floor` is not yet supported",
+                vec![
+                    "a `floor` under a raised `level` is reserved for a later extension; lay this \
+                     storey's floor with a `fill` across the `level`'s base row, or write the \
+                     `floor` in the body",
+                ],
+            ),
+            (
+                "level-scoped `roof` is not yet supported",
+                vec![
+                    "a `roof` under a raised `level` is reserved for a later extension; write the \
+                     `roof` in the body, where it seats on the tallest walls, those under a \
+                     `level` included",
+                ],
+            ),
+        ],
     );
 }
 

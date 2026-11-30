@@ -336,15 +336,17 @@ fn a_pressure_plate_whose_material_is_outside_its_block_is_not_placed() {
     // A literal the target takes on a plate still defers, since a plate's states are its own.
     let source = plated("@oak_pressure_plate[powered=true]");
     let out = lowered_at(&source, &Tables::pinned());
-    let found: Vec<(DiagnosticCode, &str)> = findings(&source, &out)
-        .into_iter()
-        .map(|(code, at, ..)| (code, at))
-        .collect();
     assert_eq!(
-        found,
+        findings(&source, &out),
         [(
             DiagnosticCode::DeferredMember,
-            "pressure_plate at=inside.front offset=1 mat_slot=p"
+            "pressure_plate at=inside.front offset=1 mat_slot=p",
+            "pressure_plate does not honour bracketed state literals; the `mat_slot=` binding to \
+             `minecraft:oak_pressure_plate[...]` was not applied",
+            vec![
+                "drop the bracketed states from the slot's binding, so that it binds \
+                 `minecraft:oak_pressure_plate` alone",
+            ],
         )]
     );
     assert_eq!(solid_cells(only_structure(&out)), 0);

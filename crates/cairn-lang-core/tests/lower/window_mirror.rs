@@ -4,7 +4,7 @@
 use cairn_lang_core::block_array::{BlockArray, BlockArrayIr};
 use cairn_lang_core::check::DiagnosticCode;
 
-use crate::common::{DRAWN_ROLES, lowered, notes, only_structure, slice, state_at};
+use crate::common::{MIRRORED_SERIES, lowered, notes, only_structure, slice, state_at};
 
 /// A struct `width`x`depth` with one course of cobblestone walls and `window` in it.
 fn struct_with_window(width: u32, depth: u32, window: &str) -> String {
@@ -138,10 +138,35 @@ fn a_wall_one_long_offers_only_dropping_sym() {
 }
 
 #[test]
-fn a_window_deferred_outright_carries_the_generic_deferral_note() {
+fn a_mirrored_window_series_says_how_to_cut_it_today() {
     let window = "window side=front offset=0 y=1 size=1x1 repeat=2 step=2 sym=true mat_slot=glass";
     let src = struct_with_window(6, 5, window);
     let out = lowered(&src);
     let all: Vec<_> = out.diagnostics.iter().flat_map(notes).collect();
-    assert_eq!(all, [DRAWN_ROLES],);
+    assert_eq!(all, [MIRRORED_SERIES]);
+}
+
+#[test]
+fn a_window_series_whose_sym_does_not_read_says_what_to_write() {
+    let window = "window side=front offset=0 y=1 size=1x1 repeat=2 step=2 sym=yes mat_slot=glass";
+    let src = struct_with_window(6, 5, window);
+    let out = lowered(&src);
+    let deferred: Vec<_> = findings(&src, &out)
+        .into_iter()
+        .filter(|(code, ..)| *code == DiagnosticCode::DeferredMember)
+        .collect();
+    assert_eq!(
+        deferred,
+        [(
+            DiagnosticCode::DeferredMember,
+            window,
+            "window with `repeat=` greater than 1 is not cut while its `sym=` is unreadable: \
+             `sym=true` with such a `repeat=` is not yet supported, and `sym=false` is not what \
+             was written",
+            vec![
+                "write `sym=false` to cut the series unmirrored; mirroring a `repeat=` series is \
+                 reserved for a later extension",
+            ],
+        )],
+    );
 }
