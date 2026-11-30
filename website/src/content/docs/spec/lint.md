@@ -727,6 +727,17 @@ not declare (`E_UNRESOLVED_SLOT`) or binds to no material (`E_UNKNOWN_SLOT_TARGE
 member may paint nothing, and the cells it would have filled read as air. The other bodies are
 judged as they would be alone.
 
+The strip a `connect` row lays ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)) is
+judged the same way, once every walkway is laid, against the layout of its site. From the ground row
+of the site's placements up, a cell holds the strip's own block where it lays one, else the block
+another strip of the site lays there, else what the file of a placement of the site writes there,
+and else air. A cell below that row is the world's: a strip on the ground row is not judged for what
+stands under it, while a bridge between upper floors stands only on what the site builds below it,
+so a `path=@gravel` over air falls. A strip is not judged when its row raises an error, or when a
+placement of its site is not judged. Each check reports the strip once, at its `connect` row, and
+names the first of the cells that fail it by lowest `z`, then lowest `x`, written as a world cell,
+the frame the lockfile records a walkway's origin in.
+
 Each check reports a member once, at its line, however many of its blocks fail it. The message
 names the block and its cell, and the neighbour it fails against, air or a block; for a member with
 more than one, it gives their count and names the first its `resolved_state` records. A cell is

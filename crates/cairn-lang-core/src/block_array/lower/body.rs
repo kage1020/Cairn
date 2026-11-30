@@ -73,6 +73,8 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
+    /// Whether the constraint checks judged the body.
+    pub(super) judged: bool,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
@@ -175,24 +177,23 @@ pub(super) fn lower_body_to_block_array<'a>(
     let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
-    if let Some(registry) = registry {
+    let judged = registry.is_some_and(|registry| {
         let built = Built {
             members: &members,
             array: &array,
             overhang,
         };
         let entities = placed_entities(&flattened, &placed);
-        let refused = flattened
-            .iter()
-            .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
-        target_findings(&built, &entities, registry, refused, raised, diagnostics);
-    }
+        let refusing = (flattened.as_slice(), scope);
+        target_findings(&built, &entities, registry, refusing, raised, diagnostics)
+    });
 
     Some(LoweredBody {
         array,
         members,
         walls: ctx.wall_column,
         cut,
+        judged,
     })
 }
 
@@ -214,26 +215,31 @@ fn kept_entities(
 }
 
 /// The findings `registry`, a pinned target's, gives on `built` and its `entities`: the constraint
-/// checks only when no member is `refused` and nothing raised since `raised` is an error.
+/// checks only when `scope` refuses no member of `flattened` and nothing raised since `raised` is
+/// an error. Returns whether they ran.
 fn target_findings(
     built: &Built<'_>,
     entities: &[PlacedEntity<'_>],
     registry: &dyn TargetRegistry,
-    refused: bool,
+    (flattened, scope): (&[(u32, &Member)], Option<&ScopeResolution>),
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
-) {
+) -> bool {
     diagnostics.extend(state_findings(built.members, registry));
+    let refused = flattened
+        .iter()
+        .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
     // A member an error refuses may paint nothing, and no block of the body is judged against the
     // air it leaves.
-    if !refused
+    let judged = !refused
         && diagnostics[raised..]
             .iter()
-            .all(|d| d.severity() != Severity::Error)
-    {
+            .all(|d| d.severity() != Severity::Error);
+    if judged {
         diagnostics.extend(constraint_findings(built, registry));
         diagnostics.extend(entity_findings(built, entities, registry));
     }
+    judged
 }
 
 /// Each of `placed` with the keyword and line of the member of `flattened` that placed it.

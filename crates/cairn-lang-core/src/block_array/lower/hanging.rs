@@ -14,7 +14,7 @@ use crate::block_array::material::{PaintingLookup, is_stand_in};
 use crate::block_array::{BlockState, Compass, Entity, EntityData, PaletteIndex};
 
 use super::canvas::{Canvas, MemberCanvas};
-use super::constraints::{Grid, note, written};
+use super::constraints::{Grid, Surroundings, note, written};
 use super::entity::{
     EVERY_FACE, Hold, declare_box, hanging_point, item_of, nbt_of, place, place_one, report_unread,
 };
