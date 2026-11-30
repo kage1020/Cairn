@@ -1,17 +1,13 @@
 //! A stderr whose reader has gone, or a stream the system refuses to write, ends no run in a
 //! panic: the exit code stays the one the command decided, or is 1 when it could not say what it
-//! found before its files were in place.
+//! found and put no files in place.
 
 use std::process::{Command, Output, Stdio};
 
-use crate::common::{Fixture, HUT, cargo_bin};
+use crate::common::{Fixture, cargo_bin};
 
 /// A source `check` refuses, and a run of it writes only to stderr.
 const REFUSED: &str = "@cairn 2026.06\n\nstruct hut size=3x3\n  foo\n  bar\n";
-
-/// A source that builds with one warning.
-const WARNS: &str = "theme t:\n  slot floor -> @spruce_planks\n\n\
-struct s size=2x2\n  floor mat_slot=floor\n  level y=1\n    roof kind=flat\n";
 
 /// `cairn argv` with stdout and stderr as given.
 fn run(argv: &[&std::ffi::OsStr], stdout: Stdio, stderr: Stdio) -> Output {
@@ -59,6 +55,11 @@ mod full_disk {
     use std::fs;
 
     use super::*;
+    use crate::common::HUT;
+
+    /// A source that builds with one warning.
+    const WARNS: &str = "theme t:\n  slot floor -> @spruce_planks\n\n\
+    struct s size=2x2\n  floor mat_slot=floor\n  level y=1\n    roof kind=flat\n";
 
     /// `/dev/full`, which refuses every write with `ENOSPC`.
     fn full() -> Stdio {
