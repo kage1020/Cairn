@@ -123,7 +123,6 @@ fn an_assert_over_a_binding_that_failed_to_lower_adds_nothing() {
 
 #[test]
 fn a_candidate_list_never_offers_a_signal_the_pass_has_refused() {
-    // `sig.x`'s own finding still lists it; only later findings drop it.
     let source = gate_source(concat!(
         "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
         "  logic sig.x = not sig.undef\n",

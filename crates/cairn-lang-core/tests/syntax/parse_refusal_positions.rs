@@ -551,6 +551,33 @@ fn an_infix_primitive_is_not_read_as_a_signal() {
 }
 
 #[test]
+fn a_missing_operand_is_refused_after_what_it_follows_wherever_the_line_goes_on() {
+    for (expression, expected) in [
+        (
+            "sig.a and",
+            "2:26: expected a signal after `and`, got end of line",
+        ),
+        (
+            "not",
+            "2:20: expected a signal after `not`, got end of line",
+        ),
+        ("", "2:17: expected a signal after `=`, got end of line"),
+        ("(sig.a or)", "2:26: expected a signal after `or`, got `)`"),
+        (
+            "sig.a and 3",
+            "2:27: expected a signal after `and`, got integer `3`",
+        ),
+        (
+            "delay(sig.a and, 2)",
+            "2:32: expected a signal after `and`, got `,`",
+        ),
+    ] {
+        let source = format!("struct s size=3x3\n  logic sig.x = {expression}\n");
+        assert_eq!(refusal(&source), expected, "{expression:?}");
+    }
+}
+
+#[test]
 fn an_infix_primitive_word_may_end_a_dotted_name() {
     parse("struct s size=3x3\n  logic sig.x = sig.a and c.or\n").expect("a dotted name");
 }

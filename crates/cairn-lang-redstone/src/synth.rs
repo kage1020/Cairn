@@ -1065,7 +1065,7 @@ fn lower_all_bindings<'a>(
         bindings,
         bindings_by_lhs,
         refused_drivers,
-        in_progress: HashMap::new(),
+        in_progress: HashSet::new(),
         chain: Vec::new(),
         failed_lhs: HashSet::new(),
         cse: HashMap::new(),
@@ -1202,8 +1202,8 @@ struct LoweringCtx<'a> {
     bindings_by_lhs: &'a HashMap<DottedRef, usize>,
     /// Signals a refused binding would have driven, suppressed like [`Self::failed_lhs`].
     refused_drivers: &'a HashSet<DottedRef>,
-    /// Signals being lowered, each with its `logic` line's span; meeting one again is a cycle.
-    in_progress: HashMap<DottedRef, Span>,
+    /// Signals being lowered; meeting one again is a cycle.
+    in_progress: HashSet<DottedRef>,
     /// The bindings being lowered, outermost first, as indices into [`Self::bindings`].
     chain: Vec<usize>,
     /// Signals whose resolution already failed, so the root cause is reported once.
@@ -1243,7 +1243,7 @@ fn lower_binding<'a>(
     let binding_span = ctx.bindings[binding_idx].span.clone();
     let rhs = ctx.bindings[binding_idx].rhs;
 
-    ctx.in_progress.insert(lhs.clone(), binding_span.clone());
+    ctx.in_progress.insert(lhs.clone());
     ctx.chain.push(binding_idx);
     let result = lower_expr(rhs, &binding_span, ir, ctx, diagnostics);
     ctx.chain.pop();
@@ -1723,20 +1723,8 @@ fn resolve_ref<'a>(
     }
 
     // Still being lowered: a cycle.
-    if let Some(seed_span) = ctx.in_progress.get(dr).cloned() {
-        let label = ctx.scope.label();
-        diagnostics.push(
-            Diagnostic::new(
-                DiagnosticCode::LogicCycle,
-                seed_span,
-                format!(
-                    "{label} `logic {dr} = ...` depends on itself through the signal graph",
-                ),
-            )
-            .with_footer(
-                "Fix: break the cycle by driving one of the signals from a sensor. A `latch` or `counter` holds its state inside its own cell, so it stands in for a loop of `logic` lines, and one that reads its own output back closes the loop again.",
-            ),
-        );
+    if ctx.in_progress.contains(dr) {
+        diagnostics.push(logic_cycle(ctx, dr));
         ctx.failed_lhs.insert(dr.clone());
         return Err(LoweringFailed);
     }
@@ -1757,17 +1745,93 @@ fn resolve_ref<'a>(
     }
 
     // Unbound. Recorded so a later reference does not repeat the finding.
+    let Some(&line) = ctx.chain.last() else {
+        unreachable!("a reference is resolved only inside `lower_binding`, which opens the chain")
+    };
+    // Renamed to the line's own signal, or to one that reads it, the line would read itself back.
+    let mut unusable = readers_of(ctx.bindings[line].lhs, ctx.bindings, ctx.bindings_by_lhs);
+    unusable.extend(ctx.failed_lhs.iter().cloned());
     diagnostics.push(unbound_signal_diagnostic(
         ctx.scope,
         dr,
         binding_span.clone(),
         ir,
         ctx.bindings_by_lhs,
-        &ctx.failed_lhs,
+        &unusable,
         "`logic` binding",
     ));
     ctx.failed_lhs.insert(dr.clone());
     Err(LoweringFailed)
+}
+
+/// `E_LOGIC_CYCLE` for the loop that `ctx`'s chain closes on `dr`, anchored on `dr`'s line, with
+/// a note at each other line on the loop.
+fn logic_cycle(ctx: &LoweringCtx<'_>, dr: &DottedRef) -> Diagnostic {
+    let start = ctx
+        .chain
+        .iter()
+        .position(|&index| ctx.bindings[index].lhs == dr)
+        .expect("a signal being lowered has its binding on the chain");
+    let lines: Vec<&PendingBinding<'_>> = ctx.chain[start..]
+        .iter()
+        .map(|&index| &ctx.bindings[index])
+        .collect();
+    let path = if lines.len() == 1 {
+        format!("`{dr}` reads itself")
+    } else {
+        let reads: Vec<String> = lines[1..]
+            .iter()
+            .map(|line| line.lhs)
+            .chain([dr])
+            .map(|name| format!("`{name}`"))
+            .collect();
+        format!("`{dr}` reads {}", reads.join(", which reads "))
+    };
+    let label = ctx.scope.label();
+    let mut diagnostic = Diagnostic::new(
+        DiagnosticCode::LogicCycle,
+        lines[0].span.clone(),
+        format!("{label} `logic {dr} = ...` depends on itself through the signal graph: {path}"),
+    );
+    for (position, line) in lines.iter().enumerate().skip(1) {
+        let read = lines.get(position + 1).map_or(dr, |next| next.lhs);
+        diagnostic = diagnostic.with_note(
+            line.span.clone(),
+            format!("`{}` reads `{read}` here", line.lhs),
+        );
+    }
+    diagnostic.with_footer(
+        "Fix: break the cycle by driving one of the signals from a sensor. A `latch` or `counter` holds its state inside its own cell, so it stands in for a loop of `logic` lines, and one that reads its own output back closes the loop again.",
+    )
+}
+
+/// `own` and every signal whose owning `logic` line reads it, directly or through other lines.
+fn readers_of<'a>(
+    own: &'a DottedRef,
+    bindings: &'a [PendingBinding<'a>],
+    bindings_by_lhs: &HashMap<DottedRef, usize>,
+) -> HashSet<DottedRef> {
+    let mut readers: HashMap<DottedRef, Vec<&'a DottedRef>> = HashMap::new();
+    for (index, binding) in bindings.iter().enumerate() {
+        if bindings_by_lhs.get(binding.lhs).copied() != Some(index) {
+            continue;
+        }
+        let mut read = HashSet::new();
+        collect_refs(binding.rhs, &mut read);
+        for name in read {
+            readers.entry(name).or_default().push(binding.lhs);
+        }
+    }
+    let mut found = HashSet::from([own.clone()]);
+    let mut frontier = vec![own];
+    while let Some(name) = frontier.pop() {
+        for &reader in readers.get(name).into_iter().flatten() {
+            if found.insert(reader.clone()) {
+                frontier.push(reader);
+            }
+        }
+    }
+    found
 }
 
 /// Reuses the node of an already interned [`GateKind`], or pushes a new one.
@@ -1802,16 +1866,17 @@ fn signal_rank(s: SignalRef) -> (u8, u32) {
     }
 }
 
+/// `E_LOGIC_UNBOUND_SIGNAL` for `dr`, offering as renames the signals in scope but the `logic`
+/// lines' names in `unusable`, such as that of a line that failed to lower.
 fn unbound_signal_diagnostic(
     scope: ScopeRef<'_>,
     dr: &DottedRef,
     span: Span,
     ir: &LogicIr,
     bindings_by_lhs: &HashMap<DottedRef, usize>,
-    failed_lhs: &HashSet<DottedRef>,
+    unusable: &HashSet<DottedRef>,
     source_label: &str,
 ) -> Diagnostic {
-    // A name whose `logic` line failed to lower is no valid rename target.
     let mut candidates: Vec<String> = ir
         .inputs
         .iter()
@@ -1819,7 +1884,7 @@ fn unbound_signal_diagnostic(
         .chain(
             bindings_by_lhs
                 .keys()
-                .filter(|lhs| !failed_lhs.contains(*lhs))
+                .filter(|lhs| !unusable.contains(*lhs))
                 .map(std::string::ToString::to_string),
         )
         .collect();

@@ -10,7 +10,7 @@ use cairn_lang_core::logic_library::LogicPrimitive;
 use cairn_lang_core::{lower, parse};
 use cairn_lang_redstone::{DiagnosticCode, GateKind, ScopeKind, SignalRef, synthesize};
 
-use crate::common::{codes, line_of, load_example, only, synth_source};
+use crate::common::{codes, findings, gate_source, line_of, load_example, only, synth_source};
 
 fn count_code(out: &cairn_lang_redstone::SynthOutput, code: DiagnosticCode) -> usize {
     out.diagnostics.iter().filter(|d| d.code == code).count()
@@ -152,6 +152,99 @@ struct s size=1x1
         !cycles.is_empty(),
         "expected at least one E_LOGIC_CYCLE, got: {:?}",
         out.diagnostics,
+    );
+}
+
+const CYCLE_FIX: &str = "Fix: break the cycle by driving one of the signals from a sensor. A \
+                         `latch` or `counter` holds its state inside its own cell, so it stands \
+                         in for a loop of `logic` lines, and one that reads its own output back \
+                         closes the loop again.";
+
+#[test]
+fn a_cycle_names_each_signal_on_its_loop_and_notes_each_other_line() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.o = sig.q\n",
+        "  logic sig.q = sig.p and sig.a\n",
+        "  logic sig.p = delay(sig.r, 1)\n",
+        "  logic sig.r = not sig.q\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.q = sig.p and sig.a",
+            "struct=gate: `logic sig.q = ...` depends on itself through the signal graph: \
+             `sig.q` reads `sig.p`, which reads `sig.r`, which reads `sig.q`"
+                .to_owned(),
+            vec![
+                (
+                    Some("logic sig.p = delay(sig.r, 1)"),
+                    "`sig.p` reads `sig.r` here".to_owned(),
+                ),
+                (
+                    Some("logic sig.r = not sig.q"),
+                    "`sig.r` reads `sig.q` here".to_owned(),
+                ),
+                (None, CYCLE_FIX.to_owned()),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_signal_whose_line_reads_it_is_named_alone_on_its_loop() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.q = sig.q and sig.a\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.q\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.q = sig.q and sig.a",
+            "struct=gate: `logic sig.q = ...` depends on itself through the signal graph: \
+             `sig.q` reads itself"
+                .to_owned(),
+            vec![(None, CYCLE_FIX.to_owned())],
+        )],
+    );
+}
+
+/// `sig.k` reads only the sensor, so it stays on the list beside it.
+#[test]
+fn an_unbound_signal_is_offered_no_rename_that_would_read_its_line_back() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.k = not sig.a\n",
+        "  logic sig.q = sig.p and sig.a\n",
+        "  logic sig.p = not sig.zz\n",
+        "  logic sig.o = sig.q or sig.k\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_UNBOUND_SIGNAL",
+            "logic sig.p = not sig.zz",
+            "struct=gate: `logic` binding references `sig.zz`, but no sensor emits it and no \
+             `logic` line defines it in this scope"
+                .to_owned(),
+            vec![(
+                None,
+                "Valid signals in scope: sig.a, sig.k. Fix: rename to a defined signal, or drive \
+                 `sig.zz` from a sensor / `logic` line."
+                    .to_owned(),
+            )],
+        )],
     );
 }
 

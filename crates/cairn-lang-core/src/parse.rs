@@ -1228,25 +1228,25 @@ impl<'a> Parser<'a> {
             return Ok(inner);
         }
         // An infix primitive is never a signal name, so a missing operand is reported here.
-        if let Some(primitive) = self.peek_primitive()
-            && primitive.infix_rank().is_some()
-        {
-            // The token before is a primitive, `=` or `(`.
-            let after = match self.pos.checked_sub(1).map(|i| &self.tokens[i].kind) {
-                Some(TokenKind::Ident(previous)) => format!("`{previous}`"),
-                Some(previous) => previous.to_string(),
-                None => "the start of the line".to_owned(),
-            };
-            return Err(ParseError::Syntax {
-                position: self.position(),
-                message: format!(
-                    "expected a signal after {after}, got the infix primitive `{}`",
-                    primitive.name(),
-                ),
-            });
-        }
-        let dotted = self.parse_dotted_ref()?;
-        Ok((Expr::Ref(dotted), 1))
+        let found = match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::Ident(word)) => match LogicPrimitive::from_name(word) {
+                Some(primitive) if primitive.infix_rank().is_some() => {
+                    format!("the infix primitive `{word}`")
+                }
+                _ => return Ok((Expr::Ref(self.parse_dotted_ref()?), 1)),
+            },
+            _ => self.found_here(),
+        };
+        // The token before is a primitive, `=` or `(`.
+        let after = match self.pos.checked_sub(1).map(|i| &self.tokens[i].kind) {
+            Some(TokenKind::Ident(previous)) => format!("`{previous}`"),
+            Some(previous) => previous.to_string(),
+            None => "the start of the line".to_owned(),
+        };
+        Err(ParseError::Syntax {
+            position: self.position(),
+            message: format!("expected a signal after {after}, got {found}"),
+        })
     }
 
     /// The parenthesised operands of `call`, each of its names once and in any order, returned in
