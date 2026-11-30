@@ -435,7 +435,8 @@ ripple only in where a member's blocks stand, such as the roof that taller walls
 | `E_INVALID_STRUCT_NAME` | A `struct` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_INVALID_SITE_NAME` | A `site` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. |
-| `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
+| `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case and Unicode normalization: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
+| `E_OUTPUT_NAME_TOO_LONG` | An artifact a build would write, or a site under `--structure-format litematic`, has a name longer than 239 bytes in UTF-8, which leaves no room in a file name for the extension and scratch suffix a build adds. |
 | `E_INVALID_PLACE_ORIGIN` | A `site`'s `place` carries no origin selector or more than one, an `at=` other than `origin`, or an `east_of=` / `north_of=` that is not a label ([§9.3](/spec/components-editing-sites/#93-multi-building-with-site)). |
 | `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell, or a `connect` row's walkway lays a cell inside the box of a placement it does not join ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
 | `E_UNRESOLVED_PLACE_REF` | A `place use=`, an `east_of=` / `north_of=`, or a `connect` endpoint names a place or def that does not exist. A body's `place use=` may name a def of the furniture library as well ([§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). |
@@ -526,11 +527,24 @@ which lowering drops, and counts two `connect` rows for one pair of ports, in ei
 walkway, which is what lowering lays. It still counts a struct or placement that
 `W_STRUCTURE_TOO_LARGE` drops, and a walkway whose search area is past the router's cap, which
 `W_WALKWAY_BLOCKED` reports and does not lay, so the finding says the two files *would* be one.
-Names are compared ignoring case, because `Hut` and `hut` are one file on the case-insensitive file
-systems macOS and Windows use by default, and whether a source builds should not depend on the host
-that builds it. The finding is raised with the other site findings, before lowering, so `cairn
-check` reports it without a `--target`. A name declared twice is not this code: a second `struct
-hut` is `E_DUPLICATE_ITEM`, and a second `id=` in one site is `E_DUPLICATE_PLACE_ID`.
+Names are compared ignoring case and Unicode normalization, because `Hut` and `hut`, or `σx` and
+`ςx`, are one file on the case-insensitive file systems macOS and Windows use by default, `café`
+spelled with `é` or with `e` and a combining accent is one file on macOS's, and whether a source
+builds should not depend on the host that builds it. Two names are one when Unicode's canonical
+caseless match finds them equal: each is decomposed, case folded and decomposed again. The finding
+is raised with the other site findings, before lowering, so `cairn check` reports it without a
+`--target`. A name declared twice is not this code: a second `struct hut` is `E_DUPLICATE_ITEM`,
+and a second `id=` in one site is `E_DUPLICATE_PLACE_ID`.
+
+`E_OUTPUT_NAME_TOO_LONG` holds each of those names, and the name of every site, which `cairn
+compile --structure-format litematic` writes as a file, to 239 bytes in UTF-8. A file name holds at
+most 255 bytes on the file systems Linux and macOS use, and 255 UTF-16 code units, which 255 bytes
+never pass, on Windows. A build writes each file under its name with an extension and then the
+`.tmp` or `.bak` of the scratch path it goes through
+([§10.6](/spec/versioning-editions/#106-provenance-and-lock)), at most 16 bytes in
+`.mcstructure.tmp`, so a name `check` accepts can be written for either edition, in every format,
+on every host. The limit counts bytes, not characters, so a place id past ASCII reaches it sooner:
+`é` takes two.
 
 `E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
 one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting

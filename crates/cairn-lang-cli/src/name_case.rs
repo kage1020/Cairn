@@ -7,6 +7,8 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use cairn_lang_core::caseless_name_key;
+
 use crate::staging::remove_scratch;
 
 /// How a directory compares file names that differ only in letter case.
@@ -52,11 +54,11 @@ impl NameCase {
         answer
     }
 
-    /// `name` as a key, lowercased where names fold, so `hut.nbt` and `HUT.nbt` share one.
+    /// `name` as a key, its caseless key where names fold, so `hut.nbt` and `HUT.nbt` share one.
     pub(crate) fn key(self, name: &OsStr) -> OsString {
         match self {
             Self::Sensitive => name.to_os_string(),
-            Self::Insensitive => name.to_string_lossy().to_lowercase().into(),
+            Self::Insensitive => caseless_name_key(&name.to_string_lossy()).into(),
         }
     }
 }
