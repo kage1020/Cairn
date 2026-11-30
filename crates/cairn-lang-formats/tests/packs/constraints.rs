@@ -3,7 +3,7 @@
 //! a boundary version (`spec/lint` "Constraint checks").
 
 use cairn_lang_core::block_array::{
-    BlockArrayIr, BlockState, Constraint, Contents, Face, Support, TargetRegistry, Vertical,
+    BlockArrayIr, BlockState, Constraint, Contents, Face, Faces, Support, TargetRegistry, Vertical,
     lower_to_block_array,
 };
 use cairn_lang_core::resolve::{SemanticSensitiveFinding, resolve};
@@ -103,6 +103,85 @@ fn a_lever_hangs_on_a_full_block_or_glass_and_not_on_a_pane() {
         assert_eq!(on("glass_pane"), Some(false), "{version}");
         assert_eq!(on("oak_fence"), Some(false), "{version}");
     }
+}
+
+#[test]
+fn a_bedrock_id_gives_the_faces_of_the_state_its_family_pins() {
+    let lever = state("lever", &[("face", "wall"), ("facing", "south")]);
+    let door = state(
+        "wooden_door",
+        &[
+            ("facing", "north"),
+            ("half", "lower"),
+            ("hinge", "left"),
+            ("open", "false"),
+        ],
+    );
+    let double = state("oak_double_slab", &[]);
+    for version in ["1.21.60", "1.26.60"] {
+        let view = pinned(Edition::Bedrock, version);
+        for (host, whole) in [
+            (double.clone(), true),
+            (state("oak_slab", &[("type", "double")]), true),
+            (state("oak_slab", &[]), false),
+        ] {
+            assert_eq!(view.holds(&lever, &host), Some(whole), "{version} {host:?}");
+            assert_eq!(view.holds(&door, &host), Some(whole), "{version} {host:?}");
+        }
+        assert_eq!(
+            view.joins(&double).map(|joins| joins.sturdy),
+            Some(Faces::ALL),
+            "{version}"
+        );
+        assert_eq!(
+            view.keeps_water(&double, Face::North),
+            Some(true),
+            "{version}"
+        );
+        assert_eq!(view.solid(&double), Some(true), "{version}");
+    }
+}
+
+#[test]
+fn a_bedrock_floor_of_a_double_slab_holds_a_door_and_a_lever_however_it_is_spelled() {
+    let booth = |ground: &str| {
+        format!(
+            "theme t:\n  slot wall -> @oak_planks\n  slot ground -> {ground}\n\n\
+             struct booth size=9x7\n  \
+             floor mat_slot=ground\n  \
+             walls mat_slot=wall height=3\n  \
+             door side=front at=center\n  \
+             lever at=inside.back offset=4 y=0\n"
+        )
+    };
+    let found = |ground: &str| -> Vec<(DiagnosticCode, String)> {
+        judged(&booth(ground), Edition::Bedrock, "1.21.60")
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.code, d.primary))
+            .collect()
+    };
+    assert_eq!(found("@oak_double_slab"), []);
+    assert_eq!(found("@oak_slab[type=double]"), []);
+    assert_eq!(
+        found("@oak_slab"),
+        [
+            (
+                DiagnosticCode::UnsupportedBlock,
+                "`door` builds a block the game drops for want of support: \
+                 `minecraft:wooden_door[facing=north,half=lower,hinge=left,open=false]` at 4,1,6 \
+                 stands on the up face of `minecraft:oak_slab`"
+                    .to_owned(),
+            ),
+            (
+                DiagnosticCode::NoAttachmentFace,
+                "`lever` builds a block the game drops for want of a whole face to hang on: \
+                 `minecraft:lever[face=wall,facing=south]` at 4,0,1 hangs on the south face of \
+                 `minecraft:oak_slab`"
+                    .to_owned(),
+            ),
+        ],
+    );
 }
 
 #[test]

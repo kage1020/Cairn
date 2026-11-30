@@ -357,7 +357,7 @@ impl TargetRegistry for PackView<'_> {
         // What holds a block is one version's answer, so an unpinned view judges none.
         self.mc_version?;
         let catalog = self.constraints?;
-        self.agreed_of(state, |id| catalog.constraint(id, &state.properties))?
+        self.agreed_of(state, |read| catalog.constraint(&read.id, &read.properties))?
     }
 
     fn holds(&self, state: &BlockState, host: &BlockState) -> Option<bool> {
@@ -371,9 +371,9 @@ impl TargetRegistry for PackView<'_> {
         if self.sturdy(host)?.contains(face) {
             return Some(true);
         }
-        let on_any_face = self.agreed_of(host, |host_id| {
-            self.agreed_of(state, |id| {
-                catalog.rests_on_any_face(id, &state.properties, host_id)
+        let on_any_face = self.agreed_of(host, |host| {
+            self.agreed_of(state, |read| {
+                catalog.rests_on_any_face(&read.id, &read.properties, &host.id)
             })
         })??;
         if on_any_face || needs == Support::Sturdy {
@@ -384,7 +384,9 @@ impl TargetRegistry for PackView<'_> {
                 self.joins(host)?.kind,
                 Some(JoinKind::Pane | JoinKind::Wall | JoinKind::Fence { .. })
             );
-        let centre = self.agreed_of(host, |id| catalog.gives_centre(id, &host.properties, face))?;
+        let centre = self.agreed_of(host, |host| {
+            catalog.gives_centre(&host.id, &host.properties, face)
+        })?;
         Some(post || centre)
     }
 
@@ -474,7 +476,7 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn contents(&self, state: &BlockState) -> Option<Contents> {
-        self.agreed_of(state, Contents::of_id)
+        self.agreed_of(state, |read| Contents::of_id(&read.id))
     }
 }
 
@@ -545,8 +547,8 @@ impl<'a> PackView<'a> {
                 .unwrap_or_else(|| member.role.clone());
             let mut found: Vec<SemanticSensitiveFinding> = Vec::new();
             for block in &member.resolved_state {
-                for id in self.canonical_ids(&block.state) {
-                    for boundary in catalog.boundaries_of(self.edition, &id) {
+                for read in self.canonical_blocks(&block.state) {
+                    for boundary in catalog.boundaries_of(self.edition, &read.id) {
                         let finding = SemanticSensitiveFinding {
                             edition: self.edition,
                             member: name.clone(),
@@ -647,10 +649,12 @@ impl<'a> PackView<'a> {
         StateDomain::Checked(outside.collect())
     }
 
-    /// The canonical blocks `state` names at the pinned version, or at any version unpinned.
-    fn canonical_ids(&self, state: &BlockState) -> Vec<String> {
+    /// The canonical state of each block `state` is read as at the pinned version, or at any
+    /// version unpinned: `state` on Java, and on Bedrock each Java block its state map writes as
+    /// `state`, with the values that block's family pins.
+    fn canonical_blocks(&self, state: &BlockState) -> Vec<BlockState> {
         let Edition::Bedrock = self.edition else {
-            return vec![state.id.clone()];
+            return vec![state.clone()];
         };
         let Some(maps) = self.state_maps else {
             return Vec::new();
@@ -658,21 +662,32 @@ impl<'a> PackView<'a> {
         let versions: Vec<&str> = self
             .mc_version
             .map_or_else(|| maps.versions().collect(), |version| vec![version]);
-        let mut ids: Vec<String> = Vec::new();
+        let mut read: Vec<BlockState> = Vec::new();
         for states in versions.into_iter().filter_map(|version| maps.at(version)) {
-            for id in states.java_ids(&state.id, &state.properties) {
-                if !ids.iter().any(|held| held == id) {
-                    ids.push(id.to_owned());
+            for (id, properties) in states.pinned_states(&state.id, &state.properties) {
+                let canonical = BlockState {
+                    id: id.to_owned(),
+                    properties,
+                };
+                if !read.contains(&canonical) {
+                    read.push(canonical);
                 }
             }
         }
-        ids
+        read
     }
 
-    /// What `ask` answers of each canonical block `state` names, or `None` when they disagree or
-    /// it names none.
-    fn agreed_of<T: PartialEq>(&self, state: &BlockState, ask: impl Fn(&str) -> T) -> Option<T> {
-        let mut answers = self.canonical_ids(state).into_iter().map(|id| ask(&id));
+    /// What `ask` answers of each canonical block `state` is read as, or `None` when they disagree
+    /// or it is read as none.
+    fn agreed_of<T: PartialEq>(
+        &self,
+        state: &BlockState,
+        ask: impl Fn(&BlockState) -> T,
+    ) -> Option<T> {
+        let mut answers = self
+            .canonical_blocks(state)
+            .into_iter()
+            .map(|read| ask(&read));
         let first = answers.next()?;
         answers.all(|other| other == first).then_some(first)
     }
@@ -692,26 +707,34 @@ impl<'a> PackView<'a> {
         said.all(|other| other == first).then_some(first)
     }
 
-    /// What `state` is to the connection rules at `version`, read as the canonical blocks its id
-    /// names there, or `None` when the version's tables do not declare it or those blocks disagree.
+    /// What `state` is to the connection rules at `version`, read as the canonical state of each
+    /// block it is written from there, or `None` when the version's tables do not declare it or
+    /// those blocks disagree.
     fn joins_at(&self, version: &str, state: &BlockState) -> Option<Joins> {
         let id = state.id.as_str();
-        let canonical: Vec<&str> = match self.edition {
+        let canonical: Vec<(&str, Cow<'_, IndexMap<String, String>>)> = match self.edition {
             Edition::Java => {
                 let declared = self
                     .blocks
                     .ids_for(version)
                     .is_none_or(|ids| contains(ids, id));
-                if declared { vec![id] } else { Vec::new() }
+                if declared {
+                    vec![(id, Cow::Borrowed(&state.properties))]
+                } else {
+                    Vec::new()
+                }
             }
             Edition::Bedrock => self
                 .state_maps?
                 .at(version)?
-                .java_ids(id, &state.properties),
+                .pinned_states(id, &state.properties)
+                .into_iter()
+                .map(|(java, pinned)| (java, Cow::Owned(pinned)))
+                .collect(),
         };
         let mut joins = canonical
             .into_iter()
-            .map(|java| self.connections.joins(version, java, &state.properties));
+            .map(|(java, properties)| self.connections.joins(version, java, &properties));
         let first = joins.next()??;
         joins.all(|other| other == Some(first)).then_some(first)
     }
