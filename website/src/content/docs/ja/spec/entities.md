@@ -31,7 +31,7 @@ item_display  id=trophy at=5,1,2 facing=east item=diamond_sword
 
 ブロックエンティティ (看板) と本物のエンティティ (絵画) は、NBT の上では別物ですが、DSL では同じセレクタの文法を使います。両者を区別するのはコンパイラの仕事です。ブロックエンティティはそのブロックと並べて持ち、エンティティは構造のエンティティのリストに書き込みます。Java はそれぞれを `.nbt` の `entities` のエントリとして書き出します。エンティティの点を 3 つの double で表す `pos`、セルを 3 つの int で表す `blockPos`、そして `id` と下の節が示すフィールドを持つ `nbt` です。Bedrock はそれぞれを `.mcstructure` の `entities` に書き出し、`identifier`、3 つの float で表す点 `Pos`、`Rotation`、止まった `Motion`、リストの中での位置を 1 から数えた `UniqueID`、エンティティを示す `definitions` を持たせます。ただし額縁は、Bedrock がブロックとして組むので例外です。点もセルも構造の座標で、構造の低い隅から数えるので、ゲームは構造を置くときに一緒に動かします。リストはエンティティのセルの順、つまり x が最も速く、次に z、次に y の順に並び、1 つのセルに 2 つあれば行を書いた順に並びます。
 
-アイテム、エンチャント、エンティティの種類を持つレジストリパックはありません。アイテムの ID、エンチャントの ID、`spawn` の `type=` は書かれたとおりに書き出します。どれも、ビルドが `minecraft:` の名前空間を付ける語か、名前空間付きの ID です。ゲームは、持たないものを構造を置くときに捨てます。
+アイテムやエンチャントを持つレジストリパックはありません。パックが持つエンティティの種類は、もう一方のエディションのもののうち、自分のエディションにないものだけです ([バージョンとエディション](/ja/spec/versioning-editions/#もう一方のエディションにしかないブロック))。アイテムの ID、エンチャントの ID、`spawn` の `type=` は書かれたとおりに書き出します。どれも、ビルドが `minecraft:` の名前空間を付ける語か、名前空間付きの ID です。ゲームは、持たないものを構造を置くときに捨てます。例外は、エディションのパックがないものとして挙げるエンティティを `type=` が示す `spawn` です。Bedrock のビルドでの `spawn type=text_display` のように `E_PARITY_UNSUPPORTED` になり、書き出しません。
 
 ### 掛けるエンティティ
 
@@ -66,7 +66,7 @@ trade villager=smith buy=emerald count=12 sell=iron_sword enchant=sharpness ench
 armor_stand id=stand at=4,1,2 facing=west
 ```
 
-`spawn` は、`type=` が示すエンティティを、`nbt=` が与えるものとともに置きます。`type=` は書かなければなりません (MUST)。`spawn` は、どのキーワードも構造化しないエンティティのためのエスケープハッチなので、行が何を書いても `@edition` ガードはそれを囲めます ([バージョンとエディション §10.7](/ja/spec/versioning-editions/#edition-ガードはエスケープハッチを囲む))。
+`spawn` は、`type=` が示すエンティティを、`nbt=` が与えるものとともに置きます。`type=` は書かなければなりません (MUST)。`spawn` は、どのキーワードも構造化しないエンティティのためのエスケープハッチなので、行が何を書いても `@edition` ガードはそれを囲めます ([バージョンとエディション §10.7](/ja/spec/versioning-editions/#edition-ガードはエスケープハッチを囲む))。示すエンティティを持たないエディションのビルドでは、その行は拒否され ([§8.1](#81-2-つの段階))、そのエンティティを持つエディションのガードを求める注記が付きます。
 
 Java は村人の `VillagerData` を、`type`、名前空間付きの `profession`、1 から数える `level` として書き出し、`Xp` と、`Offers` の下に `Recipes` として取引も書き出します。取引はそれぞれ `buy`、`sell`、12 の `maxUses`、`rewardExp`、1 の `xp`、0.05 の `priceMultiplier` を持ちます。Bedrock は村人を `minecraft:villager_v2` として、職業をゲームが番号を付ける `Variant` と `PreferredProfession` として、レベルを 0 から数える `TradeTier` と、Java の `Xp` が与える `TradeExperience` として書き出します。取引は `Offers` の下に `Recipes` として、それぞれ `buyA`、`buyCountA`、`sell`、`tier`、`maxUses` を持ち、職業はエンティティ自身のものと並べて `definitions` に書きます。
 
@@ -82,7 +82,7 @@ Java は村人の `VillagerData` を、`type`、名前空間付きの `professio
 
 Java はそれぞれの display の `Rotation`、`billboard`、そして回さず、動かさず、`scale=` で拡大する `transformation` を書き出します。テキストの display の `text` は行を改行でつないだもので、それぞれのリリースが読むとおり、1.21.5 より前は JSON の文字列、1.21.5 からはただの文字列です。ブロックの display の `block_state` は、構造のパレットが書くとおりのブロックで、アイテムの display の `item` はアイテムスタックです。
 
-Bedrock には display エンティティがありません。Bedrock のターゲットでは、それぞれの display は `E_PARITY_UNSUPPORTED` になり、[バージョンとエディション](/ja/spec/versioning-editions/#代替を書くとき) が代わりのものについて与える注記を伴います。Bedrock の書き出しは、届いた display を拒否します。両方のエディションが組み上げる浮かぶ文字は `hologram` です。
+Bedrock には display エンティティがありません。Bedrock のターゲットでは、それぞれの display は `E_PARITY_UNSUPPORTED` になり、[バージョンとエディション](/ja/spec/versioning-editions/#代替を書くとき) が代わりのものについて与える注記を伴います。Bedrock の書き出しは、どの行が置いたものでも、届いた display を拒否します。`type=` が display を示す `spawn` も同じように拒否されます ([§8.1](#81-2-つの段階))。両方のエディションが組み上げる浮かぶ文字は `hologram` です。
 
 ### ブロックエンティティ
 

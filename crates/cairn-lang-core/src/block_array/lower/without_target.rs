@@ -54,7 +54,8 @@ pub fn findings_without_target(
     agreed_lowerings(intent, lowerings)
 }
 
-/// Whether `member` places a painting or a display, which each edition's tables answer apart.
+/// Whether `member` places a painting, a display or a spawned entity, which each edition's tables
+/// answer apart.
 fn reads_entity_tables(member: &Member) -> bool {
     matches!(
         member.role,
@@ -63,6 +64,7 @@ fn reads_entity_tables(member: &Member) -> bool {
             | MemberRole::BlockDisplay
             | MemberRole::ItemDisplay
             | MemberRole::Hologram
+            | MemberRole::Spawn
     )
 }
 
