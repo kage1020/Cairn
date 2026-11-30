@@ -277,6 +277,11 @@ fn on_raw_value_line(tokens: &[Token], token: usize) -> bool {
     }
 }
 
+/// Whether `kind` can be a block id's namespace or path: a name, `true` and `false` included.
+fn is_block_id_half(kind: &TokenKind) -> bool {
+    matches!(kind, TokenKind::Ident(_) | TokenKind::Bool(_))
+}
+
 /// Whether `kind` is an identifier spelled as one of `names`.
 fn is_ident_in(kind: Option<&TokenKind>, names: &[&str]) -> bool {
     matches!(kind, Some(TokenKind::Ident(name)) if names.contains(&name.as_str()))
@@ -1688,8 +1693,8 @@ impl<'a> Parser<'a> {
             self.parse_block_id()?
         } else {
             let value = self.parse_value()?;
-            if let ValueKind::Ident(namespace) = &value.kind {
-                self.refuse_a_spaced_block_id(namespace)?;
+            if matches!(value.kind, ValueKind::Ident(_) | ValueKind::Bool(_)) {
+                self.refuse_a_spaced_block_id(&self.source[value.span.clone()])?;
             }
             value
         };
@@ -1699,10 +1704,14 @@ impl<'a> Parser<'a> {
 
     /// Refuse a name and a path a space parts from the `:` between them, which no value is.
     fn refuse_a_spaced_block_id(&self, namespace: &str) -> Result<(), ParseError> {
-        let kind = |offset: usize| self.tokens.get(self.pos + offset).map(|t| &t.kind);
-        let (Some(TokenKind::Colon), Some(TokenKind::Ident(path))) = (kind(0), kind(1)) else {
+        let (Some(colon), Some(path)) = (self.tokens.get(self.pos), self.tokens.get(self.pos + 1))
+        else {
             return Ok(());
         };
+        if colon.kind != TokenKind::Colon || !is_block_id_half(&path.kind) {
+            return Ok(());
+        }
+        let path = &self.source[path.span.clone()];
         Err(ParseError::Syntax {
             position: self.position(),
             message: format!(
@@ -1850,7 +1859,7 @@ impl<'a> Parser<'a> {
         else {
             return false;
         };
-        matches!(name.kind, TokenKind::Ident(_))
+        is_block_id_half(&name.kind)
             && colon.kind == TokenKind::Colon
             && colon.span.start == name.span.end
             && self.tokens.get(self.pos + 2).is_some_and(|path| {
@@ -1890,20 +1899,11 @@ impl<'a> Parser<'a> {
 
     /// Read a block id's text, its state literal folded in as a token's is.
     fn read_block_id(&mut self) -> Result<String, ParseError> {
-        let mut text = self.expect_ident()?;
+        let mut text =
+            self.expect_block_id_half(|got| format!("expected a namespace, got {got}"))?;
         self.expect(&TokenKind::Colon)?;
-        let position = self.position();
-        let Some(TokenKind::Ident(path)) = self.peek().map(|t| t.kind.clone()) else {
-            let got = self.next_token_text();
-            return Err(ParseError::Syntax {
-                position,
-                message: format!(
-                    "a block id expected a path after `{text}:`, got {got}; a block id is \
-                     `namespace:path`, as `minecraft:stone`"
-                ),
-            });
-        };
-        self.advance();
+        let path =
+            self.expect_block_id_half(|got| format!("expected a path after `{text}:`, got {got}"))?;
         text.push(':');
         text.push_str(&path);
         if self
@@ -1913,6 +1913,26 @@ impl<'a> Parser<'a> {
             let literal = self.parse_state_literal(&text)?;
             text.push_str(&literal);
         }
+        Ok(text)
+    }
+
+    /// Read a block id's namespace or path as written, or refuse the next token with what
+    /// `expected` says of it.
+    fn expect_block_id_half(
+        &mut self,
+        expected: impl FnOnce(&str) -> String,
+    ) -> Result<String, ParseError> {
+        let Some(token) = self.peek().filter(|t| is_block_id_half(&t.kind)) else {
+            return Err(ParseError::Syntax {
+                position: self.position(),
+                message: format!(
+                    "a block id {}; a block id is `namespace:path`, as `minecraft:stone`",
+                    expected(&self.next_token_text()),
+                ),
+            });
+        };
+        let text = self.source[token.span.clone()].to_owned();
+        self.advance();
         Ok(text)
     }
 
@@ -2193,11 +2213,13 @@ impl<'a> Parser<'a> {
             return Ok(());
         };
         let namespace = positional.last().filter(|value| {
-            matches!(value.kind, ValueKind::Ident(_)) && value.span.end == colon.span.start
+            matches!(value.kind, ValueKind::Ident(_) | ValueKind::Bool(_))
+                && value.span.end == colon.span.start
         });
-        let path = self.tokens.get(self.pos + 1).filter(|path| {
-            matches!(path.kind, TokenKind::Ident(_)) && path.span.start == colon.span.end
-        });
+        let path = self
+            .tokens
+            .get(self.pos + 1)
+            .filter(|path| is_block_id_half(&path.kind) && path.span.start == colon.span.end);
         if let (Some(namespace), Some(path)) = (namespace, path) {
             let id = &self.source[namespace.span.start..path.span.end];
             return Err(ParseError::Syntax {

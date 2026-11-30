@@ -51,6 +51,22 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"dr\taft\n",
         Reject,
     ),
+    // A closed quote is a string, which holds a tab like any other character.
+    (
+        "cairn_tab_in_closed_quote",
+        "@cairn 2026.6 \"dr\taft\"\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_closed_quote",
+        "@requires version>=1.21 \"a\tb\"\n",
+        Accept,
+    ),
+    (
+        "cairn_tab_after_closed_quote",
+        "@cairn 2026.6 \"draft\"\tx\n",
+        Reject,
+    ),
     (
         "requires_unlexable_operator",
         "@requires version~=1.21\n",
@@ -337,6 +353,11 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
     (
         "def_member_requires_unlexable",
         "def d size=2x2:\n  requires version~=1.21\n",
+        Accept,
+    ),
+    (
+        "def_member_requires_tab_in_closed_quote",
+        "def d size=2x2:\n  requires version>=1.21 \"a\tb\"\n",
         Accept,
     ),
     (
@@ -1293,6 +1314,27 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "theme t:\n  window[mat=minecraft:glass] -> frame=minecraft:stone\n",
         Accept,
     ),
+    // Either half is a word, a boolean's included.
+    (
+        "block_id_true_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:true at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_false_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:false at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_true_namespace",
+        "struct s size=5x5\n  raw_block mat=true:stone at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_true_path_after_a_space",
+        "struct s size=5x5\n  raw_block mat=minecraft: true\n",
+        Reject,
+    ),
     // A `:` ending a header line opens the body, so the name before it is no namespace.
     (
         "header_colon_after_a_value",
@@ -2071,6 +2113,17 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  logic s.out = delay(a.b, 4294967296)\n",
         Accept,
     ),
+    // A size's extent is a `u32`, as is each of the bounds below.
+    (
+        "size_width_out_of_range",
+        "struct s size=4294967296x3\n  floor mat_slot=f\n",
+        Accept,
+    ),
+    (
+        "size_height_out_of_range",
+        "struct s size=3x4294967296\n  floor mat_slot=f\n",
+        Accept,
+    ),
     // An assertion's bound is a `u32`, which the grammar's `integer` does not narrow to.
     (
         "within_bound_out_of_range",
@@ -2168,6 +2221,14 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
     (
         "theme_header_bare_value",
         "theme t dark:\n  slot a -> @b\n",
+        Reject,
+    ),
+    // -- a tab in a quoted string of a header value's NBT compound -------
+    // Core keeps the compound after `feature=` as one token. The grammar reads the value as text,
+    // where it cannot tell a `'` that opens a string from a stray one, so it refuses the tab.
+    (
+        "header_nbt_string_holding_a_tab",
+        "@requires feature={a:'\t'}\n",
         Reject,
     ),
     // -- a state literal naming one property twice ----------------------

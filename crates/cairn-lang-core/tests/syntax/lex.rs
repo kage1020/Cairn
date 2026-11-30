@@ -457,6 +457,14 @@ mod refusals {
         );
     }
 
+    #[test]
+    fn an_extent_up_to_u32_lexes() {
+        assert_eq!(
+            kinds("4294967295x4294967295\n")[0],
+            TokenKind::Size(u32::MAX, u32::MAX),
+        );
+    }
+
     /// `WxH` is a size wherever it appears, so the lexer refuses an extent it cannot hold.
     #[test]
     fn an_extent_past_u32_is_still_the_lexers_to_refuse() {

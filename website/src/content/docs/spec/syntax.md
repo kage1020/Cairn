@@ -46,10 +46,12 @@ positional list yet, so a bare value after its `set` is `E_PARSE`, which ends th
 ### 5.1.1 Literals and separators
 
 No `key=` value starts with `-`, so a negative number does not parse: `offset=-1` and `scale=-1.5`
-are `E_PARSE`. An **integer** is a run of decimal digits, up to 2^63 − 1, or 2^32 − 1 for the
-`within` bound of an `assert always`, the `<=` bound of an `assert latency` and the stage count of
-a macro such as `pulse(sig.ring, 4)`, which is at least 1 ([Redstone
-§14.1](/spec/redstone/#141-two-tiers-and-the-v1-boundary)).
+are `E_PARSE`. An **integer** is a run of decimal digits, up to 2^63 − 1, or 2^32 − 1 for a size's
+extent, the `N` of an address step ([§5.5](#55-ids-classes-addresses)), the `within` bound of an
+`assert always`, the `<=` bound of an `assert latency` and the stage count of a macro such as
+`pulse(sig.ring, 4)`, which is at least 1 ([Redstone
+§14.1](/spec/redstone/#141-two-tiers-and-the-v1-boundary)). An integer past its ceiling is
+`E_PARSE` at that integer, and the finding names the ceiling.
 
 A **decimal** is two runs of decimal digits joined by `.`, as in `scale=1.5`. It has no exponent
 and no type suffix, so a run that continues past its digits, such as `1.5e3`, `1.5f` or `1.5.2`, is
@@ -169,10 +171,12 @@ comes next, `mat_slot=@a[1]` would leave a bare value on a member line that read
 `E_TYPE_MISMATCH_LABEL`.
 
 A **block id** is a namespace and a path joined by `:` with nothing between them, `namespace:path`,
-as in `mat=minecraft:stone`, each half an identifier. It names a block as Minecraft spells it,
-rather than a meaning a theme binds, and only the `mat=` of a raw member reads one ([Materials and
-Themes §7.4](/spec/materials-themes/#74-raw-blocks)). It takes the block-state literal a canonical
-token takes, touching it, as in `minecraft:light[level=15]`. Like a triple, it is a `key=` value.
+as in `mat=minecraft:stone`, each half a run of letters, digits and `_` that does not start with a
+digit. `true` and `false` are booleans everywhere else, but a half like any other word here, so
+`minecraft:true` is a block id. It names a block as Minecraft spells it, rather than a meaning a
+theme binds, and only the `mat=` of a raw member reads one ([Materials and Themes
+§7.4](/spec/materials-themes/#74-raw-blocks)). It takes the block-state literal a canonical token
+takes, touching it, as in `minecraft:light[level=15]`. Like a triple, it is a `key=` value.
 Anywhere else the `:` keeps its own meaning, so the theme rule `slot wall -> minecraft:stone` is
 `E_PARSE`: a theme binds canonical tokens ([Materials and Themes
 §7.2](/spec/materials-themes/#72-canonical-vocabulary)). A space on either side of the `:` is
@@ -246,6 +250,13 @@ Spaces before a line break are not part of the line, so a row may end in them, a
 nothing but spaces is a blank line. A blank line's leading spaces are counted like any other line's
 and then discarded with the line, so their width is neither an indent nor a mistake.
 
+A space is the one whitespace character between tokens. A tab, or any other whitespace character,
+outside a string or a comment is `E_PARSE` where it stands: as indentation in front of a command or
+a truth table's row, and anywhere else on a line as a stray character. That holds in the value of an
+`@cairn` or `@requires` header and of a part's `requires` line too, which take any other text to
+the end of the line ([§5.3](#53-headers)). Inside a string, a quoted string of an NBT compound
+included, or a comment, it is text like any other character.
+
 A UTF-8 byte-order mark at the very start of a file is ignored; one anywhere else is an ordinary
 stray character.
 
@@ -258,14 +269,18 @@ The tree-sitter grammar is a known exception in three ways. Its runtime advances
 alone, so a file terminated only by lone `\r` highlights as one long line even though it parses
 correctly. It also accepts fifteen forms the parser refuses, because tree-sitter cannot express
 their rules: a size with a zero extent (`0x3`), a third extent (`2x2x9`) or a trailing word
-(`2x2y`), an integer past 2^63 − 1, alone or as a coordinate's component, an assertion's `within`
-or `<=` bound or a macro's stage count past 2^32 − 1, a stage count of 0, a coordinate whose last
-component runs into a size (`1,2,3x4`), a truth row whose width differs from the input count, a
-block-state literal naming one property twice, a decimal that runs into a word (`1.5e3`) or is past
-a double's range, and an NBT compound that names one key twice, holds a list of mixed types or a
-number past its type's range, or nests past 64. And it refuses a bare value after the name on a
-`site` or `theme` header, which the parser reads and reports as `E_UNEXPECTED_POSITIONAL`, because
-taking one there would let error recovery read an over-indented first body line into the header.
+(`2x2y`), an integer past 2^63 − 1, alone or as a coordinate's component, a size's extent, an
+address step's `N`, an assertion's `within` or `<=` bound or a macro's stage count past 2^32 − 1, a
+stage count of 0, a coordinate whose last component runs into a size (`1,2,3x4`), a truth row whose
+width differs from the input count, a block-state literal naming one property twice, a decimal that
+runs into a word (`1.5e3`) or is past a double's range, and an NBT compound that names one key
+twice, holds a list of mixed types or a number past its type's range, or nests past 64. And it
+refuses two forms the parser accepts. One is a bare value after the name on a `site` or `theme`
+header, which the parser reads and reports as `E_UNEXPECTED_POSITIONAL`, because taking one there
+would let error recovery read an over-indented first body line into the header. The other is a tab
+inside a single-quoted string of an NBT compound in a header's value, such as one between the
+quotes of `@requires feature={a:''}`: the parser reads the compound as one token, while the grammar
+reads the value as text, where a `'` that opens a string and a stray `'` look alike.
 
 ## 5.2 Nesting
 

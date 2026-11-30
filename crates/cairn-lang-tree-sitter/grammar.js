@@ -470,7 +470,8 @@ module.exports = grammar({
     _requires_name: _ => seq('@', 'requires'),
     _intended_targets_name: _ => seq('@', 'intended_targets'),
 
-    directive_literal: $ => token(/[^#\r\n \t]+( +[^#\r\n \t]+)*/),
+    // A closed quote is one run, so a tab or a `#` inside it is text, as core's string token is.
+    directive_literal: $ => token(/([^#\r\n \t]|"[^"\r\n]*")+( +([^#\r\n \t]|"[^"\r\n]*")+)*/),
 
     string_list: $ => seq('[', repeat(seq($.string, optional(','))), ']'),
 

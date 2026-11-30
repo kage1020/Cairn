@@ -25,6 +25,27 @@ fn a_namespace_and_a_path_touching_a_colon_are_one_block_id() {
     );
 }
 
+/// Either half is a word, and `true` and `false` are words there as Minecraft would spell them.
+#[test]
+fn true_and_false_are_halves_like_any_other_word() {
+    for id in [
+        "minecraft:true",
+        "minecraft:false",
+        "true:stone",
+        "false:true",
+        "minecraft:true[level=15]",
+    ] {
+        assert_eq!(
+            member_args(&format!("raw_block mat={id} at=1,0,1")),
+            [
+                ("mat".to_owned(), block_id(id)),
+                ("at".to_owned(), ValueKind::Coord { x: 1, y: 0, z: 1 }),
+            ],
+            "{id:?}",
+        );
+    }
+}
+
 #[test]
 fn a_touching_state_literal_folds_into_the_block_id() {
     for (written, id) in [
@@ -76,6 +97,10 @@ fn a_colon_ending_a_header_line_is_no_block_id() {
 fn a_malformed_block_id_is_refused_where_it_goes_wrong() {
     let spaced = "a space parts `minecraft` and `stone` from the `:` between them; a block id is \
                   `namespace:path` with nothing around the `:`, as `minecraft:stone`";
+    let spaced_true = "a space parts `true` and `stone` from the `:` between them; a block id is \
+                       `namespace:path` with nothing around the `:`, as `true:stone`";
+    let spaced_false = "a space parts `minecraft` and `false` from the `:` between them; a block \
+                        id is `namespace:path` with nothing around the `:`, as `minecraft:false`";
     let no_path = |got: &str| {
         format!(
             "a block id expected a path after `minecraft:`, got {got}; a block id is \
@@ -86,6 +111,12 @@ fn a_malformed_block_id_is_refused_where_it_goes_wrong() {
         ("raw_block mat=minecraft: stone", spaced.to_owned(), 26),
         ("raw_block mat=minecraft :stone", spaced.to_owned(), 27),
         ("raw_block mat=minecraft : stone", spaced.to_owned(), 27),
+        ("raw_block mat=true :stone", spaced_true.to_owned(), 22),
+        (
+            "raw_block mat=minecraft: false",
+            spaced_false.to_owned(),
+            26,
+        ),
         ("raw_block mat=minecraft:1", no_path("integer `1`"), 27),
         ("raw_block mat=minecraft:@stone", no_path("`@`"), 27),
         (
@@ -131,6 +162,11 @@ fn a_slot_row_binding_a_block_id_is_told_to_write_a_canonical_token() {
             "a slot row binds a canonical token, not the block id `my_mod:copper_lamp`; write a \
              canonical token, as `@stone`, or place the block as written with a `raw_block` or \
              `raw_fill`",
+        ),
+        (
+            "true:stone",
+            "a slot row binds a canonical token, not the block id `true:stone`; write a canonical \
+             token, as `@stone`, or place the block as written with a `raw_block` or `raw_fill`",
         ),
     ] {
         let source = format!("theme t:\n  slot wall -> {target}\n");
