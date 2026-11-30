@@ -196,6 +196,8 @@ title: "11. Lint と制約検証"
 
 `E_UNRESOLVED_PLACE_REF` と `E_UNRESOLVED_THEME_REF` は、綴りの許容範囲に収まる候補があれば、最も近いものを示します ([did you mean](#did-you-mean))。どちらもエラーなのは、名前を何かで代用すると、ソースに書かれていない site を建てることになるからです。
 
+`east_of=` / `north_of=` が同じ site のもっと下にある行の id を指している場合も、行は上にある行の隣にしか置けないので `E_UNRESOLVED_PLACE_REF` になります。id はその行が書くとおりに綴られているので、この指摘は最も近い候補を示さず、代わりにその行に、指している行より上へ移すよう伝える注記を付けます。site のどの行も指していないものや、自分自身の行を指しているものは、動かす行がないので、候補が許容範囲に収まるときにそれを示すだけです。これらの指摘は、対象の値を指します。行の `use=` についての `E_UNRESOLVED_PLACE_REF` と、`theme=` についての `E_UNRESOLVED_THEME_REF`、`E_THEME_VARIANT_MISSING`、`W_THEME_VARIANT_REBOUND` も同じく、その値を指します。
+
 ### 接続と通路
 
 | コード | 意味 |

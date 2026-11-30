@@ -205,7 +205,7 @@ fn info_json_leaves_a_per_edition_warning_on_stderr() {
         "the error, and only the error: {stdout}",
     );
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
-    assert_stream(&stderr, &[(18, 3, "warning", "W_THEME_VARIANT_REBOUND")]);
+    assert_stream(&stderr, &[(18, 34, "warning", "W_THEME_VARIANT_REBOUND")]);
     assert!(
         stderr.contains("note: reported for --editions java"),
         "under the note naming the edition that raised it: {stderr}",
