@@ -19,7 +19,11 @@ cargo test -p cairn-lang-redstone --bench place_and_route
 cargo xtask lint
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features --document-private-items
+git fetch origin canary
 python3 .github/scripts/changelog.py check
+python3 .github/scripts/changelog.py pr --base canary \
+  --head-ref "$(git branch --show-current)" --author "$(git config user.name)" \
+  --title "<the PR title>"
 python3 -m unittest discover -s .github/scripts
 ```
 
@@ -27,6 +31,10 @@ While iterating on one crate, `-p <crate>` on clippy and test is enough. Run the
 before pushing: most crates depend on `cairn-lang-core`, so a core change can break any of them.
 `-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the
 walk over every entry of the built-in Bedrock pack.
+
+`changelog.py pr` is the `Changelog` workflow's check. It reads what the branch has committed
+since `origin/canary`, so run it once the change is committed, with the PR's own title, and `main`
+for `canary` in a hotfix. `check` reads every fragment in the tree, as the release PR's fold does.
 
 Add these when the change reaches them:
 
