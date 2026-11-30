@@ -5,10 +5,15 @@ use strsim::damerau_levenshtein;
 
 use crate::diagnostic::DiagnosticNote;
 
-/// The sentence every suggestion is phrased as; `suggested` is spelled as the source writes it.
+/// The sentence every suggestion is phrased as; `suggested` is spelled as the source writes it,
+/// in a code span unless a backtick in it would end the span.
 #[must_use]
 pub fn did_you_mean(suggested: &str) -> String {
-    format!("did you mean `{suggested}`?")
+    if suggested.contains('`') {
+        format!("did you mean \"{suggested}\"?")
+    } else {
+        format!("did you mean `{suggested}`?")
+    }
 }
 
 /// [`did_you_mean`] as a diagnostic note.

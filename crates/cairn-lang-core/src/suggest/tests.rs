@@ -198,3 +198,12 @@ fn one_edit_match_refuses_two_edits_on_a_long_key() {
     assert_eq!(one_edit_match("ovrhng", ["overhang"]), None);
     assert_eq!(one_edit_match("overhng", ["overhang"]), Some("overhang"));
 }
+
+#[test]
+fn a_suggestion_is_a_code_span_unless_it_holds_a_backtick() {
+    assert_eq!(did_you_mean("tutorial"), "did you mean `tutorial`?");
+    assert_eq!(
+        did_you_mean("The `verified target` row"),
+        "did you mean \"The `verified target` row\"?",
+    );
+}

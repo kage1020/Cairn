@@ -89,6 +89,9 @@ fn print_cited(page: &Page, title: &str) -> ExitCode {
     if parts.is_empty() {
         parts = numbered(page, title);
     }
+    if parts.is_empty() {
+        parts = unquoted(page, title);
+    }
     match parts.as_slice() {
         [part] => {
             print_part(page, part);
@@ -122,6 +125,15 @@ fn numbered(page: &Page, title: &str) -> Vec<Part> {
         .filter(|heading| heading.text == title)
         .map(Part::Section);
     own.into_iter().chain(sections).collect()
+}
+
+/// The parts `title` names when it is written without the backticks of the title's code spans.
+fn unquoted(page: &Page, title: &str) -> Vec<Part> {
+    page.titles()
+        .into_iter()
+        .filter(|named| named.contains('`') && named.replace('`', "") == title)
+        .flat_map(|named| page.cited(named))
+        .collect()
 }
 
 fn ambiguous(page: &Page, title: &str, parts: &[Part]) -> String {
