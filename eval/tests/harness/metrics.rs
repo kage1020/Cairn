@@ -147,6 +147,34 @@ edit window[level=a][class=vent] set offset=1 y=2
 }
 
 #[test]
+fn the_order_of_a_slot_member_forms_arguments_is_not_a_change() {
+    let before = "theme t:\n  slot sign -> text_display billboard=center scale=1.5\n";
+    let after = "theme t:\n  slot sign -> text_display scale=1.5 billboard=center\n";
+    assert_eq!(diffed(before, after), (2, 2, 0, 0));
+}
+
+/// A struct spawning a cat whose `nbt=` writes `compound`.
+fn cat(compound: &str) -> String {
+    format!("struct a size=5x5\n  spawn id=cat type=cat at=2,1,2 nbt={compound}\n")
+}
+
+#[test]
+fn the_spacing_inside_an_nbt_compound_is_not_a_change() {
+    let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
+    let respaced = cat(r#"{ variant: "minecraft:black", CollarColor: 14b }"#);
+    let recoloured = cat(r#"{variant:"minecraft:black",CollarColor:1b}"#);
+    assert_eq!(diffed(&before, &respaced), (2, 2, 0, 0));
+    assert_eq!(diffed(&before, &recoloured), (2, 2, 1, 1));
+}
+
+#[test]
+fn the_order_of_an_nbt_compounds_entries_is_a_change() {
+    let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
+    let reordered = cat(r#"{CollarColor:14b,variant:"minecraft:black"}"#);
+    assert_eq!(diffed(&before, &reordered), (2, 2, 1, 1));
+}
+
+#[test]
 fn a_member_added_before_another_of_its_keyword_is_one_node_added() {
     let before = format!("{BASE}  window side=front offset=1 y=1 size=1x1 mat_slot=wall\n");
     let after = BASE.replace(
