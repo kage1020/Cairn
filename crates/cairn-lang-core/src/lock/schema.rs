@@ -41,16 +41,14 @@ fn release_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String,
     Ok(version)
 }
 
-/// An `mc_version`, which `cairn info` prints inside one line of its report.
+/// An `mc_version`, which every version table spells in printable ASCII and `cairn info` prints
+/// inside one line of its report.
 fn version_label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let label = String::deserialize(deserializer)?;
-    if label
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
+    if !label.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
         return Err(D::Error::invalid_value(
             Unexpected::Str(&label),
-            &"an `mc_version` without control characters or line breaks",
+            &"an `mc_version` of printable ASCII characters, such as `1.21.4`",
         ));
     }
     Ok(label)

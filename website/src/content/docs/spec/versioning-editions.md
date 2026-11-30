@@ -1403,10 +1403,12 @@ names still meant the same thing. Keys the schema does not declare are refused w
 appear.
 
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes:
-a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), or an `mc_version` carrying
-a control character or a line or paragraph separator. A lock is often received rather than written
-locally, and `cairn info` prints both values inside one row of its report, where a line break would
-let the lock add a row of its own.
+a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
+character outside printable ASCII (the space to `~`), in which every version table spells its
+labels, or a hash whose hex digits are not lower case. A lock is often received rather than written
+locally, and `cairn info` prints both versions inside one row of its report, where a line break
+would let the lock add a row of its own and a bidirectional control would reorder what the row
+shows. A hash is compared as text, so one spelled in capitals would read as a source that changed.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 
