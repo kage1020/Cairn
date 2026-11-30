@@ -155,8 +155,11 @@ pub enum DiagnosticCode {
     InvalidSiteName,
     /// Two `place` rows in the same site share an `id=`; the first wins.
     DuplicatePlaceId,
-    /// Two scopes a build writes share a file name, ignoring case.
+    /// Two scopes a build writes share a file name, ignoring case and Unicode normalization.
     OutputNameCollision,
+    /// An artifact a build writes, or a site's `.litematic`, named past the bytes a file name
+    /// holds once its extension and scratch suffix follow.
+    OutputNameTooLong,
     /// A `site`'s `place` with no origin selector or more than one, an `at=` other than `origin`,
     /// or an `east_of=` / `north_of=` that is not a label.
     InvalidPlaceOrigin,
@@ -279,6 +282,7 @@ impl DiagnosticCode {
             Self::InvalidSiteName => "E_INVALID_SITE_NAME",
             Self::DuplicatePlaceId => "E_DUPLICATE_PLACE_ID",
             Self::OutputNameCollision => "E_OUTPUT_NAME_COLLISION",
+            Self::OutputNameTooLong => "E_OUTPUT_NAME_TOO_LONG",
             Self::InvalidPlaceOrigin => "E_INVALID_PLACE_ORIGIN",
             Self::PlacementOverlap => "E_PLACEMENT_OVERLAP",
             Self::UnusedDef => "W_UNUSED_DEF",
@@ -346,6 +350,7 @@ impl DiagnosticCode {
             | Self::ThemeVariantMissing
             | Self::DuplicatePlaceId
             | Self::OutputNameCollision
+            | Self::OutputNameTooLong
             | Self::IncompletePlace
             | Self::InvalidPlaceId
             | Self::InvalidStructName

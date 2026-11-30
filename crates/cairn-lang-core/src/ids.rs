@@ -7,8 +7,10 @@
 use std::borrow::Borrow;
 use std::fmt;
 
+use caseless::Caseless as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
+use unicode_normalization::UnicodeNormalization as _;
 
 /// Failure modes for [`PlaceId`] / [`PortId`] / [`SiteName`] construction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -579,6 +581,23 @@ impl fmt::Display for WalkwayEndpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}", self.place, self.port)
     }
+}
+
+/// The most bytes an artifact's file name takes before its extension: the 255 a file name holds,
+/// less the longest a build adds after it, `.mcstructure.tmp`.
+pub(crate) const MAX_ARTIFACT_STEM_BYTES: usize = 255 - ".mcstructure.tmp".len();
+
+/// `name` as the key a file system that ignores case files it under: decomposed, case folded and
+/// decomposed again (Unicode's canonical caseless match), so `Hut`, `hut`, `σx` and `ςx` meet.
+#[must_use]
+pub fn caseless_name_key(name: &str) -> String {
+    name.nfd().default_case_fold().nfd().collect()
+}
+
+/// `name` decomposed, so its two Unicode spellings, as `é` or as `e` and an accent, are one.
+#[must_use]
+pub(crate) fn decomposed(name: &str) -> String {
+    name.nfd().collect()
 }
 
 /// The file name, without extension, a `struct::` or `site::` scope key is written to

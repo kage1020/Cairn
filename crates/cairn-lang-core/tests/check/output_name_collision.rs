@@ -71,6 +71,52 @@ fn names_that_differ_only_in_case_collide() {
     );
 }
 
+/// macOS files the two Unicode spellings of one name, as `é` or as `e` and an accent, as one.
+#[test]
+fn two_unicode_spellings_of_one_name_collide() {
+    let source = format!(
+        "{PRELUDE}site s:\n  place id=\"caf\u{e9}\" use=hut theme=plain at=origin\n  \
+         place id=\"cafe\u{301}\" use=hut theme=plain east_of=\"caf\u{e9}\" gap=2\n"
+    );
+    let found = one_of_code(&source, DiagnosticCode::OutputNameCollision);
+    assert_eq!(
+        found.primary,
+        "`place id=cafe\u{301}` in site `s` would be written to the same file as `place \
+         id=caf\u{e9}` in site `s`",
+    );
+    assert_eq!(
+        notes(&found)[1],
+        "`caf\u{e9}` and `cafe\u{301}` are one name in two Unicode spellings, `caf\\u{e9}` and \
+         `cafe\\u{301}`, which makes them one file on the file systems macOS uses by default; \
+         rename one, or spell both alike",
+    );
+}
+
+/// `σ` and `ς` are each their own lower case, and fold to one letter.
+#[test]
+fn names_whose_case_lower_casing_leaves_apart_still_collide() {
+    let source = format!(
+        "{PRELUDE}site s:\n  place id=\"\u{3c3}x\" use=hut theme=plain at=origin\n  \
+         place id=\"\u{3c2}x\" use=hut theme=plain east_of=\"\u{3c3}x\" gap=2\n"
+    );
+    let found = one_of_code(&source, DiagnosticCode::OutputNameCollision);
+    assert_eq!(
+        notes(&found)[1],
+        "`\u{3c3}x` and `\u{3c2}x` differ only in case, which makes them one file on the \
+         case-insensitive file systems macOS and Windows use by default; rename one so the names \
+         differ by more than case",
+    );
+}
+
+#[test]
+fn a_name_and_its_accented_spelling_are_two_files() {
+    let source = format!(
+        "{PRELUDE}site s:\n  place id=cafe use=hut theme=plain at=origin\n  \
+         place id=\"caf\u{e9}\" use=hut theme=plain east_of=cafe gap=2\n"
+    );
+    assert_eq!(of_code(&source, DiagnosticCode::OutputNameCollision), []);
+}
+
 /// A walkway's name joins place and port with `_`, and ids may carry `_`.
 #[test]
 fn two_walkways_whose_names_flatten_alike_collide() {
