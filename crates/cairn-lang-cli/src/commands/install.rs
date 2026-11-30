@@ -17,7 +17,7 @@ use cairn_lang_formats::world::{
 use cairn_lang_formats::write_path::scratch_paths;
 
 use crate::cli::InstallArgs;
-use crate::staging::{Kind, StagedSet};
+use crate::staging::{Kind, StagedSet, remove_staged};
 
 /// The exit code of a refused file or world.
 const REFUSED: u8 = 1;
@@ -289,7 +289,50 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             }
         }
     }
+    if let Err((entry, err)) = try_first_entry(target) {
+        eprintln!(
+            "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and `{}`, \
+             the first entry the install makes, cannot be made: {err}",
+            target.display(),
+            entry.display(),
+        );
+        if let Some(folder) = entry.parent() {
+            eprintln!(
+                "  fix: make `{}` writable, then install again",
+                folder.display()
+            );
+        }
+        return None;
+    }
     Some(replacing)
+}
+
+/// Makes, and removes again, the first entry the write makes on the way to `target`: the
+/// outermost folder missing above it, or else the file it is written through.
+///
+/// # Errors
+///
+/// The entry that could not be made, with why.
+fn try_first_entry(target: &Path) -> Result<(), (PathBuf, io::Error)> {
+    let outermost_missing = target
+        .parent()
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .take_while(|ancestor| fs::symlink_metadata(ancestor).is_err())
+        .last();
+    if let Some(folder) = outermost_missing {
+        fs::create_dir(folder).map_err(|err| (folder.to_path_buf(), err))?;
+        let _ = fs::remove_dir(folder);
+    } else {
+        let [staged, _] = scratch_paths(target);
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged)
+            .map_err(|err| (staged.clone(), err))?;
+        remove_staged(&staged);
+    }
+    Ok(())
 }
 
 /// The nearest existing ancestor of `target` when it is no folder, so that no folder can be made
