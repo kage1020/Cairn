@@ -161,8 +161,10 @@ that saving the file in that release renames a block an older one spelled otherw
 member builds as the file holds it refuses the import rather than writing it wrong. So does a
 structure whose blocks take more palette entries than a block array holds, counting a block that
 stands in water apart from the same block dry, and so does a block whose id or state no `mat=` value
-can spell, such as an id with a `-` in it, which the refusal names. Every refusal, bytes the
-format's reader refuses included, is exit 1, and nothing is written.
+can spell, such as an id with a `-` in it, which the refusal names. A file whose every body holds no
+block but air is refused too, naming each, since an import does not write such a body
+([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader refuses
+included, is exit 1, and nothing is written.
 
 The last step closes the loop. `cairn diff-blocks` builds the lift at the target the structure file
 is stamped with and compares the two cell by cell ([§12.2.1](#1221-diffing-a-lift)), names each
@@ -194,7 +196,8 @@ its extension names its format and edition, and it is stamped by the rules of
 `cairn compile` runs at it, and the blocks it builds are compared with the blocks STRUCTURE holds.
 Building at the stamp keeps the comparison within one edition and one version.
 
-Each side is a set of bodies. STRUCTURE's are the bodies an import writes: one for each Litematica
+Each side is a set of bodies. STRUCTURE's are the bodies an import writes
+([§12.3.1](#1231-what-an-import-writes)), none of which holds only air: one for each Litematica
 region, at the minimum corner the schematic gives it, else one for the file, its structure voids
 read as air. FILE's are its structs and its sites, each site laid as one body: its placements and
 walkways at their positions in the site, a later array's block over an earlier one's and its air
@@ -429,6 +432,15 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   ASCII letters and digits one `_`, none at either end. A name left empty is `structure`, one that
   would start with a digit takes a `structure_` prefix, one that is a top-level keyword or a name
   Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`.
+  A name is cut at its end, before that suffix, to as many bytes as keep it and the name of each of
+  its chunks within the 239 a build writes as a file name (`E_OUTPUT_NAME_TOO_LONG`, [Components,
+  Editing, and Multi-building §9.3.4](/spec/components-editing-sites/#934-output-naming)), and a
+  `_` the cut leaves last is dropped. A body that holds no block but air is not written, since a
+  scope that lowers to air alone does not build (`E_PARTIAL_BUILD`, [Lint
+  §11.1](/spec/lint/#lowering)). It is reported lost ([§12.4](#124-import-stamping-and-pitfalls)),
+  and a file whose every body holds only air is refused
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Its name is still
+  taken, so the name of a body written does not depend on what another holds.
 - **Header.** The source opens with three comment lines: the file and the version it was saved at,
   the target it is stamped with and why ([§12.4](#124-import-stamping-and-pitfalls)), and that what
   follows is blocks and their regularity rather than intent. `@cairn`,
@@ -512,6 +524,8 @@ that the source does not carry, by the body it is in:
   first layer, which a placement leaves as the world has them, and which the import writes as air,
   which a placement clears;
 - the palettes of a `.nbt` past its first, of which a placement picks one at random;
+- a body that holds no block but air, such as a Litematica region over nothing but air, which is not
+  written ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block its state map has no canonical state for, written by its id alone and built
   with its block's default states; water at a block that cannot hold it as `waterlogged`, which is
   not written; water over a structure void, which the import writes as air; a block that always
@@ -526,13 +540,13 @@ Other rules:
   it sizes the volume and takes the connection states it leaves out from the blocks beside it, as no
   hand-written raw member does. A lift keeps the mark on what it leaves raw, so the residue stays
   explicit.
-- Litematica's regions are kept as provenance rather than flattened. Each is a struct of its own,
-  named after the region, with its name and its minimum corner in the schematic in a comment above
-  it. A region does not read back as a `site` placement: a `place` row sets a body beside another,
-  not at a corner a schematic gives it ([Components, Editing, and Multi-building
-  §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and two regions may overlap.
-  `cairn diff-blocks` lays them at those corners to compare them with a lift that builds one body
-  ([§12.2.1](#1221-diffing-a-lift)).
+- Litematica's regions are kept as provenance rather than flattened. Each that holds a block other
+  than air is a struct of its own, named after the region, with its name and its minimum corner in
+  the schematic in a comment above it. A region does not read back as a `site` placement: a
+  `place` row sets a body beside another, not at a corner a schematic gives it ([Components,
+  Editing, and Multi-building §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and
+  two regions may overlap. `cairn diff-blocks` lays them at those corners to compare them with a
+  lift that builds one body ([§12.2.1](#1221-diffing-a-lift)).
 - For entity-bearing schematics, do not mark success on block IoU alone. Keep a separate entity
   metric and extract only first-class entities ([Entities](/spec/entities/)).
 - Huge schematics, wider or deeper than 48 blocks or whole villages, do not fit in an LLM's context

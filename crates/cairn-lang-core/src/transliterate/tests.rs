@@ -545,6 +545,30 @@ fn a_unit_name_never_takes_a_chunk_name_of_a_unit_past_the_footprint() {
 }
 
 #[test]
+fn a_unit_name_is_cut_until_it_and_its_chunks_names_fit_a_file_name() {
+    let one = Dims { x: 1, y: 1, z: 1 };
+    let wide = Dims { x: 49, y: 1, z: 1 };
+    let x = |n: usize| "x".repeat(n);
+    let (long, tailed) = (x(300), format!("{} tail", x(238)));
+    assert_eq!(
+        unit_names([
+            (long.as_str(), one),
+            (long.as_str(), one),
+            (long.as_str(), wide),
+            (tailed.as_str(), one),
+        ]),
+        [x(239), format!("{}_2", x(237)), x(233), x(238)]
+    );
+}
+
+#[test]
+fn a_grid_holds_a_block_only_where_a_voxel_names_one_other_than_air() {
+    let dims = Dims { x: 2, y: 1, z: 1 };
+    let holds = |cells: &str| grid(dims, cells, &[stone()]).holds_block();
+    assert_eq!((holds(".."), holds(".s")), (false, true));
+}
+
+#[test]
 fn a_grid_as_wide_and_deep_as_the_chunk_footprint_is_written_as_one_struct() {
     let out = written(&[unit(
         "edge",

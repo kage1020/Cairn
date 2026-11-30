@@ -69,7 +69,7 @@ impl<'a> UnitPlan<'a> {
                 .filter(|((_, spelling), used)| **used && spelling.is_some())
                 .map(|((entry, _), _)| entry)
         };
-        if written().next().is_none() {
+        if !grid.holds_block() {
             return Err(TransliterateError::Empty {
                 unit: unit.name.clone(),
             });

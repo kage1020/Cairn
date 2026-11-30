@@ -11,8 +11,11 @@ use cairn_lang_core::{Edition, Severity, lower, parse, resolve};
 use cairn_lang_formats::bedrock_structure::{BedrockVolume, ParityNote};
 use cairn_lang_formats::build::finding::Finding;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
-use cairn_lang_formats::data_version::{BedrockTarget, JavaTarget, resolve_target};
+use cairn_lang_formats::data_version::{
+    BedrockTarget, JavaTarget, resolve_java_target, resolve_target,
+};
 use cairn_lang_formats::java_structure::build_structure_tag;
+use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_litematic};
 use cairn_lang_formats::registry::{RegistryPack, VersionStates, builtin_pack};
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, Tag};
@@ -571,4 +574,33 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(bytes).expect("the bytes compress");
     gz.finish().expect("the member closes")
+}
+
+/// A `.litematic` saved at Java 1.21.4 holding `regions` in order, each a name, the minimum corner
+/// it sits at and its array.
+///
+/// # Panics
+///
+/// When an array does not write as a region, which no array of a palette's blocks fails to.
+pub fn litematic_bytes(regions: &[(&str, (i32, i32, i32), &BlockArray)]) -> Vec<u8> {
+    let file = LitematicFile {
+        scope: "site::regions".to_owned(),
+        stem: "regions".to_owned(),
+        regions: regions
+            .iter()
+            .map(|&(name, min_corner, block_array)| LitematicRegion {
+                scope: &block_array.source_scope,
+                name: name.to_owned(),
+                min_corner,
+                block_array,
+            })
+            .collect(),
+    };
+    let target = resolve_java_target("1.21.4").expect("a shipped target");
+    let mut bytes = Vec::new();
+    prepare_litematic(file, &target)
+        .expect("the file prepares")
+        .write_gzip(&mut bytes)
+        .expect("the file writes");
+    bytes
 }

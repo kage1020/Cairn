@@ -4,26 +4,26 @@ use std::collections::HashSet;
 
 use crate::ast::ItemKind;
 use crate::block_array::Dims;
-use crate::ids::is_windows_device_name;
+use crate::ids::{MAX_ARTIFACT_STEM_BYTES, is_windows_device_name};
 
 use super::CHUNK_FOOTPRINT;
 
 /// A body name for each of `units`, a raw name with the extents of its grid, in order:
 /// lower-case, every run of characters other than letters and digits one `_`, and none a
-/// top-level keyword, a device name Windows reserves, or a name an earlier body or its chunks
-/// took, nor one whose own chunks would take such a name.
+/// top-level keyword, a device name Windows reserves, a name longer than an artifact's file name
+/// holds, or a name an earlier body or its chunks took, nor one whose own chunks would.
 #[must_use]
 pub fn unit_names<'a>(units: impl IntoIterator<Item = (&'a str, Dims)>) -> Vec<String> {
     let mut taken: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
     for (raw, dims) in units {
         let base = identifier(raw);
-        let mut candidate = base.clone();
+        let mut candidate = fitted(&base, "", dims);
         let mut n = 2;
         while taken.contains(&candidate)
             || chunk_names(&candidate, dims).any(|c| taken.contains(&c))
         {
-            candidate = format!("{base}_{n}");
+            candidate = fitted(&base, &format!("_{n}"), dims);
             n += 1;
         }
         taken.extend(chunk_names(&candidate, dims));
@@ -47,6 +47,20 @@ pub(super) fn chunk_counts(dims: Dims) -> Option<(u32, u32)> {
 /// The name of the chunk of `unit` that is `i`-th along `x` and `j`-th along `z`.
 pub(super) fn chunk_name(unit: &str, i: u32, j: u32) -> String {
     format!("{unit}_x{i}_z{j}")
+}
+
+/// `base` then `suffix`, `base` cut short at its end, and of a `_` the cut leaves last, as far as
+/// keeps the name, and that of each chunk its grid of `dims` is cut into, within the bytes an
+/// artifact's file name holds.
+fn fitted(base: &str, suffix: &str, dims: Dims) -> String {
+    let chunk = chunk_counts(dims).map_or(0, |(columns, rows)| {
+        chunk_name("", columns - 1, rows - 1).len()
+    });
+    let room = MAX_ARTIFACT_STEM_BYTES - suffix.len() - chunk;
+    let kept = base
+        .get(..room)
+        .map_or(base, |cut| cut.trim_end_matches('_'));
+    format!("{kept}{suffix}")
 }
 
 /// The names of the chunks `unit`'s grid of `dims` is cut into.

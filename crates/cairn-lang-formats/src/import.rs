@@ -133,6 +133,8 @@ pub enum LossKind {
     StructureVoids,
     /// The palettes of a `.nbt` past the first.
     ExtraPalettes,
+    /// A body that holds no block but air, which is not written.
+    AirOnly,
     /// A Bedrock block with no canonical state at the stamped target, written by its id alone.
     Unspelled,
     /// Water on Bedrock's second layer that the written block does not stand in.
@@ -165,7 +167,8 @@ pub struct DecodedStructure {
     pub file_name: String,
     /// The target its grids are written for.
     pub stamp: ImportStamp,
-    /// One grid per structure the file holds: a Litematica region each, else the one.
+    /// One grid per body an import writes: a Litematica region each, else the one, but none that
+    /// holds no block but air.
     pub units: Vec<GridUnit>,
     /// What a raw transliteration of the grids leaves behind, the loss of intent first.
     pub losses: Vec<SemanticLoss>,
@@ -239,6 +242,12 @@ pub enum ImportError {
     /// A `.litematic` with no region, so nothing to write.
     #[error("the schematic holds no region, so there is nothing to write")]
     NoRegions,
+    /// A file whose every body holds no block but air, so nothing to write.
+    #[error("{}", air_only(.bodies))]
+    AirOnly {
+        /// The bodies, in the file's order.
+        bodies: Vec<String>,
+    },
     /// A `.mcstructure` whose blocks take more palette entries than a block array holds once air
     /// and each block standing in water are told apart.
     #[error(
@@ -351,12 +360,25 @@ pub fn decode_structure<R: Read>(
                material slot"
             .to_owned(),
     }];
-    let (stamp, units) = match format {
+    let (stamp, mut units) = match format {
         ImportFormat::Nbt => decode_nbt(reader, stem, &mut losses)?,
         ImportFormat::Litematic => decode_litematic(reader, &mut losses)?,
         ImportFormat::Schem => decode_schem(reader, stem, &mut losses)?,
         ImportFormat::Mcstructure => decode_mcstructure(reader, stem, &mut losses)?,
     };
+    units.retain(|unit| {
+        let held = unit.grid.holds_block();
+        if !held {
+            losses.push(SemanticLoss {
+                unit: Some(unit.name.clone()),
+                kind: LossKind::AirOnly,
+                what: "the body holds no block but air, and a scope that lowers to air alone \
+                       does not build (`E_PARTIAL_BUILD`), so it is not written"
+                    .to_owned(),
+            });
+        }
+        held
+    });
     Ok(DecodedStructure {
         format,
         file_name: file_name.to_owned(),
@@ -364,6 +386,20 @@ pub fn decode_structure<R: Read>(
         units,
         losses,
     })
+}
+
+/// The refusal of a file whose every body, `bodies`, holds no block but air.
+fn air_only(bodies: &[String]) -> String {
+    let named: Vec<String> = bodies.iter().map(|body| format!("`{body}`")).collect();
+    let (subject, verb) = match named.as_slice() {
+        [] => ("the file".to_owned(), "holds"),
+        [one] => (one.clone(), "holds"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "hold"),
+    };
+    format!(
+        "{subject} {verb} no block but air, and a scope that lowers to air alone does not build \
+         (`E_PARTIAL_BUILD`), so there is nothing to write"
+    )
 }
 
 /// `file_name` without its extension.
@@ -516,8 +552,8 @@ fn decode_mcstructure<R: Read>(
 ///
 /// # Errors
 ///
-/// Those of [`decode_structure`], and [`ImportError::Transliterate`] when the grids have no
-/// transliteration at the stamped target.
+/// Those of [`decode_structure`], [`ImportError::AirOnly`] for a file of air alone, and
+/// [`ImportError::Transliterate`] when the grids have no transliteration at the stamped target.
 ///
 /// # Panics
 ///
@@ -528,6 +564,15 @@ pub fn import_raw<R: Read>(
     file_name: &str,
 ) -> Result<RawImport, ImportError> {
     let decoded = decode_structure(reader, format, file_name)?;
+    if decoded.units.is_empty() {
+        let bodies = decoded
+            .losses
+            .iter()
+            .filter(|loss| loss.kind == LossKind::AirOnly)
+            .filter_map(|loss| loss.unit.clone())
+            .collect();
+        return Err(ImportError::AirOnly { bodies });
+    }
     let stamp = Stamp {
         edition: decoded.stamp.edition(),
         mc_version: decoded.stamp.mc_version().to_owned(),

@@ -85,6 +85,14 @@ impl BlockGrid {
     pub fn voxels(&self) -> &[PaletteIndex] {
         &self.voxels
     }
+
+    /// Whether a voxel holds a block other than `minecraft:air`.
+    #[must_use]
+    pub fn holds_block(&self) -> bool {
+        self.voxels
+            .iter()
+            .any(|slot| self.palette[usize::from(slot.0)].state.id != BlockState::AIR_ID)
+    }
 }
 
 /// Why parts make no [`BlockGrid`].
