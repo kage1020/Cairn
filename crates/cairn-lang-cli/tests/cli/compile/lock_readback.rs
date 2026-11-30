@@ -201,6 +201,27 @@ fn a_verified_version_the_table_does_not_know_names_every_sensitive_member() {
 }
 
 #[test]
+fn a_lock_recording_verified_false_is_named_as_recorded_not_verified() {
+    // Worded as the `verified target` row words it, since the lock names a target nothing
+    // verified.
+    let second = recompile_store(
+        "1.20.4",
+        |written| with_line(written, "verified: true\n", "verified: false\n"),
+        "1.21.4",
+    );
+    assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [
+            "W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), \
+             now 1.21.4/4189.",
+            "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: box (item format at \
+             1.20.5), keg (item format at 1.20.5)",
+        ],
+    );
+}
+
+#[test]
 fn a_retarget_from_the_other_edition_names_no_sensitive_member() {
     // A Bedrock version says nothing about where a Java boundary lies.
     let fixture = Fixture::new(STORE);
@@ -259,6 +280,39 @@ fn a_lock_recording_a_refused_id_still_names_the_members_a_retarget_moves() {
             )
             .as_str(),
             PREVIOUS_TARGET,
+            "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: raw_block[0] (item format \
+             at 1.20.5), raw_block[1] (item format at 1.20.5)",
+        ],
+    );
+}
+
+#[test]
+fn a_lock_recording_a_refused_id_and_verified_false_is_named_as_recorded() {
+    let fixture = Fixture::new(YARD);
+    let lock = fixture.lock();
+    let built = Run::from(compile_as(&fixture, "java", "1.20.4"));
+    assert_eq!(built.code, Some(0), "stderr={}", built.stderr);
+    let written = fs::read_to_string(&lock).expect("read lock");
+    let refused = with_line(&written, "  id: home\n", "  id: sub/home\n");
+    fs::write(
+        &lock,
+        with_line(&refused, "verified: true\n", "verified: false\n"),
+    )
+    .expect("write");
+    let second = Run::from(compile_as(&fixture, "java", "1.21.4"));
+    assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+    let path = lock.display();
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [
+            format!(
+                "warning: {path}: the existing lockfile records an identifier this build refuses \
+                 (identifier `sub/home` contains forbidden character `/`) but is otherwise valid, \
+                 as one an earlier Cairn wrote would be; it is being replaced"
+            )
+            .as_str(),
+            "W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), \
+             now 1.21.4/4189.",
             "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: raw_block[0] (item format \
              at 1.20.5), raw_block[1] (item format at 1.20.5)",
         ],
