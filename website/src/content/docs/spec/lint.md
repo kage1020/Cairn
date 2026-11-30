@@ -90,7 +90,11 @@ line writes none.
 `E_UNSUPPORTED_NESTING`: only `level y=N` inside a `struct` or `def` groups members, a `raw_repeat`
 holds only the `raw_block` and `raw_fill` lines it writes again, and a `site` body is a flat list. A
 line under a `raw_repeat` that is neither is reported on its own, with a note at the `raw_repeat`.
-Reported once per dropped subtree, at its root.
+Reported once per dropped subtree, at its root. A `level` directly in a `struct` or `def` body
+whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
+reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
+draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
+to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard, and anything
@@ -631,9 +635,10 @@ in a `struct` or `def` body, is not deferred: lowering builds nothing for it and
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
-member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` whose `y=`
-is not a non-negative integer, `walls` with no positive `height=`, a `raw_block` whose `mat=` is no
-block id, a `raw_repeat` with no `count=` or `step=` or with no raw member under it), a value
+member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` with
+nothing under it whose `y=` is not a non-negative integer, `walls` with no positive `height=`, a
+`raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
+member under it), a value
 outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
 whose `half=` is an identifier other than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a
 `step=0,0,0` over more than one copy, a raw member's `origin=` other than `imported`), or arguments
