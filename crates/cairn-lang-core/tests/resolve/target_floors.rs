@@ -328,7 +328,7 @@ fn a_floor_no_target_of_either_edition_meets_offers_only_lowering_it() {
     assert_eq!(
         notes(&d),
         [
-            "supported java targets, none of which satisfies the floors this file declares: \
+            "supported java targets, none of which satisfies every floor this build is held to: \
              1.20.4, 1.21, 1.21.4, 26.3, latest",
             "fix: lower the `@requires` floor",
         ],
@@ -346,7 +346,7 @@ fn a_floor_scoped_to_the_edition_offers_the_other_edition() {
     assert_eq!(
         notes(&d),
         [
-            "supported java targets, none of which satisfies the floors this file declares: \
+            "supported java targets, none of which satisfies every floor this build is held to: \
              1.20.4, 1.21, 1.21.4, 26.3, latest",
             "fix: lower the `@requires` floor, or build against bedrock",
         ],
@@ -361,7 +361,7 @@ fn an_unscoped_floor_the_other_edition_meets_offers_it() {
     assert_eq!(
         notes(&d),
         [
-            "supported bedrock targets, none of which satisfies the floors this file declares: \
+            "supported bedrock targets, none of which satisfies every floor this build is held to: \
              1.21.0, 1.21.40, 1.21.60, latest",
             "fix: lower the `@requires` floor, or build against java",
         ],
@@ -376,7 +376,7 @@ fn an_unscoped_floor_beside_the_scoped_one_keeps_the_other_edition_from_being_of
     assert_eq!(
         notes(&d),
         [
-            "supported java targets, none of which satisfies the floors this file declares: \
+            "supported java targets, none of which satisfies every floor this build is held to: \
              1.20.4, 1.21, 1.21.4, 26.3, latest",
             "fix: lower the `@requires` floor",
         ],

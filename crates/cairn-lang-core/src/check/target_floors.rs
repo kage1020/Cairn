@@ -120,8 +120,8 @@ fn version_cap(
     } else {
         // `latest` is a `--target` value too, so it is listed with the versions.
         notes.push(spanless_note(format!(
-            "supported {edition} targets, none of which satisfies the floors this file declares: \
-             {}, latest",
+            "supported {edition} targets, none of which satisfies every floor this build is held \
+             to: {}, latest",
             targetable.join(", "),
         )));
         notes.push(spanless_note(match offer {

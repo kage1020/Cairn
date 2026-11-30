@@ -157,9 +157,9 @@ fn a_floor_no_carried_version_meets_is_left_to_e_version_cap() {
         run.stderr,
         format!(
             "error[E_VERSION_CAP]: {path}:1:1: this file requires version>=26.3 (target \
-             1.21.0).\n  supported bedrock targets, none of which satisfies the floors this file \
-             declares: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest\n  fix: lower the `@requires` \
-             floor, or build against java\n",
+             1.21.0).\n  supported bedrock targets, none of which satisfies every floor this build \
+             is held to: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest\n  fix: lower the \
+             `@requires` floor, or build against java\n",
         ),
         "no bedrock target meets the floor, whatever the build paints",
     );

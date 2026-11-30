@@ -79,7 +79,7 @@ fn an_unsatisfiable_floor_says_so_instead_of_suggesting_a_target() {
         stderr,
         format!(
             "error[E_VERSION_CAP]: {}:1:1: this file requires version>=99.0 (target 1.21.4).\n  \
-             supported java targets, none of which satisfies the floors this file declares: \
+             supported java targets, none of which satisfies every floor this build is held to: \
              1.20.4, 1.21, 1.21.4, 26.3, latest\n  \
              fix: lower the `@requires` floor\n",
             fixture.source().display(),
@@ -238,7 +238,7 @@ fn a_bedrock_target_is_held_to_the_floor_too() {
         stderr,
         format!(
             "error[E_VERSION_CAP]: {}:1:1: this file requires version>=99.0 (target 1.21.60).\n  \
-             supported bedrock targets, none of which satisfies the floors this file declares: \
+             supported bedrock targets, none of which satisfies every floor this build is held to: \
              1.21.0, 1.21.40, 1.21.60, 1.26.60, latest\n  \
              fix: lower the `@requires` floor\n",
             fixture.source().display(),
