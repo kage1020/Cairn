@@ -1,14 +1,20 @@
 //! The canonical state a Bedrock block reads as, which an import writes: the state the map writes
-//! as the block, spelled with an id the target declares.
+//! as the block, spelled with an id the target declares, or why there is none.
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
-use cairn_lang_formats::registry::{CanonicalSpelling, StateValue, builtin_pack};
+use cairn_lang_formats::registry::{
+    CanonicalSpelling, NoCanonicalSpelling, StateRefusal, StateValue, builtin_pack,
+};
 
 use crate::common::props;
 
 /// The canonical spelling of Bedrock `id` with `states` at 1.21.60, `water` standing with it.
-fn spelled(id: &str, states: &[(&str, StateValue)], water: bool) -> Option<CanonicalSpelling> {
+fn spelled(
+    id: &str,
+    states: &[(&str, StateValue)],
+    water: bool,
+) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
     spelled_at("1.21.60", id, states, water)
 }
 
@@ -18,7 +24,7 @@ fn spelled_at(
     id: &str,
     states: &[(&str, StateValue)],
     water: bool,
-) -> Option<CanonicalSpelling> {
+) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
     let pack = builtin_pack(Edition::Bedrock);
     let map = pack.states_at(version).expect("a shipped map");
     let view = pack.view(Some(version));
@@ -66,7 +72,7 @@ fn a_stair_reads_as_its_java_state_with_the_states_bedrock_drops_unread() {
     );
     assert_eq!(
         stairs,
-        Some(CanonicalSpelling {
+        Ok(CanonicalSpelling {
             state: state(
                 "minecraft:oak_stairs",
                 &[
@@ -101,7 +107,7 @@ fn a_state_at_its_default_that_picks_the_java_block_is_needed() {
     );
     assert_eq!(
         torch,
-        Some(CanonicalSpelling {
+        Ok(CanonicalSpelling {
             state: state(
                 "minecraft:redstone_torch",
                 &[("facing", "north"), ("lit", "true")]
@@ -124,7 +130,7 @@ fn a_needed_state_bedrock_keeps_in_the_block_entity_stays_unread() {
     );
     assert_eq!(
         skull,
-        Some(CanonicalSpelling {
+        Ok(CanonicalSpelling {
             state: state(
                 "minecraft:skull",
                 &[("powered", "false"), ("rotation", "0")]
@@ -150,7 +156,7 @@ fn a_tie_keeps_the_first_state_in_a_count_whose_first_read_property_moves_fastes
     for version in builtin_pack(Edition::Bedrock).targetable_versions() {
         assert_eq!(
             spelled_at(&version, "minecraft:lever", &floor_lever, false),
-            Some(plain(
+            Ok(plain(
                 "minecraft:lever",
                 &[("face", "floor"), ("facing", "north"), ("powered", "true")],
                 &lever_defaults
@@ -172,7 +178,7 @@ fn a_tie_keeps_the_first_state_in_a_count_whose_first_read_property_moves_fastes
                 &[("huge_mushroom_bits", StateValue::Int(1))],
                 false
             ),
-            Some(plain(id, &east_closed, &mushroom_defaults)),
+            Ok(plain(id, &east_closed, &mushroom_defaults)),
             "{id}"
         );
     }
@@ -216,7 +222,28 @@ fn states_no_canonical_state_writes_have_no_spelling() {
             &[("upside_down_bit", StateValue::Bool(true))],
             false
         ),
-        None
+        Err(NoCanonicalSpelling::NoState)
     );
-    assert_eq!(spelled("minecraft:not_a_block", &[], false), None);
+}
+
+#[test]
+fn an_id_the_target_does_not_declare_has_no_spelling_and_is_named() {
+    assert_eq!(
+        spelled("minecraft:not_a_block", &[], false),
+        Err(NoCanonicalSpelling::Undeclared {
+            ids: vec!["minecraft:not_a_block".to_owned()]
+        })
+    );
+}
+
+#[test]
+fn an_id_the_map_refuses_has_no_spelling_and_carries_the_maps_reason() {
+    assert_eq!(
+        spelled_at("1.21.40", "minecraft:cherry_wood", &[], false),
+        Err(NoCanonicalSpelling::Refused(StateRefusal::Unmapped {
+            reason: "its palette does not declare the states GeyserMC maps \
+                     `minecraft:cherry_wood` to, so the pack carries no form for them"
+                .to_owned()
+        }))
+    );
 }

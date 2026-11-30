@@ -8,7 +8,7 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
 use crate::bedrock_structure::BedrockVolume;
-use crate::registry::{StateValue, VersionStates};
+use crate::registry::{NoCanonicalSpelling, StateValue, VersionStates};
 use crate::volume::{BlockVolume, StoredBlockEntity};
 
 /// The Bedrock ids the second layer holds where a block stands in water.
@@ -28,8 +28,9 @@ pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
 /// What a Bedrock volume reads as at one version's state map.
 pub(super) struct BedrockGrid {
     pub(super) grid: BlockGrid,
-    /// Each `block_palette` entry no canonical state writes, as `name[states]`, with its cells.
-    pub(super) unspelled: Vec<(String, usize)>,
+    /// Each `block_palette` entry no canonical state writes, as `name[states]`, with why and its
+    /// cells.
+    pub(super) unspelled: Vec<(String, Unwritten, usize)>,
     /// Cells whose second layer holds water the written block does not stand in.
     pub(super) dried: usize,
     /// Cells whose first layer holds a structure void and whose second holds water.
@@ -40,6 +41,18 @@ pub(super) struct BedrockGrid {
     pub(super) layered: Vec<(String, usize)>,
     /// Cells whose first layer holds a structure void.
     pub(super) void_cells: usize,
+}
+
+/// Why no canonical state is written for a `block_palette` entry.
+#[derive(Debug)]
+pub(super) enum Unwritten {
+    /// The entry holds `key` as a tag other than a byte, an int or a string.
+    Untyped {
+        /// The state.
+        key: String,
+    },
+    /// The state map spells none of its states.
+    Unspelled(NoCanonicalSpelling),
 }
 
 /// A grid's palette past what a block array holds.
@@ -62,9 +75,9 @@ pub(super) fn bedrock_grid(
     let mut written: HashMap<EntryKey, PaletteIndex> = HashMap::new();
     written.insert(EntryKey::of(&palette[0]), PaletteIndex::AIR);
     // Per first-layer entry and whether water stands with it: its slot, and the water the
-    // written block stands in, `None` for an entry no canonical state writes.
-    let mut slots: HashMap<(usize, bool), (PaletteIndex, Option<bool>)> = HashMap::new();
-    let mut unspelled: IndexMap<String, usize> = IndexMap::new();
+    // written block stands in, or for an entry no canonical state writes its place in `unspelled`.
+    let mut slots: HashMap<(usize, bool), (PaletteIndex, Result<bool, usize>)> = HashMap::new();
+    let mut unspelled: IndexMap<String, (Unwritten, usize)> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
     let (mut dried, mut void_water, mut flooded, mut void_cells) = (0, 0, 0, 0);
     let mut voxels = Vec::with_capacity(volume.blocks().len());
@@ -85,19 +98,30 @@ pub(super) fn bedrock_grid(
         let (slot, wet) = if let Some(known) = slots.get(&(at, water)) {
             *known
         } else {
-            let spelling = typed_states(&entry.states)
-                .and_then(|typed| states.canonical_spelling(&entry.name, &typed, water, declares));
+            let spelling = typed_states(&entry.states).and_then(|typed| {
+                states
+                    .canonical_spelling(&entry.name, &typed, water, declares)
+                    .map_err(Unwritten::Unspelled)
+            });
             let (grid_entry, wet) = match spelling {
-                Some(spelling) => (
+                Ok(spelling) => (
                     GridEntry {
                         state: spelling.state,
                         defaults: spelling.defaults,
                         unread: spelling.unread,
                         needed: spelling.needed,
                     },
-                    Some(spelling.waterlogged),
+                    Ok(spelling.waterlogged),
                 ),
-                None => (GridEntry::exact(BlockState::bare(entry.name.clone())), None),
+                Err(why) => {
+                    let named = unspelled.entry(spelled(&entry.name, &entry.states));
+                    let place = named.index();
+                    named.or_insert((why, 0));
+                    (
+                        GridEntry::exact(BlockState::bare(entry.name.clone())),
+                        Err(place),
+                    )
+                }
             };
             let key = EntryKey::of(&grid_entry);
             let slot = if let Some(slot) = written.get(&key) {
@@ -116,21 +140,20 @@ pub(super) fn bedrock_grid(
             (slot, wet)
         };
         match wet {
-            None => {
-                *unspelled
-                    .entry(spelled(&entry.name, &entry.states))
-                    .or_default() += 1;
-            }
-            Some(false) if water => dried += 1,
-            Some(true) if !water => flooded += 1,
-            Some(_) => {}
+            Err(place) => unspelled[place].1 += 1,
+            Ok(false) if water => dried += 1,
+            Ok(true) if !water => flooded += 1,
+            Ok(_) => {}
         }
         voxels.push(slot);
     }
     Ok(BedrockGrid {
         grid: BlockGrid::new(volume.dims(), palette, voxels)
             .expect("one voxel per cell, each a slot the palette was given"),
-        unspelled: unspelled.into_iter().collect(),
+        unspelled: unspelled
+            .into_iter()
+            .map(|(block, (why, cells))| (block, why, cells))
+            .collect(),
         dried,
         void_water,
         flooded,
@@ -178,9 +201,12 @@ impl EntryKey {
     }
 }
 
-/// `states` as the state map types them: a byte of 0 or 1 a bool, an int, a string; `None` for
-/// any other tag.
-fn typed_states(states: &Compound) -> Option<Vec<(String, StateValue)>> {
+/// `states` as the state map types them: a byte of 0 or 1 a bool, an int, a string.
+///
+/// # Errors
+///
+/// [`Unwritten::Untyped`] for the first state of any other tag.
+fn typed_states(states: &Compound) -> Result<Vec<(String, StateValue)>, Unwritten> {
     states
         .entries
         .iter()
@@ -191,9 +217,9 @@ fn typed_states(states: &Compound) -> Option<Vec<(String, StateValue)>> {
                 Tag::Byte(n) => StateValue::Int(i64::from(*n)),
                 Tag::Int(n) => StateValue::Int(i64::from(*n)),
                 Tag::String(s) => StateValue::Str(s.clone()),
-                _ => return None,
+                _ => return Err(Unwritten::Untyped { key: name.clone() }),
             };
-            Some((name.clone(), value))
+            Ok((name.clone(), value))
         })
         .collect()
 }

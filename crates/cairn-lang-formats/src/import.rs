@@ -22,7 +22,8 @@ use thiserror::Error;
 use crate::bedrock_structure::{BedrockVolume, McStructureReadError, read_mcstructure};
 use crate::java_structure::{StructureReadError, read_structure};
 use crate::litematic::{LitematicReadError, read_litematic};
-use crate::registry::{PackView, builtin_pack};
+use crate::registry::states::MOST_COMBINATIONS;
+use crate::registry::{NoCanonicalSpelling, PackView, StateRefusal, builtin_pack};
 use crate::schem::{SchemReadError, read_schem};
 use crate::volume::StoredBlockEntity;
 use cairn_lang_core::block_array::TargetRegistry as _;
@@ -619,15 +620,10 @@ fn bedrock_losses(
             void_loss(name, grid.void_cells).what,
         );
     }
-    for (block, cells) in &grid.unspelled {
+    for (block, why, cells) in &grid.unspelled {
         lose(
             LossKind::Unspelled,
-            format!(
-                "`{block}` ({}) has no canonical state at bedrock {}, so it is written by its id \
-             alone and builds that block's default states",
-                cells_word(*cells),
-                stamp.mc_version()
-            ),
+            unspelled_loss(block, why, *cells, stamp.mc_version()),
         );
     }
     if grid.dried > 0 {
@@ -669,6 +665,55 @@ fn bedrock_losses(
                 cells_word(*cells)
             ),
         );
+    }
+}
+
+/// What the loss of `block`, which `cells` hold and no canonical state at bedrock `version` writes,
+/// says: why, and that it is written by its id alone.
+fn unspelled_loss(block: &str, why: &grid::Unwritten, cells: usize, version: &str) -> String {
+    let block = format!("`{block}` ({})", cells_word(cells));
+    let builds = "so it is written by its id alone and builds that block's default states";
+    let unbuilt =
+        format!("{block} is written by its id alone, which bedrock {version} does not build");
+    match why {
+        grid::Unwritten::Untyped { key } => format!(
+            "{block} stores `{key}` as a tag other than a byte, an int or a string, which no state \
+             map reads, {builds}"
+        ),
+        grid::Unwritten::Unspelled(NoCanonicalSpelling::NoState) => {
+            format!("{block} has no canonical state at bedrock {version}, {builds}")
+        }
+        grid::Unwritten::Unspelled(NoCanonicalSpelling::Unsearched { java }) => format!(
+            "{block} is not searched for a canonical state at bedrock {version}, since the values \
+             `{java}` reads its states from there take more than {MOST_COMBINATIONS} \
+             combinations, {builds}"
+        ),
+        grid::Unwritten::Unspelled(NoCanonicalSpelling::Undeclared { ids }) => {
+            let spelled = match ids.as_slice() {
+                [id] => format!("`{id}`, which bedrock {version} does not declare"),
+                ids => format!(
+                    "`{}`, neither of which bedrock {version} declares",
+                    ids.join("` or `")
+                ),
+            };
+            format!("{unbuilt}: it is spelled {spelled}")
+        }
+        grid::Unwritten::Unspelled(NoCanonicalSpelling::Refused(refusal)) => {
+            format!("{unbuilt}: {}", refusal_reason(refusal))
+        }
+    }
+}
+
+/// Why the state map refuses an id alone, as a clause.
+fn refusal_reason(refusal: &StateRefusal) -> String {
+    match refusal {
+        StateRefusal::Unmapped { reason } => reason.clone(),
+        StateRefusal::UnknownProperty { key, .. } => {
+            format!("its Java block has no `{key}` there")
+        }
+        StateRefusal::UnknownValue { key, value, .. } => {
+            format!("its Java block takes no `{key}={value}` there")
+        }
     }
 }
 
@@ -756,3 +801,6 @@ fn listed(ids: &[(String, usize)]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
+
+#[cfg(test)]
+mod tests;

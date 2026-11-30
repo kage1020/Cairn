@@ -460,7 +460,15 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   order among as few. Of a block with more than twelve states it would leave out, only the first
   4096 sets in that order are tried, and past them a line keeps every one. A cell whose connection
   states the rules would derive otherwise is written with every one of them, and the check is run
-  again until every cell agrees.
+  again until every cell agrees. A Bedrock block with no canonical state is written by its id
+  alone, which builds its block's default states, and `W_SEMANTIC_LOSS` says why
+  ([§12.4](#124-import-stamping-and-pitfalls)): no state of a Java block mapped onto its id is
+  written as it, nor, with none mapped, is its id alone; it stores a state as a tag other than a
+  byte, an int or a string, which no state map reads; or the values a Java block mapped onto its id
+  reads its states from take more than 65536 combinations, which are not searched. An id the
+  target does not declare, or whose form alone the state map refuses, leaves a line the target does
+  not build, so the import is refused with the error compile raises, which says why
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)).
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
   along `x` and `z`. The `site` places them edge to edge, each where it stood, with `east_of=`,
@@ -512,12 +520,13 @@ that the source does not carry, by the body it is in:
   first layer, which a placement leaves as the world has them, and which the import writes as air,
   which a placement clears;
 - the palettes of a `.nbt` past its first, of which a placement picks one at random;
-- on Bedrock, a block its state map has no canonical state for, written by its id alone and built
-  with its block's default states; water at a block that cannot hold it as `waterlogged`, which is
-  not written; water over a structure void, which the import writes as air; a block that always
-  stands in water where the file's second layer holds none; a second-layer block other than water,
-  which no raw member writes; and what `block_position_data` holds other than block entity data,
-  such as a tick queue, by its key and with how many cells hold it, which is not written.
+- on Bedrock, a block with no canonical state, written by its id alone and built with its block's
+  default states, and why it has none ([§12.3.1](#1231-what-an-import-writes)); water at a block
+  that cannot hold it as `waterlogged`, which is not written; water over a structure void, which the
+  import writes as air; a block that always stands in water where the file's second layer holds
+  none; a second-layer block other than water, which no raw member writes; and what
+  `block_position_data` holds other than block entity data, such as a tick queue, by its key and
+  with how many cells hold it, which is not written.
 
 Other rules:
 

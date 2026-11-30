@@ -368,6 +368,31 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 }
 
 #[test]
+fn a_state_stored_as_a_tag_no_state_map_reads_is_reported_by_its_key() {
+    let mut root = root(
+        &array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+        "1.21.60",
+    );
+    let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    let mut odd = Compound::new();
+    odd.insert("dirt_type", Tag::Short(1));
+    dirt.insert("states", Tag::Compound(odd));
+    let import = imported(&root, "bed.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "bed",
+            LossKind::Unspelled,
+            "`minecraft:dirt[dirt_type=Short(1)]` (1 cell) stores `dirt_type` as a tag other than \
+             a byte, an int or a string, which no state map reads, so it is written by its id \
+             alone and builds that block's default states"
+        )]
+    );
+}
+
+#[test]
 fn a_block_version_between_shipped_targets_is_stamped_with_the_next() {
     let mut root = root(
         &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),

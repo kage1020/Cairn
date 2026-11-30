@@ -1440,4 +1440,5 @@ mod inverse;
 #[cfg(test)]
 mod tests;
 
-pub use inverse::CanonicalSpelling;
+pub(crate) use inverse::MOST_COMBINATIONS;
+pub use inverse::{CanonicalSpelling, NoCanonicalSpelling};
