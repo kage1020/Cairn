@@ -109,15 +109,15 @@ pub enum LitematicError {
         /// The encoder's refusal.
         source: NbtIoError,
     },
-    /// A region named as an earlier one is, which `Regions` would hold under one key.
+    /// A region sharing an earlier region's name, which `Regions` would hold under one key.
     #[error(
         "two regions are named `{}`, where `Regions` holds each region under its own name. Fix: \
          give each region a name no other region of the file has",
-        excerpt(name)
+        excerpt(region)
     )]
     DuplicateRegion {
-        /// The name.
-        name: String,
+        /// The region's name.
+        region: String,
     },
     /// A region's far corner lies past the `i32` a Litematica position holds.
     #[error("region `{region}` reaches {value} on {axis}, past the i32 a position holds")]
@@ -172,7 +172,7 @@ pub fn prepare_litematic<'a>(
         check_java_string(&region.name).map_err(|source| unencodable(&region.name, source))?;
         if !names.insert(region.name.as_str()) {
             return Err(LitematicError::DuplicateRegion {
-                name: region.name.clone(),
+                region: region.name.clone(),
             });
         }
         prepare_structure(region.block_array, target).map_err(|source| LitematicError::Region {
