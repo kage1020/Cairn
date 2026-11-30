@@ -528,7 +528,8 @@ pub enum DiagnosticData {
         reason: String,
         /// The block's properties, or the property's values, at the target.
         valid: Vec<String>,
-        /// `literal` for a state literal, `derived` for a state lowering wrote.
+        /// `literal` for a state literal, `argument` for a state a member's own `key=` wrote, such
+        /// as a `note_block`'s `instrument=`, or `derived` for a state lowering wrote.
         origin: String,
         /// The nearest of `valid`, when one is within the suggestion cap.
         #[serde(skip_serializing_if = "Option::is_none")]
