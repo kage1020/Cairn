@@ -1189,6 +1189,37 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("string_unterminated", "theme t:\n  slot a -> \"x\n", Reject),
+    (
+        "string_backslash_kept",
+        "theme t:\n  slot a -> \"C:\\\"\n",
+        Accept,
+    ),
+    (
+        "string_holds_a_hash_a_tab_and_non_ascii",
+        "theme t:\n  slot a -> \"#1\tcafé\"\n",
+        Accept,
+    ),
+    (
+        "string_single_quoted",
+        "theme t:\n  slot a -> 'x'\n",
+        Reject,
+    ),
+    // -- identifiers ------------------------------------------------------
+    (
+        "identifier_underscores_and_digits",
+        "struct _a_2 size=3x3\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "identifier_leading_digit",
+        "struct 2a size=3x3\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "identifier_non_ascii",
+        "struct café size=3x3\n  floor a=1\n",
+        Reject,
+    ),
     // -- coordinate triples ---------------------------------------------
     (
         "coordinate_triple",
