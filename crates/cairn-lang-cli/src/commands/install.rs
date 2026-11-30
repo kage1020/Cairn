@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::suggest::{candidate_list, did_you_mean, nearest_match};
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use cairn_lang_formats::world::{
     CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
@@ -157,8 +158,8 @@ fn check_structure(
             "error[E_STRUCTURE_UNREADABLE]: `{}` cannot be read: {err}",
             path.display(),
         );
-        errln!("  fix: name a structure file `cairn compile --edition java` wrote");
-        if err.kind() == io::ErrorKind::NotFound {
+        errln!("  fix: {}", unreadable_fix(path));
+        if is_absent(&err) {
             NOT_LOCATED
         } else {
             REFUSED
@@ -182,6 +183,24 @@ fn check_structure(
             replacing,
         }),
         _ => Err(REFUSED),
+    }
+}
+
+/// How to name a structure file in place of `path`, which could not be read.
+fn unreadable_fix(path: &Path) -> String {
+    let ends_in_separator = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|&byte| std::path::is_separator(char::from(byte)));
+    let file = path.components().as_path();
+    if ends_in_separator && file.is_file() {
+        format!(
+            "name it `{}`: a path ending in a separator asks for a directory",
+            file.display()
+        )
+    } else {
+        "name a structure file `cairn compile --edition java` wrote".to_owned()
     }
 }
 
@@ -244,12 +263,7 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             return None;
         }
         Ok(_) => true,
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
+        Err(err) if is_absent(&err) => {
             if let Some(blocked) = file_on_the_way(target) {
                 errln!(
                     "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and \

@@ -2,13 +2,13 @@
 //! stamped target, the voxel diff that closes the lift loop (`spec/ecosystem-interop` "Diffing a
 //! lift").
 
-use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::voxel_diff::{DiffReport, Metrics, Thresholds, floor3, percent};
 use cairn_lang_formats::diff_blocks::{DiffBlocksRefusal, DiffBlocksRun, diff_blocks};
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::import::{
     DecodeFileError, DecodedStructure, LossKind, decode_structure_file,
 };
@@ -36,9 +36,7 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
         Err(err) => {
             errln!("error: {err}");
             return match err {
-                DecodeFileError::Io { source, .. } if source.kind() == ErrorKind::NotFound => {
-                    ExitCode::from(2)
-                }
+                DecodeFileError::Io { source, .. } if is_absent(&source) => ExitCode::from(2),
                 DecodeFileError::Io { .. } => ExitCode::from(1),
                 _ => undecoded(format),
             };

@@ -8,6 +8,8 @@ use cairn_lang_nbt::tag::Tag;
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
+use crate::file_identity::is_absent;
+
 use super::entries::{self, Body, for_each_entry, open_root};
 
 /// The file in a world's folder that records the world, on either edition.
@@ -58,9 +60,12 @@ pub enum LevelDatError {
 ///
 /// [`LevelDatError`], naming which of its ways the file fails to be a Java world's.
 pub fn read_level_dat(world: &Path) -> Result<WorldVersion, LevelDatError> {
-    let mut file = File::open(world.join(LEVEL_DAT)).map_err(|err| match err.kind() {
-        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => LevelDatError::Missing,
-        _ => LevelDatError::Io(err),
+    let mut file = File::open(world.join(LEVEL_DAT)).map_err(|err| {
+        if is_absent(&err) {
+            LevelDatError::Missing
+        } else {
+            LevelDatError::Io(err)
+        }
     })?;
     let file_len = file.metadata().map_err(LevelDatError::Io)?.len();
     let mut head = Vec::with_capacity(8);

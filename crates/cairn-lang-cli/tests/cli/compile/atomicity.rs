@@ -3,13 +3,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use tempfile::TempDir;
 
 use crate::check::parity::all_fixtures;
 use crate::common::{
-    Fixture, assert_stream, cargo_bin, compile, compile_as, examples_dir, folds_case, nbt_body,
+    Fixture, assert_stream, cairn_in, compile, compile_as, examples_dir, folds_case, nbt_body,
     snapshot, stderr_of,
 };
 
@@ -351,17 +350,13 @@ fn a_lock_path_that_collides_with_an_artifact_is_refused() {
 
 /// `compile` run from `cwd`, with `--out` and `--lock` passed exactly as spelled.
 fn compile_in(cwd: &Path, out_dir: Option<&str>, lock: &str) -> (Option<i32>, String) {
-    let mut cmd = Command::new(cargo_bin());
-    cmd.current_dir(cwd)
-        .args(["compile", "village.crn", "--edition", "java"]);
+    let mut argv = vec!["compile", "village.crn", "--edition", "java"];
     if let Some(out_dir) = out_dir {
-        cmd.args(["--out", out_dir]);
+        argv.extend(["--out", out_dir]);
     }
-    let out = cmd.args(["--lock", lock]).output().expect("run cairn");
-    (
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
+    argv.extend(["--lock", lock]);
+    let run = cairn_in(cwd, &argv);
+    (run.code, run.stderr)
 }
 
 /// Rebuild from `dir` and assert the collision guard refuses it, naming `artifact` as the build
@@ -523,7 +518,7 @@ fn a_lock_sharing_only_the_artifacts_name_still_builds() {
 fn a_lock_reached_through_a_junction_is_refused() {
     // The Windows counterpart of the symlink case: a junction needs no elevation.
     let junction = |dir: &Path| {
-        let status = Command::new("cmd")
+        let status = std::process::Command::new("cmd")
             .current_dir(dir)
             .args(["/C", "mklink", "/J", "link", "out"])
             .status()
