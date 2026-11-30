@@ -1,5 +1,5 @@
 //! What every subcommand promises a caller: help, version, usage errors, JSON, a closed stdout, a
-//! path that locates nothing.
+//! file that cannot be located.
 
 mod closed_stdout;
 mod help;

@@ -12,7 +12,7 @@ use cairn_lang_formats::file_identity::is_absent;
 
 use crate::report::{FailureReport, report_failure_document};
 
-/// Read a source, or report why not: exit 2 for a path that reaches nothing, 1 for anything else.
+/// Read a source, or report why not: exit 2 for one that cannot be located, 1 for anything else.
 pub(crate) fn read_source(file: &Path) -> Result<String, ExitCode> {
     std::fs::read_to_string(file).map_err(|err| {
         eprintln!("error: cannot read `{}`: {err}", file.display());

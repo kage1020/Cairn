@@ -158,7 +158,7 @@ fn check_structure(
             "error[E_STRUCTURE_UNREADABLE]: `{}` cannot be read: {err}",
             path.display(),
         );
-        eprintln!("  fix: name a structure file `cairn compile --edition java` wrote");
+        eprintln!("  fix: {}", unreadable_fix(path));
         if is_absent(&err) {
             NOT_LOCATED
         } else {
@@ -183,6 +183,24 @@ fn check_structure(
             replacing,
         }),
         _ => Err(REFUSED),
+    }
+}
+
+/// How to name a structure file in place of `path`, which could not be read.
+fn unreadable_fix(path: &Path) -> String {
+    let ends_in_separator = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|&byte| std::path::is_separator(char::from(byte)));
+    let file = path.components().as_path();
+    if ends_in_separator && file.is_file() {
+        format!(
+            "name it `{}`: a path ending in a separator asks for a directory",
+            file.display()
+        )
+    } else {
+        "name a structure file `cairn compile --edition java` wrote".to_owned()
     }
 }
 

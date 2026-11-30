@@ -42,7 +42,7 @@ fn a_structure_file_under_a_file_is_not_there() {
     let (saves, _, world) = world_and_cottage();
     let run = saves.install(&["cottage.crn/x.nbt", "--world", &world]);
     let reason = fs::read(saves.path().join("cottage.crn/x.nbt"))
-        .expect_err("a path through a file reaches nothing");
+        .expect_err("a path through a file cannot be located");
     assert_eq!(
         (run.code, run.stdout.as_str(), run.stderr.as_str()),
         (
@@ -51,6 +51,27 @@ fn a_structure_file_under_a_file_is_not_there() {
             format!(
                 "error[E_STRUCTURE_UNREADABLE]: `cottage.crn/x.nbt` cannot be read: {reason}\n  \
                  fix: name a structure file `cairn compile --edition java` wrote\n"
+            )
+            .as_str()
+        )
+    );
+}
+
+#[test]
+fn a_structure_file_named_with_a_separator_at_its_end_is_not_there() {
+    let (saves, structure, world) = world_and_cottage();
+    let named = format!("{structure}/");
+    let run = saves.install(&[&named, "--world", &world]);
+    let reason = fs::read(saves.path().join(&named))
+        .expect_err("a path asking for a directory where a file is cannot be located");
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_STRUCTURE_UNREADABLE]: `{named}` cannot be read: {reason}\n  fix: name \
+                 it `{structure}`: a path ending in a separator asks for a directory\n"
             )
             .as_str()
         )

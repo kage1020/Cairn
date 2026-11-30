@@ -158,15 +158,22 @@ pub fn sources_in(sub: &str, names: &[&str]) -> TempDir {
     dir
 }
 
-/// `cairn compile <source> --edition java <flags>`, run from `dir` with each path as spelled.
-pub fn compile_in(dir: &Path, source: &str, flags: &[&str]) -> Run {
+/// The binary run from `dir` with `argv`, each path as spelled.
+pub fn cairn_in(dir: &Path, argv: &[&str]) -> Run {
     Run::from(
         Command::new(cargo_bin())
             .current_dir(dir)
-            .args(["compile", source, "--edition", "java"])
-            .args(flags)
+            .args(argv)
             .output()
             .expect("run cairn"),
+    )
+}
+
+/// `cairn compile <source> --edition java <flags>`, run from `dir` with each path as spelled.
+pub fn compile_in(dir: &Path, source: &str, flags: &[&str]) -> Run {
+    cairn_in(
+        dir,
+        &[&["compile", source, "--edition", "java"], flags].concat(),
     )
 }
 

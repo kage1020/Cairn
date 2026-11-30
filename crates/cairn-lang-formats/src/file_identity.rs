@@ -26,7 +26,8 @@ impl FileIdentity {
     ///
     /// # Errors
     ///
-    /// The I/O failure asking the file system, `NotFound` when `path` reaches nothing.
+    /// The I/O failure asking the file system, one [`is_absent`] accepts when `path` reaches
+    /// nothing.
     pub fn of(path: &Path) -> io::Result<Self> {
         key(path).map(Self)
     }
@@ -118,11 +119,12 @@ impl NamedFile {
     }
 }
 
-/// Whether `err`, from looking at or opening a path, says that nothing is there: a component of
-/// the path is missing, or is a file where a directory should be.
+/// Whether `err`, from looking at or opening a path, says that nothing is there: a component is
+/// missing, or is a file where the path asks for a directory, as `hut.crn/x` and `hut.crn/` do.
 #[must_use]
 pub fn is_absent(err: &io::Error) -> bool {
-    // Unix answers a file in place of a directory with `NotADirectory`, Windows with `NotFound`.
+    // Unix answers a file where a directory should be with `NotADirectory`. Windows does for
+    // `hut.crn/`, but answers `NotFound` for `hut.crn/x`.
     matches!(
         err.kind(),
         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
