@@ -102,20 +102,29 @@ where
     nearest_within(input, candidates, 1, damerau_levenshtein)
 }
 
-/// The candidate in `id`'s namespace closest to it, scored on the path alone so the prefix buys no
-/// extra edits; `None` when `id` has no `namespace:` prefix.
+/// The candidate closest to `id`, as the candidate spells it, scoring a namespace's edits with the
+/// path's under the cap for the path's length, so the prefix buys no extra edits; `None` when `id`
+/// has no `namespace:` prefix.
 #[must_use]
 pub fn nearest_namespaced_id<'a, I>(id: &str, candidates: I) -> Option<String>
 where
     I: IntoIterator<Item = &'a str>,
 {
     let (namespace, path) = id.split_once(':')?;
-    let paths = candidates
-        .into_iter()
-        .filter_map(|known| known.split_once(':'))
-        .filter(|(known_namespace, _)| *known_namespace == namespace)
-        .map(|(_, known_path)| known_path);
-    nearest_match(path, paths).map(|best| format!("{namespace}:{best}"))
+    let cap = max_distance(path.chars().count());
+    nearest_within(id, candidates, cap, |_, known| {
+        known
+            .split_once(':')
+            .map_or(usize::MAX, |(known_namespace, known_path)| {
+                let namespace_edits = if known_namespace == namespace {
+                    0
+                } else {
+                    damerau_levenshtein(namespace, known_namespace)
+                };
+                namespace_edits.saturating_add(damerau_levenshtein(path, known_path))
+            })
+    })
+    .map(str::to_owned)
 }
 
 /// How many candidates [`candidate_list`] prints before counting the rest.

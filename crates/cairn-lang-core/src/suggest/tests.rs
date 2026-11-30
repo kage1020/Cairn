@@ -191,6 +191,53 @@ fn one_edit_match_takes_the_first_of_two_one_edit_candidates() {
     assert_eq!(one_edit_match("rof", ["roof", "row"]), Some("roof"));
 }
 
+const BLOCK_IDS: &[&str] = &["minecraft:ice", "minecraft:oak_planks", "minecraft:stone"];
+
+#[test]
+fn a_namespace_in_another_case_is_answered_as_the_candidate_spells_it() {
+    assert_eq!(
+        nearest_namespaced_id("Minecraft:oak_planks", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:oak_planks"),
+    );
+}
+
+#[test]
+fn a_namespace_and_a_path_slip_share_the_paths_cap() {
+    // `oak_plnks` may take three edits, `ston` two and `icx` one.
+    assert_eq!(
+        nearest_namespaced_id("minecraf:oak_plnks", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:oak_planks"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecraf:ston", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:stone"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("Minecraft:icx", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
+#[test]
+fn another_namespace_is_too_far_from_the_candidates_to_answer() {
+    assert_eq!(
+        nearest_namespaced_id("foo:oak_planks", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
+#[test]
+fn an_id_without_a_namespace_or_among_the_candidates_is_answered_with_nothing() {
+    assert_eq!(
+        nearest_namespaced_id("oak_planks", BLOCK_IDS.iter().copied()),
+        None,
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecraft:stone", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
 #[test]
 fn one_edit_match_refuses_two_edits_on_a_long_key() {
     // `nearest_match` would take three edits on a key this long.
