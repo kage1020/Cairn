@@ -20,6 +20,15 @@ use crate::placement_ir::{CircuitLayout, ScopedCircuitLayout, TileKind};
 use crate::routing::compile_routing;
 use crate::synth::synthesize;
 
+/// The examples whose circuits build.
+pub(crate) const EXAMPLES: [&str; 3] = ["redstone-door.crn", "control-room.crn", "crossbar.crn"];
+
+/// Reads `examples/<name>` from the workspace root.
+pub(crate) fn example(name: &str) -> String {
+    let path = format!("{}/../../examples/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(path).expect("the example reads")
+}
+
 /// `source` parsed and lowered to the Intent IR.
 pub(crate) fn module(source: &str) -> IntentModule {
     lower(&parse(source).expect("the fixture parses"))

@@ -2,7 +2,8 @@
 //! their input does, a repeater its delay after, and dust at once, which legalization runs to find
 //! the state the circuit rests in (`spec/redstone` "Place-and-route").
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use cairn_lang_core::block_array::Face;
 
@@ -18,6 +19,11 @@ const FACES: [Face; 6] = [
     Face::Up,
     Face::Down,
 ];
+
+// A torch reads the cells around the block it hangs on and dust those around the blocks beside it.
+// A change is offered only to the parts within this, so a part that reads further raises it.
+/// The most steps, face to face, from a part to a cell whose state its tick or its power reads.
+const REACH: i32 = 2;
 
 /// The order the components due on one tick take their turn in, by voxel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,185 +45,221 @@ pub(crate) enum Connection {
     Up,
 }
 
-/// A world of parts, the power each holds and the ticks each has pending.
-#[derive(Debug, Clone)]
-pub(crate) struct Sim {
-    at: HashMap<Voxel, usize>,
+/// The part at each voxel of the box a world's parts span.
+#[derive(Debug)]
+struct Places {
+    /// The box's lowest corner.
+    corner: Voxel,
+    /// The box's voxels along `x`, `y` and `z`.
+    extent: [usize; 3],
+    /// Each voxel's part, `x` running fastest, then `y`, then `z`.
+    parts: Vec<Option<usize>>,
+}
+
+impl Places {
+    /// The places of the parts at `voxels`, each voxel at most once.
+    fn new(voxels: &[Voxel]) -> Self {
+        let lowest = |axis: fn(&Voxel) -> i32| voxels.iter().map(axis).min().unwrap_or(0);
+        let highest = |axis: fn(&Voxel) -> i32| voxels.iter().map(axis).max().unwrap_or(-1);
+        let corner = Voxel::new(lowest(|v| v.x), lowest(|v| v.y), lowest(|v| v.z));
+        let extent = [
+            span(corner.x, highest(|v| v.x)),
+            span(corner.y, highest(|v| v.y)),
+            span(corner.z, highest(|v| v.z)),
+        ];
+        let mut places = Self {
+            corner,
+            extent,
+            parts: vec![None; extent.iter().product()],
+        };
+        for (i, voxel) in voxels.iter().enumerate() {
+            if let Some(cell) = places.cell(*voxel) {
+                places.parts[cell] = Some(i);
+            }
+        }
+        places
+    }
+
+    /// The part at `voxel`, by its index.
+    fn get(&self, voxel: Voxel) -> Option<usize> {
+        self.cell(voxel).and_then(|cell| self.parts[cell])
+    }
+
+    /// Where `voxel` is in `parts`; `None` outside the box.
+    fn cell(&self, voxel: Voxel) -> Option<usize> {
+        let along = |at: i32, from: i32, extent: usize| {
+            let offset = usize::try_from(at.checked_sub(from)?).ok()?;
+            (offset < extent).then_some(offset)
+        };
+        let [width, height, depth] = self.extent;
+        let x = along(voxel.x, self.corner.x, width)?;
+        let y = along(voxel.y, self.corner.y, height)?;
+        let z = along(voxel.z, self.corner.z, depth)?;
+        Some((z * height + y) * width + x)
+    }
+}
+
+/// How many voxels run from `low` to `high` along one axis, both among them.
+fn span(low: i32, high: i32) -> usize {
+    usize::try_from(i64::from(high) - i64::from(low) + 1).unwrap_or(0)
+}
+
+/// A world's parts and how they join, which no tick changes.
+#[derive(Debug)]
+struct Board {
+    at: Places,
     voxels: Vec<Voxel>,
     parts: Vec<Part>,
-    /// A torch lit or a repeater powered.
-    on: Vec<bool>,
-    /// A comparator's output strength.
-    output: Vec<u8>,
-    /// Dust's power level.
-    power: Vec<u8>,
     /// Each dust's links to the dust it reads.
     links: Vec<Vec<usize>>,
     /// Each dust's connection toward [`SIDES`].
     sides: Vec<[Connection; 4]>,
     /// Torches, repeaters and comparators, in [`Order::Forward`].
     components: Vec<usize>,
+    /// Each dust's wire, by its index in `wires`; `None` for any other part.
+    wire: Vec<Option<usize>>,
+    /// The dust of each wire: dust joined by links either way, which no other wire's power reaches.
+    wires: Vec<Vec<usize>>,
+    /// The components within [`REACH`] of each part, the only ones whose tick can read it.
+    readers: Vec<Vec<usize>>,
+    /// The wires within [`REACH`] of each component, the only ones its state can power.
+    fed: Vec<Vec<usize>>,
+}
+
+/// A world of parts, the power each holds and the ticks each has pending.
+#[derive(Debug, Clone)]
+pub(crate) struct Sim {
+    board: Arc<Board>,
+    /// A torch lit or a repeater powered.
+    on: Vec<bool>,
+    /// A comparator's output strength.
+    output: Vec<u8>,
+    /// Dust's power level.
+    power: Vec<u8>,
+    /// The tick each component has pending.
     pending: Vec<Option<u32>>,
+    /// The components `pending` has due on each tick, in no order.
+    agenda: BTreeMap<u32, Vec<usize>>,
     /// A source strongly powering the cell under it, by its own voxel.
     inputs: HashMap<Voxel, u8>,
     now: u32,
     order: Order,
 }
 
-impl Sim {
-    /// A world of `parts` at rest: every torch lit and every diode off, except where `seeds`
-    /// says otherwise, then each part reading what powers it.
-    pub(crate) fn new(
-        parts: impl IntoIterator<Item = (Voxel, Part)>,
-        seeds: impl IntoIterator<Item = (Voxel, bool)>,
-        order: Order,
-    ) -> Self {
+/// Whether `part` takes ticks: a torch, a repeater or a comparator.
+const fn is_component(part: Part) -> bool {
+    matches!(
+        part,
+        Part::Torch { .. } | Part::Repeater { .. } | Part::Comparator { .. }
+    )
+}
+
+/// The voxels at most [`REACH`] steps from `voxel`, face to face, `voxel` among them.
+fn within_reach(voxel: Voxel) -> impl Iterator<Item = Voxel> {
+    (-REACH..=REACH).flat_map(move |dx| {
+        (-REACH..=REACH).flat_map(move |dy| {
+            (-REACH..=REACH)
+                .filter(move |dz| dx.abs() + dy.abs() + dz.abs() <= REACH)
+                .map(move |dz| Voxel::new(voxel.x + dx, voxel.y + dy, voxel.z + dz))
+        })
+    })
+}
+
+impl Board {
+    /// The board of `parts`, the first at each voxel kept.
+    fn new(parts: impl IntoIterator<Item = (Voxel, Part)>) -> Self {
         let mut placed: Vec<(Voxel, Part)> = parts.into_iter().collect();
         placed.sort_by_key(|(voxel, _)| *voxel);
         placed.dedup_by_key(|(voxel, _)| *voxel);
-        let at = placed
-            .iter()
-            .enumerate()
-            .map(|(index, (voxel, _))| (*voxel, index))
-            .collect();
         let (voxels, parts): (Vec<Voxel>, Vec<Part>) = placed.into_iter().unzip();
         let count = parts.len();
-        let mut sim = Self {
-            at,
-            on: parts
-                .iter()
-                .map(|part| matches!(part, Part::Torch { .. }))
-                .collect(),
-            components: (0..count)
-                .filter(|&i| {
-                    matches!(
-                        parts[i],
-                        Part::Torch { .. } | Part::Repeater { .. } | Part::Comparator { .. }
-                    )
-                })
-                .collect(),
+        let mut board = Self {
+            at: Places::new(&voxels),
+            components: (0..count).filter(|&i| is_component(parts[i])).collect(),
             voxels,
             parts,
-            output: vec![0; count],
-            power: vec![0; count],
             links: Vec::new(),
             sides: Vec::new(),
-            pending: vec![None; count],
-            inputs: HashMap::new(),
-            now: 0,
-            order,
+            wire: Vec::new(),
+            wires: Vec::new(),
+            readers: Vec::new(),
+            fed: Vec::new(),
         };
-        sim.links = (0..count).map(|i| sim.dust_links(i)).collect();
-        sim.sides = (0..count).map(|i| sim.dust_sides(i)).collect();
-        for (voxel, on) in seeds {
-            if let Some(&i) = sim.at.get(&voxel) {
-                sim.on[i] = on;
+        board.links = (0..count).map(|i| board.dust_links(i)).collect();
+        board.sides = (0..count).map(|i| board.dust_sides(i)).collect();
+        board.join_wires();
+        board.find_readers();
+        board
+    }
+
+    /// Gathers the dust into wires, following links either way.
+    fn join_wires(&mut self) {
+        let mut joined = self.links.clone();
+        for (i, links) in self.links.iter().enumerate() {
+            for &next in links {
+                joined[next].push(i);
             }
         }
-        sim.recompute();
-        sim.schedule();
-        sim
-    }
-
-    /// The part at `voxel`.
-    pub(crate) fn part(&self, voxel: Voxel) -> Option<Part> {
-        self.index(voxel).map(|i| self.parts[i])
-    }
-
-    /// Dust's power at `voxel`, 0 for anything else.
-    pub(crate) fn power(&self, voxel: Voxel) -> u8 {
-        self.index(voxel).map_or(0, |i| self.power[i])
-    }
-
-    /// Whether the torch at `voxel` is lit or the repeater there powered.
-    pub(crate) fn is_on(&self, voxel: Voxel) -> bool {
-        self.index(voxel).is_some_and(|i| self.on[i])
-    }
-
-    /// The comparator's output at `voxel`.
-    pub(crate) fn output(&self, voxel: Voxel) -> u8 {
-        self.index(voxel).map_or(0, |i| self.output[i])
-    }
-
-    /// Whether the repeater at `voxel` is locked.
-    pub(crate) fn is_locked(&self, voxel: Voxel) -> bool {
-        match self.part(voxel) {
-            Some(Part::Repeater { facing, .. }) => self.locked(voxel, facing),
-            _ => false,
-        }
-    }
-
-    /// The dust at `voxel`'s connection toward each of [`SIDES`].
-    pub(crate) fn sides(&self, voxel: Voxel) -> [Connection; 4] {
-        self.index(voxel)
-            .map_or([Connection::None; 4], |i| self.sides[i])
-    }
-
-    /// The most ticks the circuit takes to come to rest: twice its parts' ticks summed, plus one.
-    pub(crate) fn rest_ticks(&self) -> u32 {
-        // The logic is a DAG (`spec/redstone` "The logic layer is a dependency DAG"), so no change
-        // outlasts a pass through every part, even with each repeater holding a pulse for its delay.
-        self.components
-            .iter()
-            .map(|&i| match self.parts[i] {
-                Part::Repeater { delay, .. } => u32::from(delay.ticks()),
-                _ => 1,
-            })
-            .fold(0, u32::saturating_add)
-            .saturating_mul(2)
-            .saturating_add(1)
-    }
-
-    /// Whether no part has a tick pending.
-    pub(crate) fn is_settled(&self) -> bool {
-        self.pending.iter().all(Option::is_none)
-    }
-
-    /// Sets the source at `voxel`, which strongly powers the cell under it, to `level`.
-    pub(crate) fn set_input(&mut self, voxel: Voxel, level: u8) {
-        if level == 0 {
-            self.inputs.remove(&voxel);
-        } else {
-            self.inputs.insert(voxel, level.min(15));
-        }
-        self.recompute();
-        self.schedule();
-    }
-
-    /// Runs one tick: each part due takes its turn, in [`Order`], seeing every change before it.
-    pub(crate) fn step(&mut self) {
-        self.now += 1;
-        let mut due: Vec<usize> = self
-            .components
-            .iter()
-            .copied()
-            .filter(|&i| self.pending[i] == Some(self.now))
-            .collect();
-        if self.order == Order::Reverse {
-            due.reverse();
-        }
-        for i in due {
-            self.pending[i] = None;
-            if self.tick(i) {
-                self.recompute();
+        let mut wire = vec![None; self.parts.len()];
+        let mut wires: Vec<Vec<usize>> = Vec::new();
+        for start in 0..self.parts.len() {
+            if self.parts[start] != Part::Dust || wire[start].is_some() {
+                continue;
             }
-            self.schedule();
+            let id = wires.len();
+            wire[start] = Some(id);
+            let mut dust = vec![start];
+            let mut next = 0;
+            while let Some(&i) = dust.get(next) {
+                next += 1;
+                for &joined in &joined[i] {
+                    if wire[joined].is_none() {
+                        wire[joined] = Some(id);
+                        dust.push(joined);
+                    }
+                }
+            }
+            wires.push(dust);
         }
+        self.wire = wire;
+        self.wires = wires;
     }
 
-    /// Runs ticks until none is pending or `limit` have run; whether the world came to rest.
-    pub(crate) fn settle(&mut self, limit: u32) -> bool {
-        for _ in 0..limit {
-            if self.is_settled() {
-                return true;
+    /// Finds each part's readers and each component's wires.
+    fn find_readers(&mut self) {
+        let mut readers = vec![Vec::new(); self.parts.len()];
+        let mut fed = vec![Vec::new(); self.parts.len()];
+        for &component in &self.components {
+            for i in within_reach(self.voxels[component]).filter_map(|cell| self.index(cell)) {
+                readers[i].push(component);
             }
-            self.step();
+            fed[component] = self.reached_from(self.voxels[component]).0;
         }
-        self.is_settled()
+        self.readers = readers;
+        self.fed = fed;
+    }
+
+    /// The wires and the components within [`REACH`] of `voxel`.
+    fn reached_from(&self, voxel: Voxel) -> (Vec<usize>, Vec<usize>) {
+        let mut wires = Vec::new();
+        let mut components = Vec::new();
+        for i in within_reach(voxel).filter_map(|cell| self.index(cell)) {
+            wires.extend(self.wire[i]);
+            if is_component(self.parts[i]) {
+                components.push(i);
+            }
+        }
+        wires.sort_unstable();
+        wires.dedup();
+        (wires, components)
     }
 
     fn index(&self, voxel: Voxel) -> Option<usize> {
-        self.at.get(&voxel).copied()
+        self.at.get(voxel)
+    }
+
+    fn part(&self, voxel: Voxel) -> Option<Part> {
+        self.index(voxel).map(|i| self.parts[i])
     }
 
     fn conducts(&self, voxel: Voxel) -> bool {
@@ -301,6 +343,158 @@ impl Sim {
             .position(|side| *side == face)
             .is_some_and(|k| self.sides[i][k] != Connection::None)
     }
+}
+
+impl Sim {
+    /// A world of `parts` at rest: every torch lit and every diode off, except where `seeds`
+    /// says otherwise, then each part reading what powers it.
+    pub(crate) fn new(
+        parts: impl IntoIterator<Item = (Voxel, Part)>,
+        seeds: impl IntoIterator<Item = (Voxel, bool)>,
+        order: Order,
+    ) -> Self {
+        let board = Arc::new(Board::new(parts));
+        let count = board.parts.len();
+        let mut sim = Self {
+            on: board
+                .parts
+                .iter()
+                .map(|part| matches!(part, Part::Torch { .. }))
+                .collect(),
+            output: vec![0; count],
+            power: vec![0; count],
+            pending: vec![None; count],
+            agenda: BTreeMap::new(),
+            inputs: HashMap::new(),
+            now: 0,
+            order,
+            board: Arc::clone(&board),
+        };
+        for (voxel, on) in seeds {
+            if let Some(i) = board.index(voxel) {
+                sim.on[i] = on;
+            }
+        }
+        let wires: Vec<usize> = (0..board.wires.len()).collect();
+        sim.propagate(&wires, &board.components);
+        sim
+    }
+
+    /// The part at `voxel`.
+    pub(crate) fn part(&self, voxel: Voxel) -> Option<Part> {
+        self.board.part(voxel)
+    }
+
+    /// Dust's power at `voxel`, 0 for anything else.
+    pub(crate) fn power(&self, voxel: Voxel) -> u8 {
+        self.board.index(voxel).map_or(0, |i| self.power[i])
+    }
+
+    /// Whether the torch at `voxel` is lit or the repeater there powered.
+    pub(crate) fn is_on(&self, voxel: Voxel) -> bool {
+        self.board.index(voxel).is_some_and(|i| self.on[i])
+    }
+
+    /// The comparator's output at `voxel`.
+    pub(crate) fn output(&self, voxel: Voxel) -> u8 {
+        self.board.index(voxel).map_or(0, |i| self.output[i])
+    }
+
+    /// Whether the repeater at `voxel` is locked.
+    pub(crate) fn is_locked(&self, voxel: Voxel) -> bool {
+        match self.part(voxel) {
+            Some(Part::Repeater { facing, .. }) => self.locked(voxel, facing),
+            _ => false,
+        }
+    }
+
+    /// The dust at `voxel`'s connection toward each of [`SIDES`].
+    pub(crate) fn sides(&self, voxel: Voxel) -> [Connection; 4] {
+        self.board
+            .index(voxel)
+            .map_or([Connection::None; 4], |i| self.board.sides[i])
+    }
+
+    /// The most ticks the circuit takes to come to rest: twice its parts' ticks summed, plus one.
+    pub(crate) fn rest_ticks(&self) -> u32 {
+        // The logic is a DAG (`spec/redstone` "The logic layer is a dependency DAG"), so no change
+        // outlasts a pass through every part, even with each repeater holding a pulse for its delay.
+        self.board
+            .components
+            .iter()
+            .map(|&i| match self.board.parts[i] {
+                Part::Repeater { delay, .. } => u32::from(delay.ticks()),
+                _ => 1,
+            })
+            .fold(0, u32::saturating_add)
+            .saturating_mul(2)
+            .saturating_add(1)
+    }
+
+    /// Whether no part has a tick pending.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.agenda.is_empty()
+    }
+
+    /// Sets the source at `voxel`, which strongly powers the cell under it, to `level`.
+    pub(crate) fn set_input(&mut self, voxel: Voxel, level: u8) {
+        if level == 0 {
+            self.inputs.remove(&voxel);
+        } else {
+            self.inputs.insert(voxel, level.min(15));
+        }
+        let (wires, readers) = self.board.reached_from(voxel);
+        self.propagate(&wires, &readers);
+    }
+
+    /// Runs one tick: each part due takes its turn, in [`Order`], seeing every change before it.
+    pub(crate) fn step(&mut self) {
+        self.now += 1;
+        let Some(mut due) = self.agenda.remove(&self.now) else {
+            return;
+        };
+        due.sort_unstable();
+        if self.order == Order::Reverse {
+            due.reverse();
+        }
+        let board = Arc::clone(&self.board);
+        for i in due {
+            self.pending[i] = None;
+            if self.tick(i) {
+                self.propagate(&board.fed[i], &board.readers[i]);
+            }
+        }
+    }
+
+    /// Runs ticks until none is pending or `limit` have run; whether the world came to rest.
+    pub(crate) fn settle(&mut self, limit: u32) -> bool {
+        for _ in 0..limit {
+            if self.is_settled() {
+                return true;
+            }
+            self.step();
+        }
+        self.is_settled()
+    }
+
+    /// Repowers `wires`, then schedules a tick for each of `readers` and each reader of a dust
+    /// whose power that changes.
+    fn propagate(&mut self, wires: &[usize], readers: &[usize]) {
+        let mut repowered = Vec::new();
+        for &wire in wires {
+            self.repower(wire, &mut repowered);
+        }
+        let board = Arc::clone(&self.board);
+        let mut offered = readers.to_vec();
+        for dust in repowered {
+            offered.extend_from_slice(&board.readers[dust]);
+        }
+        offered.sort_unstable();
+        offered.dedup();
+        for component in offered {
+            self.schedule(component);
+        }
+    }
 
     /// The power a block holds: from a lit torch under it, a diode driving into it and a source
     /// over it, and with `dust`, from dust on it or pointing into it.
@@ -308,14 +502,17 @@ impl Sim {
         let mut best = self.inputs.get(&block.up()).copied().unwrap_or(0);
         for face in FACES {
             let from = block.step(face);
-            let Some(i) = self.index(from) else {
+            let Some(i) = self.board.index(from) else {
                 continue;
             };
-            let signal = match self.parts[i] {
+            let part = self.board.parts[i];
+            let signal = match part {
                 Part::Torch { .. } if face == Face::Down && self.on[i] => 15,
-                Part::Repeater { .. } if self.parts[i].drives_into(from, block) && self.on[i] => 15,
-                Part::Comparator { .. } if self.parts[i].drives_into(from, block) => self.output[i],
-                Part::Dust if dust && (face == Face::Up || self.points(i, face.opposite())) => {
+                Part::Repeater { .. } if part.drives_into(from, block) && self.on[i] => 15,
+                Part::Comparator { .. } if part.drives_into(from, block) => self.output[i],
+                Part::Dust
+                    if dust && (face == Face::Up || self.board.points(i, face.opposite())) =>
+                {
                     self.power[i]
                 }
                 _ => 0,
@@ -331,13 +528,14 @@ impl Sim {
         let mut best = self.inputs.get(&dust.up()).copied().unwrap_or(0);
         for face in FACES {
             let from = dust.step(face);
-            let Some(i) = self.index(from) else {
+            let Some(i) = self.board.index(from) else {
                 continue;
             };
-            let signal = match self.parts[i] {
+            let part = self.board.parts[i];
+            let signal = match part {
                 Part::Torch { .. } if self.on[i] => 15,
-                Part::Repeater { .. } if self.parts[i].drives_into(from, dust) && self.on[i] => 15,
-                Part::Comparator { .. } if self.parts[i].drives_into(from, dust) => self.output[i],
+                Part::Repeater { .. } if part.drives_into(from, dust) && self.on[i] => 15,
+                Part::Comparator { .. } if part.drives_into(from, dust) => self.output[i],
                 Part::Block => self.block_power(from, false),
                 _ => 0,
             };
@@ -346,14 +544,15 @@ impl Sim {
         best
     }
 
-    /// Each dust's power: the most any source gives it, less one for each link from there.
-    fn recompute(&mut self) {
-        let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); 16];
-        for i in 0..self.parts.len() {
-            if self.parts[i] != Part::Dust {
-                continue;
-            }
-            let level = self.dust_source(self.voxels[i]);
+    /// Sets each dust of `wire` to the most any source gives it, less one for each link from
+    /// there, and pushes each whose power that changes onto `changed`.
+    fn repower(&mut self, wire: usize, changed: &mut Vec<usize>) {
+        let board = Arc::clone(&self.board);
+        let dust = &board.wires[wire];
+        let before: Vec<u8> = dust.iter().map(|&i| self.power[i]).collect();
+        let mut buckets: [Vec<usize>; 16] = Default::default();
+        for &i in dust {
+            let level = self.dust_source(board.voxels[i]);
             self.power[i] = level;
             if level > 0 {
                 buckets[usize::from(level)].push(i);
@@ -364,8 +563,7 @@ impl Sim {
                 if self.power[i] != level {
                     continue;
                 }
-                for k in 0..self.links[i].len() {
-                    let next = self.links[i][k];
+                for &next in &board.links[i] {
                     if self.power[next] < level - 1 {
                         self.power[next] = level - 1;
                         buckets[usize::from(level - 1)].push(next);
@@ -373,20 +571,27 @@ impl Sim {
                 }
             }
         }
+        changed.extend(
+            dust.iter()
+                .zip(before)
+                .filter(|&(&i, was)| self.power[i] != was)
+                .map(|(&i, _)| i),
+        );
     }
 
     /// What a diode at `at` driving toward `facing` reads from the cell behind it.
     fn rear_signal(&self, at: Voxel, facing: Face) -> u8 {
         let rear = at.step(facing.opposite());
-        let Some(i) = self.index(rear) else {
+        let Some(i) = self.board.index(rear) else {
             return 0;
         };
-        match self.parts[i] {
+        let part = self.board.parts[i];
+        match part {
             Part::Dust => self.power[i],
             Part::Block => self.block_power(rear, true),
             Part::Torch { .. } if self.on[i] => 15,
-            Part::Repeater { .. } if self.parts[i].drives_into(rear, at) && self.on[i] => 15,
-            Part::Comparator { .. } if self.parts[i].drives_into(rear, at) => self.output[i],
+            Part::Repeater { .. } if part.drives_into(rear, at) && self.on[i] => 15,
+            Part::Comparator { .. } if part.drives_into(rear, at) => self.output[i],
             _ => 0,
         }
     }
@@ -402,12 +607,15 @@ impl Sim {
     fn side_signal(&self, at: Voxel, facing: Face, diodes_only: bool) -> u8 {
         Self::diode_sides(at, facing)
             .into_iter()
-            .filter_map(|side| self.index(side).map(|i| (side, i)))
-            .map(|(side, i)| match self.parts[i] {
-                Part::Dust if !diodes_only => self.power[i],
-                Part::Repeater { .. } if self.parts[i].drives_into(side, at) && self.on[i] => 15,
-                Part::Comparator { .. } if self.parts[i].drives_into(side, at) => self.output[i],
-                _ => 0,
+            .filter_map(|side| self.board.index(side).map(|i| (side, i)))
+            .map(|(side, i)| {
+                let part = self.board.parts[i];
+                match part {
+                    Part::Dust if !diodes_only => self.power[i],
+                    Part::Repeater { .. } if part.drives_into(side, at) && self.on[i] => 15,
+                    Part::Comparator { .. } if part.drives_into(side, at) => self.output[i],
+                    _ => 0,
+                }
             })
             .max()
             .unwrap_or(0)
@@ -419,7 +627,7 @@ impl Sim {
 
     fn torch_powered(&self, at: Voxel, facing: Face) -> bool {
         let block = at.step(facing.opposite());
-        self.conducts(block) && self.block_power(block, true) > 0
+        self.board.conducts(block) && self.block_power(block, true) > 0
     }
 
     fn comparator_output(&self, at: Voxel, facing: Face, subtract: bool) -> u8 {
@@ -436,8 +644,8 @@ impl Sim {
 
     /// Whether the part `i` would change if it took a tick now.
     fn wants_change(&self, i: usize) -> bool {
-        let at = self.voxels[i];
-        match self.parts[i] {
+        let at = self.board.voxels[i];
+        match self.board.parts[i] {
             Part::Torch { facing } => self.on[i] == self.torch_powered(at, facing),
             Part::Repeater { facing, .. } => {
                 !self.locked(at, facing) && self.on[i] != (self.rear_signal(at, facing) > 0)
@@ -449,25 +657,29 @@ impl Sim {
         }
     }
 
-    /// Schedules a tick for each part that wants a change and has none pending.
-    fn schedule(&mut self) {
-        for k in 0..self.components.len() {
-            let i = self.components[k];
-            if self.pending[i].is_some() || !self.wants_change(i) {
-                continue;
-            }
-            let delay = match self.parts[i] {
-                Part::Repeater { delay, .. } => u32::from(delay.ticks()),
-                _ => 1,
-            };
-            self.pending[i] = Some(self.now + delay);
+    /// Schedules a tick for the component `i` if it wants a change and has none pending.
+    fn schedule(&mut self, i: usize) {
+        if self.pending[i].is_some() || !self.wants_change(i) {
+            return;
         }
+        let delay = match self.board.parts[i] {
+            Part::Repeater { delay, .. } => u32::from(delay.ticks()),
+            _ => 1,
+        };
+        self.pend(i, delay);
+    }
+
+    /// Sets the component `i`'s tick `ticks` from now.
+    fn pend(&mut self, i: usize, ticks: u32) {
+        let due = self.now + ticks;
+        self.pending[i] = Some(due);
+        self.agenda.entry(due).or_default().push(i);
     }
 
     /// Runs the part `i`'s tick; whether it changed.
     fn tick(&mut self, i: usize) -> bool {
-        let at = self.voxels[i];
-        match self.parts[i] {
+        let at = self.board.voxels[i];
+        match self.board.parts[i] {
             Part::Torch { facing } => {
                 let lit = !self.torch_powered(at, facing);
                 let changed = lit != self.on[i];
@@ -488,7 +700,7 @@ impl Sim {
                     self.on[i] = true;
                     // Turned on, a repeater stays on for its delay at least.
                     if !input {
-                        self.pending[i] = Some(self.now + u32::from(delay.ticks()));
+                        self.pend(i, u32::from(delay.ticks()));
                     }
                 }
                 true
