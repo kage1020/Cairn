@@ -374,6 +374,20 @@ fn a_fixture_over_one_half_of_a_bed_leaves_the_other_half_split_off() {
 }
 
 #[test]
+fn a_raw_block_over_one_half_of_a_bed_is_built_as_asked_without_a_finding() {
+    let src = room("bed at=3,1,2 facing=east\n  raw_block mat=minecraft:stone at=3,1,2");
+    let out = lowered(&src);
+    assert_eq!(findings(&src, &out), Vec::<Finding<'_>>::new());
+    assert_eq!(
+        beds(&out),
+        [(
+            (2, 1, 2),
+            "minecraft:red_bed[facing=east,part=foot]".to_owned()
+        )],
+    );
+}
+
+#[test]
 fn a_bed_laid_over_both_halves_of_another_splits_neither() {
     let src = room("bed at=3,1,2 facing=east\n  bed at=2,1,2 facing=west");
     let out = lowered(&src);
