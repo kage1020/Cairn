@@ -6,14 +6,16 @@ use std::collections::HashSet;
 
 use indexmap::IndexMap;
 
+use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
-use crate::prose::selector_text;
+use crate::prose::{and_list, selector_text};
 use crate::suggest::{did_you_mean_note, nearest_match};
 
 use super::binding::{
     MEMBER_FORMS, ThemeBinding, TokenKind, classify_token, form_word, member_form,
 };
+use super::theme_reference::Softening;
 
 /// The `E_UNRESOLVED_SLOT` for `slot`, listing every slot resolution accepts: the bound variant's,
 /// then the sibling variants' that an unpinned build also takes.
@@ -22,10 +24,11 @@ pub(super) fn unresolved_slot_diag(
     theme_name: &str,
     member: &Member,
     available_slots: &IndexMap<String, ValueWithSpan>,
-    sibling_slots: &HashSet<String>,
+    softening: Option<&Softening>,
 ) -> Diagnostic {
-    let mut from_siblings: Vec<&str> = sibling_slots
-        .iter()
+    let mut from_siblings: Vec<&str> = softening
+        .into_iter()
+        .flat_map(|softening| &softening.slots)
         .map(String::as_str)
         .filter(|name| !available_slots.contains_key(*name))
         .collect();
@@ -35,22 +38,40 @@ pub(super) fn unresolved_slot_diag(
         .map(String::as_str)
         .chain(from_siblings)
         .collect();
+    // Each edition's build binds its own variant, so a slot none declares is missing from each.
+    let (theme, add_to) = match softening {
+        Some(Softening {
+            logical, variants, ..
+        }) => {
+            let listed: Vec<String> = variants.iter().map(|name| format!("`{name}`")).collect();
+            (
+                format!("any variant of theme `{logical}`"),
+                format!("themes {}", and_list(&listed).unwrap_or_default()),
+            )
+        }
+        None => (
+            format!("theme `{theme_name}`"),
+            format!("theme `{theme_name}`"),
+        ),
+    };
     let mut notes = Vec::with_capacity(3);
     notes.extend(nearest_match(slot, declared.iter().copied()).map(did_you_mean_note));
     notes.push(DiagnosticNote {
         span: None,
-        message: if declared.is_empty() {
-            format!("theme `{theme_name}` declares no slots")
-        } else {
-            format!("expected one of: {}", declared.join(", "))
+        message: match (declared.is_empty(), softening) {
+            (true, Some(Softening { logical, .. })) => {
+                format!("no variant of theme `{logical}` declares a slot")
+            }
+            (true, None) => format!("theme `{theme_name}` declares no slots"),
+            (false, _) => format!("expected one of: {}", declared.join(", ")),
         },
     });
     notes.push(DiagnosticNote {
         span: None,
         message: if declared.is_empty() {
-            format!("add `slot {slot} -> @...` to theme `{theme_name}`")
+            format!("add `slot {slot} -> @...` to {add_to}")
         } else {
-            format!("add `slot {slot} -> @...` to theme `{theme_name}` or correct the slot name")
+            format!("add `slot {slot} -> @...` to {add_to} or correct the slot name")
         },
     });
     // A slot an edit wrote is reported at the edit's value, once however many members it reaches.
@@ -63,7 +84,7 @@ pub(super) fn unresolved_slot_diag(
     Diagnostic {
         code: DiagnosticCode::UnresolvedSlot,
         span: span.clone(),
-        primary: format!("`mat_slot={slot}` is not declared in theme `{theme_name}`"),
+        primary: format!("`mat_slot={slot}` is not declared in {theme}"),
         notes,
         data: None,
     }
@@ -91,6 +112,7 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                         theme.name,
                     ),
                     v,
+                    meant_value(&v.value, MEMBER_FORMS.iter().map(|(form, _)| *form)).as_deref(),
                     format!(
                         "expected a `@canonical_block` or `@abstract.material` value, or the \
                          member form {}, which a `hologram` is built as",
@@ -116,6 +138,7 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                             theme = theme.name,
                         ),
                         v,
+                        meant_value(&v.value, []).as_deref(),
                         "expected a `@canonical_block` or `@abstract.material` value".to_owned(),
                     ));
                 }
@@ -124,17 +147,36 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
     }
 }
 
-/// The `E_UNKNOWN_SLOT_TARGET` on `value`, which `primary` says binds no material token and
-/// `expected` says what would be valid.
-fn not_a_material_token(primary: String, value: &ValueWithSpan, expected: String) -> Diagnostic {
+/// What a bare word written where a material token belongs most likely meant: the nearest of
+/// `forms`, the member forms the place takes, else the word written as a token; `None` for a
+/// value of another kind.
+fn meant_value<'a>(value: &Value, forms: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let word = match &value.kind {
+        ValueKind::Ident(word) => word.clone(),
+        ValueKind::DotRef(dotted) => dotted.to_string(),
+        _ => return None,
+    };
+    Some(nearest_match(&word, forms).map_or_else(|| format!("@{word}"), str::to_owned))
+}
+
+/// The `E_UNKNOWN_SLOT_TARGET` on `value`, which `primary` says binds no material token, `meant`
+/// names the value it most likely meant, and `expected` says what would be valid.
+fn not_a_material_token(
+    primary: String,
+    value: &ValueWithSpan,
+    meant: Option<&str>,
+    expected: String,
+) -> Diagnostic {
+    let mut notes: Vec<DiagnosticNote> = meant.map(did_you_mean_note).into_iter().collect();
+    notes.push(DiagnosticNote {
+        span: None,
+        message: expected,
+    });
     Diagnostic {
         code: DiagnosticCode::UnknownSlotTarget,
         span: value.span.clone(),
         primary,
-        notes: vec![DiagnosticNote {
-            span: None,
-            message: expected,
-        }],
+        notes,
         data: None,
     }
 }

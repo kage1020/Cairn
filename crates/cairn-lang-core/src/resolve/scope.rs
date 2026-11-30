@@ -12,6 +12,7 @@ use super::binding::{ThemeBinding, TokenKind, classify_token, member_form};
 use super::resolution::{ResolvedMemberBinding, ScopeResolution};
 use super::selector::selector_matches;
 use super::slots::unresolved_slot_diag;
+use super::theme_reference::Softening;
 
 /// The state every scope resolution reads from and adds to.
 pub(super) struct ResolveCtx<'a> {
@@ -34,7 +35,7 @@ pub(super) struct ResolveCtx<'a> {
 pub(super) fn resolve_struct_or_def(
     members: &[Member],
     picked_theme_name: Option<&str>,
-    sibling_slots: &HashSet<String>,
+    softening: Option<&Softening>,
     ctx: &mut ResolveCtx<'_>,
 ) -> ScopeResolution {
     // INVARIANT(structural): every name reaching here came from `themes.keys()`.
@@ -63,8 +64,8 @@ pub(super) fn resolve_struct_or_def(
         placed: IndexMap::new(),
     };
     let bound = bound.as_ref().map(|(name, slots)| (name.as_str(), slots));
-    resolve_members(members, &[], bound, sibling_slots, &mut resolution, ctx);
-    resolve_placed_defs(members, bound, sibling_slots, &mut resolution, ctx);
+    resolve_members(members, &[], bound, softening, &mut resolution, ctx);
+    resolve_placed_defs(members, bound, softening, &mut resolution, ctx);
     resolution
 }
 
@@ -77,12 +78,12 @@ const LIBRARY_THEME: &str = "the furniture library's theme";
 fn resolve_placed_defs(
     members: &[Member],
     bound: Option<(&str, &IndexMap<String, ValueWithSpan>)>,
-    sibling_slots: &HashSet<String>,
+    softening: Option<&Softening>,
     out: &mut ScopeResolution,
     ctx: &mut ResolveCtx<'_>,
 ) {
     for member in members {
-        resolve_placed_defs(&member.children.members, bound, sibling_slots, out, ctx);
+        resolve_placed_defs(&member.children.members, bound, softening, out, ctx);
         if !matches!(member.role, MemberRole::Place) {
             continue;
         }
@@ -99,16 +100,15 @@ fn resolve_placed_defs(
         };
         match def {
             Placed::File(def) => {
-                resolve_members(&def.members, &[], bound, sibling_slots, &mut placed, ctx);
+                resolve_members(&def.members, &[], bound, softening, &mut placed, ctx);
             }
             Placed::Library(def) => {
                 let slots = library_slots(member, bound.map(|(_, slots)| slots));
-                let none = HashSet::new();
                 resolve_members(
                     &def.members,
                     &[],
                     Some((LIBRARY_THEME, &slots)),
-                    &none,
+                    None,
                     &mut placed,
                     ctx,
                 );
@@ -145,7 +145,7 @@ fn resolve_members(
     members: &[Member],
     levels: &[&str],
     bound: Option<(&str, &IndexMap<String, ValueWithSpan>)>,
-    sibling_slots: &HashSet<String>,
+    softening: Option<&Softening>,
     out: &mut ScopeResolution,
     ctx: &mut ResolveCtx<'_>,
 ) {
@@ -169,18 +169,14 @@ fn resolve_members(
                         binding.slot_arguments.clone_from(arguments);
                     }
                 }
-                None if sibling_slots.contains(slot_name) => {}
+                None if softening.is_some_and(|softening| softening.slots.contains(slot_name)) => {}
                 // INVARIANT(already-reported): an identical triple is already in `ctx.diagnostics`.
                 None => {
                     binding.refused = true;
                     let said = (member.span.start, slot_name.to_owned(), tname.to_owned());
                     if ctx.diagnosed.insert(said) {
                         ctx.diagnostics.push(unresolved_slot_diag(
-                            slot_name,
-                            tname,
-                            member,
-                            slots,
-                            sibling_slots,
+                            slot_name, tname, member, slots, softening,
                         ));
                     }
                 }
@@ -207,7 +203,7 @@ fn resolve_members(
         } = &member.children;
         if !children.is_empty() {
             let under = levels_under(levels, member);
-            resolve_members(children, &under, bound, sibling_slots, out, ctx);
+            resolve_members(children, &under, bound, softening, out, ctx);
         }
     }
 }

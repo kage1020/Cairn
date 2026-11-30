@@ -331,7 +331,9 @@ variant asks about that variant's slots alone. Two placements can therefore bind
 disagree about one slot. The softening does not let through a source every edition refuses: when no
 other error is reported but every edition raises one, as when each variant lacks a slot the source
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
-them ([§11.3](#113-error-vs-warning)).
+them ([§11.3](#113-error-vs-warning)). A softened slot that no variant declares is reported against
+the logical theme, and its fix names every variant, since each edition's build binds its own and
+adding the slot to one leaves the other edition refusing it.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -899,10 +901,12 @@ member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state'
 and a `--target` version. The note reads ``did you mean `X`?``, with `X` written as the line would
 be (`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another version of the edition
-declares the ID, that version. The nearest keyword, argument key and block, and the nearest pair of
-`E_STATE_DOMAIN`, are carried as `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on
-a state lowering derived, `E_STATE_DOMAIN` carries it there alone, since the source has no literal
-to correct.
+declares the ID, that version. `E_UNKNOWN_SLOT_TARGET` on a bare word names the member form within
+the cap of it, for a slot, and otherwise the word written as a token: `text_dispaly` is answered
+with `text_display`, and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and
+block, and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
+there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A

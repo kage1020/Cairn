@@ -213,8 +213,113 @@ fn unresolved_slot_lists_and_suggests_a_sibling_variants_slot_when_unpinned() {
         [[
             "did you mean `bedrock_only`?",
             "expected one of: floor, bedrock_only",
-            "add `slot bedrock_onl -> @...` to theme `t_java` or correct the slot name",
+            "add `slot bedrock_onl -> @...` to themes `t_java` and `t_bedrock` or correct the slot \
+             name",
         ]],
+    );
+}
+
+/// Every `E_UNRESOLVED_SLOT` in `src` resolved under `edition`, as its primary and notes.
+fn unresolved_slots_under(src: &str, edition: Option<Edition>) -> Vec<(String, Vec<String>)> {
+    resolve(&ir(src), edition)
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::UnresolvedSlot)
+        .map(|d| {
+            (
+                d.primary.clone(),
+                d.notes.iter().map(|n| n.message.clone()).collect(),
+            )
+        })
+        .collect()
+}
+
+const SHOP_VARIANTS: &str = "theme shop_java:\n  slot floor -> @oak_planks\n  slot sign -> @oak_sign\n\n\
+                             theme shop_bedrock:\n  slot floor -> @oak_planks\n  slot glow -> @glowstone\n\n";
+
+#[test]
+fn an_unpinned_slot_no_variant_declares_is_reported_against_the_logical_theme_and_every_variant() {
+    let src = format!("{SHOP_VARIANTS}struct s size=4x4\n  floor mat_slot=nowhere\n");
+    assert_eq!(
+        unresolved_slots_under(&src, None),
+        [(
+            "`mat_slot=nowhere` is not declared in any variant of theme `shop`".to_owned(),
+            vec![
+                "expected one of: floor, sign, glow".to_owned(),
+                "add `slot nowhere -> @...` to themes `shop_java` and `shop_bedrock` or correct \
+                 the slot name"
+                    .to_owned(),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn an_unpinned_slot_names_an_edition_neutral_variant_among_the_ones_to_fix() {
+    let src = format!(
+        "theme shop:\n  slot floor -> @oak_planks\n\n{SHOP_VARIANTS}struct s size=4x4\n  \
+         floor mat_slot=nowhere\n"
+    );
+    assert_eq!(
+        unresolved_slots_under(&src, None),
+        [(
+            "`mat_slot=nowhere` is not declared in any variant of theme `shop`".to_owned(),
+            vec![
+                "expected one of: floor, glow, sign".to_owned(),
+                "add `slot nowhere -> @...` to themes `shop`, `shop_java`, and `shop_bedrock` or \
+                 correct the slot name"
+                    .to_owned(),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_placement_naming_the_logical_theme_reports_against_every_variant_when_unpinned() {
+    let src = format!(
+        "{SHOP_VARIANTS}def d size=4x4:\n  floor mat_slot=nowhere\n\nsite s:\n  \
+         place id=a use=d theme=shop at=origin\n"
+    );
+    assert_eq!(
+        unresolved_slots_under(&src, None),
+        [(
+            "`mat_slot=nowhere` is not declared in any variant of theme `shop`".to_owned(),
+            vec![
+                "expected one of: floor, sign, glow".to_owned(),
+                "add `slot nowhere -> @...` to themes `shop_java` and `shop_bedrock` or correct \
+                 the slot name"
+                    .to_owned(),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_pinned_or_single_theme_slot_finding_names_the_one_theme_bound() {
+    let pinned = format!("{SHOP_VARIANTS}struct s size=4x4\n  floor mat_slot=nowhere\n");
+    assert_eq!(
+        unresolved_slots_under(&pinned, Some(Edition::Bedrock)),
+        [(
+            "`mat_slot=nowhere` is not declared in theme `shop_bedrock`".to_owned(),
+            vec![
+                "expected one of: floor, glow".to_owned(),
+                "add `slot nowhere -> @...` to theme `shop_bedrock` or correct the slot name"
+                    .to_owned(),
+            ],
+        )],
+    );
+    let single = "theme shop_java:\n  slot floor -> @oak_planks\n\nstruct s size=4x4\n  \
+                  floor mat_slot=nowhere\n";
+    assert_eq!(
+        unresolved_slots_under(single, None),
+        [(
+            "`mat_slot=nowhere` is not declared in theme `shop_java`".to_owned(),
+            vec![
+                "expected one of: floor".to_owned(),
+                "add `slot nowhere -> @...` to theme `shop_java` or correct the slot name"
+                    .to_owned(),
+            ],
+        )],
     );
 }
 
