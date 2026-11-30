@@ -172,7 +172,7 @@ pub struct DecodedStructure {
 }
 
 impl DecodedStructure {
-    /// The grids as the voxel diff compares them, under the file's stem.
+    /// The grids as the import reads them, under the file's stem, in the form the voxel diff takes.
     #[must_use]
     pub fn bodies(&self) -> StructureBodies<'_> {
         StructureBodies {

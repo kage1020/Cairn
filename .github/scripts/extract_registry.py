@@ -37,10 +37,13 @@ the names Mojang's mappings give an obfuscated release, and each block's answers
 the fewest properties that decide them. Bedrock's game cannot be asked, so its table is written by
 hand.
 
+The Java pack gets each block's default state too, read off the same `--reports`: the value the
+game builds for a property a structure's palette entry leaves out. Bedrock's are its state maps'.
+
 The run rewrites the edition's `blocks.json`, the targetable rows' integers and `latest` in
 `data_versions.json`, Bedrock's `states.json`, both packs' `connections.json`, Java's
-`conductors.json`, and the `extracted` record in `pack.json`. With `--check` it writes nothing and
-fails when a committed file differs from what the game says.
+`conductors.json` and `defaults.json`, and the `extracted` record in `pack.json`. With `--check` it
+writes nothing and fails when a committed file differs from what the game says.
 
 Standard library only: it runs on a bare `ubuntu-latest` runner, with a JDK to run the probe from
 its source.
@@ -87,6 +90,7 @@ STATES_SCHEMA = 1
 SENSITIVITY_SCHEMA = 1
 CONNECTIONS_SCHEMA = 1
 CONDUCTORS_SCHEMA = 1
+DEFAULTS_SCHEMA = 1
 
 GEYSER_PALETTE = (
     "https://raw.githubusercontent.com/GeyserMC/Geyser/{commit}/core/src/main/resources/bedrock/{file}"
@@ -1144,29 +1148,7 @@ def joins_json(joins: Joins, versions: list[str], ids: list[str]) -> dict:
 
 def connections_text(tables: dict[str, dict[str, Joins]]) -> str:
     """`connections.json`: one row per way of joining and set of versions, with its ids."""
-    order = list(tables)
-    held: dict[tuple[Joins, str], list[str]] = {}
-    for version, table in tables.items():
-        for name, joins in table.items():
-            held.setdefault((joins, name), []).append(version)
-    rows: dict[tuple[Joins, tuple[str, ...]], list[str]] = {}
-    for (joins, name), versions in held.items():
-        rows.setdefault((joins, tuple(versions)), []).append(name)
-    ordered = sorted(
-        rows.items(),
-        key=lambda row: (order.index(row[0][1][0]), -len(row[0][1]), sorted(row[1])[0]),
-    )
-    lines = [
-        "{",
-        f'  "schema_version": {CONNECTIONS_SCHEMA},',
-        f'  "namespace": {json.dumps(NAMESPACE)},',
-        '  "rows": [',
-    ]
-    for i, ((joins, versions), ids) in enumerate(ordered):
-        row = json.dumps(joins_json(joins, list(versions), sorted(ids)), ensure_ascii=False)
-        lines.append(f"    {row}" + ("," if i < len(ordered) - 1 else ""))
-    lines += ["  ]", "}"]
-    return "\n".join(lines) + "\n"
+    return rows_text(CONNECTIONS_SCHEMA, tables, joins_json)
 
 
 def connection_sources(releases: dict[str, str], cache: Path) -> list[dict]:
@@ -1400,32 +1382,78 @@ def conduction_json(conduction: Conduction, versions: list[str], ids: list[str])
 
 def conductors_text(tables: dict[str, dict[str, Conduction]]) -> str:
     """`conductors.json`: one row per way of conducting and set of versions, with its ids."""
+    return rows_text(CONDUCTORS_SCHEMA, tables, conduction_json)
+
+
+# --- the default states -------------------------------------------------------------------------
+
+# A block's default state: each of its properties with the value it holds there, in name order.
+DefaultState = tuple[tuple[str, str], ...]
+
+
+def default_states(report: dict) -> dict[str, DefaultState]:
+    """Each block of a `--reports` `blocks.json` that has a property, with its default state."""
+    java = java_states(report)
+    table = {}
+    for name, domains in sorted(java.domains.items()):
+        if not domains:
+            continue
+        if name not in java.defaults:
+            raise Refused(f"the block report marks no state of `{name}` as its default")
+        table[name] = tuple(sorted(java.defaults[name].items()))
+    return table
+
+
+def extract_defaults(
+    versions: list[str], java: str, cache: Path, work: Path
+) -> dict[str, dict[str, DefaultState]]:
+    """Each Java version's default states, read off its server's reports."""
+    tables = {}
+    for version in versions:
+        tables[version] = default_states(java_report(version, java, cache, work).blocks)
+        print(f"defaults of Java {version}: {len(tables[version])} blocks", flush=True)
+    return tables
+
+
+def default_json(default: DefaultState, versions: list[str], ids: list[str]) -> dict:
+    """One `defaults.json` row."""
+    return {"mc_versions": versions, "ids": ids, "defaults": dict(default)}
+
+
+def defaults_text(tables: dict[str, dict[str, DefaultState]]) -> str:
+    """`defaults.json`: one row per default state and set of versions, with its ids."""
+    return rows_text(DEFAULTS_SCHEMA, tables, default_json)
+
+
+# --- the pack files -----------------------------------------------------------------------------
+
+
+def rows_text(schema: int, tables: dict[str, dict[str, object]], row_json) -> str:
+    """A table of `rows`, one per value blocks hold at the same versions, naming those blocks, each
+    written by `row_json(value, versions, ids)`."""
     order = list(tables)
-    held: dict[tuple[Conduction, str], list[str]] = {}
+    held: dict[tuple[object, str], list[str]] = {}
     for version, table in tables.items():
-        for name, conduction in table.items():
-            held.setdefault((conduction, name), []).append(version)
-    rows: dict[tuple[Conduction, tuple[str, ...]], list[str]] = {}
-    for (conduction, name), versions in held.items():
-        rows.setdefault((conduction, tuple(versions)), []).append(name)
+        for name, value in table.items():
+            held.setdefault((value, name), []).append(version)
+    rows: dict[tuple[object, tuple[str, ...]], list[str]] = {}
+    for (value, name), versions in held.items():
+        rows.setdefault((value, tuple(versions)), []).append(name)
     ordered = sorted(
         rows.items(),
         key=lambda row: (order.index(row[0][1][0]), -len(row[0][1]), sorted(row[1])[0]),
     )
     lines = [
         "{",
-        f'  "schema_version": {CONDUCTORS_SCHEMA},',
+        f'  "schema_version": {schema},',
         f'  "namespace": {json.dumps(NAMESPACE)},',
         '  "rows": [',
     ]
-    for i, ((conduction, versions), ids) in enumerate(ordered):
-        row = json.dumps(conduction_json(conduction, list(versions), sorted(ids)), ensure_ascii=False)
+    for i, ((value, versions), ids) in enumerate(ordered):
+        row = json.dumps(row_json(value, list(versions), sorted(ids)), ensure_ascii=False)
         lines.append(f"    {row}" + ("," if i < len(ordered) - 1 else ""))
     lines += ["  ]", "}"]
     return "\n".join(lines) + "\n"
-
-
-# --- the pack files -----------------------------------------------------------------------------
 
 
 def entry_lines(blocks: dict[str, States], indent: int) -> list[str]:
@@ -1511,7 +1539,7 @@ def updated_data_versions(table: dict, edition: str, tables: list[Table]) -> dic
 @dataclass(frozen=True)
 class Extracted:
     """What one edition's extraction read: its block tables, Bedrock's state maps, each version's
-    connection table, and Java's conductor tables."""
+    connection table, and Java's conductor tables and default states."""
 
     tables: list[Table]
     # Empty for Java, whose states are the canonical vocabulary itself.
@@ -1522,6 +1550,8 @@ class Extracted:
     # Empty for Bedrock, whose game no probe can ask.
     conductors: dict[str, dict[str, Conduction]]
     conductor_sources: list[dict]
+    # Empty for Bedrock, whose state maps give its defaults.
+    defaults: dict[str, dict[str, DefaultState]]
 
 
 def updated_manifest(manifest: dict, extracted: Extracted) -> dict:
@@ -1544,7 +1574,7 @@ def pack_files(edition: str, extracted: Extracted) -> dict[Path, str]:
     pack = PACKS / edition
     manifest = json.loads((pack / "pack.json").read_text(encoding="utf-8"))
     versions = json.loads((pack / "data_versions.json").read_text(encoding="utf-8"))
-    for component in ("connections", "conductors"):
+    for component in ("connections", "conductors", *(["defaults"] if extracted.defaults else [])):
         if component not in manifest["files"]:
             raise Refused(f"{edition}/pack.json names no `{component}` file")
     files = {
@@ -1557,6 +1587,8 @@ def pack_files(edition: str, extracted: Extracted) -> dict[Path, str]:
     }
     if extracted.conductors:
         files[pack / manifest["files"]["conductors"]] = conductors_text(extracted.conductors)
+    if extracted.defaults:
+        files[pack / manifest["files"]["defaults"]] = defaults_text(extracted.defaults)
     if extracted.maps:
         sensitivity = pack / manifest["files"]["sensitivity"]
         try:
@@ -1609,6 +1641,7 @@ def extract(edition: str, java: str, cache: Path, work: Path) -> Extracted:
     conductors, conductor_sources = (
         extract_conductors(versions, java, cache, work) if edition == "java" else ({}, [])
     )
+    defaults = extract_defaults(versions, java, cache, work) if edition == "java" else {}
     return Extracted(
         tables,
         maps,
@@ -1616,6 +1649,7 @@ def extract(edition: str, java: str, cache: Path, work: Path) -> Extracted:
         connection_sources(releases, cache),
         conductors,
         conductor_sources,
+        defaults,
     )
 
 

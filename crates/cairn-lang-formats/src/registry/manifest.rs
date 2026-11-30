@@ -56,6 +56,10 @@ pub struct PackFiles {
     /// one cell.
     #[serde(default)]
     pub paintings: Option<String>,
+    /// The `defaults` file, which only a Java pack names; without it, `cairn diff-blocks` reads a
+    /// property a side leaves out at no default but `waterlogged=false`.
+    #[serde(default)]
+    pub defaults: Option<String>,
 }
 
 #[cfg(test)]

@@ -1568,5 +1568,137 @@ class ConductorsText(unittest.TestCase):
         )
 
 
+# --- the default states -------------------------------------------------------------------------
+
+
+class DefaultStates(Case):
+    def test_each_block_with_a_property_gives_its_default_state_in_name_order(self) -> None:
+        defaults = registry.default_states(
+            report(
+                {
+                    "stone": ({}, {}),
+                    "oak_stairs": (STAIR_DOMAINS, STAIR_DEFAULT),
+                    "lever": ({"powered": ["true", "false"]}, {"powered": "false"}),
+                }
+            )
+        )
+        self.assertEqual(
+            defaults,
+            {
+                "lever": (("powered", "false"),),
+                "oak_stairs": (
+                    ("facing", "north"),
+                    ("half", "bottom"),
+                    ("shape", "straight"),
+                    ("waterlogged", "false"),
+                ),
+            },
+        )
+        self.assertEqual(list(defaults), ["lever", "oak_stairs"])
+
+    def test_a_block_whose_report_marks_no_default_is_refused(self) -> None:
+        unmarked = report({"lever": ({"powered": ["true", "false"]}, {"powered": "neither"})})
+        self.assertEqual(
+            self.refusal(registry.default_states, unmarked),
+            "the block report marks no state of `lever` as its default",
+        )
+
+
+LEVER = (("powered", "false"),)
+SIGN_0 = (("rotation", "0"),)
+SIGN_8 = (("rotation", "8"),)
+
+
+class DefaultsText(unittest.TestCase):
+    def test_blocks_sharing_a_default_state_at_the_same_versions_are_one_row(self) -> None:
+        body = json.loads(
+            registry.defaults_text(
+                {
+                    "1.0": {"lever": LEVER, "oak_sign": SIGN_0, "stone_button": LEVER},
+                    "1.1": {"lever": LEVER, "oak_sign": SIGN_8, "stone_button": LEVER},
+                }
+            )
+        )
+        self.assertEqual(
+            body,
+            {
+                "schema_version": 1,
+                "namespace": "minecraft",
+                "rows": [
+                    {
+                        "mc_versions": ["1.0", "1.1"],
+                        "ids": ["lever", "stone_button"],
+                        "defaults": {"powered": "false"},
+                    },
+                    {"mc_versions": ["1.0"], "ids": ["oak_sign"], "defaults": {"rotation": "0"}},
+                    {"mc_versions": ["1.1"], "ids": ["oak_sign"], "defaults": {"rotation": "8"}},
+                ],
+            },
+        )
+
+
+class PackFiles(Case):
+    """`pack_files` for a Java pack in a temporary `registry-data`."""
+
+    FILES = {
+        "data_versions": "data_versions.json",
+        "blocks": "blocks.json",
+        "connections": "connections.json",
+        "conductors": "conductors.json",
+        "defaults": "defaults.json",
+    }
+
+    def pack(self, files: dict[str, str]) -> Path:
+        root = self.temporary_folder()
+        pack = root / "registry-data" / "java"
+        pack.mkdir(parents=True)
+        manifest = {"schema_version": 1, "edition": "java", "files": files}
+        (pack / "pack.json").write_text(json.dumps(manifest), encoding="utf-8")
+        versions = {
+            "schema_version": 3,
+            "latest": "1.0",
+            "versions": [{"mc_version": "1.0", "data_version": 1}],
+        }
+        (pack / "data_versions.json").write_text(json.dumps(versions), encoding="utf-8")
+        self.patch(registry, "PACKS", root / "registry-data")
+        return pack
+
+    def extracted(self) -> registry.Extracted:
+        return registry.Extracted(
+            tables=[table("1.0", {"lever": {"powered": ["true", "false"]}})],
+            maps={},
+            connections={"1.0": {}},
+            connection_sources=[],
+            conductors={"1.0": {}},
+            conductor_sources=[],
+            defaults={"1.0": {"lever": LEVER}},
+        )
+
+    def test_a_java_pack_writes_its_default_states_beside_its_other_tables(self) -> None:
+        pack = self.pack(self.FILES)
+        files = registry.pack_files("java", self.extracted())
+        self.assertEqual(
+            sorted(path.name for path in files),
+            [
+                "blocks.json",
+                "conductors.json",
+                "connections.json",
+                "data_versions.json",
+                "defaults.json",
+                "pack.json",
+            ],
+        )
+        self.assertEqual(
+            files[pack / "defaults.json"], registry.defaults_text({"1.0": {"lever": LEVER}})
+        )
+
+    def test_a_java_pack_that_names_no_defaults_file_is_refused(self) -> None:
+        self.pack({k: v for k, v in self.FILES.items() if k != "defaults"})
+        self.assertEqual(
+            self.refusal(registry.pack_files, "java", self.extracted()),
+            "java/pack.json names no `defaults` file",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

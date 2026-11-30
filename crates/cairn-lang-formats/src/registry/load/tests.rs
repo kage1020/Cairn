@@ -1038,6 +1038,7 @@ fn bedrock_pack(data_versions: &'static str) -> Result<RegistryPack, RegistryErr
         paintings: "",
         states: None,
         sensitivity: None,
+        defaults: None,
     };
     load_pack(&files, Edition::Bedrock)
 }
@@ -1539,6 +1540,7 @@ fn a_state_map_the_binary_does_not_embed_is_refused() {
         paintings: "",
         states: None,
         sensitivity: Some(NO_SENSITIVITY),
+        defaults: None,
     };
     let err = load_pack(&files, Edition::Bedrock).expect_err("states not embedded");
     assert!(
@@ -1970,6 +1972,193 @@ fn a_java_pack_without_block_tables_says_only_what_a_conductors_row_says() {
                 .conducts(&BlockState::bare("minecraft:glass")),
         ],
         [Some(true), None, None],
+    );
+}
+
+/// A Java pack at `good_data_versions` whose `oak_slab` takes `type` and `waterlogged`, whose
+/// `stone` takes no property, and whose `lever` is declared from 1.21.4, with `defaults` as its
+/// default states.
+fn defaults_pack(defaults: &str) -> Result<RegistryPack, RegistryError> {
+    let dir = pack_dir();
+    write_full_pack(
+        dir.path(),
+        r#"{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "files": {
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "blocks": "blocks.json",
+                "defaults": "defaults.json"
+            }
+        }"#,
+        good_data_versions(),
+        &one_material(r#"{ "token": "a.b", "block": "oak_slab" }"#),
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.20.4", "blocks": {
+                "oak_slab": { "type": ["top", "bottom", "double"], "waterlogged": ["true", "false"] },
+                "stone": {}
+            } },
+            "diffs": [{
+                "mc_version": "1.21.4", "inherits": "1.20.4",
+                "added": { "lever": { "powered": ["true", "false"] } }
+            }]
+        }"#,
+    );
+    std::fs::write(dir.path().join("defaults.json"), defaults).expect("write defaults");
+    load_from_dir(dir.path())
+}
+
+/// The slab row of a `defaults.json` at both versions, then `rows`.
+fn slab_defaults(rows: &str) -> String {
+    connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}{rows}"#
+    ))
+}
+
+/// The lever row of a `defaults.json` at 1.21.4.
+const LEVER_DEFAULT: &str =
+    r#", { "mc_versions": ["1.21.4"], "ids": ["lever"], "defaults": { "powered": "false" } }"#;
+
+#[test]
+fn a_pinned_view_reads_a_block_s_default_state_from_its_version_s_table() {
+    let pack = defaults_pack(&slab_defaults(LEVER_DEFAULT)).expect("loads");
+    let state = |pairs: &[(&str, &str)]| -> IndexMap<String, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+    let view = pack.view(Some("1.21.4"));
+    assert_eq!(
+        [
+            view.default_state("minecraft:oak_slab"),
+            view.default_state("minecraft:lever"),
+            view.default_state("minecraft:stone"),
+            pack.view(Some("1.20.4")).default_state("minecraft:lever"),
+            pack.view(None).default_state("minecraft:oak_slab"),
+        ],
+        [
+            Some(&state(&[("type", "bottom"), ("waterlogged", "false")])),
+            Some(&state(&[("powered", "false")])),
+            None,
+            None,
+            None,
+        ],
+    );
+}
+
+#[test]
+fn a_defaults_table_for_each_targetable_version_and_no_other_is_required() {
+    let err = defaults_pack(&connections(
+        r#"{ "mc_versions": ["1.20.4", "9.9"], "ids": ["oak_slab"],
+             "defaults": { "type": "bottom", "waterlogged": "false" } }"#,
+    ))
+    .expect_err("one table missing and one extra");
+    assert_eq!(
+        err.to_string(),
+        "registry pack `defaults` and `data_versions` disagree: no table for [1.21.4], and a table \
+         for unsupported [9.9]",
+    );
+}
+
+#[test]
+fn a_default_state_naming_a_block_property_or_value_its_version_lacks_is_refused() {
+    let refusals: Vec<String> = [
+        r#", { "mc_versions": ["1.20.4", "1.21.4"], "ids": ["lever"], "defaults": { "powered": "false" } }"#,
+        r#", { "mc_versions": ["1.20.4", "1.21.4"], "ids": ["stone"], "defaults": { "axis": "y" } }"#,
+        r#", { "mc_versions": ["1.21.4"], "ids": ["lever"], "defaults": { "powered": "maybe" } }"#,
+        r#", { "mc_versions": ["1.21.4"], "ids": ["lever"], "defaults": { "powered": "false", "face": "wall" } }"#,
+    ]
+    .into_iter()
+    .map(|rows| {
+        defaults_pack(&slab_defaults(rows))
+            .expect_err("a default the block table does not give")
+            .to_string()
+    })
+    .collect();
+    assert_eq!(
+        refusals,
+        [
+            "registry pack `defaults` gives `minecraft:lever` a default state, but `blocks` does \
+             not declare it at `1.20.4`",
+            "registry pack `defaults` gives `minecraft:stone` the default `axis=y`, which `blocks` \
+             does not give it at `1.20.4`",
+            "registry pack `defaults` gives `minecraft:lever` the default `powered=maybe`, which \
+             `blocks` does not give it at `1.21.4`",
+            "registry pack `defaults` gives `minecraft:lever` the default `face=wall`, which \
+             `blocks` does not give it at `1.21.4`",
+        ],
+    );
+}
+
+#[test]
+fn a_default_state_that_leaves_out_a_property_or_a_block_that_takes_one_is_refused() {
+    let property = defaults_pack(&connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom" }} }}{LEVER_DEFAULT}"#
+    )))
+    .expect_err("the slab's default leaves out `waterlogged`");
+    let block = defaults_pack(&slab_defaults("")).expect_err("the lever has no default state");
+    assert_eq!(
+        [property.to_string(), block.to_string()],
+        [
+            "registry pack `defaults` gives `minecraft:oak_slab` no default `waterlogged` at \
+             `1.20.4`, though `blocks` gives it that property there; a default state holds every \
+             property of its block",
+            "registry pack `defaults` gives `minecraft:lever` no default state at `1.21.4`, though \
+             `blocks` gives it properties there; every block that takes a property has one",
+        ],
+    );
+}
+
+#[test]
+fn the_defaults_bytes_reach_the_pack_hash() {
+    let hash = |rows: &str| {
+        defaults_pack(&slab_defaults(rows))
+            .expect("loads")
+            .bytes_hash()
+            .clone()
+    };
+    assert_ne!(
+        hash(LEVER_DEFAULT),
+        hash(&LEVER_DEFAULT.replace("\"lever\"", "\"minecraft:lever\""))
+    );
+}
+
+#[test]
+fn a_bedrock_pack_naming_default_states_is_refused() {
+    let err = bedrock_dir(|dir| {
+        write_pack_with_states(
+            dir,
+            &format!(r#"{BOTH_STATE_FILES}, "defaults": "defaults.json""#),
+            &log_states(r#"["1.21.50", "1.21.60"]"#),
+            NO_SENSITIVITY,
+        );
+    })
+    .expect_err("a Bedrock pack's defaults are its state maps'");
+    assert_eq!(
+        err.to_string(),
+        "registry pack names `defaults` for bedrock, whose state maps give each block's default \
+         state; only a java pack names one",
+    );
+}
+
+#[test]
+fn a_defaults_file_the_binary_does_not_embed_is_refused() {
+    let files = BuiltinFiles {
+        defaults: None,
+        ..BUILTIN_JAVA
+    };
+    let err = load_pack(&files, Edition::Java).expect_err("defaults not embedded");
+    assert!(
+        matches!(err, RegistryError::NotEmbedded { file: "defaults" }),
+        "{err}"
     );
 }
 
