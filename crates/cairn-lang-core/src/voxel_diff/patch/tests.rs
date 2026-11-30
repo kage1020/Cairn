@@ -40,13 +40,15 @@ fn a_window_is_tried_with_another_slot_each_number_within_range_and_a_repeat() {
         patch: None,
         fix: None,
         culprit: None,
+        nearest: None,
         sample: None,
     };
     let slots = ["wall".to_owned(), "glass".to_owned()];
-    let tried: Vec<(String, String)> = candidates(window, &owned, &region, source, &slots)
-        .into_iter()
-        .map(|candidate| (candidate.line, candidate.fix.to_string()))
-        .collect();
+    let tried: Vec<(String, String)> =
+        candidates(window, &owned, &region, region.kind, source, &slots)
+            .into_iter()
+            .map(|candidate| (candidate.line, candidate.fix.to_string()))
+            .collect();
     let pairs: Vec<(&str, &str)> = tried
         .iter()
         .map(|(line, fix)| (line.as_str(), fix.as_str()))

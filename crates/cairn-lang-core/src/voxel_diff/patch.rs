@@ -37,9 +37,10 @@ struct Candidate {
     fix: Fix,
 }
 
-/// The patch for `regions` of `comparison`: for each region in turn whose cause names a member
-/// no earlier region named, the candidate line that most lowers the cells that differ, kept when
-/// it lowers them; each kept line is written into its region.
+/// The patch for `regions` of `comparison`: for each region in turn, tried with the member its
+/// cause names and the member nearest it that builds its block, each unless an earlier region was
+/// tried with it in that role, the candidate line that most lowers the cells that differ, kept
+/// when it lowers them; each kept line is written into its region.
 #[must_use]
 pub(super) fn suggest_patch(
     input: &DiffInput<'_>,
@@ -54,25 +55,37 @@ pub(super) fn suggest_patch(
         .collect();
     let mut kept: Vec<String> = Vec::new();
     let mut reached = comparison.counts;
-    let mut edited: HashSet<usize> = HashSet::new();
+    let (mut named, mut nearest): (HashSet<usize>, HashSet<usize>) = Default::default();
     let mut builds = 0;
     for region in regions.iter_mut() {
         if kept.len() == MAX_EDITS || builds == BUILD_BUDGET || reached.differing() == 0 {
             break;
         }
-        let Some((b, m)) = region.culprit else {
+        let suspect = |(b, m): (usize, usize)| {
+            let owned = &comparison.bodies[b].built.members[m];
+            Some((b, *members.get(&owned.span.start)?, owned))
+        };
+        let culprit = region.culprit.and_then(suspect);
+        let builder = region
+            .nearest
+            .and_then(suspect)
+            .filter(|(_, _, owned)| culprit.is_none_or(|(_, _, by)| by.span != owned.span))
+            .filter(|(_, _, owned)| nearest.insert(owned.span.start));
+        let culprit = culprit.filter(|(_, _, owned)| named.insert(owned.span.start));
+        let Some(b) = culprit.or(builder).map(|(b, _, _)| b) else {
             continue;
         };
-        let owned = &comparison.bodies[b].built.members[m];
-        let Some(member) = members.get(&owned.span.start) else {
-            continue;
-        };
-        if !edited.insert(owned.span.start) {
-            continue;
-        }
         let slots = slots_building(comparison, b, &members, &region.mat);
+        let tried: Vec<Candidate> = culprit
+            .map(|(_, member, owned)| (member, owned, region.kind))
+            .into_iter()
+            .chain(builder.map(|(_, member, owned)| (member, owned, RegionKind::Missing)))
+            .flat_map(|(member, owned, kind)| {
+                candidates(member, owned, region, kind, input.source, &slots)
+            })
+            .collect();
         let mut best: Option<(Candidate, Counts)> = None;
-        for candidate in candidates(member, owned, region, input.source, &slots) {
+        for candidate in tried {
             if builds == BUILD_BUDGET {
                 break;
             }
@@ -138,14 +151,15 @@ fn slots_building(
     out
 }
 
-/// The candidate lines for `member`, the member `region`'s cause names and `owned` lays, in the
-/// order they are tried: its block or states set to the structure's, its `mat_slot=` swapped for
-/// each of `slots`, each whole number its line writes one and two either way, a `repeat=` its line
-/// leaves out, then a `from=`/`to=` box grown over a missing region or cut back from an extra one.
+/// The candidate lines for `member`, which `owned` lays, for `region` read as a region of `kind`,
+/// in order: its block or states set to the structure's, its `mat_slot=` swapped for each of
+/// `slots`, each whole number its line writes one and two either way, a `repeat=` its line leaves
+/// out, then a `from=`/`to=` box grown over a missing region or cut back from an extra one.
 fn candidates(
     member: &Member,
     owned: &Owned,
     region: &Region,
+    kind: RegionKind,
     source: &str,
     slots: &[String],
 ) -> Vec<Candidate> {
@@ -183,7 +197,7 @@ fn candidates(
     };
     let raw = matches!(member.role, MemberRole::RawBlock | MemberRole::RawFill);
     let spells = region.sample.as_ref().map(spelled);
-    match region.kind {
+    match kind {
         RegionKind::State | RegionKind::Replaced if raw => {
             if let Some(mat) = spells {
                 push(vec![("mat".to_owned(), mat)]);
@@ -229,15 +243,21 @@ fn candidates(
             push(vec![("repeat".to_owned(), to.to_string())]);
         }
     }
-    if let Some(changes) = moved_box(member, owned, region) {
+    if let Some(changes) = moved_box(member, owned, region, kind) {
         push(changes);
     }
     out
 }
 
-/// The `from=`/`to=` of `member`'s box grown over a missing `region` beside it, or cut back from
-/// an extra one at one end of it, as its line measures them; `None` when neither applies.
-fn moved_box(member: &Member, owned: &Owned, region: &Region) -> Option<Vec<(String, String)>> {
+/// The `from=`/`to=` of `member`'s box grown over `region` beside it, read as a region of `kind`
+/// when that is missing, or cut back from it at one end of the box when that is extra, as its line
+/// measures them; `None` when neither applies.
+fn moved_box(
+    member: &Member,
+    owned: &Owned,
+    region: &Region,
+    kind: RegionKind,
+) -> Option<Vec<(String, String)>> {
     let corner = |key: &str| match member.written(key)?.value.kind {
         ValueKind::Coord { x, y, z } => {
             let [x, y, z] = [x, y, z].map(|v| u32::try_from(v).ok());
@@ -258,7 +278,7 @@ fn moved_box(member: &Member, owned: &Owned, region: &Region) -> Option<Vec<(Str
         Some([at[0]?, at[1]?, at[2]?])
     };
     let (from, to) = (measured(region.from)?, measured(region.to)?);
-    let (new_low, new_high) = match region.kind {
+    let (new_low, new_high) = match kind {
         RegionKind::Missing => (
             std::array::from_fn(|i| low[i].min(from[i])),
             std::array::from_fn(|i| high[i].max(to[i])),

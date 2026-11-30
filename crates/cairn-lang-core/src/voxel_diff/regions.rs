@@ -162,6 +162,10 @@ pub struct Region {
     /// The pair it lies in and the member its cause names, as indices.
     #[serde(skip)]
     pub(super) culprit: Option<(usize, usize)>,
+    /// For a missing or replaced region, the pair it lies in and the member nearest it of those
+    /// that build its block, as indices.
+    #[serde(skip)]
+    pub(super) nearest: Option<(usize, usize)>,
     /// The structure's state the most cells hold.
     #[serde(skip)]
     pub(super) sample: Option<BlockState>,
@@ -357,7 +361,10 @@ fn region(
         .enumerate()
         .max_by_key(|(i, (n, _))| (*n, Reverse(*i)))
         .map(|(_, (_, state))| (*state).clone());
-    let found = cause(body, kind, mat, cells, from, to);
+    let nearest = matches!(kind, RegionKind::Missing | RegionKind::Replaced)
+        .then(|| nearest_building(&body.built.members, mat, from, to))
+        .flatten();
+    let found = cause(body, kind, cells, nearest);
     let culprit = match found {
         Found::BuiltBy(m) | Found::ClearedBy(m) | Found::ShortOf(m) => Some(m),
         Found::Walkway | Found::NoMember | Found::Unpaired => None,
@@ -389,6 +396,7 @@ fn region(
         patch: None,
         fix: None,
         culprit: culprit.map(|m| (b, m)),
+        nearest: nearest.map(|(_, m)| (b, m)),
         sample,
     }
 }
@@ -403,14 +411,13 @@ enum Found {
     Unpaired,
 }
 
-/// What likely made `cells` differ.
+/// What likely made `cells` differ, `nearest` being the member nearest them that builds their
+/// block, with how far it stands.
 fn cause(
     body: &BodyComparison,
     kind: RegionKind,
-    mat: &str,
     cells: &[&Difference],
-    from: [u32; 3],
-    to: [u32; 3],
+    nearest: Option<(u32, usize)>,
 ) -> Found {
     if body.structure.is_none() || body.source.is_none() {
         return Found::Unpaired;
@@ -431,9 +438,9 @@ fn cause(
         .map(|(m, _)| *m);
     match (kind, most) {
         (RegionKind::Missing, Some(m)) => Found::ClearedBy(m),
-        (RegionKind::Missing, None) => match nearest(members, mat, from, to) {
-            Some(m) => Found::ShortOf(m),
-            None => Found::NoMember,
+        (RegionKind::Missing, None) => match nearest {
+            Some((distance, m)) if distance <= REACH => Found::ShortOf(m),
+            _ => Found::NoMember,
         },
         (_, Some(m)) => Found::BuiltBy(m),
         (_, None) if walkway => Found::Walkway,
@@ -441,8 +448,14 @@ fn cause(
     }
 }
 
-/// The member building `mat` that stands nearest the box `from..to`, within [`REACH`] of it.
-fn nearest(members: &[Owned], mat: &str, from: [u32; 3], to: [u32; 3]) -> Option<usize> {
+/// The member building `mat` that stands nearest the box `from..to`, the one written first of
+/// those as near, with how far it stands.
+fn nearest_building(
+    members: &[Owned],
+    mat: &str,
+    from: [u32; 3],
+    to: [u32; 3],
+) -> Option<(u32, usize)> {
     let distance = |(x, y, z): Cell| {
         [x, y, z]
             .into_iter()
@@ -457,8 +470,8 @@ fn nearest(members: &[Owned], mat: &str, from: [u32; 3], to: [u32; 3]) -> Option
         .filter_map(|(m, member)| {
             let cells = &member.blocks.iter().find(|(id, _)| id == mat)?.1;
             let d = cells.iter().copied().map(distance).min()?;
-            (d <= REACH).then_some((d, member.span.start, m))
+            Some((d, member.span.start, m))
         })
         .min()
-        .map(|(_, _, m)| m)
+        .map(|(d, _, m)| (d, m))
 }
