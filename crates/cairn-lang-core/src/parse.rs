@@ -240,7 +240,7 @@ pub fn parse(source: &str) -> Result<Module, ParseError> {
 }
 
 /// The lines the parser reads a raw value from, in order: each `@cairn` or `@requires` header, and
-/// each `requires` line at the top of a `def` or `theme` body.
+/// each `requires` line at a `def` or `theme` body's own level.
 fn raw_value_lines(tokens: &[Token]) -> Vec<NonZeroU32> {
     let mut lines = Vec::new();
     let mut depth = 0_i32;
@@ -330,7 +330,7 @@ struct Parser<'a> {
     /// Open value / expression levels, bounded by [`MAX_NESTING_DEPTH`].
     depth: usize,
     /// Token ranges taken whole as a raw directive value, where a [`TokenKind::Unlexed`] is text.
-    /// They stand in token order and never overlap, since a rewound line gives its range back.
+    /// They stand in token order and never overlap, which [`Self::took_raw`]'s search relies on.
     raw_values: Vec<std::ops::Range<usize>>,
     /// Whether the body being parsed is an `@edition` guard's own.
     in_guard: bool,
