@@ -46,23 +46,55 @@ pub fn weigh_target(
         .iter()
         .find(|floor| order.verdict(&floor.version, key) == FloorVerdict::Below)?;
     let targetable = (tables.targetable_of)(edition);
+    let valid = versions_satisfying(&order, floors, &targetable);
+    let offer = if valid.is_empty() {
+        other_edition_meeting(floors, edition, tables)
+    } else {
+        None
+    };
     Some(version_cap(
         floor,
         edition,
         target,
-        versions_satisfying(&order, floors, &targetable),
+        valid,
         &targetable,
+        offer,
         pin_target,
     ))
 }
 
-/// `E_VERSION_CAP`: `target` is below `floor`, and `valid` holds the targets every floor admits.
+/// The other edition, when one of its targets meets every floor of `floors` that names no
+/// edition, the ones a build of it is held to as well.
+fn other_edition_meeting(
+    floors: &[VersionFloor],
+    edition: Edition,
+    tables: &VersionTables<'_>,
+) -> Option<Edition> {
+    let other = edition.other();
+    let order = (tables.order_of)(other);
+    let meets = |label: &String| {
+        order.key_of(label).is_some_and(|key| {
+            floors
+                .iter()
+                .filter(|floor| floor.edition.is_none())
+                .all(|floor| order.verdict(&floor.version, key) == FloorVerdict::Satisfied)
+        })
+    };
+    (tables.targetable_of)(other)
+        .iter()
+        .any(meets)
+        .then_some(other)
+}
+
+/// `E_VERSION_CAP`: `target` is below `floor`, `valid` holds the targets every floor admits, and
+/// `offer` is the other edition when `valid` is empty and that edition has a target to offer.
 fn version_cap(
     floor: &VersionFloor,
     edition: Edition,
     target: &str,
     valid: Vec<&str>,
     targetable: &[String],
+    offer: Option<Edition>,
     pin_target: &dyn Fn(&str) -> String,
 ) -> Diagnostic {
     let mut notes = spanless(floor.inheritance().into_iter().collect());
@@ -88,12 +120,14 @@ fn version_cap(
     } else {
         // `latest` is a `--target` value too, so it is listed with the versions.
         notes.push(spanless_note(format!(
-            "no supported {edition} target satisfies it: {}, latest",
+            "supported {edition} targets, none of which satisfies the floors this file declares: \
+             {}, latest",
             targetable.join(", "),
         )));
-        notes.push(spanless_note(format!(
-            "fix: lower the {keyword} floor, or build against another edition"
-        )));
+        notes.push(spanless_note(match offer {
+            Some(other) => format!("fix: lower the {keyword} floor, or build against {other}"),
+            None => format!("fix: lower the {keyword} floor"),
+        }));
     }
     Diagnostic {
         code: DiagnosticCode::VersionCap,

@@ -48,8 +48,13 @@ struct hut size=5x5
 ";
 
 fn targetable_of(edition: Edition) -> Vec<String> {
-    assert_eq!(edition, Edition::Java, "only a Java build is weighed");
-    java_targetable()
+    match edition {
+        Edition::Java => java_targetable(),
+        Edition::Bedrock => ["1.21.0", "1.21.40", "1.21.60"]
+            .iter()
+            .map(|v| (*v).to_owned())
+            .collect(),
+    }
 }
 
 /// How `cairn compile` has its user pin `version`.
@@ -59,10 +64,15 @@ fn flag(version: &str) -> String {
 
 /// `source` weighed for a Java build at `target`.
 fn weighed(source: &str, target: &str) -> Option<Diagnostic> {
+    weighed_for(source, Edition::Java, target)
+}
+
+/// `source` weighed for a build of `edition` at `target`.
+fn weighed_for(source: &str, edition: Edition, target: &str) -> Option<Diagnostic> {
     let module = parse(source).expect("the fixtures all parse");
     weigh_target(
-        &declared_version_floors(&module, Edition::Java),
-        Edition::Java,
+        &declared_version_floors(&module, edition),
+        edition,
         target,
         &VersionTables {
             order_of: &order_of,
@@ -310,20 +320,66 @@ fn the_fix_note_pins_the_lowest_valid_target_the_way_the_front_end_says() {
     );
 }
 
+/// An unscoped floor holds a build of the other edition too, which no Bedrock target meets.
 #[test]
-fn a_floor_no_target_meets_says_so_and_offers_no_target() {
+fn a_floor_no_target_of_either_edition_meets_offers_only_lowering_it() {
     let source = format!("@requires version>=99.0\n{BUILD}");
     let d = weighed(&source, "26.3").expect("no target meets 99.0");
     assert_eq!(
         notes(&d),
         [
-            "no supported java target satisfies it: 1.20.4, 1.21, 1.21.4, 26.3, latest",
-            "fix: lower the `@requires` floor, or build against another edition",
+            "supported java targets, none of which satisfies the floors this file declares: \
+             1.20.4, 1.21, 1.21.4, 26.3, latest",
+            "fix: lower the `@requires` floor",
         ],
     );
     assert_eq!(
         serde_json::to_value(&d.data).expect("serialises")["valid"],
         json!([]),
+    );
+}
+
+#[test]
+fn a_floor_scoped_to_the_edition_offers_the_other_edition() {
+    let source = format!("@requires java version>=99.0\n{BUILD}");
+    let d = weighed(&source, "26.3").expect("no Java target meets 99.0");
+    assert_eq!(
+        notes(&d),
+        [
+            "supported java targets, none of which satisfies the floors this file declares: \
+             1.20.4, 1.21, 1.21.4, 26.3, latest",
+            "fix: lower the `@requires` floor, or build against bedrock",
+        ],
+    );
+}
+
+#[test]
+fn an_unscoped_floor_the_other_edition_meets_offers_it() {
+    let source = format!("@requires version>=1.21\n@requires version>=26.3\n{BUILD}");
+    let d = weighed_for(&source, Edition::Bedrock, "1.21.60").expect("26.3 is above Bedrock");
+    assert_eq!(slice(&source, &d), "@requires version>=26.3");
+    assert_eq!(
+        notes(&d),
+        [
+            "supported bedrock targets, none of which satisfies the floors this file declares: \
+             1.21.0, 1.21.40, 1.21.60, latest",
+            "fix: lower the `@requires` floor, or build against java",
+        ],
+    );
+}
+
+#[test]
+fn an_unscoped_floor_beside_the_scoped_one_keeps_the_other_edition_from_being_offered() {
+    let source = format!("@requires java version>=1.21\n@requires version>=99.0\n{BUILD}");
+    let d = weighed(&source, "1.20.4").expect("both floors refuse 1.20.4");
+    assert_eq!(slice(&source, &d), "@requires java version>=1.21");
+    assert_eq!(
+        notes(&d),
+        [
+            "supported java targets, none of which satisfies the floors this file declares: \
+             1.20.4, 1.21, 1.21.4, 26.3, latest",
+            "fix: lower the `@requires` floor",
+        ],
     );
 }
 

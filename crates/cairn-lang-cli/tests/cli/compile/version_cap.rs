@@ -75,17 +75,15 @@ fn the_refusal_points_at_the_line_that_set_the_floor() {
 fn an_unsatisfiable_floor_says_so_instead_of_suggesting_a_target() {
     let fixture = Fixture::new(&format!("@requires version>=99.0\n{BUILD}"));
     let stderr = String::from_utf8(compile_as(&fixture, "java", "1.21.4").stderr).expect("utf-8");
-    assert!(
-        stderr.contains("no supported java target satisfies it"),
-        "should say the floor cannot be met: {stderr}",
-    );
-    assert!(
-        stderr.contains("satisfies it: 1.20.4, 1.21, 1.21.4, 26.3, latest\n"),
-        "should list what the pack does support: {stderr}",
-    );
-    assert!(
-        !stderr.contains("--target 99.0") && !stderr.contains("--target >=99.0"),
-        "must not suggest a target that does not exist: {stderr}",
+    assert_eq!(
+        stderr,
+        format!(
+            "error[E_VERSION_CAP]: {}:1:1: this file requires version>=99.0 (target 1.21.4).\n  \
+             supported java targets, none of which satisfies the floors this file declares: \
+             1.20.4, 1.21, 1.21.4, 26.3, latest\n  \
+             fix: lower the `@requires` floor\n",
+            fixture.source().display(),
+        ),
     );
 }
 
@@ -236,18 +234,16 @@ fn a_bedrock_target_is_held_to_the_floor_too() {
     let out = compile_as(&fixture, "bedrock", "1.21.60");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
-    assert_stream(&stderr, &[(1, 1, "error", "E_VERSION_CAP")]);
-    assert!(
-        stderr.contains("no supported bedrock target satisfies it"),
-        "the candidates have to be the target edition's: {stderr}",
-    );
-    assert!(
-        stderr.contains("satisfies it: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest\n"),
-        "should list Bedrock's releases: {stderr}",
-    );
-    assert!(
-        !stderr.contains("1.20.4"),
-        "1.20.4 is a Java release and does not exist here: {stderr}",
+    assert_eq!(
+        stderr,
+        format!(
+            "error[E_VERSION_CAP]: {}:1:1: this file requires version>=99.0 (target 1.21.60).\n  \
+             supported bedrock targets, none of which satisfies the floors this file declares: \
+             1.21.0, 1.21.40, 1.21.60, 1.26.60, latest\n  \
+             fix: lower the `@requires` floor\n",
+            fixture.source().display(),
+        ),
+        "the candidates are the target edition's",
     );
 }
 
