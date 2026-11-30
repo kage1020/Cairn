@@ -47,6 +47,17 @@ fn strand_beside(routed: &mut ScopedCircuitLayout, net: usize, keep: impl Fn(Vox
     layout.nets[net].wire.dust.extend(strand);
 }
 
+/// [`strand_beside`] net `net`'s wire where it lies within `within` blocks, summed over the three
+/// axes, of the port `sink` reads.
+fn strand_near(routed: &mut ScopedCircuitLayout, net: usize, sink: NetSink, within: u32) {
+    let layout = &routed.scopes[0].ir;
+    let tile = &layout.tiles[sink.tile];
+    let port = tile.at(tile.kind.template().port(sink.port).expect("a port").at);
+    strand_beside(routed, net, |at| {
+        at.x.abs_diff(port.x) + at.y.abs_diff(port.y) + at.z.abs_diff(port.z) <= within
+    });
+}
+
 /// The net of `layout` feeding an input on `port`, and that input.
 fn feeding(layout: &CircuitLayout, port: TilePort) -> (usize, NetSink) {
     layout
@@ -118,13 +129,8 @@ fn the_dust_counted_starts_at_the_block_the_signal_leaves_a_restorer_on() {
     let more = ", more than the 15 a signal runs";
     for (within, reads, blocks, past) in [(14, 1, 15, ""), (15, 0, 16, more)] {
         let mut routed = routed(LONG_WIRE);
-        let layout = &routed.scopes[0].ir;
-        let sink = layout.nets[0].sinks[0];
-        let tile = &layout.tiles[sink.tile];
-        let port = tile.at(tile.kind.template().port(sink.port).expect("a port").at);
-        strand_beside(&mut routed, 0, |at| {
-            at.x.abs_diff(port.x) + at.y.abs_diff(port.y) + at.z.abs_diff(port.z) <= within
-        });
+        let sink = routed.scopes[0].ir.nets[0].sinks[0];
+        strand_near(&mut routed, 0, sink, within);
         let layout = &routed.scopes[0].ir;
         assert_eq!(
             compile_delay(&routed).diagnostics,
@@ -216,21 +222,26 @@ fn a_signal_no_line_names_is_read_as_the_output_of_the_cell_driving_it() {
     );
 }
 
+/// With no spot for a buffer near the port, the nearest stands seven blocks of dust back, and
+/// `reset` reads one less than it needs.
 #[test]
-fn a_counter_input_that_needs_14_is_refused_three_blocks_past_a_buffer() {
-    let routed = routed(
+fn a_latch_reset_that_needs_10_is_refused_seven_blocks_past_a_buffer() {
+    let mut routed = routed(
         "struct room size=40x9\n  lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
-         logic sig.p = counter(sig.a, 4)\n  circuit region=floor void=4\n",
+         lever id=m at=inside.front offset=1 y=0 -> sig.b\n  \
+         logic sig.p = latch(set=sig.b, reset=sig.a)\n  circuit region=floor void=4\n",
     );
+    assert_eq!(compile_delay(&routed).diagnostics, []);
+    let (net, sink) = feeding(&routed.scopes[0].ir, TilePort::Cell(PortName::Reset));
+    strand_near(&mut routed, net, sink, 8);
     let layout = &routed.scopes[0].ir;
-    let (_, sink) = feeding(layout, TilePort::Cell(PortName::A));
     assert_eq!(
         compile_delay(&routed).diagnostics,
         [refused(
             layout,
             sink,
-            "struct=room: the `a` input of this `RepeaterCounter` cell reads `sig.a` at 13 and \
-             needs 14: the signal leaves a buffer repeater at 15 and runs over 3 blocks of dust, \
+            "struct=room: the `reset` input of this `TorchLatch` cell reads `sig.a` at 9 and \
+             needs 10: the signal leaves a buffer repeater at 15 and runs over 7 blocks of dust, \
              and no block of that dust is a spot where a buffer repeater fits",
             &sensor_fix("sig.a"),
         )]
