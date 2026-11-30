@@ -154,7 +154,7 @@ pub enum BuildRefusal<'a> {
     Findings,
     /// A floor admits no target declaring every id the build paints: [`Lowered::conflicts`].
     Conflicts,
-    /// A refusal no finding makes: a lost scope, or a target that does not resolve.
+    /// A refusal no finding makes: a target that does not resolve, or a lost scope.
     RunLevel(RunLevelMessage),
     /// The finding by which the source's floors refuse the target.
     Floor(&'a Diagnostic),
@@ -162,13 +162,19 @@ pub enum BuildRefusal<'a> {
 
 impl Lowered {
     /// The target the build writes for, or the first refusal `cairn compile` makes before it
-    /// writes: an error finding, a conflicting floor, a lost scope, a target that does not
-    /// resolve, then a floor that rules the target out.
+    /// writes: a target that does not resolve, an error finding, a conflicting floor, a lost
+    /// scope, then a floor that rules the target out.
     ///
     /// # Errors
     ///
     /// The first of those refusals that holds.
     pub fn verdict(&self) -> Result<&ResolvedTarget, BuildRefusal<'_>> {
+        // The command line's fault holds whatever the source says, and pins no version for a lost
+        // scope to be counted at.
+        let target = self
+            .target
+            .as_ref()
+            .map_err(|err| BuildRefusal::RunLevel(unsupported_target(err)))?;
         let errs = self
             .block_ir
             .diagnostics
@@ -191,10 +197,6 @@ impl Lowered {
                 "refusing to certify a partial build",
             )));
         }
-        let target = self
-            .target
-            .as_ref()
-            .map_err(|err| BuildRefusal::RunLevel(unsupported_target(err)))?;
         match &self.floor_refusal {
             Some(refusal) => Err(BuildRefusal::Floor(refusal)),
             None => Ok(target),

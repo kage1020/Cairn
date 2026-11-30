@@ -154,6 +154,30 @@ fn an_unshipped_target_is_refused_beside_the_findings_with_the_ir_kept() {
 }
 
 #[test]
+fn an_unshipped_target_is_refused_beside_an_error_finding_that_answers_no_ir() {
+    let source =
+        "theme t:\n  slot floor -> @oak_planks\nstruct s size=2x2\n  floor mat_slot=nope\n";
+    let compiled = compile(source, Edition::Java, "1.2");
+    assert!(!compiled.ok);
+    assert_eq!(codes(&compiled.diagnostics), [("E_UNRESOLVED_SLOT", 4, 3)]);
+    assert_eq!(
+        compiled.run_level,
+        [RenderedRunLevelMessage {
+            code: None,
+            severity: Severity::Error,
+            line: None,
+            col: None,
+            primary: "unsupported java target `1.2`. did you mean `1.21`? supported targets: \
+                      1.20.4, 1.21, 1.21.4, 26.3, latest"
+                .to_owned(),
+            notes: Vec::new(),
+        }],
+    );
+    assert!(compiled.ir.is_none());
+    assert_eq!(compiled.artifacts, []);
+}
+
+#[test]
 fn a_floor_the_target_is_below_is_a_finding_at_its_line_and_no_run_level_refusal() {
     let source = format!("@cairn 2026.7\n\n@requires version>=1.21\n{BUILD}");
     let compiled = compile(&source, Edition::Java, "1.20.4");

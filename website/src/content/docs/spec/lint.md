@@ -668,7 +668,9 @@ something, and this says a scope the command was asked for did not build at all.
 lowers to air alone did not build either, whatever left it empty: every member deferred or
 refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
 once for the run, naming how many of the requested scopes were lost, by `cairn compile` and by a
-`cairn check --edition E --target V` that runs the same lowering pass.
+`cairn check --edition E --target V` that runs the same lowering pass. A `--target` the edition does
+not ship pins no version, so there is no build at a target to count: both commands then refuse the
+run on the target alone, after the file's findings, whatever those findings are.
 
 `W_PHASE_CONFLICT` is last-wins reported rather than refused. [Compilation
 Model](/spec/compilation/) grants last-wins to local overrides within one phase, which is what an
