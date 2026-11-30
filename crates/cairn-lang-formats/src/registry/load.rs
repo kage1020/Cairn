@@ -238,10 +238,19 @@ impl TargetRegistry for PackView<'_> {
             .targetable
             .iter()
             .position(|version| *version == pinned)?;
+        let bare = BlockState::bare(id);
+        // A version whose palette lists the id but whose map has no form for it refuses the block
+        // as `E_STATE_UNMAPPED`, so it is no target to offer.
         let declares = |version: &&&str| {
             self.blocks
                 .ids_for(version)
                 .is_some_and(|ids| contains(ids, id))
+                && self
+                    .state_maps
+                    .and_then(|maps| maps.at(version))
+                    .is_none_or(|map| {
+                        !matches!(map.resolve(&bare), Err(StateRefusal::Unmapped { .. }))
+                    })
         };
         let until = self.targetable[..at].iter().rev().find(declares);
         let since = self.targetable[at + 1..].iter().find(declares);

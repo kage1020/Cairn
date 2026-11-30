@@ -140,9 +140,9 @@ fn an_id_is_checked_against_the_version_and_not_the_edition() {
             "error[E_UNKNOWN_ID]: `minecraft:skeleton_skull` is not a block in `bedrock 1.21.0`\n  \
              note: `bedrock 1.21.0` spells this block `minecraft:skull`, per the registry \
              pack's alias table\n  \
-             note: the first target that declares `minecraft:skeleton_skull` is bedrock 1.21.40: \
-             build with `--target 1.21.40` or another target that declares it, or declare \
-             `@requires bedrock version>=V`, with V the release that added it (1.21.40 at the \
+             note: the first target that declares `minecraft:skeleton_skull` is bedrock 1.21.60: \
+             build with `--target 1.21.60` or another target that declares it, or declare \
+             `@requires bedrock version>=V`, with V the release that added it (1.21.60 at the \
              latest), so a target without it is refused at the floor\n"
         ),
         "1.21.0 points at its own spelling, then at the first target that has this one: {stderr}",

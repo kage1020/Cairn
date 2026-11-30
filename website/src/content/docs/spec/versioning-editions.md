@@ -425,16 +425,20 @@ release drops. The block tables answer it, so the error names the targets of the
 pinned one on either side that declare the ID: the first after it and the last before it. They are
 the versions the pack carries a table for, not the releases that changed the block: the built-in
 Java tables carry 1.20.4, 1.21, 1.21.4 and 26.3, so `@leaf_litter`, which 1.21.5 added, is first
-declared at 26.3 as far as they say. The fix offered is a `--target` among them. For an ID the
-author named that no earlier target declares, it also offers an `@requires <edition> version>=`
-floor at the release that added it, with the first target as that release's upper bound, so a target
-without the block is refused at the floor instead; an ID the pack chose is the pack's to fix and
-gets no floor. `cairn check --target` is not held to the floors, so it keeps reporting the ID at an
-older target once the floor is declared, where `cairn compile` refuses the target at the floor. Such
-an ID is no typo, so no distance search runs for it: `@pale_oak_planks` on Java 1.21 is answered
-with 1.21.4, not with `dark_oak_planks`. An alias answer still stands beside it, and comes first,
-since both are true: `@skeleton_skull` on Bedrock 1.21.0 is answered with both `skull`, the spelling
-1.21.0 declares, and 1.21.40, the first target that declares `skeleton_skull`.
+declared at 26.3 as far as they say. On Bedrock a target counts only where its state map also has a
+form for the block: one whose palette declares the ID while its map has none refuses the block as
+`E_STATE_UNMAPPED` ([§10.7](#107-java--bedrock-portability)), so it is no target to offer. The fix
+offered is a `--target` among them. For an ID the author named that no earlier target declares, it
+also offers an `@requires <edition> version>=` floor at the release that added it, with the first
+target as that release's upper bound, so a target without the block is refused at the floor instead;
+an ID the pack chose is the pack's to fix and gets no floor. `cairn check --target` is not held to
+the floors, so it keeps reporting the ID at an older target once the floor is declared, where `cairn
+compile` refuses the target at the floor. Such an ID is no typo, so no distance search runs for it:
+`@pale_oak_planks` on Java 1.21 is answered with 1.21.4, not with `dark_oak_planks`. An alias answer
+still stands beside it, and comes first, since both are true: `@skeleton_skull` on Bedrock 1.21.0 is
+answered with both `skull`, the spelling 1.21.0 declares, and 1.21.60, the first target that
+declares `skeleton_skull`. The palette of 1.21.40 lists the block too, but its state map has no form
+for it.
 
 The fourth is a block only the other edition has, which the pinned edition's pack lists as
 `absent` ([§10.7](#a-block-only-the-other-edition-has)). It is not a typo, a rename or a version,

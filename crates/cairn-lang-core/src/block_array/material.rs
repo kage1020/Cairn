@@ -80,8 +80,9 @@ pub trait TargetRegistry {
     }
 
     /// The nearest targetable versions of the pinned target's edition on either side of it that
-    /// declare `id`, asked only for an id the target does not declare; `None` when no other does,
-    /// or no version is pinned.
+    /// declare `id` and whose state map, where the registry keeps one, has a form for it; asked
+    /// only for an id the target does not declare, and `None` when no other version qualifies, or
+    /// no version is pinned.
     fn declared_elsewhere(&self, id: &str) -> Option<DeclaredElsewhere> {
         let _ = id;
         None

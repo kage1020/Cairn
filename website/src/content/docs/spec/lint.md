@@ -1032,9 +1032,10 @@ prints the first few and counts the rest; the payload is where the whole set liv
 and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
 `since` and `until` are the targets of the edition nearest the pinned one that do declare the ID,
-as bare version labels: `since` the first after it and `until` the last before it. They are the
-versions the pack carries a table for, so `since` bounds the release that added an ID rather than
-naming it. Each is absent when no such target is carried, so an ID no version declares has neither
+on Bedrock only those whose state map also has a form for it, as bare version labels: `since` the
+first after it and `until` the last before it. They are the versions the pack carries a table for,
+so `since` bounds the release that added an ID rather than naming it. Each is absent when no such
+target is carried, so an ID no version declares has neither
 ([Versioning and Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
 
 `declared_by` is the other edition, present when the target's pack lists the ID as a block only that
