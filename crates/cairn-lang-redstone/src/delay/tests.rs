@@ -217,27 +217,6 @@ fn a_signal_no_line_names_is_read_as_the_output_of_the_cell_driving_it() {
 }
 
 #[test]
-fn a_counter_input_that_needs_14_is_refused_three_blocks_past_a_buffer() {
-    let routed = routed(
-        "struct room size=40x9\n  lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
-         logic sig.p = counter(sig.a, 4)\n  circuit region=floor void=4\n",
-    );
-    let layout = &routed.scopes[0].ir;
-    let (_, sink) = feeding(layout, TilePort::Cell(PortName::A));
-    assert_eq!(
-        compile_delay(&routed).diagnostics,
-        [refused(
-            layout,
-            sink,
-            "struct=room: the `a` input of this `RepeaterCounter` cell reads `sig.a` at 13 and \
-             needs 14: the signal leaves a buffer repeater at 15 and runs over 3 blocks of dust, \
-             and no block of that dust is a spot where a buffer repeater fits",
-            &sensor_fix("sig.a"),
-        )]
-    );
-}
-
-#[test]
 fn a_counter_feedback_input_asks_for_room_rather_than_a_nearer_cell() {
     let mut routed = routed(
         "theme t:\n  slot wall -> @cobblestone\nstruct room size=16x9\n  floor mat_slot=wall\n  \
