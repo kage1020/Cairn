@@ -84,8 +84,8 @@ title: "11. Lint と制約検証"
 | `E_PARITY_UNSUPPORTED` | 意味メンバーの `mat_slot=`、`theme` のセレクタ行でそのキーワードが割り当てるキーの値、`connect … path=` のいずれかが、もう一方のエディションにしかないブロックに解決され、固定したターゲットのパックがそれを absent に挙げている ([バージョンとエディション](/ja/spec/versioning-editions/#もう一方のエディションにしかないブロック))。または、Bedrock の display のように、もう一方のエディションにしかないエンティティをメンバーが置く ([エンティティ §8.1](/ja/spec/entities/#display))。 |
 | `E_STATE_UNMAPPED` | メンバーや通路の `path=` が作ったブロックステートの形を、固定したターゲットのステートマップが持っていない ([バージョンとエディション §10.7](/ja/spec/versioning-editions/#107-java--bedrock-の可搬性))。 |
 | `E_STATE_DOMAIN` | メンバーが解決したブロックステートのプロパティか値を、固定したターゲットでそのブロックが取らない。ステートリテラルからのもの、メンバーの行が書いたステートのもの、lowering が導いたものがある ([バージョンとエディション](/ja/spec/versioning-editions/#ステートはターゲットでのブロックのステートと照らし合わせる))。 |
-| `E_VERSION_CAP` | `--target`、または言語サーバーが固定したターゲットが、ソースの宣言する `@requires` の下限を下回っている ([バージョンとエディション §10.4](/ja/spec/versioning-editions/))。 |
-| `E_REQUIRES_UNORDERABLE` | `@requires` の下限が、ターゲットのエディションの `DataVersion` 表で位置づけられないバージョンを指している ([バージョンとエディション §10.4](/ja/spec/versioning-editions/))。 |
+| `E_VERSION_CAP` | `--target`、または言語サーバーが固定したターゲットが、ソースの宣言する `@requires` の下限を下回っている ([バージョンとエディション §10.4](/ja/spec/versioning-editions/#宣言した下限は強制される))。 |
+| `E_REQUIRES_UNORDERABLE` | `@requires` の下限が、ターゲットのエディションの `DataVersion` 表で位置づけられないバージョンを指している ([バージョンとエディション §10.4](/ja/spec/versioning-editions/#順序はエディションごとに-dataversion-で決める))。 |
 | `E_REQUIRES_CONFLICT` | `@requires` の下限がエディションの推定範囲より上で、エディションのパックが持つ最新のバージョン以下にあり、下限が認めるどのバージョンも、ビルドが塗るブロックのどれかを欠いている ([バージョンとエディション](/ja/spec/versioning-editions/#下限はレジストリと突き合わせる))。 |
 | `E_INTENDED_TARGET_CAP` | `@intended_targets` が挙げるバージョンが、どれも同じファイルの宣言する下限を下回っている。 |
 | `W_INTENDED_TARGET_CAP` | そのうちの一部だけが下回っている。 |
@@ -294,7 +294,7 @@ struct の回路を組み上げるどのコマンドも、これらを報告し�
 |---|---|
 | `E_LOGIC_UNBOUND_SIGNAL` | `logic` 行、アクチュエーターのバインディング、`assert` が、スコープ内で何も駆動しない信号を挙げている。 |
 | `E_LOGIC_MULTIPLE_DRIVERS` | 2 つのセンサーまたは `logic` 行が 1 つの信号を駆動している。 |
-| `E_LOGIC_CYCLE` | 信号が、それを定義する `logic` 行を通して自分自身に依存している。 |
+| `E_LOGIC_CYCLE` | 信号が、それを定義する `logic` 行を通して自分自身に依存している ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。 |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | `logic` の式が、論理の lowering にセルのない形を取っている。 |
 | `E_LOGIC_NESTING_TOO_DEEP` | `logic` の式の入れ子が、論理の lowering がたどる深さを超えている。 |
 | `W_LOGIC_UNUSED_SIGNAL` | `logic` 行が定義した信号を、何も読まない。 |

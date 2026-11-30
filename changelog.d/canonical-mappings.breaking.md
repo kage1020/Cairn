@@ -1,5 +1,5 @@
-- *(cli)* `cairn info` prints eight rows where it printed seven, the new `respelled` fourth, so a
-  pipeline that reads the rows by position reads one more.
+- *(cli)* `cairn info` prints a new `respelled` row after `edition portability`, so a pipeline
+  that reads the rows by position finds each row after it one line later.
 - *(cli)* A canonical token a pinned version writes under another spelling is counted as that
   spelling, so it no longer bounds `inferred range` nor raises `E_REQUIRES_CONFLICT`, and a Java
   block Bedrock writes as a block of its own counts as `portable` in `edition portability` where it

@@ -796,10 +796,10 @@ contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates the compa
 that is decidable, and the reader makes it for the rest. A file declaring none gets `(none
 declared)` rather than a missing row.
 
-The eight lines go to stdout; what each figure is made of goes to stderr as `note:` lines. A
-pipeline reading the rows sees the same eight lines every time `cairn info` runs to completion. A
-run that does not complete is a different case: a finding refuses the command before any row is
-computed, so stdout is empty rather than short a line.
+The rows go to stdout, one line each; what each figure is made of goes to stderr as `note:` lines.
+A pipeline reading the rows sees the same rows in the same order every time `cairn info` runs to
+completion. A run that does not complete is a different case: a finding refuses the command before
+any row is computed, so stdout is empty rather than short a line.
 
 ### The `registry compatibility` row
 
