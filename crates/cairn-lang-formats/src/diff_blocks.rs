@@ -5,9 +5,9 @@ use std::borrow::Cow;
 use std::slice;
 
 use cairn_lang_core::block_array::BlockArrayIr;
-use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::check::{DiagnosticData, LineStarts};
 use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, diff};
-use cairn_lang_core::{Edition, diagnose_parse_failure, parse};
+use cairn_lang_core::{Diagnostic, Edition, diagnose_parse_failure, parse};
 use serde::Serialize;
 
 use crate::bedrock_structure::frames_as_blocks;
@@ -219,17 +219,31 @@ fn compared_target<'a>(
         }
         Err(BuildRefusal::RunLevel(message)) => Err(DiffBlocksRefusal::RunLevel(message)),
         Err(BuildRefusal::Floor(refusal)) => {
-            let mut message = floor_refusal_message(refusal);
-            message.notes.push(RunLevelNote::note(format!(
-                "`cairn diff-blocks` builds the source at the stamp of `{}`, {} {}, so its \
-                 `@requires` must admit that target",
-                structure.file_name,
-                structure.stamp.edition(),
-                structure.stamp.mc_version(),
-            )));
-            Err(DiffBlocksRefusal::Floor(message))
+            Err(DiffBlocksRefusal::Floor(stamp_refusal(refusal, structure)))
         }
     }
+}
+
+/// `refusal` of the stamp of `structure` as `cairn diff-blocks` reports it: with a fix the command
+/// can take, since it takes no `--target`, and ending with a note naming the stamp.
+fn stamp_refusal(refusal: &Diagnostic, structure: &DecodedStructure) -> RunLevelMessage {
+    let (file, stamp) = (&structure.file_name, &structure.stamp);
+    let (edition, version) = (stamp.edition(), stamp.mc_version());
+    let mut message = floor_refusal_message(refusal);
+    if let Some(DiagnosticData::VersionCap { valid, .. }) = &refusal.data {
+        // `E_VERSION_CAP` ends with its fix, which pins another target.
+        message.notes.pop();
+        let lower = format!("lower this floor to {version} or below");
+        message.notes.push(RunLevelNote::Fix(match valid.first() {
+            Some(lowest) => format!("{lower}, or save `{file}` at {edition} {lowest}"),
+            None => lower,
+        }));
+    }
+    message.notes.push(RunLevelNote::note(format!(
+        "`cairn diff-blocks` builds the source at the stamp of `{file}`, {edition} {version}, so \
+         its floors must admit that target",
+    )));
+    message
 }
 
 /// Each structure of `block_ir` checked by `target`'s backend as `cairn compile` checks it before
