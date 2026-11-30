@@ -305,15 +305,20 @@ fn a_refused_compile_removes_the_directories_it_made_for_out() {
             .expect("run cairn"),
     );
 
+    // The artifact's name is joined onto `--out` with the host's separator.
+    let artifact = Path::new("a/b/c").join("hamlet.litematic");
     assert_eq!(
         (run.code, run.stdout.as_str(), run.stderr.as_str()),
         (
             Some(1),
             "",
-            "error: output filename `a/b/c/hamlet.litematic` collides between scopes \
-             `struct::hamlet` and `site::hamlet`\n  note: rename the site or the struct, or \
-             compile with `--structure-format nbt`, which writes the site as a file per \
-             placement\n"
+            format!(
+                "error: output filename `{}` collides between scopes `struct::hamlet` and \
+                 `site::hamlet`\n  note: rename the site or the struct, or compile with \
+                 `--structure-format nbt`, which writes the site as a file per placement\n",
+                artifact.display(),
+            )
+            .as_str()
         ),
     );
     let mut left: Vec<_> = fs::read_dir(tmp.path())
