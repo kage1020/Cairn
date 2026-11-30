@@ -11,27 +11,30 @@ use crate::intent::{EditIr, IntentModule, Member};
 
 use super::super::material::is_stand_in;
 use super::super::{BlockArrayIr, BlockState, ResolvedMember};
+use super::constraints::at_text;
 
 /// A cell, `(x, y, z)`, in the edited build's coordinates.
 type Cell = (i64, i64, i64);
 
 /// One finding per structure for each member no edit selected whose cells resolve differently in
 /// `edited` than in `written`, `as_written` built without its edits, naming the first such cell
-/// in block-array order.
+/// in block-array order; `overhangs` holds each of `edited`'s structures' roof overhang.
 pub(super) fn edit_ripples(
     edits: &[EditIr],
     as_written: &IntentModule,
     edited: &BlockArrayIr,
     written: &BlockArrayIr,
+    overhangs: &IndexMap<String, u32>,
 ) -> Vec<Diagnostic> {
     let bodies = body_lines(as_written);
     let selected = selected_lines(edits, as_written);
     let mut out = Vec::new();
     for (key, after) in &edited.members {
-        let (Some(before), Some(after_array), Some(before_array)) = (
+        let (Some(before), Some(after_array), Some(before_array), Some(&overhang)) = (
             written.members.get(key),
             edited.structures.get(key),
             written.structures.get(key),
+            overhangs.get(key),
         ) else {
             continue;
         };
@@ -80,7 +83,12 @@ pub(super) fn edit_ripples(
                 .filter(|(_, was, is)| differs(*was, *is))
                 .collect();
             if let Some(first) = changed.first() {
-                out.push(ripple(record, key, changed.len(), *first, &touching));
+                let first = Changed {
+                    at: at_text(first.0, overhang),
+                    was: first.1,
+                    is: first.2,
+                };
+                out.push(ripple(record, key, changed.len(), &first, &touching));
             }
         }
     }
@@ -172,11 +180,18 @@ fn state_text(state: Option<&BlockState>) -> String {
     }
 }
 
+/// The first cell a ripple changed, as an `at=` names it, and what it holds in either build.
+struct Changed<'a> {
+    at: String,
+    was: Option<&'a BlockState>,
+    is: Option<&'a BlockState>,
+}
+
 fn ripple(
     record: &ResolvedMember,
     key: &str,
     count: usize,
-    (cell, was, is): (Cell, Option<&BlockState>, Option<&BlockState>),
+    first: &Changed<'_>,
     touching: &[&EditIr],
 ) -> Diagnostic {
     let name = record
@@ -184,13 +199,13 @@ fn ripple(
         .as_ref()
         .map_or_else(|| record.role.clone(), ToString::to_string);
     let cells = if count == 1 { "cell" } else { "cells" };
-    let (x, y, z) = cell;
     let mut notes = vec![DiagnosticNote {
         span: None,
         message: format!(
-            "first at ({x}, {y}, {z}) of `{key}`, which holds {} as written and {} with the edits",
-            state_text(was),
-            state_text(is),
+            "first at {} of `{key}`, which holds {} as written and {} with the edits",
+            first.at,
+            state_text(first.was),
+            state_text(first.is),
         ),
     }];
     notes.extend(touching.iter().map(|edit| DiagnosticNote {

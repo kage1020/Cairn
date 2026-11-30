@@ -124,7 +124,7 @@ fn lower_to_block_array_within(
         // A `None` is diagnosed, unless its palette is one only a target's pack can size.
         if let Some(lowered) = lower_struct(s, scope, bodies, &mut diagnostics) {
             // First write wins on a duplicate name, as `resolution.scopes` bound the first body.
-            built.keep_first(lowered.array, lowered.members);
+            built.keep_first(lowered.array, lowered.members, lowered.overhang);
         }
     }
 
@@ -144,6 +144,7 @@ fn lower_to_block_array_within(
     let BuiltBodies {
         mut structures,
         members,
+        overhangs,
     } = built;
     report_placement_overlaps(&placed, &mut diagnostics);
     lower_connects(
@@ -185,7 +186,8 @@ fn lower_to_block_array_within(
             registry,
             palette_capacity,
         );
-        let ripples = ripple::edit_ripples(&intent.edits, as_written, &lowered, &written);
+        let ripples =
+            ripple::edit_ripples(&intent.edits, as_written, &lowered, &written, &overhangs);
         lowered.diagnostics.extend(ripples);
         sort_by_position(&mut lowered.diagnostics);
     }
@@ -334,24 +336,27 @@ fn lower_site<'a>(
                     dims,
                 },
             });
-        built.keep_first(lowered.array, lowered.members);
+        built.keep_first(lowered.array, lowered.members, lowered.overhang);
     }
 }
 
-/// The arrays the struct and place bodies lowered to, and the members that built each.
+/// The arrays the struct and place bodies lowered to, the members that built each, and its roof
+/// overhang.
 #[derive(Default)]
 struct BuiltBodies {
     structures: IndexMap<String, BlockArray>,
     members: IndexMap<String, Vec<ResolvedMember>>,
+    overhangs: IndexMap<String, u32>,
 }
 
 impl BuiltBodies {
     /// Keep `array` under its scope key, unless an earlier body holds the key.
-    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>) {
+    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>, overhang: u32) {
         if self.structures.contains_key(&array.source_scope) {
             return;
         }
         self.members.insert(array.source_scope.clone(), members);
+        self.overhangs.insert(array.source_scope.clone(), overhang);
         self.structures.insert(array.source_scope.clone(), array);
     }
 }

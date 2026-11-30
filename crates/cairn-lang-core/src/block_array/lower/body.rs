@@ -73,9 +73,15 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
+    /// The cells of roof the array keeps on each side of the interior along x and z.
+    pub(super) overhang: u32,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one body's passes in the order each reads the one before"
+)]
 pub(super) fn lower_body_to_block_array<'a>(
     body: BodyDescriptor<'a>,
     scope: Option<&'a ScopeResolution>,
@@ -193,6 +199,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         members,
         walls: ctx.wall_column,
         cut,
+        overhang,
     })
 }
 

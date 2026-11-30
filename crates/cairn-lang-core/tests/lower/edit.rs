@@ -312,7 +312,7 @@ fn an_edit_that_parts_two_chests_ripples_into_the_one_it_left() {
         "chest at=inside.back offset=1 y=1",
         "no edit selects `chest@inside.back[0]`, and the edits change its resolved state at 1 cell",
         vec![
-            "first at (6, 1, 2) of `struct::s`, which holds `minecraft:chest[facing=south,type=left]` \
+            "first at 5,1,1 of `struct::s`, which holds `minecraft:chest[facing=south,type=left]` \
              as written and `minecraft:chest[facing=south,type=single]` with the edits",
             "this edit changes a member of the same body",
             "a member's resolved state follows the members around it, as a roof sits on its \
@@ -328,6 +328,61 @@ fn an_edit_that_parts_two_chests_ripples_into_the_one_it_left() {
         edit.span.clone().map(|span| &source[span]),
         Some("edit chest@inside.back[1] set offset=4"),
     );
+}
+
+#[test]
+fn a_ripple_names_its_cell_as_an_at_writes_it_whatever_the_roof_overhang() {
+    let parted = storeroom(
+        "chest at=inside.back offset=1 y=1\n  chest at=inside.back offset=2 y=1",
+        "edit chest@inside.back[1] set offset=4\n",
+    );
+    let firsts: Vec<(u32, Vec<String>)> = ["overhang=0", "overhang=1", "overhang=2"]
+        .into_iter()
+        .map(|overhang| {
+            let out = lowered_with(&parted.replace("overhang=1", overhang), &Rules);
+            let width = out.structures["struct::s"].dims.x;
+            let firsts = out
+                .diagnostics
+                .iter()
+                .map(|d| d.notes[0].message.clone())
+                .collect();
+            (width, firsts)
+        })
+        .collect();
+    let first = "first at 5,1,1 of `struct::s`, which holds \
+                 `minecraft:chest[facing=south,type=left]` as written and \
+                 `minecraft:chest[facing=south,type=single]` with the edits";
+    assert_eq!(
+        firsts,
+        [
+            (7, vec![first.to_owned()]),
+            (9, vec![first.to_owned()]),
+            (11, vec![first.to_owned()]),
+        ],
+    );
+}
+
+#[test]
+fn a_ripple_in_the_ring_of_a_roof_overhang_names_a_negative_coordinate() {
+    let source = storeroom("", "edit walls[0] set height=4\n");
+    let out = without_target(&source);
+    let found: Vec<Finding<'_>> = out
+        .iter()
+        .map(|d| (d.code, slice(&source, d), d.primary.as_str(), notes(d)))
+        .collect();
+    let advice = advice("roof[0]");
+    let expected: Vec<Finding<'_>> = vec![(
+        DiagnosticCode::EditRipple,
+        "roof kind=flat mat_slot=wall overhang=1",
+        "no edit selects `roof[0]`, and the edits change its resolved state at 106 cells",
+        vec![
+            "first at -1,4,-1 of `struct::s`, which holds `minecraft:cobblestone` as written and \
+             none of its blocks with the edits",
+            "this edit changes a member of the same body",
+            &advice,
+        ],
+    )];
+    assert_eq!(found, expected);
 }
 
 #[test]
@@ -374,7 +429,7 @@ fn with_no_target_only_a_ripple_in_where_blocks_stand_is_seen() {
         "roof kind=flat mat_slot=wall overhang=0",
         "no edit selects `roof[0]`, and the edits change its resolved state at 50 cells",
         vec![
-            "first at (1, 4, 1) of `struct::s`, which holds `minecraft:cobblestone` as written and \
+            "first at 1,4,1 of `struct::s`, which holds `minecraft:cobblestone` as written and \
              none of its blocks with the edits",
             "this edit changes a member of the same body",
             "a member's resolved state follows the members around it, as a roof sits on its \
@@ -530,7 +585,7 @@ fn a_ripple_notes_an_edit_of_a_member_that_holds_no_cell() {
         "chest at=inside.back offset=1 y=1",
         "no edit selects `chest@inside.back[0]`, and the edits change its resolved state at 1 cell",
         vec![
-            "first at (6, 1, 2) of `struct::s`, which holds \
+            "first at 5,1,1 of `struct::s`, which holds \
              `minecraft:chest[facing=south,type=left]` as written and \
              `minecraft:chest[facing=south,type=single]` with the edits",
             "this edit changes a member of the same body",
@@ -582,14 +637,14 @@ fn a_def_placed_twice_ripples_once_in_each_structure() {
             (
                 DiagnosticCode::EditRipple,
                 chest,
-                "first at (6, 1, 2) of `site::v::a`, which holds \
+                "first at 5,1,1 of `site::v::a`, which holds \
                  `minecraft:chest[facing=south,type=left]` as written and \
                  `minecraft:chest[facing=south,type=single]` with the edits",
             ),
             (
                 DiagnosticCode::EditRipple,
                 chest,
-                "first at (6, 1, 2) of `site::v::b`, which holds \
+                "first at 5,1,1 of `site::v::b`, which holds \
                  `minecraft:chest[facing=south,type=left]` as written and \
                  `minecraft:chest[facing=south,type=single]` with the edits",
             ),
@@ -622,7 +677,7 @@ fn a_member_an_edit_leaves_unbuildable_ripples_from_the_build_as_written() {
             "no edit selects `pressure_plate@front.outside[0]`, and the edits change its resolved \
              state at 1 cell",
             vec![
-                "first at (3, 0, 5) of `struct::s`, which holds `minecraft:oak_pressure_plate` as \
+                "first at 3,0,5 of `struct::s`, which holds `minecraft:oak_pressure_plate` as \
                  written and none of its blocks with the edits",
                 "this edit changes a member of the same body",
                 &advice,
