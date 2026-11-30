@@ -132,8 +132,10 @@ such as `delay=5`, is `E_INVALID_MEMBER`.
 
 **What it is built from.** Each part has one block to be built from, its tier-1 token ([Materials
 and Themes](/spec/materials-themes/#tier-1-tokens)), and a `mat_slot=` on one is
-`W_IGNORED_ARGUMENT`. What a part stands or hangs on is not checked, as a lever's is not: a part
+`W_IGNORED_ARGUMENT`. What a part stands or hangs on is not refused, as a lever's is not: a part
 with no block under it, or a torch with none behind it, drops as soon as a block update reaches it.
+`cairn check` or `cairn compile` pinned to a target warns of the one as `W_UNSUPPORTED_BLOCK` and
+of the other as `W_NO_ATTACHMENT_FACE` ([Lint](/spec/lint/#constraint-checks)).
 
 **A part and the circuit.** A Tier 0 part is outside the netlist, so nothing reads what it does.
 The two never share a cell: a `circuit` reservation lies under the scope's base plane
@@ -243,10 +245,11 @@ Themes](/spec/materials-themes/#tier-1-tokens)), a piston from `@piston.default`
 `sticky=true`, `@piston.sticky`. No `mat_slot=` chooses among them, so one on it is
 `W_IGNORED_ARGUMENT`.
 
-**What a lever or button hangs on is not checked.** It is written against whatever the wall cell
-holds, and the build does not ask whether that block is one the game lets it hang on. Where no
-`walls` paints that cell, or paints it with a block whose face cannot hold one, the game drops the
-lever or button as soon as a block update reaches it.
+**What a lever or button hangs on is not refused.** It is written against whatever the wall cell
+holds, whether or not that block is one the game lets it hang on. Where no `walls` paints that
+cell, or paints it with a block whose face cannot hold one, the game drops the lever or button as
+soon as a block update reaches it, and `cairn check` or `cairn compile` pinned to a target warns
+`W_NO_ATTACHMENT_FACE` ([Lint](/spec/lint/#constraint-checks)).
 
 **Signal names.** Sensors emit into the `sig.` namespace and actuators read from it, so a name
 outside it can never be read, whether on the left of a `logic` line, in a sensor's `->` tail, or as

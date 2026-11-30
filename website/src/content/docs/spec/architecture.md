@@ -56,8 +56,8 @@ Placement IR        cell coordinates, then actual wire length. Delay and ticks d
 The logic is edition-neutral; the edition cells and the place-and-route result (tiles, timing) are
 edition-specific. **Delay is not carried in the Logic or Netlist IR.** The Placement IR determines
 it: an edition cell fixes the ticks from each of its ports, but there is no wire before routing.
-Nothing lowers the Placement IR to the block-array IR yet
-([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)).
+Each legalized circuit is then laid into the block-array IR, in the layers its `circuit` line
+reserves under the struct ([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)).
 
 ## 3.4 What the split buys
 
