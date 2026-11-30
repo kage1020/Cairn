@@ -881,7 +881,9 @@ once for each wording the editions give it, as an `E_SIM_ASSERTION_FAILED` that 
 whose notes' spans is on a line under that edition's guard, and each edition's errors when every
 edition refuses the source and no error is reported otherwise
 ([Lint](/spec/lint/#113-error-vs-warning)), and `info` reports each edition's own under that
-edition. `cairn synth --experimental-logic-synth` prints each IR on the way.
+edition. The language server runs synthesis alone, since it lays no circuit, and reports what it
+finds where no other error is reported ([Lint](/spec/lint/#materials-and-targets)).
+`cairn synth --experimental-logic-synth` prints each IR on the way.
 
 The phase model ([Compilation Model](/spec/compilation/)) splits the step right after `fixtures` into
 `logic_synth → logic_place → logic_route`, because the I/O port coordinates are not fixed until

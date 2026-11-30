@@ -6,10 +6,36 @@ use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::IntentModule;
 use cairn_lang_core::resolve::resolve;
 use cairn_lang_core::{Edition, Severity};
-use cairn_lang_redstone::{Diagnostic as CircuitDiagnostic, build_circuits};
+use cairn_lang_redstone::{Diagnostic as CircuitDiagnostic, build_circuits, synthesize};
 
 use crate::data_version::{ResolvedTarget, resolve_target};
 use crate::registry::builtin_pack;
+
+/// How far a run builds each struct's circuit for its findings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CircuitStage {
+    /// Synthesis alone, which reads the `logic` lines and bindings, takes no edition and lays
+    /// nothing.
+    Synthesized,
+    /// Every pass, each circuit laid under its struct.
+    Laid,
+}
+
+/// What synthesizing each scope's `logic` lines and bindings finds, or nothing when `found`
+/// holds an error, as [`lay_circuits`] lays nothing then.
+#[must_use]
+pub fn synthesized(
+    ir: &IntentModule,
+    found: impl IntoIterator<Item = Severity>,
+) -> Vec<CircuitDiagnostic> {
+    if found
+        .into_iter()
+        .any(|severity| severity == Severity::Error)
+    {
+        return Vec::new();
+    }
+    synthesize(ir).diagnostics
+}
 
 /// Lay each struct's circuit under it for `edition`, its ids read from `registry`, unless
 /// `built` already holds an error: a member that failed to lower is not there to wire.

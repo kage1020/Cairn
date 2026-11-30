@@ -36,6 +36,12 @@ impl PinnedTarget {
     pub fn version(&self) -> &str {
         self.0.mc_version()
     }
+
+    /// The target as its edition's table resolves it.
+    #[must_use]
+    pub fn resolved(&self) -> &ResolvedTarget {
+        &self.0
+    }
 }
 
 /// A setting the server refused, and the pin the rest of the settings ask for.

@@ -178,7 +178,7 @@ fn a_lowering_finding_every_target_raises_is_reported_as_a_pinned_check_words_it
     let expected: Vec<lsp_types::Diagnostic> = check(&module, &ir, None)
         .iter()
         .chain(&pinned.diagnostics)
-        .map(|d| to_lsp_diagnostic(&uri(), source, &index, d))
+        .map(|d| to_lsp_diagnostic(&uri(), source, &index, &Found::Core(d.clone())))
         .collect();
     assert_eq!(diagnostics, expected);
 }
@@ -271,6 +271,80 @@ fn an_edition_only_its_circuit_refuses_is_left_to_cairn_check() {
             located(&compute_diagnostics(&uri(), source, &Pin::Nothing)),
             [],
             "{source}"
+        );
+    }
+}
+
+/// A lamp lit through a misspelt signal, and two `logic` lines that read each other.
+const MISSPELT_SIGNAL: &str = "\
+theme t:
+  slot f -> @oak_planks
+struct s size=12x10
+  floor mat_slot=f
+  pressure_plate id=p at=inside.front offset=2 y=0 -> sig.step
+  lamp id=l at=inside.back offset=2 y=0 lit_by=sig.open
+  logic sig.open = sig.step and sig.stpe
+  logic sig.x = not sig.y
+  logic sig.y = not sig.x
+";
+
+#[test]
+fn every_pin_reports_what_synthesizing_the_logic_lines_finds() {
+    let source = MISSPELT_SIGNAL;
+    for pin in [
+        Pin::Nothing,
+        Pin::Edition(Edition::Java),
+        Pin::Edition(Edition::Bedrock),
+        java("26.3"),
+        bedrock("1.26.60"),
+    ] {
+        let found = compute_diagnostics(&uri(), source, &pin);
+        assert_eq!(
+            covered(source, &found),
+            [
+                (
+                    "E_LOGIC_UNBOUND_SIGNAL".to_owned(),
+                    "logic sig.open = sig.step and sig.stpe"
+                ),
+                ("E_LOGIC_CYCLE".to_owned(), "logic sig.x = not sig.y"),
+            ],
+            "{pin:?}",
+        );
+        assert_eq!(
+            found
+                .iter()
+                .map(|d| (d.severity, d.message.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    Some(lsp_types::DiagnosticSeverity::ERROR),
+                    "struct=s: `logic` binding references `sig.stpe`, but no sensor emits it and \
+                     no `logic` line defines it in this scope\n\
+                     note: Valid signals in scope: sig.open, sig.step, sig.x, sig.y. Fix: rename \
+                     to a defined signal, or drive `sig.stpe` from a sensor / `logic` line."
+                ),
+                (
+                    Some(lsp_types::DiagnosticSeverity::ERROR),
+                    "struct=s: `logic sig.x = ...` depends on itself through the signal graph\n\
+                     note: Fix: break the cycle by driving one of the signals from a sensor. A \
+                     `latch` or `counter` holds its state inside its own cell, so it stands in \
+                     for a loop of `logic` lines, and one that reads its own output back closes \
+                     the loop again."
+                ),
+            ],
+            "{pin:?}",
+        );
+    }
+}
+
+#[test]
+fn the_logic_lines_are_synthesized_only_once_no_other_error_is_reported() {
+    let source = MISSPELT_SIGNAL.replace("  floor mat_slot=f\n", "  floor mat_slot=g\n");
+    for pin in [Pin::Nothing, Pin::Edition(Edition::Java), java("26.3")] {
+        assert_eq!(
+            covered(&source, &compute_diagnostics(&uri(), &source, &pin)),
+            [("E_UNRESOLVED_SLOT".to_owned(), "floor mat_slot=g")],
+            "{pin:?}",
         );
     }
 }

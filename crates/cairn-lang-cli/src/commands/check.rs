@@ -6,11 +6,9 @@ use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{Edition, Severity, diagnose_parse_failure, lower, parse};
-use cairn_lang_formats::build::circuits::check_circuits;
-use cairn_lang_formats::build::every_edition::refused_by_every_edition;
-use cairn_lang_formats::build::finding::{Finding, Found, render_findings};
-use cairn_lang_formats::build::gate::build_diagnostics;
-use cairn_lang_formats::build::lowering::{CheckLowering, check_lowering};
+use cairn_lang_formats::build::check::{Checked, check_source};
+use cairn_lang_formats::build::circuits::CircuitStage;
+use cairn_lang_formats::build::finding::{Finding, render_findings};
 use cairn_lang_formats::build::run_level::{partial_build, unsupported_target};
 
 use crate::cli::CheckFormat;
@@ -46,38 +44,19 @@ pub(crate) fn run_check(
             return ExitCode::from(1);
         }
     };
-    let ir = lower(&module);
-    // Not `check`, which cannot produce the `@intended_targets` findings.
-    let pin = edition;
-    let CheckLowering {
-        diagnostics: lowering,
+    let Checked {
+        findings: diagnostics,
         dropped_scopes,
         built_scopes,
         unsupported,
-    } = check_lowering(&ir, edition, target);
-    let mut diagnostics: Vec<Found> =
-        build_diagnostics(&module, &ir, pin, &Edition::weighed(pin), lowering)
-            .into_iter()
-            .map(Found::Core)
-            .collect();
-    // A member that failed to lower is not there for the circuit to wire.
-    if !diagnostics.iter().any(|d| d.severity() == Severity::Error) {
-        diagnostics.extend(
-            check_circuits(&ir, edition, target)
-                .into_iter()
-                .map(Found::Circuit),
-        );
-    }
-    if edition.is_none() {
-        let refused = refused_by_every_edition(
-            &module,
-            &ir,
-            diagnostics.iter().map(Found::severity),
-            true,
-            &|edition| format!("raised for `--edition {edition}`"),
-        );
-        diagnostics.extend(refused);
-    }
+    } = check_source(
+        &module,
+        &lower(&module),
+        edition,
+        target,
+        CircuitStage::Laid,
+        &|edition| format!("raised for `--edition {edition}`"),
+    );
     let has_error = diagnostics.iter().any(|d| d.severity() == Severity::Error);
     let lines = LineStarts::new(&source);
 
