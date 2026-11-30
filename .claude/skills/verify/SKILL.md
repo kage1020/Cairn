@@ -19,7 +19,11 @@ cargo test -p cairn-lang-redstone --bench place_and_route
 cargo xtask lint
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features --document-private-items
+git fetch origin canary
 python3 .github/scripts/changelog.py check
+python3 .github/scripts/changelog.py pr --base canary \
+  --head-ref "$(git branch --show-current)" --author "$(git config user.name)" \
+  --title "<the PR title>"
 python3 -m unittest discover -s .github/scripts
 ```
 
@@ -27,6 +31,10 @@ While iterating on one crate, `-p <crate>` on clippy and test is enough. Run the
 before pushing: most crates depend on `cairn-lang-core`, so a core change can break any of them.
 `-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the
 walk over every entry of the built-in Bedrock pack.
+
+`changelog.py pr` is the `Changelog` workflow's check. It reads what the branch has committed
+since `origin/canary`, so run it once the change is committed, with the PR's own title, and `main`
+for `canary` in a hotfix. `check` reads every fragment in the tree, as the release PR's fold does.
 
 Add these when the change reaches them:
 
@@ -46,9 +54,10 @@ Add these when the change reaches them:
   `pnpm test` opens VS Code and skips on Windows. CI runs it on Linux only, as
   `xvfb-run -a pnpm test`, which is also how to run it without a display.
 - `examples/`, `cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats` and its registry packs,
-  `cairn-lang-cli` or `Cargo.lock`: the `Minecraft` workflow's `Examples load in Minecraft Java`
-  check loads every example's `.nbt` in the game at each shipped Java target. To run it, with Java
-  25 (or `--java <path>`) and network access to Mojang: `cargo build -p cairn-lang-cli`, then
+  `cairn-lang-redstone`, `cairn-lang-cli` or `Cargo.lock`: the `Minecraft` workflow's
+  `Examples load in Minecraft Java` check loads every example's `.nbt` in the game at each shipped
+  Java target. To run it, with Java 25 (or `--java <path>`) and network access to Mojang:
+  `cargo build -p cairn-lang-cli`, then
   `python3 .github/scripts/minecraft_load.py --cairn ./target/debug/cairn`.
 - `crates/cairn-lang-formats/registry-data/` or `.github/scripts/extract_registry.py`: the same
   workflow's `Registry tables match the game` check reruns the extraction. Run

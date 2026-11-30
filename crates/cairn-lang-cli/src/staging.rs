@@ -6,6 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::write_path::{Scratch, scratch_paths};
 
 /// What a staged file is going to become, so a failure can name it.
@@ -176,14 +177,7 @@ pub fn blocked_scratch(kind: Kind, final_path: &Path) -> Vec<ScratchBlocked> {
         .filter_map(|scratch| {
             let unlookable = match fs::symlink_metadata(&scratch) {
                 // Under a file where a directory should be, the write reports the real fault.
-                Err(err)
-                    if matches!(
-                        err.kind(),
-                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-                    ) =>
-                {
-                    return None;
-                }
+                Err(err) if is_absent(&err) => return None,
                 Ok(_) => None,
                 Err(err) => Some(err),
             };
