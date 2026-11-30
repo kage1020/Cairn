@@ -70,6 +70,8 @@ cairn compile build.crn --edition bedrock --target 1.21.40
 
 その引数は `facing=out | in`、`half=top | bottom`、`shape=straight | inner_left | inner_right | outer_left | outer_right` で、どれも裸の識別子です。既定値はそれぞれ `out`、`top`、`straight` です。`shape=` の値は階段の 5 つの形で、Java には書いたとおりに書き出します。階段の `shape` ステートを持たない Bedrock のバージョンでは `straight` 以外の形は落ち、その階段はまっすぐに描かれ、`W_INTENT_DEGRADED` が報告されます ([§10.7](/ja/spec/versioning-editions/#107-java--bedrock-の可搬性))。一覧にない識別子は `E_INVALID_MEMBER` になり、その階段は作られません。識別子ではない形の値 (`half="bottom"`、`facing=1`) は読み取れない値として扱います。階段はそのキーの既定値で作られ、その値は `W_IGNORED_ARGUMENT` として報告されます。階段が別の理由で拒否された場合も、この値は報告されます。その際は、どちらにしても階段は作られないという注記が付きます ([Lint §11.3](/ja/spec/lint/#113-エラーと警告の区分))。
 
+軒の帯は、`y=` が示す段に並びます。段は基準面から数え、`level` の下に立つ帯ではその `level` の基準面から数えます ([§4.7](#47-level-によるまとまりと体積の導出))。`y=` がなければ、その基準面そのものに並びます。帯は屋根に合わせて動かないので、本体に直接書いた `y=` のない帯は、軒がどれだけ高くても、壁より下の struct の基準面に並びます。
+
 **棟の向き。** 棟は、敷地 (footprint) の長いほうの水平軸に沿って走ります。正方形の敷地 (`size=WxW`) では `x` 軸を選び、東西方向の棟になります。
 
 **棟の高さ。** 切妻屋根は、壁の上端から `ceil(short_span / 2)` ボクセル立ち上がります。`short_span` は、軒の出で広げた後の `min(dims.x, dims.z)` です。

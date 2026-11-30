@@ -648,7 +648,7 @@ language server shows the entry's own line on hover.
   - **`facing=`.** Which way the stairs face: `out` from the wall or `in` toward it.
   - **`shape=`.** The stairs' shape: `straight`, `inner_left`, `inner_right`, `outer_left` or
     `outer_right`.
-  - **`y=`.** The row the band is on.
+  - **`y=`.** The row the band is on, counted from the base plane: `0`, the base plane, without one.
   - **`waterlogged=`.** `true` or `false` written into the stairs' state, or `auto` to let a water
     `fill` decide. See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
 - **`beam`.** A run of pillar blocks laid along a wall's top row or over an opening. See

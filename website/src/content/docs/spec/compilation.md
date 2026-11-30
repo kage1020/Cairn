@@ -118,6 +118,11 @@ reported as `W_IGNORED_ARGUMENT`. The value is reported even when the stair is r
 reason, with a note saying the stair is not built either way
 ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
+An eave band lies on the row its `y=` names, counted from the base plane, or from the base plane of
+the `level` it stands under ([§4.7](#47-level-grouping-and-volume-derivation)), and on that base
+plane itself without one. It does not follow the roof: a band written directly in the body with no
+`y=` lies on the struct's base plane, below the walls, however high the eaves are.
+
 **Ridge axis.** The ridge runs along the long horizontal axis of the footprint. A square footprint
 (`size=WxW`) ties to `x`, giving an east-west ridge.
 
