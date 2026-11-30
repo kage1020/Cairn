@@ -5,7 +5,8 @@ use indexmap::IndexMap;
 use crate::ast::{Arg, Item, Module, Statement, ThemeRule, ValueKind};
 
 use super::addressing::assign_addresses;
-use super::edit::apply_edits;
+use super::edit::{apply_edits, select_refused};
+use super::guard::{refused_member_lines, without_guards};
 use super::member::{Destination, LabelKey, args_to_map, destination};
 use super::{
     Arguments, AssertIr, DefIr, IntentModule, IntentState, LogicBinding, Member, MemberBody,
@@ -17,6 +18,24 @@ use super::{
 /// its `edit` lines applied.
 #[must_use]
 pub fn lower(module: &Module) -> IntentModule {
+    let mut intent = lower_items(module);
+    apply_edits(&mut intent, &module.edits);
+    if intent.edits.iter().any(|edit| edit.selected.is_empty()) {
+        let refusals = refused_member_lines(&module.items);
+        if !refusals.is_empty() {
+            let unguarded = lower_items(&Module {
+                headers: Vec::new(),
+                items: without_guards(&module.items),
+                edits: Vec::new(),
+            });
+            select_refused(&mut intent, &unguarded, &refusals);
+        }
+    }
+    intent
+}
+
+/// `module`'s items in their [`IntentModule`] form, with none of its `edit` lines applied.
+fn lower_items(module: &Module) -> IntentModule {
     let mut themes = Vec::new();
     let mut defs = Vec::new();
     let mut sites = Vec::new();
@@ -47,7 +66,7 @@ pub fn lower(module: &Module) -> IntentModule {
         }
     }
 
-    let mut intent = IntentModule {
+    IntentModule {
         semantic_level: SemanticLevel::Grouped,
         headers: module.headers.clone(),
         themes,
@@ -56,9 +75,7 @@ pub fn lower(module: &Module) -> IntentModule {
         structs,
         edits: Vec::new(),
         as_written: None,
-    };
-    apply_edits(&mut intent, &module.edits);
-    intent
+    }
 }
 
 fn lower_theme(name: &str, body: &[ThemeRule], span: crate::error::Span) -> ThemeIr {

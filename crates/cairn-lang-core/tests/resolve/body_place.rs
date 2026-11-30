@@ -29,14 +29,14 @@ const STOOL: &str = "theme t:\n  slot post -> @spruce_log\n\n\
                      def stool size=1x1:\n  fill mat_slot=post from=0,0,0 to=0,0,0\n\n";
 
 #[test]
-fn a_use_naming_no_def_is_unresolved_with_the_nearest_name() {
+fn a_use_naming_no_def_is_unresolved_at_its_value_with_the_nearest_name() {
     let src = format!("{STOOL}struct s size=5x5\n  place use=tabel at=1,0,1\n");
     assert_eq!(
         found(&src),
         [
             (
                 DiagnosticCode::UnresolvedPlaceRef,
-                "place use=tabel at=1,0,1",
+                "tabel",
                 "`use=tabel` names no def of this file and none of the furniture library"
                     .to_owned(),
                 vec![

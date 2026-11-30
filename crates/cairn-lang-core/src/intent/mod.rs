@@ -30,7 +30,6 @@ pub use self::keyword_table::{
 };
 pub use self::lower::lower;
 pub(crate) use self::member::ConnectEnd;
-pub(crate) use self::member::args_to_map;
 pub use self::member::{
     Arguments, BodyKind, IntentState, Label, Member, MemberBody, ValueWithSpan,
 };
@@ -104,12 +103,12 @@ impl IntentModule {
         self.edits.iter().map(|edit| edit.span.clone()).collect()
     }
 
-    /// Each member line an `edit` selected, paired with that edit's line, the edits in turn.
+    /// Each member line an `edit` set a key on, paired with that edit's line, the edits in turn.
     pub(crate) fn edited_members(&self) -> Vec<(Span, Span)> {
         self.edits
             .iter()
             .flat_map(|edit| {
-                edit.selected
+                edit.changed
                     .iter()
                     .map(|line| (line.clone(), edit.span.clone()))
             })

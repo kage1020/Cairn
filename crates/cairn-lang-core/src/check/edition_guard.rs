@@ -7,7 +7,9 @@ use crate::ast::{Item, Module, Statement, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
-use crate::intent::{BodyKind, IntentModule, Member, MemberRole, is_escape_hatch_line, role_of};
+use crate::intent::{
+    BodyKind, EditIr, IntentModule, Member, MemberRole, is_escape_hatch_line, role_of,
+};
 
 use super::DiagnosticSink;
 
@@ -15,7 +17,7 @@ pub(super) fn run(module: &Module, ir: &IntentModule, sink: &mut DiagnosticSink)
     for item in &module.items {
         match item {
             Item::Struct { body, .. } | Item::Def { body, .. } | Item::Site { body, .. } => {
-                walk(body, sink);
+                walk(body, &ir.edits, sink);
             }
             Item::Theme { .. } => {}
         }
@@ -73,7 +75,7 @@ fn unguarded_nbt(
     }
 }
 
-fn walk(body: &[Statement], sink: &mut DiagnosticSink) {
+fn walk(body: &[Statement], edits: &[EditIr], sink: &mut DiagnosticSink) {
     for statement in body {
         match statement {
             Statement::EditionGuard {
@@ -82,10 +84,10 @@ fn walk(body: &[Statement], sink: &mut DiagnosticSink) {
                 span,
             } => {
                 for line in children {
-                    check_guarded(line, *edition, span, sink);
+                    check_guarded(line, *edition, span, edits, sink);
                 }
             }
-            Statement::Generic { children, .. } => walk(children, sink),
+            Statement::Generic { children, .. } => walk(children, edits, sink),
             Statement::Logic { .. }
             | Statement::UnboundLogic { .. }
             | Statement::AssertTruth { .. }
@@ -95,8 +97,15 @@ fn walk(body: &[Statement], sink: &mut DiagnosticSink) {
     }
 }
 
-/// One finding per refused line, whatever is indented under it.
-fn check_guarded(line: &Statement, edition: Edition, guard: &Span, sink: &mut DiagnosticSink) {
+/// One finding per refused line, whatever is indented under it, noting each of `edits` that
+/// selects nothing else and would select what goes with the line outside the guard.
+fn check_guarded(
+    line: &Statement,
+    edition: Edition,
+    guard: &Span,
+    edits: &[EditIr],
+    sink: &mut DiagnosticSink,
+) {
     let what = match line {
         Statement::Generic {
             keyword,
@@ -117,10 +126,12 @@ fn check_guarded(line: &Statement, edition: Edition, guard: &Span, sink: &mut Di
                             span,
                         } => {
                             for line in children {
-                                check_guarded(line, *edition, span, sink);
+                                check_guarded(line, *edition, span, edits, sink);
                             }
                         }
-                        logic_or_assert => check_guarded(logic_or_assert, edition, guard, sink),
+                        logic_or_assert => {
+                            check_guarded(logic_or_assert, edition, guard, edits, sink);
+                        }
                     }
                 }
                 return;
@@ -134,6 +145,32 @@ fn check_guarded(line: &Statement, edition: Edition, guard: &Span, sink: &mut Di
         // The parser refuses a guard directly under a guard.
         Statement::EditionGuard { .. } => return,
     };
+    let mut notes = vec![
+        DiagnosticNote {
+            span: Some(guard.clone()),
+            message: "the guard opens here".into(),
+        },
+        DiagnosticNote {
+            span: None,
+            message: "dedent the line out of the guard so that every edition builds it, and \
+                      bind what differs per edition from a `theme NAME_java` and a `theme \
+                      NAME_bedrock`; the guard is for `raw_block`, `raw_fill`, `raw_repeat`, \
+                      `spawn`, the Tier 0 parts `repeater`, `comparator`, `redstone_torch` and \
+                      `redstone_dust`, and an entity's line that writes `nbt={...}`"
+                .into(),
+        },
+    ];
+    notes.extend(
+        edits
+            .iter()
+            .filter(|edit| edit.refused.contains(line.span()))
+            .map(|edit| DiagnosticNote {
+                span: Some(edit.span.clone()),
+                message: "this edit selects this line, or one that goes with it, and changes \
+                          nothing while the line stands under the guard"
+                    .into(),
+            }),
+    );
     sink.push(Diagnostic {
         code: DiagnosticCode::SemanticInEditionGuard,
         span: line.span().clone(),
@@ -141,21 +178,7 @@ fn check_guarded(line: &Statement, edition: Edition, guard: &Span, sink: &mut Di
             "{what} stands under an `@edition {edition}` guard, which holds only the escape-hatch \
              layer: the semantic layer is edition-neutral"
         ),
-        notes: vec![
-            DiagnosticNote {
-                span: Some(guard.clone()),
-                message: "the guard opens here".into(),
-            },
-            DiagnosticNote {
-                span: None,
-                message: "dedent the line out of the guard so that every edition builds it, and \
-                          bind what differs per edition from a `theme NAME_java` and a `theme \
-                          NAME_bedrock`; the guard is for `raw_block`, `raw_fill`, `raw_repeat`, \
-                          `spawn`, the Tier 0 parts `repeater`, `comparator`, `redstone_torch` \
-                          and `redstone_dust`, and an entity's line that writes `nbt={...}`"
-                    .into(),
-            },
-        ],
+        notes,
         data: None,
     });
 }

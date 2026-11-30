@@ -4,10 +4,10 @@
 use crate::ast::EditTarget;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{
-    BodyKind, EditIr, IntentModule, MemberRole, SelectorKeys, ValueWithSpan, args_to_map,
-    edit_may_set, names_an_unknown_keyword, role_of, selector_keys,
+    BodyKind, EditIr, IntentModule, MemberRole, SelectorKeys, ValueWithSpan, edit_may_set,
+    names_an_unknown_keyword, role_of, selector_keys,
 };
-use crate::prose::{and_list, selector_text};
+use crate::prose::{and_list, written_selector_text};
 use crate::suggest::{did_you_mean_note, nearest_match};
 
 use super::DiagnosticSink;
@@ -23,7 +23,8 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
             continue;
         }
         let role = role_of(edit.target.keyword());
-        if edit.selected.is_empty() {
+        // A line refused under a guard draws its own finding, which notes the edit.
+        if edit.selected.is_empty() && edit.refused.is_empty() {
             sink.push(unmatched(ir, edit, &role));
         }
         let refused: Vec<&String> = edit
@@ -44,10 +45,10 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
     }
 }
 
-/// The edit's target as its line spells it, its brackets joined into one.
+/// The edit's target as its line spells it, every attribute it writes in one bracket.
 fn target_text(target: &EditTarget) -> String {
     match target {
-        EditTarget::Selector { keyword, attrs, .. } => selector_text(keyword, &args_to_map(attrs)),
+        EditTarget::Selector { keyword, attrs, .. } => written_selector_text(keyword, attrs),
         EditTarget::Address { address, .. } => address.to_string(),
     }
 }

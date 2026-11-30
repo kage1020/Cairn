@@ -312,6 +312,65 @@ fn a_guard_elsewhere_leaves_an_unguarded_lines_unpinned_verdict_as_it_was() {
 }
 
 #[test]
+fn an_edit_that_would_select_only_a_refused_line_is_noted_on_the_refusal() {
+    let source = struct_with(
+        "  @edition java\n    door id=d side=front at=center\n    \
+         level id=up y=1\n      window side=back offset=2 y=1\n\n\
+         edit door[id=d] set at=left\n\
+         edit level[0].window@back[0] set y=2\n\
+         edit door[id=x] set at=left\n",
+    );
+    let found = diagnose(&source);
+    let reported: Vec<(&str, &str, Vec<&str>)> = found
+        .iter()
+        .map(|d| (d.code.as_str(), slice(&source, d), notes(d)))
+        .collect();
+    let dedent = "dedent the line out of the guard so that every edition builds it, and bind what \
+                  differs per edition from a `theme NAME_java` and a `theme NAME_bedrock`; the \
+                  guard is for `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the Tier 0 parts \
+                  `repeater`, `comparator`, `redstone_torch` and `redstone_dust`, and an entity's \
+                  line that writes `nbt={...}`";
+    let selects = "this edit selects this line, or one that goes with it, and changes nothing \
+                   while the line stands under the guard";
+    assert_eq!(
+        reported,
+        [
+            (
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "door id=d side=front at=center",
+                vec!["the guard opens here", dedent, selects],
+            ),
+            (
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "level id=up y=1",
+                vec!["the guard opens here", dedent, selects],
+            ),
+            (
+                "E_EDIT_UNMATCHED",
+                "door[id=x]",
+                vec![
+                    "an edit selects among the members of every `struct` and `def` body as their \
+                     lines write them, before any edit applies: check each attribute against the \
+                     lines it means, or name one member by its address",
+                    "no `door` member stands in a `struct` or `def` body",
+                ],
+            ),
+        ],
+    );
+    let edits: Vec<Option<&str>> = found[..2]
+        .iter()
+        .map(|d| d.notes[2].span.clone().map(|span| &source[span]))
+        .collect();
+    assert_eq!(
+        edits,
+        [
+            Some("edit door[id=d] set at=left"),
+            Some("edit level[0].window@back[0] set y=2"),
+        ],
+    );
+}
+
+#[test]
 fn a_refused_line_takes_what_is_indented_under_it_along() {
     let source = struct_with(
         "  @edition java\n    level y=1\n      walls mat_slot=f height=2\n      \

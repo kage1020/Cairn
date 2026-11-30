@@ -1610,8 +1610,11 @@ member, and a `logic` or `assert` line, is `E_SEMANTIC_IN_EDITION_GUARD` ([Lint]
 at the outermost such line, taking anything indented under it along. So is a `logic` or `assert`
 line under a guarded line of that layer, which outside a guard would still reach redstone synthesis.
 No build and no other check reads a refused line or what goes with it, so it draws that finding
-alone. A line of that layer in a `site` body is `E_MISPLACED_MEMBER`, with a guard around it or not,
-so a guard there holds nothing that builds.
+alone. An edit that selects nothing else, and would select such a line outside the guard, is not
+`E_EDIT_UNMATCHED` either: the finding carries a note at the edit ([Components, Editing, and
+Multi-building §9.2](/spec/components-editing-sites/#92-editing-model)). A line of that layer in a
+`site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there holds nothing
+that builds.
 
 A pinned build keeps the lines under its own edition's guards and drops the other edition's, with
 the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)),

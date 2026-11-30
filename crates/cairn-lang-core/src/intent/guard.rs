@@ -1,8 +1,11 @@
 //! The lines an `@edition` guard holds that a build reads
 //! (`spec/versioning-editions` "An `@edition` guard holds the escape hatch").
 
-use crate::ast::{Arg, Statement, ValueKind};
+use std::collections::HashMap;
+
+use crate::ast::{Arg, Item, Statement, ValueKind};
 use crate::edition::Edition;
+use crate::error::Span;
 
 use super::{MemberRole, role_of};
 
@@ -52,4 +55,77 @@ pub(crate) fn guarded_lines(
             .filter(move |line| edition.is_none() || !refused_under_guard(line))
             .map(move |line| (edition, line))
     })
+}
+
+/// The line start of each member line a refused guarded line takes along, its own among them,
+/// mapped to the refused line's span.
+pub(super) fn refused_member_lines(items: &[Item]) -> HashMap<usize, Span> {
+    fn visit(line: &Statement, refusal: Option<&Span>, out: &mut HashMap<usize, Span>) {
+        match line {
+            Statement::Generic { children, span, .. } => {
+                if let Some(refusal) = refusal {
+                    out.insert(span.start, refusal.clone());
+                }
+                for child in children {
+                    visit(child, refusal, out);
+                }
+            }
+            Statement::EditionGuard { children, .. } => {
+                for child in children {
+                    let own = refused_under_guard(child).then(|| child.span());
+                    visit(child, refusal.or(own), out);
+                }
+            }
+            Statement::Logic { .. }
+            | Statement::UnboundLogic { .. }
+            | Statement::AssertTruth { .. }
+            | Statement::AssertAlways { .. }
+            | Statement::AssertLatency { .. } => {}
+        }
+    }
+    let mut out = HashMap::new();
+    for item in items {
+        if let Item::Struct { body, .. } | Item::Def { body, .. } | Item::Site { body, .. } = item {
+            for line in body {
+                visit(line, None, &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// `items` with the lines of every `@edition` guard written where the guard stands, those it
+/// refuses among them.
+pub(super) fn without_guards(items: &[Item]) -> Vec<Item> {
+    fn unguarded(body: &[Statement]) -> Vec<Statement> {
+        body.iter()
+            .flat_map(|line| match line {
+                Statement::EditionGuard { children, .. } => unguarded(children),
+                Statement::Generic { .. } => {
+                    let mut line = line.clone();
+                    if let Statement::Generic { children, .. } = &mut line {
+                        *children = unguarded(children);
+                    }
+                    vec![line]
+                }
+                Statement::Logic { .. }
+                | Statement::UnboundLogic { .. }
+                | Statement::AssertTruth { .. }
+                | Statement::AssertAlways { .. }
+                | Statement::AssertLatency { .. } => vec![line.clone()],
+            })
+            .collect()
+    }
+    items
+        .iter()
+        .map(|item| {
+            let mut item = item.clone();
+            if let Item::Struct { body, .. } | Item::Def { body, .. } | Item::Site { body, .. } =
+                &mut item
+            {
+                *body = unguarded(body);
+            }
+            item
+        })
+        .collect()
 }

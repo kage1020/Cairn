@@ -2,7 +2,7 @@
 
 use indexmap::IndexMap;
 
-use crate::ast::{Value, ValueKind};
+use crate::ast::{Arg, Value, ValueKind};
 use crate::ids::windows_device_names_listed;
 use crate::intent::ValueWithSpan;
 
@@ -46,9 +46,26 @@ pub(crate) fn windows_device_name_note(subject: &str, noun: &str, name: &str) ->
 
 /// Render a `KEYWORD[attrs]` selector as the source spells it, attributes in source order.
 pub(crate) fn selector_text(keyword: &str, attrs: &IndexMap<String, ValueWithSpan>) -> String {
+    bracketed(
+        keyword,
+        attrs
+            .iter()
+            .map(|(key, value)| (key.as_str(), &value.value)),
+    )
+}
+
+/// Render a `KEYWORD[attrs]` selector with every attribute its line writes, a repeated key each
+/// time, in one bracket.
+pub(crate) fn written_selector_text(keyword: &str, attrs: &[Arg]) -> String {
+    bracketed(
+        keyword,
+        attrs.iter().map(|arg| (arg.key.as_str(), &arg.value)),
+    )
+}
+
+fn bracketed<'a>(keyword: &str, attrs: impl Iterator<Item = (&'a str, &'a Value)>) -> String {
     let rendered: Vec<String> = attrs
-        .iter()
-        .map(|(key, value)| format!("{key}={}", value_text(&value.value)))
+        .map(|(key, value)| format!("{key}={}", value_text(value)))
         .collect();
     format!("{keyword}[{}]", rendered.join(","))
 }

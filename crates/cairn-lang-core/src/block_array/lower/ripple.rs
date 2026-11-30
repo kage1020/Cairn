@@ -58,7 +58,7 @@ pub(super) fn edit_ripples(
             .iter()
             .filter(|edit| {
                 body.is_some_and(|lines| {
-                    edit.selected.iter().any(|span| lines.contains(&span.start))
+                    edit.changed.iter().any(|span| lines.contains(&span.start))
                 })
             })
             .collect();

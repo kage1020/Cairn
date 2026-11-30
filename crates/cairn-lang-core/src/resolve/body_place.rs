@@ -51,17 +51,21 @@ fn walk(
     }
 }
 
-/// The `E_UNRESOLVED_PLACE_REF` on `member`, whose `use=` names `name`, a def neither of `defs` nor
-/// of the furniture library.
+/// The `E_UNRESOLVED_PLACE_REF` at the `use=` of `member`, which names `name`, a def neither of
+/// `defs` nor of the furniture library.
 fn unresolved(member: &Member, name: &str, defs: &[DefIr]) -> Diagnostic {
     let candidates = defs
         .iter()
         .chain(furniture::defs())
         .map(|def| def.name.as_str());
+    let span = member
+        .arguments
+        .get("use")
+        .map_or(&member.span, |written| &written.span);
     let mut finding = unresolved_ref_diag(
         DiagnosticCode::UnresolvedPlaceRef,
         &format!("`use={name}` names no def of this file and none of the furniture library"),
-        member.span.clone(),
+        span.clone(),
         name,
         candidates,
     );

@@ -128,6 +128,31 @@ fn an_unmatched_selector_offers_the_addresses_its_keyword_stands_at() {
 }
 
 #[test]
+fn an_unmatched_selector_is_quoted_with_every_attribute_its_line_writes() {
+    let src = source("edit window[class=a,class=b] set y=2\n");
+    assert_eq!(
+        found(&src),
+        [
+            finding(
+                "E_EDIT_UNMATCHED",
+                "window[class=a,class=b]",
+                "`edit window[class=a,class=b]` selects no member, so it changes nothing",
+                &[SELECTOR_NOTE, WINDOWS_STAND],
+            ),
+            finding(
+                "E_DUPLICATE_ARG",
+                "class=b",
+                "`class=` is declared more than once",
+                &[
+                    "first declaration here",
+                    "keep the `class=` you mean and delete the other",
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn an_edit_that_selects_a_member_draws_no_finding() {
     let src = source(
         "edit window@front[1] set y=2\n\
@@ -334,5 +359,62 @@ fn a_finding_of_check_on_an_edited_member_line_notes_the_edit() {
     assert_eq!(
         edit.map(|span| &src[span]),
         Some("edit walls[0] set height=4")
+    );
+}
+
+#[test]
+fn an_edit_that_sets_no_key_of_a_member_is_not_noted_on_its_line() {
+    let src = source("edit walls[0] set height=4\nedit walls[0] set id=w\n")
+        .replace("walls mat_slot=wall", "walls");
+    let found = diagnose(&src);
+    assert_eq!(
+        self::found(&src),
+        [
+            finding(
+                "E_MISSING_MATERIAL",
+                "walls height=3",
+                "`walls` has no `mat_slot=`, so it paints nothing",
+                &[
+                    "add `mat_slot=NAME` to the `walls`, naming a slot the applied theme declares",
+                    "this edit changes this member",
+                ],
+            ),
+            finding(
+                "E_EDIT_UNKNOWN_KEY",
+                "w",
+                "an edit does not set `id=`",
+                &[
+                    "an `id=` is what edits and references name a member by, so it is written on \
+                   the member's own line: move it there"
+                ],
+            ),
+        ],
+    );
+    let edit = found[0].notes.last().and_then(|note| note.span.clone());
+    assert_eq!(
+        edit.map(|span| &src[span]),
+        Some("edit walls[0] set height=4")
+    );
+}
+
+#[test]
+fn a_use_an_edit_writes_is_refused_once_at_the_edit_value() {
+    let src = "theme t:\n  slot wall -> @cobblestone\n\n\
+               struct a size=5x5\n  walls mat_slot=wall height=3\n  place use=chair at=1,0,1\n\n\
+               struct b size=5x5\n  walls mat_slot=wall height=3\n  place use=chair at=1,0,1\n\n\
+               edit place[] set use=chiar\n";
+    assert_eq!(
+        found(src),
+        [finding(
+            "E_UNRESOLVED_PLACE_REF",
+            "chiar",
+            "`use=chiar` names no def of this file and none of the furniture library",
+            &[
+                "did you mean `chair`?",
+                "declare a `def` of that name, or name one the furniture library ships: table, \
+                 chair, fireplace, bookcase, crafting_table, furnace, barrel, lectern, wall_torch, \
+                 lantern",
+            ],
+        )],
     );
 }

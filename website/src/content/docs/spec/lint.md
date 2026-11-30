@@ -412,9 +412,14 @@ selects among the members as their lines write them, so an edit is never unmatch
 earlier edit changed the attribute it selects on, and never matches a member only another edit gave
 that attribute. An edit that names a keyword not in the known-keyword table, as its selector's or at
 any step of its address, is `E_UNKNOWN_KEYWORD` alone at that keyword, with the keywords of a
-`struct` or `def` body as its candidates. The rest of an edit is checked as a line is: a key it
-writes twice is `E_DUPLICATE_ARG` and a value of the wrong type is a type mismatch, and a finding
-about a value an edit wrote is reported once at that value, however many members the edit selects.
+`struct` or `def` body as its candidates. An edit that would select only lines refused under an
+`@edition` guard, were they written outside it, is not `E_EDIT_UNMATCHED`: the refused line's
+`E_SEMANTIC_IN_EDITION_GUARD` notes the edit. The rest of an edit is checked as a line is: a key it
+writes twice is `E_DUPLICATE_ARG` and a value of the wrong type is a type mismatch. A finding about
+a value an edit wrote, its type or a name in it that names nothing, is reported once at that value,
+however many members the edit selects. A finding that refuses a member, such as `E_INVALID_MEMBER`,
+is reported on the line of each member it refuses, with a note at each edit that set a key of that
+member ([§9.2](/spec/components-editing-sites/#92-editing-model)).
 
 `W_EDIT_RIPPLE` is raised by block-array lowering, which builds each body with its edits and as
 written and compares them member by member. It leaves out the members an edit selects and those

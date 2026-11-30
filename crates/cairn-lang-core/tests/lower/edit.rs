@@ -511,6 +511,104 @@ fn a_finding_on_a_member_two_edits_change_notes_each_edit() {
     );
 }
 
+#[test]
+fn a_value_no_member_takes_is_refused_at_the_line_of_each_member_an_edit_writes_it_on() {
+    let source = "theme t:\n  slot a -> @oak_planks\n\n\
+                  struct s1 size=5x5:\n  walls mat_slot=a height=3\n\n\
+                  struct s2 size=5x5:\n  walls mat_slot=a height=4\n\n\
+                  edit walls[] set height=x\n";
+    let out = lowered_with(source, &Rules);
+    let refused = |line| {
+        (
+            DiagnosticCode::InvalidMember,
+            line,
+            "walls `height=` must be a positive integer that fits in u32, not identifier `x`",
+            vec![
+                "write `height=N`, where `N` is a positive integer: the walls fill the `N` rows \
+                 above the base row",
+                "this edit changes this member",
+            ],
+        )
+    };
+    assert_eq!(
+        findings(source, &out),
+        [
+            refused("walls mat_slot=a height=3"),
+            refused("walls mat_slot=a height=4")
+        ],
+    );
+    let edits: Vec<Option<&str>> = out
+        .diagnostics
+        .iter()
+        .map(|d| d.notes[1].span.clone().map(|span| &source[span]))
+        .collect();
+    assert_eq!(
+        edits,
+        [
+            Some("edit walls[] set height=x"),
+            Some("edit walls[] set height=x")
+        ],
+    );
+}
+
+#[test]
+fn an_edit_that_sets_no_key_of_a_member_is_not_noted_on_its_refusal() {
+    let source = "theme t:\n  slot a -> @oak_planks\n\n\
+                  struct s size=5x5:\n  walls mat_slot=a height=3\n\n\
+                  edit walls[] set height=3\n\
+                  edit walls[] set id=foo\n\
+                  edit walls[] set height=x\n";
+    let out = lowered_with(source, &Rules);
+    let edits: Vec<Vec<Option<&str>>> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            d.notes
+                .iter()
+                .filter(|note| note.message == "this edit changes this member")
+                .map(|note| note.span.clone().map(|span| &source[span]))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        edits,
+        [vec![
+            Some("edit walls[] set height=3"),
+            Some("edit walls[] set height=x"),
+        ]],
+    );
+}
+
+#[test]
+fn a_ripple_notes_no_edit_that_sets_no_key() {
+    let source = storeroom(
+        "chest at=inside.back offset=1 y=1\n  chest at=inside.back offset=2 y=1",
+        "edit chest@inside.back[1] set offset=4\nedit walls[] set id=w\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    let edits: Vec<(&str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.code.as_str(),
+                d.notes
+                    .iter()
+                    .filter_map(|note| note.span.clone())
+                    .map(|span| &source[span])
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        edits,
+        [(
+            "W_EDIT_RIPPLE",
+            vec!["edit chest@inside.back[1] set offset=4"]
+        )],
+    );
+}
+
 /// Two chests side by side against the back wall, the first of them under a `level` of
 /// `id=up` at `y=0`, then `edits`.
 fn paired_across_a_level(edits: &str) -> String {
