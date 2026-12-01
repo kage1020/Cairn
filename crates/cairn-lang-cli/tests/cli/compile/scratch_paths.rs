@@ -155,9 +155,8 @@ fn a_lock_under_a_file_is_refused_for_its_directory_rather_than_its_scratch_path
             Some(1),
             "",
             format!(
-                "error: lockfile `{}` would be written in `{}`, which is a file, not a \
-                 directory\n  note: give `--lock` a path in a directory, or leave it out to \
-                 write `{}`\n",
+                "error: lockfile `{}` would be written in `{}`, which is not a directory\n  \
+                 note: give `--lock` a path in a directory, or leave it out to write `{}`\n",
                 lock.display(),
                 notes.display(),
                 fixture.lock().display(),
@@ -170,6 +169,45 @@ fn a_lock_under_a_file_is_refused_for_its_directory_rather_than_its_scratch_path
         !fixture.out().exists(),
         "the directory made for `--out` is removed"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lock_in_or_under_a_link_to_nothing_is_refused_for_the_link() {
+    let fixture = Fixture::new(HUT);
+    let gone = fixture.source().with_file_name("gone");
+    std::os::unix::fs::symlink(fixture.source().with_file_name("nowhere"), &gone).expect("symlink");
+    for (dir, why) in [
+        (gone.clone(), "which is not a directory".to_owned()),
+        (
+            gone.join("sub"),
+            format!("and `{}` is not a directory", gone.display()),
+        ),
+    ] {
+        let lock = dir.join("hut.crn.lock");
+        let run = Run::from(compile(
+            &fixture.source(),
+            "java",
+            "latest",
+            &fixture.out(),
+            Some(&lock),
+        ));
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error: lockfile `{}` would be written in `{}`, {why}\n  note: give `--lock` \
+                     a path in a directory, or leave it out to write `{}`\n",
+                    lock.display(),
+                    dir.display(),
+                    fixture.lock().display(),
+                )
+            ),
+        );
+        assert!(!fixture.out().exists(), "{}", dir.display());
+    }
 }
 
 #[test]

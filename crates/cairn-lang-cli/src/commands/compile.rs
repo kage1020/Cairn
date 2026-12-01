@@ -22,7 +22,7 @@ use crate::artifacts::{
     write_artifacts_and_lock,
 };
 use crate::cli::StructureFormat;
-use crate::folders::remove_folders;
+use crate::folders::{nearest_entry, remove_folders};
 use crate::lockfile::{report_previous_target, sensitive_members};
 use crate::name_case::NameCase;
 use crate::pipeline::load_and_lower;
@@ -109,26 +109,38 @@ pub(crate) fn run_compile(
     code
 }
 
-/// Say that the lockfile `lock` of `file` would go in a directory that is not there, which the
-/// compile does not make.
-fn report_missing_lock_dir(file: &Path, lock: &Path) {
+/// Say that the lockfile `lock` of `file` would go in a directory that does not exist, which the
+/// compile does not make, or in or under an entry that is not a directory.
+fn report_unusable_lock_dir(file: &Path, lock: &Path) {
     let (shown, dir) = (lock.display(), lock_dir(lock));
-    let fix = if dir.exists() {
-        eprintln!(
-            "error: lockfile `{shown}` would be written in `{}`, which is a file, not a directory",
-            dir.display(),
-        );
-        "give `--lock` a path in a directory".to_owned()
-    } else {
-        eprintln!(
-            "error: lockfile `{shown}` would be written in `{}`, which does not exist",
-            dir.display(),
-        );
-        format!(
-            "a compile makes its `--out` directory and no other; create `{}`, or give `--lock` a \
-             path in a directory that exists",
-            dir.display(),
-        )
+    let fix = match nearest_entry(dir) {
+        Some(entry) if !entry.is_dir() => {
+            if entry == dir {
+                eprintln!(
+                    "error: lockfile `{shown}` would be written in `{}`, which is not a directory",
+                    dir.display(),
+                );
+            } else {
+                eprintln!(
+                    "error: lockfile `{shown}` would be written in `{}`, and `{}` is not a \
+                     directory",
+                    dir.display(),
+                    entry.display(),
+                );
+            }
+            "give `--lock` a path in a directory".to_owned()
+        }
+        _ => {
+            eprintln!(
+                "error: lockfile `{shown}` would be written in `{}`, which does not exist",
+                dir.display(),
+            );
+            format!(
+                "a compile makes its `--out` directory and no other; create `{}`, or give \
+                 `--lock` a path in a directory that exists",
+                dir.display(),
+            )
+        }
     };
     eprintln!("  note: {fix}{}", leave_out(file));
 }
@@ -214,7 +226,7 @@ fn check_and_write(
         return code;
     }
     if !lock_dir(lock_path).is_dir() {
-        report_missing_lock_dir(file, lock_path);
+        report_unusable_lock_dir(file, lock_path);
         return ExitCode::from(1);
     }
     // Before the lockfile is replaced: it is the only record of what was verified before.

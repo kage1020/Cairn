@@ -67,13 +67,21 @@ impl fmt::Display for CommitFailure {
     }
 }
 
-/// A file that could not be staged, nothing of which is left behind.
+/// Which half of staging failed, so the message names the path the system refused.
+#[derive(Debug, Clone, Copy)]
+enum StageStep {
+    /// Creating the scratch file.
+    Create,
+    /// Writing the file's bytes to it.
+    Write,
+}
+
+/// A file that could not be staged.
 #[derive(Debug)]
 pub struct StageFailure {
     kind: Kind,
+    step: StageStep,
     final_path: PathBuf,
-    /// The scratch path when creating it failed, so the message names the path refused.
-    uncreated: Option<PathBuf>,
     source: io::Error,
 }
 
@@ -81,18 +89,18 @@ impl fmt::Display for StageFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
             kind,
+            step,
             final_path,
-            uncreated,
             source,
         } = self;
         let shown = final_path.display();
-        match uncreated {
-            Some(scratch) => write!(
+        match step {
+            StageStep::Create => write!(
                 f,
                 "creating scratch file `{}` for {kind} `{shown}`: {source}",
-                scratch.display(),
+                Scratch::Staged.of(final_path).display(),
             ),
-            None => write!(f, "writing {kind} `{shown}`: {source}"),
+            StageStep::Write => write!(f, "writing {kind} `{shown}`: {source}"),
         }
     }
 }
@@ -176,7 +184,8 @@ pub fn blocked_scratch(kind: Kind, final_path: &Path) -> Vec<ScratchBlocked> {
         .into_iter()
         .filter_map(|scratch| {
             let unlookable = match fs::symlink_metadata(&scratch) {
-                // Under a file where a directory should be, the write reports the real fault.
+                // Under a file where a directory should be, a later check or the write reports
+                // the real fault.
                 Err(err) if is_absent(&err) => return None,
                 Ok(_) => None,
                 Err(err) => Some(err),
@@ -206,7 +215,8 @@ impl StagedSet {
     ///
     /// # Errors
     ///
-    /// The I/O failure, after removing the scratch file if this call created it.
+    /// The step that failed, after removing the scratch file if this call created it, or warning
+    /// that it was left behind.
     pub fn stage(
         &mut self,
         final_path: &Path,
@@ -216,10 +226,10 @@ impl StagedSet {
         use std::io::Write as _;
 
         let tmp_path = Scratch::Staged.of(final_path);
-        let failure = |uncreated: Option<PathBuf>, source| StageFailure {
+        let failure = |step, source| StageFailure {
             kind,
+            step,
             final_path: final_path.to_path_buf(),
-            uncreated,
             source,
         };
         // `create_new` neither truncates an entry there nor follows a symbolic link.
@@ -227,7 +237,7 @@ impl StagedSet {
             .write(true)
             .create_new(true)
             .open(&tmp_path)
-            .map_err(|err| failure(Some(tmp_path.clone()), err))?;
+            .map_err(|err| failure(StageStep::Create, err))?;
         let result = (|| {
             let mut file = io::BufWriter::new(created);
             write(&mut file)?;
@@ -237,7 +247,7 @@ impl StagedSet {
         })();
         if let Err(err) = result {
             remove_staged(&tmp_path);
-            return Err(failure(None, err));
+            return Err(failure(StageStep::Write, err));
         }
         self.entries.push(Staged {
             kind,

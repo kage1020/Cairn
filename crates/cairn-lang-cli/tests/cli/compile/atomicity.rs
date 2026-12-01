@@ -1,5 +1,5 @@
-//! A failed `cairn compile` leaves the previous build exactly as it was, and a refused one writes
-//! nothing. Each failure is forced by a directory planted where a file or its scratch path goes.
+//! A failed `cairn compile` leaves the previous build exactly as it was, a refused one writes
+//! nothing, and neither leaves a directory it made for `--out`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use crate::check::parity::all_fixtures;
 use crate::common::{
-    Fixture, assert_stream, cairn_in, compile, compile_as, examples_dir, folds_case, nbt_body,
-    snapshot, stderr_of,
+    Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries, examples_dir, folds_case,
+    nbt_body, snapshot, stderr_of,
 };
 
 struct Build {
@@ -279,64 +279,126 @@ fn a_lock_in_a_missing_directory_is_refused_before_anything_is_written() {
     );
     assert_eq!(fs::read(&build.lock).ok(), Some(before_lock));
     assert_eq!(build.scratch(), Vec::<String>::new(), "stderr={stderr}");
-    assert!(!missing.exists(), "no directory is made for the lock");
 }
 
-/// The source of two artifacts `--structure-format litematic` writes to one `hamlet.litematic`.
-const LITEMATIC_COLLISION: &str = "@cairn 2026.06\n\n\
-def box size=3x3:\n  walls mat_slot=w height=2\n\n\
-theme t:\n  slot w -> @stone\n\n\
-site hamlet:\n  place id=a use=box theme=t at=origin\n\n\
-struct hamlet size=3x3\n  walls mat_slot=w height=2\n";
+/// A source of no struct, which builds no artifact and writes only its lockfile.
+const THEME_ONLY: &str = "theme t:\n  slot w -> @stone\n";
 
 #[test]
-fn a_refused_compile_removes_the_directories_it_made_for_out() {
+fn an_out_that_is_a_file_or_lies_under_one_is_refused_before_anything_is_written() {
+    for out in ["notes.txt", "notes.txt/b/c"] {
+        let tmp = TempDir::new().expect("tempdir");
+        fs::write(tmp.path().join("th.crn"), THEME_ONLY).expect("write source");
+        fs::write(tmp.path().join("notes.txt"), "mine").expect("write the file");
+
+        let run = cairn_in(
+            tmp.path(),
+            &["compile", "th.crn", "--edition", "java", "--out", out],
+        );
+
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error: cannot create output directory `{}`: `notes.txt` is not a \
+                     directory\n  note: give `--out` a directory, or a path where one can be \
+                     created\n",
+                    Path::new(out).display(),
+                )
+            ),
+        );
+        assert_eq!(entries(tmp.path()), ["notes.txt", "th.crn"], "{out}");
+    }
+}
+
+#[test]
+fn an_out_that_cannot_be_made_partway_removes_the_directories_made_before_it() {
     let tmp = TempDir::new().expect("tempdir");
-    fs::write(tmp.path().join("col.crn"), LITEMATIC_COLLISION).expect("write source");
-    fs::create_dir(tmp.path().join("a")).expect("make the directory already there");
+    fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
+    // Past the longest file name every host takes.
+    let long = "x".repeat(300);
+    let out = Path::new("a").join("b").join(&long);
 
     let run = cairn_in(
         tmp.path(),
         &[
             "compile",
-            "col.crn",
+            "hut.crn",
             "--edition",
             "java",
-            "--structure-format",
-            "litematic",
             "--out",
-            "a/b/c",
+            out.to_str().expect("a UTF-8 path"),
         ],
     );
 
-    // The artifact's name is joined onto `--out` with the host's separator.
-    let artifact = Path::new("a/b/c").join("hamlet.litematic");
+    assert_eq!(entries(tmp.path()), ["hut.crn"], "stderr={}", run.stderr);
+    fs::create_dir_all(tmp.path().join("a").join("b")).expect("make the directories again");
+    let reason = fs::create_dir(tmp.path().join(&out)).expect_err("the long name is refused");
     assert_eq!(
-        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (run.code, run.stdout.as_str(), run.stderr),
         (
             Some(1),
             "",
             format!(
-                "error: output filename `{}` collides between scopes `struct::hamlet` and \
-                 `site::hamlet`\n  note: rename the site or the struct, or compile with \
-                 `--structure-format nbt`, which writes the site as a file per placement\n",
-                artifact.display(),
+                "error: cannot create output directory `{shown}`: creating `{shown}`: {reason}\n  \
+                 note: give `--out` a directory, or a path where one can be created\n",
+                shown = out.display(),
             )
-            .as_str()
         ),
     );
-    let mut left: Vec<_> = fs::read_dir(tmp.path())
-        .expect("list the directory")
-        .map(|entry| entry.expect("an entry").file_name())
-        .collect();
-    left.sort();
-    assert_eq!(left, ["a", "col.crn"]);
+}
+
+#[test]
+fn a_lock_in_the_out_directory_the_compile_makes_is_written_there() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
+    let lock = Path::new("o").join("x.lock");
+
+    let run = cairn_in(
+        tmp.path(),
+        &[
+            "compile",
+            "hut.crn",
+            "--edition",
+            "java",
+            "--out",
+            "o",
+            "--lock",
+            lock.to_str().expect("a UTF-8 path"),
+        ],
+    );
+
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
+    assert_eq!(entries(&tmp.path().join("o")), ["hut.nbt", "x.lock"]);
+    let written = fs::read_to_string(tmp.path().join(&lock)).expect("read the lockfile");
+    assert!(written.starts_with("lock_schema_version: "), "{written}");
+}
+
+#[test]
+fn a_compile_that_fails_after_staging_removes_the_directories_it_made_for_out() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
+    // The lockfile is committed last, after the artifact, and cannot replace a directory.
+    fs::create_dir(tmp.path().join("hut.crn.lock")).expect("plant the obstruction");
+
+    let run = cairn_in(
+        tmp.path(),
+        &["compile", "hut.crn", "--edition", "java", "--out", "a/b"],
+    );
+
+    assert_eq!(run.code, Some(1), "stderr={}", run.stderr);
     assert!(
-        fs::read_dir(tmp.path().join("a"))
-            .expect("the directory already there stays")
-            .next()
-            .is_none(),
-        "every directory made for `--out` is removed",
+        run.stderr
+            .contains("error: writing lockfile `hut.crn.lock`: "),
+        "the commit fails: {}",
+        run.stderr,
+    );
+    assert_eq!(entries(tmp.path()), ["hut.crn", "hut.crn.lock"]);
+    assert_eq!(
+        entries(&tmp.path().join("hut.crn.lock")),
+        Vec::<String>::new()
     );
 }
 

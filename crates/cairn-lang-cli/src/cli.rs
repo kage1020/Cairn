@@ -264,10 +264,10 @@ pub(crate) enum Command {
             lock\"). Exits 0 on success, 1 on parse, lowering, or I/O failure (including an \
             unsupported `--target`, a state literal outside its block's states, an artifact or a \
             `<source>.lock` linked to the source that would be written over it, a path the file \
-            system cannot tell from the source, or a lockfile in a directory that does not \
-            exist), and 2 when the source file cannot be \
-            located, `--structure-format` is given with `--edition bedrock`, or `--lock` ends in \
-            `.crn` or reaches the source, itself or through its `.tmp` or `.bak` scratch path"
+            system cannot tell from the source, or a lockfile whose directory does not exist or \
+            is a file), and 2 when the source file cannot be located, `--structure-format` is \
+            given with `--edition bedrock`, or `--lock` ends in `.crn` or reaches the source, \
+            itself or through its `.tmp` or `.bak` scratch path"
     )]
     Compile {
         /// Path to the .crn file to compile.
@@ -311,8 +311,8 @@ pub(crate) enum Command {
             long,
             long_help = "Output directory for the generated structure files (`.nbt`, \
                 `.litematic` or `.schem` for Java, `.mcstructure` for Bedrock). Created if \
-                missing, with any directory above it, and removed again when the compile writes \
-                nothing. Defaults to the source file's parent directory"
+                missing, with any missing directory above it; a compile that is refused or fails \
+                removes the directories it made. Defaults to the source file's parent directory"
         )]
         out: Option<PathBuf>,
         /// Lockfile path; defaults to `<source>.lock` next to the source.
@@ -326,8 +326,8 @@ pub(crate) enum Command {
                 (`notes` for `notes.tmp`), or one whose file name ends in `.crn`, is refused with \
                 exit 2 before the source is read, and one the file system cannot tell from the \
                 source with exit 1. The compile makes no directory for it but `--out`: a \
-                `--lock` in a directory that does not exist once `--out` is made, or under a \
-                file, is refused with exit 1 before any file is written"
+                `--lock` whose directory does not exist once `--out` is made, or is a file, is \
+                refused with exit 1 before any file is written"
         )]
         lock: Option<PathBuf>,
     },

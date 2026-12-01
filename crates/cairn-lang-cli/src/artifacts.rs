@@ -24,8 +24,13 @@ use crate::name_case::NameCase;
 use crate::report::report_structure_message;
 use crate::staging;
 
-/// The directory `file`'s artifacts go in, made if missing, with each folder made for it, the
+/// The directory `file`'s artifacts go in, made if missing, with each directory made for it, the
 /// outermost first.
+///
+/// # Errors
+///
+/// The exit code once a source with no parent directory and no `--out`, or an `--out` that cannot
+/// be made, is reported.
 pub(crate) fn prepare_out_dir(
     file: &Path,
     requested: Option<&Path>,
@@ -38,12 +43,13 @@ pub(crate) fn prepare_out_dir(
         return Err(ExitCode::from(1));
     };
     let mut made = Vec::new();
-    if let Err((_, err)) = make_folders(&out_dir, &mut made) {
+    if let Err(failure) = make_folders(&out_dir, &mut made) {
         remove_folders(&made);
         eprintln!(
-            "error: cannot create output directory `{}`: {err}",
+            "error: cannot create output directory `{}`: {failure}",
             out_dir.display(),
         );
+        eprintln!("  note: give `--out` a directory, or a path where one can be created");
         return Err(ExitCode::from(1));
     }
     Ok((out_dir, made))

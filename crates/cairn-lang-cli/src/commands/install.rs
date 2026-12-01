@@ -465,7 +465,7 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             .parent()
             .map(|folder| make_folders(folder, &mut made))
         {
-            Some(Err((folder, err))) => Some(format!("creating `{}`: {err}", folder.display())),
+            Some(Err(failure)) => Some(failure.to_string()),
             _ => staged
                 .stage(&plan.target, Kind::Structure, |file| {
                     file.write_all(&plan.bytes)
