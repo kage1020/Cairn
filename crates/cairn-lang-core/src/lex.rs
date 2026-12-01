@@ -287,12 +287,7 @@ impl<'src> Lexer<'src> {
 
             if self.peek().is_none_or(is_line_break_or_comment) {
                 if self.peek() == Some(b'#') {
-                    while let Some(b) = self.peek() {
-                        if b == b'\n' || b == b'\r' {
-                            break;
-                        }
-                        self.advance();
-                    }
+                    self.skip_comment();
                 }
                 if self.consume_line_break() {
                     continue;
@@ -378,12 +373,7 @@ impl<'src> Lexer<'src> {
                 return;
             }
             if b == b'#' {
-                while let Some(c) = self.peek() {
-                    if c == b'\n' || c == b'\r' {
-                        break;
-                    }
-                    self.advance();
-                }
+                self.skip_comment();
                 continue;
             }
             let start = self.pos;
@@ -689,6 +679,13 @@ impl<'src> Lexer<'src> {
         while self.pos < end {
             self.advance_char();
         }
+    }
+
+    /// Step past the comment at `pos`, whose text may be any character, to its line break.
+    fn skip_comment(&mut self) {
+        let rest = &self.src[self.pos..];
+        let len = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        self.advance_to(self.pos + len);
     }
 
     /// Consume one line break and start the next line; whether there was one.
