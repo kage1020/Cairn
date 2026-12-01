@@ -308,7 +308,7 @@ impl std::fmt::Debug for McStructure<'_> {
 pub fn frames_as_blocks(block_ir: &BlockArrayIr) -> BlockArrayIr {
     let mut saved = block_ir.clone();
     for array in saved.structures.values_mut() {
-        // The writer refuses such an array, and its dims locate no cell of its grid.
+        // Every writer refuses such an array, and its dims do not lay out its grid.
         if array.dims.checked_volume() != Some(array.voxels.len()) {
             continue;
         }
@@ -396,6 +396,9 @@ pub fn prepare_mcstructure<'a>(
             len: entities.len(),
         });
     }
+    // Ahead of the frames: only dims that lay out the grid locate a frame's cell in it.
+    let size = dims_to_i32(&block_array.dims)?;
+    let volume = list_volume(block_array)?;
     let (framed, frame_entities) = hang_frames(block_array, hung, &mut palette, target)?;
     let water = if waterlogged.contains(&true) {
         let water = translate_states(states, &BlockState::bare(WATER_ID), &[])?;
@@ -412,8 +415,6 @@ pub fn prepare_mcstructure<'a>(
         ..
     } = palette;
     let block_palette_len = block_palette.len();
-    let size = dims_to_i32(&block_array.dims)?;
-    let volume = list_volume(block_array)?;
     if let Some((index, len)) = block_array.first_index_outside_palette() {
         return Err(BedrockStructureError::PaletteIndexOutOfRange { index, len });
     }
