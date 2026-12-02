@@ -1385,6 +1385,15 @@ file it names or none: a lock is never a source, and `other.crn` is most likely 
 that a shell completed only as far as the source's name. Its note gives that path with the trailing
 dots and spaces dropped and `.lock` added.
 
+A compile makes the `--out` directory when it is missing, with each missing directory above it,
+before it works out where its files go. A compile refused or failed at any later step removes the
+directories it made, so it leaves no empty directory behind. An `--out` that is a file, or lies
+under one, is refused with exit 1 before any directory is made. A compile makes no other directory,
+so a lock whose directory does not exist once `--out` is made, or is a file, refuses the compile
+with exit 1 before any file is written. Where that directory is a file or lies under one, the note
+says to give `--lock` a path in a directory; otherwise it says to create the directory, or to give
+`--lock` a path in one that exists.
+
 `resolved_ir_hash` is the core of reproducibility: it fixes the IR after macro expansion, default
 filling, and address assignment. The `members` record of each member that built a cell or placed an
 entity, a struct's `circuit` included, carries the address the compiler gave its line ([Syntax
