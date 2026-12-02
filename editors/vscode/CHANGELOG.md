@@ -2,7 +2,7 @@
 
 Extension versions track the Cairn CLI CalVer tag (`YYYY.M.PATCH`). From 2026.12.0, every Cairn release ships one: the `.vsix` is attached to the GitHub release, and the same file is published to the Visual Studio Marketplace and Open VSX.
 
-## [Unreleased]
+## 2026.12.0 — 2026-12-02
 
 ### Added
 

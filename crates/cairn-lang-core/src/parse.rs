@@ -10,13 +10,14 @@ use crate::calver::future_version_note;
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition::Edition;
 use crate::error::{IntContext, LexError, ParseError, Position};
-use crate::lex::{Lexed, Token, TokenKind, lex, lex_deferring};
+use crate::lex::{Lexed, Token, TokenKind, is_ident, lex, lex_deferring};
 use crate::lines::LineStarts;
 use crate::logic_library::{CallSignature, LogicPrimitive, Notation, StageCount, infix_rank_above};
 use crate::prose::{and_list, or_list};
 use crate::suggest::{did_you_mean, nearest_match};
 use crate::version::parse_requirement;
 use indexmap::IndexSet;
+use std::num::NonZeroU32;
 
 mod edit;
 
@@ -233,17 +234,22 @@ pub fn parse(source: &str) -> Result<Module, ParseError> {
     } = lex_deferring(source);
     let mut parser = Parser::new(source, &tokens);
     let parsed = parser.parse_module();
+    let failed_on = parsed.as_ref().err().map(|err| err.position().line);
+    let raw_lines = std::cell::OnceCell::new();
     // No line past the parse failure was read, so its keyword and place say whether it is raw.
     let unread_raw_value = |token: usize| {
-        parsed.as_ref().is_err_and(|err| {
-            tokens[token].position.line > err.position().line && on_raw_value_line(&tokens, token)
-        })
+        let line = tokens[token].position.line;
+        failed_on.is_some_and(|failed| line > failed)
+            && raw_lines
+                .get_or_init(|| raw_value_lines(&tokens))
+                .binary_search(&line)
+                .is_ok()
     };
     let taken = |token: usize| {
         !source[tokens[token].span.clone()]
             .chars()
             .any(|c| c.is_whitespace() && c != ' ')
-            && (parser.raw_values.iter().any(|raw| raw.contains(&token)) || unread_raw_value(token))
+            && (parser.took_raw(token) || unread_raw_value(token))
     };
     if let Some(stray) = deferred.into_iter().find(|d| !taken(d.token)) {
         return Err(stray.error.into());
@@ -254,30 +260,36 @@ pub fn parse(source: &str) -> Result<Module, ParseError> {
     parsed
 }
 
-/// Whether the line holding `tokens[token]` is one the parser reads a raw value from: an `@cairn`
-/// or `@requires` header, or a `requires` line at the top of a `def` or `theme` body.
-fn on_raw_value_line(tokens: &[Token], token: usize) -> bool {
-    let start = tokens[..token]
-        .iter()
-        .rposition(|t| matches!(t.kind, TokenKind::Newline))
-        .map_or(0, |newline| newline + 1);
+/// The lines the parser reads a raw value from, in order: each `@cairn` or `@requires` header, and
+/// each `requires` line at a `def` or `theme` body's own level.
+fn raw_value_lines(tokens: &[Token]) -> Vec<NonZeroU32> {
+    let mut lines = Vec::new();
     let mut depth = 0_i32;
     let mut headers_only = true;
     let mut in_part = false;
     let mut opening = true;
-    let mut first = None;
-    for (index, t) in tokens[..token].iter().enumerate() {
-        match &t.kind {
+    for (index, token) in tokens.iter().enumerate() {
+        match &token.kind {
             TokenKind::Indent => depth += 1,
             TokenKind::Dedent => depth -= 1,
             TokenKind::Newline => opening = true,
             _ if !opening => {}
-            _ if index >= start => {
-                first = Some(index);
-                break;
-            }
             kind => {
                 opening = false;
+                let raw = match kind {
+                    TokenKind::At => {
+                        headers_only
+                            && depth == 0
+                            && is_ident_in(
+                                tokens.get(index + 1).map(|t| &t.kind),
+                                &["cairn", REQUIRES],
+                            )
+                    }
+                    kind => in_part && depth == 1 && is_ident_in(Some(kind), &[REQUIRES]),
+                };
+                if raw {
+                    lines.push(token.position.line);
+                }
                 headers_only &= depth == 0 && matches!(kind, TokenKind::At);
                 if depth == 0 {
                     in_part = is_ident_in(Some(kind), &["def", "theme"]);
@@ -285,17 +297,12 @@ fn on_raw_value_line(tokens: &[Token], token: usize) -> bool {
             }
         }
     }
-    let Some(first) = first else {
-        return false;
-    };
-    match &tokens[first].kind {
-        TokenKind::At => {
-            headers_only
-                && depth == 0
-                && is_ident_in(tokens.get(first + 1).map(|t| &t.kind), &["cairn", REQUIRES])
-        }
-        kind => in_part && depth == 1 && is_ident_in(Some(kind), &[REQUIRES]),
-    }
+    lines
+}
+
+/// Whether `kind` can be a block id's namespace or path: a name, `true` and `false` included.
+fn is_block_id_half(kind: &TokenKind) -> bool {
+    matches!(kind, TokenKind::Ident(_) | TokenKind::Bool(_))
 }
 
 /// Whether `kind` is an identifier spelled as one of `names`.
@@ -349,6 +356,7 @@ struct Parser<'a> {
     /// Open value / expression levels, bounded by [`MAX_NESTING_DEPTH`].
     depth: usize,
     /// Token ranges taken whole as a raw directive value, where a [`TokenKind::Unlexed`] is text.
+    /// They stand in token order and never overlap, which [`Self::took_raw`]'s search relies on.
     raw_values: Vec<std::ops::Range<usize>>,
     /// Whether the body being parsed is an `@edition` guard's own.
     in_guard: bool,
@@ -364,6 +372,14 @@ impl<'a> Parser<'a> {
             raw_values: Vec::new(),
             in_guard: false,
         }
+    }
+
+    /// Whether `token` falls in a range of [`Self::raw_values`].
+    fn took_raw(&self, token: usize) -> bool {
+        let next = self.raw_values.partition_point(|raw| raw.end <= token);
+        self.raw_values
+            .get(next)
+            .is_some_and(|raw| raw.contains(&token))
     }
 
     /// Run `descend` one level deeper, refusing past [`MAX_NESTING_DEPTH`]. Every recursive step
@@ -1709,8 +1725,8 @@ impl<'a> Parser<'a> {
             self.parse_block_id()?
         } else {
             let value = self.parse_value()?;
-            if let ValueKind::Ident(namespace) = &value.kind {
-                self.refuse_a_spaced_block_id(namespace)?;
+            if matches!(value.kind, ValueKind::Ident(_) | ValueKind::Bool(_)) {
+                self.refuse_a_spaced_block_id(&self.source[value.span.clone()])?;
             }
             value
         };
@@ -1720,10 +1736,14 @@ impl<'a> Parser<'a> {
 
     /// Refuse a name and a path a space parts from the `:` between them, which no value is.
     fn refuse_a_spaced_block_id(&self, namespace: &str) -> Result<(), ParseError> {
-        let kind = |offset: usize| self.tokens.get(self.pos + offset).map(|t| &t.kind);
-        let (Some(TokenKind::Colon), Some(TokenKind::Ident(path))) = (kind(0), kind(1)) else {
+        let (Some(colon), Some(path)) = (self.tokens.get(self.pos), self.tokens.get(self.pos + 1))
+        else {
             return Ok(());
         };
+        if colon.kind != TokenKind::Colon || !is_block_id_half(&path.kind) {
+            return Ok(());
+        }
+        let path = &self.source[path.span.clone()];
         Err(ParseError::Syntax {
             position: self.position(),
             message: format!(
@@ -1871,7 +1891,7 @@ impl<'a> Parser<'a> {
         else {
             return false;
         };
-        matches!(name.kind, TokenKind::Ident(_))
+        is_block_id_half(&name.kind)
             && colon.kind == TokenKind::Colon
             && colon.span.start == name.span.end
             && self.tokens.get(self.pos + 2).is_some_and(|path| {
@@ -1886,9 +1906,12 @@ impl<'a> Parser<'a> {
             Ok(id) => id,
             Err(err) => return err,
         };
+        // `@true` and `@false` lex as `@` and a boolean, so neither is a canonical token.
         let repair = match id.strip_prefix("minecraft:") {
-            Some(token) => format!("write its canonical token, `@{token}`"),
-            None => "write a canonical token, as `@stone`".to_owned(),
+            Some(token) if is_ident(token.split('[').next().unwrap_or(token)) => {
+                format!("write its canonical token, `@{token}`")
+            }
+            _ => "write a canonical token, as `@stone`".to_owned(),
         };
         ParseError::Syntax {
             position,
@@ -1909,24 +1932,24 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    /// Read a block id's text, its state literal folded in as a token's is.
+    /// Read the block id [`Self::at_block_id`] found, its state literal folded in as a token's is.
     fn read_block_id(&mut self) -> Result<String, ParseError> {
-        let mut text = self.expect_ident()?;
+        let mut text = self.source[self.tokens[self.pos].span.clone()].to_owned();
+        self.advance();
         self.expect(&TokenKind::Colon)?;
-        let position = self.position();
-        let Some(TokenKind::Ident(path)) = self.peek().map(|t| t.kind.clone()) else {
-            let got = self.next_token_text();
+        let Some(path) = self.peek().filter(|t| is_block_id_half(&t.kind)) else {
             return Err(ParseError::Syntax {
-                position,
+                position: self.position(),
                 message: format!(
-                    "a block id expected a path after `{text}:`, got {got}; a block id is \
-                     `namespace:path`, as `minecraft:stone`"
+                    "a block id expected a path after `{text}:`, got {}; a block id is \
+                     `namespace:path`, as `minecraft:stone`",
+                    self.next_token_text(),
                 ),
             });
         };
-        self.advance();
         text.push(':');
-        text.push_str(&path);
+        text.push_str(&self.source[path.span.clone()]);
+        self.advance();
         if self
             .peek()
             .is_some_and(|t| t.kind == TokenKind::LBracket && t.span.start == self.last_byte())
@@ -2214,11 +2237,13 @@ impl<'a> Parser<'a> {
             return Ok(());
         };
         let namespace = positional.last().filter(|value| {
-            matches!(value.kind, ValueKind::Ident(_)) && value.span.end == colon.span.start
+            matches!(value.kind, ValueKind::Ident(_) | ValueKind::Bool(_))
+                && value.span.end == colon.span.start
         });
-        let path = self.tokens.get(self.pos + 1).filter(|path| {
-            matches!(path.kind, TokenKind::Ident(_)) && path.span.start == colon.span.end
-        });
+        let path = self
+            .tokens
+            .get(self.pos + 1)
+            .filter(|path| is_block_id_half(&path.kind) && path.span.start == colon.span.end);
         if let (Some(namespace), Some(path)) = (namespace, path) {
             let id = &self.source[namespace.span.start..path.span.end];
             return Err(ParseError::Syntax {
