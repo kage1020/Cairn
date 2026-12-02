@@ -248,11 +248,11 @@ Members inside a `level` count in each, at their offset: `walls height=3` writte
 
 **Not every role lowers at a non-zero offset.** `walls`, `door`, `window`, `stair`, `beam`,
 `column`, `arch`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, every sensor and actuator, the
-Tier 0 parts, every entity, `hologram`, `fill`, `raw_block` and `raw_fill`, under a `raw_repeat` or
-not, read `N` as the base their geometry is measured from, except that a `beam` over an opening lies
-where its opening's `level` puts it. A `floor` and a `roof` are planes a struct has one of, and what
-one under a raised `level` builds is reserved for a later extension: under `level y=N` with `N > 0`
-each fires `W_DEFERRED_MEMBER` and lowers to nothing.
+Tier 0 parts, every entity, `hologram`, a `place` in a body, `fill`, `raw_block` and `raw_fill`,
+under a `raw_repeat` or not, read `N` as the base their geometry is measured from, except that a
+`beam` over an opening lies where its opening's `level` puts it. A `floor` and a `roof` are planes a
+struct has one of, and what one under a raised `level` builds is reserved for a later extension:
+under `level y=N` with `N > 0` each fires `W_DEFERRED_MEMBER` and lowers to nothing.
 
 **A member that does not paint does not size the volume.** The `overhang=` of a roof under
 `level y=N` with `N > 0` does not widen the footprint, and its height does not raise `Dims.y`; under
