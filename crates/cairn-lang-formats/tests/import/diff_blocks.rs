@@ -1,9 +1,10 @@
 //! `cairn diff-blocks`' library half: the document a lift compared at its structure's stamp
 //! gives, and which refusal ends a run that compares nothing.
 
-use cairn_lang_core::block_array::Dims;
+use cairn_lang_core::block_array::{BlockState, Dims};
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
+use cairn_lang_formats::bedrock_structure::frames_as_blocks;
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::render_findings;
 use cairn_lang_formats::build::run_level::{RunLevelKind, RunLevelMessage};
@@ -15,8 +16,8 @@ use cairn_lang_formats::import::{
 use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
-    admitted_versions, array_of, compile_source, examples, examples_dir, litematic_bytes,
-    lower_source,
+    admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
+    far_corner, ir_of, item_frame_at, litematic_bytes, lower_source,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -291,6 +292,30 @@ fn a_bedrock_item_frame_is_compared_as_the_block_it_is_saved_as() {
             &serde_json::json!([]),
         ),
     );
+}
+
+#[test]
+fn frames_as_blocks_leaves_an_array_whose_grid_disagrees_with_its_dims_as_it_is() {
+    let mut framed = array_of("framed", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    framed.entities.push(item_frame_at((0, 0, 0)));
+    let mut tried = Vec::new();
+    for (label, mut array) in disagreeing_grids() {
+        let (x, y, z) = far_corner(array.dims);
+        // A frame at a cell its dims do not locate is never collected, guard or no guard.
+        if array.dims.index(x, y, z).is_none() {
+            continue;
+        }
+        tried.push(label);
+        array.entities.push(item_frame_at((x, y, z)));
+        let mut ir = ir_of(array);
+        ir.structures
+            .insert(framed.source_scope.clone(), framed.clone());
+        let mut expected = ir.clone();
+        let saved = &mut expected.structures[&framed.source_scope];
+        saved.voxels[0] = saved.palette.intern(BlockState::bare("minecraft:frame"));
+        assert_eq!(frames_as_blocks(&ir), expected, "{label} grid");
+    }
+    assert_eq!(tried, ["short", "long"]);
 }
 
 #[test]

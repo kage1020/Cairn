@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use cairn_lang_core::block_array::{
-    BlockArray, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, Palette,
-    PaletteIndex, lower_to_block_array,
+    BlockArray, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, Entity, EntityData,
+    Face, Palette, PaletteIndex, lower_to_block_array,
 };
 use cairn_lang_core::resolve::{DroppedIntent, declared_version_floors, versions_satisfying};
 use cairn_lang_core::{Edition, Severity, lower, parse, resolve};
@@ -422,6 +422,60 @@ pub fn ir_of(array: BlockArray) -> BlockArrayIr {
         walkways: IndexMap::new(),
         members: IndexMap::new(),
         diagnostics: Vec::new(),
+    }
+}
+
+/// `dims` over `voxels` air voxels, under `struct::grid`.
+pub fn grid(dims: Dims, voxels: usize) -> BlockArray {
+    BlockArray {
+        dims,
+        palette: Palette::new_with_air(),
+        voxels: vec![PaletteIndex::AIR; voxels],
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: "struct::grid".to_owned(),
+        derived: Vec::new(),
+    }
+}
+
+/// Grids of air that disagree with their dims, each under its label: `short` and `long` of 2×2×2,
+/// `empty with voxels` with no layer, and `overflowing`, whose voxel count overflows a `usize`.
+pub fn disagreeing_grids() -> [(&'static str, BlockArray); 4] {
+    let small = Dims { x: 2, y: 2, z: 2 };
+    // Each axis fits an `i32`, and the product overflows `usize`.
+    let huge = Dims {
+        x: 2_000_000_000,
+        y: 2_100_000_000,
+        z: i32::MAX.cast_unsigned(),
+    };
+    [
+        ("short", grid(small, 3)),
+        ("long", grid(small, 100)),
+        ("empty with voxels", grid(Dims { x: 2, y: 0, z: 3 }, 1)),
+        ("overflowing", grid(huge, 0)),
+    ]
+}
+
+/// The cell of `dims` farthest from the origin, at 0 on an axis of no cells.
+pub fn far_corner(dims: Dims) -> (u32, u32, u32) {
+    (
+        dims.x.saturating_sub(1),
+        dims.y.saturating_sub(1),
+        dims.z.saturating_sub(1),
+    )
+}
+
+/// An empty item frame facing north at `cell`.
+pub fn item_frame_at(cell: (u32, u32, u32)) -> Entity {
+    Entity {
+        id: "minecraft:item_frame".to_owned(),
+        pos: (f64::from(cell.0), f64::from(cell.1), f64::from(cell.2)),
+        block_pos: cell,
+        data: EntityData::ItemFrame {
+            facing: Face::North,
+            item: None,
+        },
+        nbt: None,
     }
 }
 

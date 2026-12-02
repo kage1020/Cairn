@@ -440,13 +440,13 @@ fn a_region_of_only_air_is_left_out_with_its_loss_and_still_takes_its_name() {
         &["minecraft:stone"],
         &[1],
     );
-    let bytes = litematic_bytes(&[("Box", (0, 0, 0), &air), ("Box", (3, 0, 0), &stone)]);
+    let bytes = litematic_bytes(&[("Box", (0, 0, 0), &air), ("box", (3, 0, 0), &stone)]);
     let import = imported(&bytes, ImportFormat::Litematic, "pair.litematic");
     assert_eq!(
         import.transliteration.source,
         format!(
             "{}\n\
-             # region `Box`, its minimum corner at 3,0,0 of the schematic\n\
+             # region `box`, its minimum corner at 3,0,0 of the schematic\n\
              struct box_2 size=1x1\n  \
                raw_block mat=minecraft:stone at=0,0,0 origin=imported\n",
             header(

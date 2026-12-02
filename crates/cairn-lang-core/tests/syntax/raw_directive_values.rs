@@ -1,11 +1,16 @@
 //! `@cairn`, `@requires` and a part's `requires` take raw text to end of line; anywhere else the
 //! same text is refused with the error [`lex`] reports.
 
-use cairn_lang_core::ast::Header;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
+
+use cairn_lang_core::ast::{Header, Item, Module};
 use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::error::ParseError;
 use cairn_lang_core::lex::lex;
 use cairn_lang_core::{check, lower, parse};
+
+use crate::pos;
 
 /// The body under every header fixture, so the header is the only variable.
 const BODY: &str = "\ntheme t:\n  slot wall -> @stone\n";
@@ -75,6 +80,20 @@ fn an_unlexable_requires_value_is_a_floor_that_declares_nothing() {
             "{source:?}: {found:?}",
         );
     }
+}
+
+#[test]
+fn every_unlexable_raw_value_of_a_source_is_taken_whole() {
+    let source = "@cairn 2026.6+build\n@requires version~=1.21\ntheme t:\n  requires \
+                  version>=1.21+x\n  slot wall -> @stone\n";
+    assert_eq!(
+        codes(source),
+        [
+            DiagnosticCode::InvalidCairnVersion,
+            DiagnosticCode::InvalidRequires,
+            DiagnosticCode::InvalidRequires,
+        ]
+    );
 }
 
 /// A raw value is text, so a `{` after its `=` opens no compound the lexer could refuse.
@@ -203,6 +222,11 @@ fn a_parse_error_ahead_of_a_raw_value_is_the_error_reported() {
             "def d size=3x3:\n  window size=\n    floor\n  requires version~=1.21\n",
             (2, 15, "unexpected end of line in value position"),
         ),
+        (
+            "def d size=3x3:\n  window size=\n  requires version~=1.21\n  requires \
+             version>=1.21+x\n",
+            (2, 15, "unexpected end of line in value position"),
+        ),
     ] {
         let (line, col, message) = expected;
         assert_eq!(
@@ -261,4 +285,67 @@ fn a_stray_past_a_raw_value_behind_a_parse_error_is_refused() {
             "{source:?}"
         );
     }
+}
+
+/// How long a parse may run before its test fails.
+const DEADLINE: Duration = Duration::from_secs(30);
+
+/// `parse(source)` on a thread of its own, so a parse of `what` that runs past [`DEADLINE`] fails
+/// the test.
+fn parsed_in_time(what: &str, source: String) -> Result<Module, ParseError> {
+    let (tx, rx) = mpsc::channel();
+    let parsing = std::thread::spawn(move || {
+        let _ = tx.send(parse(&source));
+    });
+    match rx.recv_timeout(DEADLINE) {
+        Ok(parsed) => parsed,
+        Err(RecvTimeoutError::Timeout) => panic!("{what} were not parsed within {DEADLINE:?}"),
+        Err(RecvTimeoutError::Disconnected) => match parsing.join() {
+            Err(payload) => std::panic::resume_unwind(payload),
+            Ok(()) => panic!("the parsing thread ended without a result"),
+        },
+    }
+}
+
+/// Lines enough that a debug build's parse taking time quadratic in them runs past [`DEADLINE`]
+/// several times over.
+const LINES: usize = 400_000;
+
+/// A `def` floor whose value the lexer cannot read.
+const FLOOR: &str = "  requires version~=1.21\n";
+
+#[test]
+fn many_unlexable_floors_parse_in_less_than_quadratic_time() {
+    let floors = FLOOR.repeat(LINES);
+    let module =
+        parsed_in_time("floors", format!("def d size=3x3:\n{floors}")).expect("each floor is raw");
+    let [Item::Def { requires, .. }] = &module.items[..] else {
+        panic!("expected one `def`, got {:?}", module.items);
+    };
+    assert_eq!(requires.len(), LINES);
+}
+
+#[test]
+fn many_unlexable_headers_parse_in_less_than_quadratic_time() {
+    let headers = "@requires version~=1.21\n".repeat(LINES);
+    let module = parsed_in_time("headers", format!("{headers}struct s size=3x3\n"))
+        .expect("each header is raw");
+    assert_eq!(module.headers.len(), LINES);
+}
+
+#[test]
+fn many_unlexable_floors_past_a_parse_failure_are_refused_in_less_than_quadratic_time() {
+    let floors = FLOOR.repeat(LINES);
+    let err = parsed_in_time(
+        "floors past a parse failure",
+        format!("def d size=3x3:\n  window size=\n{floors}"),
+    )
+    .expect_err("`size=` needs a value");
+    assert_eq!(
+        (err.position(), err.user_message()),
+        (
+            pos(2, 15),
+            "unexpected end of line in value position".to_owned()
+        ),
+    );
 }
