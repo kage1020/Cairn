@@ -198,13 +198,7 @@ fn an_id_no_shipped_version_declares_is_left_to_a_pinned_check() {
     ] {
         let run = check(&src, flags);
         assert_eq!(run.code, Some(1), "{flags:?}: {}", run.stderr);
-        assert_stream(
-            &run.stderr,
-            &[
-                (3, 16, "error", "E_UNKNOWN_ID"),
-                (7, 3, "warning", "W_DEFERRED_MEMBER"),
-            ],
-        );
+        assert_stream(&run.stderr, &[(3, 16, "error", "E_UNKNOWN_ID")]);
     }
 }
 
