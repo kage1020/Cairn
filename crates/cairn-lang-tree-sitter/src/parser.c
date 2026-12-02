@@ -11042,7 +11042,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_cairn(void) {
     .max_reserved_word_set_size = 7,
     .metadata = {
       .major_version = 234,
-      .minor_version = 11,
+      .minor_version = 12,
       .patch_version = 0,
     },
   };
