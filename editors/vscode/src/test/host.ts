@@ -1,13 +1,28 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { extensions } from "vscode";
+import {
+  OpenDialogOptions,
+  Uri,
+  commands,
+  extensions,
+  window,
+  workspace,
+} from "vscode";
+import type { ReportShown } from "../extension";
+import type { DiffBlocks, ServerEvent, ShowInfo } from "./server-event";
 
 const EXTENSION_ID = "kage1020.cairn-lang";
 const ACTIVATION_TIMEOUT_MS = 30_000;
+const PIN_TIMEOUT_MS = 30_000;
 
 /**
  * Waits for the `.crn` document the window opened with to activate the
- * extension, then stops its language client through `deactivate`.
+ * extension, runs `cairn.setTarget` with the edition and version
+ * `CAIRN_TEST_SET_TARGET` holds as JSON, runs `Cairn: Show Info` as the
+ * `ShowInfo` `CAIRN_TEST_SHOW_INFO` holds as JSON says, and `Cairn: Diff
+ * Blocks` as the `DiffBlocks` `CAIRN_TEST_DIFF_BLOCKS` holds says, then stops
+ * its language client through `deactivate`.
  */
 export async function run(): Promise<void> {
   const extension = extensions.getExtension(EXTENSION_ID);
@@ -23,6 +38,45 @@ export async function run(): Promise<void> {
     }
     await setTimeout(100);
   }
+  const asked = process.env.CAIRN_TEST_SET_TARGET;
+  if (asked) {
+    const [edition, version] = JSON.parse(asked) as [string, string];
+    await commands.executeCommand("cairn.setTarget", edition, version);
+    // A refused command writes nothing, so no new pin is coming.
+    if (workspace.getConfiguration("cairn").get("target") === version) {
+      await pinReached(version);
+    }
+  }
+  const showInfo = process.env.CAIRN_TEST_SHOW_INFO;
+  if (showInfo) {
+    const { to, editor } = JSON.parse(showInfo) as ShowInfo;
+    if (editor) {
+      const language = editor === "untitled" ? "cairn" : "plaintext";
+      await window.showTextDocument(
+        await workspace.openTextDocument({ language, content: "" }),
+      );
+    }
+    writeShown(to, await commands.executeCommand<ReportShown>("cairn.showInfo"));
+  }
+  const diffBlocks = process.env.CAIRN_TEST_DIFF_BLOCKS;
+  if (diffBlocks) {
+    const { to, structure, dialog } = JSON.parse(diffBlocks) as DiffBlocks;
+    if (dialog) {
+      const { shown, filters } = await withOpenDialog(
+        dialog === "pick" ? [Uri.file(structure)] : undefined,
+        () => commands.executeCommand<ReportShown>("cairn.showDiffBlocks"),
+      );
+      writeShown(to, shown, filters);
+    } else {
+      writeShown(
+        to,
+        await commands.executeCommand<ReportShown>(
+          "cairn.showDiffBlocks",
+          Uri.file(structure),
+        ),
+      );
+    }
+  }
   const main = join(extension.extensionPath, extension.packageJSON.main);
   const loaded = require.cache[require.resolve(main)];
   if (!loaded) {
@@ -32,4 +86,75 @@ export async function run(): Promise<void> {
   // kill the stand-in before it records shutdown and exit.
   const { deactivate } = loaded.exports as typeof import("../extension");
   await deactivate();
+}
+
+/**
+ * Writes what a report command did to `to`, as `{ opened?, message?, filters? }`
+ * JSON, with the filters its open dialog offered.
+ */
+function writeShown(
+  to: string,
+  shown: ReportShown,
+  filters?: OpenDialogOptions["filters"],
+): void {
+  writeFileSync(
+    to,
+    JSON.stringify({
+      opened: shown.opened?.getText(),
+      message: shown.message,
+      filters,
+    }),
+  );
+}
+
+/**
+ * Runs `command` with `window.showOpenDialog` answering `picked`, and returns
+ * what it did and the filters the dialog was asked to offer.
+ */
+async function withOpenDialog(
+  picked: Uri[] | undefined,
+  command: () => Thenable<ReportShown>,
+): Promise<{ shown: ReportShown; filters?: OpenDialogOptions["filters"] }> {
+  const stubbed = window as { showOpenDialog: typeof window.showOpenDialog };
+  const showOpenDialog = stubbed.showOpenDialog;
+  let filters: OpenDialogOptions["filters"];
+  stubbed.showOpenDialog = async (options) => {
+    filters = options?.filters;
+    return picked;
+  };
+  try {
+    return { shown: await command(), filters };
+  } finally {
+    stubbed.showOpenDialog = showOpenDialog;
+  }
+}
+
+/**
+ * Waits until a stand-in records a configuration change that pins `target`,
+ * so the client is not stopped before the change reaches it.
+ */
+async function pinReached(target: string): Promise<void> {
+  const record = process.env.CAIRN_TEST_RECORD;
+  if (!record) {
+    throw new Error("CAIRN_TEST_RECORD names no record to read the pin from");
+  }
+  const deadline = Date.now() + PIN_TIMEOUT_MS;
+  for (;;) {
+    const reached = readFileSync(record, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .some((line) => {
+        const event = JSON.parse(line) as ServerEvent;
+        return "pin" in event && event.pin.target === target;
+      });
+    if (reached) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `no stand-in received a pin of ${target} within ${PIN_TIMEOUT_MS / 1_000} s`,
+      );
+    }
+    await setTimeout(100);
+  }
 }

@@ -1,20 +1,39 @@
 //! Painting an eave `stair` member.
 
+use std::convert::Infallible;
+
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 
-use crate::block_array::PaletteIndex;
 use crate::block_array::args::{
     NonNegRead, diag_deferred_member_noted, diag_invalid_member, ident_or_ignore,
     nonneg_int_or_refuse,
 };
+use crate::block_array::geometry::{Declared, outer_face};
 use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
-use crate::block_array::roof::{Cardinal, STAIR_BASE_ID, StairShape, shed_high_side, stair_state};
+use crate::block_array::roof::{
+    STAIR_BASE_ID, StairShape, inward_compass, shed_high_side, stair_state,
+};
+use crate::block_array::{Bbox, Compass, PaletteIndex};
 
 use super::canvas::{MemberCanvas, ScopePalette};
-use super::members::{StructCtx, resolve_member_state, side_name, side_of, unplaced_walls_note};
-use super::roof_fill::{GeometryMemberDescription, geometry_material_id};
+use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
+use super::members::{
+    MemberState, StructCtx, resolve_member_state, side_name, side_of, unplaced_walls_note,
+};
+use super::waterlogged::{
+    WrittenWaterlogged, keep_waterlogged, read_waterlogged, waterlogged_state,
+};
+
+/// The `shape=` values an eave stair takes, in the order Minecraft lists a stair's shapes.
+const STAIR_SHAPES: [&str; 5] = [
+    "straight",
+    "inner_left",
+    "inner_right",
+    "outer_left",
+    "outer_right",
+];
 
 /// The note on a stair refused for its `kind=`, naming the one kind there is.
 const STAIR_KINDS: &str = "write `kind=stairs`, the one stair kind: a band of stairs in the \
@@ -37,14 +56,22 @@ pub(super) fn fill_stair(
             None
         })
     };
+    let facing = ident("facing", "`out` or `in`", "out");
+    let half = ident("half", "`top` or `bottom`", "top");
+    let shape = ident(
+        "shape",
+        "`straight`, `inner_left`, `inner_right`, `outer_left`, or `outer_right`",
+        "straight",
+    );
+    let waterlogged = read_waterlogged(member).unwrap_or_else(|argument| {
+        unread.push((argument, "auto"));
+        None
+    });
     let states = EaveStates {
-        facing: ident("facing", "`out` or `in`", "out"),
-        half: ident("half", "`top` or `bottom`", "top"),
-        shape: ident(
-            "shape",
-            "`straight`, `outer_left`, or `outer_right`",
-            "straight",
-        ),
+        facing,
+        half,
+        shape,
+        waterlogged,
     };
     let built = draw_eave_band(member, states, y_offset, ctx, palette, canvas, diagnostics);
     for (argument, default) in unread {
@@ -60,12 +87,13 @@ pub(super) fn fill_stair(
     }
 }
 
-/// The eave's `facing`, `half` and `shape` identifiers; `None` takes the default.
+/// The eave's `facing`, `half`, `shape` and `waterlogged` as written; `None` takes the default.
 #[derive(Debug, Clone, Copy)]
 struct EaveStates<'m> {
     facing: Option<&'m str>,
     half: Option<&'m str>,
     shape: Option<&'m str>,
+    waterlogged: Option<WrittenWaterlogged<'m>>,
 }
 
 /// [`fill_stair`]'s refusals and paint; whether the band was drawn.
@@ -87,37 +115,51 @@ fn draw_eave_band(
     let Some((facing, half, shape)) = states.block_states(member, side, diagnostics) else {
         return false;
     };
+    let waterlogged = match waterlogged_state(member, states.waterlogged) {
+        Ok(kept) => kept,
+        Err(refusal) => {
+            diagnostics.push(*refusal);
+            return false;
+        }
+    };
     let Some(y_world) = eave_row(member, y_offset, ctx, diagnostics) else {
         return false;
     };
-    let resolved = resolve_member_state(
+    let resolved = match resolve_member_state(
         member,
         ctx.scope,
         ctx.registry,
         diagnostics,
         ctx.theme_missing,
-    );
-    let stair_id = geometry_material_id(
+    ) {
+        MemberState::Bound(state) => Some(state),
+        MemberState::Unbound => None,
+        MemberState::Refused => return false,
+    };
+    let Ok(stair_id) = geometry_material_id(
         member,
         ctx.scope,
+        ctx.registry,
         resolved.as_ref(),
-        STAIR_BASE_ID,
+        || Ok::<_, Infallible>(STAIR_BASE_ID.to_owned()),
         &GeometryMemberDescription {
             subject: "eave `stair`".to_owned(),
             states_from: "its own arguments",
             // `eave_kind_is_stairs` has refused any other `kind=`.
-            requires_stair: true,
+            requires: Some(Family::Stair),
         },
         diagnostics,
     );
-    let idx = palette.intern(stair_state(stair_id, facing, half, shape));
+    let mut state = stair_state(&stair_id, facing, half, shape);
+    keep_waterlogged(&mut state.properties, waterlogged);
+    let idx = palette.intern(state);
     paint_eave_band(side, y_world, idx, ctx, canvas);
     true
 }
 
 /// Whether the stair's `kind=` is `stairs`, refusing any other with an `E_INVALID_MEMBER`.
 fn eave_kind_is_stairs(member: &Member, diagnostics: &mut Vec<Diagnostic>) -> bool {
-    let primary = match member.intent_state.get("kind") {
+    let primary = match member.arguments.get("kind") {
         None => "stair has no `kind=`, so nothing says what it builds".to_owned(),
         Some(raw) => match &raw.value.kind {
             ValueKind::Ident(kind) if kind == "stairs" => return true,
@@ -143,7 +185,7 @@ impl EaveStates<'_> {
         member: &Member,
         side: WallSide,
         diagnostics: &mut Vec<Diagnostic>,
-    ) -> Option<(Cardinal, &'static str, StairShape)> {
+    ) -> Option<(Compass, &'static str, StairShape)> {
         let mut refuse = |key: &str, other: &str, values: &[&str]| {
             diagnostics.push(diag_invalid_member(
                 member,
@@ -161,7 +203,7 @@ impl EaveStates<'_> {
         };
         let facing = match self.facing {
             Some("out") | None => shed_high_side(side),
-            Some("in") => inward_cardinal(side),
+            Some("in") => inward_compass(side),
             Some(other) => {
                 refuse("facing", other, &["out", "in"]);
                 return None;
@@ -169,10 +211,12 @@ impl EaveStates<'_> {
         };
         let shape = match self.shape {
             Some("straight") | None => StairShape::Straight,
+            Some("inner_left") => StairShape::InnerLeft,
+            Some("inner_right") => StairShape::InnerRight,
             Some("outer_left") => StairShape::OuterLeft,
             Some("outer_right") => StairShape::OuterRight,
             Some(other) => {
-                refuse("shape", other, &["straight", "outer_left", "outer_right"]);
+                refuse("shape", other, &STAIR_SHAPES);
                 return None;
             }
         };
@@ -234,7 +278,7 @@ fn eave_row(
     } else if y_world >= ctx.dims.y {
         Some((
             past_the_struct(),
-            ctx.shortfall().note("the stair is built"),
+            ctx.shortfall().note("this row", "the stair is built"),
         ))
     } else {
         None
@@ -285,38 +329,41 @@ fn paint_eave_band(
     canvas: &mut MemberCanvas<'_>,
 ) {
     let length = wall_length(side, ctx.interior_w, ctx.interior_h);
-    for u in 0..length {
-        let Some((wx, _wy, wz)) = wall_local_to_grid(
-            side,
-            u,
-            y_world,
-            ctx.overhang,
-            ctx.interior_w,
-            ctx.interior_h,
-            ctx.dims,
-        ) else {
-            // INVARIANT(wall-grid-validated): `u` is on the wall; `eave_row` checked `y_world`.
-            debug_assert!(
-                false,
-                "eave stair cell u={u} y={y_world} on the {} wall is outside the wall grid; \
-                 the band's `u < wall_length` / `y_world < dims.y` checks stopped agreeing \
-                 with `wall_local_to_grid`",
-                side_name(side),
-            );
-            continue;
-        };
-        let (x, z) = shift_outward(side, wx, wz);
-        canvas.paint((x, y_world, z), || idx);
-    }
-}
-
-/// The cardinal opposite the wall's outward normal, for `facing=in`.
-fn inward_cardinal(side: WallSide) -> Cardinal {
-    match side {
-        WallSide::Front => Cardinal::North,
-        WallSide::Back => Cardinal::South,
-        WallSide::Left => Cardinal::East,
-        WallSide::Right => Cardinal::West,
+    let band: Vec<(u32, u32, u32)> = (0..length)
+        .filter_map(|u| {
+            let Some((wx, _wy, wz)) = wall_local_to_grid(
+                side,
+                u,
+                y_world,
+                ctx.overhang,
+                ctx.interior_w,
+                ctx.interior_h,
+                ctx.dims,
+            ) else {
+                // INVARIANT(wall-grid-validated): `u` is on the wall; `eave_row` checked `y_world`.
+                debug_assert!(
+                    false,
+                    "eave stair cell u={u} y={y_world} on the {} wall is outside the wall grid; \
+                     the band's `u < wall_length` / `y_world < dims.y` checks stopped agreeing \
+                     with `wall_local_to_grid`",
+                    side_name(side),
+                );
+                return None;
+            };
+            let (x, z) = shift_outward(side, wx, wz);
+            Some((x, y_world, z))
+        })
+        .collect();
+    let (Some(&anchor), Some(bbox)) = (band.first(), Bbox::around(band.iter().copied())) else {
+        return;
+    };
+    canvas.declare(Declared {
+        anchor,
+        bbox,
+        host_face: Some(outer_face(side)),
+    });
+    for cell in band {
+        canvas.paint(cell, || idx);
     }
 }
 

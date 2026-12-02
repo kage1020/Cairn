@@ -22,6 +22,7 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
 /// Keeps the body kind: `flatten_members` splices a `level`'s children into the same buckets.
 fn walk(members: &[Member], body: BodyKind, inside_level: bool, sink: &mut DiagnosticSink) {
     for member in members {
+        // `keyword_allowlist` reports an unknown keyword.
         if matches!(member.role, MemberRole::Other(_)) {
             continue;
         }
@@ -169,16 +170,15 @@ fn carries_signal(member: &Member) -> bool {
     let is_signal = |value: &crate::ast::Value| matches!(&value.kind, ValueKind::DotRef(reference) if reference.head() == SIGNAL_HEAD);
     member.binding.as_ref().is_some_and(is_signal)
         || member
-            .intent_state
-            .values()
-            .any(|held| is_signal(&held.value))
+            .written_fields()
+            .any(|(_, held)| is_signal(&held.value))
 }
 
 fn advice(role: &MemberRole, body: BodyKind) -> &'static str {
-    // Reached only for a role the body cannot read, so `Geometry` here means `place` or `connect`.
+    // Reached only for a role the body cannot read, so `Geometry` here means `connect`.
     match (body, role) {
         (BodyKind::Geometry, _) => {
-            "`place` and `connect` describe a site's layout, so they belong in a `site` body"
+            "`connect` lays a walkway between two places of a site, so it belongs in a `site` body"
         }
         (BodyKind::Site, MemberRole::Level) => {
             "a `site` body has no grouping construct: dedent the rows to the site's own indentation and drop the `level`"

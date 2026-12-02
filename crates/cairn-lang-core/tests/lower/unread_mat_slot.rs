@@ -8,6 +8,8 @@ use cairn_lang_core::intent::{Member, known_keywords, role_of};
 use cairn_lang_core::resolve::Resolution;
 use cairn_lang_core::{BlockArrayIr, IntentModule, lower, parse, resolve};
 
+use crate::common::same_build;
+
 /// Where a fixture's slot name goes.
 const SLOT: &str = "%SLOT%";
 
@@ -23,10 +25,6 @@ const HUT: &str = "def hut size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wa
 /// The body after [`THEME`] for each keyword under test, with [`SLOT`] where the name goes.
 const FIXTURES: &[(&str, &str)] = &[
     (
-        "door",
-        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  door side=front at=center mat_slot=%SLOT%\n",
-    ),
-    (
         "level",
         "struct s size=7x5\n  floor mat_slot=wall\n  level y=0 mat_slot=%SLOT%\n    walls mat_slot=wall height=3\n",
     ),
@@ -41,6 +39,94 @@ const FIXTURES: &[(&str, &str)] = &[
     (
         "connect",
         "site v:\n  place id=a use=hut theme=t at=origin\n  place id=b use=hut theme=t east_of=a gap=4\n  connect a.entry to b.entry path=@gravel mat_slot=%SLOT%\n",
+    ),
+    (
+        "raw_block",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  raw_block mat=minecraft:stone at=1,1,1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "raw_fill",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  raw_fill mat=minecraft:stone from=1,1,1 to=2,1,2 mat_slot=%SLOT%\n",
+    ),
+    (
+        "raw_repeat",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  raw_repeat count=2 step=2,0,0 mat_slot=%SLOT%\n    raw_block mat=minecraft:stone at=1,1,1\n",
+    ),
+    (
+        "lever",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  lever at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "daylight",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  daylight at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "observer",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  observer at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "lamp",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  lamp at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "piston",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  piston at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "dispenser",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  dispenser at=inside.front offset=1 y=1 mat_slot=%SLOT%\n",
+    ),
+    (
+        "note_block",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  note_block at=2,1,2 note=3 mat_slot=%SLOT%\n",
+    ),
+    (
+        "repeater",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  repeater at=2,1,2 facing=east mat_slot=%SLOT%\n",
+    ),
+    (
+        "comparator",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  comparator at=2,1,2 facing=east mat_slot=%SLOT%\n",
+    ),
+    (
+        "redstone_torch",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  redstone_torch at=2,1,2 mat_slot=%SLOT%\n",
+    ),
+    (
+        "redstone_dust",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  redstone_dust at=2,1,2 mat_slot=%SLOT%\n",
+    ),
+    (
+        "painting",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  painting at=inside.front offset=1 y=1 variant=kebab mat_slot=%SLOT%\n",
+    ),
+    (
+        "item_frame",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  item_frame at=inside.front offset=1 y=1 item=diamond mat_slot=%SLOT%\n",
+    ),
+    (
+        "armor_stand",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  armor_stand at=2,1,2 mat_slot=%SLOT%\n",
+    ),
+    (
+        "villager",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  villager id=v at=2,1,2 mat_slot=%SLOT%\n",
+    ),
+    (
+        "trade",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  villager id=v at=2,1,2\n  trade villager=v buy=emerald sell=bread mat_slot=%SLOT%\n",
+    ),
+    (
+        "text_display",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  text_display at=2,1,2 text=\"Inn\" mat_slot=%SLOT%\n",
+    ),
+    (
+        "item_display",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  item_display at=2,1,2 item=diamond mat_slot=%SLOT%\n",
+    ),
+    (
+        "spawn",
+        "struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  spawn type=cat at=2,1,2 mat_slot=%SLOT%\n",
     ),
     // The control: a `window` reads its `mat_slot=`, so it builds differently under the two names.
     (
@@ -112,13 +198,6 @@ fn builds(source: &str) -> (BlockArrayIr, BlockArrayIr) {
     look_up_every_slot(&ir, &mut looked_up);
     let with_every_slot = lower_to_block_array(&ir, &looked_up, None);
     (as_run, with_every_slot)
-}
-
-/// Whether two builds match in blocks, placements and walkways; diagnostics carry spans.
-fn same_build(left: &BlockArrayIr, right: &BlockArrayIr) -> bool {
-    left.structures == right.structures
-        && left.placements == right.placements
-        && left.walkways == right.walkways
 }
 
 /// Voxels the build paints, across every structure and walkway.

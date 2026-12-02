@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use cairn_lang_core::CAIRN_VERSION;
 use cairn_lang_core::Edition;
+use cairn_lang_formats::world::DEFAULT_NAMESPACE;
 use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::report::FailureReport;
 
@@ -53,7 +54,18 @@ pub(crate) enum Command {
             on `cairn check` and see every lowering-stage finding `cairn compile` would refuse \
             on, plus the `E_PARTIAL_BUILD` a lost scope earns. Nothing is written either way — \
             `compile` remains the command that produces artifacts and the lockfile, and the only \
-            one that holds `--target` to the file's `@requires` floors (`E_VERSION_CAP`).\n\n\
+            one that holds `--target` to the file's `@requires` floors (`E_VERSION_CAP`) and \
+            refuses a floor the blocks the build paints contradict (`E_REQUIRES_CONFLICT`, which \
+            `cairn info` reports without refusing).\n\n\
+            When nothing else is an error, each struct's `logic` is built into its circuit as \
+            `cairn compile` builds it (`spec/redstone` \"Place-and-route\"), and the circuit's \
+            findings follow the lowering's: the pinned edition's, at the `--target` version when \
+            one is given, or without `--edition` the ones each edition raises at the same \
+            place.\n\n\
+            Without `--edition`, a source every edition refuses fails even when no other error is \
+            reported: each edition's errors are reported, its lowering's or, when that raises \
+            none, its circuit's, each noted with the `--edition` that raises it (`spec/lint` \
+            \"Error vs warning\").\n\n\
             The two run-level refusals — an unshipped `--target` and a lost scope — are reported \
             on stderr and by the exit code in both formats, never as elements of the `--format \
             json` array: neither is a finding at a span in the file, and inventing one would put a \
@@ -78,11 +90,13 @@ pub(crate) enum Command {
                 (`spec/versioning-editions` \"Java / Bedrock portability\") are resolved for the \
                 picked edition specifically — a `mat_slot=X` reference to a slot only the *other* \
                 variant declares fires `E_UNRESOLVED_SLOT`. When omitted, the resolver unions slot \
-                names across both variants of one logical theme so the file passes `check` \
-                regardless of which edition it ends up compiling for. Without `--target`, \
-                lowering runs with no target for the pinned edition, or for both when none is \
-                pinned: a finding on a line only one edition's variant reads is that edition's, \
-                and any other is reported when each edition raises it at the same place.\n\n\
+                names across both variants of one logical theme, so a slot either variant \
+                declares resolves. Without `--target`, lowering runs with no target for the \
+                pinned edition, or for both when none is pinned: a finding on a line only one \
+                edition's variant reads is that edition's, and any other is reported when each \
+                edition raises it at the same place. When no other error is reported but every \
+                edition raises one, each edition's errors are reported too, since the file builds \
+                for neither.\n\n\
                 The pin also names the version table `@intended_targets` is weighed in. Without \
                 one both editions weigh it, since a floor refusing every version the same file \
                 says it is for is a mistake either way; `W_INTENDED_TARGET_UNSUPPORTED` is the one \
@@ -109,25 +123,37 @@ pub(crate) enum Command {
                 findings that need a target join the report — `E_UNKNOWN_ID` above all, which \
                 exists only where a target is pinned: `stone_bricks` is a block on Bedrock \
                 1.21.40 and not on Bedrock 1.21.0, so with no version chosen there is no question \
-                to answer. A version the edition does not ship \
+                to answer. The constraint catalog's checks run there too (`W_NO_ATTACHMENT_FACE`, \
+                `W_UNSUPPORTED_BLOCK`, `W_WATER_SPILL`), since what holds a block is the pinned \
+                version's answer. A version the edition does not ship \
                 still lowers, against the same unpinned view `cairn lower` uses, so every finding \
                 that needs no id table is reported before the target is refused. Leaving the flag \
-                off still lowers, with no target, and reports only the findings every target that \
-                reads their line raises."
+                off still lowers, with no target, and reports the findings every target that \
+                reads their line raises, plus each edition's errors when no `--edition` is pinned \
+                and every edition refuses the file (see `--edition`)."
         )]
         target: Option<String>,
         /// Output format for the diagnostics.
         #[arg(long, value_enum, default_value_t = CheckFormat::Text)]
         format: CheckFormat,
     },
-    /// Report a .crn source file's version range, edition portability and semantic-sensitive
-    /// members.
+    /// Report a .crn source file's declared and inferred version ranges, edition portability,
+    /// respelled tokens, semantic-sensitive members, the versions worth testing it in and its
+    /// verified lock target.
     #[command(
-        long_about = "Report the three version axes (declared registry range, edition portability, \
-            semantic-sensitive members) for a .crn source file. Exits 0 on success; 1 on a parse \
-            failure, on any `Error`-severity diagnostic (the check passes run here, and a range \
-            derived from a file `cairn check` rejects is a confident wrong answer), or on any \
-            other I/O error (permission denied, non-UTF-8 contents); 2 when the file cannot be \
+        long_about = "Report the three version axes (the registry range the file declares and the \
+            one the blocks it paints imply per edition, semantic-sensitive members, verified lock \
+            target) for a .crn source file, with each requested edition's portability, the \
+            canonical tokens its versions write under another id, and its buildable targets beside \
+            them, and the `recommended test targets` among the buildable ones: the oldest and the \
+            newest, and the pair either side of each semantic-sensitivity boundary that falls \
+            between them. A floor above an edition's inferred range is printed as \
+            `E_REQUIRES_CONFLICT`, which `cairn compile` refuses and this report does not. Exits 0 \
+            on success, including when the lockfile is missing or cannot be read; 1 on a parse \
+            failure, on any `Error`-severity diagnostic (the check passes run here, as does each \
+            requested edition's lowering with its circuits laid, and a range derived from a file \
+            `cairn check` rejects is a confident wrong answer), or on any other I/O error reading \
+            the source (permission denied, non-UTF-8 contents); 2 when the source file cannot be \
             located, and rejects an empty `--editions` value with exit 2"
     )]
     Info {
@@ -139,10 +165,23 @@ pub(crate) enum Command {
             value_delimiter = ',',
             default_values_t = vec!["java".to_owned(), "bedrock".to_owned()],
             long_help = "Comma-separated editions to evaluate portability against. Each distinct \
-                edition produces one entry in the output's `edition portability` and `buildable \
-                targets` sections; a repeated name is reported once",
+                edition produces one entry in the output's `inferred range`, `edition \
+                portability`, `buildable targets` and `recommended test targets` sections; a \
+                repeated name is reported once",
         )]
         editions: Vec<String>,
+        /// Lockfile to report the verified target of; defaults to `<source>.lock` next to the
+        /// source.
+        #[arg(
+            long,
+            long_help = "Lockfile whose target the `verified target` row reports. Defaults to \
+                `<source>.lock` next to the source, the path `cairn compile` writes. A path with \
+                no file reports `(no lock)` rather than refusing the command, and a path \
+                `cairn compile` refuses (a file name ending in `.crn`, or a path that reaches the \
+                source itself or through its `.tmp` or `.bak` scratch path) is still read, with a \
+                note saying what to pass instead"
+        )]
+        lock: Option<PathBuf>,
         /// Output format for the report.
         #[arg(long, value_enum, default_value_t = InfoFormat::Text)]
         format: InfoFormat,
@@ -151,16 +190,46 @@ pub(crate) enum Command {
     #[command(
         long_about = "Lower a .crn source file all the way to the block-array IR and print the \
             result. A debugging surface for the universal voxel pivot; `cairn compile` writes the \
-            same IR out as `.nbt` or `.mcstructure` files, per edition. Lowering warnings \
+            same IR out as `.nbt` or `.mcstructure` files, per edition. Without `--edition` no \
+            edition is pinned, so a member under an `@edition` guard and every struct's circuit \
+            are left out, and a note says how many were. Without `--target` no version is \
+            pinned, so no block id is checked against a version's id table. Lowering warnings \
             (deferred members, themeless scopes, abstract tokens) print to stderr but do not \
             affect the exit code. Exits 0 on success, 1 on a parse failure, on any \
-            `Error`-severity diagnostic (`E_UNKNOWN_ABSTRACT_TOKEN` among them; `E_UNKNOWN_ID` is \
-            not, since nothing here pins a target to check ids against), or on an I/O error, and 2 \
-            when the file cannot be located"
+            `Error`-severity diagnostic (`E_UNKNOWN_ABSTRACT_TOKEN` and the circuit's among them, \
+            and `E_UNKNOWN_ID` with `--target`), on a `--target` the edition does not ship, or on \
+            an I/O error, and 2 when the file cannot be located or `--target` is given without \
+            `--edition`"
     )]
     Lower {
         /// Path to the .crn file to lower.
         file: PathBuf,
+        /// Edition to lower for; omitted, guarded members and circuits are left out.
+        #[arg(
+            long,
+            value_parser = edition_parser(),
+            long_help = "Optional edition pin. When set, the members the edition's `@edition` \
+                guards hold are lowered, and each struct's `logic` is built into the circuit \
+                `cairn compile --edition E` lays in the layers under it, the struct rising over \
+                them (`spec/redstone` \"Place-and-route\"); the circuit's findings are reported \
+                after the lowering's, and an error among them exits 1 as one of the lowering's \
+                does. A source whose lowering holds an error lays no circuit, since a member that \
+                failed to lower is not there to wire"
+        )]
+        edition: Option<Edition>,
+        /// Minecraft version to lower for, resolved as `compile --target` is.
+        #[arg(
+            long,
+            requires = "edition",
+            long_help = "Optional Minecraft version pin, resolved against the pinned edition's \
+                data table exactly as `cairn compile --target` is, and requiring `--edition` as \
+                `cairn check --target` does. Setting it lowers against that version's id table, \
+                as `cairn check --edition E --target V` does, so the IR printed is the one \
+                `cairn compile` writes at that target. A version the edition does not ship \
+                still lowers, against the unpinned view, so every finding that needs no id table \
+                is reported before the target is refused, as `cairn check --target` reports them"
+        )]
+        target: Option<String>,
         /// Output format for the lowered block-array IR.
         #[arg(long, value_enum, default_value_t = LowerFormat::Ascii)]
         format: LowerFormat,
@@ -168,16 +237,37 @@ pub(crate) enum Command {
     /// Compile a .crn source file to its structure artifacts and write its lockfile.
     #[command(
         long_about = "Compile a .crn source file to its edition+version-pinned structure artifact \
-            set and write a lockfile next to the source. `--edition java` writes gzip `.nbt` \
+            set and write a lockfile next to the source. Each struct's `logic` is built into the \
+            circuit laid in the layers its `circuit` line reserves under it, the struct rising \
+            over them (`spec/redstone` \"Place-and-route\"), and an error that build reports refuses \
+            the compile as a lowering error does. `--edition java` writes gzip `.nbt` \
             structures; `--edition bedrock` writes uncompressed `.mcstructure` files, translating \
-            the blockstate families it knows into Bedrock `states`; a property it cannot translate \
-            is a hard error, and intent it can only approximate (stair `shape`) is dropped with a \
-            `W_INTENT_DEGRADED` warning rather than silently. `--target` pins the one version a \
-            block id has an answer for, which is what lets the compile check them \
-            (`E_UNKNOWN_ID`); `cairn check --edition E --target V` pins the same pair to reach the \
-            same finding without building anything. Exits 0 on success, 1 on parse, lowering, or \
-            I/O failure (including an unsupported `--target` or a Bedrock property with no \
-            `states` translation), and 2 when the source file cannot be located"
+            each blockstate into the target version's Bedrock `states` through the registry \
+            pack's state map; a state the map has no form for is a hard error \
+            (`E_STATE_UNMAPPED`), and intent it can only approximate (stair `shape` before \
+            1.26.60) is dropped with a `W_INTENT_DEGRADED` warning rather than silently. \
+            `--target` pins the one version a block id and its states have an answer for, which \
+            is what lets the compile check them (`E_UNKNOWN_ID`, `E_PARITY_UNSUPPORTED`, \
+            `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`) and run the constraint catalog's checks on \
+            what it builds; `cairn check --edition E --target V` pins the same pair to reach \
+            those findings without building anything. The lockfile records the catalog's hash \
+            and the members whose meaning changes at a boundary version of the edition, and a \
+            recompile for another version names those whose boundary it crosses \
+            (`W_SEMANTIC_SENSITIVITY`). `--structure-format litematic` writes Java's artifacts \
+            as Litematica `.litematic` schematics instead: a struct to a file of its own and a \
+            site to one file with a region per placement and walkway (`spec/ecosystem-interop` \
+            \"Litematica\"); `--structure-format schem` writes them as Sponge Schematic version \
+            3 `.schem` files, one per struct, placement and walkway, each offset by where it \
+            sits in its site (`spec/ecosystem-interop` \"Sponge Schematic\"). No file is \
+            written over the source, whether an artifact, the lock, or the `.tmp` or `.bak` \
+            scratch file each is written through (`spec/versioning-editions` \"Provenance and \
+            lock\"). Exits 0 on success, 1 on parse, lowering, or I/O failure (including an \
+            unsupported `--target`, a state literal outside its block's states, an artifact or a \
+            `<source>.lock` linked to the source that would be written over it, a path the file \
+            system cannot tell from the source, or a lockfile whose directory does not exist or \
+            is a file), and 2 when the source file cannot be located, `--structure-format` is \
+            given with `--edition bedrock`, or `--lock` ends in `.crn` or reaches the source, \
+            itself or through its `.tmp` or `.bak` scratch path"
     )]
     Compile {
         /// Path to the .crn file to compile.
@@ -202,12 +292,27 @@ pub(crate) enum Command {
                 `DataVersionTable::latest`)"
         )]
         target: String,
+        /// Java structure file format; defaults to `nbt`.
+        #[arg(
+            long,
+            value_enum,
+            long_help = "The file format Java's structures are written in: `nbt` (the default), \
+                one vanilla structure file per struct, placement and walkway; `litematic`, one \
+                Litematica schematic per struct and per site; or `schem`, one Sponge Schematic \
+                per struct, placement and walkway (`spec/ecosystem-interop` \"Forward \
+                direction\"). Whichever is written, the artifacts share one naming rule, the \
+                same collision guards and the same lockfile. Bedrock writes only `.mcstructure`, \
+                so the flag with `--edition bedrock` is refused with exit 2 before the file is \
+                read"
+        )]
+        structure_format: Option<StructureFormat>,
         /// Output directory for the structure files; defaults to the source file's directory.
         #[arg(
             long,
-            long_help = "Output directory for the generated structure files (`.nbt` for Java, \
-                `.mcstructure` for Bedrock). Created if missing. Defaults to the source file's \
-                parent directory"
+            long_help = "Output directory for the generated structure files (`.nbt`, \
+                `.litematic` or `.schem` for Java, `.mcstructure` for Bedrock). Created if \
+                missing, with any missing directory above it; a compile that is refused or fails \
+                removes the directories it made. Defaults to the source file's parent directory"
         )]
         out: Option<PathBuf>,
         /// Lockfile path; defaults to `<source>.lock` next to the source.
@@ -215,10 +320,136 @@ pub(crate) enum Command {
             long,
             long_help = "Lockfile path. Defaults to `<source>.lock` next to the source (so \
                 `cottage.crn` → `cottage.crn.lock`), keeping per-source locks unambiguous when \
-                several `.crn` files share an output directory"
+                several `.crn` files share an output directory. A lock is never written over the \
+                source being compiled: a path that reaches the source's file (any spelling, a \
+                symbolic link or a hard link), one whose `.tmp` or `.bak` scratch path does \
+                (`notes` for `notes.tmp`), or one whose file name ends in `.crn`, is refused with \
+                exit 2 before the source is read, and one the file system cannot tell from the \
+                source with exit 1. The compile makes no directory for it but `--out`: a \
+                `--lock` whose directory does not exist once `--out` is made, or is a file, is \
+                refused with exit 1 before any file is written"
         )]
         lock: Option<PathBuf>,
     },
+    /// Write a structure file as a .crn of raw members, stamped with the target it compiles for.
+    #[command(
+        long_about = "Read a `.nbt`, `.litematic`, `.schem` or `.mcstructure` file and write it \
+            as a `.crn` of `raw_block`, `raw_fill` and `raw_repeat` lines marked \
+            `origin=imported`, which `cairn compile` builds back into the blocks the file holds \
+            (`spec/ecosystem-interop` \"Reverse direction: the compiler transliterates, an LLM \
+            lifts\"). The extension names the format, and the format the edition: `.mcstructure` \
+            is Bedrock's, the other three Java's.\n\n\
+            The source is stamped with one shipped target, which its `@requires` and \
+            `@intended_targets` name: the one the file was saved at, the nearest after it when \
+            the file was saved between two, the earliest when it was saved before every one, or \
+            the latest when it names no version (`spec/ecosystem-interop` \"Import stamping and \
+            pitfalls\"). A file saved past every \
+            target this build ships is refused. The written source is compiled against the \
+            stamp and compared cell by cell before anything is written, so a file whose blocks \
+            the stamped target does not declare is refused with the compile's errors.\n\n\
+            An import recovers blocks and their regularity, not intent: every run warns with \
+            `W_SEMANTIC_LOSS`, once for that and once for each thing a raw member cannot carry, \
+            such as a chest's contents, an entity or a structure void. A Litematica region is a \
+            struct of its own, and a structure wider or deeper than 48 blocks is a `site` of \
+            48 by 48 chunks.\n\n\
+            Exits 0 when the source is written, warnings included; 1 when the file cannot be \
+            read as its format, is saved past every shipped target, holds blocks the stamped \
+            target refuses or that no raw member builds, or cannot be read or written for a \
+            reason other than absence, or when the file system cannot tell a path the source is \
+            written through from the file; and 2 when the file cannot be located, its \
+            extension names no format this command reads, or the source would be written over \
+            the file, its path or its `.tmp` or `.bak` scratch path reaching it"
+    )]
+    Import {
+        /// Path to the structure file to import.
+        file: PathBuf,
+        /// How far the import goes; `raw` is the one mode.
+        #[arg(
+            long,
+            value_enum,
+            default_value_t = ImportMode::Raw,
+            long_help = "How far the import goes. `raw` is the compiler's ceiling: a faithful \
+                transliteration that names nothing (`spec/ecosystem-interop` \"Three tiers of \
+                transliteration\"). Naming what the raw members build, as walls, windows and \
+                material slots, is a refactor of the written source rather than a mode of this \
+                command"
+        )]
+        mode: ImportMode,
+        /// Path to write the .crn to; defaults to `<stem>.raw.crn` beside the file.
+        #[arg(
+            long,
+            long_help = "Path to write the `.crn` to, its directory created if missing. Defaults \
+                to `<stem>.raw.crn` beside the file, so `house.litematic` → `house.raw.crn`. An \
+                existing file there is replaced, but a path that reaches the file being imported, \
+                itself or through its `.tmp` or `.bak` scratch path, by any spelling or link, is \
+                refused with exit 2"
+        )]
+        out: Option<PathBuf>,
+    },
+    /// Compare a structure file with what a .crn builds at the structure's stamp.
+    #[command(
+        long_about = "Build FILE at the target STRUCTURE is stamped with and compare the two cell \
+            by cell (`spec/ecosystem-interop` \"Diffing a lift\"): the block IoU, the \
+            state_accuracy and the residual raw share, the regions of cells that differ with their \
+            material and likely cause (\"Regions and their causes\"), and up to three `edit` \
+            lines, each found by building FILE with it appended, that bring the build nearer \
+            STRUCTURE (\"The suggested patch\"). The stamp is read the way `cairn import` reads \
+            it (\"Import stamping and pitfalls\"), so FILE is built at the target the structure \
+            was saved at, or the nearest shipped one after it. When FILE builds one struct or \
+            site, STRUCTURE is compared with it whole, a `.litematic`'s regions laid at their \
+            corners; otherwise each body is compared with the one of its name. Only blocks are \
+            compared, not block entity data or entities.\n\n\
+            A lift converges at block IoU >= 0.985, state_accuracy >= 0.995 and residual raw <= \
+            5%. Short of that, the run fails with `E_DECOMPILE_DIFF`: on stderr, naming each \
+            metric that falls short, or under `--format json` as the report's `code`. The text \
+            report lists the first ten regions, and the JSON report every one.\n\n\
+            Exits 0 when the lift converges; 1 when it does not, when FILE does not parse, raises \
+            an error, builds only part of itself, needs a later target than the stamp or builds \
+            something the target cannot write, or when STRUCTURE cannot be read as its format or \
+            is saved past every shipped target; and 2 when either file cannot be located or \
+            STRUCTURE's extension names no format this command reads"
+    )]
+    DiffBlocks {
+        /// Path to the structure file (`.nbt`, `.litematic`, `.schem` or `.mcstructure`).
+        structure: PathBuf,
+        /// Path to the .crn file to build and compare.
+        file: PathBuf,
+        /// Output format for the report.
+        #[arg(long, value_enum, default_value_t = DiffFormat::Text)]
+        format: DiffFormat,
+    },
+    /// Install compiled Java structure files into a world, where `/place template` loads them.
+    #[command(
+        long_about = "Install the Java structure files `cairn compile --edition java` wrote into \
+            the world folder `--world`, each where `/place template <namespace>:<name>` and a \
+            structure block load it: `generated/<namespace>/structure/<name>.nbt`, or \
+            `generated/<namespace>/structures/<name>.nbt` in a world saved before 26.1 Snapshot \
+            6. The name is the file's name without `.nbt`, or `--name` for a single file, and may \
+            hold `/` between folders; the namespace is `--namespace`, `minecraft` by default.\n\n\
+            Each file is held to the world's version as `spec/versioning-editions` \
+            \"Cross-version application\" requires, comparing the `DataVersion` the file is \
+            stamped with to the `Data.DataVersion` the world's `level.dat` records. A file newer \
+            than the world is refused (`E_CROSS_VERSION_DOWNGRADE`), since that release cannot \
+            read it, and `--allow-cross-version` does not change that. A file older than the \
+            world is refused too (`E_CROSS_VERSION_UPGRADE`) unless `--allow-cross-version` is \
+            given; with it the file is installed as built, keeping its stamp, and \
+            `W_CROSS_VERSION_UPGRADE` warns that the game upgrades it through DataFixerUpper as it \
+            loads. A refusal names the `--target` to recompile at where one fits. A file already \
+            at an id's path is refused (`E_STRUCTURE_EXISTS`) unless `--replace` is given, and a \
+            folder there, or a file at the path with `.tmp` or `.bak` added, is refused even \
+            with it. A path the world cannot take is refused (`E_WORLD_UNWRITABLE`). Every file \
+            is checked before any is written, and they are written together, so a run that \
+            refuses one installs none; `--dry-run` checks the same and writes nothing.\n\n\
+            Only Java worlds are installed into: a Bedrock world or a `.mcstructure` file is \
+            refused (`E_INSTALL_EDITION_UNSUPPORTED`). A world open in the game keeps each \
+            structure it has looked up until `/reload`.\n\n\
+            Exits 0 when every file is installed, or would be under `--dry-run`, warnings \
+            allowed; 1 when a file is refused, the world is a Bedrock one or its `level.dat` \
+            cannot be read, or a write fails; and 2 when the world's `level.dat` or a structure \
+            file cannot be located, `--name` is given with more than one file, or two files \
+            would install under one id."
+    )]
+    Install(InstallArgs),
     /// Experimental: print one stage of a .crn source file's redstone pipeline as JSON.
     #[command(
         long_about = "Lower a .crn source file's `logic` bindings, sensors, and actuators through \
@@ -226,34 +457,31 @@ pub(crate) enum Command {
             (default) prints the edition-neutral Logic IR DAG; `--stage netlist` prints the \
             Netlist IR of Logical Cells + nets derived from that DAG; `--stage edition` picks the \
             target-edition realisation of each cell and prints the Edition Netlist IR; `--stage \
-            placement` lays those edition-tagged cells out inside each scope's `circuit region=` \
-            reservation and prints the Placement IR; `--stage route` runs Steiner routing over the \
-            Placement IR and prints the routed layout with every cell's `wire_length` populated; \
-            `--stage delay` runs delay insertion over the routed IR and fills every \
-            cell's `local_delay_ticks` with the sum of the delay of the cell's slowest \
-            driven port and each implicit buffer repeater's `BUFFER_REPEATER_TICKS` \
-            contribution over every driving net's segment that carries more than \
-            `DUST_ATTENUATION_LIMIT` blocks of dust — from a fresh source, a segment \
-            of more than `DUST_ATTENUATION_LIMIT + 1` steps; `--stage crossing` runs \
-            crossing legalization over the delayed IR and fills every cell's `buffer_coords` with \
-            the coord of the buffer repeater each driver segment passes through (a repeater this \
-            net already placed is recorded rather than duplicated, so one block can be named by \
-            several segments). Every cell of the four Placement IR stages carries a `\"stage\"` \
-            key echoing the flag value that produced the dump (`placement` / `route` / `delay` / \
-            `crossing`), so a consumer reads the stage off the output instead of inferring it from \
-            which optional keys are present. The `--edition <java|bedrock>` flag is required in \
-            the `edition`, `placement`, `route`, `delay`, and `crossing` modes and refused \
-            otherwise (the earlier stages are edition-neutral by contract). **Internal / \
-            experimental** — the shape of the output is not covered by the stable compatibility \
-            tier and may change at any time. Requires `--experimental-logic-synth` so a caller \
-            cannot end up depending on it accidentally.\n\n\
+            placement` lays each cell's tile, each sensor's pad and each actuator's riser in the \
+            layers each scope's `circuit` line reserves under the built struct; `--stage route` \
+            runs each net's dust from the tile that drives it to every input it feeds, apart from \
+            every other net's; `--stage delay` stands a buffer repeater in a net's dust wherever \
+            it would run too weak for an input it feeds; `--stage legalize` turns every part into \
+            the block it is built as, in the state the circuit rests in with its sensors off, \
+            then checks each `assert latency`, `assert truth` and `assert always` against it and \
+            prints no IR when one fails. Each of \
+            the four layout stages carries a `\"stage\"` key echoing the flag value that produced \
+            it (`placement` / `route` / `delay` / `legalize`), so a consumer reads the stage off \
+            the output instead of inferring it from which keys are present. The `--edition <java|bedrock>` flag is \
+            required in the `edition`, `placement`, `route`, `delay`, and `legalize` modes and \
+            refused otherwise (the earlier stages are edition-neutral by contract). `cairn \
+            compile` runs the same pipeline and lays the legalized circuit under the struct; this \
+            command prints what it builds on the way. **Internal / experimental** — the shape of \
+            the output is not covered by the stable compatibility tier and may change at any \
+            time. Requires `--experimental-logic-synth` so a caller cannot end up depending on it \
+            accidentally.\n\n\
             Exits 0 when the requested stage produced a well-formed IR (warnings still allowed); 1 \
-            on a parse failure, on any `Error`-severity diagnostic (from `check` or from a \
-            redstone pass the stage runs), on a failure to serialise the IR as JSON, or on any \
-            other I/O error (permission denied, non-UTF-8 contents); 2 when the file cannot be \
-            located, and refuses a run without `--experimental-logic-synth`, a missing `--edition` \
-            on the stages that require it and a stray one on the edition-neutral stages with exit \
-            2, before the file is read."
+            on a parse failure, on any `Error`-severity diagnostic (from `check`, from lowering \
+            the struct for the edition, or from a redstone pass the stage runs), on a failure to \
+            serialise the IR as JSON, or on any other I/O error (permission denied, non-UTF-8 \
+            contents); 2 when the file cannot be located, and refuses a run without \
+            `--experimental-logic-synth`, a missing `--edition` on the stages that require it and \
+            a stray one on the edition-neutral stages with exit 2, before the file is read."
     )]
     Synth {
         /// Path to the .crn file to synthesise.
@@ -262,8 +490,8 @@ pub(crate) enum Command {
         #[arg(
             long,
             long_help = "Opt-in flag confirming the caller understands this surface is internal. \
-                Required until the redstone pipeline reaches a stable tier; without it the \
-                subcommand exits 2 with a hint"
+                Required because the subcommand prints the compiler's internal stages, which may \
+                change in any release; without it the subcommand exits 2 with a hint"
         )]
         experimental_logic_synth: bool,
         /// Which pipeline stage to print.
@@ -271,20 +499,19 @@ pub(crate) enum Command {
             long,
             value_enum,
             default_value_t = SynthStage::Logic,
-            long_help = "Which pipeline stage to print. For the four Placement IR stages the value \
-                chosen here is echoed back as every cell's `\"stage\"` key, so the flag and the \
-                dump share one vocabulary",
+            long_help = "Which pipeline stage to print. For the four layout stages the value chosen \
+                here is echoed back as the layout's `\"stage\"` key, so the flag and the dump \
+                share one vocabulary",
         )]
         stage: SynthStage,
         /// Target edition, for the stages after `netlist`.
         #[arg(
             long,
             value_parser = edition_parser(),
-            long_help = "Target edition for the Edition Netlist IR / Placement IR / routed \
-                Placement IR / delayed Placement IR / legalized Placement IR. Required when \
-                `--stage edition`, `--stage placement`, `--stage route`, `--stage delay`, or \
-                `--stage crossing` is set; refused for `logic` and `netlist`, which are \
-                edition-neutral by contract"
+            long_help = "Target edition for the Edition Netlist IR and the placed, routed, \
+                delayed and legalized layouts. Required when `--stage edition`, `--stage \
+                placement`, `--stage route`, `--stage delay`, or `--stage legalize` is set; \
+                refused for `logic` and `netlist`, which are edition-neutral by contract"
         )]
         edition: Option<Edition>,
     },
@@ -321,6 +548,45 @@ pub(crate) enum Command {
     },
 }
 
+/// `cairn install`'s arguments.
+#[derive(Args)]
+pub(crate) struct InstallArgs {
+    /// The Java structure files to install, as `cairn compile --edition java` wrote them.
+    #[arg(required = true)]
+    pub(crate) structures: Vec<PathBuf>,
+    /// The world folder, the one holding the world's `level.dat`.
+    #[arg(long)]
+    pub(crate) world: PathBuf,
+    /// The namespace of every structure id installed.
+    #[arg(long, default_value = DEFAULT_NAMESPACE)]
+    pub(crate) namespace: String,
+    /// The name to install a single structure file under, in place of its file name.
+    #[arg(
+        long,
+        long_help = "The name to install a single structure file under, in place of its file \
+            name without `.nbt`. It may hold `/` between folders, as `houses/cottage` does, and \
+            holds only `a`-`z`, `0`-`9`, `_`, `-` and `.` besides, as the game requires; it does \
+            not end in `.nbt`, which the game adds itself (`E_INVALID_STRUCTURE_ID`)"
+    )]
+    pub(crate) name: Option<String>,
+    /// Overwrite a structure file already at an id's path.
+    #[arg(long)]
+    pub(crate) replace: bool,
+    /// Install a file older than the world, which the game upgrades as it loads.
+    #[arg(
+        long,
+        long_help = "Install a file whose `DataVersion` is older than the world's, which is \
+            refused without it (`E_CROSS_VERSION_UPGRADE`). The file keeps its own `DataVersion`, \
+            so the game upgrades it through DataFixerUpper as it loads, which can lose items, \
+            signs, paintings and block entities; `W_CROSS_VERSION_UPGRADE` says so. A file newer \
+            than the world stays refused (`E_CROSS_VERSION_DOWNGRADE`)"
+    )]
+    pub(crate) allow_cross_version: bool,
+    /// Check every file and print where each would go, writing nothing.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+}
+
 /// The parser for `--edition`: core's edition names, each with the line `--help` gives it.
 fn edition_parser() -> impl TypedValueParser<Value = Edition> {
     PossibleValuesParser::new([Edition::Java, Edition::Bedrock].map(|edition| {
@@ -351,55 +617,66 @@ pub(crate) enum SynthStage {
             differences\" lays out. Still carries no delay"
     )]
     Edition,
-    /// Placement IR: coordinate assignment over the Edition Netlist IR.
+    /// Placement IR: every tile laid in the reservation.
     #[value(
-        help = "Placement IR: 1D coordinate assignment over the Edition Netlist IR against \
-            `--edition`. Stage 1 of the pipeline `spec/redstone` \"Place-and-route\" lays out. \
-            `wire_length` and `local_delay_ticks` stay `None` at this stage; `--stage route` and \
-            `--stage delay` fill them"
+        help = "Placement IR: each cell's tile, each sensor's pad and each actuator's riser laid \
+            against `--edition` in the layers the scope's `circuit` line reserves under the \
+            built struct (`spec/redstone` \"Place-and-route\"). Refuses a reservation the tiles \
+            do not fit with `E_ROUTE_CONGESTION`, a macro with more stages than its tile carries \
+            with `E_ATTENUATION_LIMIT`, and a sensor or actuator the layers under the floor cannot \
+            reach with `E_ROUTE_UNREACHABLE_COMPONENT`"
     )]
     Placement,
-    /// Routed Placement IR: Steiner routing, filling each cell's `wire_length`.
+    /// Routed layout: every net's dust.
     #[value(
-        help = "Routed Placement IR: Steiner routing over the Placement IR against `--edition`. \
-            Stage 2 of the pipeline `spec/redstone` \"Place-and-route\" lays out. Fills every \
-            cell's `wire_length` with the sum, over the nets driving it, of the routed length from \
-            that net's source into the cell; `local_delay_ticks` stays `None` until the \
-            delay-insertion pass (stage 3) runs. Refuses with `E_ATTENUATION_LIMIT` before laying \
-            a route when a sink is further from its driver, in a straight line, than \
-            `MAX_ATTENUATION_SEGMENT` steps: no route is shorter than that line, so stage 3 would \
-            refuse it anyway, after laying it"
+        help = "Routed layout: each net's dust from the tile that drives it to every input it \
+            feeds, apart from every other net's, against `--edition`. Refuses a net with \
+            nowhere left to run with `E_ROUTE_CONGESTION` on its driver"
     )]
     Route,
-    /// Delayed Placement IR: delay insertion, filling each cell's `local_delay_ticks`.
+    /// Delayed layout: the buffer repeaters each net's dust needs.
     #[value(
-        help = "Delayed Placement IR: delay insertion over the routed Placement IR against \
-            `--edition`. Stage 3 of the pipeline `spec/redstone` \"Place-and-route\" lays out. \
-            Fills every cell's `local_delay_ticks` with the sum (a per-cell wire cost, not an \
-            arrival time) of the delay of the cell's slowest driven port and each implicit buffer \
-            repeater's `BUFFER_REPEATER_TICKS` contribution implied by each driving net's segment \
-            that carries more than `DUST_ATTENUATION_LIMIT` blocks of dust — from a fresh \
-            source, a segment of more than `DUST_ATTENUATION_LIMIT + 1` steps; refuses with \
-            `E_ATTENUATION_LIMIT` when a segment's routed length in steps exceeds \
-            `MAX_ATTENUATION_SEGMENT`, or when a stretch of dust past the limit has no coord a \
-            repeater can stand on"
+        help = "Delayed layout: a buffer repeater in a net's dust wherever it would run too weak \
+            for an input it feeds, against `--edition`, each in a straight stretch of that net's \
+            own dust. Refuses a stretch with nowhere a repeater stands with \
+            `E_ATTENUATION_LIMIT`"
     )]
     Delay,
-    /// Legalized Placement IR: crossing legalization, filling each cell's `buffer_coords`.
+    /// Legalized layout: every block of the reservation, then every assertion checked against it.
     #[value(
-        help = "Legalized Placement IR: crossing legalization over the delayed Placement IR \
-            against `--edition`. Stage 4 of the pipeline `spec/redstone` \"Place-and-route\" lays \
-            out. Materialises the coord of every implicit buffer repeater the delay pass counted \
-            into every cell's `buffer_coords`, one entry per driver segment that passes through it \
-            — so a block serving several segments is named once per segment and a consumer \
-            counting blocks deduplicates by coord"
+        help = "Legalized layout: every part of the reservation as the block it is built as, each \
+            torch, repeater, comparator and dust in the state the circuit rests in with its \
+            sensors off, against `--edition`; this is what `cairn compile` lays under the \
+            struct. Then checks each assertion against the circuit, refusing with \
+            `E_SIM_ASSERTION_FAILED` an `assert latency` whose slowest path takes more ticks than \
+            its bound, then an `assert truth` or `assert always` a run of the circuit breaks"
     )]
-    Crossing,
+    Legalize,
+}
+
+/// The file format `cairn compile` writes Java's structures in.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum StructureFormat {
+    /// Vanilla structure files (`.nbt`), one per struct, placement and walkway (default).
+    #[default]
+    Nbt,
+    /// Litematica schematics (`.litematic`), one per struct and per site.
+    Litematic,
+    /// Sponge Schematic version 3 (`.schem`), one per struct, placement and walkway.
+    Schem,
+}
+
+/// How far `cairn import` takes a structure file.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ImportMode {
+    /// Raw members that build the file's blocks, with no name given to anything (default).
+    Raw,
 }
 
 #[derive(Copy, Clone, ValueEnum)]
 pub(crate) enum ParseFormat {
-    /// Pretty JSON (default).
+    /// Pretty JSON (default), each member line of a `struct` or `def` body carrying its address,
+    /// and each `edit` line its target and the keys it sets.
     Json,
     /// Rust `{:#?}` debug formatting (developer-facing).
     Debug,
@@ -417,14 +694,23 @@ pub(crate) enum CheckFormat {
 pub(crate) enum InfoFormat {
     /// Multi-line human report mirroring the three-answers section of `spec/versioning-editions`.
     Text,
-    /// Pretty JSON serialisation of `VersionAxes`, for tools.
+    /// Pretty JSON serialisation of `VersionAxes` and the verified lock target, for tools.
+    Json,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
+pub(crate) enum DiffFormat {
+    /// The metrics, the regions and the patch for humans, with `E_DECOMPILE_DIFF` on stderr
+    /// (default).
+    Text,
+    /// Pretty JSON of the whole report, every region listed, for tools.
     Json,
 }
 
 #[derive(Copy, Clone, ValueEnum)]
 pub(crate) enum LowerFormat {
-    /// Per-structure ASCII Y-slice plus a palette listing (default; easiest way to eyeball
-    /// whether the walls came out right).
+    /// Per-structure ASCII Y-slice plus a palette listing and the address of each member that
+    /// built a cell (default; easiest way to eyeball whether the walls came out right).
     Ascii,
     /// Pretty JSON serialisation of `BlockArrayIr`, for tools.
     Json,

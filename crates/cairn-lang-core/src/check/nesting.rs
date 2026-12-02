@@ -1,9 +1,11 @@
 //! The `nesting` pass: an indented body that never reaches the build. Only a `level y=N` directly
-//! in a `struct` or `def` body has a reader; every other body is dropped before any block lands.
+//! in a `struct` or `def` body, and the `raw_block` and `raw_fill` lines under a `raw_repeat`, have
+//! a reader; every other body is dropped before any block lands.
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
-use crate::intent::{BodyKind, IntentModule, Member, MemberRole};
+use crate::intent::{Actuator, BodyKind, IntentModule, Member, MemberRole};
+use crate::prose::or_list;
 
 use super::DiagnosticSink;
 
@@ -13,6 +15,7 @@ enum Loss {
     NotAGroupingConstruct,
     LevelInsideLevel,
     LevelWithoutOffset,
+    NotRepeatable,
 }
 
 pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
@@ -33,6 +36,18 @@ fn walk(members: &[Member], scope: BodyKind, inside_level: bool, sink: &mut Diag
         if matches!(member.role, MemberRole::Other(_)) || !member.role.is_read_in(scope) {
             continue;
         }
+        if matches!(member.role, MemberRole::RawRepeat) {
+            for child in &member.children.members {
+                if child.role.is_repeatable() {
+                    walk(std::slice::from_ref(child), scope, true, sink);
+                } else if !matches!(child.role, MemberRole::Other(_))
+                    && child.role.is_read_in(scope)
+                {
+                    report(member, child, child, Loss::NotRepeatable, scope, sink);
+                }
+            }
+            continue;
+        }
         match loss(member, inside_level) {
             Some(loss) => report(member, first, last, loss, scope, sink),
             None => walk(&member.children.members, scope, true, sink),
@@ -45,7 +60,15 @@ pub(super) fn body_reaches_the_build(member: &Member, inside_level: bool) -> boo
     loss(member, inside_level).is_none()
 }
 
+/// Whether `child`, indented under `member` in a body that reaches the build, reaches it too.
+pub(super) fn child_reaches_the_build(member: &Member, child: &Member) -> bool {
+    !matches!(member.role, MemberRole::RawRepeat) || child.role.is_repeatable()
+}
+
 fn loss(member: &Member, inside_level: bool) -> Option<Loss> {
+    if matches!(member.role, MemberRole::RawRepeat) {
+        return None;
+    }
     if !matches!(member.role, MemberRole::Level) {
         return Some(Loss::NotAGroupingConstruct);
     }
@@ -86,14 +109,39 @@ fn report(
             geometry_primary(&format!("`{keyword}` does not group members"), count, subject),
             "only `level y=N` groups members inside a `struct` or `def` body — move these out to the enclosing body, or into a `level`".to_owned(),
         ),
+        (Loss::NotRepeatable, _) => (
+            geometry_primary(
+                &format!(
+                    "`{keyword}` writes again only the `raw_block` and `raw_fill` lines under it, \
+                     not a `{}`",
+                    first.role.keyword(),
+                ),
+                1,
+                "member",
+            ),
+            format!(
+                "move the `{}` out of the `{keyword}`, to the body that holds the `{keyword}`",
+                first.role.keyword(),
+            ),
+        ),
         (Loss::LevelInsideLevel, _) => (
             geometry_primary("a `level` inside another `level` does not group members", count, subject),
             "flatten the two levels into one, or give this level's members their own `level y=N` in the enclosing body".to_owned(),
         ),
-        (Loss::LevelWithoutOffset, _) => (
-            geometry_primary("`level` has no `y=` offset to place its children at", count, subject),
-            "add `y=N`, where N is a non-negative integer height above the body's floor".to_owned(),
-        ),
+        (Loss::LevelWithoutOffset, _) => match member.written("y") {
+            Some(raw) => (
+                geometry_primary(
+                    &format!("the `level`'s `y=` is {}, not a row to place its children at", raw.value.describe()),
+                    count,
+                    subject,
+                ),
+                "write `y=N`, where N is a non-negative integer height above the body's floor".to_owned(),
+            ),
+            None => (
+                geometry_primary("`level` has no `y=` offset to place its children at", count, subject),
+                "add `y=N`, where N is a non-negative integer height above the body's floor".to_owned(),
+            ),
+        },
     };
     let mut notes = vec![
         DiagnosticNote {
@@ -108,7 +156,18 @@ fn report(
     if scope == BodyKind::Geometry {
         notes.push(DiagnosticNote {
             span: None,
-            message: "these members are not gone: they still take a theme binding, and any `-> sig.NAME` or `logic` line still reaches redstone synthesis. What they do not produce is blocks".to_owned(),
+            message: format!(
+                "these members are not gone: they still take a theme binding, and any `-> sig.NAME` \
+                 tail, `logic` line, or binding under {} still reaches redstone synthesis. What \
+                 they do not produce is blocks",
+                or_list(
+                    &Actuator::ALL
+                        .iter()
+                        .map(|actuator| format!("`{}=`", actuator.key()))
+                        .collect::<Vec<_>>()
+                )
+                .unwrap_or_default(),
+            ),
         });
     }
     sink.push(Diagnostic {

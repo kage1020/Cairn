@@ -5,7 +5,7 @@ use cairn_lang_core::ast::{Item, Statement, ThemeRule, Value, ValueKind};
 use cairn_lang_core::block_array::{BlockState, resolve_block_state};
 use cairn_lang_core::intent::ValueWithSpan;
 use cairn_lang_core::lock::hash_resolved_ir;
-use cairn_lang_core::{DiagnosticCode, parse};
+use cairn_lang_core::parse;
 
 use crate::common::{diagnose, lowered, only_structure};
 
@@ -170,39 +170,8 @@ fn a_well_formed_literal_is_clean_through_check() {
     for target in ["@oak_log[axis=x]", "@oak_stairs[half=top, facing=north]"] {
         let source = floored(target);
         assert_eq!(diagnose(&source), [], "{target:?}");
-        let codes: Vec<_> = lowered(&source)
-            .diagnostics
-            .iter()
-            .map(|d| d.code)
-            .collect();
-        assert_eq!(codes, [DiagnosticCode::StateLiteralUnchecked], "{target:?}");
+        assert_eq!(lowered(&source).diagnostics, [], "{target:?}");
     }
-}
-
-#[test]
-fn an_unchecked_literal_is_announced_on_its_value() {
-    let source = floored("@oak_log[axis=q]");
-    let ir = lowered(&source);
-    let found: Vec<_> = ir
-        .diagnostics
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::StateLiteralUnchecked)
-        .collect();
-    assert_eq!(found.len(), 1, "{:?}", ir.diagnostics);
-    assert_eq!(&source[found[0].span.clone()], "@oak_log[axis=q]");
-    assert!(
-        found[0]
-            .primary
-            .contains("`minecraft:oak_log` is written with `axis=q`"),
-        "{}",
-        found[0].primary,
-    );
-    assert!(
-        lowered(&floored("@oak_log"))
-            .diagnostics
-            .iter()
-            .all(|d| d.code != DiagnosticCode::StateLiteralUnchecked),
-    );
 }
 
 #[test]
@@ -281,12 +250,41 @@ fn a_literal_cut_short_by_the_end_of_the_file_reports_end_of_line() {
     }
 }
 
+/// The value a one-row slot binds and the bare values after it, as `(kind, text)` pairs.
+fn slot_row(target: &str) -> (ValueKind, Vec<(ValueKind, String)>) {
+    let source = format!("theme t:\n  slot s -> {target}\n");
+    let module = parse(&source).unwrap_or_else(|err| panic!("{target:?}: {err}"));
+    let Item::Theme { body: rules, .. } = &module.items[0] else {
+        panic!("expected a theme, got {:?}", module.items[0]);
+    };
+    let ThemeRule::Slot {
+        value, positional, ..
+    } = &rules[0]
+    else {
+        panic!("expected a slot row, got {:?}", rules[0]);
+    };
+    let bare = positional
+        .iter()
+        .map(|v| (v.kind.clone(), source[v.span.clone()].to_owned()))
+        .collect();
+    (value.kind.clone(), bare)
+}
+
+/// The one-integer list a slot row leaves after its value.
+fn list_of_one() -> ValueKind {
+    ValueKind::List(vec![Value::new(ValueKind::Int(1), 0..0)])
+}
+
 /// A dotted token is abstract, so it has no literal.
 #[test]
 fn an_abstract_token_leaves_a_touching_bracket_alone() {
-    let (message, at) = refusal("@floor.wood[axis=x]");
-    assert_eq!(message, "expected end of line, got `[`");
-    assert_eq!(at, 24);
+    assert_eq!(
+        slot_row("@floor.wood[1]"),
+        (
+            ValueKind::Token("floor.wood".to_owned()),
+            vec![(list_of_one(), "[1]".to_owned())],
+        ),
+    );
 }
 
 #[test]
@@ -323,9 +321,13 @@ fn a_bracket_touching_a_dotted_token_opens_what_follows() {
 
 #[test]
 fn a_bracket_after_a_space_is_not_a_state_literal() {
-    let (message, at) = refusal("@oak_log [axis=x]");
-    assert_eq!(message, "expected end of line, got `[`");
-    assert_eq!(at, 22);
+    assert_eq!(
+        slot_row("@oak_log [1]"),
+        (
+            ValueKind::Token("oak_log".to_owned()),
+            vec![(list_of_one(), "[1]".to_owned())],
+        ),
+    );
 }
 
 /// Commas are optional in a value list, so apart, a token and a nested list are two items.
@@ -383,14 +385,4 @@ fn a_walkway_path_carries_its_literal_into_the_walkway_palette() {
         ir.structures.keys().collect::<Vec<_>>()
     );
     assert!(holding[0].contains("walkway"), "{holding:?}");
-    let unchecked: Vec<_> = ir
-        .diagnostics
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::StateLiteralUnchecked)
-        .collect();
-    assert_eq!(unchecked.len(), 1, "{:?}", ir.diagnostics);
-    assert_eq!(
-        &source[unchecked[0].span.clone()],
-        "@gravel[waterlogged=true]"
-    );
 }

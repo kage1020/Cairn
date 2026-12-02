@@ -1,10 +1,15 @@
 //! Intent IR, the first semantic layer above the surface AST: each body sorted into typed
 //! [`Member`]s with roles, and `logic` and `assert` lines split out.
 
+mod addressing;
+mod branch;
+mod edit;
+mod guard;
 mod keyword_table;
 mod lower;
 mod member;
 mod patch;
+mod select;
 mod semantic_level;
 
 use std::fmt;
@@ -16,17 +21,26 @@ use serde::Serialize;
 use crate::ast::{DottedRef, Expr, Header, TruthRow, ValueKind};
 use crate::error::Span;
 
+pub use self::edit::EditIr;
+pub(crate) use self::edit::{edit_may_set, names_an_unknown_keyword};
+pub(crate) use self::guard::{guarded_lines, is_escape_hatch_line, refused_under_guard};
 pub use self::keyword_table::{
-    ACTUATOR_BINDINGS, MemberRole, SENSOR_HOSTS, SelectorArm, SelectorAxis, SelectorValue,
+    Actuator, BindingKey, MemberRole, SENSOR_HOSTS, SelectorArm, SelectorAxis, SelectorValue,
     UNIVERSAL_ARGUMENTS, Unread, UnreadArgument, known_keywords, role_of,
 };
 pub use self::lower::lower;
 pub(crate) use self::member::ConnectEnd;
+pub(crate) use self::member::args_to_map;
 pub use self::member::{
-    BodyKind, IntentState, Label, Member, MemberBody, ResolvedState, ValueWithSpan,
+    Arguments, BodyKind, IntentState, Label, Member, MemberBody, ValueWithSpan,
 };
+pub(crate) use self::patch::patched_actuator;
 pub use self::patch::{PatchTargetError, actuator_patch_target};
+pub(crate) use self::select::{
+    SelectorKeys, compares_as_label, levels_under, selector_keys, selects,
+};
 pub use self::semantic_level::SemanticLevel;
+pub use crate::address::{AddressSegment, MemberAddress};
 
 /// Intent IR for a whole `.crn` module.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -43,9 +57,65 @@ pub struct IntentModule {
     pub sites: Vec<SiteIr>,
     /// `struct` items, in source order.
     pub structs: Vec<StructIr>,
+    /// Top-level `edit` lines, in source order, each already applied to the members of
+    /// [`Self::structs`] and [`Self::defs`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<EditIr>,
+    /// The module as its lines write it, before any edit; `None` when there is no edit.
+    #[serde(skip)]
+    pub(crate) as_written: Option<Box<IntentModule>>,
 }
 
 impl IntentModule {
+    /// Every member with an address, at any depth of a `struct` or `def` body: the structs' first,
+    /// each body in source order, a member before those nested under it.
+    #[must_use]
+    pub fn addressed_members(&self) -> Vec<AddressedMember<'_>> {
+        fn walk<'a>(
+            scope_kind: ScopeKind,
+            scope_name: &'a str,
+            members: &'a [Member],
+            out: &mut Vec<AddressedMember<'a>>,
+        ) {
+            for member in members {
+                if let Some(address) = &member.address {
+                    out.push(AddressedMember {
+                        scope_kind,
+                        scope_name,
+                        address,
+                        member,
+                    });
+                }
+                walk(scope_kind, scope_name, &member.children.members, out);
+            }
+        }
+        let mut out = Vec::new();
+        for s in &self.structs {
+            walk(ScopeKind::Struct, &s.name, &s.members, &mut out);
+        }
+        for d in &self.defs {
+            walk(ScopeKind::Def, &d.name, &d.members, &mut out);
+        }
+        out
+    }
+
+    /// The byte range of each `edit` line, in source order.
+    pub(crate) fn edit_lines(&self) -> Vec<Span> {
+        self.edits.iter().map(|edit| edit.span.clone()).collect()
+    }
+
+    /// Each member line an `edit` selected, paired with that edit's line, the edits in turn.
+    pub(crate) fn edited_members(&self) -> Vec<(Span, Span)> {
+        self.edits
+            .iter()
+            .flat_map(|edit| {
+                edit.selected
+                    .iter()
+                    .map(|line| (line.clone(), edit.span.clone()))
+            })
+            .collect()
+    }
+
     /// Every `struct`, `def` and `site` body, in that order, each in source order.
     pub(crate) fn bodies(&self) -> impl Iterator<Item = ItemBody<'_>> {
         let structs = self.structs.iter().map(|s| ItemBody {
@@ -85,6 +155,9 @@ pub struct ThemeIr {
     pub name: String,
     /// `slot NAME -> VALUE` bindings in source order; a repeated slot keeps its last value.
     pub slots: IndexMap<String, ValueWithSpan>,
+    /// The `key=value` arguments of each slot bound to a member form, keyed like [`Self::slots`].
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub slot_arguments: IndexMap<String, IndexMap<String, ValueWithSpan>>,
     /// `KEYWORD[...] -> ...` selector bindings, in source order.
     pub selectors: Vec<SelectorRule>,
     /// Byte range of the originating `theme NAME ...` block.
@@ -223,6 +296,18 @@ pub enum AssertIr {
         #[serde(skip)]
         span: Span,
     },
+    /// `assert latency(FROM -> TO) <= N`.
+    Latency {
+        /// Signal reference the path starts at.
+        from: DottedRef,
+        /// Signal reference the path ends at.
+        to: DottedRef,
+        /// `<= N` bound in ticks.
+        bound: u32,
+        /// Byte range of the originating `assert latency(...) <= N`.
+        #[serde(skip)]
+        span: Span,
+    },
 }
 
 impl AssertIr {
@@ -230,7 +315,9 @@ impl AssertIr {
     #[must_use]
     pub fn span(&self) -> &Span {
         match self {
-            Self::Truth { span, .. } | Self::Always { span, .. } => span,
+            Self::Truth { span, .. } | Self::Always { span, .. } | Self::Latency { span, .. } => {
+                span
+            }
         }
     }
 
@@ -246,8 +333,23 @@ impl AssertIr {
                 consequent,
                 ..
             } => vec![antecedent, consequent],
+            Self::Latency { from, to, .. } => vec![from, to],
         }
     }
+}
+
+/// One member [`IntentModule::addressed_members`] lists, with the item it stands in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct AddressedMember<'a> {
+    /// Which scope family the member stands in.
+    pub scope_kind: ScopeKind,
+    /// Source-level name of that scope.
+    pub scope_name: &'a str,
+    /// The member's address.
+    pub address: &'a MemberAddress,
+    /// The member.
+    pub member: &'a Member,
 }
 
 /// Which family of Intent IR scope a downstream pass is describing.
@@ -272,7 +374,7 @@ pub struct CircuitRegion {
     pub scope_name: String,
     /// `region=<label>` value the circuit member declared.
     pub label: String,
-    /// `void=<N>` service-layer height, at least 1.
+    /// `void=<N>`: the layers it reserves under the base plane, at least 1.
     pub void: u32,
     /// Width of the enclosing scope's footprint, copied from `size=WxH`.
     pub width: u32,
@@ -281,6 +383,9 @@ pub struct CircuitRegion {
     /// Byte range of the originating `circuit region=...` line.
     #[serde(skip)]
     pub span: Span,
+    /// The address of the originating `circuit region=...` line.
+    #[serde(skip)]
+    pub address: Option<MemberAddress>,
 }
 
 /// The usable reservations among [`circuit_lines`], in the same order.
@@ -365,7 +470,7 @@ pub enum CircuitRegionDefect {
         /// The value kind, as [`crate::ast::Value::kind_name`] names it.
         found: &'static str,
     },
-    /// `void=` is an integer below 1, which reserves no service layer.
+    /// `void=` is an integer below 1, which reserves no layer.
     #[non_exhaustive]
     VoidBelowOne {
         /// The integer written.
@@ -400,7 +505,10 @@ impl fmt::Display for CircuitRegionDefect {
                 write!(f, "its `void=` must be an integer, got {found}")
             }
             Self::VoidBelowOne { value } => {
-                write!(f, "its `void={value}` reserves no service layer")
+                write!(
+                    f,
+                    "its `void={value}` reserves no layer under the base plane"
+                )
             }
             Self::VoidTooLarge { value } => write!(
                 f,
@@ -434,6 +542,7 @@ fn collect_circuit_lines(
                         width: size.w.get(),
                         depth: size.h.get(),
                         span: m.span.clone(),
+                        address: m.address.clone(),
                     }),
                     Err(defect) => Err(RejectedCircuitRegion {
                         scope_kind,
@@ -479,7 +588,7 @@ fn push_circuit_lines_under_level<'a>(level: &'a Member, out: &mut Vec<&'a Membe
 /// The `(label, void)` a `circuit` member declares, or its first defect.
 fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), CircuitRegionDefect> {
     let raw_region = member
-        .intent_state
+        .arguments
         .get("region")
         .ok_or(CircuitRegionDefect::RegionMissing)?;
     let label = raw_region
@@ -492,7 +601,7 @@ fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), Circui
         return Err(CircuitRegionDefect::RegionEmpty);
     }
     let raw_void = member
-        .intent_state
+        .arguments
         .get("void")
         .ok_or(CircuitRegionDefect::VoidMissing)?;
     let void = match &raw_void.value.kind {

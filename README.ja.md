@@ -14,7 +14,7 @@ cargo install cairn-lang-cli
 
 これで `cairn` コマンドが使えるようになります。
 
-Linux・macOS・Windows (`x86_64` と `aarch64`) 向けのビルド済みアーカイブも、各[リリース](https://github.com/kage1020/Cairn/releases)に添付しています。アーカイブには `cairn` と言語サーバー `cairn-lsp` の両方が入っています。Windows `aarch64` 版を除くすべてのアーカイブに sigstore の署名が付きます (Windows `aarch64` 向けには cosign のバイナリがないためです)。
+Linux・macOS・Windows (`x86_64` と `aarch64`) 向けのビルド済みアーカイブも、各[リリース](https://github.com/kage1020/Cairn/releases)に添付しています。アーカイブには `cairn` と言語サーバー `cairn-lsp` の両方が入っています。Windows `aarch64` 版を除くすべてのアーカイブに sigstore の署名が付きます (Windows `aarch64` 向けには cosign のバイナリがないためです)。2026.12.0 からは [VS Code 拡張](editors/vscode/)も `cairn-lang-<version>.vsix` としてリリースに添付し、同じファイルを Visual Studio Marketplace と Open VSX に公開します。
 
 リポジトリから直接ビルドする場合は `cargo build --release` を実行してください。両方のバイナリが `target/release/` に出力されます。
 
@@ -31,6 +31,8 @@ theme medieval:
   slot wall  -> @cobblestone
   slot roof  -> @spruce_stairs
   slot glass -> @glass_pane
+  walls[class=outer]  -> trim=@spruce_log
+  window[class=small] -> frame=@spruce_wood
 
 struct cottage size=9x7
   floor  mat_slot=floor
@@ -50,6 +52,14 @@ cairn compile cottage.crn --edition java --target 1.21.4
 
 - `cottage.nbt`: ストラクチャーブロックで読み込めるバニラの構造ファイル
 - `cottage.crn.lock`: ソースのハッシュ、解決したターゲット、ビルドに使ったレジストリパックの記録
+
+1.21.4 で保存した Java のワールドに構造を入れれば、`/place template minecraft:cottage` でそこに建てられます。
+
+```sh
+cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
+```
+
+別のリリースで保存したワールドには、`cairn install` は構造を入れず、当てはまるターゲットがあれば再コンパイルに使う `--target` を示します。ゲームは自分より新しい構造を読めず、古い構造は欠落を伴うアップグレードでしか読めないので、古い構造は `--allow-cross-version` を付けたときだけ入れます。
 
 同じファイルを Bedrock 向けにもビルドできます。
 
@@ -72,43 +82,52 @@ cottage.crn:6:17: error[E_UNKNOWN_ID]: `minecraft:cobblestoen` is not a block in
 
 診断は、何が誤りかと、どんな値なら有効かを示します。ビルドが失敗しても、次に何を書けばよいかがその場で分かります。`--format json` を付けると同じ内容を機械可読な形式で出力するので、書いて、チェックして、直すというループを人の手でもツールからでも回せます。
 
-`cairn info` を使うと、ターゲットを決める前にどのバージョンでビルドできるかを確かめられます。
+`cairn info` を使うと、ターゲットを決める前にどのバージョンでビルドできるかを確かめられます。最後のコンパイルが検証したターゲットも、ロックファイルから読んで表示します。
 
 ```
 $ cairn info cottage.crn
-registry compatibility:  1.20 .. latest
-edition portability:     Java: portable: 6  degraded: 0  unsupported: 0   Bedrock: portable: 6  degraded: 0  unsupported: 0
-buildable targets:       Java: 1.20.4, 1.21, 1.21.4   Bedrock: 1.21.0, 1.21.40, 1.21.60
-intended targets:        (none declared)
-semantic-sensitive:      (none)
+registry compatibility:    1.20 .. latest
+inferred range:            Java: 0.0 .. latest   Bedrock: 0.0 .. latest
+edition portability:       Java: portable: 12  degraded: 0  unsupported: 0   Bedrock: portable: 12  degraded: 0  unsupported: 0
+respelled:                 Java: none   Bedrock: none
+buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60
+intended targets:          (none declared)
+semantic-sensitive:        Java: (none)   Bedrock: (none)
+recommended test targets:  Java: 1.20.4, 26.3   Bedrock: 1.21.0, 1.26.60
+verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.11.0
 ```
 
 ## いま使える機能
 
-- `cairn parse` / `check` / `info` / `lower` / `compile`
-- 1 つのソースから Java の `.nbt` と Bedrock の `.mcstructure` を出力
-- メンバー: 床、壁、ドアの開口、窓、屋根 (`gable` / `shed` / `hip` / `flat`)、階段、感圧板、`level` による階ごとのまとまり
-- スロットを持つテーマと、そのエディション別バリアント
-- ソースごとのロックファイルと、バージョン別のブロック ID と改名前の旧名を収めたレジストリパック
-- 診断と補完を提供する `cairn-lsp` と [VS Code 拡張](editors/vscode/)
+- `cairn parse` / `check` / `info` / `lower` / `compile` / `import` / `diff-blocks` / `install` / `docs`
+- 1 つのソースから Java の `.nbt`、Litematica の `.litematic`、Sponge Schematic の `.schem` のいずれかと、Bedrock の `.mcstructure` を出力
+- `cairn import`。この 4 つのどのファイルも、同じブロックへコンパイルし直せる生のメンバーの `.crn` として読み戻します。復元するのはブロックとその規則性で、意図ではないことを `W_SEMANTIC_LOSS` で示します。
+- `cairn diff-blocks`。構造ファイルを、`.crn` がそのファイルのターゲットで組むものと比べ、block IoU、食い違う領域とその考えられる原因、それを埋める `edit` の行を示します。リフトが収束するまで繰り返せます。
+- `/place template` が読み込めるように Java の構造ファイルをワールドに入れる `cairn install`。ワールドより新しいバージョン向けの構造は拒否し、古いバージョン向けの構造は `--allow-cross-version` がなければ拒否します。
+- メンバー: 床、壁、ドア、四角い窓とアーチ形の窓 (`shape=arch`)、屋根 (`gable` / `shed` / `hip` / `flat`)、階段、梁、柱、アーチ、チェスト、トラップドア、音符ブロック、文字を持つ看板、ベッド、レッドストーンのセンサーとアクチュエーター (感圧板、レバー、ボタン、日照センサー、オブザーバー、ランプ、ピストン、ディスペンサー)、手で置くレッドストーンの部品 (`repeater` / `comparator` / `redstone_torch` / `redstone_dust`)、マテリアルや水を満たす `fill`、ブロック ID を直接名指す生のブロック (`raw_block` / `raw_fill` / `raw_repeat`)、`level` による階ごとのまとまり
+- 家具: 本体の `place` 行が壁際やセルに、部屋の内側を向けて建てる `def` のライブラリ (`table`、`chair`、`fireplace`、`bookcase` など)。ファイル自身の `def` も同じように置ける
+- エンティティ: 絵画、額縁、防具立て、売り物を持つ村人、display (`text_display` / `block_display` / `item_display`)、ID で置くほかのエンティティ (`spawn`)、テーマがエディションごとに組み上げる `hologram` (Java ではテキストの display、Bedrock では光る看板)
+- スロットを持つテーマと、そのエディション別バリアント。部位のブロックを割り当てるセレクタ行 (`walls` の隅柱と、ドアや窓を囲む枠)
+- `edit` によるパッチ。セレクタやアドレスが選ぶメンバーを、その行を書き換えずに変えます
+- ソースごとのロックファイルと、バージョン別のブロック ID、改名前の旧名、意味トークンを収めたレジストリパック。正規トークンはターゲットごとの綴りで書き出されます
+- パックの隣に置く制約カタログ。ターゲットを固定したビルドは、支えるもののないレバーや松明、空気の上の砂、構造物から流れ出す水、ブロック・ドア・ほかのエンティティにめり込むエンティティを警告し、`cairn info` とロックファイルは、Java のあるバージョンで意味が変わるメンバーを示します
+- 論理として書くレッドストーン。`cairn compile` は各 struct の回路を床下に実寸で組み上げてセンサーとアクチュエーターにつなぎ、`assert truth`、`latency`、`always` の各行をエディションごとにその回路で検査します。
+- エディタで固定したターゲットに対する診断と、補完、ホバー、クイックフィックス、`cairn info` と `cairn diff-blocks` のレポートを提供する `cairn-lsp` と [VS Code 拡張](editors/vscode/)
 - tree-sitter 文法 (言語サーバーなしでハイライトだけ使いたいエディタ向け)
+- ドキュメントサイトの[プレイグラウンド](https://cairn.kage1020.com/ja/playground/)。`cairn-lang-wasm` が入力に合わせてソースをブラウザ内でコンパイルし、構造物ファイルをダウンロードできます。
 
-**実験的な機能。** `cairn synth --experimental-logic-synth` は、`logic` グラフに合成、ネットリスト構築、エディション選択、配置、配線、遅延挿入、交差の合法化を順に施し、各ステージの結果を JSON で出力します。ただし、レッドストーンはまだコンパイル成果物に出力されず、出力の形式も今後変わる可能性があります。
+**実験的な機能。** `cairn synth --experimental-logic-synth` は、レッドストーンのパイプラインの各ステージ (合成、ネットリスト構築、エディション選択、配置、配線、遅延挿入、合法化) を JSON で出力します。出力の形式は今後変わる可能性があります。
 
 **未実装の機能。**
 
-- テーマのセレクタ束縛。`window[class=small] -> frame=@spruce_wood` は窓にマッチしますが何も塗らず、`cairn check` がそのことを報告します。
-- 屋根と階段以外のブロックステートの導出。`door` は開口を切り抜くだけでドアのブロックは置かず、板ガラスやフェンスの接続や水没状態も導出しません。
-- `edit` による部分的な変更と、`id=` を書かなかったメンバーにコンパイラが付ける安定したアドレス
-- `.litematic` と `.schem` の書き出し、既存の schematic の読み込み
-- コンパイル成果物へのレッドストーン出力、`and` / `or` / `not` 以外のゲートと順序マクロ、`assert latency`、回路を検証するティックシミュレータ
-- ブラウザで動くプレイグラウンド (`cairn-lang-wasm` クレートは、まだ何も export しないプレースホルダです)
+- 流水 (`flow=` と `level=` を取る `water` キーワード)
+- 取り込んだものを壁や窓やテーマへ引き上げるリフト。逆方向の変換はこれを LLM に任せ、`cairn diff-blocks` が確かめます
 
 ## 基本の考え方
 
 - **ブロックステートではなく意図を書く。** 切妻屋根は、自分の階段がどちらを向き、それぞれがブロックの上半分と下半分のどちらに置かれるかを知っているので、`facing=` を書く必要はありません。ブロックステートはコンパイラが導出します。自分で指定するのは、その値自体が意図であるときだけです。
-- **書く順番は問わない。** メンバーはどの順に書いても構いません。コンパイラが固定のフェーズ (massing → envelope → openings → fixtures → redstone → raw) に並べ替えます。
-- **テーマで「どこに」と「何で」を分ける。** 構造は `mat_slot` を持ち、テーマがそのスロットに素材を割り当てます。スタイルシートがクラスにスタイルを割り当てるのと同じ関係です。
+- **書く順番は問わない。** メンバーはどの順に書いても構いません。コンパイラが固定のフェーズ (massing → envelope → openings → fixtures → fluids → redstone → raw) に並べ替えます。
+- **テーマで「どこに」と「何で」を分ける。** 構造は `mat_slot` を持ち、テーマがそのスロットに素材を割り当てます。スタイルシートがクラスにスタイルを割り当てるのと同じ関係です。セレクタ行は、選んだメンバーの細部を決めます。上のコテージでは、`walls[class=outer] -> trim=@spruce_log` が壁の隅にトウヒの原木の柱を立て、`window[class=small] -> frame=@spruce_wood` が 2 つの窓をトウヒの木の枠で囲みます。この 2 行を消すと、コテージは隅まで丸石になります。
 - **変換せず、再コンパイルする。** 持ち運べる成果物は `.crn` ソースです。構造ファイルは特定のエディションとバージョン向けのビルド出力で、プログラムでいえば実行バイナリにあたります。
 - **黙って置き換えない。** 未知のブロック、解決できないスロット、意図を表現できないターゲットは、エラーか名前の付いた劣化 (degradation) として報告します。
 

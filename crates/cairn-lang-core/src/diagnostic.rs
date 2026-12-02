@@ -1,6 +1,11 @@
 //! [`Diagnostic`] payload used by every `check` pass.
 
-use serde::{Serialize, Serializer};
+mod agreement;
+pub(crate) use agreement::{EditionFindings, agreed};
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::error::{Position, Span};
 use crate::lines::{LineStarts, position_at};
@@ -55,6 +60,11 @@ pub enum DiagnosticCode {
     /// A known statement keyword whose enclosing body has no reader for it, or a `circuit` line
     /// under a `level`.
     MisplacedMember,
+    /// A known member outside the escape-hatch layer, or a `logic` or `assert` line, under an
+    /// `@edition` guard.
+    SemanticInEditionGuard,
+    /// An `nbt={...}` compound on a line no `@edition` guard holds.
+    NbtOutsideEditionGuard,
     /// A statement keyword not in the known-keyword table.
     UnknownKeyword,
     /// A key outside the vocabulary of the member's role, or of a `struct` / `def` header.
@@ -81,11 +91,20 @@ pub enum DiagnosticCode {
     UnknownSlotTarget,
     /// A `theme` selector rule that matches no member; a warning despite its `E_` prefix.
     ThemeSelectorUnmatched,
+    /// An `edit` line that selects no member of a `struct` or `def` body.
+    EditUnmatched,
+    /// A key an `edit` line sets that the keyword it selects does not take, or its `id=`.
+    EditUnknownKey,
+    /// A member no `edit` selected whose resolved state the edits change.
+    EditRipple,
     /// A member, or part of one, the block-array pass leaves out because another member did not
     /// build or because the pass does not lower what its line writes yet.
     DeferredMember,
     /// A member its own line keeps the block-array pass from building, whatever else builds.
     InvalidMember,
+    /// In a Bedrock build, an `item_frame` that hangs in a cell a member built a block in, or
+    /// another frame an earlier line hangs in.
+    FrameCellTaken,
     /// A `key=` no pass read on the line it was written on.
     IgnoredArgument,
     /// A body with no theme in which a lowered member reads a `mat_slot=`.
@@ -94,11 +113,21 @@ pub enum DiagnosticCode {
     AbstractTokenDeferred,
     /// A `mat_slot=` resolved to an abstract token the registry pack's catalog does not declare.
     UnknownAbstractToken,
-    /// A state literal (`@oak_log[axis=x]`) taken as written, unchecked against the target.
+    /// A state literal (`@oak_log[axis=x]`) taken as written, since the pinned target's pack
+    /// records no states for its block.
     StateLiteralUnchecked,
     /// A `mat_slot=` resolved to a block id the pinned target does not declare.
     UnknownId,
-    /// A member whose geometry attaches blockstates is bound to a material that cannot carry them.
+    /// A semantic member's `mat_slot=` or `connect … path=` resolved to a block only the other
+    /// edition has (`spec/versioning-editions` "A block only the other edition has").
+    ParityUnsupported,
+    /// A member or a walkway's `path=` built a block state the pinned target's state map has no
+    /// form for.
+    StateUnmapped,
+    /// A block state's property or value its block does not take at the pinned target.
+    StateDomain,
+    /// A member whose geometry attaches blockstates is bound to a material that cannot carry them,
+    /// or a `pressure_plate` to a block that is no pressure plate.
     IncompatibleMaterial,
     /// A `struct` has no `size=WxH` header, so block-array lowering skips it.
     StructNoSize,
@@ -106,29 +135,34 @@ pub enum DiagnosticCode {
     DefNoSize,
     /// A `place use=`, `east_of=` / `north_of=` or `connect` endpoint names no such def or place.
     UnresolvedPlaceRef,
-    /// A `place theme=NAME` references a theme the module does not declare.
+    /// A `site`'s `place theme=NAME` references a theme the module does not declare.
     UnresolvedThemeRef,
     /// No per-edition variant of a declared theme can bind under the pinned edition.
     ThemeVariantMissing,
-    /// A `place theme=` named one edition's variant and the pinned edition bound another.
+    /// A `site`'s `place theme=` named one edition's variant and the pinned edition bound another.
     ThemeVariantRebound,
     /// A scope's extent exceeds [`crate::block_array::MAX_STRUCTURE_VOLUME`], so it is skipped.
     StructureTooLarge,
     /// A scope paints more states than [`crate::block_array::PALETTE_CAPACITY`], so it is skipped.
     PaletteTooLarge,
-    /// A `place` row omits `id=`, `use=` or `theme=`.
+    /// A `site`'s `place` row omits `id=`, `use=` or `theme=`.
     IncompletePlace,
     /// A `place id=` that [`crate::ids::PlaceId`] refuses.
     InvalidPlaceId,
     /// A `struct` named after a device Windows reserves.
     InvalidStructName,
+    /// A `site` named after a device Windows reserves.
+    InvalidSiteName,
     /// Two `place` rows in the same site share an `id=`; the first wins.
     DuplicatePlaceId,
     /// Two scopes a build writes share a file name, ignoring case.
     OutputNameCollision,
-    /// A `place` with no origin selector or more than one, an `at=` other than `origin`, or an
-    /// `east_of=` / `north_of=` that is not a label.
+    /// A `site`'s `place` with no origin selector or more than one, an `at=` other than `origin`,
+    /// or an `east_of=` / `north_of=` that is not a label.
     InvalidPlaceOrigin,
+    /// Two `place` rows of one site whose boxes share a cell, or a walkway laid inside a
+    /// placement it does not join.
+    PlacementOverlap,
     /// A `def NAME` that no `place use=NAME` references.
     UnusedDef,
     /// A `connect` row names a port no member of the referenced def's own body carries.
@@ -153,6 +187,15 @@ pub enum DiagnosticCode {
     ConnectArity,
     /// Two members in one phase wrote one voxel to different blocks; the later line wins.
     PhaseConflict,
+    /// A member built a block that hangs on a face the cell it hangs on does not give whole, so
+    /// the game drops it.
+    NoAttachmentFace,
+    /// A member built a block the cell under or over it does not hold, or a block that falls.
+    UnsupportedBlock,
+    /// A member holds water that flows into air the build leaves beside it.
+    WaterSpill,
+    /// An entity's box overlaps a full block, a door's cell or another entity's box.
+    EntityClipping,
     /// An `assert truth(...)` with no rows, or none whose output is `0` or `1`.
     TruthTableEmpty,
     /// An `assert truth(...)` lists one signal as two or more of its inputs.
@@ -169,6 +212,10 @@ pub enum DiagnosticCode {
     IntendedTargetCapPartial,
     /// `@intended_targets` names a version no `--target` of the pinned edition can build.
     IntendedTargetUnsupported,
+    /// The pinned target is below a version floor the build is held to.
+    VersionCap,
+    /// A version floor names no release of the pinned target's edition, so no target meets it.
+    RequiresUnorderable,
 }
 
 impl DiagnosticCode {
@@ -187,6 +234,8 @@ impl DiagnosticCode {
             Self::DuplicateCircuit => "E_DUPLICATE_CIRCUIT",
             Self::UnsupportedNesting => "E_UNSUPPORTED_NESTING",
             Self::MisplacedMember => "E_MISPLACED_MEMBER",
+            Self::SemanticInEditionGuard => "E_SEMANTIC_IN_EDITION_GUARD",
+            Self::NbtOutsideEditionGuard => "E_NBT_OUTSIDE_EDITION_GUARD",
             Self::UnknownKeyword => "E_UNKNOWN_KEYWORD",
             Self::UnknownArgument => "E_UNKNOWN_ARGUMENT",
             Self::MisplacedBinding => "E_MISPLACED_BINDING",
@@ -200,14 +249,21 @@ impl DiagnosticCode {
             Self::UnresolvedSlot => "E_UNRESOLVED_SLOT",
             Self::UnknownSlotTarget => "E_UNKNOWN_SLOT_TARGET",
             Self::ThemeSelectorUnmatched => "E_THEME_SELECTOR_UNMATCHED",
+            Self::EditUnmatched => "E_EDIT_UNMATCHED",
+            Self::EditUnknownKey => "E_EDIT_UNKNOWN_KEY",
+            Self::EditRipple => "W_EDIT_RIPPLE",
             Self::DeferredMember => "W_DEFERRED_MEMBER",
             Self::InvalidMember => "E_INVALID_MEMBER",
+            Self::FrameCellTaken => "E_FRAME_CELL_TAKEN",
             Self::IgnoredArgument => "W_IGNORED_ARGUMENT",
             Self::NoThemeBound => "W_NO_THEME_BOUND",
             Self::AbstractTokenDeferred => "W_ABSTRACT_TOKEN_DEFERRED",
             Self::UnknownAbstractToken => "E_UNKNOWN_ABSTRACT_TOKEN",
             Self::StateLiteralUnchecked => "W_STATE_LITERAL_UNCHECKED",
             Self::UnknownId => "E_UNKNOWN_ID",
+            Self::ParityUnsupported => "E_PARITY_UNSUPPORTED",
+            Self::StateUnmapped => "E_STATE_UNMAPPED",
+            Self::StateDomain => "E_STATE_DOMAIN",
             Self::IncompatibleMaterial => "E_INCOMPATIBLE_MATERIAL",
             Self::StructNoSize => "W_STRUCT_NO_SIZE",
             Self::DefNoSize => "W_DEF_NO_SIZE",
@@ -220,9 +276,11 @@ impl DiagnosticCode {
             Self::IncompletePlace => "E_INCOMPLETE_PLACE",
             Self::InvalidPlaceId => "E_INVALID_PLACE_ID",
             Self::InvalidStructName => "E_INVALID_STRUCT_NAME",
+            Self::InvalidSiteName => "E_INVALID_SITE_NAME",
             Self::DuplicatePlaceId => "E_DUPLICATE_PLACE_ID",
             Self::OutputNameCollision => "E_OUTPUT_NAME_COLLISION",
             Self::InvalidPlaceOrigin => "E_INVALID_PLACE_ORIGIN",
+            Self::PlacementOverlap => "E_PLACEMENT_OVERLAP",
             Self::UnusedDef => "W_UNUSED_DEF",
             Self::UnresolvedPort => "E_UNRESOLVED_PORT",
             Self::AmbiguousPort => "E_AMBIGUOUS_PORT",
@@ -234,6 +292,10 @@ impl DiagnosticCode {
             Self::InvalidWalkwayIdent => "W_INVALID_WALKWAY_IDENT",
             Self::ConnectArity => "E_CONNECT_ARITY",
             Self::PhaseConflict => "W_PHASE_CONFLICT",
+            Self::NoAttachmentFace => "W_NO_ATTACHMENT_FACE",
+            Self::UnsupportedBlock => "W_UNSUPPORTED_BLOCK",
+            Self::WaterSpill => "W_WATER_SPILL",
+            Self::EntityClipping => "W_ENTITY_CLIPPING",
             Self::TruthTableEmpty => "E_TRUTH_TABLE_EMPTY",
             Self::TruthTableDuplicateInput => "E_TRUTH_TABLE_DUPLICATE_INPUT",
             Self::TruthTableConflict => "E_TRUTH_TABLE_CONFLICT",
@@ -242,6 +304,8 @@ impl DiagnosticCode {
             Self::IntendedTargetCap => "E_INTENDED_TARGET_CAP",
             Self::IntendedTargetCapPartial => "W_INTENDED_TARGET_CAP",
             Self::IntendedTargetUnsupported => "W_INTENDED_TARGET_UNSUPPORTED",
+            Self::VersionCap => "E_VERSION_CAP",
+            Self::RequiresUnorderable => "E_REQUIRES_UNORDERABLE",
         }
     }
 
@@ -257,6 +321,8 @@ impl DiagnosticCode {
             | Self::DuplicateId
             | Self::DuplicateCircuit
             | Self::MisplacedMember
+            | Self::SemanticInEditionGuard
+            | Self::NbtOutsideEditionGuard
             | Self::UnknownKeyword
             | Self::UnknownArgument
             | Self::MisplacedBinding
@@ -269,8 +335,12 @@ impl DiagnosticCode {
             | Self::UnknownSlotTarget
             | Self::UnknownAbstractToken
             | Self::UnknownId
+            | Self::ParityUnsupported
+            | Self::StateUnmapped
+            | Self::StateDomain
             | Self::IncompatibleMaterial
             | Self::InvalidMember
+            | Self::FrameCellTaken
             | Self::UnresolvedPlaceRef
             | Self::UnresolvedThemeRef
             | Self::ThemeVariantMissing
@@ -279,7 +349,9 @@ impl DiagnosticCode {
             | Self::IncompletePlace
             | Self::InvalidPlaceId
             | Self::InvalidStructName
+            | Self::InvalidSiteName
             | Self::InvalidPlaceOrigin
+            | Self::PlacementOverlap
             | Self::UnresolvedPort
             | Self::AmbiguousPort
             | Self::MissingPathMaterial
@@ -290,6 +362,10 @@ impl DiagnosticCode {
             | Self::TruthTableEmpty
             | Self::TruthTableDuplicateInput
             | Self::IntendedTargetCap
+            | Self::EditUnmatched
+            | Self::EditUnknownKey
+            | Self::VersionCap
+            | Self::RequiresUnorderable
             | Self::TruthTableConflict => Severity::Error,
             Self::InvalidCairnVersion
             | Self::FutureCairnVersion
@@ -311,9 +387,14 @@ impl DiagnosticCode {
             | Self::DeferredPlace
             | Self::InvalidWalkwayIdent
             | Self::PhaseConflict
+            | Self::NoAttachmentFace
+            | Self::UnsupportedBlock
+            | Self::WaterSpill
+            | Self::EntityClipping
             | Self::TruthTableDuplicateRow
             | Self::IntendedTargetCapPartial
             | Self::IntendedTargetUnsupported
+            | Self::EditRipple
             | Self::TruthTablePartial => Severity::Warning,
         }
     }
@@ -327,7 +408,7 @@ impl Serialize for DiagnosticCode {
 
 /// Machine-readable payload attached to a [`Diagnostic`], tagged by `kind` (`spec/lint`
 /// "Machine-readable payload").
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum DiagnosticData {
@@ -367,6 +448,22 @@ pub enum DiagnosticData {
         /// Keys this row rebinds from an earlier one (`frame`, `sill`); never empty.
         rebound: Vec<String>,
     },
+    /// Companion payload for [`DiagnosticCode::UnknownKeyword`].
+    UnknownKeyword {
+        /// The keyword as written.
+        keyword: String,
+        /// The nearest keyword the line's body takes, when one is within the suggestion cap.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion: Option<String>,
+    },
+    /// Companion payload for [`DiagnosticCode::UnknownArgument`].
+    UnknownArgument {
+        /// The key as written, without the trailing `=`.
+        key: String,
+        /// The nearest key the line accepts, when one is within the suggestion cap.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion: Option<String>,
+    },
     /// Companion payload for [`DiagnosticCode::UnknownId`].
     UnknownId {
         /// The fully namespaced id the target does not declare.
@@ -378,18 +475,74 @@ pub enum DiagnosticData {
         /// The catalog token involved; absent for `authored`.
         #[serde(skip_serializing_if = "Option::is_none")]
         token: Option<String>,
-        /// Nearest id the target does declare, when one is within the suggestion cap.
+        /// Nearest id the target does declare, when one is within the suggestion cap, no other
+        /// version of the edition declares the id, and the id is not a block only the other
+        /// edition has.
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion: Option<String>,
         /// Ids the pack's alias table declares for the same block: facts, unlike `suggestion`.
-        #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
+        /// The first version of the edition after the target that declares the id.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
+        /// The last version of the edition before the target that declares the id.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+        /// The other edition, when the id is a block only it has, as
+        /// [`crate::edition::Edition::as_str`] spells it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        declared_by: Option<String>,
+    },
+    /// Companion payload for [`DiagnosticCode::ParityUnsupported`].
+    ParityUnsupported {
+        /// The fully namespaced id of the block.
+        id: String,
+        /// The target that cannot build it, as `"<edition> <version>"`.
+        registry: String,
+        /// The edition that has the block, as [`crate::edition::Edition::as_str`] spells it.
+        declared_by: String,
+        /// What the block is and why the target's edition has none, from the registry pack.
+        reason: String,
+    },
+    /// Companion payload for [`DiagnosticCode::StateUnmapped`].
+    StateUnmapped {
+        /// The fully namespaced id of the block state.
+        id: String,
+        /// Its `key=value` pairs, comma-joined.
+        states: String,
+        /// The target it was mapped for, as `"<edition> <version>"`.
+        registry: String,
+    },
+    /// Companion payload for [`DiagnosticCode::StateDomain`].
+    StateDomain {
+        /// The fully namespaced id of the block state.
+        id: String,
+        /// The property.
+        key: String,
+        /// The value the state gives it.
+        value: String,
+        /// The target it was checked against, as `"<edition> <version>"`.
+        registry: String,
+        /// `unknown_property` or `value_outside`.
+        reason: String,
+        /// The block's properties, or the property's values, at the target.
+        valid: Vec<String>,
+        /// `literal` for a state literal, `derived` for a state lowering wrote.
+        origin: String,
+        /// The nearest of `valid`, when one is within the suggestion cap.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion: Option<String>,
+        /// The edition's other versions whose tables take the pair, oldest first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        valid_at: Vec<String>,
     },
     /// Companion payload for [`DiagnosticCode::IncompatibleMaterial`].
     IncompatibleMaterial {
         /// The fully namespaced id the member was bound to.
         id: String,
-        /// Family the member's geometry needs, as a bare noun (`stair`).
+        /// Family the member needs, as a bare noun: `stair`, `door`, `chest`, `button`, `trapdoor`,
+        /// `pillar`, `sign`, `bed` or `pressure_plate`.
         required: String,
         /// `mat_slot=` name the member read, when it has one.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -416,6 +569,18 @@ pub enum DiagnosticData {
         /// The floor that refuses the first of them, as written, when a floor is involved.
         #[serde(skip_serializing_if = "Option::is_none")]
         floor: Option<String>,
+    },
+    /// Companion payload for [`DiagnosticCode::VersionCap`].
+    VersionCap {
+        /// The target's edition, as [`crate::edition::Edition::as_str`] spells it.
+        edition: String,
+        /// The target's version.
+        target: String,
+        /// The floor that refuses it as its line renders it after the keyword, such as
+        /// `java version>=1.21.4`, ending in `>=` and the version.
+        floor: String,
+        /// The edition's targetable versions every floor admits, oldest first; may be empty.
+        valid: Vec<String>,
     },
 }
 
@@ -451,6 +616,18 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// Whether the primary span or a note's span lies inside one of `lines`.
+    #[must_use]
+    pub fn touches(&self, lines: &[&Span]) -> bool {
+        std::iter::once(&self.span)
+            .chain(self.notes.iter().filter_map(|note| note.span.as_ref()))
+            .any(|span| {
+                lines
+                    .iter()
+                    .any(|line| line.start <= span.start && span.end <= line.end)
+            })
+    }
+
     /// Severity of this finding, read from [`DiagnosticCode::severity`].
     #[must_use]
     pub fn severity(&self) -> Severity {
@@ -466,29 +643,48 @@ impl Diagnostic {
     /// Render against `source`, with 1-based positions for the primary span and each located note.
     #[must_use]
     pub fn render(&self, source: &str, lines: &LineStarts) -> RenderedDiagnostic {
-        let start = lines.position(source, self.span.start);
-        let end = lines.position(source, self.span.end);
         RenderedDiagnostic {
-            code: self.code,
-            severity: self.severity(),
-            line: start.line.get(),
-            col: start.col.get(),
-            end_line: end.line.get(),
-            end_col: end.col.get(),
-            primary: self.primary.clone(),
-            notes: self
-                .notes
-                .iter()
-                .map(|n| {
-                    let at = n.span.as_ref().map(|s| lines.position(source, s.start));
-                    RenderedNote {
-                        line: at.map(|p| p.line.get()),
-                        col: at.map(|p| p.col.get()),
-                        message: n.message.clone(),
-                    }
-                })
-                .collect(),
             data: self.data.clone(),
+            ..RenderedDiagnostic::new(
+                self.code.as_str(),
+                self.severity(),
+                &self.span,
+                &self.primary,
+                &self.notes,
+                source,
+                lines,
+            )
+        }
+    }
+}
+
+/// Drop each finding within one of `lines` that repeats an earlier one exactly, as a value an
+/// `edit` line sets does when it is judged on each member the edit selected.
+pub(crate) fn drop_repeats_within(diagnostics: &mut Vec<Diagnostic>, lines: &[Span]) {
+    if lines.is_empty() {
+        return;
+    }
+    let mut seen = HashSet::new();
+    diagnostics.retain(|d| {
+        let within = lines
+            .iter()
+            .any(|line| line.start <= d.span.start && d.span.end <= line.end);
+        !within || seen.insert(d.clone())
+    });
+}
+
+/// Point each finding on a member line an `edit` selected at the edits that changed the member,
+/// since what the finding quotes may be an edit's and not the line's; `edited` pairs each such
+/// line with its edit's.
+pub(crate) fn note_edits(diagnostics: &mut [Diagnostic], edited: &[(Span, Span)]) {
+    for d in diagnostics {
+        for (line, edit) in edited {
+            if *line == d.span {
+                d.notes.push(DiagnosticNote {
+                    span: Some(edit.clone()),
+                    message: "this edit changes this member".to_owned(),
+                });
+            }
         }
     }
 }
@@ -501,8 +697,8 @@ pub(crate) fn sort_by_position(diagnostics: &mut [Diagnostic]) {
 /// JSON-friendly rendering of a [`Diagnostic`] with line/col populated.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RenderedDiagnostic {
-    /// Stable code identifying the kind of finding.
-    pub code: DiagnosticCode,
+    /// Stable code identifying the kind of finding, as its `E_*`/`W_*` string.
+    pub code: &'static str,
     /// Severity of the finding.
     pub severity: Severity,
     /// 1-based line of the primary span's first byte.
@@ -521,6 +717,45 @@ pub struct RenderedDiagnostic {
     /// [`Diagnostic::data`], carried over.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<DiagnosticData>,
+}
+
+impl RenderedDiagnostic {
+    /// A finding coded `code` at `span` in `source`, with no payload; a pass whose codes are not
+    /// [`DiagnosticCode`]s renders its findings through this.
+    #[must_use]
+    pub fn new(
+        code: &'static str,
+        severity: Severity,
+        span: &Span,
+        primary: &str,
+        notes: &[DiagnosticNote],
+        source: &str,
+        lines: &LineStarts,
+    ) -> Self {
+        let start = lines.position(source, span.start);
+        let end = lines.position(source, span.end);
+        Self {
+            code,
+            severity,
+            line: start.line.get(),
+            col: start.col.get(),
+            end_line: end.line.get(),
+            end_col: end.col.get(),
+            primary: primary.to_owned(),
+            notes: notes
+                .iter()
+                .map(|n| {
+                    let at = n.span.as_ref().map(|s| lines.position(source, s.start));
+                    RenderedNote {
+                        line: at.map(|p| p.line.get()),
+                        col: at.map(|p| p.col.get()),
+                        message: n.message.clone(),
+                    }
+                })
+                .collect(),
+            data: None,
+        }
+    }
 }
 
 /// JSON-friendly rendering of a [`DiagnosticNote`].

@@ -10,6 +10,7 @@ use crate::edition::Edition;
 use crate::intent::{DefIr, IntentModule, ThemeIr};
 
 use super::binding::{SelectorMatch, ThemeBinding};
+use super::body_place::resolve_body_places;
 use super::output_names::check_output_names;
 use super::resolution::{Resolution, ScopeResolution, ValidatedConnect, struct_key};
 use super::scope::{ResolveCtx, resolve_struct_or_def};
@@ -20,12 +21,24 @@ use super::theme_reference::{
     theme_variant_missing_diag,
 };
 
-/// The theme bindings, placements and `connect` rows of `ir` under `edition`'s theme variants.
+/// The theme bindings, placements and `connect` rows of `ir` under `edition`'s theme variants,
+/// reading the members of `edition`'s `@edition` guards and none of another's, as lowering does.
 ///
 /// INVARIANT(`FIRST_BINDING_WINS`): of two declarations with one binding key, the first binds.
 /// INVARIANT(upstream-diagnosed): `check::duplicate` reports the others.
 #[must_use]
 pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
+    resolve_branch(ir.branch_for(edition).as_ref(), edition)
+}
+
+/// The findings resolution raises on `edition`'s branch of `ir`, its guarded members included, with
+/// no theme variant pinned (`spec/lint` "Error vs warning").
+pub(crate) fn findings_on_branch(ir: &IntentModule, edition: Edition) -> Vec<Diagnostic> {
+    resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics
+}
+
+/// [`resolve`] of a module already branched, with `edition` picking only the theme variants.
+fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut themes: IndexMap<String, ThemeBinding> = IndexMap::new();
     // Every declared body, shadowed ones too, so a shadowed theme's bad slot value is reported.
@@ -70,6 +83,7 @@ pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     };
 
     let mut ctx = ResolveCtx {
+        defs: &ir.defs,
         themes: &mut themes,
         applied_themes: &mut applied_themes,
         diagnostics: &mut diagnostics,
@@ -102,6 +116,7 @@ pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
             &mut ctx,
         );
     }
+    resolve_body_places(ir, &mut used_defs, &mut diagnostics);
     check_unused_defs(&ir.defs, &used_defs, &mut diagnostics);
     check_output_names(ir, &scopes, &connects, &mut diagnostics);
 
@@ -113,6 +128,7 @@ pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
         scopes,
         connects,
         diagnostics,
+        edition,
     }
 }
 
@@ -131,6 +147,7 @@ fn build_theme_binding(theme: &ThemeIr) -> ThemeBinding {
     ThemeBinding {
         name: theme.name.clone(),
         slots: theme.slots.clone(),
+        slot_arguments: theme.slot_arguments.clone(),
         selectors,
         span: theme.span.clone(),
     }

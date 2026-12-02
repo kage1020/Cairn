@@ -6,16 +6,16 @@ use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::java_structure::{
     JavaStructureError, OutputExt, build_structure_tag, output_filename, write_structure_gzip,
 };
-use cairn_lang_nbt::tag::Tag;
+use cairn_lang_nbt::tag::{Compound, Tag};
 
-use crate::common::{latest, lower_example};
+use crate::common::{comparator_array, latest, lower_example};
 
 fn target_1_21_4() -> JavaTarget {
     resolve_java_target("1.21.4").expect("known target")
 }
 
-fn output_filename_nbt(source_scope: &str) -> String {
-    output_filename(source_scope, OutputExt::Nbt)
+fn output_filename_nbt(stem: &str) -> String {
+    output_filename(stem, OutputExt::Nbt)
 }
 
 fn unit_air() -> BlockArray {
@@ -26,6 +26,7 @@ fn unit_air() -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::unit_air".to_owned(),
+        derived: Vec::new(),
     }
 }
 
@@ -49,6 +50,7 @@ fn synthetic_cottage() -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::cottage".to_owned(),
+        derived: Vec::new(),
     }
 }
 
@@ -171,6 +173,7 @@ fn palette_entry_with_properties_keeps_them() {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::stairs".to_owned(),
+        derived: Vec::new(),
     };
     let root = build_structure_tag(&ba, &target_1_21_4()).expect("build");
     let Tag::List(palette) = &root.entries["palette"] else {
@@ -190,6 +193,46 @@ fn palette_entry_with_properties_keeps_them() {
         props.entries.get("half"),
         Some(&Tag::String("bottom".to_owned()))
     );
+}
+
+/// The game reads a block state as `id` and `properties` from `DataVersion` 5006, a 26.3
+/// snapshot, and runs no fixer on a file that already carries a version that new.
+#[test]
+fn a_palette_entry_names_its_block_and_properties_in_lower_case_from_data_version_5006() {
+    let mut palette = Palette::new_with_air();
+    let mut stairs = BlockState::bare("minecraft:oak_stairs");
+    stairs
+        .properties
+        .insert("facing".to_owned(), "north".to_owned());
+    let idx = palette.intern(stairs);
+    let ba = BlockArray {
+        dims: Dims { x: 1, y: 1, z: 1 },
+        palette,
+        voxels: vec![idx],
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: "struct::stairs".to_owned(),
+        derived: Vec::new(),
+    };
+    let keys_of = |data_version: i32| {
+        let target = JavaTarget {
+            mc_version: "26.3".to_owned(),
+            data_version,
+        };
+        let root = build_structure_tag(&ba, &target).expect("build");
+        let Tag::List(palette) = &root.entries["palette"] else {
+            unreachable!()
+        };
+        let Tag::Compound(entry) = &palette.items[1] else {
+            unreachable!()
+        };
+        entry.entries.keys().cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(keys_of(5005), ["Name", "Properties"]);
+    assert_eq!(keys_of(5006), ["id", "properties"]);
+    let shipped = |mc_version| resolve_java_target(mc_version).expect("known").data_version;
+    assert_eq!(keys_of(shipped("1.21.4")), ["Name", "Properties"]);
+    assert_eq!(keys_of(shipped("26.3")), ["id", "properties"]);
 }
 
 #[test]
@@ -261,6 +304,7 @@ fn abstract_palette_id_rejected() {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::abs".to_owned(),
+        derived: Vec::new(),
     };
     let err = build_structure_tag(&ba, &target_1_21_4()).expect_err("abstract");
     match err {
@@ -270,46 +314,13 @@ fn abstract_palette_id_rejected() {
 }
 
 #[test]
-fn output_filename_strips_struct_prefix() {
-    assert_eq!(output_filename_nbt("struct::cottage"), "cottage.nbt");
+fn output_filename_appends_the_extension_to_the_stem() {
     assert_eq!(output_filename_nbt("cottage"), "cottage.nbt");
-}
-
-#[test]
-fn output_filename_strips_site_and_name_prefixes_to_place_id() {
-    assert_eq!(output_filename_nbt("site::hamlet::home1"), "home1.nbt");
     assert_eq!(
-        output_filename_nbt("site::village::cottage_2"),
-        "cottage_2.nbt"
-    );
-}
-
-#[test]
-fn output_filename_preserves_inner_colons_and_unicode() {
-    assert_eq!(output_filename_nbt("struct::deep::room"), "deep::room.nbt");
-    assert_eq!(output_filename_nbt("塔"), "塔.nbt");
-}
-
-#[test]
-fn output_filename_flattens_walkway_scope_to_site_prefixed_name() {
-    assert_eq!(
-        output_filename_nbt("walkway::hamlet::home1.entry__home2.entry"),
+        output_filename_nbt("hamlet_walkway_home1_entry__home2_entry"),
         "hamlet_walkway_home1_entry__home2_entry.nbt",
     );
-    assert_eq!(
-        output_filename_nbt("walkway::village::a.door__b.door"),
-        "village_walkway_a_door__b_door.nbt",
-    );
-    assert_eq!(
-        output_filename_nbt("walkway::no_site"),
-        "walkway::no_site.nbt"
-    );
-}
-
-#[test]
-fn output_filename_handles_empty_input() {
-    // Left malformed, since a silent rename would hide a bad scope key.
-    assert_eq!(output_filename_nbt(""), ".nbt");
+    assert_eq!(output_filename_nbt("塔"), "塔.nbt");
 }
 
 #[test]
@@ -386,6 +397,18 @@ fn cottage_end_to_end_size_matches_overhang_inflated_dims() {
 }
 
 #[test]
+fn a_block_entity_on_no_voxel_of_the_grid_is_refused() {
+    let mut ba = comparator_array("minecraft:comparator");
+    ba.block_entities[0].pos = (2, 0, 0);
+    let err = build_structure_tag(&ba, &target_1_21_4()).expect_err("off the grid");
+    assert_eq!(
+        err.to_string(),
+        "block entity `minecraft:comparator` at (2, 0, 0) lies outside the (2, 2, 3) grid, so no \
+         block holds it"
+    );
+}
+
+#[test]
 fn a_voxel_naming_a_slot_the_palette_does_not_have_is_refused() {
     let mut ba = unit_air();
     ba.voxels[0] = PaletteIndex(7);
@@ -425,4 +448,27 @@ fn the_check_lands_exactly_on_the_first_index_that_is_not_a_slot() {
             if usize::from(index) == len),
         "unexpected error: {err}"
     );
+}
+
+#[test]
+fn a_block_entity_rides_on_its_voxels_blocks_entry_as_nbt() {
+    let root = build_structure_tag(&comparator_array("minecraft:comparator"), &target_1_21_4())
+        .expect("build");
+    let Tag::List(blocks) = &root.entries["blocks"] else {
+        unreachable!()
+    };
+    let carried: Vec<(usize, &Tag)> = blocks
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, block)| match block {
+            Tag::Compound(c) => c.entries.get("nbt").map(|nbt| (i, nbt)),
+            _ => panic!("block not compound"),
+        })
+        .collect();
+    let mut nbt = Compound::new();
+    nbt.insert("id", Tag::String("minecraft:comparator".to_owned()));
+    nbt.insert("OutputSignal", Tag::Int(3));
+    // `blocks` walks y, then z, then x: (1, 1, 1) is entry (1 * 3 + 1) * 2 + 1.
+    assert_eq!(carried, [(9, &Tag::Compound(nbt))]);
 }

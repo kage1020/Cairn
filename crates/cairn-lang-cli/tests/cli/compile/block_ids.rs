@@ -3,7 +3,9 @@
 
 use std::process::Command;
 
-use crate::common::{Fixture, assert_stream, cairn_argv, cargo_bin, compile_as, stderr_of};
+use crate::common::{
+    Fixture, assert_stream, buildable_row, cairn_argv, cargo_bin, compile_as, stderr_of,
+};
 
 /// A struct with one painted floor whose `slot floor` binds `{id}`.
 fn source_binding(id: &str) -> String {
@@ -25,8 +27,8 @@ fn an_id_no_edition_has_is_refused_rather_than_written() {
 
 #[test]
 fn a_java_only_block_is_refused_on_bedrock_and_compiles_on_java() {
-    // Bedrock spells Java's `light` `light_block_0` … `light_block_15`.
-    let bedrock = Fixture::new(&source_binding("light"));
+    // Bedrock keeps a pot's plant in its block entity, so no block it writes says which plant.
+    let bedrock = Fixture::new(&source_binding("potted_poppy"));
     let out = compile_as(&bedrock, "bedrock", "1.21.60");
     assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
     let stderr = stderr_of(&out);
@@ -36,7 +38,7 @@ fn a_java_only_block_is_refused_on_bedrock_and_compiles_on_java() {
         "the message must name the registry it checked, got: {stderr}",
     );
 
-    let java = Fixture::new(&source_binding("light"));
+    let java = Fixture::new(&source_binding("potted_poppy"));
     let out = compile_as(&java, "java", "1.21.4");
     assert_eq!(
         out.status.code(),
@@ -59,13 +61,14 @@ fn a_typo_is_answered_with_the_id_the_target_does_spell() {
 }
 
 #[test]
-fn a_rename_is_answered_with_the_name_the_target_uses() {
-    let fixture = Fixture::new(&source_binding("light"));
-    let out = compile_as(&fixture, "bedrock", "1.21.60");
+fn another_editions_spelling_is_answered_with_the_name_the_target_uses() {
+    // `light_block_5` is Bedrock's light at level 5, which no Java version spells so.
+    let fixture = Fixture::new(&source_binding("light_block_5"));
+    let out = compile_as(&fixture, "java", "1.21.4");
     assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
     let stderr = stderr_of(&out);
     assert!(
-        stderr.contains("minecraft:light_block_0") && stderr.contains("alias table"),
+        stderr.contains("spells this block `minecraft:light`") && stderr.contains("alias table"),
         "expected the alias answer, got: {stderr}",
     );
     assert!(
@@ -75,15 +78,10 @@ fn a_rename_is_answered_with_the_name_the_target_uses() {
 }
 
 #[test]
-fn the_same_group_answers_from_either_edition() {
+fn the_canonical_spelling_is_written_on_bedrock_and_bedrocks_answered_on_java() {
     let on_bedrock = Fixture::new(&source_binding("oak_sign"));
     let out = compile_as(&on_bedrock, "bedrock", "1.21.60");
-    assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
-    assert!(
-        stderr_of(&out).contains("minecraft:standing_sign"),
-        "bedrock spells the oak sign `standing_sign`, got: {}",
-        stderr_of(&out),
-    );
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_of(&out));
 
     let on_java = Fixture::new(&source_binding("standing_sign"));
     let out = compile_as(&on_java, "java", "1.21.4");
@@ -106,24 +104,56 @@ fn an_id_no_group_names_still_says_it_has_no_candidate() {
     );
 }
 
-/// Bedrock 1.21.0 spells `stone_bricks` `stonebrick`.
 #[test]
-fn an_id_is_checked_against_the_version_and_not_the_edition() {
-    let old = Fixture::new(&source_binding("stone_bricks"));
-    let out = compile_as(&old, "bedrock", "1.21.0");
-    assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
+fn an_id_a_later_version_adds_is_answered_with_that_version() {
+    let fixture = Fixture::new(&source_binding("pale_oak_planks"));
+    let out = compile_as(&fixture, "java", "1.21");
+    let stderr = stderr_of(&out);
+    assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+    assert_stream(&stderr, &[(2, 17, "error", "E_UNKNOWN_ID")]);
     assert!(
-        stderr_of(&out).contains("minecraft:stonebrick"),
-        "1.21.0 must point at its own spelling, got: {}",
-        stderr_of(&out),
+        stderr.contains(
+            "error[E_UNKNOWN_ID]: `minecraft:pale_oak_planks` is not a block in `java 1.21`\n  \
+             note: the first target that declares `minecraft:pale_oak_planks` is java 1.21.4: \
+             build with `--target 1.21.4` or another target that declares it, or declare \
+             `@requires java version>=V`, with V the release that added it (1.21.4 at the \
+             latest), so a target without it is refused at the floor\n"
+        ),
+        "the version note stands in place of the nearest spelling, got: {stderr}",
     );
 
-    let new = Fixture::new(&source_binding("stone_bricks"));
+    let later = Fixture::new(&source_binding("pale_oak_planks"));
+    let out = compile_as(&later, "java", "1.21.4");
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_of(&out));
+}
+
+/// Bedrock 1.21.0 writes every head as `skull`, the kind kept in its block entity.
+#[test]
+fn an_id_is_checked_against_the_version_and_not_the_edition() {
+    let old = Fixture::new(&source_binding("skeleton_skull"));
+    let out = compile_as(&old, "bedrock", "1.21.0");
+    let stderr = stderr_of(&out);
+    assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+    assert_stream(&stderr, &[(2, 17, "error", "E_UNKNOWN_ID")]);
+    assert!(
+        stderr.contains(
+            "error[E_UNKNOWN_ID]: `minecraft:skeleton_skull` is not a block in `bedrock 1.21.0`\n  \
+             note: `bedrock 1.21.0` spells this block `minecraft:skull`, per the registry \
+             pack's alias table\n  \
+             note: the first target that declares `minecraft:skeleton_skull` is bedrock 1.21.40: \
+             build with `--target 1.21.40` or another target that declares it, or declare \
+             `@requires bedrock version>=V`, with V the release that added it (1.21.40 at the \
+             latest), so a target without it is refused at the floor\n"
+        ),
+        "1.21.0 points at its own spelling, then at the first target that has this one: {stderr}",
+    );
+
+    let new = Fixture::new(&source_binding("skeleton_skull"));
     let out = compile_as(&new, "bedrock", "1.21.60");
     assert_eq!(
         out.status.code(),
         Some(0),
-        "1.21.60 does declare stone_bricks; stderr: {}",
+        "1.21.60 does declare skeleton_skull; stderr: {}",
         stderr_of(&out),
     );
 }
@@ -181,28 +211,23 @@ fn a_walkway_path_id_is_checked_too() {
     );
 }
 
-/// The slot tests above are the control: the same id on a `slot` is `E_UNKNOWN_ID`.
+/// A binding's id is judged as the slot tests above judge a slot's.
 #[test]
-fn a_theme_selector_binding_id_does_not_refuse_the_build() {
+fn a_theme_selector_binding_id_the_target_lacks_refuses_the_build() {
     let fixture = Fixture::new(&window_bound_to("totally_not_a_block"));
     let out = compile_as(&fixture, "java", "1.21.4");
     let stderr = stderr_of(&out);
-    assert_eq!(out.status.code(), Some(0), "stderr: {stderr}");
-    assert_stream(&stderr, &[(4, 32, "warning", "W_IGNORED_ARGUMENT")]);
-    assert!(
-        fixture
-            .artifacts()
-            .iter()
-            .any(|name| std::path::Path::new(name)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("nbt"))),
-        "the structure is written: {:?}",
+    assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+    assert_stream(&stderr, &[(4, 32, "error", "E_UNKNOWN_ID")]);
+    assert_eq!(
         fixture.artifacts(),
+        Vec::<String>::new(),
+        "nothing is written"
     );
 }
 
 #[test]
-fn a_binding_in_a_def_nothing_places_is_not_an_error() {
+fn a_binding_in_a_def_nothing_places_is_not_judged() {
     let fixture = Fixture::new(
         "theme medieval:\n  slot glass -> @glass_pane\n  slot bad   -> @no_such_slot_block\n  \
          window[class=small] -> frame=@no_such_binding_block\n\n\
@@ -221,39 +246,15 @@ fn a_binding_in_a_def_nothing_places_is_not_an_error() {
     ]);
     let stderr = stderr_of(&out);
     assert_eq!(out.status.code(), Some(0), "stderr: {stderr}");
-    assert_stream(
-        &stderr,
-        &[
-            (4, 32, "warning", "W_IGNORED_ARGUMENT"),
-            (6, 1, "warning", "W_UNUSED_DEF"),
-        ],
-    );
+    assert_stream(&stderr, &[(6, 1, "warning", "W_UNUSED_DEF")]);
     assert!(
         !stderr.contains("no_such_binding_block"),
-        "the binding's value is judged by nothing: {stderr}",
+        "nothing lowers the def, so nothing judges the binding's value: {stderr}",
     );
-}
-
-/// The `buildable targets:` row `cairn info` prints for the fixture's source.
-fn buildable_row(fixture: &Fixture) -> String {
-    let source = fixture.source();
-    let out = cairn_argv(&["info", source.to_str().expect("utf-8 path")]);
-    let stdout = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "stdout: {stdout}\nstderr: {}",
-        stderr_of(&out),
-    );
-    stdout
-        .lines()
-        .find(|line| line.starts_with("buildable targets:"))
-        .unwrap_or_else(|| panic!("the row is printed: {stdout}"))
-        .to_owned()
 }
 
 #[test]
-fn a_bad_binding_id_leaves_every_target_buildable() {
+fn a_bad_binding_id_leaves_no_target_buildable() {
     let with = Fixture::new(&window_bound_to("totally_not_a_block"));
     let without = Fixture::new(
         &window_bound_to("totally_not_a_block")
@@ -264,11 +265,14 @@ fn a_bad_binding_id_leaves_every_target_buildable() {
         !without.contains("none"),
         "the control has buildable targets in both editions: {without}",
     );
-    assert_eq!(with, without);
+    assert!(
+        with.contains("Java: none (") && with.contains("Bedrock: none ("),
+        "every target refuses the binding's id: {with}",
+    );
 }
 
 #[test]
-fn check_pinned_check_and_info_agree_on_a_misspelled_binding_token() {
+fn a_misspelled_binding_token_is_the_pinned_packs_to_judge() {
     let fixture = Fixture::new(
         "theme medieval:\n  slot wall -> @wall.stone.cobble\n  \
          walls[class=outer] -> trim=@wall.stone.cobbl\n\n\
@@ -276,16 +280,19 @@ fn check_pinned_check_and_info_agree_on_a_misspelled_binding_token() {
     );
     let source = fixture.source();
     let source = source.to_str().expect("utf-8 path");
-    let runs: [&[&str]; 3] = [
-        &["check", source, "--edition", "java"],
+    let bare = cairn_argv(&["check", source, "--edition", "java"]);
+    let stderr = stderr_of(&bare);
+    assert_eq!(bare.status.code(), Some(0), "{stderr}");
+    assert_stream(&stderr, &[]);
+    let pinned: [&[&str]; 2] = [
         &["check", source, "--edition", "java", "--target", "1.21.4"],
         &["info", source],
     ];
-    for argv in runs {
+    for argv in pinned {
         let out = cairn_argv(argv);
         let stderr = stderr_of(&out);
-        assert_eq!(out.status.code(), Some(0), "{argv:?}: {stderr}");
-        assert_stream(&stderr, &[(3, 30, "warning", "W_IGNORED_ARGUMENT")]);
+        assert_eq!(out.status.code(), Some(1), "{argv:?}: {stderr}");
+        assert_stream(&stderr, &[(3, 30, "error", "E_UNKNOWN_ABSTRACT_TOKEN")]);
     }
 }
 
@@ -313,7 +320,7 @@ fn two_huts_joined_by(path: &str) -> String {
 }
 
 #[test]
-fn lower_stays_silent_about_ids_because_it_takes_no_target() {
+fn lower_without_a_target_stays_silent_about_ids() {
     let fixture = Fixture::new(&source_binding("totally_not_a_block"));
     let out = Command::new(cargo_bin())
         .arg("lower")

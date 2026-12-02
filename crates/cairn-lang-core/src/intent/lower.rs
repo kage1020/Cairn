@@ -2,14 +2,19 @@
 
 use indexmap::IndexMap;
 
-use crate::ast::{Arg, Item, Module, Statement, ThemeRule, Value, ValueKind};
+use crate::ast::{Arg, Item, Module, Statement, ThemeRule, ValueKind};
 
+use super::addressing::assign_addresses;
+use super::edit::apply_edits;
+use super::member::{Destination, LabelKey, args_to_map, destination};
 use super::{
-    AssertIr, DefIr, IntentModule, IntentState, Label, LogicBinding, Member, MemberBody,
-    SelectorRule, SemanticLevel, SiteIr, Size, StructIr, ThemeIr, ValueWithSpan, role_of,
+    Arguments, AssertIr, DefIr, IntentModule, IntentState, LogicBinding, Member, MemberBody,
+    SelectorRule, SemanticLevel, SiteIr, Size, StructIr, ThemeIr, ValueWithSpan,
+    refused_under_guard, role_of,
 };
 
-/// Lower a parsed [`Module`] into its [`IntentModule`] form, at [`SemanticLevel::Grouped`].
+/// Lower a parsed [`Module`] into its [`IntentModule`] form, at [`SemanticLevel::Grouped`], with
+/// its `edit` lines applied.
 #[must_use]
 pub fn lower(module: &Module) -> IntentModule {
     let mut themes = Vec::new();
@@ -42,30 +47,46 @@ pub fn lower(module: &Module) -> IntentModule {
         }
     }
 
-    IntentModule {
+    let mut intent = IntentModule {
         semantic_level: SemanticLevel::Grouped,
         headers: module.headers.clone(),
         themes,
         defs,
         sites,
         structs,
-    }
+        edits: Vec::new(),
+        as_written: None,
+    };
+    apply_edits(&mut intent, &module.edits);
+    intent
 }
 
 fn lower_theme(name: &str, body: &[ThemeRule], span: crate::error::Span) -> ThemeIr {
     let mut slots: IndexMap<String, ValueWithSpan> = IndexMap::new();
+    let mut slot_arguments: IndexMap<String, IndexMap<String, ValueWithSpan>> = IndexMap::new();
     let mut selectors = Vec::new();
 
     for rule in body {
         match rule {
-            ThemeRule::Slot { slot, value, .. } => {
+            ThemeRule::Slot {
+                slot,
+                value,
+                arguments,
+                ..
+            } => {
                 slots.insert(slot.clone(), ValueWithSpan::from_value(value.clone()));
+                if arguments.is_empty() {
+                    slot_arguments.shift_remove(slot);
+                } else {
+                    slot_arguments.insert(slot.clone(), args_to_map(arguments));
+                }
             }
             ThemeRule::Selector {
                 keyword,
                 attrs,
                 bindings,
                 span: rule_span,
+                ..
             } => {
                 selectors.push(SelectorRule {
                     keyword: keyword.clone(),
@@ -80,6 +101,7 @@ fn lower_theme(name: &str, body: &[ThemeRule], span: crate::error::Span) -> Them
     ThemeIr {
         name: name.to_owned(),
         slots,
+        slot_arguments,
         selectors,
         span,
     }
@@ -93,10 +115,11 @@ fn lower_struct(
 ) -> StructIr {
     let HeaderBreakdown { size, args } = split_size(header_args);
     let MemberBody {
-        members,
+        mut members,
         logic,
         asserts,
     } = lower_body(body);
+    assign_addresses(&mut members, size.as_ref(), None);
     StructIr {
         name: name.to_owned(),
         size,
@@ -116,10 +139,11 @@ fn lower_def(
 ) -> DefIr {
     let HeaderBreakdown { size, args } = split_size(header_args);
     let MemberBody {
-        members,
+        mut members,
         logic,
         asserts,
     } = lower_body(body);
+    assign_addresses(&mut members, size.as_ref(), None);
     DefIr {
         name: name.to_owned(),
         size,
@@ -193,11 +217,13 @@ fn push_statement(stmt: &Statement, out: &mut MemberBody) {
             rhs: rhs.clone(),
             span: span.clone(),
         }),
+        Statement::UnboundLogic { .. } => {}
         Statement::AssertTruth {
             inputs,
             output,
             rows,
             span,
+            ..
         } => out.asserts.push(AssertIr::Truth {
             inputs: inputs.clone(),
             output: output.clone(),
@@ -209,12 +235,49 @@ fn push_statement(stmt: &Statement, out: &mut MemberBody) {
             consequent,
             within,
             span,
+            ..
         } => out.asserts.push(AssertIr::Always {
             antecedent: antecedent.clone(),
             consequent: consequent.clone(),
             within: *within,
             span: span.clone(),
         }),
+        Statement::AssertLatency {
+            from,
+            to,
+            bound,
+            span,
+            ..
+        } => out.asserts.push(AssertIr::Latency {
+            from: from.clone(),
+            to: to.clone(),
+            bound: *bound,
+            span: span.clone(),
+        }),
+        // The guard's lines join the body it stands in, but `check` alone reads a refused one.
+        Statement::EditionGuard {
+            edition, children, ..
+        } => {
+            let first = out.members.len();
+            for child in children.iter().filter(|child| !refused_under_guard(child)) {
+                push_statement(child, out);
+            }
+            // The parser refuses a guard directly under a guard, so none of these has one yet.
+            for member in &mut out.members[first..] {
+                member.edition_guard = Some(*edition);
+                drop_logic(&mut member.children);
+            }
+        }
+    }
+}
+
+/// Clear the `logic` and `assert` lines of `body` and of every body under it, which `check`
+/// refuses under a guarded member.
+fn drop_logic(body: &mut MemberBody) {
+    body.logic.clear();
+    body.asserts.clear();
+    for member in &mut body.members {
+        drop_logic(&mut member.children);
     }
 }
 
@@ -239,20 +302,27 @@ fn lower_member(stmt: &Statement) -> Member {
     let mut id = None;
     let mut class = None;
     let mut mat_slot = None;
+    let mut arguments = Arguments::new();
     let mut intent_state = IntentState::new();
 
     for arg in args {
-        let hoisted = match arg.key.as_str() {
-            "id" => hoist_label(&arg.value, &mut id),
-            "class" => hoist_label(&arg.value, &mut class),
-            "mat_slot" => hoist_label(&arg.value, &mut mat_slot),
-            _ => false,
-        };
-        if !hoisted {
-            intent_state.insert(
-                arg.key.clone(),
-                ValueWithSpan::from_value(arg.value.clone()),
-            );
+        let value = ValueWithSpan::from_value(arg.value.clone());
+        match destination(&role, &arg.key, &value) {
+            Destination::Label(key, label) => {
+                let field = match key {
+                    LabelKey::Id => &mut id,
+                    LabelKey::Class => &mut class,
+                    LabelKey::MatSlot => &mut mat_slot,
+                };
+                // The first label wins; a repeat stays an argument, for `E_DUPLICATE_ARG`.
+                if field.is_none() {
+                    *field = Some(label);
+                } else {
+                    arguments.insert(arg.key.clone(), value);
+                }
+            }
+            Destination::State => intent_state.insert(arg.key.clone(), value),
+            Destination::Argument => arguments.insert(arg.key.clone(), value),
         }
     }
 
@@ -262,14 +332,16 @@ fn lower_member(stmt: &Statement) -> Member {
     Member {
         id: id.map(|label| label.name),
         class: class.map(|label| label.name),
+        address: None,
         role,
         mat_slot,
         selector: lowered_selector,
         positional: positional.clone(),
         binding: binding.clone(),
+        arguments,
         intent_state,
-        resolved_state: None,
         children: lowered_children,
+        edition_guard: None,
         span: span.clone(),
     }
 }
@@ -279,41 +351,16 @@ fn placeholder_member_carrying(body: MemberBody, span: crate::error::Span) -> Me
     Member {
         id: None,
         class: None,
+        address: None,
         role: super::MemberRole::Other(String::new()),
         mat_slot: None,
         selector: None,
         positional: Vec::new(),
         binding: None,
+        arguments: Arguments::new(),
         intent_state: IntentState::new(),
-        resolved_state: None,
         children: body,
+        edition_guard: None,
         span,
     }
-}
-
-fn args_to_map(args: &[Arg]) -> IndexMap<String, ValueWithSpan> {
-    let mut map = IndexMap::with_capacity(args.len());
-    for arg in args {
-        map.insert(
-            arg.key.clone(),
-            ValueWithSpan::from_value(arg.value.clone()),
-        );
-    }
-    map
-}
-
-/// Move an identifier or string `value` into an empty `slot`; `false` leaves it in [`IntentState`].
-fn hoist_label(value: &Value, slot: &mut Option<Label>) -> bool {
-    if slot.is_some() {
-        return false;
-    }
-    let name = match &value.kind {
-        ValueKind::Ident(s) | ValueKind::Str(s) => s.clone(),
-        _ => return false,
-    };
-    *slot = Some(Label {
-        name,
-        span: value.span().clone(),
-    });
-    true
 }

@@ -1,0 +1,309 @@
+//! What a pinned view of a built-in pack says about a block state's properties: Java's from the
+//! block tables, Bedrock's from the canonical vocabulary its state map reads
+//! (`spec/versioning-editions` "A state is checked against its block's states at the target").
+
+use cairn_lang_core::block_array::{
+    BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
+};
+use cairn_lang_core::{DiagnosticCode, Edition};
+use cairn_lang_formats::registry::builtin_pack;
+
+use crate::common::{lower_source, supported_versions};
+
+fn state(id: &str, pairs: &[(&str, &str)]) -> BlockState {
+    BlockState {
+        id: format!("minecraft:{id}"),
+        properties: pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+    }
+}
+
+fn domain(edition: Edition, version: &str, id: &str, pairs: &[(&str, &str)]) -> StateDomain {
+    builtin_pack(edition)
+        .view(Some(version))
+        .state_domain(&state(id, pairs))
+}
+
+fn owned(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+fn outside(key: &str, value: &str, fault: DomainFault, valid_at: &[&str]) -> StateDomain {
+    StateDomain::Checked(vec![OutOfDomain {
+        key: key.to_owned(),
+        value: value.to_owned(),
+        fault,
+        valid_at: owned(valid_at),
+    }])
+}
+
+#[test]
+fn a_java_state_is_checked_against_the_pinned_versions_block_table() {
+    assert_eq!(
+        domain(Edition::Java, "1.21.4", "oak_log", &[("axis", "q")]),
+        outside(
+            "axis",
+            "q",
+            DomainFault::ValueOutside {
+                values: owned(&["x", "y", "z"]),
+            },
+            &[],
+        ),
+    );
+    assert_eq!(
+        domain(Edition::Java, "1.21.4", "oak_planks", &[("axis", "x")]),
+        outside(
+            "axis",
+            "x",
+            DomainFault::UnknownProperty {
+                properties: Vec::new(),
+            },
+            &[],
+        ),
+    );
+    let stair = [
+        ("facing", "east"),
+        ("half", "top"),
+        ("shape", "outer_left"),
+        ("waterlogged", "true"),
+    ];
+    assert_eq!(
+        domain(Edition::Java, "1.21.4", "oak_stairs", &stair),
+        StateDomain::Checked(Vec::new()),
+    );
+}
+
+#[test]
+fn a_java_pair_names_the_other_versions_whose_tables_take_it() {
+    assert_eq!(
+        domain(
+            Edition::Java,
+            "26.3",
+            "creaking_heart",
+            &[("active", "true")]
+        ),
+        outside(
+            "active",
+            "true",
+            DomainFault::UnknownProperty {
+                properties: owned(&["axis", "creaking_heart_state", "natural"]),
+            },
+            &["1.21.4"],
+        ),
+    );
+    assert_eq!(
+        domain(
+            Edition::Java,
+            "1.20.4",
+            "trial_spawner",
+            &[("ominous", "true")]
+        ),
+        outside(
+            "ominous",
+            "true",
+            DomainFault::UnknownProperty {
+                properties: owned(&["trial_spawner_state"]),
+            },
+            &["1.21", "1.21.4", "26.3"],
+        ),
+    );
+}
+
+#[test]
+fn an_id_the_target_does_not_declare_is_left_to_the_id_check() {
+    assert_eq!(
+        domain(Edition::Java, "1.21", "pale_oak_log", &[("axis", "x")]),
+        StateDomain::AnsweredElsewhere,
+    );
+}
+
+#[test]
+fn a_bedrock_state_is_checked_against_the_canonical_states_its_map_reads() {
+    assert_eq!(
+        domain(
+            Edition::Bedrock,
+            "1.21.60",
+            "oak_stairs",
+            &[("facing", "up")]
+        ),
+        outside(
+            "facing",
+            "up",
+            DomainFault::ValueOutside {
+                values: owned(&["north", "south", "west", "east"]),
+            },
+            &[],
+        ),
+    );
+    // A double slab is another Bedrock block, but still a state of the Java slab.
+    assert_eq!(
+        domain(
+            Edition::Bedrock,
+            "1.21.60",
+            "oak_slab",
+            &[("type", "double")]
+        ),
+        StateDomain::Checked(Vec::new()),
+    );
+    // `wooden_door` is Bedrock's spelling, read as the Java door mapped onto it.
+    assert_eq!(
+        domain(
+            Edition::Bedrock,
+            "1.21.60",
+            "wooden_door",
+            &[("hinge", "sideways")]
+        ),
+        outside(
+            "hinge",
+            "sideways",
+            DomainFault::ValueOutside {
+                values: owned(&["left", "right"]),
+            },
+            &[],
+        ),
+    );
+}
+
+#[test]
+fn a_bedrock_id_that_is_its_own_java_block_takes_the_states_of_every_block_it_reads_as() {
+    assert_eq!(
+        domain(
+            Edition::Bedrock,
+            "1.21.60",
+            "redstone_torch",
+            &[("facing", "north"), ("lit", "true")],
+        ),
+        StateDomain::Checked(Vec::new()),
+    );
+    assert_eq!(
+        domain(
+            Edition::Bedrock,
+            "1.21.60",
+            "redstone_torch",
+            &[("facing", "up")]
+        ),
+        outside(
+            "facing",
+            "up",
+            DomainFault::ValueOutside {
+                values: owned(&["north", "south", "west", "east"]),
+            },
+            &[],
+        ),
+    );
+}
+
+#[test]
+fn a_canonical_tokens_literal_takes_its_java_blocks_states_on_every_version_of_both_editions() {
+    let source = "theme t:\n  slot a -> @torch[facing=east]\n  \
+                  slot b -> @redstone_torch[facing=east]\n  slot c -> @cauldron[level=2]\n\n\
+                  struct s size=3x3\n  fill from=0,0,0 to=0,0,0 mat_slot=a\n  \
+                  fill from=1,0,1 to=1,0,1 mat_slot=b\n  fill from=2,0,2 to=2,0,2 mat_slot=c\n";
+    let at = |offset: usize| {
+        let before = &source[..offset];
+        let line = before.matches('\n').count() + 1;
+        (
+            line,
+            offset - before.rfind('\n').map_or(0, |newline| newline + 1) + 1,
+        )
+    };
+    for (edition, name) in [(Edition::Java, "java"), (Edition::Bedrock, "bedrock")] {
+        for version in supported_versions(builtin_pack(edition)) {
+            let target = format!("{name} {version}");
+            let found: Vec<_> = lower_source(source, edition, Some(version))
+                .diagnostics
+                .into_iter()
+                .map(|d| (d.code, at(d.span.start), d.primary))
+                .collect();
+            let refused = |line: usize, block: &str, key: &str, takes: &str| {
+                (
+                    DiagnosticCode::StateDomain,
+                    (line, 13),
+                    format!("`minecraft:{block}` has no state `{key}` at {target}; {takes}"),
+                )
+            };
+            assert_eq!(
+                found,
+                [
+                    refused(2, "torch", "facing", "it takes no state"),
+                    refused(3, "redstone_torch", "facing", "its states are lit"),
+                    refused(4, "cauldron", "level", "its states are fluid"),
+                ],
+                "{target}",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bedrock_torch_entry_reads_every_block_its_id_writes_and_its_token_only_its_own() {
+    let bedrock = builtin_pack(Edition::Bedrock);
+    let torch = state("torch", &[("facing", "east")]);
+    let no_facing = outside(
+        "facing",
+        "east",
+        DomainFault::UnknownProperty {
+            properties: Vec::new(),
+        },
+        &[],
+    );
+    for version in supported_versions(bedrock) {
+        let view = bedrock.view(Some(version));
+        assert_eq!(view.token_state_domain(&torch), no_facing, "{version}");
+        assert_eq!(
+            view.state_domain(&torch),
+            StateDomain::Checked(Vec::new()),
+            "{version}"
+        );
+        assert_eq!(
+            view.token_state_domain(&state("wall_torch", &[("facing", "east")])),
+            StateDomain::Checked(Vec::new()),
+            "{version}",
+        );
+    }
+}
+
+#[test]
+fn a_bedrock_block_its_map_names_no_states_for_is_left_to_the_state_map() {
+    let refused = state("cherry_wood", &[("axis", "x")]);
+    let pinned = builtin_pack(Edition::Bedrock).view(Some("1.21.40"));
+    assert_eq!(
+        pinned.state_domain(&refused),
+        StateDomain::AnsweredElsewhere
+    );
+    assert!(pinned.unmapped_state(&refused).is_some());
+    // No Java block maps onto `frame`, so the map names none of its states.
+    let frame = state("frame", &[("facing", "north")]);
+    let at_1_21_60 = builtin_pack(Edition::Bedrock).view(Some("1.21.60"));
+    assert_eq!(
+        at_1_21_60.state_domain(&frame),
+        StateDomain::AnsweredElsewhere
+    );
+    assert!(at_1_21_60.unmapped_state(&frame).is_some());
+    assert_eq!(
+        domain(Edition::Bedrock, "1.21.60", "cherry_wood", &[("axs", "x")]),
+        outside(
+            "axs",
+            "x",
+            DomainFault::UnknownProperty {
+                properties: owned(&["axis"]),
+            },
+            &[],
+        ),
+    );
+}
+
+#[test]
+fn an_unpinned_view_leaves_every_state_to_a_pinned_one() {
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            builtin_pack(edition)
+                .view(None)
+                .state_domain(&state("oak_log", &[("axis", "q")])),
+            StateDomain::Unpinned,
+            "{edition:?}",
+        );
+    }
+}

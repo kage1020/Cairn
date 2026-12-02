@@ -24,39 +24,48 @@ structs:
       h: 5
     args: {}
     members:
-      - role:
+      - address: "floor[0]"
+        role:
           kind: Floor
         mat_slot: wall
+        arguments: {}
         intent_state: {}
       - class: outer
+        address: "walls[0]"
         role:
           kind: Walls
         mat_slot: wall
-        intent_state:
+        arguments:
           height:
             kind: Int
             value: 3
-      - role:
+        intent_state: {}
+      - address: "roof[0]"
+        role:
           kind: Roof
         mat_slot: wall
-        intent_state:
+        arguments:
           kind:
             kind: Ident
             value: flat
           overhang:
             kind: Int
             value: 1
+        intent_state: {}
       - id: front
+        address: "door@front[0]"
         role:
           kind: Door
-        intent_state:
+        arguments:
           side:
             kind: Ident
             value: front
           at:
             kind: Ident
             value: center
+        intent_state: {}
       - id: plate
+        address: "pressure_plate@front.outside[0]"
         role:
           kind: PressurePlate
         binding:
@@ -64,7 +73,7 @@ structs:
           value:
             - sig
             - step
-        intent_state:
+        arguments:
           at:
             kind: DotRef
             value:
@@ -76,7 +85,9 @@ structs:
           y:
             kind: Int
             value: 0
+        intent_state: {}
       - id: inner
+        address: "pressure_plate@inside.front[0]"
         role:
           kind: PressurePlate
         binding:
@@ -84,7 +95,7 @@ structs:
           value:
             - sig
             - exit
-        intent_state:
+        arguments:
           at:
             kind: DotRef
             value:
@@ -92,31 +103,35 @@ structs:
               - front
           offset:
             kind: Int
-            value: 3
+            value: 2
           y:
             kind: Int
             value: 1
+        intent_state: {}
       - role:
           kind: Door
         selector:
           id:
             kind: Ident
             value: front
-        intent_state:
+        arguments:
           opened_by:
             kind: DotRef
             value:
               - sig
               - open
-      - role:
+        intent_state: {}
+      - address: "circuit[0]"
+        role:
           kind: Circuit
-        intent_state:
+        arguments:
           region:
             kind: Ident
             value: floor
           void:
             kind: Int
-            value: 2
+            value: 3
+        intent_state: {}
     logic:
       - lhs:
           - sig
@@ -154,6 +169,14 @@ structs:
             output: true
           - inputs: "11"
             output: true
+      - kind: Latency
+        from:
+          - sig
+          - step
+        to:
+          - sig
+          - open
+        bound: 3
       - kind: Always
         antecedent:
           - sig
@@ -161,4 +184,4 @@ structs:
         consequent:
           - sig
           - open
-        within: 2
+        within: 3

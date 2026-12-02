@@ -1,26 +1,44 @@
 //! Lowering with no target (`spec/lint` "Error vs warning"): the findings every target that reads
-//! their line raises, weighed as if every id some version declares were declared, and none whose
-//! verdict is a target's pack's to give.
+//! their line raises, weighed as if every id some version declares, and every canonical token some
+//! version writes, were declared, and none whose verdict is a target's pack's to give.
 
-use cairn_lang_core::block_array::{findings_without_target, lower_to_block_array};
+use cairn_lang_core::block_array::{
+    AbsentEntity, IdStanding, PaintingLookup, PaintingVariant, findings_without_target,
+    lower_to_block_array,
+};
 use cairn_lang_core::{Diagnostic, Edition, lower, parse, resolve};
 
-use crate::common::{lowered, notes, slice};
+use crate::common::{DECLARED, Tables, blocks, lowered, notes, positioned, slice};
 
-/// `source`'s findings lowered with no target, for `edition` or for both, `declared` saying
-/// whether some version of an edition declares an id.
+/// `source`'s findings lowered with no target, for `edition` or for both, `standing` saying what
+/// the versions of an edition make of an id.
 fn without_target_declaring(
     source: &str,
     edition: Option<Edition>,
-    declared: &dyn Fn(Edition, &str) -> bool,
+    standing: &dyn Fn(Edition, &str) -> IdStanding,
 ) -> Vec<Diagnostic> {
     let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
-    findings_without_target(&lower(&module), edition, declared)
+    findings_without_target(
+        &lower(&module),
+        edition,
+        &Tables {
+            standing,
+            ..DECLARED
+        },
+    )
 }
 
 /// [`without_target_declaring`] with every id declared.
 fn without_target(source: &str, edition: Option<Edition>) -> Vec<Diagnostic> {
-    without_target_declaring(source, edition, &|_, _| true)
+    without_target_declaring(source, edition, &|_, _| IdStanding::Declared)
+}
+
+/// What Java and Bedrock make of an id Java alone declares.
+fn java_only(edition: Edition, _: &str) -> IdStanding {
+    match edition {
+        Edition::Java => IdStanding::Declared,
+        Edition::Bedrock => IdStanding::Unknown,
+    }
 }
 
 /// `source`'s findings lowered for `edition` with no registry pack.
@@ -35,19 +53,6 @@ fn located<'a>(source: &'a str, found: &[Diagnostic]) -> Vec<(&'static str, &'a 
     found
         .iter()
         .map(|d| (d.code.as_str(), slice(source, d)))
-        .collect()
-}
-
-/// Each finding as its code and the 1-based `line:column` it starts at.
-fn positioned(source: &str, found: &[Diagnostic]) -> Vec<(&'static str, String)> {
-    found
-        .iter()
-        .map(|d| {
-            let before = &source[..d.span.start];
-            let line = before.matches('\n').count() + 1;
-            let column = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
-            (d.code.as_str(), format!("{line}:{column}"))
-        })
         .collect()
 }
 
@@ -120,6 +125,17 @@ fn whether_an_abstract_token_is_a_stair_is_the_targets_to_say() {
 }
 
 #[test]
+fn whether_the_default_plate_token_is_a_pressure_plate_is_the_targets_to_say() {
+    let source = concat!(
+        "theme t:\n",
+        "  slot p -> @pressure_plate.default\n\n",
+        "struct s size=3x3\n",
+        "  pressure_plate at=inside.front offset=1 mat_slot=p\n",
+    );
+    assert_eq!(without_target(source, None), []);
+}
+
+#[test]
 fn whether_an_eave_stair_is_bound_to_a_stair_is_the_targets_to_say_only_for_a_token() {
     let eave = |block: &str| {
         format!(
@@ -161,13 +177,15 @@ fn an_id_no_edition_sharing_the_lowering_declares_is_left_to_a_pinned_check() {
         "  roof kind=gable mat_slot=roof\n",
     );
     let not_a_stair = [("E_INCOMPATIBLE_MATERIAL", "@oak_stair")];
-    let java_only = |edition: Edition, _: &str| edition == Edition::Java;
     assert_eq!(
         located(source, &without_target(source, None)),
         not_a_stair,
         "premise: an id some version declares is weighed as that block",
     );
-    assert_eq!(without_target_declaring(source, None, &|_, _| false), []);
+    assert_eq!(
+        without_target_declaring(source, None, &|_, _| IdStanding::Unknown),
+        []
+    );
     assert_eq!(without_target_declaring(source, None, &java_only), []);
     assert_eq!(
         located(
@@ -178,6 +196,100 @@ fn an_id_no_edition_sharing_the_lowering_declares_is_left_to_a_pinned_check() {
     );
     assert_eq!(
         without_target_declaring(source, Some(Edition::Bedrock), &java_only),
+        [],
+    );
+}
+
+/// What Java and Bedrock make of an id when Bedrock declares no `oak_sign` or `oak_wall_sign` but
+/// writes the canonical tokens naming them under other ids, as its state map does.
+fn bedrock_writes_signs(edition: Edition, id: &str) -> IdStanding {
+    match (edition, id) {
+        (Edition::Bedrock, "minecraft:oak_sign" | "minecraft:oak_wall_sign") => {
+            IdStanding::Respelled
+        }
+        _ => IdStanding::Declared,
+    }
+}
+
+#[test]
+fn a_token_an_edition_writes_under_another_id_is_weighed_as_its_block() {
+    let source = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "  slot roof -> @oak_sign\n\n",
+        "struct hut size=5x5\n",
+        "  walls mat_slot=wall height=3\n",
+        "  roof kind=shed slope_to=front mat_slot=roof\n",
+    );
+    for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
+        assert_eq!(
+            located(
+                source,
+                &without_target_declaring(source, edition, &bedrock_writes_signs),
+            ),
+            [("E_INCOMPATIBLE_MATERIAL", "@oak_sign")],
+            "{edition:?}",
+        );
+    }
+}
+
+/// A sign bound to `@<token>`, standing on the floor and hanging on the front wall.
+fn signs_of(token: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot board -> @{token}\n\n\
+         struct hut size=5x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         sign at=2,1,2 mat_slot=board\n  sign at=inside.front offset=1 y=1 mat_slot=board\n"
+    )
+}
+
+#[test]
+fn a_wall_sign_an_edition_writes_under_another_id_is_weighed_as_its_block() {
+    let source = signs_of("oak_sign");
+    for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
+        assert_eq!(
+            without_target_declaring(&source, edition, &bedrock_writes_signs),
+            [],
+            "{edition:?}",
+        );
+    }
+}
+
+#[test]
+fn a_wall_sign_an_edition_lacks_stands_in_and_refuses_no_sign() {
+    let source = signs_of("birch_sign");
+    let lacks_birch_wall_sign = |edition: Edition, id: &str| match (edition, id) {
+        (Edition::Bedrock, "minecraft:birch_wall_sign") => IdStanding::Unknown,
+        _ => IdStanding::Declared,
+    };
+    for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
+        assert_eq!(
+            without_target_declaring(&source, edition, &lacks_birch_wall_sign),
+            [],
+            "{edition:?}",
+        );
+    }
+}
+
+#[test]
+fn a_raw_block_of_an_id_an_edition_only_writes_as_a_token_stands_in_there() {
+    let source = concat!(
+        "struct s size=3x3\n",
+        "  raw_block mat=minecraft:stone at=1,0,1\n",
+        "  raw_block mat=minecraft:oak_sign at=1,0,1\n",
+    );
+    assert_eq!(
+        located(
+            source,
+            &without_target_declaring(source, Some(Edition::Java), &bedrock_writes_signs),
+        ),
+        [(
+            "W_PHASE_CONFLICT",
+            "raw_block mat=minecraft:oak_sign at=1,0,1"
+        )],
+        "premise: two blocks a target names in one cell conflict",
+    );
+    assert_eq!(
+        without_target_declaring(source, Some(Edition::Bedrock), &bedrock_writes_signs),
         [],
     );
 }
@@ -387,19 +499,87 @@ fn a_blocked_walkway_is_reported_whichever_plate_buries_its_port() {
 }
 
 #[test]
+fn two_placements_that_share_a_cell_are_reported_with_no_target() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
+                  def hut size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=2\n\n\
+                  site s:\n  place id=a use=hut theme=t at=origin\n  \
+                  place id=b use=hut theme=t at=origin\n";
+    let found = without_target(source, None);
+    assert_eq!(
+        located(source, &found),
+        [(
+            "E_PLACEMENT_OVERLAP",
+            "place id=b use=hut theme=t at=origin"
+        )],
+    );
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(found, lowered_for(source, edition), "{edition:?}");
+    }
+}
+
+/// A room with a frame hung in the cell `block` builds a block in.
+fn framed_block(block: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size=5x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         {block}\n  item_frame at=2,1,2 facing=up\n"
+    )
+}
+
+#[test]
+fn a_frame_only_bedrock_refuses_is_reported_for_bedrock_and_where_its_guard_holds_the_block() {
+    let source = framed_block("fill mat_slot=wall from=2,1,2 to=2,1,2");
+    assert_eq!(
+        positioned(&source, &without_target(&source, Some(Edition::Bedrock))),
+        [("E_FRAME_CELL_TAKEN", "8:3".to_owned())],
+    );
+    assert_eq!(without_target(&source, Some(Edition::Java)), []);
+    assert_eq!(
+        without_target(&source, None),
+        [],
+        "Java reads the frame's line and raises nothing there",
+    );
+
+    let guarded = framed_block("@edition bedrock\n    raw_block mat=minecraft:stone at=2,1,2");
+    assert_eq!(
+        positioned(&guarded, &without_target(&guarded, None)),
+        [("E_FRAME_CELL_TAKEN", "9:3".to_owned())],
+        "its note is on a line only Bedrock reads",
+    );
+}
+
+#[test]
+fn a_frame_in_a_stand_in_s_cell_says_a_block_holds_it() {
+    let source = "theme t:\n  slot a -> @floor.stone.smooth\n  slot b -> @wall.wood.conifer\n\n\
+                  struct room size=9x9:\n  floor mat_slot=a\n  walls mat_slot=a height=3\n  \
+                  fill mat_slot=a from=1,1,1 to=1,1,1\n  fill mat_slot=b from=4,1,4 to=4,1,4\n  \
+                  item_frame id=f at=4,1,4 facing=up\n";
+    let found = without_target(source, Some(Edition::Bedrock));
+    assert_eq!(
+        worded(source, &found),
+        [(
+            "E_FRAME_CELL_TAKEN",
+            "item_frame id=f at=4,1,4 facing=up",
+            "`item_frame` hangs `minecraft:item_frame` at 4,1,4, a cell that holds a block, and \
+             Bedrock builds an item frame as a block of its cell",
+            vec![
+                "`fill` builds a block at 4,1,4",
+                "on Bedrock, an item frame hangs only in a cell that holds air and no other frame",
+                "move the frame, or the block, to a cell of its own",
+            ],
+        )],
+    );
+}
+
+#[test]
 fn a_finding_on_a_line_both_editions_read_needs_each_to_raise_it_there() {
     // Java's roof alone drops its state literal's properties, on the shared `roof` line.
     let source = variant_roofs("@oak_stairs[half=top]", "@spruce_stairs");
-    let literal = ("W_STATE_LITERAL_UNCHECKED", "5:16".to_owned());
     let roof = ("W_DEFERRED_MEMBER", "13:3".to_owned());
     let door = ("E_INVALID_MEMBER", "14:3".to_owned());
     assert_eq!(
         by_edition(&source),
-        [
-            vec![literal.clone(), roof, door.clone()],
-            vec![door.clone()],
-            vec![literal, door],
-        ],
+        [vec![roof, door.clone()], vec![door.clone()], vec![door]],
     );
 }
 
@@ -415,7 +595,6 @@ fn a_theme_both_editions_bind_is_no_ones_own() {
         "site s:\n  place id=a use=house theme=t at=origin\n  \
          place id=b use=hut theme=roofs east_of=a gap=2\n",
     );
-    let java_only = |edition: Edition, _: &str| edition == Edition::Java;
     assert_eq!(
         positioned(
             source,
@@ -462,4 +641,155 @@ fn a_plate_its_own_line_puts_nowhere_is_refused_whichever_edition_paints_its_wal
             ],
         ),
     );
+}
+
+/// A 7x5 room with 3-row walls, its front wall `z=4`, and `member` in it.
+fn room_with(member: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  {member}\n"
+    )
+}
+
+/// What each edition's painting table says of `variant`: both have a 1x1 `kebab`, and Java a
+/// 4x4 `pointer` too.
+fn paintings(edition: Edition, variant: &str) -> PaintingLookup {
+    let known: &[(&str, u32)] = match edition {
+        Edition::Java => &[("kebab", 1), ("pointer", 4)],
+        Edition::Bedrock => &[("kebab", 1)],
+    };
+    match known.iter().find(|(name, _)| *name == variant) {
+        Some(&(name, side)) => PaintingLookup::Known(PaintingVariant {
+            spelling: format!("minecraft:{name}"),
+            width: blocks(side),
+            height: blocks(side),
+        }),
+        None => PaintingLookup::Unknown {
+            registry: edition.as_str().to_owned(),
+            known: known.iter().map(|(name, _)| (*name).to_owned()).collect(),
+            elsewhere: Vec::new(),
+        },
+    }
+}
+
+/// `source`'s findings with no target, for `edition` or for both, as [`paintings`] answers.
+fn without_target_hanging(source: &str, edition: Option<Edition>) -> Vec<Diagnostic> {
+    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
+    let tables = Tables {
+        painting: &paintings,
+        ..DECLARED
+    };
+    findings_without_target(&lower(&module), edition, &tables)
+}
+
+/// Each finding as its code, the text it covers, its message and its notes.
+fn worded<'a>(
+    source: &'a str,
+    found: &'a [Diagnostic],
+) -> Vec<(&'static str, &'a str, &'a str, Vec<&'a str>)> {
+    found
+        .iter()
+        .map(|d| {
+            (
+                d.code.as_str(),
+                slice(source, d),
+                d.primary.as_str(),
+                notes(d),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_painting_no_version_of_the_edition_has_is_refused_by_that_edition_s_tables() {
+    let line = "painting at=inside.front offset=2 y=1 variant=kebabb";
+    let source = room_with(line);
+    let refusal = |edition: &'static str| {
+        (
+            "E_INVALID_MEMBER",
+            line,
+            format!("painting `variant=kebabb` is no painting `{edition}` has"),
+        )
+    };
+    for (edition, expected) in [
+        (Some(Edition::Java), vec![refusal("java")]),
+        (Some(Edition::Bedrock), vec![refusal("bedrock")]),
+        (None, vec![refusal("java"), refusal("bedrock")]),
+    ] {
+        let found = without_target_hanging(&source, edition);
+        let found: Vec<_> = worded(&source, &found)
+            .into_iter()
+            .map(|(code, text, primary, _)| (code, text, primary.to_owned()))
+            .collect();
+        assert_eq!(found, expected, "{edition:?}");
+    }
+    let found = without_target_hanging(&source, Some(Edition::Java));
+    assert_eq!(
+        notes(&found[0]),
+        [
+            "did you mean `variant=kebab`?",
+            "`java` has the paintings kebab, pointer"
+        ],
+    );
+}
+
+#[test]
+fn a_painting_hangs_at_the_size_its_edition_s_tables_give_it() {
+    let line = "painting at=inside.front offset=2 y=1 variant=pointer";
+    let source = room_with(line);
+    let java = without_target_hanging(&source, Some(Edition::Java));
+    assert_eq!(
+        (located(&source, &java), java[0].primary.as_str()),
+        (
+            vec![("W_DEFERRED_MEMBER", line)],
+            "painting resolved to a voxel outside the struct's block array",
+        ),
+        "a 4x4 painting from y=1 reaches above the 4-row array",
+    );
+    let bedrock = without_target_hanging(&source, Some(Edition::Bedrock));
+    assert_eq!(located(&source, &bedrock), [("E_INVALID_MEMBER", line)]);
+    assert_eq!(without_target_hanging(&source, None), []);
+    let kebab = room_with("painting at=inside.front offset=2 y=1 variant=kebab");
+    assert_eq!(without_target_hanging(&kebab, None), []);
+}
+
+/// What a text display is on Bedrock, which has none.
+fn no_bedrock_displays(edition: Edition, id: &str) -> Option<AbsentEntity> {
+    (edition == Edition::Bedrock && id == "minecraft:text_display").then(|| AbsentEntity {
+        registry: "bedrock".to_owned(),
+        declared_by: Edition::Java,
+        reason: "Bedrock has no display entities".to_owned(),
+    })
+}
+
+#[test]
+fn an_entity_the_edition_lacks_is_refused_by_a_check_that_pins_that_edition() {
+    let line = "text_display at=3,1,2 text=\"Inn\"";
+    let source = room_with(line);
+    let module = parse(&source).expect("parses");
+    let ir = lower(&module);
+    let tables = Tables {
+        absent: &no_bedrock_displays,
+        ..DECLARED
+    };
+    let bedrock = findings_without_target(&ir, Some(Edition::Bedrock), &tables);
+    assert_eq!(
+        worded(&source, &bedrock),
+        [(
+            "E_PARITY_UNSUPPORTED",
+            line,
+            "`minecraft:text_display` is an entity only Java has, so `bedrock` cannot build it",
+            vec![
+                "Bedrock has no display entities",
+                "the semantic layer is edition-neutral: write floating text as a `hologram` whose \
+                 slot a `theme NAME_java` binds to `text_display` and a `theme NAME_bedrock` to \
+                 `sign`, or place a block or an `item_frame`, which both editions have",
+            ],
+        )],
+    );
+    assert_eq!(
+        findings_without_target(&ir, Some(Edition::Java), &tables),
+        []
+    );
+    assert_eq!(findings_without_target(&ir, None, &tables), []);
 }

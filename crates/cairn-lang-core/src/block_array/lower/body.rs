@@ -1,24 +1,42 @@
 //! Lowering one `struct` or `place` body: sizing its volume, then painting
 //! its members phase by phase.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
+use indexmap::IndexMap;
+
+use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote, Severity};
+use crate::edition::Edition;
 use crate::error::Span;
-use crate::intent::{Member, MemberRole, Size};
+use crate::intent::{DefIr, Member, MemberRole, Size, patched_actuator, role_of};
 use crate::resolve::ScopeResolution;
 
+use crate::block_array::geometry::Declared;
 use crate::block_array::material::TargetRegistry;
 use crate::block_array::wall_column::WallColumn;
-use crate::block_array::{BlockArray, Dims, MAX_STRUCTURE_VOLUME, PaletteFull, PaletteIndex};
+use crate::block_array::{
+    Bbox, BlockArray, Dims, Entity, MAX_STRUCTURE_VOLUME, Palette, PaletteFull, PaletteIndex,
+    ResolvedBlock, ResolvedMember,
+};
 
+use super::bed::split_beds;
 use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
-use super::circuit::{is_actuator_patch, recognize_actuator_patch, recognize_circuit_region};
-use super::diag::{VoxelSource, diag_deferred_member, diag_no_theme_bound_generic};
+use super::cell_box::Cell;
+use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
+use super::connections::derive_connections;
+use super::constraints::{Built, Grid, PlacedEntity, constraint_findings, entity_findings};
+use super::diag::{VoxelSource, diag_no_theme_bound_generic};
+use super::door::{hang_doors, split_doors};
+use super::fill::pour_fluids;
+use super::frame::lay_frames;
+use super::hanging::refuse_taken_frame_cells;
 use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
-use super::paint::paint_member;
+use super::paint::{Openings, paint_member};
 use super::phase::Phase;
+use super::place::reads_a_slot;
+use super::repeat::{imported_rows, is_imported};
 use super::sizing::{max_roof_extra_height, max_roof_overhang, max_wall_top, painting_walls};
+use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -26,6 +44,10 @@ use super::written::{Written, written_members};
 pub(super) struct BodyInputs<'a> {
     /// The compile target's registry view.
     pub(super) registry: Option<&'a dyn TargetRegistry>,
+    /// The edition this lowering builds for, or `None` for the edition-neutral lowering.
+    pub(super) edition: Option<Edition>,
+    /// The file's defs, which a body's `place` builds ahead of the furniture library's.
+    pub(super) defs: &'a [DefIr],
     /// The entries each body's palette may hold, air included.
     pub(super) palette_capacity: usize,
 }
@@ -43,9 +65,11 @@ pub(super) struct BodyDescriptor<'a> {
     pub(super) source_scope: String,
 }
 
-/// What lowering one body produced: the voxels, and the wall column they were painted against.
+/// What lowering one body produced: the voxels, who built them, and the wall column they were
+/// painted against.
 pub(super) struct LoweredBody {
     pub(super) array: BlockArray,
+    pub(super) members: Vec<ResolvedMember>,
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
@@ -60,19 +84,22 @@ pub(super) fn lower_body_to_block_array<'a>(
 ) -> Option<LoweredBody> {
     let BodyInputs {
         registry,
+        defs,
         palette_capacity,
+        ..
     } = bodies;
     let (interior_w, interior_h) = (body.size.w.get(), body.size.h.get());
+    let raised = diagnostics.len();
 
     let theme_missing = scope.is_none_or(|sc| sc.bound_theme.is_none());
 
     // Flattened once: sizing and the phase buckets must read the same paint set.
-    let flattened = flatten_members(body.members, diagnostics);
+    let (flattened, repeats) = flatten_members(body.members, diagnostics);
     // Unflattened: a roof a `level` drops is still written.
     let written_members = written_members(body.members);
     // A scope that reads no `mat_slot=` loses nothing to a missing theme (`spec/lint` "Materials
     // and targets"), so it is not reported.
-    if theme_missing && flattened.iter().any(|(_, m)| m.read_slot().is_some()) {
+    if theme_missing && flattened.iter().any(|(_, m)| reads_a_slot(m, defs)) {
         diagnostics.push(diag_no_theme_bound_generic(
             body.kind,
             body.scope_label,
@@ -86,21 +113,20 @@ pub(super) fn lower_body_to_block_array<'a>(
     let max_wall_top = max_wall_top(&painting_walls);
     let wall_column = WallColumn::from_walls(painting_walls.iter().copied());
     let roof_extra = max_roof_extra_height(&flattened, interior_w, interior_h, overhang);
-
-    let dims = Dims {
-        x: interior_w.saturating_add(overhang.saturating_mul(2)),
-        y: 1u32.saturating_add(max_wall_top).saturating_add(roof_extra),
-        z: interior_h.saturating_add(overhang.saturating_mul(2)),
-    };
+    let imported = imported_rows(&flattened, &repeats);
+    let height = 1u32.saturating_add(max_wall_top).saturating_add(roof_extra);
+    let dims = body_dims(interior_w, interior_h, overhang, height.max(imported));
     if !dims.fits_volume_budget() {
         diagnostics.push(diag_structure_too_large(&body, dims));
         return None;
     }
     let mut palette = ScopePalette::with_capacity(palette_capacity);
 
+    let (buckets, patched) = bucket_members(&flattened, &written_members, diagnostics);
     let ctx = StructCtx {
         scope,
         registry,
+        defs,
         theme_missing,
         dims,
         overhang,
@@ -109,45 +135,29 @@ pub(super) fn lower_body_to_block_array<'a>(
         wall_top: max_wall_top,
         rise: roof_extra,
         wall_column,
-        written: Written::of(&written_members, interior_w, interior_h),
+        painting_walls,
+        written: Written::of(&written_members, interior_w, interior_h).raised_to(imported),
+        patched,
+        repeats,
+        openings: openings_of(&flattened),
+        villagers: villagers_of(&flattened),
+        paint_set: flattened.iter().map(|&(_, member)| member).collect(),
     };
-
-    let buckets = bucket_members(&flattened, &written_members, diagnostics);
-    let canvas = paint_phases(buckets, &ctx, &mut palette, diagnostics);
+    let (canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
     let stand_in = palette.stand_in();
     // Before anything reads the grid: a voxel painted after the palette filled holds air.
     let mut palette = match palette.into_palette() {
         Ok(palette) => palette,
         Err(Overflow::Full(full)) => {
-            diagnostics.push(diag_palette_too_large(&body, full));
+            let checked = registry.is_some_and(|registry| registry.block_ids().is_some());
+            diagnostics.push(diag_palette_too_large(&body, full, checked));
             return None;
         }
         Err(Overflow::StandIn) => return None,
     };
 
-    // A stand-in differs from air at every target, but from another block only as the pack says.
-    let pack_decides = |&(before, after): &(PaletteIndex, PaletteIndex)| {
-        (Some(before) == stand_in && after != PaletteIndex::AIR)
-            || (Some(after) == stand_in && before != PaletteIndex::AIR)
-    };
-    for ((overridden, overriding), contested) in &canvas.conflicts {
-        if contested.keys().any(pack_decides) {
-            continue;
-        }
-        diagnostics.push(diag_phase_conflict(
-            flattened[*overridden as usize].1,
-            flattened[*overriding as usize].1,
-            contested.values().sum(),
-        ));
-    }
-    let cut: HashSet<Span> = flattened
-        .iter()
-        .zip(&canvas.wrote)
-        .filter(|((_, m), wrote)| {
-            **wrote && matches!(m.role, MemberRole::Door | MemberRole::Window)
-        })
-        .map(|((_, m), _)| m.span.clone())
-        .collect();
+    report_phase_conflicts(&flattened, &canvas, stand_in, &split_doors, diagnostics);
+    let cut = cut_openings(&flattened, &canvas.wrote);
     let (voxels, never_painted) = prune_unreferenced(&mut palette, &canvas);
     debug_assert!(
         never_painted.is_empty(),
@@ -156,40 +166,380 @@ pub(super) fn lower_body_to_block_array<'a>(
         body.scope_label,
     );
 
+    let mut array = finished_array(dims, palette, voxels, body.source_scope, &derived);
+    array.block_entities = canvas.block_entities();
+    let grid = Grid {
+        array: &array,
+        overhang,
+    };
+    let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
+    array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
+    let members = resolved_members(&flattened, &canvas, &array, &placed);
+    if let Some(registry) = registry {
+        let built = Built {
+            members: &members,
+            array: &array,
+            overhang,
+        };
+        let entities = placed_entities(&flattened, &placed);
+        let refused = flattened
+            .iter()
+            .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
+        target_findings(&built, &entities, registry, refused, raised, diagnostics);
+    }
+
+    Some(LoweredBody {
+        array,
+        members,
+        walls: ctx.wall_column,
+        cut,
+    })
+}
+
+/// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
+/// cells of `grid`, where the body's findings start at `raised`.
+fn kept_entities(
+    canvas: &Canvas,
+    flattened: &[(u32, &Member)],
+    grid: &Grid<'_>,
+    bodies: BodyInputs<'_>,
+    raised: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<(u32, Entity)> {
+    let mut placed = canvas.entities();
+    if bodies.edition == Some(Edition::Bedrock) {
+        refuse_taken_frame_cells(flattened, canvas, grid, &mut placed, raised, diagnostics);
+    }
+    placed
+}
+
+/// The findings `registry`, a pinned target's, gives on `built` and its `entities`: the constraint
+/// checks only when no member is `refused` and nothing raised since `raised` is an error.
+fn target_findings(
+    built: &Built<'_>,
+    entities: &[PlacedEntity<'_>],
+    registry: &dyn TargetRegistry,
+    refused: bool,
+    raised: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    diagnostics.extend(state_findings(built.members, registry));
+    // A member an error refuses may paint nothing, and no block of the body is judged against the
+    // air it leaves.
+    if !refused
+        && diagnostics[raised..]
+            .iter()
+            .all(|d| d.severity() != Severity::Error)
+    {
+        diagnostics.extend(constraint_findings(built, registry));
+        diagnostics.extend(entity_findings(built, entities, registry));
+    }
+}
+
+/// Each of `placed` with the keyword and line of the member of `flattened` that placed it.
+fn placed_entities<'a>(
+    flattened: &[(u32, &'a Member)],
+    placed: &'a [(u32, Entity)],
+) -> Vec<PlacedEntity<'a>> {
+    placed
+        .iter()
+        .map(|(index, entity)| {
+            let (_, member) = flattened[*index as usize];
+            PlacedEntity {
+                role: member.role.keyword(),
+                span: &member.span,
+                entity,
+            }
+        })
+        .collect()
+}
+
+/// Every `door` and `window` of `flattened`, with its index.
+fn openings_of<'a>(flattened: &[(u32, &'a Member)]) -> Vec<(u32, &'a Member)> {
+    flattened
+        .iter()
+        .copied()
+        .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
+        .collect()
+}
+
+/// Every `villager` of `flattened`, for a `trade` to name.
+fn villagers_of<'a>(flattened: &[(u32, &'a Member)]) -> Vec<&'a Member> {
+    flattened
+        .iter()
+        .map(|(_, member)| *member)
+        .filter(|member| matches!(member.role, MemberRole::Villager))
+        .collect()
+}
+
+/// The extent of a body with an `interior_w` by `interior_h` interior, `overhang` cells of roof
+/// past each side, and `height` rows.
+fn body_dims(interior_w: u32, interior_h: u32, overhang: u32, height: u32) -> Dims {
+    let widened = |side: u32| side.saturating_add(overhang.saturating_mul(2));
+    Dims {
+        x: widened(interior_w),
+        y: height,
+        z: widened(interior_h),
+    }
+}
+
+/// A `W_PHASE_CONFLICT` for each pair of members, and each pair of frames, of one phase on
+/// `canvas` where the later took cells from the earlier, but where the pack decides whether
+/// `stand_in` differs from the block it met; `split_doors` are the doors left with one of their
+/// two cells.
+fn report_phase_conflicts(
+    flattened: &[(u32, &Member)],
+    canvas: &Canvas,
+    stand_in: Option<PaletteIndex>,
+    split_doors: &[u32],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    // A stand-in differs from air at every target, but from another block only as the pack says.
+    let pack_decides = |&(before, after): &(PaletteIndex, PaletteIndex)| {
+        (Some(before) == stand_in && after != PaletteIndex::AIR)
+            || (Some(after) == stand_in && before != PaletteIndex::AIR)
+    };
+    let split_beds = split_beds(flattened, canvas);
+    for ((overridden, overriding), contested) in &canvas.conflicts {
+        if contested.keys().any(pack_decides) {
+            continue;
+        }
+        diagnostics.push(diag_phase_conflict(
+            flattened[*overridden as usize].1,
+            flattened[*overriding as usize].1,
+            Contested {
+                voxels: contested.values().sum(),
+                blocks_differ: contested.keys().any(|(before, after)| before != after),
+                split: split_doors.contains(overridden) || split_beds.contains(overridden),
+            },
+        ));
+    }
+    for ((overridden, overriding), contested) in &canvas.frame_conflicts {
+        if contested.keys().any(pack_decides) {
+            continue;
+        }
+        diagnostics.push(diag_frame_conflict(
+            flattened[*overridden as usize].1,
+            flattened[*overriding as usize].1,
+            contested.values().sum(),
+        ));
+    }
+}
+
+/// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
+/// `derived` set at its cells.
+fn finished_array(
+    dims: Dims,
+    palette: Palette,
+    voxels: Vec<PaletteIndex>,
+    source_scope: String,
+    derived: &HashMap<Cell, Vec<String>>,
+) -> BlockArray {
     let mut array = BlockArray {
         dims,
         palette,
         voxels,
         block_entities: Vec::new(),
         entities: Vec::new(),
-        source_scope: body.source_scope,
+        source_scope,
+        derived: Vec::new(),
     };
     // After the prune, so dropped entries are not sorted and the grid is renumbered once.
     array.canonicalize_palette();
+    array.derived = derived_by_slot(&array, derived);
+    array
+}
 
-    Some(LoweredBody {
-        array,
-        walls: ctx.wall_column,
-        cut,
+/// Per slot of `array`, the keys `derived` set at every cell that holds it, without the run of
+/// slots past the last that has one.
+fn derived_by_slot(array: &BlockArray, derived: &HashMap<Cell, Vec<String>>) -> Vec<Vec<String>> {
+    if derived.is_empty() {
+        return Vec::new();
+    }
+    let mut by_slot: Vec<Option<Vec<String>>> = vec![None; array.palette.entries.len()];
+    for (index, slot) in array.voxels.iter().enumerate() {
+        let cell = array
+            .dims
+            .position(index)
+            .expect("a voxel's index lies in the dims it was laid out by");
+        let here = derived.get(&cell).map_or(&[][..], Vec::as_slice);
+        match &mut by_slot[usize::from(slot.0)] {
+            Some(keys) => keys.retain(|key| here.contains(key)),
+            unseen @ None => *unseen = Some(here.to_vec()),
+        }
+    }
+    let mut by_slot: Vec<Vec<String>> =
+        by_slot.into_iter().map(Option::unwrap_or_default).collect();
+    while by_slot.last().is_some_and(Vec::is_empty) {
+        by_slot.pop();
+    }
+    by_slot
+}
+
+/// The spans of the doors and windows of `flattened` that `wrote` says cut their opening.
+fn cut_openings(flattened: &[(u32, &Member)], wrote: &[bool]) -> HashSet<Span> {
+    flattened
+        .iter()
+        .zip(wrote)
+        .filter(|((_, m), wrote)| {
+            **wrote && matches!(m.role, MemberRole::Door | MemberRole::Window)
+        })
+        .map(|((_, m), _)| m.span.clone())
+        .collect()
+}
+
+/// The findings on each state a member resolved to that `registry` cannot carry: a derived pair
+/// outside the block's states, or a state its state map has no form for.
+fn state_findings<'a>(
+    members: &'a [ResolvedMember],
+    registry: &'a dyn TargetRegistry,
+) -> impl Iterator<Item = Diagnostic> + 'a {
+    members.iter().flat_map(move |member| {
+        member.resolved_state.iter().flat_map(move |block| {
+            let outside = diag_derived_state_domain(&member.span, &block.state, registry);
+            let named_by = match role_of(&member.role) {
+                MemberRole::RawBlock | MemberRole::RawFill => NamedBy::RawMat,
+                _ => NamedBy::Binding,
+            };
+            let unmapped =
+                diag_state_unmapped(member.span.clone(), &block.state, registry, named_by);
+            outside.into_iter().chain(unmapped)
+        })
     })
 }
 
+/// Each member of `flattened` that owns a cell of `array`, with the states its cells hold and its
+/// geometry, in the order of the first cell each owns, then each that placed an entity, in the
+/// order of the entities.
+fn resolved_members(
+    flattened: &[(u32, &Member)],
+    canvas: &Canvas,
+    array: &BlockArray,
+    placed: &[(u32, Entity)],
+) -> Vec<ResolvedMember> {
+    let owners = canvas.owners();
+    debug_assert_eq!(
+        owners.len(),
+        array.voxels.len(),
+        "the canvas and the array lay out one grid",
+    );
+    // Keyed by first cell, not source line: `resolved_ir_hash` reads this order, and
+    // `spec/compilation` "Within-phase conflicts and the palette" keeps it free of line order.
+    let mut built: IndexMap<u32, (Bbox, IndexMap<PaletteIndex, ResolvedBlock>)> = IndexMap::new();
+    for (index, (&owner, &state)) in owners.iter().zip(&array.voxels).enumerate() {
+        let Some(member) = owner.checked_sub(1) else {
+            continue;
+        };
+        let cell = array
+            .dims
+            .position(index)
+            .expect("a voxel's index lies in the dims it was laid out by");
+        let (held, blocks) = built
+            .entry(member)
+            .or_insert_with(|| (Bbox::cell(cell), IndexMap::new()));
+        *held = held.including(cell);
+        blocks
+            .entry(state)
+            .or_insert_with(|| ResolvedBlock {
+                state: array.palette.entries[usize::from(state.0)].clone(),
+                runs: Vec::new(),
+            })
+            .push(cell);
+    }
+    let placed = placed.iter().filter_map(|&(index, _)| {
+        let (_, member) = flattened[index as usize];
+        let declared = canvas.declared(index)?;
+        Some(ResolvedMember {
+            role: member.role.keyword().to_owned(),
+            id: member.id.clone(),
+            address: member.address.clone(),
+            resolved_state: Vec::new(),
+            geometry: declared.holding(declared.bbox),
+            span: member.span.clone(),
+        })
+    });
+    built
+        .into_iter()
+        .map(|(index, (held, blocks))| {
+            let (_, member) = flattened[index as usize];
+            let declared = canvas.declared(index).unwrap_or_else(|| {
+                debug_assert!(
+                    false,
+                    "`{}` painted cells without declaring its geometry; its painter must call \
+                     `MemberCanvas::declare`",
+                    member.role.keyword(),
+                );
+                Declared::boxed(held, None)
+            });
+            ResolvedMember {
+                role: member.role.keyword().to_owned(),
+                id: member.id.clone(),
+                address: member.address.clone(),
+                resolved_state: blocks.into_values().collect(),
+                geometry: declared.holding(held),
+                span: member.span.clone(),
+            }
+        })
+        .chain(placed)
+        .collect()
+}
+
 /// Paint one body's members onto a fresh canvas, phase by phase in `spec/compilation` "Phase
-/// evaluation" order.
-///
-/// No test pins the order: neighbouring phases write disjoint cells, so only a two-step swap shows.
+/// evaluation" order, then set the connection states the painted blocks derive; with the `door`
+/// members left holding one of their two cells, and the keys derived at each cell.
 fn paint_phases(
     buckets: PhaseBuckets<'_>,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Canvas {
-    let PhaseBuckets { by_phase, phases } = buckets;
+) -> (Canvas, Vec<u32>, HashMap<Cell, Vec<String>>) {
+    let PhaseBuckets {
+        by_phase,
+        phases,
+        keeps_state,
+    } = buckets;
+    let walls: Vec<u32> = by_phase[Phase::Massing.index()]
+        .iter()
+        .filter(|(_, _, member)| matches!(member.role, MemberRole::Walls))
+        .map(|&(index, _, _)| index)
+        .collect();
     let mut canvas = Canvas::new(ctx.dims, phases);
-    for bucket in by_phase {
-        run_phase(bucket, ctx, palette, &mut canvas, diagnostics);
+    let mut openings = Openings::default();
+    for (phase, bucket) in Phase::ALL.into_iter().zip(by_phase) {
+        match phase {
+            Phase::Massing | Phase::Envelope | Phase::Fixtures | Phase::Raw => {
+                run_phase(
+                    bucket,
+                    ctx,
+                    palette,
+                    &mut canvas,
+                    &mut openings,
+                    diagnostics,
+                );
+            }
+            Phase::Openings => {
+                run_phase(
+                    bucket,
+                    ctx,
+                    palette,
+                    &mut canvas,
+                    &mut openings,
+                    diagnostics,
+                );
+                // A door's hinge reads the wall beside it, which a later opening may cut.
+                hang_doors(&openings.hung, &walls, palette, &mut canvas);
+                // After every cut and hinge, so no frame closes an opening or turns a hinge.
+                let frames = std::mem::take(&mut openings.frames);
+                lay_frames(frames, &walls, ctx, palette, &mut canvas);
+            }
+            Phase::Fluids => pour_fluids(bucket, ctx, palette, &mut canvas, diagnostics),
+        }
     }
-    canvas
+    let derived = ctx.registry.map_or_else(HashMap::new, |registry| {
+        derive_connections(&mut canvas, palette, registry, &keeps_state)
+    });
+    let split = split_doors(&openings.hung, &canvas);
+    (canvas, split, derived)
 }
 
 /// The paint set filed by phase, each entry keeping its index in the flattened list.
@@ -198,33 +548,50 @@ struct PhaseBuckets<'a> {
     by_phase: [Vec<(u32, u32, &'a Member)>; Phase::COUNT],
     /// The phase that evaluates each member of the flattened list, in order, or `None`.
     phases: Vec<Option<Phase>>,
+    /// Per member of the flattened list, whether the blocks it places keep their state as written:
+    /// a raw member's, unless `origin=imported` marks it.
+    keeps_state: Vec<bool>,
 }
 
-/// File every member of the paint set under its phase, reporting the ones no phase reads.
+/// File every member of the paint set under its phase, reporting the ones no phase reads and the
+/// sensor selector lines, which place nothing; with the span starts of the members a well-formed
+/// actuator patch binds a signal to.
 ///
-/// An actuator patch picks its door among `written`, every member the body writes.
+/// An actuator patch picks its actuator among `written`, every member the body writes.
 fn bucket_members<'a>(
     flattened: &[(u32, &'a Member)],
     written: &[(Option<u32>, &Member)],
     diagnostics: &mut Vec<Diagnostic>,
-) -> PhaseBuckets<'a> {
+) -> (PhaseBuckets<'a>, HashSet<usize>) {
     let mut buckets = PhaseBuckets {
         by_phase: Default::default(),
         phases: Vec::with_capacity(flattened.len()),
+        keeps_state: Vec::with_capacity(flattened.len()),
     };
+    let mut patched = HashSet::new();
     for (index, &(y_offset, member)) in flattened.iter().enumerate() {
         let index = u32::try_from(index).expect("the paint set is far shorter than u32::MAX");
-        // An actuator patch overlays a door declared elsewhere, with no `side=`; only its shape is
-        // checked here (`spec/redstone` "Signal binding").
-        if is_actuator_patch(member) {
-            recognize_actuator_patch(member, written, diagnostics);
+        buckets
+            .keeps_state
+            .push(member.role.is_repeatable() && !is_imported(member));
+        // An actuator patch binds a component declared elsewhere; only its shape is checked here
+        // (`spec/redstone` "Signal binding").
+        if let Some(patch) = patched_actuator(member) {
+            if let Some(target) = recognize_actuator_patch(member, patch, written, diagnostics) {
+                patched.insert(target.span.start);
+            }
             buckets.phases.push(None);
             continue;
         }
-        let disposition = member_disposition(&member.role);
+        if let Some(refusal) = refused_sensor_selector(member) {
+            diagnostics.push(refusal);
+            buckets.phases.push(None);
+            continue;
+        }
+        let disposition = member_disposition(member);
         buckets.phases.push(match disposition {
             MemberDisposition::Paints(phase) => Some(phase),
-            MemberDisposition::Reserves | MemberDisposition::NotLowered => None,
+            MemberDisposition::Reserves | MemberDisposition::Refused => None,
         });
         match disposition {
             MemberDisposition::Paints(phase) => {
@@ -232,14 +599,14 @@ fn bucket_members<'a>(
             }
             // A `circuit` region is left for `spec/redstone` "Place-and-route".
             MemberDisposition::Reserves => recognize_circuit_region(member, diagnostics),
-            MemberDisposition::NotLowered => diagnostics.push(diag_deferred_member(member)),
+            MemberDisposition::Refused => {}
         }
     }
-    buckets
+    (buckets, patched)
 }
 
 /// Paint one phase's bucket, each member through its own [`MemberCanvas`] so its writes are
-/// filed under it.
+/// filed under it; each door that stands and each frame left to lay is added to `openings`.
 ///
 /// [`MemberCanvas`]: super::canvas::MemberCanvas
 pub(super) fn run_phase(
@@ -247,6 +614,7 @@ pub(super) fn run_phase(
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
+    openings: &mut Openings,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for (index, y_offset, member) in bucket {
@@ -257,42 +625,108 @@ pub(super) fn run_phase(
             ctx,
             palette,
             &mut member_canvas,
+            openings,
             diagnostics,
         );
     }
 }
 
-/// Two members of one phase wrote the same cell to different blocks (`spec/compilation` "Phase
-/// evaluation"); anchored at the later.
-fn diag_phase_conflict(overridden: &Member, overriding: &Member, voxels: u32) -> Diagnostic {
+/// What one member of a phase took from another.
+#[derive(Debug, Clone, Copy)]
+struct Contested {
+    /// How many voxels it took.
+    voxels: u32,
+    /// Whether any of them now holds another block, not only another block entity.
+    blocks_differ: bool,
+    /// Whether the overwritten member, a door or a bed, is left with one of its two blocks.
+    split: bool,
+}
+
+/// Two members of one phase wrote the same cell to different blocks, or to one block with
+/// different block entities (`spec/compilation` "Phase evaluation"); anchored at the later.
+fn diag_phase_conflict(
+    overridden: &Member,
+    overriding: &Member,
+    contested: Contested,
+) -> Diagnostic {
+    let Contested {
+        voxels,
+        blocks_differ,
+        split,
+    } = contested;
     let cell = if voxels == 1 { "voxel" } else { "voxels" };
+    let kept = if blocks_differ {
+        "block"
+    } else {
+        "block entity"
+    };
+    let mut notes = vec![DiagnosticNote {
+        span: Some(overridden.span.clone()),
+        message: "overwritten member declared here".to_owned(),
+    }];
+    if split {
+        let keyword = MemberRole::keyword(&overridden.role);
+        notes.push(DiagnosticNote {
+            span: None,
+            message: format!(
+                "the `{keyword}` is left with one of its two blocks, and the game removes a \
+                 {keyword} block whose other half is missing"
+            ),
+        });
+    }
+    notes.extend([
+        DiagnosticNote {
+            span: None,
+            message: "If the override is deliberate this is the local-override rule of \
+                      spec/compilation \"Phase evaluation\" and the later line wins as \
+                      written. If it is not, move one of the two so their footprints do \
+                      not meet."
+                .to_owned(),
+        },
+        DiagnosticNote {
+            span: None,
+            message: "Members in different phases may overlap freely — a `door` cut \
+                      through a `walls` is the evaluation model working — so this is \
+                      only reported for two members the same phase evaluates."
+                .to_owned(),
+        },
+    ]);
     Diagnostic {
         code: DiagnosticCode::PhaseConflict,
         span: overriding.span.clone(),
         primary: format!(
             "`{}` overwrites {voxels} {cell} that `{}` painted in the same phase, so which \
-             block the build keeps is decided by the order the two lines are written in",
+             {kept} the build keeps is decided by the order the two lines are written in",
+            MemberRole::keyword(&overriding.role),
+            MemberRole::keyword(&overridden.role),
+        ),
+        notes,
+        data: None,
+    }
+}
+
+/// The frames of two openings met on cells they laid in different blocks (`spec/materials-themes`
+/// "Selector bindings"); anchored at the later.
+fn diag_frame_conflict(overridden: &Member, overriding: &Member, voxels: u32) -> Diagnostic {
+    let cell = if voxels == 1 { "voxel" } else { "voxels" };
+    Diagnostic {
+        code: DiagnosticCode::PhaseConflict,
+        span: overriding.span.clone(),
+        primary: format!(
+            "the `frame=` of this `{}` overwrites {voxels} {cell} of the `frame=` of a `{}`, so \
+             which block the build keeps is decided by the order the two lines are written in",
             MemberRole::keyword(&overriding.role),
             MemberRole::keyword(&overridden.role),
         ),
         notes: vec![
             DiagnosticNote {
                 span: Some(overridden.span.clone()),
-                message: "overwritten member declared here".to_owned(),
+                message: "overwritten frame's member declared here".to_owned(),
             },
             DiagnosticNote {
                 span: None,
-                message: "If the override is deliberate this is the local-override rule of \
-                          spec/compilation \"Phase evaluation\" and the later line wins as \
-                          written. If it is not, move one of the two so their footprints do \
-                          not meet."
-                    .to_owned(),
-            },
-            DiagnosticNote {
-                span: None,
-                message: "Members in different phases may overlap freely — a `door` cut \
-                          through a `walls` is the evaluation model working — so this is \
-                          only reported for two members the same phase evaluates."
+                message: "if the later frame is not meant to win, bind both `frame=` to one \
+                          block, or move one opening so the frames do not meet"
                     .to_owned(),
             },
         ],
@@ -300,8 +734,20 @@ fn diag_phase_conflict(overridden: &Member, overriding: &Member, voxels: u32) ->
     }
 }
 
-/// A body painted more distinct block states than its palette holds.
-fn diag_palette_too_large(body: &BodyDescriptor<'_>, full: PaletteFull) -> Diagnostic {
+/// A body painted more distinct block states than its palette holds; `checked` when a pinned
+/// target checked its block ids.
+fn diag_palette_too_large(
+    body: &BodyDescriptor<'_>,
+    full: PaletteFull,
+    checked: bool,
+) -> Diagnostic {
+    let fix = if checked {
+        "the pinned target declares each block id, so split the members across more than one \
+         `struct`, each painting fewer"
+    } else {
+        "a vanilla registry has far fewer, so check the block ids and state literals by pinning \
+         a shipped version with `--edition` and `--target`"
+    };
     Diagnostic {
         code: DiagnosticCode::PaletteTooLarge,
         span: body.header_span.clone(),
@@ -313,11 +759,9 @@ fn diag_palette_too_large(body: &BodyDescriptor<'_>, full: PaletteFull) -> Diagn
         ),
         notes: vec![DiagnosticNote {
             span: None,
-            message: "every state a member writes counts, including one a later member \
-                      covers; a vanilla registry has far fewer, so check the block ids with \
-                      `--edition` and `--target`, and each state literal by hand, since no \
-                      target checks its properties (`W_STATE_LITERAL_UNCHECKED`)"
-                .to_owned(),
+            message: format!(
+                "every state a member writes counts, including one a later member covers; {fix}"
+            ),
         }],
         data: None,
     }

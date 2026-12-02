@@ -14,7 +14,7 @@ cargo install cairn-lang-cli
 
 That installs the `cairn` binary.
 
-Every [release](https://github.com/kage1020/Cairn/releases) also attaches prebuilt archives for Linux, macOS, and Windows (`x86_64` and `aarch64`). Each archive contains `cairn` and the `cairn-lsp` language server. All but the Windows `aarch64` archive carry a sigstore bundle; cosign ships no binary for that platform.
+Every [release](https://github.com/kage1020/Cairn/releases) also attaches prebuilt archives for Linux, macOS, and Windows (`x86_64` and `aarch64`). Each archive contains `cairn` and the `cairn-lsp` language server. All but the Windows `aarch64` archive carry a sigstore bundle; cosign ships no binary for that platform. From 2026.12.0, each release also attaches the [VS Code extension](editors/vscode/) as `cairn-lang-<version>.vsix` and publishes that file to the Visual Studio Marketplace and Open VSX.
 
 From a checkout, `cargo build --release` puts both binaries in `target/release/`.
 
@@ -31,6 +31,8 @@ theme medieval:
   slot wall  -> @cobblestone
   slot roof  -> @spruce_stairs
   slot glass -> @glass_pane
+  walls[class=outer]  -> trim=@spruce_log
+  window[class=small] -> frame=@spruce_wood
 
 struct cottage size=9x7
   floor  mat_slot=floor
@@ -50,6 +52,14 @@ You get two files:
 
 - `cottage.nbt`, a vanilla structure file a structure block can load.
 - `cottage.crn.lock`, which records the source hash, the resolved target, and the registry pack the build used.
+
+Put the structure into a Java world saved by 1.21.4, and `/place template minecraft:cottage` builds it there:
+
+```sh
+cairn install cottage.nbt --world ~/.minecraft/saves/MyWorld
+```
+
+Into a world saved by another release, `cairn install` refuses the file and names the `--target` to recompile at, where one fits: the game cannot read a structure newer than itself, and upgrades an older one only with losses, so an older one goes in only with `--allow-cross-version`.
 
 The same file builds for Bedrock:
 
@@ -72,43 +82,52 @@ cottage.crn:6:17: error[E_UNKNOWN_ID]: `minecraft:cobblestoen` is not a block in
 
 Diagnostics name what is wrong and what a valid value looks like, so a failed build tells you what to type next. `--format json` emits the same findings in machine-readable form, so the write-check-fix loop works as well for tools as it does by hand.
 
-`cairn info` tells you which versions a file builds for before you pick a target:
+`cairn info` tells you which versions a file builds for before you pick a target, and which one its lockfile says the last compile verified:
 
 ```
 $ cairn info cottage.crn
-registry compatibility:  1.20 .. latest
-edition portability:     Java: portable: 6  degraded: 0  unsupported: 0   Bedrock: portable: 6  degraded: 0  unsupported: 0
-buildable targets:       Java: 1.20.4, 1.21, 1.21.4   Bedrock: 1.21.0, 1.21.40, 1.21.60
-intended targets:        (none declared)
-semantic-sensitive:      (none)
+registry compatibility:    1.20 .. latest
+inferred range:            Java: 0.0 .. latest   Bedrock: 0.0 .. latest
+edition portability:       Java: portable: 12  degraded: 0  unsupported: 0   Bedrock: portable: 12  degraded: 0  unsupported: 0
+respelled:                 Java: none   Bedrock: none
+buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60
+intended targets:          (none declared)
+semantic-sensitive:        Java: (none)   Bedrock: (none)
+recommended test targets:  Java: 1.20.4, 26.3   Bedrock: 1.21.0, 1.26.60
+verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.11.0
 ```
 
 ## What works today
 
-- `cairn parse`, `check`, `info`, `lower`, and `compile`.
-- Java `.nbt` and Bedrock `.mcstructure` output from one source.
-- Members: floors, walls, door openings, windows, roofs (`gable`, `shed`, `hip`, `flat`), stairs, pressure plates, and `level` grouping.
-- Themes with slots and per-edition variants.
-- A per-source lockfile, and registry packs carrying per-version block IDs and rename aliases.
-- `cairn-lsp` with diagnostics and completion, plus a [VS Code extension](editors/vscode/).
+- `cairn parse`, `check`, `info`, `lower`, `compile`, `import`, `diff-blocks`, `install`, and `docs`.
+- Java `.nbt`, Litematica `.litematic` or Sponge Schematic `.schem`, and Bedrock `.mcstructure`, output from one source.
+- `cairn import`, which reads any of those four files back as a `.crn` of raw members that compiles back to the same blocks. It recovers blocks and their regularity, not intent, and says so with `W_SEMANTIC_LOSS`.
+- `cairn diff-blocks`, which compares a structure file with what a `.crn` builds at the file's target: the block IoU, the regions that differ with their likely causes, and `edit` lines that close them, until a lift converges.
+- `cairn install`, which puts Java structure files into a world for `/place template` to load, refusing one built for a newer version than the world, and one built for an older version unless `--allow-cross-version` is given.
+- Members: floors, walls, doors, windows square or arched (`shape=arch`), roofs (`gable`, `shed`, `hip`, `flat`), stairs, beams, columns, arches, chests, trapdoors, note blocks, signs with their text, beds, the redstone sensors and actuators (pressure plates, levers, buttons, daylight detectors, observers, lamps, pistons, dispensers), redstone parts placed by hand (`repeater`, `comparator`, `redstone_torch`, `redstone_dust`), fills of a material or of water, raw blocks that name a block id (`raw_block`, `raw_fill`, `raw_repeat`), and `level` grouping.
+- Furniture: a library of `def`s (`table`, `chair`, `fireplace`, `bookcase` and more) that a `place` line in a body builds against a wall or at a cell, turned to face into the room, and the file's own `def`s placed the same way.
+- Entities: paintings, item frames, armor stands, villagers with the trades they sell, the displays (`text_display`, `block_display`, `item_display`), any other entity by its id (`spawn`), and a `hologram` a theme builds per edition, a text display on Java and a glowing sign on Bedrock.
+- Themes with slots, per-edition variants, and selector rows that bind the block of a part: the corner posts of `walls` and the frame round each door and window.
+- `edit` patches that change the members a selector or an address selects, without rewriting their lines.
+- A per-source lockfile, and registry packs carrying per-version block IDs, rename aliases and meaning tokens, so a canonical token is written the way each target spells it.
+- A constraint catalog beside the packs: a build pinned to a target warns on a lever or torch with nothing to hold it, sand over air, water that runs out of the structure, and an entity a block, a door or another entity clips, and `cairn info` and the lockfile name the members whose meaning changes at a Java version.
+- Redstone described as logic: `cairn compile` builds each struct's circuit at full size under its floor, wired to its sensors and actuators, and checks its `assert truth`, `latency` and `always` lines against it per edition.
+- `cairn-lsp` with diagnostics against the target the editor pins, completion, hover, quick-fixes, and the `cairn info` and `cairn diff-blocks` reports, plus a [VS Code extension](editors/vscode/).
 - A tree-sitter grammar, for editors that want highlighting without the language server.
+- A [playground](https://cairn.kage1020.com/playground/) on the documentation site, where `cairn-lang-wasm` compiles a source in the browser as it is typed and offers its structure files to download.
 
-**Experimental.** `cairn synth --experimental-logic-synth` takes a `logic` graph through synthesis, netlist construction, edition selection, placement, routing, delay insertion, and crossing legalization, printing each stage as JSON. Redstone does not reach compiled artifacts yet, and the output shape is free to change.
+**Experimental.** `cairn synth --experimental-logic-synth` prints each stage of the redstone pipeline as JSON: synthesis, netlist construction, edition selection, placement, routing, delay insertion, and legalization. The output shape is free to change.
 
 **Not yet.**
 
-- Theme selector bindings. `window[class=small] -> frame=@spruce_wood` matches its windows but paints nothing, and `cairn check` says so.
-- Blockstate derived beyond the roof and stair geometry. A `door` cuts its opening but places no door block, and pane and fence connections and waterlogging are not derived.
-- `edit` patches, and the stable addresses the compiler is to give members written without an `id=`.
-- `.litematic` and `.schem` writers, and importing existing schematics.
-- Redstone in compiled output, gates and sequential macros beyond `and` / `or` / `not`, `assert latency`, and the tick simulator that verifies a circuit.
-- The browser playground. The `cairn-lang-wasm` crate is still a placeholder with no exports.
+- Flowing water, the `water` keyword with its `flow=` and `level=`.
+- Lifting an import into walls, windows and themes, which the reverse direction leaves to an LLM and `cairn diff-blocks` checks.
 
 ## Key ideas
 
 - **Declare intent, not blockstate.** A gable roof knows which way its stairs face and whether each one sits top or bottom half; you never write `facing=` for it. Blockstate is derived, and you override only when the value *is* the intent.
-- **Order doesn't matter.** Write members in any order; the compiler sorts them into fixed phases (massing → envelope → openings → fixtures → redstone → raw).
-- **Themes separate "where" from "what".** Structure carries `mat_slot`s; a theme binds those slots to materials, the way a stylesheet binds classes.
+- **Order doesn't matter.** Write members in any order; the compiler sorts them into fixed phases (massing → envelope → openings → fixtures → fluids → redstone → raw).
+- **Themes separate "where" from "what".** Structure carries `mat_slot`s; a theme binds those slots to materials, the way a stylesheet binds classes. A selector row details the members it selects: in the cottage above, `walls[class=outer] -> trim=@spruce_log` stands spruce log posts at the walls' corners, and `window[class=small] -> frame=@spruce_wood` frames both windows in spruce wood. Delete the two rows and the cottage is cobblestone to the corners.
 - **Recompile, don't transcode.** The portable artifact is the `.crn` source. Structure files are build output for one edition and version, like a binary.
 - **Fail loud.** An unknown block, an unresolvable slot, or a target that cannot express your intent is an error or a named degradation, never a silent substitution.
 

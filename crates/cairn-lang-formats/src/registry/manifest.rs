@@ -32,6 +32,30 @@ pub struct PackFiles {
     /// The `aliases` file; without it, an `E_UNKNOWN_ID` offers only the typo search.
     #[serde(default)]
     pub aliases: Option<String>,
+    /// The `absent` file; without it, no block is reported as `E_PARITY_UNSUPPORTED`.
+    #[serde(default)]
+    pub absent: Option<String>,
+    /// The `meanings` file; without it, no meaning token names a block.
+    #[serde(default)]
+    pub meanings: Option<String>,
+    /// The `states` file, named with `sensitivity` or not at all.
+    #[serde(default)]
+    pub states: Option<String>,
+    /// The `sensitivity` file.
+    #[serde(default)]
+    pub sensitivity: Option<String>,
+    /// The `connections` file; without it, lowering derives no connection state.
+    #[serde(default)]
+    pub connections: Option<String>,
+    /// The `conductors` file; without it, coupling takes any floor block to pass power to the
+    /// component over it, and the update-order check any block but air, a sensor, a piston and a
+    /// door.
+    #[serde(default)]
+    pub conductors: Option<String>,
+    /// The `paintings` file; without it, a painting's `variant=` is not checked and it hangs as
+    /// one cell.
+    #[serde(default)]
+    pub paintings: Option<String>,
 }
 
 #[cfg(test)]

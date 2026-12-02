@@ -35,11 +35,12 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
+cargo test --workspace --locked -- --ignored
 cargo test -p cairn-lang-core --bench lowering
 cargo test -p cairn-lang-redstone --bench place_and_route
 ```
 
-`--workspace` ではベンチターゲットが選ばれないので、最後の 2 つで各ベンチを時間計測なしのテストとして 1 回ずつ実行します。何を確かめているかは「[リリースプロファイルの変更](#リリースプロファイルの変更)」で説明します。
+`-- --ignored` は、組み込みの Bedrock パックのすべてのエントリーをたどるテストのように、通常の `cargo test` には遅すぎるので `#[ignore]` を付けたテストを実行します。`--workspace` ではベンチターゲットが選ばれないので、最後の 2 つで各ベンチを時間計測なしのテストとして 1 回ずつ実行します。何を確かめているかは「[リリースプロファイルの変更](#リリースプロファイルの変更)」で説明します。
 
 CI はこのほかに、Linux 上で rustdoc の警告をエラー扱いにして API ドキュメントを 2 回ビルドします。非公開の項目へのドキュメントリンクや、解決できなくなったパスへのリンクは clippy では検出できないためです。1 回目は公開 API が対象で、公開ドキュメントから非公開項目へのリンクを検出できるのはこちらだけです。2 回目は、コントリビューター向けのドキュメントも対象にします。
 
@@ -57,21 +58,29 @@ cargo xtask lint versions   # 1 つのルールだけ
 cargo xtask lint --site website/dist site-parity   # website/ で `pnpm run build` を実行した後
 ```
 
+評価ハーネスは、仕様をモデルに対して測ります。`cargo test --workspace` が記録した返答ですでに実行するので、CI はリクエストを送りません。実際に実行するには Anthropic の API キーが必要で、モデル、エディション、ターゲットを指定します。詳しくは[開発者ガイド](https://cairn.kage1020.com/development/#the-evaluation-harness) (英語のみ) を参照してください。
+
+```sh
+ANTHROPIC_API_KEY=<key> cargo eval run --model <model id> --edition java --target 1.21.4 --out run.json
+cargo eval compare baseline.json proposal.json
+```
+
 ### リポジトリの構成
 
 | パス | 内容 |
 |---|---|
 | `crates/cairn-lang-core` | 字句解析、構文解析、Intent IR、check パス、解決、block-array lowering |
 | `crates/cairn-lang-nbt` | NBT のエンコードとデコード。Java はビッグエンディアン、Bedrock はリトルエンディアン |
-| `crates/cairn-lang-formats` | 構造ファイルの書き出し (`.nbt` / `.mcstructure`)、レジストリパック、エディション間の可搬性 |
+| `crates/cairn-lang-formats` | 構造ファイルの書き出し (`.nbt` / `.mcstructure`)、レジストリパック、エディション間の可搬性、フロントエンドが共有するビルドと `cairn info` のレポート |
 | `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、交差の合法化 |
 | `crates/cairn-lang-cli` | `cairn` バイナリ |
 | `crates/cairn-lang-lsp` | 言語サーバー `cairn-lsp` |
 | `crates/cairn-lang-tree-sitter` | tree-sitter 文法。npm には `tree-sitter-cairn` として公開 |
-| `crates/cairn-lang-wasm` | 将来のプレイグラウンド向けのブラウザバインディング。現在はプレースホルダ |
+| `crates/cairn-lang-wasm` | ブラウザ向けのバインディング。ドキュメントサイトのプレイグラウンドを動かします |
 | `editors/vscode` | VS Code 拡張。`cairn-lsp` の薄いクライアント |
-| `website` | Astro + Starlight のドキュメントサイト。仕様・チュートリアル・ガイドを英語と日本語で、開発者ガイドを英語で公開。サイトの Markdown ページを `cairn docs` 用に埋め込む `cairn-lang-docs` クレートもここにあります |
+| `website` | Astro + Starlight のドキュメントサイト。仕様・チュートリアル・ガイドを英語と日本語で、開発者ガイドを英語で公開し、プレイグラウンドも置いています。サイトの Markdown ページを `cairn docs` 用に埋め込む `cairn-lang-docs` クレートもここにあります |
 | `examples` | `.crn` ソース (ロックファイルは生成物なので追跡しません) |
+| `eval` | `cargo eval` で実行する評価ハーネス。仕様の評価フレームワークのプロンプト集、モデルのバックエンド、指標 |
 
 クレート間の依存関係のルールは[開発者ガイド](https://cairn.kage1020.com/development/) (英語のみ) で詳しく説明しています。
 
@@ -106,7 +115,7 @@ Rust のソース、仕様の本文、サンプル、ドキュメントは、何
 
 章は拡張子を除いたファイル名で書き (`spec/redstone`、`spec/versioning-editions`)、節の見出しは一字一句そのまま写します。章全体を指すときは章だけを書きます。同じコメントの中で一度引用したら、後の文では「that pipeline」「the phase order」のように普通の言葉で受けてください。同じ引用を繰り返す必要はありません。
 
-`cargo xtask lint spec-citations` が、`crates/`、`examples/`、`website/rust/`、`xtask/`、`.github/`、`.claude/`、`CLAUDE.md` にある `.rs`、`.md`、`.crn` ファイルを対象に、次の 3 点を検査します。
+`cargo xtask lint spec-citations` が、`crates/`、`examples/`、`website/rust/`、`eval/`、`xtask/`、`.github/`、`.claude/`、`CLAUDE.md` にある `.rs`、`.md`、`.crn` ファイルを対象に、次の 3 点を検査します。
 
 - `§` や "section 11.3" のような番号での参照が残っていないこと
 - `spec/<章>` が実在する章を指していること
@@ -131,7 +140,9 @@ Rust のソース、仕様の本文、サンプル、ドキュメントは、何
 
 `## Public API` の対象は、クレートルートの `pub use` による再エクスポートだけです。モジュールの中でだけ `pub` な項目 (`registry::AliasCatalog` や `registry::blocks` 以下の項目など) は、意図的に表に載せていません。説明が必要なら本文に書いてください。表の行の最初のセルには、コードスパン 1 つにつき `module::item` の完全なパスを 1 つ書きます。同じ説明を共有する項目なら、複数のスパンを並べて構いません。まだ表がないクレートに `## Public API` 表を追加するときは、`xtask/src/rules/readme.rs` の `PUBLIC_API_CRATES` にそのクレートを追加してください。忘れても、同じルールが教えてくれます。
 
-一方、これらの一覧以外の文章は、どのルールも検査しません。行の説明、「Status」の段落、表を*予定*と呼ぶ見出し、「まだ実装されていないもの」の一覧などが正しく保たれていたのは、誰かが覚えていたからにすぎません。実際、公開済みの 2 つのクレートの README は、コンパイラが動くようになった後も長い間、未実装のスケルトンだと説明し続けていました。「未実装」から外したものは、README からも外してください。今リリースされているものを書き、これから先のものは別の節にまとめます。そうすれば、読者はコードを動かさなくても両者を見分けられます。
+ライブラリを持つ公開クレートは、さらに 2 つのページを同じ 1 文で始めます。その Rust API が Internal ティアに属することを述べる文です ([compatibility の「Internal」](https://cairn.kage1020.com/ja/spec/compatibility/#internal))。1 つはタイトル直下の README、もう 1 つは docs.rs が最初に表示するクレートレベルの `//!` ドキュメントです。`cargo xtask lint internal-tier` は、両方の最初の段落がその文と一字一句同じであることを検査し、指摘のたびにその文を引用します。新しいクレートは、まずこの文を写すところから始めてください。
+
+一方、これらの一覧とこの 1 文以外の文章は、どのルールも検査しません。行の説明、「Status」の段落、表を*予定*と呼ぶ見出し、「まだ実装されていないもの」の一覧などが正しく保たれていたのは、誰かが覚えていたからにすぎません。実際、公開済みの 2 つのクレートの README は、コンパイラが動くようになった後も長い間、未実装のスケルトンだと説明し続けていました。「未実装」から外したものは、README からも外してください。今リリースされているものを書き、これから先のものは別の節にまとめます。そうすれば、読者はコードを動かさなくても両者を見分けられます。
 
 ## ブランチとプルリクエスト
 
@@ -191,7 +202,7 @@ PR では [CHANGELOG.md](CHANGELOG.md) を直接編集しません。代わり�
 - 見直したい決定と、仕様のどこに書かれているか
 - その決定ではうまく扱えない具体的なケース
 - 構文・IR・メッセージの例を添えた代案
-- [評価指標](https://cairn.kage1020.com/ja/spec/evaluation/)への影響
+- [評価指標](https://cairn.kage1020.com/ja/spec/evaluation/)への影響。そのページの「運用のルール」に従い、`cargo eval` でベースラインの実行と提案の実行を測ります
 
 ## ツールチェーンの更新
 
@@ -235,6 +246,15 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=s cargo bench -p cairn-lang-core -p cairn-lang-r
 CI はどちらのベンチも時間を計測しません。共有ランナーでの時間計測をゲートにしても、ノイズにしかならないからです。プロファイルの変更は一度決めれば済む判断で、回帰を監視し続ける対象ではありません。CI が実行するのは、各ベンチを時間計測なしのテストとして 1 回ずつ走らせる `cargo test -p cairn-lang-core --bench lowering` と `cargo test -p cairn-lang-redstone --bench place_and_route` です。
 
 各ベンチは計測を始める前に、生成したソースが想定どおりの処理を通ることを確かめます。`lowering` は、すべての配置と通路が block-array lowering から出力されることを確かめます。`place_and_route` は、すべてのスコープがすべてのパスを通り、ゲート 1 つにつき配置済みのセルが 1 つあることを確かめます。生成器がパスまで届かなくなった場合は、黙って少ない処理を計測するのではなく、CI で失敗します。
+
+## VS Code 拡張の公開
+
+リリースのタグごとに、`publish.yml` の `vsix` ジョブが拡張をパッケージして署名し、SHA-256 とともに GitHub Release に添付します。続いて `marketplace` と `open-vsx` の 2 つのジョブが、そのファイルをそのまま公開します。どちらのレジストリも公開済みのバージョンを差し替えられないので、ワークフローを再実行したときは、リリースにすでに添付されている `.vsix` をそのまま使います。レジストリに渡る前に不良のビルドを差し替えるには、リリースから `cairn-lang-<version>.vsix*` の 3 つのアセットを削除してから、ワークフローをもう一度実行してください。
+
+これらのジョブが動く最初のリリースより前に、メンテナが各レジストリで一度だけ準備をしておく必要があります。
+
+- **Visual Studio Marketplace** は Trusted Publishing で公開するので、保存しておくトークンはありません。Marketplace の管理ポータルで `kage1020` パブリッシャーに、リポジトリ `kage1020/Cairn`、ワークフロー `publish.yml`、環境 `marketplace` を指定した Trusted Publishing のポリシーを追加します。この環境がなければ、ジョブが最初の実行で作成します。リポジトリの環境設定で、`publish.yml` が動く ref である `canary` と `v*` のタグだけに制限してください。
+- **Open VSX** はトークンで公開します。公開に使うアカウントで Eclipse Foundation の Open VSX Publisher Agreement に署名し、`kage1020` 名前空間を一度だけ作成して (`npx ovsx create-namespace kage1020 -p <token>`)、そのアカウントのアクセストークンをリポジトリのシークレット `OVSX_PAT` に保存します。
 
 ## バージョニング
 

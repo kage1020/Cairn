@@ -3,6 +3,7 @@
 //! [`compute_axes`] computes the version axes `cairn info` reports.
 
 mod binding;
+mod body_place;
 mod connect;
 mod output_names;
 mod resolution;
@@ -20,16 +21,20 @@ pub use crate::version::{
     FloorPlacement, FloorVerdict, Requirement, RequirementError, VersionOrder, compare_versions,
     parse_min_version, parse_requirement,
 };
-pub use binding::{SelectorMatch, ThemeBinding, TokenKind, classify_token};
+pub use binding::{
+    MEMBER_FORMS, SelectorMatch, ThemeBinding, TokenKind, classify_token, form_word, member_form,
+};
 pub use resolution::{
     PortRef, Resolution, ResolvedMemberBinding, ScopeResolution, ValidatedConnect, place_scope_key,
 };
+pub(crate) use resolver::findings_on_branch;
 pub use resolver::resolve;
 pub(crate) use selector::select_the_same_members;
 pub use version_axes::{
     BuildableRefusal, BuildableTargets, DeclaredFloor, DegradedEntry, DroppedIntent,
-    EditionPortability, EditionReport, FloorDeclarer, FloorOrigin, FloorPart, RefusedTarget,
-    RegistryRange, SemanticSensitiveFinding, TargetRefusal, UnsupportedEntry, UnsupportedReason,
-    VersionAxes, VersionFloor, compute_axes, declared_version_floors, unscoped_version_floors,
-    versions_satisfying,
+    EditionPortability, EditionReport, EditionRespellings, FloorDeclarer, FloorOrigin, FloorPart,
+    InferredRange, LastDeclaredId, PaintedId, RecommendedTestTargets, RefusedTarget, RegistryRange,
+    RequiresConflict, RespelledToken, SemanticSensitiveFinding, SpellingTable, TargetRefusal,
+    UnsupportedEntry, UnsupportedReason, VersionAxes, VersionFloor, WrittenSpelling, compute_axes,
+    declared_version_floors, unscoped_version_floors, versions_satisfying,
 };

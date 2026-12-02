@@ -16,8 +16,9 @@ full extent, overhang columns included, which its structure file writes as `(0, 
 Coordinates on the member lines of a `struct` or `def` body are measured from the low corner of
 the `size=` footprint instead, and shift with `overhang=` as every member does
 ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)). Coordinate triples
-(`from=1,1,1`, `at=4,3,2`) on those lines are read the same way once the spec defines them. `y`
-rises from the floor, and `front` / `back` / `left` / `right` face `+z` / `-z` / `-x` / `+x`
+(`from=1,1,1`, `at=4,3,2`) on those lines are read the same way
+([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)). `y` rises from the floor, and
+`front` / `back` / `left` / `right` face `+z` / `-z` / `-x` / `+x`
 ([Syntax §5.4](/spec/syntax/#54-selectors),
 [§9.3.1](/spec/components-editing-sites/#931-coordinate-convention)). A centre origin would sit
 off the true centre on every even side, behind a tie-break the author has to remember, as
@@ -28,9 +29,15 @@ game, since `place` has no rotation, so a fixed frame does not fix the facing. A
 `y=0` comes from `level y=N`
 ([Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)).
 
-**The type of the reverse-direction IR:** one IR that can degenerate, or separate Intent IR and
-Raw Geometry IR types. The tentative policy is to share the block-array layer and split types at the
-member layer above it ([Architecture](/spec/architecture/)).
+**The type of the reverse-direction IR:** one IR that can degenerate, or separate Intent IR and Raw
+Geometry IR types. Decided: one IR at both layers. The reverse direction reads the block-array layer
+as the forward one writes it, and above it an import writes raw members of the ordinary Intent IR
+rather than a type of its own ([Architecture
+§3.2](/spec/architecture/#32-the-intent-ir-is-rich-and-carries-invariants)). A raw member is already
+the member that names its block and skips the slot and the theme, and the source an import writes is
+checked by compiling it back to the block array it came from, so the check is the compiler that
+builds every source. A Raw Geometry IR would need a lowering and a check of its own for the same
+blocks, and a lift would cross from one type to the other instead of refactoring one source.
 
 **Legacy `.schematic`** from before 1.13 is unsupported in v1. A numeric-ID mapping could be
 considered later as an option.
@@ -45,8 +52,13 @@ provenance.
 
 ## 15.2 Untouched topics
 
-**Primitive promotion.** Whether columns and arches should become semantic primitives. The
-decision rests on experimental data from the [Evaluation Framework](/spec/evaluation/).
+**Primitive promotion.** Which shapes beyond `column`, `arch` and `window shape=arch` should
+become semantic primitives. The decision rests on experimental data from the [Evaluation
+Framework](/spec/evaluation/): the prompt set's columns and arches topic and its edit prompts
+measure how a model builds with the primitives there are.
 
-**Interiors.** Whether the `inside.front` prefix suffices or a higher-level `room` concept is
-needed, and whether furniture can be served by a `def` library.
+**Interiors.** Furniture is served by a `def` library, which a body's `place` builds against a
+wall or at a cell ([Components, Editing, and Multi-building
+§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). Whether the `inside.front`
+prefix suffices to lay a room out, or a higher-level `room` concept is needed, stays open. The
+prompt set's interiors topic and its edit prompts measure how a model builds them.

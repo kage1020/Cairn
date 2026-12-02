@@ -4,24 +4,24 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::diagnostic::{Diagnostic, DiagnosticCode};
+use crate::diagnostic::{Diagnostic, DiagnosticCode, latency_text};
 use crate::logic_ir::{
     GateKind, GateNode, InputPort, LogicIr, OutputPort, ScopeKind, ScopedLogicIr,
     ScopedLogicIrEntry, SignalRef,
 };
 use crate::saturating_index;
-use cairn_lang_core::ast::{DottedRef, Expr, SIGNAL_HEAD, Value, ValueKind};
+use cairn_lang_core::ast::{DottedRef, Expr, NamedOperand, SIGNAL_HEAD, Value, ValueKind};
 use cairn_lang_core::check::Severity;
 use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::{
     AssertIr, DefIr, IntentModule, LogicBinding, Member, MemberBody, MemberRole, PatchTargetError,
-    SiteIr, StructIr, ValueWithSpan, actuator_patch_target, known_keywords,
+    SiteIr, StructIr, ValueWithSpan, actuator_patch_target,
 };
-use cairn_lang_core::logic_library::{LogicPrimitive, Notation};
+use cairn_lang_core::logic_library::{CallSignature, LogicPrimitive, Notation, StageCount};
 use cairn_lang_core::suggest::{did_you_mean, nearest_match};
 
-/// Each actuator argument key, paired with the component keyword that carries it.
-pub use cairn_lang_core::intent::ACTUATOR_BINDINGS;
+/// The components a signal drives, each with the key its line reads it from.
+pub use cairn_lang_core::intent::Actuator;
 
 /// The component keywords that may carry a `->` sensor tail.
 pub use cairn_lang_core::intent::SENSOR_HOSTS;
@@ -152,7 +152,7 @@ struct PendingSensor {
 /// One accepted actuator binding, filed under the component it drives.
 #[derive(Debug)]
 struct BoundActuator<'a> {
-    /// The member the binding drives: itself, or the door a patch picks.
+    /// The member the binding drives: itself, or the actuator a patch picks.
     host: &'a Member,
     key: &'a str,
     driver_name: &'a DottedRef,
@@ -215,7 +215,7 @@ fn collect_member<'a>(
         }
     }
 
-    for (key, vspan) in &m.intent_state.fields {
+    for (key, vspan) in m.written_fields() {
         let named = signal_named_by(&vspan.value);
         let Some(claim) = binding_claim(key, named) else {
             continue;
@@ -227,11 +227,16 @@ fn collect_member<'a>(
                         .push(diag_unknown_binding_key(m, key, vspan, scope));
                 }
             }
-            BindingClaim::Actuator(host) => {
-                if unknown_keyword || m.role.keyword() != host {
+            BindingClaim::Actuator(actuator) => {
+                if unknown_keyword || m.role.actuator() != Some(actuator) {
                     if !unknown_keyword {
-                        out.diagnostics
-                            .push(diag_misplaced_actuator(m, key, host, vspan, scope));
+                        out.diagnostics.push(diag_misplaced_actuator(
+                            m,
+                            key,
+                            actuator.keyword(),
+                            vspan,
+                            scope,
+                        ));
                     }
                 } else if let Some(dr) = named {
                     if accept_actuator(m, key, dr, vspan, candidates, scope, out) {
@@ -257,10 +262,12 @@ fn collect_member<'a>(
         if !unknown_keyword {
             // Report the fault that moving the pair out of the brackets would not fix.
             out.diagnostics.push(match claim {
-                BindingClaim::Actuator(host) if host == m.role.keyword() => {
+                BindingClaim::Actuator(actuator) if m.role.actuator() == Some(actuator) => {
                     diag_binding_inside_selector(m, key, vspan, scope)
                 }
-                BindingClaim::Actuator(host) => diag_misplaced_actuator(m, key, host, vspan, scope),
+                BindingClaim::Actuator(actuator) => {
+                    diag_misplaced_actuator(m, key, actuator.keyword(), vspan, scope)
+                }
                 BindingClaim::UnreadKey => diag_unknown_binding_key(m, key, vspan, scope),
             });
         }
@@ -332,7 +339,7 @@ fn accept_actuator<'a>(
 }
 
 /// The members a selector-form patch in this scope may pick: every member, at any depth.
-fn patch_candidates(members: &[Member]) -> Vec<&Member> {
+pub(crate) fn patch_candidates(members: &[Member]) -> Vec<&Member> {
     fn walk<'a>(members: &'a [Member], out: &mut Vec<&'a Member>) {
         for m in members {
             out.push(m);
@@ -344,8 +351,8 @@ fn patch_candidates(members: &[Member]) -> Vec<&Member> {
     out
 }
 
-/// The member an actuator binding on `m` drives: `m`, or the door its brackets pick.
-fn actuator_host<'a>(
+/// The member an actuator binding on `m` drives: `m`, or the actuator its brackets pick.
+pub(crate) fn actuator_host<'a>(
     m: &'a Member,
     candidates: &[&'a Member],
 ) -> Result<&'a Member, PatchTargetError> {
@@ -362,7 +369,7 @@ fn is_signal_name(dr: &DottedRef) -> bool {
 }
 
 /// The signal a value names, if any.
-fn signal_named_by(value: &Value) -> Option<&DottedRef> {
+pub(crate) fn signal_named_by(value: &Value) -> Option<&DottedRef> {
     match &value.kind {
         ValueKind::DotRef(dr) if is_signal_name(dr) => Some(dr),
         _ => None,
@@ -372,16 +379,16 @@ fn signal_named_by(value: &Value) -> Option<&DottedRef> {
 /// Why a `key=value` pair is read as a binding the author meant to write.
 #[derive(Debug, Clone, Copy)]
 enum BindingClaim {
-    /// The key is one of [`ACTUATOR_BINDINGS`]; carries the component it pairs with.
-    Actuator(&'static str),
+    /// The key is the one an [`Actuator`] reads; carries that actuator.
+    Actuator(Actuator),
     /// A signal value under a key nothing reads.
     UnreadKey,
 }
 
 /// Whether a pair claims to be a binding, by its key or by its signal value.
 fn binding_claim(key: &str, named: Option<&DottedRef>) -> Option<BindingClaim> {
-    if let Some((_, host)) = ACTUATOR_BINDINGS.iter().find(|(k, _)| *k == key) {
-        return Some(BindingClaim::Actuator(host));
+    if let Some(actuator) = Actuator::reading(key) {
+        return Some(BindingClaim::Actuator(actuator));
     }
     named.map(|_| BindingClaim::UnreadKey)
 }
@@ -541,9 +548,7 @@ fn diag_binding_inside_selector(
     scope: ScopeRef<'_>,
 ) -> Diagnostic {
     debug_assert!(
-        ACTUATOR_BINDINGS
-            .iter()
-            .any(|(k, host)| *k == key && *host == member.role.keyword()),
+        member.role.actuator().map(Actuator::key) == Some(key),
         "the `Fix:` below rebuilds the line with this key on this member, which only \
          compiles for a key `spec/redstone` \"Signal binding\" pairs with it",
     );
@@ -574,7 +579,6 @@ fn diag_misplaced_actuator(
     vspan: &ValueWithSpan,
     scope: ScopeRef<'_>,
 ) -> Diagnostic {
-    let known = known_keywords().contains(&host);
     Diagnostic::new(
         DiagnosticCode::LogicMisplacedBinding,
         vspan.span.clone(),
@@ -586,18 +590,12 @@ fn diag_misplaced_actuator(
         ),
     )
     .with_note(member.span.clone(), "declared here")
-    .with_footer(if known {
-        format!("Fix: move the `{key}=` argument onto the `{host}` it drives.")
-    } else {
-        format!(
-            "Fix: `{host}` is not a keyword the surface accepts yet, so `{key}=` has no \
-             member it can sit on. Drive a `door` with `opened_by=` instead, or drop the \
-             argument until `{host}` lands.",
-        )
-    })
+    .with_footer(format!(
+        "Fix: move the `{key}=` argument onto the `{host}` it drives."
+    ))
 }
 
-/// An actuator patch whose selector picks no single door, anchored on its `id=` when it has one.
+/// An actuator patch whose selector picks no single actuator, anchored on its `id=` when it has one.
 fn diag_unresolved_patch(
     member: &Member,
     key: &str,
@@ -702,7 +700,10 @@ fn diag_unknown_binding_key(
     vspan: &ValueWithSpan,
     scope: ScopeRef<'_>,
 ) -> Diagnostic {
-    let keys: Vec<&str> = ACTUATOR_BINDINGS.iter().map(|(k, _)| *k).collect();
+    let keys: Vec<&str> = Actuator::ALL
+        .iter()
+        .map(|actuator| actuator.key())
+        .collect();
     let diag = Diagnostic::new(
         DiagnosticCode::LogicUnknownBindingKey,
         vspan.span.clone(),
@@ -777,6 +778,15 @@ fn finish_scope(scope: ScopeRef<'_>, mut collected: ScopeCollected<'_>, out: &mu
         &bindings_by_lhs,
         &collected.refused_drivers,
         &failed_lhs,
+        scope,
+        &mut diagnostics,
+    );
+
+    check_latency_paths(
+        &collected.asserts,
+        &ir,
+        &collected.bindings,
+        &bindings_by_lhs,
         scope,
         &mut diagnostics,
     );
@@ -953,6 +963,76 @@ fn check_assert_refs(
             ));
         }
     }
+}
+
+/// Refuses each `assert latency` whose end does not depend on its start: no circuit carries a
+/// change from one to the other, so the bound fails on every edition.
+fn check_latency_paths(
+    asserts: &[&AssertIr],
+    ir: &LogicIr,
+    bindings: &[PendingBinding<'_>],
+    bindings_by_lhs: &HashMap<DottedRef, usize>,
+    scope: ScopeRef<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for assertion in asserts {
+        let AssertIr::Latency {
+            from,
+            to,
+            bound,
+            span,
+        } = assertion
+        else {
+            continue;
+        };
+        // A name nothing defines is reported unbound instead.
+        let (Some(&start), Some(&end)) = (ir.signal_defs.get(from), ir.signal_defs.get(to)) else {
+            continue;
+        };
+        if depends_on(ir, end, start) {
+            continue;
+        }
+        // A merged gate or an alias carries the span of another name's line.
+        let driven_at = match bindings_by_lhs.get(to) {
+            Some(&binding) => bindings[binding].span.clone(),
+            None => match end {
+                SignalRef::Input(i) => ir.inputs[i as usize].span.clone(),
+                SignalRef::Gate(j) => ir.nodes[j as usize].span.clone(),
+            },
+        };
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::SimAssertionFailed,
+                span.clone(),
+                format!(
+                    "{label} {text} fails on every edition: {to} does not depend on {from}, so no \
+                     path carries a change at {from} to it",
+                    label = scope.label(),
+                    text = latency_text(from, to, *bound),
+                ),
+            )
+            .with_note(driven_at, format!("{to} is driven here"))
+            .with_footer(format!(
+                "Fix: start the path at a signal {to} is computed from, or delete the assertion"
+            )),
+        );
+    }
+}
+
+/// Whether `signal` is `source` or computed from it.
+fn depends_on(ir: &LogicIr, signal: SignalRef, source: SignalRef) -> bool {
+    let mut computed_from = vec![false; ir.nodes.len()];
+    let reaches = |s: SignalRef, gates: &[bool]| {
+        s == source || matches!(s, SignalRef::Gate(j) if gates[j as usize])
+    };
+    // Gates are in topological order, so every operand is decided before the gate reading it.
+    for (j, node) in ir.nodes.iter().enumerate() {
+        let mut any = false;
+        node.kind
+            .each_input(|input| any |= reaches(input, &computed_from));
+        computed_from[j] = any;
+    }
+    reaches(signal, &computed_from)
 }
 
 /// Registers each sensor that kept its signal as an [`InputPort`] with its `signal_defs` entry.
@@ -1267,18 +1347,14 @@ fn lower_expr_inner<'a>(
             rhs,
         } => {
             let operands = lower_binary(lhs, rhs, binding_span, ir, ctx, diagnostics);
-            let gate: fn(SignalRef, SignalRef) -> GateKind = match primitive {
-                LogicPrimitive::And => |a, b| GateKind::And2 { a, b },
-                LogicPrimitive::Or => |a, b| GateKind::Or2 { a, b },
-                LogicPrimitive::Not => {
-                    return Err(no_gate(
-                        *primitive,
-                        "between two operands",
-                        binding_span,
-                        ctx,
-                        diagnostics,
-                    ));
-                }
+            let Some(gate) = infix_gate(*primitive) else {
+                return Err(no_gate(
+                    *primitive,
+                    "between two operands",
+                    binding_span,
+                    ctx,
+                    diagnostics,
+                ));
             };
             let (a, b) = operands?;
             let (a, b) = canonicalize_pair(a, b);
@@ -1296,7 +1372,18 @@ fn lower_expr_inner<'a>(
                         binding_span.clone(),
                     ))
                 }
-                LogicPrimitive::And | LogicPrimitive::Or => Err(no_gate(
+                LogicPrimitive::And
+                | LogicPrimitive::Or
+                | LogicPrimitive::Xor
+                | LogicPrimitive::Nand
+                | LogicPrimitive::Nor
+                | LogicPrimitive::Mux
+                | LogicPrimitive::Latch
+                | LogicPrimitive::Delay
+                | LogicPrimitive::Pulse
+                | LogicPrimitive::EdgeRising
+                | LogicPrimitive::EdgeFalling
+                | LogicPrimitive::Counter => Err(no_gate(
                     *primitive,
                     "before one operand",
                     binding_span,
@@ -1305,6 +1392,23 @@ fn lower_expr_inner<'a>(
                 )),
             }
         }
+        Expr::Call {
+            primitive,
+            operands,
+        } => lower_call(*primitive, operands, binding_span, ir, ctx, diagnostics),
+        Expr::Apply {
+            primitive,
+            operand,
+            stages,
+        } => lower_apply(
+            *primitive,
+            operand,
+            *stages,
+            binding_span,
+            ir,
+            ctx,
+            diagnostics,
+        ),
         _ => {
             let label = ctx.scope.label();
             diagnostics.push(
@@ -1312,7 +1416,7 @@ fn lower_expr_inner<'a>(
                     DiagnosticCode::LogicUnsupportedPrimitive,
                     binding_span.clone(),
                     format!(
-                        "{label} logic expression uses a boolean primitive the combinational lowering has no gate for",
+                        "{label} logic expression uses a primitive the logic lowering has no gate for",
                     ),
                 )
                 .with_footer(format!(
@@ -1323,6 +1427,210 @@ fn lower_expr_inner<'a>(
             Err(LoweringFailed)
         }
     }
+}
+
+/// Lowers a called primitive, every operand before failing.
+fn lower_call<'a>(
+    primitive: LogicPrimitive,
+    operands: &'a [NamedOperand],
+    binding_span: &Span,
+    ir: &mut LogicIr,
+    ctx: &mut LoweringCtx<'a>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<SignalRef, LoweringFailed> {
+    let lowered: Vec<(&str, Option<SignalRef>)> = operands
+        .iter()
+        .map(|operand| {
+            let signal = lower_expr(&operand.value, binding_span, ir, ctx, diagnostics);
+            (operand.name, signal.ok())
+        })
+        .collect();
+    let Some(signature) = primitive.call_signature() else {
+        return Err(no_gate(
+            primitive,
+            "called with named operands",
+            binding_span,
+            ctx,
+            diagnostics,
+        ));
+    };
+    let signals = match signals_by_name(signature, &lowered) {
+        Ok(signals) => signals,
+        Err(as_written) => {
+            return Err(no_gate(
+                primitive,
+                &as_written,
+                binding_span,
+                ctx,
+                diagnostics,
+            ));
+        }
+    };
+    let Some(signals) = signals.into_iter().collect::<Option<Vec<SignalRef>>>() else {
+        return Err(LoweringFailed);
+    };
+    let gate = match (primitive, signals.as_slice()) {
+        (LogicPrimitive::Mux, &[sel, a, b]) => GateKind::Mux { sel, a, b },
+        (LogicPrimitive::Latch, &[set, reset]) => GateKind::Latch { set, reset },
+        (
+            LogicPrimitive::And
+            | LogicPrimitive::Or
+            | LogicPrimitive::Not
+            | LogicPrimitive::Xor
+            | LogicPrimitive::Nand
+            | LogicPrimitive::Nor
+            | LogicPrimitive::Mux
+            | LogicPrimitive::Latch
+            | LogicPrimitive::Delay
+            | LogicPrimitive::Pulse
+            | LogicPrimitive::EdgeRising
+            | LogicPrimitive::EdgeFalling
+            | LogicPrimitive::Counter,
+            _,
+        ) => unreachable!(
+            "`{}` reaches here only with a call signature and one signal per operand it names",
+            primitive.name()
+        ),
+    };
+    Ok(intern_gate(ir, ctx, gate, binding_span.clone()))
+}
+
+/// The signal of each operand `signature` names, in its order, looked up by name in `lowered`, or
+/// how the call is written when it names one twice, names one the signature lacks, or leaves one out.
+fn signals_by_name(
+    signature: CallSignature,
+    lowered: &[(&str, Option<SignalRef>)],
+) -> Result<Vec<Option<SignalRef>>, String> {
+    let takes = signature.operands();
+    let count = |name: &str| lowered.iter().filter(|(named, _)| *named == name).count();
+    let mut unknown: Vec<&str> = Vec::new();
+    for (name, _) in lowered {
+        if !takes.contains(name) && !unknown.contains(name) {
+            unknown.push(name);
+        }
+    }
+    let repeated: Vec<&str> = takes
+        .iter()
+        .copied()
+        .filter(|name| count(name) > 1)
+        .collect();
+    let missing: Vec<&str> = takes
+        .iter()
+        .copied()
+        .filter(|name| count(name) == 0)
+        .collect();
+    let mut defects = Vec::new();
+    if !unknown.is_empty() {
+        let operands = if unknown.len() == 1 {
+            "operand"
+        } else {
+            "operands"
+        };
+        defects.push(format!(
+            "with the unknown {operands} {}",
+            quoted_list(unknown)
+        ));
+    }
+    if !repeated.is_empty() {
+        defects.push(format!("naming {} more than once", quoted_list(repeated)));
+    }
+    if !missing.is_empty() {
+        let operands = if missing.len() == 1 {
+            "operand"
+        } else {
+            "operands"
+        };
+        defects.push(format!("without its {operands} {}", quoted_list(missing)));
+    }
+    if !defects.is_empty() {
+        return Err(prose_list(&defects));
+    }
+    Ok(takes
+        .iter()
+        .map(|name| {
+            lowered
+                .iter()
+                .find(|(named, _)| named == name)
+                .and_then(|(_, signal)| *signal)
+        })
+        .collect())
+}
+
+/// The gate an infix `primitive` builds from its two operands, or `None` for one written
+/// otherwise.
+fn infix_gate(primitive: LogicPrimitive) -> Option<fn(SignalRef, SignalRef) -> GateKind> {
+    match primitive {
+        LogicPrimitive::And => Some(|a, b| GateKind::And2 { a, b }),
+        LogicPrimitive::Or => Some(|a, b| GateKind::Or2 { a, b }),
+        LogicPrimitive::Xor => Some(|a, b| GateKind::Xor2 { a, b }),
+        LogicPrimitive::Nand => Some(|a, b| GateKind::Nand2 { a, b }),
+        LogicPrimitive::Nor => Some(|a, b| GateKind::Nor2 { a, b }),
+        LogicPrimitive::Not
+        | LogicPrimitive::Mux
+        | LogicPrimitive::Latch
+        | LogicPrimitive::Delay
+        | LogicPrimitive::Pulse
+        | LogicPrimitive::EdgeRising
+        | LogicPrimitive::EdgeFalling
+        | LogicPrimitive::Counter => None,
+    }
+}
+
+/// Lowers an applied primitive, its operand before failing.
+fn lower_apply<'a>(
+    primitive: LogicPrimitive,
+    operand: &'a Expr,
+    stages: Option<StageCount>,
+    binding_span: &Span,
+    ir: &mut LogicIr,
+    ctx: &mut LoweringCtx<'a>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<SignalRef, LoweringFailed> {
+    let operand = lower_expr(operand, binding_span, ir, ctx, diagnostics);
+    let gate = match (primitive, stages) {
+        (LogicPrimitive::EdgeRising, None) => GateKind::EdgeRising { a: operand? },
+        (LogicPrimitive::EdgeFalling, None) => GateKind::EdgeFalling { a: operand? },
+        (LogicPrimitive::Delay, Some(stages)) => GateKind::Delay {
+            a: operand?,
+            stages,
+        },
+        (LogicPrimitive::Pulse, Some(stages)) => GateKind::Pulse {
+            a: operand?,
+            stages,
+        },
+        (LogicPrimitive::Counter, Some(stages)) => GateKind::Counter {
+            a: operand?,
+            stages,
+        },
+        // Only an intent built by hand gets here: the parser applies these to nothing else.
+        (
+            LogicPrimitive::And
+            | LogicPrimitive::Or
+            | LogicPrimitive::Not
+            | LogicPrimitive::Xor
+            | LogicPrimitive::Nand
+            | LogicPrimitive::Nor
+            | LogicPrimitive::Mux
+            | LogicPrimitive::Latch,
+            _,
+        )
+        | (LogicPrimitive::EdgeRising | LogicPrimitive::EdgeFalling, Some(_))
+        | (LogicPrimitive::Delay | LogicPrimitive::Pulse | LogicPrimitive::Counter, None) => {
+            let as_written = match stages {
+                None => "to one operand".to_owned(),
+                Some(StageCount::ONE) => "to one operand and 1 stage".to_owned(),
+                Some(stages) => format!("to one operand and {stages} stages"),
+            };
+            return Err(no_gate(
+                primitive,
+                &as_written,
+                binding_span,
+                ctx,
+                diagnostics,
+            ));
+        }
+    };
+    Ok(intern_gate(ir, ctx, gate, binding_span.clone()))
 }
 
 /// Reports `primitive` written `as_written`, a notation it has no gate in, once its operands are
@@ -1336,16 +1644,29 @@ fn no_gate(
 ) -> LoweringFailed {
     let label = ctx.scope.label();
     let name = primitive.name();
+    let template = || {
+        primitive
+            .parenthesised_template()
+            .expect("a called or applied primitive is written with parentheses")
+    };
     let written = match primitive.notation() {
-        Notation::Prefix => "before its one operand",
-        Notation::Infix { .. } => "between its two operands",
+        Notation::Prefix => "before its one operand".to_owned(),
+        Notation::Infix { .. } => "between its two operands".to_owned(),
+        Notation::Call(_) => format!("with every operand named once, as in `{}`", template()),
+        Notation::Apply { counted: false } => {
+            format!("applied to its one operand, as in `{}`", template())
+        }
+        Notation::Apply { counted: true } => format!(
+            "applied to its operand and a stage count of at least 1, as in `{}`",
+            template()
+        ),
     };
     diagnostics.push(
         Diagnostic::new(
             DiagnosticCode::LogicUnsupportedPrimitive,
             binding_span.clone(),
             format!(
-                "{label} logic expression applies `{name}` {as_written}, which the combinational lowering has no gate for",
+                "{label} logic expression applies `{name}` {as_written}, which the logic lowering has no gate for",
             ),
         )
         .with_footer(format!("Fix: write `{name}` {written}")),
@@ -1355,11 +1676,18 @@ fn no_gate(
 
 /// Every primitive of the built-in logic library, as a prose list of its words.
 fn library_words() -> String {
-    let words: Vec<String> = LogicPrimitive::ALL
-        .iter()
-        .map(|primitive| format!("`{}`", primitive.name()))
-        .collect();
-    match words.split_last() {
+    quoted_list(LogicPrimitive::ALL.iter().map(|primitive| primitive.name()))
+}
+
+/// `words`, each in backticks, as a prose list joined by `and`, or empty for none.
+fn quoted_list<'w>(words: impl IntoIterator<Item = &'w str>) -> String {
+    let words: Vec<String> = words.into_iter().map(|word| format!("`{word}`")).collect();
+    prose_list(&words)
+}
+
+/// `items` as a prose list joined by `and`, or empty for none.
+fn prose_list(items: &[String]) -> String {
+    match items.split_last() {
         Some((last, [])) => last.clone(),
         Some((last, head)) => format!("{} and {last}", head.join(", ")),
         None => String::new(),
@@ -1406,7 +1734,7 @@ fn resolve_ref<'a>(
                 ),
             )
             .with_footer(
-                "Fix: break the cycle by adding a sensor driving one of the signals, or use a `latch(...)` macro once combinational synthesis grows sequential support.",
+                "Fix: break the cycle by driving one of the signals from a sensor. A `latch` or `counter` holds its state inside its own cell, so it stands in for a loop of `logic` lines, and one that reads its own output back closes the loop again.",
             ),
         );
         ctx.failed_lhs.insert(dr.clone());
@@ -1534,7 +1862,12 @@ fn collect_refs(expr: &Expr, out: &mut HashSet<DottedRef>) {
             collect_refs(lhs, out);
             collect_refs(rhs, out);
         }
-        Expr::Prefix { operand, .. } => collect_refs(operand, out),
+        Expr::Prefix { operand, .. } | Expr::Apply { operand, .. } => collect_refs(operand, out),
+        Expr::Call { operands, .. } => {
+            for operand in operands {
+                collect_refs(&operand.value, out);
+            }
+        }
         _ => {}
     }
 }

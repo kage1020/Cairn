@@ -6,6 +6,39 @@ function body($, lineItem, selfTerminating) {
   return seq($._indent, repeat(choice(...alternatives)), $._dedent);
 }
 
+// Every order of `items`, so a call can name each operand once in any order.
+function permutations(items) {
+  if (items.length <= 1) return [items];
+  return items.flatMap((item, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [item, ...rest]));
+}
+
+// A call of `primitive` naming each of `operands` once, in any order, with commas between. Each
+// order is a rule of its own, n! of them, so a call of four operands or more needs another shape.
+function callOf($, primitive, operands) {
+  const orders = permutations(operands).map(order => seq(...order.flatMap((name, i) => {
+    const operand = alias($[`_${primitive}_${name}`], $.named_operand);
+    return i === 0 ? [operand] : [',', operand];
+  })));
+  return seq(primitive, '(', choice(...orders), ')');
+}
+
+// One rule per operand of `primitive`, as `name = value`. Below an identifier's precedence, a
+// name is no keyword, so error recovery still reads the same word elsewhere as an identifier.
+function namedOperands(primitive, operands) {
+  return Object.fromEntries(operands.map(name => [`_${primitive}_${name}`, $ => seq(
+    field('name', alias(token(prec(-1, name)), $.operand_name)),
+    '=',
+    field('value', $._bool_expr),
+  )]));
+}
+
+// An `[X; ...]` array, whose every element is the one number `element` matches.
+function nbtArray(open, element, $) {
+  const number = alias(token(element), $.nbt_number);
+  return seq(open, optional(seq(number, repeat(seq(',', number)))), ']');
+}
+
 function declOf(keyword, bodyRule) {
   return $ => seq(
     keyword,
@@ -29,11 +62,12 @@ module.exports = grammar({
 
   word: $ => $.identifier,
 
-  // A named set replaces `global`, so `operand` lists `true` and `false` again. `not` needs no
-  // reserving: wherever an operand can start, the lexer already takes it as the keyword.
+  // A named set replaces `global`, so `operand` lists `true` and `false` again. `not` and the
+  // called and applied primitives need no reserving: wherever an operand can start, the lexer
+  // already takes each as a keyword.
   reserved: {
     global: _ => ['true', 'false'],
-    operand: _ => ['true', 'false', 'and', 'or'],
+    operand: _ => ['true', 'false', 'and', 'or', 'xor', 'nand', 'nor'],
   },
 
   conflicts: $ => [
@@ -56,7 +90,32 @@ module.exports = grammar({
       $.struct_decl,
       $.def_decl,
       $.site_decl,
+      // A line of its own with no body, so the blank lines after it are its to take.
+      seq($.edit_stmt, repeat1($._newline)),
     ),
+
+    // Core's check alone says whether the target selects a member and the keys are its keyword's.
+    edit_stmt: $ => seq(
+      'edit',
+      field('target', choice($.selector, $.member_address)),
+      'set',
+      field('set', alias($.edit_set, $.attribute_list)),
+    ),
+
+    // Core refuses a bare value among an edit's keys, so unlike a header's list this holds none.
+    edit_set: $ => repeat1($.attribute),
+
+    member_address: $ => seq($.address_step, repeat(seq('.', $.address_step))),
+
+    address_step: $ => seq(
+      field('role', $.identifier),
+      optional(seq('@', field('side', $.address_side))),
+      '[',
+      field('index', $.integer),
+      ']',
+    ),
+
+    address_side: $ => seq($.identifier, repeat(seq('.', $.identifier))),
 
     struct_decl: declOf('struct', 'struct_body'),
     def_decl:    declOf('def', 'def_body'),
@@ -72,18 +131,40 @@ module.exports = grammar({
     struct_body: $ => body(
       $,
       choice($.member_stmt, $.logic_decl, $.assert_stmt),
-      $.member_stmt_with_body,
+      choice($.member_stmt_with_body, $.edition_guard),
     ),
 
     def_body: $ => body(
       $,
       choice($.requires_stmt, $.member_stmt, $.logic_decl, $.assert_stmt),
+      choice($.member_stmt_with_body, $.edition_guard),
+    ),
+
+    // The grammar takes any line here; core's check refuses one other than a raw member.
+    edition_guard: $ => seq(
+      '@',
+      'edition',
+      field('edition', $.edition_name),
+      $._newline,
+      field('body', $.edition_guard_body),
+    ),
+
+    edition_name: _ => choice('java', 'bedrock'),
+
+    // A guard does not nest, so its own lines leave out `edition_guard`.
+    edition_guard_body: $ => body(
+      $,
+      choice($.member_stmt, $.logic_decl, $.assert_stmt),
       $.member_stmt_with_body,
     ),
 
     requires_stmt: $ => seq('requires', field('arg', $.directive_literal)),
 
-    assert_stmt: $ => seq('assert', choice($.truth_form, $.temporal_form)),
+    assert_stmt: $ => seq(
+      'assert',
+      choice($.truth_form, $.temporal_form, $.latency_form),
+      optional(field('positional', $.positional_list)),
+    ),
 
     // A line break may stand between rows; the scanner measures no indent inside the braces.
     truth_form: $ => seq(
@@ -122,27 +203,68 @@ module.exports = grammar({
       field('bound', $.integer),
     ),
 
+    latency_form: $ => seq(
+      'latency', '(',
+      field('from', $._dotted_ref),
+      '->',
+      field('to', $._dotted_ref),
+      ')',
+      '<=',
+      field('bound', $.integer),
+    ),
+
+    // Without its `=` the line still parses, and core reports it as binding nothing.
     logic_decl: $ => seq(
       'logic',
       field('name', $._dotted_ref),
-      '=',
+      optional('='),
       field('value', $._bool_expr),
     ),
 
     _bool_expr: $ => choice(
       $.binary_expression,
       $.unary_expression,
+      $.call_expression,
+      $.apply_expression,
       $.parenthesized_expression,
       reserved('operand', $.signal_ref),
       reserved('operand', $.identifier),
     ),
 
-    binary_expression: $ => choice(
-      prec.left(1, seq(field('lhs', $._bool_expr), 'or',  field('rhs', $._bool_expr))),
-      prec.left(2, seq(field('lhs', $._bool_expr), 'and', field('rhs', $._bool_expr))),
+    // Each precedence is one above the library's rank.
+    binary_expression: $ => {
+      const infix = (precedence, word) => prec.left(precedence, seq(
+        field('lhs', $._bool_expr), word, field('rhs', $._bool_expr),
+      ));
+      return choice(
+        infix(1, 'or'), infix(1, 'nor'),
+        infix(2, 'xor'),
+        infix(3, 'and'), infix(3, 'nand'),
+      );
+    },
+
+    unary_expression: $ => prec(4, seq('not', field('operand', $._bool_expr))),
+
+    call_expression: $ => choice(
+      callOf($, 'mux', ['sel', 'a', 'b']),
+      callOf($, 'latch', ['set', 'reset']),
     ),
 
-    unary_expression: $ => prec(3, seq('not', field('operand', $._bool_expr))),
+    ...namedOperands('mux', ['sel', 'a', 'b']),
+    ...namedOperands('latch', ['set', 'reset']),
+
+    // One operand by position, and a stage count after it for a primitive that counts stages.
+    apply_expression: $ => choice(
+      seq(choice('edge_rising', 'edge_falling'), '(', field('operand', $._bool_expr), ')'),
+      seq(
+        choice('delay', 'pulse', 'counter'),
+        '(',
+        field('operand', $._bool_expr),
+        ',',
+        field('stages', $.integer),
+        ')',
+      ),
+    ),
 
     parenthesized_expression: $ => seq('(', $._bool_expr, ')'),
 
@@ -185,6 +307,7 @@ module.exports = grammar({
       $.material_ref,
       prec(2, $.signal_ref),
       $.integer,
+      $.decimal,
       $.boolean,
       $.string,
       $.identifier,
@@ -205,11 +328,21 @@ module.exports = grammar({
 
     theme_body: $ => body($, choice($.requires_stmt, $.slot_binding, $.selector_rule)),
 
+    // Only a bare word, which may name a member form, takes `key=value` arguments after it.
     slot_binding: $ => seq(
       'slot',
       field('name', $.identifier),
       '->',
-      field('target', $._value),
+      choice(
+        prec(1, seq(
+          field('target', $.identifier),
+          optional(field('arguments', $.attribute_list)),
+        )),
+        seq(
+          field('target', $._value),
+          optional(field('positional', $.positional_list)),
+        ),
+      ),
     ),
 
     selector_rule: $ => seq(
@@ -218,18 +351,36 @@ module.exports = grammar({
       optional(field('bindings', $.attribute_list)),
     ),
 
+    // Several brackets read as one holding all their attributes.
     selector: $ => seq(
       field('keyword', $.identifier),
-      field('filter', $.selector_filter),
+      repeat1(field('filter', $.selector_filter)),
     ),
 
     selector_filter: $ => seq('[', optional($.filter_list), ']'),
 
     filter_list: $ => repeat1(choice($.attribute, ',')),
 
-    attribute_list: $ => repeat1($.attribute),
+    // A header's or a selector rule's arguments, among them the bare values core reports.
+    attribute_list: $ => repeat1(choice($.attribute, $._value)),
 
-    attribute: $ => seq(field('key', $.identifier), '=', field('value', $._value)),
+    // The bare values on a line that takes no `key=value`, which core reports.
+    positional_list: $ => repeat1($._value),
+
+    attribute: $ => seq(
+      field('key', $.identifier),
+      '=',
+      field('value', choice($.coordinate, $.block_id, $.nbt_compound, $._value)),
+    ),
+
+    // One token, so a selector's `y=2,side=front` still reads `2` and then a separator.
+    coordinate: _ => token(/[0-9]+,[0-9]+,[0-9]+/),
+
+    // One token, so a space on either side of the `:` leaves a name and a stray `:`.
+    block_id: $ => seq(
+      token(/[A-Za-z_][A-Za-z0-9_]*:[A-Za-z_][A-Za-z0-9_]*/),
+      optional($.state_literal),
+    ),
 
     // Only an undotted token takes a state literal; a `[` after a space starts a nested list.
     material_ref: $ => choice(
@@ -250,6 +401,55 @@ module.exports = grammar({
       '=',
       field('value', choice($.identifier, $.integer, $.boolean)),
     ),
+
+    // Minecraft's SNBT, so entries need commas and a string its quotes. Core alone refuses a
+    // repeated key, a list of mixed types, a number past its type's range, and nesting past 64.
+    nbt_compound: $ => seq(
+      '{',
+      optional(seq($.nbt_entry, repeat(seq(',', $.nbt_entry)))),
+      '}',
+    ),
+
+    nbt_entry: $ => seq(
+      field('key', choice($.nbt_key, $.nbt_string)),
+      ':',
+      field('value', $._nbt_value),
+    ),
+
+    _nbt_value: $ => choice(
+      $.nbt_compound,
+      $.nbt_list,
+      $.nbt_array,
+      $.nbt_number,
+      $.nbt_string,
+      $.boolean,
+    ),
+
+    nbt_list: $ => seq(
+      '[',
+      optional(seq($._nbt_value, repeat(seq(',', $._nbt_value)))),
+      ']',
+    ),
+
+    nbt_array: $ => choice(
+      nbtArray('[B;', /[+-]?(0|[1-9][0-9]*)[bB]/, $),
+      nbtArray('[I;', /[+-]?(0|[1-9][0-9]*)/, $),
+      nbtArray('[L;', /[+-]?(0|[1-9][0-9]*)[lL]/, $),
+    ),
+
+    // A whole number keeps no leading zero, and a fraction takes a float or double suffix or none.
+    nbt_number: _ => token(choice(
+      /[+-]?[0-9]+\.[0-9]+[fFdD]?/,
+      /[+-]?[0-9]+[fFdD]/,
+      /[+-]?(0|[1-9][0-9]*)[bBsSlL]?/,
+    )),
+
+    nbt_key: _ => /[A-Za-z0-9_.+-]+/,
+
+    nbt_string: _ => token(choice(
+      /"([^"\\\r\n]|\\["\\])*"/,
+      /'([^'\\\r\n]|\\['\\])*'/,
+    )),
 
     size_literal: $ => seq(
       alias(token(/[0-9]+/), $.integer),
@@ -281,6 +481,7 @@ module.exports = grammar({
       $.material_ref,
       prec(2, $.signal_ref),
       $.integer,
+      $.decimal,
       $.boolean,
       $.string,
       $.identifier,
@@ -288,6 +489,7 @@ module.exports = grammar({
     ),
 
     integer: $ => /[0-9]+/,
+    decimal: $ => /[0-9]+\.[0-9]+/,
     boolean: $ => choice('true', 'false'),
 
     string:  $ => /"[^"\r\n]*"/,

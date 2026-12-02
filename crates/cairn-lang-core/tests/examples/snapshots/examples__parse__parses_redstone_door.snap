@@ -120,7 +120,7 @@ items:
           - key: offset
             value:
               kind: Int
-              value: 3
+              value: 2
           - key: y
             value:
               kind: Int
@@ -172,7 +172,7 @@ items:
           - key: void
             value:
               kind: Int
-              value: 2
+              value: 3
       - kind: AssertTruth
         inputs:
           - - sig
@@ -191,6 +191,14 @@ items:
             output: true
           - inputs: "11"
             output: true
+      - kind: AssertLatency
+        from:
+          - sig
+          - step
+        to:
+          - sig
+          - open
+        bound: 3
       - kind: AssertAlways
         antecedent:
           - sig
@@ -198,4 +206,4 @@ items:
         consequent:
           - sig
           - open
-        within: 2
+        within: 3

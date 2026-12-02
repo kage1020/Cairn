@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::diagnostic::Diagnostic;
+use crate::edition::Edition;
 use crate::error::Span;
 use crate::ids::{PlaceId, PortId, SiteName};
 use crate::intent::{StructIr, ValueWithSpan};
@@ -12,6 +13,7 @@ use super::binding::ThemeBinding;
 
 /// Resolution of one whole [`IntentModule`](crate::intent::IntentModule).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Resolution {
     /// One entry per theme defined in the module, keyed by theme name.
     pub themes: IndexMap<String, ThemeBinding>,
@@ -23,6 +25,19 @@ pub struct Resolution {
     /// Diagnostics found while resolving, in emission order.
     #[serde(skip)]
     pub diagnostics: Vec<Diagnostic>,
+    /// The edition the theme variants were bound for, whose `@edition` guards resolution and
+    /// lowering both read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) edition: Option<Edition>,
+}
+
+impl Resolution {
+    /// The edition the theme variants were bound for, whose `@edition` guards resolution and
+    /// lowering both read.
+    #[must_use]
+    pub fn edition(&self) -> Option<Edition> {
+        self.edition
+    }
 }
 
 /// One end of a `connect` row, resolved to a `(place, port)` pair.
@@ -80,6 +95,24 @@ pub struct ScopeResolution {
     pub bound_theme: Option<String>,
     /// Per-member resolved binding, keyed by `member.span.start`.
     pub members: IndexMap<usize, ResolvedMemberBinding>,
+    /// The members of the `def` each `place` line of the body builds, resolved under this scope's
+    /// theme, keyed by that line's `span.start`.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub placed: IndexMap<usize, ScopeResolution>,
+}
+
+impl ScopeResolution {
+    /// Whether an error refuses the `mat_slot=` of the member whose line starts at `start`, or of
+    /// a line of the def a `place` there builds.
+    pub(crate) fn refuses(&self, start: usize) -> bool {
+        self.members
+            .get(&start)
+            .is_some_and(|binding| binding.refused)
+            || self
+                .placed
+                .get(&start)
+                .is_some_and(|placed| placed.members.values().any(|binding| binding.refused))
+    }
 }
 
 /// Resolved data attached to a single [`Member`](crate::intent::Member).
@@ -90,9 +123,16 @@ pub struct ResolvedMemberBinding {
     /// `None` covers several cases, each already reported elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot_value: Option<ValueWithSpan>,
+    /// The arguments of the member form [`Self::slot_value`] names, if it names one.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub slot_arguments: IndexMap<String, ValueWithSpan>,
     /// Bindings from matching theme selectors, the later row winning on a shared key.
     #[serde(skip_serializing_if = "IndexMap::is_empty")]
     pub selector_extras: IndexMap<String, ValueWithSpan>,
+    /// Whether an error refuses the member's `mat_slot=`: the bound theme declares no such slot
+    /// (`E_UNRESOLVED_SLOT`) or binds it to no material token (`E_UNKNOWN_SLOT_TARGET`).
+    #[serde(skip)]
+    pub refused: bool,
 }
 
 pub(super) fn struct_key(s: &StructIr) -> String {

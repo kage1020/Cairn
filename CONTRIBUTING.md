@@ -35,11 +35,12 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
+cargo test --workspace --locked -- --ignored
 cargo test -p cairn-lang-core --bench lowering
 cargo test -p cairn-lang-redstone --bench place_and_route
 ```
 
-`--workspace` does not select bench targets, so the last two run each bench once, as an untimed test. [Changing the release profile](#changing-the-release-profile) explains what they check.
+`-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the walk over every entry of the built-in Bedrock pack. `--workspace` does not select bench targets, so the last two run each bench once, as an untimed test. [Changing the release profile](#changing-the-release-profile) explains what they check.
 
 CI also builds the API docs twice on Linux, with rustdoc's warnings fatal, because clippy does not see a doc link to a private item or to a path that no longer resolves. The first run covers the public surface, and it is the only one that flags a public doc linking to a private item. The second also covers the docs only a contributor reads:
 
@@ -57,21 +58,29 @@ cargo xtask lint versions   # one rule
 cargo xtask lint --site website/dist site-parity   # after `pnpm run build` in website/
 ```
 
+The evaluation harness measures the spec against a model. `cargo test --workspace` already runs it on recorded replies, so CI makes no request; a live run needs an Anthropic API key and names its model, edition and target. The [developer guide](https://cairn.kage1020.com/development/#the-evaluation-harness) covers it:
+
+```sh
+ANTHROPIC_API_KEY=<key> cargo eval run --model <model id> --edition java --target 1.21.4 --out run.json
+cargo eval compare baseline.json proposal.json
+```
+
 ### The repository
 
 | Path | What lives there |
 |---|---|
 | `crates/cairn-lang-core` | Lexer, parser, Intent IR, check passes, resolution, block-array lowering |
 | `crates/cairn-lang-nbt` | NBT codec — Java big-endian, Bedrock little-endian |
-| `crates/cairn-lang-formats` | Structure writers (`.nbt`, `.mcstructure`), registry packs, portability |
-| `crates/cairn-lang-redstone` | Logic IR, netlist, placement, routing, delay, crossing legalization |
+| `crates/cairn-lang-formats` | Structure writers (`.nbt`, `.mcstructure`), registry packs, portability, and the build and `cairn info` report the front ends share |
+| `crates/cairn-lang-redstone` | Logic IR, netlist, placement, routing, delay, legalization under the struct, simulated assertions |
 | `crates/cairn-lang-cli` | The `cairn` binary |
 | `crates/cairn-lang-lsp` | The `cairn-lsp` language server |
 | `crates/cairn-lang-tree-sitter` | tree-sitter grammar, packaged for npm as `tree-sitter-cairn` |
-| `crates/cairn-lang-wasm` | Browser bindings for the future playground — a placeholder so far |
+| `crates/cairn-lang-wasm` | Browser bindings, which run the docs site's playground |
 | `editors/vscode` | VS Code extension — a thin client over `cairn-lsp` |
-| `website` | Astro + Starlight docs site: spec, tutorial and guides in English and 日本語, and the developer guide in English. Also the `cairn-lang-docs` crate, which embeds the site's Markdown pages for `cairn docs` |
+| `website` | Astro + Starlight docs site: spec, tutorial and guides in English and 日本語, the developer guide in English, and the playground. Also the `cairn-lang-docs` crate, which embeds the site's Markdown pages for `cairn docs` |
 | `examples` | `.crn` sources (lockfiles are generated output and stay untracked) |
+| `eval` | The evaluation harness, run as `cargo eval`: the prompt set, the model backends and the metrics of the spec's Evaluation Framework |
 
 The [Developer Guide](https://cairn.kage1020.com/development/) covers the dependency rules between crates in more detail.
 
@@ -106,7 +115,7 @@ A section number is the same kind of coordinate. `§14.5` is true only while "Pl
 
 Write the chapter as its file stem without the extension (`spec/redstone`, `spec/versioning-editions`) and copy the section title verbatim. Cite the chapter alone when you mean the whole chapter. Once a comment has given the full citation, later sentences in it refer back in prose ("that pipeline", "the phase order") rather than repeat it.
 
-`cargo xtask lint spec-citations` checks the `.rs`, `.md` and `.crn` files in `crates/`, `examples/`, `website/rust/`, `xtask/`, `.github/`, `.claude/` and `CLAUDE.md` for three things:
+`cargo xtask lint spec-citations` checks the `.rs`, `.md` and `.crn` files in `crates/`, `examples/`, `website/rust/`, `eval/`, `xtask/`, `.github/`, `.claude/` and `CLAUDE.md` for three things:
 
 - no `§` or "section 11.3" appears in any of them;
 - every `spec/<chapter>` names a chapter that exists;
@@ -131,7 +140,9 @@ Add a `pub mod`, a subcommand, a stage, or a `pub use` without its row and the l
 
 `## Public API` means the crate root's `pub use` re-exports, and nothing else. An item that is only `pub` inside a module, such as `registry::AliasCatalog` or anything under `registry::blocks`, is deliberately left off the table; describe it in prose if it needs describing. A row writes one full `module::item` path per code span, and may hold several spans when the items share a sentence. Adding a `## Public API` table to a crate that has none means adding that crate to `PUBLIC_API_CRATES` in `xtask/src/rules/readme.rs`, which the same rule will tell you.
 
-Beyond those lists, no rule reads the prose. A row's description, a "Status" paragraph, a heading calling a table *planned*, a "Not yet here" list: each stays true only as long as someone remembers to update it. Two published crates went on describing an unimplemented skeleton long after the compiler worked. When you move something out of "not yet", move it out of the README too. Say what ships today, and keep what is still ahead in a section of its own, so a reader can tell the two apart without running the code.
+Every published crate with a library also opens two pages with the same sentence, saying that its Rust API is in the Internal tier ([compatibility "Internal"](https://cairn.kage1020.com/spec/compatibility/#internal)): its README, under the title, and its crate-level `//!` doc, which docs.rs shows first. `cargo xtask lint internal-tier` holds the first paragraph of both to that sentence word for word and quotes the sentence in each finding, so a new crate starts by copying it.
+
+Beyond those lists and that sentence, no rule reads the prose. A row's description, a "Status" paragraph, a heading calling a table *planned*, a "Not yet here" list: each stays true only as long as someone remembers to update it. Two published crates went on describing an unimplemented skeleton long after the compiler worked. When you move something out of "not yet", move it out of the README too. Say what ships today, and keep what is still ahead in a section of its own, so a reader can tell the two apart without running the code.
 
 ## Branches and pull requests
 
@@ -191,7 +202,7 @@ Some decisions are deliberately closed: `key=value` over positional arguments, p
 - the decision, and where it lives in the spec;
 - a concrete case it fails;
 - an alternative, with syntax, IR, and message examples;
-- the effect on the [evaluation metrics](https://cairn.kage1020.com/spec/evaluation/).
+- the effect on the [evaluation metrics](https://cairn.kage1020.com/spec/evaluation/), measured with `cargo eval` on a baseline run and a proposal run as the page's "Operating rule" asks.
 
 ## Bumping the toolchain
 
@@ -235,6 +246,15 @@ Weigh a size change on the gzipped binaries, since the release archives are `.ta
 CI times neither bench. A timing gate on shared runners would be noise, and a profile change is a decision made once, not a surface to watch for regressions. What CI does run is each bench once as an untimed test: `cargo test -p cairn-lang-core --bench lowering` and `cargo test -p cairn-lang-redstone --bench place_and_route`.
 
 Before it times anything, each bench checks that its generated source does the work it was built for. `lowering` checks that every placement and walkway comes out of block-array lowering; `place_and_route` checks that every scope comes through every pass with one placed cell per gate. A generator that stopped reaching the passes therefore fails in CI instead of quietly timing less work.
+
+## Publishing the VS Code extension
+
+For each release tag, the `vsix` job in `publish.yml` packages the extension, signs it, and attaches it to the GitHub release with its SHA-256. The `marketplace` and `open-vsx` jobs then publish that same file. A re-run reuses the `.vsix` the release already carries, since neither registry lets a published version be replaced. To replace a bad build before the registries take it, delete the three `cairn-lang-<version>.vsix*` assets from the release and run the workflow again.
+
+Each registry needs a one-time setup by a maintainer before the first release that runs these jobs:
+
+- **Visual Studio Marketplace** uses Trusted Publishing, so there is no token to store. On the `kage1020` publisher in the Marketplace management portal, add a Trusted Publishing policy for the repository `kage1020/Cairn`, the workflow `publish.yml` and the environment `marketplace`. The job creates that environment on its first run if it is missing. In the repository's environment settings, limit it to `canary` and the `v*` tags, the refs `publish.yml` runs from.
+- **Open VSX** takes a token. Sign the Eclipse Foundation Open VSX Publisher Agreement with the account that publishes, create the `kage1020` namespace once (`npx ovsx create-namespace kage1020 -p <token>`), and store that account's access token as the repository secret `OVSX_PAT`.
 
 ## Versioning
 

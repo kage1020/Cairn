@@ -1,7 +1,7 @@
 //! Source is order-free (`spec/compilation` "Phase evaluation"): members land in phases, the
 //! palette describes the finished grid, and a last write within a phase is a `W_PHASE_CONFLICT`.
 
-use cairn_lang_core::block_array::{BlockArray, BlockArrayIr};
+use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockEntityData};
 use cairn_lang_core::check::DiagnosticCode;
 
 use crate::common::{lowered, only_structure};
@@ -11,6 +11,11 @@ fn conflicts(ir: &BlockArrayIr) -> Vec<&cairn_lang_core::check::Diagnostic> {
         .iter()
         .filter(|d| d.code == DiagnosticCode::PhaseConflict)
         .collect()
+}
+
+/// `ir` as `resolved_ir_hash` reads it: every field it serializes, so source spans aside.
+fn hashed(ir: &BlockArrayIr) -> serde_json::Value {
+    serde_json::to_value(ir).expect("the IR serializes")
 }
 
 fn ids(ba: &BlockArray) -> Vec<&str> {
@@ -55,7 +60,7 @@ fn a_plate_and_an_eave_stair_on_one_cell_lower_the_same_whichever_line_comes_fir
     let plate_first = lowered(&eave_source(&format!("{PLATE}{EAVE}")));
     let eave_first = lowered(&eave_source(&format!("{EAVE}{PLATE}")));
 
-    assert_eq!(only_structure(&plate_first), only_structure(&eave_first));
+    assert_eq!(hashed(&plate_first), hashed(&eave_first));
     // Guard: the comparison is vacuous if neither side painted a plate.
     assert!(
         ids(only_structure(&plate_first)).contains(&"minecraft:oak_pressure_plate"),
@@ -123,7 +128,7 @@ fn every_palette_entry_of_a_permuted_pair_survives_the_permutation() {
     let b = lowered(&source(
         "  floor mat_slot=deck\n  window side=front y=1 offset=1 size=1x1 mat_slot=glass\n",
     ));
-    assert_eq!(only_structure(&a), only_structure(&b));
+    assert_eq!(hashed(&a), hashed(&b));
     assert_eq!(
         ids(only_structure(&a)),
         [
@@ -138,7 +143,8 @@ fn every_palette_entry_of_a_permuted_pair_survives_the_permutation() {
 
 #[test]
 fn permuting_two_members_of_one_phase_that_share_no_voxel_leaves_the_array_equal() {
-    // A first-use palette would record their order, so the whole `BlockArray` is compared.
+    // A first-use palette, or members in line order, would record their order, so the whole IR is
+    // compared.
     let glass_first = lowered(&source(concat!(
         "  window side=front y=1 offset=1 size=1x1 mat_slot=glass\n",
         "  window side=back  y=1 offset=1 size=1x1 mat_slot=deck\n",
@@ -147,7 +153,7 @@ fn permuting_two_members_of_one_phase_that_share_no_voxel_leaves_the_array_equal
         "  window side=back  y=1 offset=1 size=1x1 mat_slot=deck\n",
         "  window side=front y=1 offset=1 size=1x1 mat_slot=glass\n",
     )));
-    assert_eq!(only_structure(&glass_first), only_structure(&deck_first));
+    assert_eq!(hashed(&glass_first), hashed(&deck_first));
     assert_eq!(
         ids(only_structure(&glass_first)),
         [
@@ -164,6 +170,52 @@ fn permuting_two_members_of_one_phase_that_share_no_voxel_leaves_the_array_equal
         "both windows must lower cleanly: {:#?}",
         glass_first.diagnostics,
     );
+}
+
+/// Each block entity of `ir`'s one structure as its cell and what it keeps.
+fn block_entities(ir: &BlockArrayIr) -> Vec<((u32, u32, u32), String)> {
+    only_structure(ir)
+        .block_entities
+        .iter()
+        .map(|entity| {
+            let kept = match &entity.data {
+                BlockEntityData::Sign { front, .. } => format!("sign {}", front.lines().join("/")),
+                BlockEntityData::Bed { .. } => "bed".to_owned(),
+                other => format!("{other:?}"),
+            };
+            (entity.pos, kept)
+        })
+        .collect()
+}
+
+#[test]
+fn permuting_two_members_with_block_entities_that_share_no_voxel_leaves_the_array_equal() {
+    for (first, second, expected) in [
+        (
+            "  sign at=inside.back offset=1 y=1 text=\"A\"\n",
+            "  sign at=inside.back offset=3 y=1 text=\"B\"\n",
+            vec![((3, 1, 1), "sign B"), ((5, 1, 1), "sign A")],
+        ),
+        (
+            "  sign at=inside.front offset=1 y=1 text=\"A\"\n",
+            "  bed at=inside.back offset=4 y=1\n",
+            vec![
+                ((2, 1, 1), "bed"),
+                ((2, 1, 2), "bed"),
+                ((1, 1, 3), "sign A"),
+            ],
+        ),
+    ] {
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|(pos, kept)| (pos, kept.to_owned()))
+            .collect();
+        let written = lowered(&source(&format!("{first}{second}")));
+        let swapped = lowered(&source(&format!("{second}{first}")));
+        assert_eq!(block_entities(&written), expected, "{first}{second}");
+        assert_eq!(block_entities(&swapped), expected, "{second}{first}");
+        assert_eq!(hashed(&written), hashed(&swapped), "{first}{second}");
+    }
 }
 
 #[test]
@@ -196,7 +248,7 @@ fn the_palette_is_sorted_rather_than_left_in_the_order_the_phases_painted() {
 
 #[test]
 fn two_openings_on_one_cell_are_reported_with_both_members_and_the_count() {
-    // The door carves x=3 at y=1..2, and the 1x2 window takes both cells back.
+    // The door stands in x=3 at y=1..2, and the 1x2 window takes both cells back.
     let out = lowered(&source(
         "  door side=front at=center\n  \
          window side=front y=1 offset=3 size=1x2 mat_slot=glass\n",
@@ -293,7 +345,7 @@ fn the_conflict_warning_does_not_change_which_block_wins() {
         ba.palette.entries[usize::from(ba.voxels[i].0)].id.clone()
     };
     assert_eq!(cell(only_structure(&door_first)), "minecraft:glass_pane");
-    assert_eq!(cell(only_structure(&window_first)), "minecraft:air");
+    assert_eq!(cell(only_structure(&window_first)), "minecraft:oak_door");
     assert_eq!(conflicts(&door_first).len(), 1);
     assert_eq!(conflicts(&window_first).len(), 1);
 }

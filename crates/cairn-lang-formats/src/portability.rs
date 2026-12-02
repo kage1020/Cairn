@@ -1,15 +1,24 @@
 //! Per-edition palette-entry portability for `cairn info`, counted over the lowered IR so each
 //! figure matches what `cairn compile --edition` emits. An id no version of the edition declares
-//! is unsupported; on Bedrock the rest go through the `.mcstructure` writer's state translation.
+//! is unsupported, unless a canonical token names it that some version writes under another
+//! spelling (`spec/materials-themes` "Mappings across version and edition"), and is answered by
+//! the pack's `absent` reason when it is the other edition's block. On Bedrock the rest go through
+//! the `.mcstructure` writer's state translation at every version that writes them, a raw block
+//! only under its own id, and are asked of the edition: a state some version maps is not
+//! unsupported, and a loss at some version is a degradation.
+
+use std::borrow::Cow;
 
 use cairn_lang_core::block_array::{BlockArrayIr, BlockState};
-use cairn_lang_core::resolve::{DegradedEntry, UnsupportedEntry, UnsupportedReason};
+use cairn_lang_core::resolve::{DegradedEntry, DroppedIntent, UnsupportedEntry, UnsupportedReason};
 use cairn_lang_core::suggest::nearest_namespaced_id;
 
 use thiserror::Error;
 
-use crate::bedrock_state::{BedrockStateError, StateTranslation, translate_states};
-use crate::registry::{AliasIndex, BlocksIndex};
+use crate::bedrock_state::{BedrockStateError, translate_states};
+use crate::registry::{
+    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, respelled_at,
+};
 
 /// One edition's portability counts and the entries behind them. The fields are private so each
 /// count always matches its list.
@@ -117,11 +126,12 @@ pub fn portability_for_java(
     ir: &BlockArrayIr,
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
+    absent: &AbsentIndex,
 ) -> PortabilityReport {
     let mut report = PortabilityReport::default();
     for entry in non_air_entries(ir) {
         if absent_from_edition(blocks, entry) {
-            report.push_unsupported(absent_entry(blocks, aliases, entry));
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
             continue;
         }
         report.count_portable();
@@ -129,7 +139,9 @@ pub fn portability_for_java(
     report
 }
 
-/// Bedrock's report, each entry its tables declare classified by [`translate_states`].
+/// Bedrock's report, each entry classified by [`translate_states`] at every version that writes
+/// it, under its own id or, for a canonical token, the one the version writes it as; without
+/// `states`, no entry has a form.
 ///
 /// # Errors
 ///
@@ -138,49 +150,86 @@ pub fn portability_for_bedrock(
     ir: &BlockArrayIr,
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
+    absent: &AbsentIndex,
+    states: Option<&StateMapIndex>,
 ) -> Result<PortabilityReport, InvalidPalette> {
     let mut report = PortabilityReport::default();
     let mut leaks = Vec::new();
-    for entry in non_air_entries(ir) {
-        if absent_from_edition(blocks, entry) {
-            report.push_unsupported(absent_entry(blocks, aliases, entry));
+    for PaletteEntry {
+        state: entry,
+        derived,
+        raw,
+    } in palette_entries(ir)
+    {
+        let respelled = |version: &str| {
+            (!raw)
+                .then(|| respelled_at(blocks, aliases, states, version, &entry.id))
+                .flatten()
+        };
+        if absent_from_edition(blocks, entry)
+            && !blocks
+                .versions()
+                .any(|version| respelled(version).is_some())
+        {
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
             continue;
         }
-        // No wildcard arm or `..`: a new refusal or field must be classified here.
-        match translate_states(entry) {
-            Ok(StateTranslation {
-                states: _,
-                degraded,
-            }) if degraded.is_empty() => {
-                report.count_portable();
+        let mut written = false;
+        let mut dropped: Vec<DroppedIntent> = Vec::new();
+        let mut unmapped: Option<String> = None;
+        let mut leaked: Option<BedrockStateError> = None;
+        for version in blocks.versions() {
+            let (Some(ids), Some(map)) = (
+                blocks.ids_for(version),
+                states.and_then(|states| states.at(version)),
+            ) else {
+                continue;
+            };
+            let spelled = if ids.binary_search(&entry.id).is_ok() {
+                Cow::Borrowed(entry)
+            } else {
+                match respelled(version) {
+                    Some(Respelled::Renamed(spelling)) => Cow::Owned(BlockState {
+                        id: spelling.to_owned(),
+                        properties: entry.properties.clone(),
+                    }),
+                    Some(Respelled::Apart) => Cow::Borrowed(entry),
+                    None => continue,
+                }
+            };
+            // No wildcard arm: a new refusal must be classified here.
+            match translate_states(&map, &spelled, derived) {
+                Ok(translated) => {
+                    written = true;
+                    for intent in translated.degraded {
+                        merge_dropped(&mut dropped, intent);
+                    }
+                }
+                Err(BedrockStateError::Unmapped { reason, .. }) => unmapped = Some(reason),
+                Err(
+                    err @ (BedrockStateError::UnknownProperty { .. }
+                    | BedrockStateError::UnknownValue { .. }),
+                ) => leaked = Some(err),
             }
-            Ok(StateTranslation {
-                states: _,
-                degraded,
-            }) => {
-                report.push_degraded(DegradedEntry {
-                    id: entry.id.clone(),
+        }
+        match (written, leaked, unmapped) {
+            // At any version: a validated pack that writes the entry elsewhere still let it leak.
+            (_, Some(leak), _) => leaks.push(leak),
+            (true, None, _) if dropped.is_empty() => report.count_portable(),
+            (true, None, _) => report.push_degraded(DegradedEntry {
+                id: entry.id.clone(),
+                states: entry.properties_text(),
+                dropped,
+            }),
+            (false, None, detail) => report.push_unsupported(UnsupportedEntry {
+                id: entry.id.clone(),
+                reason: UnsupportedReason::StatesUnmapped {
                     states: entry.properties_text(),
-                    dropped: degraded,
-                });
-            }
-            Err(BedrockStateError::UnmappableBlock {
-                properties, mapped, ..
-            }) => {
-                report.push_unsupported(UnsupportedEntry {
-                    id: entry.id.clone(),
-                    reason: UnsupportedReason::StatesUnmapped {
-                        states: properties,
-                        mapped: mapped.to_owned(),
-                    },
-                });
-            }
-            Err(
-                err @ (BedrockStateError::UnknownStairState { .. }
-                | BedrockStateError::UnknownStairKey { .. }),
-            ) => {
-                leaks.push(err);
-            }
+                    detail: detail.unwrap_or_else(|| {
+                        "no version that writes the block carries a state map".to_owned()
+                    }),
+                },
+            }),
         }
     }
     if leaks.is_empty() {
@@ -190,16 +239,31 @@ pub fn portability_for_bedrock(
     }
 }
 
-/// The entry for a block the tables refute, with the edition-wide aliases and nearest id
-/// `E_UNKNOWN_ID` would offer.
+/// Adds `intent`, lost at one version, to the list: its version joins the same loss at earlier
+/// versions, whose reason the one Java block's `sensitivity` row already gave.
+fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
+    match dropped
+        .iter_mut()
+        .find(|seen| seen.key == intent.key && seen.value == intent.value)
+    {
+        Some(seen) => seen.mc_versions.extend(intent.mc_versions),
+        None => dropped.push(intent),
+    }
+}
+
+/// The entry for a block the tables refute: the pack's reason when the block is the other
+/// edition's, or else the edition-wide aliases and nearest id `E_UNKNOWN_ID` would offer.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
+    absent: &AbsentIndex,
     state: &BlockState,
 ) -> UnsupportedEntry {
-    UnsupportedEntry {
-        id: state.id.clone(),
-        reason: UnsupportedReason::AbsentFromEdition {
+    let reason = match absent.reason_for(&state.id) {
+        Some(detail) => UnsupportedReason::NoCounterpart {
+            detail: detail.to_owned(),
+        },
+        None => UnsupportedReason::AbsentFromEdition {
             suggestion: nearest_namespaced_id(&state.id, blocks.declared_ids()),
             aliases: aliases
                 .spellings_of(&state.id)
@@ -208,15 +272,51 @@ fn absent_entry(
                 .cloned()
                 .collect(),
         },
+    };
+    UnsupportedEntry {
+        id: state.id.clone(),
+        reason,
     }
+}
+
+/// One non-air palette entry of a structure, as portability weighs it.
+struct PaletteEntry<'a> {
+    state: &'a BlockState,
+    /// The keys the structure's array says the lowering derived for it.
+    derived: &'a [String],
+    /// Whether a raw member wrote it, naming the id it writes rather than a canonical token's.
+    raw: bool,
 }
 
 /// Every non-air palette entry across the IR's structures, walkways included.
 fn non_air_entries(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
+    palette_entries(ir).map(|entry| entry.state)
+}
+
+/// Each non-air palette entry across the IR's structures, walkways included.
+fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> {
     ir.structures
-        .values()
-        .flat_map(|ba| ba.palette.entries.iter())
-        .filter(|entry| !is_air(entry))
+        .iter()
+        .flat_map(|(scope, ba)| {
+            let raw: Vec<&BlockState> = ir
+                .members
+                .get(scope)
+                .into_iter()
+                .flatten()
+                .filter(|member| member.is_raw())
+                .flat_map(|member| member.resolved_state.iter().map(|block| &block.state))
+                .collect();
+            ba.palette
+                .entries
+                .iter()
+                .enumerate()
+                .map(move |(slot, state)| PaletteEntry {
+                    state,
+                    derived: ba.derived.get(slot).map_or(&[][..], Vec::as_slice),
+                    raw: raw.contains(&state),
+                })
+        })
+        .filter(|entry| !is_air(entry.state))
 }
 
 /// Whether the tables prove no version has this block; a pack without tables proves nothing.

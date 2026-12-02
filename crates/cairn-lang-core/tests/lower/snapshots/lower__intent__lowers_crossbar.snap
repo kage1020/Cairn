@@ -20,53 +20,64 @@ sites: []
 structs:
   - name: crossbar
     size:
-      w: 6
-      h: 4
+      w: 12
+      h: 10
     args: {}
     members:
-      - role:
+      - address: "floor[0]"
+        role:
           kind: Floor
         mat_slot: wall
+        arguments: {}
         intent_state: {}
       - class: outer
+        address: "walls[0]"
         role:
           kind: Walls
         mat_slot: wall
-        intent_state:
+        arguments:
           height:
             kind: Int
             value: 3
-      - role:
+        intent_state: {}
+      - address: "roof[0]"
+        role:
           kind: Roof
         mat_slot: wall
-        intent_state:
+        arguments:
           kind:
             kind: Ident
             value: flat
           overhang:
             kind: Int
             value: 1
+        intent_state: {}
       - id: front
+        address: "door@front[0]"
         role:
           kind: Door
-        intent_state:
+        arguments:
           side:
             kind: Ident
             value: front
           at:
             kind: Ident
             value: center
+        intent_state: {}
       - id: back
+        address: "door@back[0]"
         role:
           kind: Door
-        intent_state:
+        arguments:
           side:
             kind: Ident
             value: back
           at:
             kind: Ident
             value: center
+        intent_state: {}
       - id: plate1
+        address: "pressure_plate@front.outside[0]"
         role:
           kind: PressurePlate
         binding:
@@ -74,7 +85,7 @@ structs:
           value:
             - sig
             - a
-        intent_state:
+        arguments:
           at:
             kind: DotRef
             value:
@@ -86,7 +97,9 @@ structs:
           y:
             kind: Int
             value: 0
+        intent_state: {}
       - id: plate2
+        address: "pressure_plate@inside.front[0]"
         role:
           kind: PressurePlate
         binding:
@@ -94,7 +107,7 @@ structs:
           value:
             - sig
             - b
-        intent_state:
+        arguments:
           at:
             kind: DotRef
             value:
@@ -106,39 +119,44 @@ structs:
           y:
             kind: Int
             value: 0
+        intent_state: {}
       - role:
           kind: Door
         selector:
           id:
             kind: Ident
             value: front
-        intent_state:
+        arguments:
           opened_by:
             kind: DotRef
             value:
               - sig
               - f1
+        intent_state: {}
       - role:
           kind: Door
         selector:
           id:
             kind: Ident
             value: back
-        intent_state:
+        arguments:
           opened_by:
             kind: DotRef
             value:
               - sig
               - f2
-      - role:
+        intent_state: {}
+      - address: "circuit[0]"
+        role:
           kind: Circuit
-        intent_state:
+        arguments:
           region:
             kind: Ident
             value: floor
           void:
             kind: Int
-            value: 2
+            value: 4
+        intent_state: {}
     logic:
       - lhs:
           - sig

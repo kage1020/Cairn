@@ -3,16 +3,21 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use cairn_lang_core::block_array::{BlockArrayIr, lower_to_block_array};
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::{Edition, lower};
+use cairn_lang_core::{Edition, IntentModule, lower, resolve};
+use cairn_lang_formats::build::finding::Finding;
+use cairn_lang_formats::build::gate::build_diagnostics;
+use cairn_lang_formats::registry::{PackView, builtin_pack};
 use cairn_lang_redstone::{
-    PlacementStage, compile_crossing, compile_delay, compile_edition_netlist, compile_netlist,
-    compile_placement, compile_routing, synthesize,
+    LayoutStage, compile_delay, compile_edition_netlist, compile_legalize, compile_netlist,
+    compile_placement, compile_routing, synthesize, verify_latency, verify_portable,
+    verify_truth_and_temporal,
 };
 use clap::ValueEnum;
 
 use crate::cli::SynthStage;
-use crate::pipeline::{build_diagnostics, load_module, weighed_editions};
+use crate::pipeline::load_module;
 use crate::report::{FailureReport, report_diagnostics};
 
 pub(crate) fn run_synth(
@@ -42,7 +47,7 @@ pub(crate) fn run_synth(
     let ir = lower(&module);
     let lines = LineStarts::new(&source);
 
-    let diagnostics = build_diagnostics(&module, &ir, None, &weighed_editions(None), Vec::new());
+    let diagnostics = build_diagnostics(&module, &ir, None, &Edition::weighed(None), Vec::new());
     if report_diagnostics(file, &source, &lines, &diagnostics) {
         return ExitCode::from(1);
     }
@@ -52,11 +57,15 @@ pub(crate) fn run_synth(
         return ExitCode::from(1);
     }
 
-    let (json, label) =
-        match dispatch_synth_stage(stage, edition, &synth, &ir, file, &source, &lines) {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
+    let reporting = Reporting {
+        file,
+        source: &source,
+        lines: &lines,
+    };
+    let (json, label) = match dump_stage(stage, edition, &synth, &ir, reporting) {
+        Ok(pair) => pair,
+        Err(code) => return code,
+    };
     match json {
         Ok(text) => {
             outln!("{text}");
@@ -66,6 +75,24 @@ pub(crate) fn run_synth(
             eprintln!("error: failed to serialise {label} as JSON: {err}");
             ExitCode::from(1)
         }
+    }
+}
+
+/// Where a stage reports what its passes found.
+#[derive(Clone, Copy)]
+struct Reporting<'a> {
+    file: &'a Path,
+    source: &'a str,
+    lines: &'a LineStarts,
+}
+
+impl Reporting<'_> {
+    /// Report `diagnostics`, and refuse the run when one of them is an error.
+    fn gate<D: Finding>(self, diagnostics: &[D]) -> Result<(), ExitCode> {
+        if report_diagnostics(self.file, self.source, self.lines, diagnostics) {
+            return Err(ExitCode::from(1));
+        }
+        Ok(())
     }
 }
 
@@ -92,108 +119,72 @@ enum StageEdition {
     Tagged(Edition),
 }
 
-/// Run the pipeline up to `stage` and return its JSON and the label errors name it by.
-fn dispatch_synth_stage(
+/// The JSON of `stage`, the pipeline run up to it, and the label errors name it by.
+fn dump_stage(
     stage: SynthStage,
     edition: StageEdition,
     synth: &cairn_lang_redstone::SynthOutput,
-    ir: &cairn_lang_core::IntentModule,
-    file: &Path,
-    source: &str,
-    lines: &LineStarts,
+    ir: &IntentModule,
+    reporting: Reporting<'_>,
 ) -> Result<(serde_json::Result<String>, &'static str), ExitCode> {
-    if matches!(stage, SynthStage::Logic) {
-        return Ok((serde_json::to_string_pretty(&synth.scoped), "Logic IR"));
-    }
-
     let netlist = compile_netlist(&synth.scoped);
-    // Matched on the stage too, so a new stage needs an arm of its own.
     let edition = match (stage, edition) {
-        (SynthStage::Netlist, StageEdition::Neutral) => {
-            return Ok((serde_json::to_string_pretty(&netlist), "Netlist IR"));
-        }
-        (
-            SynthStage::Edition
-            | SynthStage::Placement
-            | SynthStage::Route
-            | SynthStage::Delay
-            | SynthStage::Crossing,
-            StageEdition::Tagged(edition),
-        ) => edition,
-        (SynthStage::Logic, _) => unreachable!("the Logic guard above returns"),
-        (SynthStage::Netlist, StageEdition::Tagged(_)) => unreachable!(
-            "stage_requires_edition is false here, so synth_edition answered Neutral or refused"
-        ),
-        (
-            SynthStage::Edition
-            | SynthStage::Placement
-            | SynthStage::Route
-            | SynthStage::Delay
-            | SynthStage::Crossing,
-            StageEdition::Neutral,
-        ) => unreachable!(
-            "stage_requires_edition holds here, so synth_edition answered Tagged or refused"
+        (SynthStage::Logic, _) => return dump("Logic IR", &synth.scoped),
+        (SynthStage::Netlist, _) => return dump("Netlist IR", &netlist),
+        (_, StageEdition::Tagged(edition)) => edition,
+        (_, StageEdition::Neutral) => unreachable!(
+            "stage_requires_edition holds past `netlist`, so synth_edition answered Tagged or refused"
         ),
     };
     let edition_netlist = compile_edition_netlist(&netlist, edition);
+    let registry = builtin_pack(edition).view(None);
+    let built = built_for(ir, edition, &registry);
+    reporting.gate(&built.diagnostics)?;
+    reporting.gate(&verify_portable(ir, &built, edition, Some(&registry)))?;
     if matches!(stage, SynthStage::Edition) {
-        return Ok((
-            serde_json::to_string_pretty(&edition_netlist),
-            "Edition Netlist IR",
-        ));
+        return dump("Edition Netlist IR", &edition_netlist);
     }
 
-    let placement = compile_placement(&edition_netlist, ir);
-    if report_diagnostics(file, source, lines, &placement.diagnostics) {
-        return Err(ExitCode::from(1));
-    }
+    let placement = compile_placement(&edition_netlist, ir, &built, Some(&registry));
+    reporting.gate(&placement.diagnostics)?;
     if matches!(stage, SynthStage::Placement) {
-        return Ok((
-            serde_json::to_string_pretty(&placement.scoped),
-            "Placement IR",
-        ));
+        return dump("Placement IR", &placement.scoped);
     }
 
     let routing = compile_routing(&placement.scoped);
-    if report_diagnostics(file, source, lines, &routing.diagnostics) {
-        return Err(ExitCode::from(1));
-    }
+    reporting.gate(&routing.diagnostics)?;
     if matches!(stage, SynthStage::Route) {
-        return Ok((
-            serde_json::to_string_pretty(&routing.scoped),
-            "Routed Placement IR",
-        ));
+        return dump("Routed Placement IR", &routing.scoped);
     }
 
     let delay = compile_delay(&routing.scoped);
-    if report_diagnostics(file, source, lines, &delay.diagnostics) {
-        return Err(ExitCode::from(1));
-    }
+    reporting.gate(&delay.diagnostics)?;
     if matches!(stage, SynthStage::Delay) {
-        return Ok((
-            serde_json::to_string_pretty(&delay.scoped),
-            "Delayed Placement IR",
-        ));
+        return dump("Delayed Placement IR", &delay.scoped);
     }
 
-    let crossing = compile_crossing(&delay.scoped);
-    if report_diagnostics(file, source, lines, &crossing.diagnostics) {
-        return Err(ExitCode::from(1));
-    }
-    match stage {
-        SynthStage::Crossing => Ok((
-            serde_json::to_string_pretty(&crossing.scoped),
-            "Legalized Placement IR",
-        )),
-        SynthStage::Logic
-        | SynthStage::Netlist
-        | SynthStage::Edition
-        | SynthStage::Placement
-        | SynthStage::Route
-        | SynthStage::Delay => {
-            unreachable!("earlier guards return for non-Crossing stages")
-        }
-    }
+    let legalized = compile_legalize(&delay.scoped, Some(&registry));
+    reporting.gate(&legalized.diagnostics)?;
+    reporting.gate(&verify_latency(&legalized.scoped, ir))?;
+    reporting.gate(&verify_truth_and_temporal(&legalized.scoped, ir, &built))?;
+    dump("Legalized Placement IR", &legalized.scoped)
+}
+
+/// A stage's IR as pretty-printed JSON, with the label errors name it by.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "each stage of `dump_stage` returns through it"
+)]
+fn dump(
+    label: &'static str,
+    ir: &impl serde::Serialize,
+) -> Result<(serde_json::Result<String>, &'static str), ExitCode> {
+    Ok((serde_json::to_string_pretty(ir), label))
+}
+
+/// `ir` lowered to the block array for `edition` on `registry`.
+fn built_for(ir: &IntentModule, edition: Edition, registry: &PackView<'_>) -> BlockArrayIr {
+    lower_to_block_array(ir, &resolve(ir, Some(edition)), Some(registry))
 }
 
 /// The spelling clap accepts for `--stage`, for runtime messages.
@@ -202,10 +193,10 @@ fn stage_cli_name(stage: SynthStage) -> &'static str {
         SynthStage::Logic => "logic",
         SynthStage::Netlist => "netlist",
         SynthStage::Edition => "edition",
-        SynthStage::Placement => PlacementStage::Placement.as_str(),
-        SynthStage::Route => PlacementStage::Route.as_str(),
-        SynthStage::Delay => PlacementStage::Delay.as_str(),
-        SynthStage::Crossing => PlacementStage::Crossing.as_str(),
+        SynthStage::Placement => LayoutStage::Placed.as_str(),
+        SynthStage::Route => LayoutStage::Routed.as_str(),
+        SynthStage::Delay => LayoutStage::Delayed.as_str(),
+        SynthStage::Legalize => LayoutStage::Legalized.as_str(),
     }
 }
 
@@ -217,7 +208,7 @@ fn stage_requires_edition(stage: SynthStage) -> bool {
         | SynthStage::Placement
         | SynthStage::Route
         | SynthStage::Delay
-        | SynthStage::Crossing => true,
+        | SynthStage::Legalize => true,
     }
 }
 

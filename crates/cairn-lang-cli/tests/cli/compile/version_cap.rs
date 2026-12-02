@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-use crate::common::{Fixture, assert_stream, cargo_bin, compile_as};
+use crate::common::{Fixture, assert_stream, buildable_row, cargo_bin, compile_as};
 
 /// A struct with one painted floor, so a failure cannot be mistaken for an empty build.
 const BUILD: &str =
@@ -48,14 +48,14 @@ fn a_pinned_check_is_not_held_to_the_floor_the_compile_is_held_to() {
 fn the_refusal_names_the_floor_the_target_and_the_fix() {
     let fixture = Fixture::new(&format!("@requires version>=1.21\n{BUILD}"));
     let stderr = String::from_utf8(compile_as(&fixture, "java", "1.20.4").stderr).expect("utf-8");
-    assert!(stderr.contains("1.21"), "should name the floor: {stderr}");
-    assert!(
-        stderr.contains("1.20.4"),
-        "should name the target: {stderr}",
-    );
-    assert!(
-        stderr.contains("--target"),
-        "should name the flag to change: {stderr}",
+    assert_eq!(
+        stderr,
+        format!(
+            "error[E_VERSION_CAP]: {}:1:1: this file requires version>=1.21 (target 1.20.4).\n  \
+             valid java targets: 1.21, 1.21.4, 26.3\n  \
+             fix: --target 1.21, or lower the `@requires` floor\n",
+            fixture.source().display(),
+        ),
     );
 }
 
@@ -80,7 +80,7 @@ fn an_unsatisfiable_floor_says_so_instead_of_suggesting_a_target() {
         "should say the floor cannot be met: {stderr}",
     );
     assert!(
-        stderr.contains("1.20.4, 1.21, 1.21.4"),
+        stderr.contains("satisfies it: 1.20.4, 1.21, 1.21.4, 26.3, latest\n"),
         "should list what the pack does support: {stderr}",
     );
     assert!(
@@ -221,13 +221,14 @@ fn latest_is_held_to_the_floor_like_any_other_target() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
     assert!(
-        stderr.contains("target 1.21.4"),
+        stderr.contains("target 26.3"),
         "the refusal should name the version `latest` resolved to: {stderr}",
     );
 }
 
 // -- the two editions ------------------------------------------------------
-// Bedrock numbers its releases `1.21.0 / 1.21.40 / 1.21.60`, Java `1.20.4 / 1.21 / 1.21.4`.
+// Bedrock numbers its releases `1.21.0 / 1.21.40 / 1.21.60 / 1.26.60`, Java
+// `1.20.4 / 1.21 / 1.21.4 / 26.3`.
 
 #[test]
 fn a_bedrock_target_is_held_to_the_floor_too() {
@@ -241,12 +242,32 @@ fn a_bedrock_target_is_held_to_the_floor_too() {
         "the candidates have to be the target edition's: {stderr}",
     );
     assert!(
-        stderr.contains("1.21.0, 1.21.40, 1.21.60"),
+        stderr.contains("satisfies it: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest\n"),
         "should list Bedrock's releases: {stderr}",
     );
     assert!(
         !stderr.contains("1.20.4"),
         "1.20.4 is a Java release and does not exist here: {stderr}",
+    );
+}
+
+/// `1.26.60` writes the block-state version `1.21.60` does, and is still the later release.
+#[test]
+fn bedrock_releases_sharing_a_block_state_version_are_ordered_by_release() {
+    let fixture = Fixture::new(&format!("@requires version>=1.26.0\n{BUILD}"));
+    let out = compile_as(&fixture, "bedrock", "1.26.60");
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr),
+    );
+    let below = compile_as(&fixture, "bedrock", "1.21.60");
+    assert_eq!(below.status.code(), Some(1));
+    let stderr = String::from_utf8(below.stderr).expect("utf-8");
+    assert_stream(&stderr, &[(1, 1, "error", "E_VERSION_CAP")]);
+    assert!(
+        stderr.contains("valid bedrock targets: 1.26.60\n"),
+        "{stderr}",
     );
 }
 
@@ -270,7 +291,19 @@ fn a_java_shaped_floor_is_not_evaluated_against_bedrock_numbering() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
     // Not a cap: `--target` is not the thing to change.
-    assert_stream(&stderr, &[(1, 1, "error", "E_REQUIRES_UNORDERABLE")]);
+    assert_eq!(
+        stderr,
+        format!(
+            "error[E_REQUIRES_UNORDERABLE]: {}:1:1: this file requires version>=1.21.4, which \
+             names no bedrock release.\n  \
+             bedrock ships 1.21.0 and then 1.21.20, and nothing between them; Cairn orders \
+             versions by DataVersion and a label that names no release has none\n  \
+             `1.21.4` is a java release; if that is the numbering this floor is written in, say \
+             so\n  \
+             fix: `@requires java version>=1.21.4`, or name a bedrock release\n",
+            fixture.source().display(),
+        ),
+    );
     assert_eq!(
         fixture.artifacts(),
         Vec::<String>::new(),
@@ -428,11 +461,11 @@ fn an_orderable_but_unbuildable_release_is_not_offered_as_a_target() {
     let fixture = Fixture::new(&format!("@requires version>=1.21.11\n{BUILD}"));
     let stderr = String::from_utf8(compile_as(&fixture, "java", "1.21.4").stderr).expect("utf-8");
     assert!(
-        stderr.contains("no supported java target satisfies it"),
-        "{stderr}",
+        stderr.contains("valid java targets: 26.3\n  fix: --target 26.3, or lower"),
+        "the first buildable release above the floor is offered: {stderr}",
     );
     assert!(
-        !stderr.contains("--target 1.21.11") && !stderr.contains("--target 26."),
+        !stderr.contains("--target 1.21.11"),
         "a release the pack cannot build for is not a target: {stderr}",
     );
 }
@@ -691,5 +724,43 @@ fn an_unplaceable_floor_after_a_cap_is_reported_as_unplaceable() {
     assert_the_unplaceable_floor_is_reported_beside_a_cap(
         "@requires version>=1.21.60\n@requires version>=1.21.4\n",
         2,
+    );
+}
+
+/// A `blob` def floored at 1.21.4 and a struct whose one body `place` is written `use=written`,
+/// then edited to `use=set`.
+fn edited_place(written: &str, set: &str) -> Fixture {
+    Fixture::new(&format!(
+        "theme t:\n  slot a -> @oak_planks\n\ndef blob size=1x1:\n  requires version>=1.21.4\n  \
+         fill mat_slot=a from=0,0,0 to=0,0,0\n\nstruct s size=5x5:\n  walls mat_slot=a \
+         height=3\n  place use={written} at=1,1,1\n\nedit place[0] set use={set}\n"
+    ))
+}
+
+#[test]
+fn an_edit_that_sets_a_body_places_use_to_a_floored_def_is_held_to_its_floor() {
+    let fixture = edited_place("table", "blob");
+    let out = compile_as(&fixture, "java", "1.20.4");
+    let stderr = String::from_utf8(out.stderr).expect("utf-8");
+    assert_eq!(out.status.code(), Some(1), "stderr={stderr}");
+    assert_stream(&stderr, &[(5, 3, "error", "E_VERSION_CAP")]);
+    assert_eq!(
+        buildable_row(&fixture),
+        "buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)   Bedrock: none \
+         (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)",
+    );
+}
+
+#[test]
+fn an_edit_that_sets_a_body_places_use_away_from_a_floored_def_frees_its_floor() {
+    let fixture = edited_place("blob", "table");
+    let out = compile_as(&fixture, "java", "1.20.4");
+    let stderr = String::from_utf8(out.stderr).expect("utf-8");
+    assert_eq!(out.status.code(), Some(0), "stderr={stderr}");
+    assert_stream(&stderr, &[(4, 1, "warning", "W_UNUSED_DEF")]);
+    assert_eq!(
+        buildable_row(&fixture),
+        "buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, \
+         1.21.60, 1.26.60",
     );
 }

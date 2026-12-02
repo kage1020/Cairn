@@ -2,26 +2,9 @@
 //! equal list, compared by value and never by source span.
 
 use cairn_lang_core::ast::ValueKind;
-use cairn_lang_core::{DiagnosticCode, Severity, lower, parse, resolve};
+use cairn_lang_core::{DiagnosticCode, Severity};
 
-use crate::common::{codes, diagnose};
-
-/// The `key=value` bindings matching theme selectors injected, for every member of every scope.
-fn selector_extras(source: &str) -> Vec<(String, ValueKind)> {
-    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
-    let ir = lower(&module);
-    resolve(&ir, None)
-        .scopes
-        .values()
-        .flat_map(|scope| scope.members.values())
-        .flat_map(|binding| {
-            binding
-                .selector_extras
-                .iter()
-                .map(|(key, value)| (key.clone(), value.value.kind.clone()))
-        })
-        .collect()
-}
+use crate::common::{codes, diagnose, selector_extras};
 
 const MATCHING: &str = "\
 theme t:
@@ -34,11 +17,10 @@ struct s size=9x7
 
 #[test]
 fn a_list_valued_selector_attribute_matches_the_member_that_carries_it() {
-    // Only the row's own binding, which nothing lowers.
     assert_eq!(
         codes(MATCHING),
-        [DiagnosticCode::IgnoredArgument.as_str()],
-        "a selector that does match must report nothing but its binding",
+        Vec::<&str>::new(),
+        "a selector that does match must report nothing",
     );
 }
 
@@ -89,8 +71,8 @@ struct s size=9x7
 ";
     assert_eq!(
         codes(source),
-        [DiagnosticCode::IgnoredArgument.as_str()],
-        "a nested list should match, leaving only the row's binding to report"
+        Vec::<&str>::new(),
+        "a nested list should match, leaving nothing to report"
     );
 }
 
@@ -105,14 +87,9 @@ theme t:
 struct s size=9x7
   window tags=[a,b] class=small side=front offset=2 y=2 size=2x2 mat_slot=glass
 ";
-    // Each row's binding is reported between them, since nothing lowers either.
     assert_eq!(
         codes(source),
-        vec![
-            DiagnosticCode::IgnoredArgument.as_str(),
-            DiagnosticCode::DuplicateSelector.as_str(),
-            DiagnosticCode::IgnoredArgument.as_str(),
-        ],
+        vec![DiagnosticCode::DuplicateSelector.as_str()]
     );
     let found = diagnose(source);
     let duplicate = found

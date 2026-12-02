@@ -69,6 +69,18 @@ fn dims_index_rejects_out_of_bounds() {
 }
 
 #[test]
+fn dims_position_inverts_index_over_the_whole_volume() {
+    let d = Dims { x: 3, y: 2, z: 4 };
+    for i in 0..d.volume() {
+        let (x, y, z) = d
+            .position(i)
+            .expect("an index inside the volume has a cell");
+        assert_eq!(d.index(x, y, z), Some(i));
+    }
+    assert_eq!(d.position(d.volume()), None);
+}
+
+#[test]
 fn palette_seeds_air_at_index_zero() {
     let p = Palette::new_with_air();
     assert_eq!(p.entries.len(), 1);
@@ -179,6 +191,7 @@ fn canonicalizing_a_block_array_renumbers_the_grid_onto_the_new_slots() {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: "struct::t".to_owned(),
+        derived: Vec::new(),
     };
     array.canonicalize_palette();
     let read: Vec<&str> = array
@@ -206,6 +219,7 @@ fn canonicalizing_leaves_an_index_the_palette_does_not_have_alone() {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: "struct::t".to_owned(),
+        derived: Vec::new(),
     };
     array.canonicalize_palette();
     assert_eq!(array.first_index_outside_palette(), Some((7, 1)));

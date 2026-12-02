@@ -5,6 +5,11 @@
 //! inward along x and z.
 
 mod args;
+mod attach;
+mod constraint;
+mod entity;
+mod geometry;
+mod joins;
 mod lower;
 mod material;
 mod openings;
@@ -16,15 +21,31 @@ mod wall_column;
 use indexmap::IndexMap;
 use serde::Serialize;
 
-pub use lower::{BUILTIN_BLOCK_IDS, findings_without_target, lower_to_block_array};
+pub use attach::{AttachError, LaidBlock, LaidEntity};
+pub use constraint::{Constraint, Contents, EntityBox, Support, Vertical};
+pub use entity::{
+    Billboard, Enchantment, Entity, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
+};
+pub use geometry::{Bbox, MemberGeometry};
+pub use joins::{Compass, Covers, Face, Faces, JoinKind, Joins};
+pub use lower::{
+    BUILTIN_BLOCK_IDS, findings_under_guards, findings_without_target, lower_to_block_array,
+};
 pub use material::{
-    BlockIdSet, IdOrigin, MaterialDeferred, TargetRegistry, UnknownId, resolve_block_state,
+    AbsentConcept, AbsentEntity, BlockIdSet, DeclaredElsewhere, DomainFault, EditionTables,
+    IdOrigin, IdStanding, MaterialDeferred, OutOfDomain, PaintingLookup, PaintingVariant,
+    StateDomain, TargetRegistry, UnknownId, UnmappedState, bound_canonical_tokens,
+    resolve_block_state,
 };
 pub use roof::is_stair;
 // `port_world_position` stays private: it needs the wall column the body was lowered against.
 
 use crate::diagnostic::Diagnostic;
-use crate::ids::{PlaceId, SiteName, WalkwayEndpoint, WalkwayScopeKey};
+use crate::error::Span;
+use crate::ids::{
+    PlaceId, SiteName, WalkwayEndpoint, WalkwayScopeKey, artifact_stem, walkway_artifact_stem,
+};
+use crate::intent::{MemberAddress, MemberRole, Size, role_of};
 
 /// Lowered block-array IR for a whole [`crate::intent::IntentModule`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -37,6 +58,10 @@ pub struct BlockArrayIr {
     /// Walkway metadata per `connect`; each walkway's array sits in [`Self::structures`].
     #[serde(skip_serializing_if = "IndexMap::is_empty")]
     pub walkways: IndexMap<WalkwayScopeKey, Walkway>,
+    /// Each struct and place body's members that own a cell once it is painted, in the order of
+    /// the first cell each owns, keyed like [`Self::structures`]; a walkway has no entry.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub members: IndexMap<String, Vec<ResolvedMember>>,
     /// Lowering's findings, apart from the resolver's.
     #[serde(skip)]
     pub diagnostics: Vec<Diagnostic>,
@@ -57,6 +82,27 @@ pub struct Walkway {
     pub footprint: Footprint,
     /// Canonical id of the path material, e.g. `minecraft:gravel`.
     pub path_material: String,
+    /// Byte range of the `connect` row that laid it.
+    #[serde(skip)]
+    pub span: Span,
+}
+
+impl BlockArrayIr {
+    /// The file name, without extension, the [`Self::structures`] entry `scope` is written to.
+    #[must_use]
+    pub fn artifact_stem(&self, scope: &str) -> String {
+        self.walkways
+            .get(scope)
+            .map_or_else(|| artifact_stem(scope), Walkway::artifact_stem)
+    }
+}
+
+impl Walkway {
+    /// The file name, without extension, this walkway is written to.
+    #[must_use]
+    pub fn artifact_stem(&self) -> String {
+        walkway_artifact_stem(&self.site, &self.from, &self.to)
+    }
 }
 
 /// One resolved `place` line from a `site` block.
@@ -86,14 +132,92 @@ pub struct BlockArray {
     pub palette: Palette,
     /// Palette indices in `(y, z, x)` order, as [`Dims::index`] lays them out.
     pub voxels: Vec<PaletteIndex>,
-    /// Block entities on the grid; always empty, as no member lowers to one.
+    /// Block entities on the grid, each beside the block that keeps it, in the order of their
+    /// cells, as [`Dims::index`] lays them out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub block_entities: Vec<BlockEntity>,
-    /// Free entities; always empty, like [`Self::block_entities`].
+    /// The entities the body's members place, in the order of their cells, as [`Dims::index`]
+    /// lays them out, and in line order within one cell.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<Entity>,
     /// The [`crate::resolve::Resolution`] key this volume was lowered from (`struct::cottage`).
     pub source_scope: String,
+    /// Per palette slot, the state keys the lowering derived at every cell that holds it, which
+    /// no member wrote there (`spec/blockstate` "Connections"); a slot past the end derived none.
+    #[serde(skip)]
+    pub derived: Vec<Vec<String>>,
+}
+
+/// One member's `resolved_state`, each block state its cells hold as the lowering's target
+/// resolved them (`spec/blockstate` "`intent_state` and `resolved_state`"), and its geometry.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResolvedMember {
+    /// The keyword the member was written with.
+    pub role: String,
+    /// The member's `id=`, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The member's address in the body it was written in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<MemberAddress>,
+    /// Each block state the member resolved to, in the order its first cell is laid out.
+    pub resolved_state: Vec<ResolvedBlock>,
+    /// Where the member sits and what it occupies (`spec/entities` "Anchor conventions").
+    pub geometry: MemberGeometry,
+    /// Byte range of the member's own line.
+    #[serde(skip)]
+    pub span: Span,
+}
+
+impl ResolvedMember {
+    /// Whether the member is a `raw_block` or `raw_fill`, whose block id is written as given
+    /// (`spec/materials-themes` "Raw blocks").
+    #[must_use]
+    pub fn is_raw(&self) -> bool {
+        matches!(
+            role_of(&self.role),
+            MemberRole::RawBlock | MemberRole::RawFill
+        )
+    }
+}
+
+/// One block state a member resolved to, and the cells that hold it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResolvedBlock {
+    /// The state, as the palette holds it.
+    pub state: BlockState,
+    /// The cells, as runs along `x`, in [`Dims::index`] order.
+    pub runs: Vec<CellRun>,
+}
+
+impl ResolvedBlock {
+    /// Each cell, `(x, y, z)`, in [`Dims::index`] order.
+    pub fn cells(&self) -> impl Iterator<Item = (u32, u32, u32)> + '_ {
+        self.runs.iter().flat_map(|run| {
+            let (x, y, z) = run.from;
+            (x..x + run.len).map(move |x| (x, y, z))
+        })
+    }
+
+    /// Add `cell`, which follows every cell held so far in [`Dims::index`] order.
+    fn push(&mut self, cell: (u32, u32, u32)) {
+        let (x, y, z) = cell;
+        match self.runs.last_mut() {
+            Some(run) if run.from.1 == y && run.from.2 == z && run.from.0 + run.len == x => {
+                run.len += 1;
+            }
+            _ => self.runs.push(CellRun { from: cell, len: 1 }),
+        }
+    }
+}
+
+/// `len` cells along `x` from `from`, `(x, y, z)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CellRun {
+    /// The run's first cell.
+    pub from: (u32, u32, u32),
+    /// How many cells the run holds, one or more.
+    pub len: u32,
 }
 
 /// Voxel extents of a [`BlockArray`].
@@ -117,6 +241,14 @@ pub struct Footprint {
 }
 
 impl Footprint {
+    /// The footprint a `size=WxH` covers, `W` east to west and `H` north to south.
+    pub(crate) const fn of_size(size: &Size) -> Self {
+        Self {
+            x: size.w.get(),
+            z: size.h.get(),
+        }
+    }
+
     /// The [`Dims`] of this footprint, one block high.
     #[must_use]
     pub fn to_dims_y1(self) -> Dims {
@@ -130,6 +262,10 @@ impl Footprint {
 
 /// Largest voxel volume the lowering pass builds for one scope: a 256-cube.
 pub const MAX_STRUCTURE_VOLUME: usize = 256 * 256 * 256;
+
+/// The `origin=` value that marks a raw member `cairn import` wrote (`spec/materials-themes` "Raw
+/// blocks").
+pub const IMPORTED_ORIGIN: &str = "imported";
 
 const _: () = assert!(
     crate::block_array::walkway::ROUTE_AREA_CAP <= MAX_STRUCTURE_VOLUME as u64,
@@ -169,6 +305,21 @@ impl Dims {
         let row = (y as usize) * (self.z as usize) + (z as usize);
         Some(row * (self.x as usize) + (x as usize))
     }
+
+    /// The `(x, y, z)` cell at `index`, the inverse of [`Self::index`]; `None` past the volume.
+    #[must_use]
+    pub fn position(self, index: usize) -> Option<(u32, u32, u32)> {
+        if index >= self.volume() {
+            return None;
+        }
+        let index = u64::try_from(index).ok()?;
+        let (width, depth) = (u64::from(self.x), u64::from(self.z));
+        Some((
+            u32::try_from(index % width).ok()?,
+            u32::try_from(index / width / depth).ok()?,
+            u32::try_from(index / width % depth).ok()?,
+        ))
+    }
 }
 
 /// Index into a [`Palette`]; [`Self::AIR`] (`0`) is reserved for air.
@@ -182,7 +333,7 @@ impl PaletteIndex {
 }
 
 impl BlockArray {
-    /// Put the palette in canonical order and renumber the grid onto it.
+    /// Put the palette in canonical order and renumber the grid and [`Self::derived`] onto it.
     ///
     /// A voxel outside the palette keeps its index, for [`Self::first_index_outside_palette`].
     pub fn canonicalize_palette(&mut self) {
@@ -192,6 +343,19 @@ impl BlockArray {
                 *index = *moved;
             }
         }
+        if self.derived.is_empty() {
+            return;
+        }
+        let mut derived = vec![Vec::new(); self.palette.entries.len()];
+        for (old, keys) in std::mem::take(&mut self.derived).into_iter().enumerate() {
+            if let Some(moved) = remap.get(old) {
+                derived[usize::from(moved.0)] = keys;
+            }
+        }
+        while derived.last().is_some_and(Vec::is_empty) {
+            derived.pop();
+        }
+        self.derived = derived;
     }
 
     /// The first voxel index that is not a slot of [`Self::palette`], as `(index, palette len)`.
@@ -203,6 +367,16 @@ impl BlockArray {
             .map(|index| index.0)
             .find(|index| usize::from(*index) >= len)
             .map(|index| (index, len))
+    }
+
+    /// The first block entity on no voxel of [`Self::dims`].
+    #[must_use]
+    pub fn first_block_entity_outside(&self) -> Option<&BlockEntity> {
+        self.block_entities.iter().find(|entity| {
+            self.dims
+                .index(entity.pos.0, entity.pos.1, entity.pos.2)
+                .is_none()
+        })
     }
 }
 
@@ -337,6 +511,13 @@ impl BlockState {
     /// Canonical Minecraft id for the air block.
     pub const AIR_ID: &'static str = "minecraft:air";
 
+    /// The ids a cell holds no block at: [`Self::AIR_ID`], cave air and void air.
+    pub const AIR_IDS: [&'static str; 3] =
+        ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
+
+    /// Canonical Minecraft id for water, which a water `fill` pours.
+    pub const WATER_ID: &'static str = "minecraft:water";
+
     /// The [`Self::AIR_ID`] state, with no properties.
     #[must_use]
     pub fn air() -> Self {
@@ -377,22 +558,163 @@ impl BlockState {
     }
 }
 
-/// A block entity on the grid, without its NBT payload.
+/// A block entity on the grid: what its block keeps beside its state, which each writer saves in
+/// its own edition's shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlockEntity {
     /// Voxel coordinate the block entity sits at.
     pub pos: (u32, u32, u32),
-    /// Block entity id, e.g. `minecraft:chest`.
-    pub id: String,
+    /// What the block entity holds.
+    #[serde(flatten)]
+    pub data: BlockEntityData,
 }
 
-/// An entity (frames, paintings, item displays, ...), without its payload.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Entity {
-    /// World-space coordinate the entity sits at.
-    pub pos: (f64, f64, f64),
-    /// Entity id, e.g. `minecraft:item_frame`.
-    pub id: String,
+/// What a [`BlockEntity`] holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BlockEntityData {
+    /// Integer fields under a Java block entity id, as a circuit comparator keeps its
+    /// `OutputSignal` under `minecraft:comparator`.
+    Fields {
+        /// Block entity id, e.g. `minecraft:comparator`.
+        id: String,
+        /// Integer fields of its payload.
+        #[serde(skip_serializing_if = "IndexMap::is_empty")]
+        fields: IndexMap<String, i32>,
+    },
+    /// A sign's two faces (`spec/entities` "Block entities").
+    Sign {
+        /// The face toward the way the sign faces, which its `text=` writes.
+        front: SignText,
+        /// The face its `back=` writes.
+        back: SignText,
+    },
+    /// One half of a bed, with the dye of the dyed bed its block is or its token stands for.
+    Bed {
+        /// The dye; `None` for a bed whose block names none and no dyed token names.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        color: Option<DyeColor>,
+    },
+    /// The `nbt={...}` compound a `raw_block` writes, as written, which a writer saves as given.
+    Nbt {
+        /// The compound's text.
+        compound: String,
+    },
+}
+
+/// One of the sixteen dye colours, serialized as its name, such as `light_blue`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DyeColor {
+    /// White, the game's dye 0.
+    White,
+    /// Orange, the game's dye 1.
+    Orange,
+    /// Magenta, the game's dye 2.
+    Magenta,
+    /// Light blue, the game's dye 3.
+    LightBlue,
+    /// Yellow, the game's dye 4.
+    Yellow,
+    /// Lime, the game's dye 5.
+    Lime,
+    /// Pink, the game's dye 6.
+    Pink,
+    /// Gray, the game's dye 7.
+    Gray,
+    /// Light gray, the game's dye 8.
+    LightGray,
+    /// Cyan, the game's dye 9.
+    Cyan,
+    /// Purple, the game's dye 10.
+    Purple,
+    /// Blue, the game's dye 11.
+    Blue,
+    /// Brown, the game's dye 12.
+    Brown,
+    /// Green, the game's dye 13.
+    Green,
+    /// Red, the game's dye 14.
+    Red,
+    /// Black, the game's dye 15.
+    Black,
+}
+
+impl DyeColor {
+    /// Every dye colour, in the order the game numbers them.
+    pub const ALL: [Self; 16] = [
+        Self::White,
+        Self::Orange,
+        Self::Magenta,
+        Self::LightBlue,
+        Self::Yellow,
+        Self::Lime,
+        Self::Pink,
+        Self::Gray,
+        Self::LightGray,
+        Self::Cyan,
+        Self::Purple,
+        Self::Blue,
+        Self::Brown,
+        Self::Green,
+        Self::Red,
+        Self::Black,
+    ];
+
+    /// Its name, such as `light_blue`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::White => "white",
+            Self::Orange => "orange",
+            Self::Magenta => "magenta",
+            Self::LightBlue => "light_blue",
+            Self::Yellow => "yellow",
+            Self::Lime => "lime",
+            Self::Pink => "pink",
+            Self::Gray => "gray",
+            Self::LightGray => "light_gray",
+            Self::Cyan => "cyan",
+            Self::Purple => "purple",
+            Self::Blue => "blue",
+            Self::Brown => "brown",
+            Self::Green => "green",
+            Self::Red => "red",
+            Self::Black => "black",
+        }
+    }
+
+    /// The dye named `name`, such as `light_blue`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|dye| dye.name() == name)
+    }
+}
+
+/// The most lines a face of a sign holds.
+pub const SIGN_FACE_LINES: usize = 4;
+
+/// One face of a sign.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SignText {
+    /// Its lines, top first.
+    lines: Vec<String>,
+    /// Whether the text glows.
+    pub glowing: bool,
+}
+
+impl SignText {
+    /// A face of `lines`, top first; `None` for more than [`SIGN_FACE_LINES`].
+    #[must_use]
+    pub fn new(lines: Vec<String>, glowing: bool) -> Option<Self> {
+        (lines.len() <= SIGN_FACE_LINES).then_some(Self { lines, glowing })
+    }
+
+    /// Its lines, top first, at most [`SIGN_FACE_LINES`].
+    #[must_use]
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
 }
 
 #[cfg(test)]

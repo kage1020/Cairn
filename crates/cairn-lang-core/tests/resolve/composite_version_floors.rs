@@ -31,6 +31,33 @@ fn render(floors: Vec<VersionFloor>) -> Vec<(String, FloorOrigin)> {
         .collect()
 }
 
+/// [`floors`] for Java, each beside the `edit` lines its notes point at.
+fn floors_and_edits(source: &str) -> Vec<(String, FloorOrigin, Vec<&str>)> {
+    declared_version_floors(
+        &parse(source).expect("the fixtures all parse"),
+        Edition::Java,
+    )
+    .into_iter()
+    .map(|floor| {
+        let edits = floor
+            .edits
+            .iter()
+            .map(|span| &source[span.clone()])
+            .collect();
+        (floor.version, floor.origin, edits)
+    })
+    .collect()
+}
+
+/// `blob`, floored at 1.21.4, as the only floor, its notes at `edits`.
+fn blob_floor(edits: &[&'static str]) -> Vec<(String, FloorOrigin, Vec<&'static str>)> {
+    vec![(
+        "1.21.4".to_owned(),
+        FloorOrigin::Def("blob".to_owned()),
+        edits.to_vec(),
+    )]
+}
+
 /// A theme, a def that declares a floor, and a site that places it.
 const PLACED: &str = "\
 theme medieval:
@@ -64,6 +91,128 @@ fn the_header_and_the_parts_are_folded_together() {
             ("1.21.4".to_owned(), FloorOrigin::Def("cottage".to_owned())),
         ],
     );
+}
+
+#[test]
+fn a_struct_s_place_inherits_the_floor_of_the_def_it_builds() {
+    let source = "\
+def blob size=1x1:
+  requires version>=1.21.4
+  fill mat_slot=a from=0,0,0 to=0,0,0
+
+struct s size=5x5
+  walls mat_slot=a height=3
+  place use=blob at=1,1,1
+";
+    assert_eq!(
+        floors(source, Edition::Java),
+        vec![("1.21.4".to_owned(), FloorOrigin::Def("blob".to_owned()))],
+    );
+}
+
+#[test]
+fn a_def_placed_in_a_placed_def_lends_its_floor_and_one_in_an_unplaced_def_does_not() {
+    let source = "\
+theme medieval:
+  slot wall -> @oak_planks
+
+def blob size=1x1:
+  requires version>=1.21.4
+  fill mat_slot=wall from=0,0,0 to=0,0,0
+
+def cottage size=5x5:
+  walls mat_slot=wall height=3
+  place use=blob at=1,1,1
+
+def shed size=5x5:
+  walls mat_slot=wall height=3
+  place use=blob at=1,1,1
+
+site hamlet:
+  place id=a use=cottage theme=medieval at=origin
+";
+    assert_eq!(
+        floors(source, Edition::Java),
+        vec![("1.21.4".to_owned(), FloorOrigin::Def("blob".to_owned()))],
+    );
+    // Only `shed`, which no site places, places `blob` now.
+    let unplaced = source.replacen("  place use=blob at=1,1,1\n", "", 1);
+    assert_eq!(floors(&unplaced, Edition::Java), vec![]);
+}
+
+/// A `blob` def floored at 1.21.4 and a `table` def with none.
+const BLOB_AND_TABLE: &str = "\
+theme t:
+  slot a -> @oak_planks
+
+def blob size=1x1:
+  requires version>=1.21.4
+  fill mat_slot=a from=0,0,0 to=0,0,0
+
+def table size=1x1:
+  fill mat_slot=a from=0,0,0 to=0,0,0
+";
+
+#[test]
+fn a_site_placed_def_lends_the_floor_of_the_def_an_edit_moves_its_body_place_to() {
+    let source = format!(
+        "{BLOB_AND_TABLE}\ndef cottage size=5x5:\n  walls mat_slot=a height=3\n  place id=p \
+         use=table at=1,1,1\n\nsite hamlet:\n  place id=a use=cottage theme=t at=origin\n\nedit \
+         place[id=p] set use=blob\n"
+    );
+    assert_eq!(
+        floors_and_edits(&source),
+        blob_floor(&["edit place[id=p] set use=blob"])
+    );
+}
+
+#[test]
+fn a_place_under_a_level_lends_the_floor_of_the_def_an_edit_moves_it_to() {
+    let source = format!(
+        "{BLOB_AND_TABLE}\nstruct s size=5x5\n  walls mat_slot=a height=6\n  level id=up y=4\n    \
+         place id=p use=table at=1,1,0\n\nedit place[id=p] set use=blob\n"
+    );
+    assert_eq!(
+        floors_and_edits(&source),
+        blob_floor(&["edit place[id=p] set use=blob"])
+    );
+}
+
+#[test]
+fn the_last_edit_to_set_a_places_use_decides_the_def_it_lends() {
+    let struct_with = |edits: &str| {
+        format!(
+            "{BLOB_AND_TABLE}\nstruct s size=5x5\n  walls mat_slot=a height=3\n  place id=p \
+             use=table at=1,1,1\n\n{edits}"
+        )
+    };
+    let to_table = struct_with("edit place[id=p] set use=blob\nedit place[id=p] set use=table\n");
+    assert_eq!(floors_and_edits(&to_table), vec![]);
+    let to_blob = struct_with("edit place[id=p] set use=table\nedit place[id=p] set use=blob\n");
+    assert_eq!(
+        floors_and_edits(&to_blob),
+        blob_floor(&["edit place[id=p] set use=blob"])
+    );
+}
+
+#[test]
+fn a_struct_s_place_binds_no_theme_by_its_theme_argument() {
+    let source = "\
+theme oak:
+  slot wall -> @oak_planks
+
+theme fancy:
+  requires version>=1.21.4
+  slot wall -> @cherry_planks
+
+def blob size=1x1:
+  fill mat_slot=wall from=0,0,0 to=0,0,0
+
+struct s size=5x5
+  walls mat_slot=wall height=3
+  place use=blob theme=fancy at=1,1,1
+";
+    assert_eq!(floors(source, Edition::Java), vec![]);
 }
 
 #[test]
@@ -117,6 +266,21 @@ struct keep size=5x5
             FloorOrigin::Theme("medieval".to_owned()),
         )],
     );
+}
+
+#[test]
+fn a_part_floor_may_name_a_date_based_pre_release() {
+    for label in ["26.3-rc-1", "26.3-pre-1", "26.3-snapshot-1"] {
+        let source = format!(
+            "theme medieval:\n  requires java version>={label}\n  slot wall -> @oak_planks\n\n\
+             struct keep size=5x5\n  walls mat_slot=wall height=3\n"
+        );
+        assert_eq!(codes(&source), Vec::<&str>::new(), "{label}");
+        assert_eq!(
+            floors(&source, Edition::Java),
+            vec![(label.to_owned(), FloorOrigin::Theme("medieval".to_owned()))],
+        );
+    }
 }
 
 #[test]

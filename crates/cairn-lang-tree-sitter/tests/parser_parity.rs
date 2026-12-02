@@ -4,7 +4,8 @@
 
 use std::fmt::Write as _;
 
-use cairn_lang_core::logic_library::{LogicPrimitive, Notation};
+use cairn_lang_core::lex::MAX_NBT_DEPTH;
+use cairn_lang_core::logic_library::{CallSignature, LogicPrimitive, Notation};
 use cairn_lang_core::{MAX_EXPR_DEPTH, MAX_NESTING_DEPTH};
 use tree_sitter::Parser;
 
@@ -225,6 +226,11 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "theme t:\n  front -> mat=@oak\n",
         Reject,
     ),
+    (
+        "selector_chained_filters",
+        "theme t:\n  window[class=a][level=b] -> f=@oak\n",
+        Accept,
+    ),
     ("selector_no_arrow", "theme t:\n  front[side=x]\n", Reject),
     (
         "selector_dotted_tail",
@@ -232,6 +238,83 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("theme_no_body", "theme empty:\n", Accept),
+    // -- edit lines ----------------------------------------------------
+    (
+        "edit_selector",
+        "edit window[class=vent] set shape=arch\n",
+        Accept,
+    ),
+    (
+        "edit_chained_selector",
+        "edit window[class=vent][level=floor2] set shape=arch\n",
+        Accept,
+    ),
+    (
+        "edit_empty_selector",
+        "edit window[] set shape=arch\n",
+        Accept,
+    ),
+    (
+        "edit_address",
+        "edit window@front[0] set mat_slot=accent\n",
+        Accept,
+    ),
+    (
+        "edit_address_no_side",
+        "edit roof[0] set overhang=2\n",
+        Accept,
+    ),
+    (
+        "edit_nested_address",
+        "edit level[1].door@inside.back[0] set side=front at=center\n",
+        Accept,
+    ),
+    (
+        "edit_between_items",
+        "struct s size=3x3\n  window side=front\n\nedit window@front[0] set y=2\n\nstruct t size=3x3\n  floor mat_slot=f\n",
+        Accept,
+    ),
+    (
+        "edit_before_a_header",
+        "edit window[0] set y=2\n@cairn 2026.06\n",
+        Reject,
+    ),
+    // Under a body the word is a member keyword, which `check` refuses as unknown.
+    (
+        "edit_indented",
+        "struct s size=3x3\n  edit window side=front\n",
+        Accept,
+    ),
+    ("edit_no_set", "edit window[0] shape=arch\n", Reject),
+    ("edit_sets_nothing", "edit window[0] set\n", Reject),
+    ("edit_set_positional", "edit window[0] set arch\n", Reject),
+    ("edit_bare_keyword", "edit window set shape=arch\n", Reject),
+    (
+        "edit_address_no_index",
+        "edit window@front set shape=arch\n",
+        Reject,
+    ),
+    (
+        "edit_address_word_index",
+        "edit window@front[x] set shape=arch\n",
+        Reject,
+    ),
+    (
+        "edit_address_trailing_dot",
+        "edit window[0]. set y=1\n",
+        Reject,
+    ),
+    (
+        "edit_side_trailing_dot",
+        "edit window@inside.[0] set y=1\n",
+        Reject,
+    ),
+    (
+        "edit_address_then_selector",
+        "edit level[0].window[class=a] set y=1\n",
+        Reject,
+    ),
+    ("edit_no_target", "edit set y=1\n", Reject),
     // -- member-level version floors ----------------------------------
     // `spec/versioning-editions` "Fail-loud and minimum-version inference" gives only `def` and
     // `theme` one. Its expression is opaque, so these pin where the line may stand.
@@ -305,6 +388,36 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  level y=0\n    floor mat_slot=f\n",
         Accept,
     ),
+    (
+        "column_series",
+        "struct s size=9x3\n  column at=1,0,1 height=3 repeat=3 step=3,0,0\n",
+        Accept,
+    ),
+    (
+        "column_height_without_value",
+        "struct s size=9x3\n  column at=1,0,1 height=\n",
+        Reject,
+    ),
+    (
+        "arch_with_axis",
+        "struct s size=9x3\n  arch from=2,1,0 to=4,2,0 axis=x\n",
+        Accept,
+    ),
+    (
+        "window_arched",
+        "struct s size=9x3\n  window side=front y=1 offset=2 size=3x2 shape=arch\n",
+        Accept,
+    ),
+    (
+        "place_in_a_body",
+        "struct s size=9x7\n  place use=fireplace at=inside.back offset=3 y=1\n  place use=chair at=2,1,3 facing=east\n",
+        Accept,
+    ),
+    (
+        "place_in_a_body_facing_without_value",
+        "struct s size=9x7\n  place use=chair at=2,1,3 facing=\n",
+        Reject,
+    ),
     // Both accept it either way; only the depth comparison sees where the rows land.
     (
         "blank_line_before_a_grouping_member",
@@ -348,6 +461,22 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  floor a=[[1,2],[3]]\n",
         Accept,
     ),
+    (
+        "member_string_list",
+        "struct s size=3x3\n  sign at=1,0,1 text=[\"The Inn\", \"C:\\rooms\"] back=\"x\"\n",
+        Accept,
+    ),
+    // Which kinds a list holds is the member's to judge, so the parsers take any.
+    (
+        "member_mixed_list",
+        "struct s size=3x3\n  sign at=1,0,1 text=[\"a\", 4, b]\n",
+        Accept,
+    ),
+    (
+        "member_string_list_unterminated",
+        "struct s size=3x3\n  sign at=1,0,1 text=[\"a\", \"b]\n",
+        Reject,
+    ),
     // The arrow sits inside the argument loop, so arguments may follow it.
     (
         "member_arrow_then_args",
@@ -369,6 +498,124 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
     (
         "site_header_args",
         "site s size=3x3\n  place id=a\n",
+        Reject,
+    ),
+    (
+        "theme_header_args",
+        "theme t dark=1:\n  slot a -> @b\n",
+        Reject,
+    ),
+    // -- bare values on the lines that are not members ---------------
+    (
+        "struct_header_dropped_equals",
+        "struct s size 3x3\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "def_header_dropped_equals",
+        "def d size 3x3:\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "header_bare_value_before_an_argument",
+        "struct s 9x7 size=3x3 tall:\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "slot_row_bare_value",
+        "theme t:\n  slot a -> @b @c\n",
+        Accept,
+    ),
+    (
+        "slot_row_bare_string_boolean_and_integer",
+        "theme t:\n  slot a -> @b \"s\" true 3\n",
+        Accept,
+    ),
+    ("slot_row_args", "theme t:\n  slot a -> @b c=1\n", Reject),
+    // A bare word may name a member form, which takes its keys after it.
+    (
+        "slot_row_member_form_args",
+        "theme t:\n  slot a -> text_display billboard=center scale=2.0\n",
+        Accept,
+    ),
+    (
+        "slot_row_member_form_bare_value",
+        "theme t:\n  slot a -> sign 2 glowing=true\n",
+        Accept,
+    ),
+    (
+        "slot_row_member_form_nbt",
+        "theme t:\n  slot a -> sign nbt={a:1}\n",
+        Accept,
+    ),
+    (
+        "slot_row_string_args",
+        "theme t:\n  slot a -> \"b\" c=1\n",
+        Reject,
+    ),
+    (
+        "slot_row_dotted_args",
+        "theme t:\n  slot a -> b.c d=1\n",
+        Reject,
+    ),
+    (
+        "selector_rule_dropped_equals",
+        "theme t:\n  window[side=front] -> mat_slot glass\n",
+        Accept,
+    ),
+    (
+        "selector_rule_bare_value_among_bindings",
+        "theme t:\n  window[side=front] -> a=1 [b] c=@d\n",
+        Accept,
+    ),
+    (
+        "assert_truth_bare_value",
+        "struct s size=3x3\n  assert truth(a.b -> c.d) { 0 -> 1 } strict\n",
+        Accept,
+    ),
+    (
+        "assert_always_bare_value",
+        "struct s size=3x3\n  assert always(a.b -> eventually c.d within 4) twice\n",
+        Accept,
+    ),
+    (
+        "assert_latency_bare_values",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4 ticks 2\n",
+        Accept,
+    ),
+    (
+        "assert_latency_args",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4 ticks=2\n",
+        Reject,
+    ),
+    (
+        "logic_dropped_equals",
+        "struct s size=3x3\n  logic s.out a.b and not c.d\n",
+        Accept,
+    ),
+    (
+        "logic_dropped_equals_before_a_call",
+        "struct s size=3x3\n  logic s.out latch(set=a.b, reset=c.d)\n",
+        Accept,
+    ),
+    (
+        "logic_dropped_equals_before_parentheses",
+        "struct s size=3x3\n  logic s.out (a.b or c.d)\n",
+        Accept,
+    ),
+    (
+        "logic_name_alone",
+        "struct s size=3x3\n  logic s.out\n",
+        Reject,
+    ),
+    (
+        "logic_dropped_equals_before_an_infix_primitive",
+        "struct s size=3x3\n  logic s.out or a.b\n",
+        Reject,
+    ),
+    (
+        "logic_dropped_equals_before_an_integer",
+        "struct s size=3x3\n  logic s.out 3\n",
         Reject,
     ),
     (
@@ -463,15 +710,62 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  logic s.out = a.b and c.not\n",
         Accept,
     ),
+    // `mux` is a keyword where an operand may start, though a dotted name may end in it.
+    (
+        "logic_call_heads_a_dotted_name",
+        "struct s size=3x3\n  logic s.out = a.b and mux.x\n",
+        Reject,
+    ),
+    (
+        "logic_call_ends_a_dotted_name",
+        "struct s size=3x3\n  logic s.out = a.b and c.mux\n",
+        Accept,
+    ),
+    (
+        "logic_call_without_parentheses",
+        "struct s size=3x3\n  logic s.out = mux\n",
+        Reject,
+    ),
+    // An operand's name is a word only where a call names one, so a signal may be called it.
+    (
+        "logic_call_operand_names_as_signals",
+        "struct s size=3x3\n  logic s.out = mux(sel=sel.x, a=a, b=b.sel)\n",
+        Accept,
+    ),
+    (
+        "logic_call_operand_names_elsewhere",
+        "struct s size=3x3\n  walls sel=1 a=2 b=3\n",
+        Accept,
+    ),
+    (
+        "logic_call_infix_as_operand",
+        "struct s size=3x3\n  logic s.out = mux(sel=xor, a=c.d, b=e.f)\n",
+        Reject,
+    ),
+    (
+        "logic_call_spaced",
+        "struct s size=3x3\n  logic s.out = mux( sel = a.b ,a=c.d,b=e.f )\n",
+        Accept,
+    ),
+    (
+        "logic_call_space_before_parenthesis",
+        "struct s size=3x3\n  logic s.out = mux (sel=a.b, a=c.d, b=e.f)\n",
+        Accept,
+    ),
+    (
+        "logic_macro_call",
+        "struct s size=3x3\n  logic s.out = pulse(sig.ring, 4)\n",
+        Accept,
+    ),
     // What the library does not hold, and two operands with no infix primitive between them.
     (
         "logic_word_the_library_lacks",
-        "struct s size=3x3\n  logic s.out = sig.a xor sig.b\n",
+        "struct s size=3x3\n  logic s.out = sig.a xnor sig.b\n",
         Reject,
     ),
     (
         "logic_call",
-        "struct s size=3x3\n  logic s.out = pulse(sig.ring, 4)\n",
+        "struct s size=3x3\n  logic s.out = toggle(sig.ring)\n",
         Reject,
     ),
     (
@@ -755,6 +1049,65 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  assert always(a.b -> eventually c.d)\n",
         Reject,
     ),
+    (
+        "latency_bound",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4\n",
+        Accept,
+    ),
+    (
+        "latency_bare_names",
+        "struct s size=3x3\n  assert latency(a -> b) <= 0\n",
+        Accept,
+    ),
+    (
+        "latency_lower_bound",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) >= 4\n",
+        Reject,
+    ),
+    (
+        "latency_strict_bound",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) < 4\n",
+        Reject,
+    ),
+    (
+        "latency_no_bound",
+        "struct s size=3x3\n  assert latency(a.b -> c.d)\n",
+        Reject,
+    ),
+    (
+        "latency_negative_bound",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= -1\n",
+        Reject,
+    ),
+    (
+        "latency_two_sources",
+        "struct s size=3x3\n  assert latency(a.b, e.f -> c.d) <= 4\n",
+        Reject,
+    ),
+    // A macro's name is a keyword only where an operand starts.
+    (
+        "macro_names_a_signal",
+        "struct s size=3x3\n  logic sig.delay = sig.counter or sig.latch\n",
+        Accept,
+    ),
+    // At the head of an operand it is the primitive, which `.` cannot follow.
+    (
+        "macro_heads_no_signal",
+        "struct s size=3x3\n  logic sig.x = latch.pulse\n",
+        Reject,
+    ),
+    (
+        "macro_name_as_a_value",
+        "struct s size=3x3\n  floor at=counter mat=edge_rising\n",
+        Accept,
+    ),
+    // `latency` is a keyword only after `assert`, so a signal may still be named for it.
+    (
+        "latency_names_a_signal",
+        "struct s size=3x3\n  logic sig.latency = a.b\n  \
+         assert latency(latency.in -> sig.latency) <= 1\n",
+        Accept,
+    ),
     // -- literals ------------------------------------------------------
     (
         "size_leading_zero",
@@ -766,27 +1119,21 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "theme t:\n  slot a-b -> @c\n",
         Reject,
     ),
-    // A header refuses any trailing token; `size_with_a_third_extent` is where the size rule is.
+    // A header keeps a bare value after its arguments, as a member line does.
     (
-        "a_header_refuses_a_trailing_token",
-        "struct s size=2x2x9\n  floor a=1\n",
-        Reject,
-    ),
-    (
-        "a_header_refuses_a_trailing_token_whatever_it_is",
+        "a_header_keeps_a_trailing_bare_value",
         "struct s size=2x2 junk\n  floor a=1\n",
-        Reject,
+        Accept,
     ),
     (
         "size_spaced",
         "struct s size=9 x 7\n  floor mat_slot=f\n",
-        Reject,
+        Accept,
     ),
-    // Refused left of the separator, which is scanned before any run of spaces.
     (
         "size_space_before_x",
         "struct s size=9 x7\n  floor mat_slot=f\n",
-        Reject,
+        Accept,
     ),
     // No size at all: an `x` with no digit behind it ends the number in both parsers, so the `x`
     // and the `2` are positional values.
@@ -830,11 +1177,10 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  floor size=2x-1\n",
         Reject,
     ),
-    // A header refuses any trailing bare token, as it refuses `size=2x2 junk`.
     (
         "size_separator_before_a_space_in_a_header",
         "struct s size=2x 2\n  floor a=1\n",
-        Reject,
+        Accept,
     ),
     // A string ends at the first quote and never spans a line.
     (
@@ -843,6 +1189,531 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("string_unterminated", "theme t:\n  slot a -> \"x\n", Reject),
+    // -- coordinate triples ---------------------------------------------
+    (
+        "coordinate_triple",
+        "struct s size=5x5\n  fill from=1,1,1 to=3,2,3\n",
+        Accept,
+    ),
+    (
+        "coordinate_in_a_header",
+        "struct s size=5x5 at=0,0,0\n  floor a=1\n",
+        Accept,
+    ),
+    // A selector's `,` after an integer is a separator unless another component follows it.
+    (
+        "coordinate_in_a_selector_beside_a_separator",
+        "struct s size=5x5\n  door[y=2,side=front, at=1,2,3, id=d] opened_by=sig.a\n",
+        Accept,
+    ),
+    (
+        "coordinate_in_a_theme_selector",
+        "theme t:\n  window[at=1,2,3] -> mat_slot=g\n",
+        Accept,
+    ),
+    // A list's commas separate its items, so three integers in a list stay three.
+    (
+        "integers_in_a_list_are_no_coordinate",
+        "struct s size=5x5\n  floor tags=[1,2,3]\n",
+        Accept,
+    ),
+    (
+        "coordinate_spaced",
+        "struct s size=5x5\n  fill from=1, 1, 1\n",
+        Reject,
+    ),
+    (
+        "coordinate_space_before_a_comma",
+        "struct s size=5x5\n  fill from=1 ,1,1\n",
+        Reject,
+    ),
+    (
+        "coordinate_two_components",
+        "struct s size=5x5\n  fill from=1,1\n",
+        Reject,
+    ),
+    (
+        "coordinate_four_components",
+        "struct s size=5x5\n  fill from=1,1,1,1\n",
+        Reject,
+    ),
+    (
+        "coordinate_negative_component",
+        "struct s size=5x5\n  fill from=1,-1,1\n",
+        Reject,
+    ),
+    (
+        "coordinate_negative_first_component",
+        "struct s size=5x5\n  fill from=-1,2,3\n",
+        Reject,
+    ),
+    (
+        "two_selector_integers_before_a_key",
+        "struct s size=5x5\n  door[y=1,2,side=front]\n",
+        Reject,
+    ),
+    (
+        "integers_in_a_state_literal_are_no_coordinate",
+        "theme t:\n  slot a -> @oak_stairs[facing=1,2,3]\n",
+        Reject,
+    ),
+    (
+        "coordinate_trailing_comma",
+        "struct s size=5x5\n  fill from=1,1,1,\n",
+        Reject,
+    ),
+    (
+        "coordinate_as_a_positional",
+        "struct s size=5x5\n  fill 1,1,1\n",
+        Reject,
+    ),
+    (
+        "coordinate_as_a_binding",
+        "struct s size=5x5\n  lever -> 1,1,1\n",
+        Reject,
+    ),
+    (
+        "coordinate_beside_a_binding",
+        "struct s size=5x5\n  lever -> sig.a at=1,2,3\n",
+        Accept,
+    ),
+    // -- block ids --------------------------------------------------------
+    (
+        "block_id",
+        "struct s size=5x5\n  raw_block mat=minecraft:stone at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_with_a_state_literal",
+        "struct s size=5x5\n  raw_block mat=minecraft:light[level=15] at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_in_a_theme_selector",
+        "theme t:\n  window[mat=minecraft:glass] -> frame=minecraft:stone\n",
+        Accept,
+    ),
+    // A `:` ending a header line opens the body, so the name before it is no namespace.
+    (
+        "header_colon_after_a_value",
+        "def hut size=3x3 tag=small:\n  floor mat_slot=f\n",
+        Accept,
+    ),
+    (
+        "block_id_space_after_the_colon",
+        "struct s size=5x5\n  raw_block mat=minecraft: stone\n",
+        Reject,
+    ),
+    (
+        "block_id_space_before_the_colon",
+        "struct s size=5x5\n  raw_block mat=minecraft :stone\n",
+        Reject,
+    ),
+    (
+        "block_id_integer_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:1\n",
+        Reject,
+    ),
+    (
+        "block_id_two_colons",
+        "struct s size=5x5\n  raw_block mat=minecraft:stone:x\n",
+        Reject,
+    ),
+    (
+        "block_id_malformed_state_literal",
+        "struct s size=5x5\n  raw_block mat=minecraft:light[level=]\n",
+        Reject,
+    ),
+    (
+        "block_id_as_a_positional",
+        "struct s size=5x5\n  raw_block minecraft:stone\n",
+        Reject,
+    ),
+    (
+        "block_id_in_a_slot_row",
+        "theme t:\n  slot wall -> minecraft:stone\n",
+        Reject,
+    ),
+    // -- decimals and NBT compounds ----------------------------------------
+    (
+        "decimal_value",
+        "struct s size=3x3\n  floor scale=1.5\n",
+        Accept,
+    ),
+    (
+        "decimal_in_a_list_and_bare",
+        "struct s size=3x3\n  floor a=[0.25, 2] 3.75\n",
+        Accept,
+    ),
+    (
+        "decimal_in_a_selector",
+        "struct s size=3x3\n  door[y=1.5] side=front\n",
+        Accept,
+    ),
+    (
+        "decimal_on_a_header",
+        "struct s size=3x3 scale=1.5\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "decimal_without_a_whole_part",
+        "struct s size=3x3\n  floor scale=.5\n",
+        Reject,
+    ),
+    (
+        "decimal_without_a_fraction",
+        "struct s size=3x3\n  floor scale=1.\n",
+        Reject,
+    ),
+    (
+        "decimal_with_a_second_dot",
+        "struct s size=3x3\n  floor scale=1.5.2\n",
+        Reject,
+    ),
+    (
+        "decimal_with_a_sign",
+        "struct s size=3x3\n  floor scale=-1.5\n",
+        Reject,
+    ),
+    (
+        "decimal_stage_count",
+        "struct s size=3x3\n  logic s.out = delay(a.b, 1.5)\n",
+        Reject,
+    ),
+    (
+        "decimal_latency_bound",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 1.5\n",
+        Reject,
+    ),
+    (
+        "decimal_coordinate_component",
+        "struct s size=3x3\n  fill from=1,2.5,3\n",
+        Reject,
+    ),
+    (
+        "size_running_into_a_fraction",
+        "struct s size=3x3\n  floor size=9x7.5\n",
+        Reject,
+    ),
+    (
+        "dotted_version_in_a_raw_value",
+        "@requires version>=1.21.4\nstruct s size=3x3\n",
+        Accept,
+    ),
+    (
+        "nbt_compound",
+        "struct s size=3x3\n  floor nbt={variant:\"black\", \"a b\":'it\\'s', n:[1, -2, +3]}\n",
+        Accept,
+    ),
+    (
+        "nbt_every_value_kind",
+        "struct s size=3x3\n  floor nbt={d:[1.5, 2d], f:[0.5f, 1F], b:[true, 0b], w:[B; 1b], i:[I;], l:[L; 1L], c:{}, e:[[1], []]}\n",
+        Accept,
+    ),
+    (
+        "nbt_key_of_symbols",
+        "struct s size=3x3\n  floor nbt={a-b.c+d_e:1, 0:2}\n",
+        Accept,
+    ),
+    (
+        "nbt_key_that_reads_as_a_value",
+        "struct s size=3x3\n  floor nbt={true:1, false:2b, 1b:3}\n",
+        Accept,
+    ),
+    (
+        "nbt_leading_zero_on_a_fraction",
+        "struct s size=3x3\n  floor nbt={a:007.5, b:07f, c:0, d:-0}\n",
+        Accept,
+    ),
+    (
+        "nbt_apart_from_its_equals_sign",
+        "struct s size=3x3\n  floor nbt= {a:1}\n",
+        Accept,
+    ),
+    (
+        "nbt_in_a_selector",
+        "struct s size=3x3\n  door[nbt={a:1}] side=front\n",
+        Accept,
+    ),
+    (
+        "nbt_in_a_theme_rule",
+        "theme t:\n  window[side=front] -> nbt={a:1}\n",
+        Accept,
+    ),
+    (
+        "nbt_on_a_header",
+        "struct s size=3x3 nbt={a:1}\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "nbt_unquoted_string",
+        "struct s size=3x3\n  floor nbt={variant:black}\n",
+        Reject,
+    ),
+    (
+        "nbt_trailing_comma",
+        "struct s size=3x3\n  floor nbt={a:1,}\n",
+        Reject,
+    ),
+    (
+        "nbt_doubled_comma",
+        "struct s size=3x3\n  floor nbt={a:1,,b:2}\n",
+        Reject,
+    ),
+    (
+        "nbt_entries_without_a_comma",
+        "struct s size=3x3\n  floor nbt={a:1 b:2}\n",
+        Reject,
+    ),
+    (
+        "nbt_key_without_a_colon",
+        "struct s size=3x3\n  floor nbt={a 1}\n",
+        Reject,
+    ),
+    (
+        "nbt_key_with_a_namespace",
+        "struct s size=3x3\n  floor nbt={minecraft:id:1}\n",
+        Reject,
+    ),
+    (
+        "nbt_exponent",
+        "struct s size=3x3\n  floor nbt={a:1.5e3}\n",
+        Reject,
+    ),
+    (
+        "nbt_hexadecimal",
+        "struct s size=3x3\n  floor nbt={a:0x1F}\n",
+        Reject,
+    ),
+    (
+        "nbt_underscore_between_digits",
+        "struct s size=3x3\n  floor nbt={a:1_000}\n",
+        Reject,
+    ),
+    (
+        "nbt_leading_zero",
+        "struct s size=3x3\n  floor nbt={a:01}\n",
+        Reject,
+    ),
+    (
+        "nbt_fraction_with_a_whole_suffix",
+        "struct s size=3x3\n  floor nbt={a:1.5b}\n",
+        Reject,
+    ),
+    (
+        "nbt_fraction_without_digits",
+        "struct s size=3x3\n  floor nbt={a:1.}\n",
+        Reject,
+    ),
+    (
+        "nbt_escape_other_than_a_quote",
+        "struct s size=3x3\n  floor nbt={a:\"x\\ny\"}\n",
+        Reject,
+    ),
+    (
+        "nbt_unterminated_string",
+        "struct s size=3x3\n  floor nbt={a:'x}\n",
+        Reject,
+    ),
+    (
+        "nbt_over_two_lines",
+        "struct s size=3x3\n  floor nbt={a:1,\n  b:2}\n",
+        Reject,
+    ),
+    (
+        "nbt_as_a_bare_value",
+        "struct s size=3x3\n  floor {a:1}\n",
+        Reject,
+    ),
+    (
+        "nbt_in_a_list",
+        "struct s size=3x3\n  floor a=[{a:1}]\n",
+        Reject,
+    ),
+    (
+        "nbt_byte_array_of_ints",
+        "struct s size=3x3\n  floor nbt={a:[B; 1]}\n",
+        Reject,
+    ),
+    (
+        "nbt_long_array_of_ints",
+        "struct s size=3x3\n  floor nbt={a:[L; 1]}\n",
+        Reject,
+    ),
+    (
+        "nbt_int_array_of_bytes",
+        "struct s size=3x3\n  floor nbt={a:[I; 1b]}\n",
+        Reject,
+    ),
+    (
+        "nbt_int_array_of_booleans",
+        "struct s size=3x3\n  floor nbt={a:[I; true]}\n",
+        Reject,
+    ),
+    (
+        "nbt_array_spaced_from_its_type",
+        "struct s size=3x3\n  floor nbt={a:[B ; 1b]}\n",
+        Reject,
+    ),
+    (
+        "nbt_comment_inside",
+        "struct s size=3x3\n  floor nbt={a:1 # note}\n",
+        Reject,
+    ),
+    (
+        "block_id_on_a_struct_header",
+        "struct s size=3x3 minecraft:stone\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "block_id_on_a_def_header",
+        "def d size=3x3 minecraft:stone:\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "block_id_on_a_site_header",
+        "site s minecraft:stone\n  place id=a\n",
+        Reject,
+    ),
+    (
+        "block_id_on_a_theme_header",
+        "theme t minecraft:stone:\n  slot a -> @b\n",
+        Reject,
+    ),
+    (
+        "header_bare_value_after_the_colon",
+        "struct s size=3x3: tall\n  floor a=1\n",
+        Reject,
+    ),
+    // -- raw_repeat -------------------------------------------------------
+    (
+        "raw_repeat_with_its_members_under_it",
+        "struct s size=9x3\n  raw_repeat count=3 step=3,0,0\n    raw_fill mat=minecraft:glass_pane from=0,1,0 to=1,2,0 origin=imported\n    raw_block mat=minecraft:torch at=2,1,0\n",
+        Accept,
+    ),
+    (
+        "raw_repeat_under_an_edition_guard",
+        "def d size=5x5\n  @edition java\n    raw_repeat count=2 step=0,1,0\n      raw_block mat=minecraft:light at=1,1,1\n",
+        Accept,
+    ),
+    (
+        "raw_repeat_with_its_member_after_a_colon",
+        "struct s size=9x3\n  raw_repeat count=3 step=3,0,0: raw_fill mat=minecraft:glass_pane from=0,1,0 to=1,2,0\n",
+        Reject,
+    ),
+    // -- edition guards ---------------------------------------------------
+    (
+        "edition_guard_in_a_struct_body",
+        "struct s size=3x3\n  @edition java\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n  walls mat_slot=w\n",
+        Accept,
+    ),
+    (
+        "edition_guard_in_a_def_body",
+        "def d size=3x3\n  @edition bedrock\n    raw_fill mat=minecraft:stone from=0,0,0 to=1,1,1\n",
+        Accept,
+    ),
+    (
+        "edition_guard_under_a_member",
+        "struct s size=3x3\n  level y=1\n    @edition java\n      raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Accept,
+    ),
+    (
+        "edition_guard_in_a_site_body",
+        "site s\n  @edition java\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Accept,
+    ),
+    (
+        "edition_guard_with_a_comment",
+        "struct s size=3x3\n  @edition java # light\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Accept,
+    ),
+    (
+        "edition_guard_after_a_space",
+        "struct s size=3x3\n  @ edition java\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Accept,
+    ),
+    // The parser takes any member line under a guard; core's check refuses one that is not raw.
+    (
+        "edition_guard_over_a_semantic_member",
+        "struct s size=3x3\n  @edition java\n    walls mat_slot=w\n",
+        Accept,
+    ),
+    (
+        "edition_guard_over_logic_and_assert",
+        "struct s size=3x3\n  @edition java\n    logic a.b = c\n    assert always(a.b -> eventually c.d within 2)\n",
+        Accept,
+    ),
+    (
+        "edition_guard_over_a_member_with_a_body",
+        "struct s size=3x3\n  @edition java\n    level y=1\n      raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Accept,
+    ),
+    (
+        "edition_guard_naming_no_edition",
+        "struct s size=3x3\n  @edition\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Reject,
+    ),
+    (
+        "edition_guard_naming_an_unknown_edition",
+        "struct s size=3x3\n  @edition pocket\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Reject,
+    ),
+    (
+        "edition_guard_with_a_trailing_word",
+        "struct s size=3x3\n  @edition java extra\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Reject,
+    ),
+    (
+        "edition_guard_with_a_colon",
+        "struct s size=3x3\n  @edition java:\n    raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Reject,
+    ),
+    (
+        "edition_guard_with_nothing_under_it",
+        "struct s size=3x3\n  @edition java\n  walls mat_slot=w\n",
+        Reject,
+    ),
+    (
+        "edition_guard_in_braces",
+        "struct s size=3x3\n  @edition java { raw_block at=1,1,1 mat=minecraft:light[level=15] }\n",
+        Reject,
+    ),
+    (
+        "edition_guard_inside_a_guard",
+        "struct s size=3x3\n  @edition java\n    @edition bedrock\n      raw_block at=1,1,1 mat=minecraft:light[level=15]\n",
+        Reject,
+    ),
+    // Deeper down, a guard is judged by the line it stands under, as it is outside one.
+    (
+        "edition_guard_under_a_member_under_a_guard",
+        "struct s size=3x3\n  @edition java\n    level y=1\n      @edition bedrock\n        raw_block at=1,1,1 mat=minecraft:stone\n",
+        Accept,
+    ),
+    (
+        "edition_guard_under_a_raw_member_under_a_guard",
+        "struct s size=3x3\n  @edition java\n    raw_block at=1,1,1 mat=minecraft:stone\n      @edition bedrock\n        raw_block at=1,1,1 mat=minecraft:stone\n",
+        Accept,
+    ),
+    (
+        "member_requires_under_a_guard_in_a_def",
+        "def d size=2x2:\n  @edition java\n    requires version>=1.21\n",
+        Reject,
+    ),
+    (
+        "edition_guard_at_top_level",
+        "@edition java\nstruct s size=3x3\n  walls mat_slot=w\n",
+        Reject,
+    ),
+    (
+        "edition_guard_in_a_theme_body",
+        "theme t:\n  @edition java\n    slot a -> @b\n",
+        Reject,
+    ),
+    (
+        "file_directive_in_a_body",
+        "struct s size=3x3\n  @cairn 2026.06\n",
+        Reject,
+    ),
     // -- indentation ----------------------------------------------------
     (
         "dedent_two_levels",
@@ -1184,6 +2055,39 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  floor n=99999999999999999999\n",
         Accept,
     ),
+    (
+        "coordinate_component_out_of_range",
+        "struct s size=3x3\n  fill from=99999999999999999999,1,1\n",
+        Accept,
+    ),
+    // `parse_applied` refuses a stage count of 0 and one past `u32`.
+    (
+        "stage_count_zero",
+        "struct s size=3x3\n  logic s.out = pulse(a.b, 0)\n",
+        Accept,
+    ),
+    (
+        "stage_count_out_of_range",
+        "struct s size=3x3\n  logic s.out = delay(a.b, 4294967296)\n",
+        Accept,
+    ),
+    // An assertion's bound is a `u32`, which the grammar's `integer` does not narrow to.
+    (
+        "within_bound_out_of_range",
+        "struct s size=3x3\n  assert always(a.b -> eventually c.d within 4294967296)\n",
+        Accept,
+    ),
+    (
+        "latency_bound_out_of_range",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4294967296\n",
+        Accept,
+    ),
+    // An address step's count is a `u32`.
+    (
+        "edit_address_index_out_of_range",
+        "edit window[4294967296] set y=1\n",
+        Accept,
+    ),
     // -- a size literal that runs into a word --------------------------
     // Ending the literal before the tail needs negative lookahead, which tree-sitter rejects.
     (
@@ -1196,12 +2100,75 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  floor mat_slot=f size=2x2y\n",
         Accept,
     ),
+    // On a header, the grammar reads `x9` as a bare value after the size.
+    (
+        "size_with_a_third_extent_in_a_header",
+        "struct s size=2x2x9\n  floor a=1\n",
+        Accept,
+    ),
+    // The grammar's coordinate ends at `3` and reads `x4` as a positional word.
+    (
+        "coordinate_running_into_a_size",
+        "struct s size=3x3\n  fill from=1,2,3x4\n",
+        Accept,
+    ),
+    // -- a decimal that runs into a word ---------------------------------
+    // As for a size, ending the literal before the tail needs negative lookahead.
+    (
+        "decimal_running_into_a_word",
+        "struct s size=3x3\n  floor scale=1.5e3\n",
+        Accept,
+    ),
+    // -- a decimal past a double's range --------------------------------
+    // Bounding a run of digits by its value is beyond the grammar, as it is for an integer.
+    (
+        "decimal_past_a_double_s_range",
+        "struct s size=3x3\n  floor scale=10000000000000000000000000000000000000000000000000\
+         00000000000000000000000000000000000000000000000000\
+         00000000000000000000000000000000000000000000000000\
+         00000000000000000000000000000000000000000000000000\
+         00000000000000000000000000000000000000000000000000\
+         00000000000000000000000000000000000000000000000000\
+         0000000000.5\n",
+        Accept,
+    ),
+    // -- what an NBT compound holds ----------------------------------------
+    // Comparing two keys, relating a list's values to each other and bounding a number by its
+    // suffix's range are beyond the grammar, which reads each value on its own.
+    (
+        "nbt_repeated_key",
+        "struct s size=3x3\n  floor nbt={a:1, \"a\":2}\n",
+        Accept,
+    ),
+    (
+        "nbt_list_of_mixed_types",
+        "struct s size=3x3\n  floor nbt={a:[1, 2b]}\n",
+        Accept,
+    ),
+    (
+        "nbt_number_past_its_range",
+        "struct s size=3x3\n  floor nbt={a:128b}\n",
+        Accept,
+    ),
     // -- a truth row of the wrong width --------------------------------
     // Relating a row's width to the input count is beyond a context-free grammar.
     (
         "truth_row_wider_than_the_input_list",
         "struct s size=3x3\n  assert truth(a.b -> c.d) { 00 -> 1 }\n",
         Accept,
+    ),
+    // -- a bare value on a header that takes no argument -----------------
+    // Core reports it as `E_UNEXPECTED_POSITIONAL`. Taking it here would let error recovery read an
+    // over-indented first body line into the header and lose the header with it.
+    (
+        "site_header_bare_value",
+        "site s extra:\n  place id=a\n",
+        Reject,
+    ),
+    (
+        "theme_header_bare_value",
+        "theme t dark:\n  slot a -> @b\n",
+        Reject,
     ),
     // -- a state literal naming one property twice ----------------------
     // Comparing two property names' text is beyond a context-free grammar.
@@ -1265,6 +2232,12 @@ const DEPTH_DIVERGENCES: &[(&str, Shape, usize)] = &[
         nots_around_an_or_chain,
         MAX_EXPR_DEPTH + 1,
     ),
+    (
+        "mux_chain_past_the_nesting_bound",
+        nested_mux,
+        MAX_NESTING_DEPTH + 1,
+    ),
+    ("nbt_past_its_nesting_bound", nested_nbt, MAX_NBT_DEPTH + 1),
 ];
 
 /// One indented `level` block per level.
@@ -1280,6 +2253,15 @@ fn nested_blocks(depth: usize) -> String {
 /// `mat=[[[ … x … ]]]`.
 fn nested_list(depth: usize) -> String {
     format!("struct a size=1x1\n  {}\n", list_line(depth))
+}
+
+/// `nbt={a:{a:{ … }}}`, the compound `depth` deep.
+fn nested_nbt(depth: usize) -> String {
+    format!(
+        "struct a size=1x1\n  floor nbt={}{}\n",
+        "{a:".repeat(depth - 1) + "{",
+        "}".repeat(depth)
+    )
 }
 
 /// `window mat=[[[ … x … ]]]`, the list `depth` deep.
@@ -1306,6 +2288,15 @@ fn chained_not(depth: usize) -> String {
     format!(
         "struct a size=1x1\n  logic sig.out = {}sig.a\n",
         "not ".repeat(depth),
+    )
+}
+
+/// `logic sig.out = mux(sel=sig.s, b=sig.b, a=mux(… sig.a …))`.
+fn nested_mux(depth: usize) -> String {
+    format!(
+        "struct a size=1x1\n  logic sig.out = {}sig.a{}\n",
+        "mux(sel=sig.s, b=sig.b, a=".repeat(depth),
+        ")".repeat(depth),
     )
 }
 
@@ -1386,32 +2377,211 @@ fn generated_at_the_bounds() -> impl Iterator<Item = (String, String)> {
         .map(|&(name, shape, depth)| (format!("{name}, one step shallower"), shape(depth - 1)))
 }
 
+/// The `logic` line whose value is `value`.
+fn logic_line(value: &str) -> String {
+    format!("struct s size=3x3\n  logic s.out = {value}\n")
+}
+
 /// Each primitive of core's built-in logic library in its notation, and each infix one where an
 /// operand belongs, so a primitive the library gains fails here until the grammar has it.
 fn library_primitives() -> impl Iterator<Item = (String, String, Verdict)> {
-    LogicPrimitive::ALL.into_iter().flat_map(|primitive| {
+    LogicPrimitive::ALL.iter().flat_map(|&primitive| {
         let word = primitive.name();
-        let logic = |value: String| format!("struct s size=3x3\n  logic s.out = {value}\n");
         match primitive.notation() {
             Notation::Prefix => vec![(
                 format!("library prefix `{word}`"),
-                logic(format!("{word} a.b")),
+                logic_line(&format!("{word} a.b")),
                 Accept,
             )],
             Notation::Infix { .. } => vec![
                 (
                     format!("library infix `{word}`"),
-                    logic(format!("a.b {word} c.d")),
+                    logic_line(&format!("a.b {word} c.d")),
                     Accept,
                 ),
                 (
                     format!("library infix `{word}` as an operand"),
-                    logic(word.to_owned()),
+                    logic_line(word),
                     Reject,
                 ),
             ],
+            Notation::Call(signature) => library_calls(signature),
+            Notation::Apply { counted } => applied_primitive(word, counted),
         }
     })
+}
+
+/// A call of `signature` naming its operands in each order, and each way of naming them that core
+/// refuses: one left out, named twice, named in another's place, given no value, or not named.
+fn library_calls(signature: CallSignature) -> Vec<(String, String, Verdict)> {
+    let (word, operands) = (signature.callee(), signature.operands());
+    let call = |named: &[&str]| {
+        let named: Vec<String> = named
+            .iter()
+            .enumerate()
+            .map(|(i, name)| format!("{name}=s.v{i}"))
+            .collect();
+        logic_line(&format!("{word}({})", named.join(", ")))
+    };
+    let mut out: Vec<_> = permutations(operands)
+        .into_iter()
+        .map(|order| {
+            (
+                format!("library call `{word}` naming {order:?}"),
+                call(&order),
+                Accept,
+            )
+        })
+        .collect();
+    for (i, left_out) in operands.iter().enumerate() {
+        let mut named = operands.to_vec();
+        named.remove(i);
+        out.push((
+            format!("library call `{word}` without `{left_out}`"),
+            call(&named),
+            Reject,
+        ));
+        named.insert(i, left_out);
+        named.push(left_out);
+        out.push((
+            format!("library call `{word}` naming `{left_out}` twice"),
+            call(&named),
+            Reject,
+        ));
+        let mut in_place = operands.to_vec();
+        in_place[i] = operands[(i + 1) % operands.len()];
+        out.push((
+            format!("library call `{word}` naming {in_place:?}"),
+            call(&in_place),
+            Reject,
+        ));
+        in_place[i] = "zz";
+        out.push((
+            format!("library call `{word}` naming `zz` for `{left_out}`"),
+            call(&in_place),
+            Reject,
+        ));
+        out.push((
+            format!("library call `{word}` with no value for `{left_out}`"),
+            call(operands).replace(&format!("{left_out}=s.v{i}"), &format!("{left_out}=")),
+            Reject,
+        ));
+    }
+    let positional: Vec<String> = (0..operands.len()).map(|i| format!("s.v{i}")).collect();
+    let with_zz = call(&[operands, &["zz"]].concat());
+    out.extend([
+        (
+            format!("library call `{word}` with an operand it does not name"),
+            with_zz.clone(),
+            Reject,
+        ),
+        (
+            format!("library call `{word}` naming one more without a comma"),
+            with_zz.replace(", zz=", " zz="),
+            Reject,
+        ),
+        (
+            format!("library call `{word}` with a trailing comma"),
+            call(operands).replace(")\n", ",)\n"),
+            Reject,
+        ),
+        (
+            format!("library call `{word}` naming no operand"),
+            call(&[]),
+            Reject,
+        ),
+        (
+            format!("library call `{word}` missing its first comma"),
+            call(operands).replacen(", ", " ", 1),
+            Reject,
+        ),
+        (
+            format!("library call `{word}` with positional operands"),
+            logic_line(&format!("{word}({})", positional.join(", "))),
+            Reject,
+        ),
+        (
+            format!("library call `{word}` as an infix operand"),
+            call(operands).replace(" = ", " = a.b and "),
+            Accept,
+        ),
+    ]);
+    out
+}
+
+/// The [`library_primitives`] cases of a primitive applied to one operand, and a stage count when
+/// it is `counted`.
+fn applied_primitive(word: &str, counted: bool) -> Vec<(String, String, Verdict)> {
+    let apply = |args: &str| logic_line(&format!("{word}({args})"));
+    let (takes, other) = if counted {
+        ("a.b, 2", "a.b")
+    } else {
+        ("a.b", "a.b, 2")
+    };
+    vec![
+        (
+            format!("library application `{word}`"),
+            apply(takes),
+            Accept,
+        ),
+        (
+            format!("library application `{word}` of an infix expression"),
+            apply(&takes.replace("a.b", "a.b or c.d")),
+            Accept,
+        ),
+        (
+            format!("library application `{word}` as an infix operand"),
+            apply(takes).replace(" = ", " = a.b and "),
+            Accept,
+        ),
+        (
+            format!("library application `{word}` with the other stage count"),
+            apply(other),
+            Reject,
+        ),
+        (
+            format!("library application `{word}` with a named operand"),
+            apply(&format!("x={takes}")),
+            Reject,
+        ),
+        (
+            format!("library application `{word}` with a trailing comma"),
+            apply(&format!("{takes},")),
+            Reject,
+        ),
+        (
+            format!("library application `{word}` with no operand"),
+            apply(""),
+            Reject,
+        ),
+        (
+            format!("library application `{word}` with no parentheses"),
+            logic_line(&format!("{word} a.b")),
+            Reject,
+        ),
+        (
+            format!("library application `{word}` as an operand"),
+            logic_line(word),
+            Reject,
+        ),
+    ]
+}
+
+/// Every order of `items`.
+fn permutations<'a>(items: &[&'a str]) -> Vec<Vec<&'a str>> {
+    if items.len() <= 1 {
+        return vec![items.to_vec()];
+    }
+    (0..items.len())
+        .flat_map(|i| {
+            let mut rest = items.to_vec();
+            let first = rest.remove(i);
+            permutations(&rest).into_iter().map(move |mut order| {
+                order.insert(0, first);
+                order
+            })
+        })
+        .collect()
 }
 
 #[test]
@@ -1447,12 +2617,14 @@ fn both_parsers_reach_the_expected_verdict() {
 /// against each rank, so the grammar's precedences are held to the library's ranks.
 fn library_groupings() -> Vec<String> {
     let infix: Vec<&str> = LogicPrimitive::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|primitive| primitive.infix_rank().is_some())
         .map(LogicPrimitive::name)
         .collect();
     let prefix = LogicPrimitive::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|primitive| primitive.notation() == Notation::Prefix)
         .map(LogicPrimitive::name);
     let mut out = Vec::new();
@@ -1466,6 +2638,30 @@ fn library_groupings() -> Vec<String> {
         for p in &infix {
             out.push(format!("{r} a.b {p} c.d"));
             out.push(format!("a.b {p} {r} c.d"));
+        }
+    }
+    let called = LogicPrimitive::ALL
+        .iter()
+        .filter_map(|primitive| primitive.call_signature())
+        .map(|signature| (signature.callee(), signature.operands()));
+    for (word, operands) in called {
+        for order in permutations(operands) {
+            let named: Vec<String> = order
+                .iter()
+                .zip(&infix)
+                .map(|(name, p)| format!("{name}=a.{name} {p} b.{name}"))
+                .collect();
+            out.push(format!("{word}({}) {} z.z", named.join(", "), infix[0]));
+        }
+    }
+    let applied = LogicPrimitive::ALL
+        .iter()
+        .filter_map(|primitive| Some((primitive.name(), primitive.applied_counted()?)));
+    for (word, counted) in applied {
+        let count = if counted { ", 3" } else { "" };
+        for p in &infix {
+            out.push(format!("{word}(a.b {p} c.d{count}) {p} z.z"));
+            out.push(format!("not {word}(a.b{count}) {p} z.z"));
         }
     }
     out
@@ -1517,6 +2713,24 @@ fn core_grouping(expr: &cairn_lang_core::ast::Expr) -> String {
         Expr::Prefix { primitive, operand } => {
             format!("({} {})", primitive.name(), core_grouping(operand))
         }
+        Expr::Call {
+            primitive,
+            operands,
+        } => {
+            let named: Vec<String> = operands
+                .iter()
+                .map(|operand| format!("{}={}", operand.name, core_grouping(&operand.value)))
+                .collect();
+            format!("({} {})", primitive.name(), named.join(" "))
+        }
+        Expr::Apply {
+            primitive,
+            operand,
+            stages,
+        } => {
+            let count = stages.map(|n| format!(" {n}")).unwrap_or_default();
+            format!("({} {}{count})", primitive.name(), core_grouping(operand))
+        }
         other => panic!("no grouping for {other:?}"),
     }
 }
@@ -1549,6 +2763,48 @@ fn grammar_grouping(node: tree_sitter::Node<'_>, source: &str) -> String {
             node.named_child(0).expect("a parenthesised operand"),
             source,
         ),
+        // In the order the library lists the operands, which is core's.
+        "call_expression" => {
+            let word = word(0);
+            let operands = LogicPrimitive::from_name(&word)
+                .and_then(LogicPrimitive::call_signature)
+                .expect("a called primitive of the library")
+                .operands();
+            let mut cursor = node.walk();
+            let mut named: Vec<(usize, String)> = node
+                .named_children(&mut cursor)
+                .map(|operand| {
+                    let part = |name: &str| {
+                        operand
+                            .child_by_field_name(name)
+                            .unwrap_or_else(|| panic!("a named operand has a `{name}` field"))
+                    };
+                    let name = part("name").utf8_text(source.as_bytes()).expect("utf-8");
+                    let rank = operands
+                        .iter()
+                        .position(|known| *known == name)
+                        .expect("a name the library lists");
+                    (
+                        rank,
+                        format!("{name}={}", grammar_grouping(part("value"), source)),
+                    )
+                })
+                .collect();
+            named.sort();
+            let named: Vec<String> = named.into_iter().map(|(_, text)| text).collect();
+            format!("({word} {})", named.join(" "))
+        }
+        "apply_expression" => {
+            let count = node
+                .child_by_field_name("stages")
+                .map(|stages| format!(" {}", stages.utf8_text(source.as_bytes()).expect("utf-8")))
+                .unwrap_or_default();
+            format!(
+                "({} {}{count})",
+                word(0),
+                grammar_grouping(field("operand"), source)
+            )
+        }
         _ => node.utf8_text(source.as_bytes()).expect("utf-8").to_owned(),
     }
 }
@@ -2110,12 +3366,16 @@ fn core_statements(
 ) {
     use cairn_lang_core::ast::Statement;
     for statement in body {
-        if let Statement::Generic {
-            keyword, children, ..
-        } = statement
-        {
-            out.push((depth, keyword.clone()));
-            core_statements(children, depth + 1, out);
+        match statement {
+            Statement::Generic {
+                keyword, children, ..
+            } => {
+                out.push((depth, keyword.clone()));
+                core_statements(children, depth + 1, out);
+            }
+            // A guard's lines stand in the body around it, as `edition_guard_body` adds no depth.
+            Statement::EditionGuard { children, .. } => core_statements(children, depth, out),
+            _ => {}
         }
     }
 }

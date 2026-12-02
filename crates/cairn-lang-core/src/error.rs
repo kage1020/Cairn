@@ -56,6 +56,10 @@ pub enum IntContext {
     IntLiteral,
     /// Bound of `assert always(... within N)`.
     WithinBound,
+    /// Bound of `assert latency(...) <= N`.
+    LatencyBound,
+    /// Stage count of an applied macro, as in `pulse(x, N)`.
+    StageCount,
 }
 
 impl IntContext {
@@ -64,6 +68,8 @@ impl IntContext {
         match self {
             Self::SizeWidth | Self::SizeHeight | Self::IntLiteral => "invalid integer literal",
             Self::WithinBound => "invalid `within` bound",
+            Self::LatencyBound => "invalid `latency` bound",
+            Self::StageCount => "invalid stage count",
         }
     }
 }
@@ -97,8 +103,17 @@ fn render_unexpected_char(ch: char) -> String {
 }
 
 fn render_invalid_int(context: IntContext, lexeme: &str, kind: IntErrorKind) -> String {
+    let valid = match context {
+        IntContext::WithinBound | IntContext::LatencyBound => {
+            format!("; a bound is a whole number of ticks up to {}", u32::MAX)
+        }
+        IntContext::StageCount => {
+            format!("; a stage count is a whole number from 1 to {}", u32::MAX)
+        }
+        IntContext::SizeWidth | IntContext::SizeHeight | IntContext::IntLiteral => String::new(),
+    };
     format!(
-        "{} `{}`: {}",
+        "{} `{}`: {}{valid}",
         context.describe(),
         lexeme,
         describe_int_kind(kind),
@@ -168,6 +183,46 @@ pub enum LexError {
         literal: String,
         /// The character that would have continued it.
         found: char,
+    },
+    /// A decimal is followed by text that would have continued it, as in `1.5e3` or `1.5.2`.
+    #[error(
+        "{position}: decimal `{literal}` is followed by `{found}`; a decimal is digits, a `.` and \
+         digits, with no exponent or suffix, as in `1.5`"
+    )]
+    TrailingDecimalSegment {
+        /// Where the literal starts.
+        position: Position,
+        /// The literal as written, up to the offending character.
+        literal: String,
+        /// The character that would have continued it.
+        found: char,
+    },
+    /// A decimal has no digit after its `.`, as in `1.`.
+    #[error(
+        "{position}: decimal `{whole}.` has no digit after its `.`; write `{whole}.0`, or \
+         `{whole}` for a whole number"
+    )]
+    DecimalWithoutFraction {
+        /// Where the literal starts.
+        position: Position,
+        /// The digits before the `.`.
+        whole: String,
+    },
+    /// A decimal has no digit before its `.`, as in `.5`.
+    #[error("{position}: decimal `.{fraction}` has no digit before its `.`; write `0.{fraction}`")]
+    DecimalWithoutWhole {
+        /// Where the `.` is.
+        position: Position,
+        /// The digits after the `.`.
+        fraction: String,
+    },
+    /// An NBT compound strays from the SNBT that `spec/syntax` "Literals and separators" reads.
+    #[error("{position}: {reason}")]
+    InvalidNbt {
+        /// Where in the compound it strays.
+        position: Position,
+        /// What is wrong there and what to write instead.
+        reason: String,
     },
     /// An integer literal could not be parsed.
     #[error("{position}: {}", render_invalid_int(*context, lexeme, *kind))]
@@ -252,6 +307,10 @@ impl LexError {
             | Self::UnterminatedString { position }
             | Self::UnexpectedChar { position, .. }
             | Self::TrailingSizeSegment { position, .. }
+            | Self::TrailingDecimalSegment { position, .. }
+            | Self::DecimalWithoutFraction { position, .. }
+            | Self::DecimalWithoutWhole { position, .. }
+            | Self::InvalidNbt { position, .. }
             | Self::InvalidInt { position, .. } => *position,
         }
     }
@@ -275,6 +334,10 @@ impl LexError {
             | Self::UnterminatedString { position }
             | Self::UnexpectedChar { position, .. }
             | Self::TrailingSizeSegment { position, .. }
+            | Self::TrailingDecimalSegment { position, .. }
+            | Self::DecimalWithoutFraction { position, .. }
+            | Self::DecimalWithoutWhole { position, .. }
+            | Self::InvalidNbt { position, .. }
             | Self::InvalidInt { position, .. } => position,
         };
         *position = position.rebased(base);

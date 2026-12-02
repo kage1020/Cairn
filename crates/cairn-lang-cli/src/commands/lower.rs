@@ -3,55 +3,92 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, lower_to_block_array};
+use cairn_lang_core::block_array::{
+    BlockArray, BlockArrayIr, findings_under_guards, lower_to_block_array,
+};
 use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::intent::{IntentModule, circuit_lines};
 use cairn_lang_core::resolve::resolve;
 use cairn_lang_core::{Edition, Severity, lower};
-use cairn_lang_formats::registry::builtin_pack;
+use cairn_lang_formats::build::circuits::lay_circuits;
+use cairn_lang_formats::build::finding::{Finding, Found};
+use cairn_lang_formats::build::gate::build_diagnostics;
+use cairn_lang_formats::build::run_level::unsupported_target;
+use cairn_lang_formats::data_version::{ResolvedTarget, resolve_target};
+use cairn_lang_formats::registry::{BuiltinEditions, builtin_pack};
 
 use crate::cli::LowerFormat;
-use crate::pipeline::{build_diagnostics, load_module, weighed_editions};
-use crate::report::{print_json, report_diagnostics, report_failure_document};
+use crate::pipeline::load_module;
+use crate::report::{print_json, report_diagnostics, report_failure_document, report_run_level};
 
-pub(crate) fn run_lower(file: &Path, format: LowerFormat) -> ExitCode {
+pub(crate) fn run_lower(
+    file: &Path,
+    edition: Option<Edition>,
+    target: Option<&str>,
+    format: LowerFormat,
+) -> ExitCode {
     let (source, module) = match load_module(file, format.failure_report()) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
+    // clap refuses `--target` without `--edition` (`spec/compilation` "Target axes"). An unshipped
+    // target lowers unpinned, as `cairn check` does, so the source's findings come before it.
+    let resolved = edition
+        .zip(target)
+        .map(|(edition, target)| resolve_target(edition, target));
+    let pinned = resolved
+        .as_ref()
+        .and_then(|resolved| resolved.as_ref().ok());
     let ir = lower(&module);
-    let resolution = resolve(&ir, None);
-    // No `--target`, so no version to check ids against.
-    let mut block_ir = lower_to_block_array(
-        &ir,
-        &resolution,
-        Some(&builtin_pack(Edition::Java).view(None)),
-    );
+    let resolution = resolve(&ir, edition);
+    let registry =
+        builtin_pack(edition.unwrap_or(Edition::Java)).view(pinned.map(ResolvedTarget::mc_version));
+    let mut block_ir = lower_to_block_array(&ir, &resolution, Some(&registry));
+    // With no edition pinned the guarded lines are left out, but an error on one still fails the
+    // command.
+    if edition.is_none() {
+        block_ir
+            .diagnostics
+            .extend(findings_under_guards(&ir, &BuiltinEditions));
+    }
     // Check findings lead, ahead of the lowering deferrals they cascade into.
     block_ir.diagnostics = build_diagnostics(
         &module,
         &ir,
-        None,
-        &weighed_editions(None),
+        edition,
+        &Edition::weighed(edition),
         std::mem::take(&mut block_ir.diagnostics),
     );
-
-    // Refuse before printing: `> ir.json` gets the failure document, not IR of a rejected source.
-    let has_error = block_ir
+    let circuits = edition.map_or_else(Vec::new, |edition| {
+        lay_circuits(&ir, &mut block_ir, edition, &registry)
+    });
+    let findings: Vec<Found> = block_ir
         .diagnostics
         .iter()
-        .any(|d| d.severity() == Severity::Error);
-    if has_error {
-        return report_failure_document(
-            file,
-            &source,
-            format.failure_report(),
-            &block_ir.diagnostics,
-        );
+        .cloned()
+        .map(Found::Core)
+        .chain(circuits.into_iter().map(Found::Circuit))
+        .collect();
+
+    let lines = LineStarts::new(&source);
+    let unsupported = resolved
+        .as_ref()
+        .and_then(|resolved| resolved.as_ref().err())
+        .map(unsupported_target);
+    // Refuse before printing: `> ir.json` gets the failure document, not IR of a rejected source.
+    if unsupported.is_some() || findings.iter().any(|d| d.severity() == Severity::Error) {
+        let code = report_failure_document(file, &source, format.failure_report(), &findings);
+        if let Some(refusal) = &unsupported {
+            report_run_level(file, &source, &lines, refusal);
+        }
+        return code;
     }
 
     // Warnings go to stderr as text in every format.
-    let lines = LineStarts::new(&source);
-    report_diagnostics(file, &source, &lines, &block_ir.diagnostics);
+    report_diagnostics(file, &source, &lines, &findings);
+    if edition.is_none() {
+        report_left_out(&ir);
+    }
 
     match format {
         LowerFormat::Ascii => {
@@ -66,6 +103,31 @@ pub(crate) fn run_lower(file: &Path, format: LowerFormat) -> ExitCode {
             outln!("{block_ir:#?}");
             ExitCode::SUCCESS
         }
+    }
+}
+
+/// The notes saying what a lowering with no edition pinned leaves out.
+fn report_left_out(ir: &IntentModule) {
+    let guarded = ir.guarded_members().len();
+    if guarded > 0 {
+        eprintln!(
+            "note: no edition is pinned here, so the {guarded} {} under `@edition` guards {} \
+             left out; `cairn lower --edition E` lowers the ones E's guards hold",
+            if guarded == 1 { "member" } else { "members" },
+            if guarded == 1 { "is" } else { "are" },
+        );
+    }
+    let circuits = circuit_lines(ir).iter().filter(|line| line.is_ok()).count();
+    if circuits > 0 {
+        eprintln!(
+            "note: no edition is pinned here, so the {} left out; `cairn lower --edition E` lays \
+             the ones E builds",
+            if circuits == 1 {
+                "circuit of the scope with a `circuit` line is".to_owned()
+            } else {
+                format!("circuits of the {circuits} scopes with a `circuit` line are")
+            },
+        );
     }
 }
 
@@ -92,6 +154,20 @@ fn print_block_ir_ascii(block_ir: &BlockArrayIr) {
                     state.id,
                     state.properties_text()
                 );
+            }
+        }
+        let members = block_ir.members.get(key).map_or(&[][..], Vec::as_slice);
+        if !members.is_empty() {
+            outln!("  members:");
+        }
+        for member in members {
+            let address = member.address.as_ref().map_or_else(
+                || format!("{} (no address)", member.role),
+                ToString::to_string,
+            );
+            match &member.id {
+                Some(id) => outln!("    {address}  id={id}"),
+                None => outln!("    {address}"),
             }
         }
         for y in 0..array.dims.y {

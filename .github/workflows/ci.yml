@@ -26,7 +26,7 @@ jobs:
         run: rustup show
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
@@ -42,10 +42,12 @@ jobs:
 
       - name: Test
         # bash: pwsh, Windows' default, passes a step whose first command failed. `--workspace`
-        # leaves out the benches, whose fixture checks run only under `--bench`.
+        # leaves out the benches, whose fixture checks run only under `--bench`. `--ignored` runs
+        # the tests marked `#[ignore]` as too slow for a plain `cargo test`.
         shell: bash
         run: |
           cargo test --workspace --locked
+          cargo test --workspace --locked -- --ignored
           cargo test -p cairn-lang-core --bench lowering
           cargo test -p cairn-lang-redstone --bench place_and_route
 
@@ -61,7 +63,7 @@ jobs:
         run: rustup show
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: lint
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
@@ -83,7 +85,7 @@ jobs:
         run: rustup show
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: docs
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
@@ -94,6 +96,35 @@ jobs:
 
       - name: Rustdoc (private items)
         run: cargo doc --workspace --no-deps --locked --all-features --document-private-items
+
+  wasm:
+    # Meant to become a required check, which matches this name literally, so keep it stable.
+    name: WebAssembly
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: wasm
+          save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
+
+      # Installs the wasm32 target and wasm-pack, and fails when the module outgrows the budget
+      # the script sets.
+      - name: Build the module
+        run: sh website/scripts/build-wasm.sh --install
+
+      # The other jobs build for the host, which leaves out the tests only wasm32 compiles.
+      - name: Clippy (wasm32)
+        run: cargo clippy -p cairn-lang-wasm --target wasm32-unknown-unknown --all-targets -- -D warnings
+
+      - name: Test the exports in Node
+        run: wasm-pack test --node crates/cairn-lang-wasm
 
   msrv:
     # Meant to become a required check, which matches this name literally, so keep it stable.
@@ -142,7 +173,7 @@ jobs:
         run: rustup toolchain install "${{ steps.floor.outputs.version }}" --profile minimal
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: msrv-${{ steps.floor.outputs.version }}
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}

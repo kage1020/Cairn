@@ -1,9 +1,15 @@
 //! The grid and the palette one body is painted into.
 
+use std::collections::HashSet;
+
 use indexmap::IndexMap;
 
+use crate::block_array::geometry::Declared;
 use crate::block_array::material::is_stand_in;
-use crate::block_array::{BlockState, Dims, PALETTE_CAPACITY, Palette, PaletteFull, PaletteIndex};
+use crate::block_array::{
+    BlockEntity, BlockEntityData, BlockState, Dims, Entity, EntityData, PALETTE_CAPACITY, Palette,
+    PaletteFull, PaletteIndex, Trade,
+};
 
 use super::phase::Phase;
 
@@ -112,6 +118,16 @@ impl ScopePalette {
         PaletteIndex(next)
     }
 
+    /// How many states the palette holds, air included.
+    pub(super) fn len(&self) -> usize {
+        self.palette.entries.len()
+    }
+
+    /// The state at `slot`, which must be below [`Self::len`].
+    pub(super) fn state(&self, slot: usize) -> &BlockState {
+        &self.palette.entries[slot]
+    }
+
     /// The slot every stand-in shares, once one is interned.
     pub(super) fn stand_in(&self) -> Option<PaletteIndex> {
         self.stand_in
@@ -123,6 +139,26 @@ impl ScopePalette {
             None => Ok(self.palette),
             Some(overflow) => Err(overflow),
         }
+    }
+}
+
+/// A block state a member paints, interned on its first cell so a state it paints nowhere claims
+/// no palette slot.
+pub(super) struct LazySlot {
+    state: BlockState,
+    slot: Option<PaletteIndex>,
+}
+
+impl LazySlot {
+    pub(super) fn new(state: BlockState) -> Self {
+        Self { state, slot: None }
+    }
+
+    /// The state's slot in `palette`, interning it on the first call.
+    pub(super) fn intern(&mut self, palette: &mut ScopePalette) -> PaletteIndex {
+        *self
+            .slot
+            .get_or_insert_with(|| palette.intern(self.state.clone()))
     }
 }
 
@@ -139,9 +175,33 @@ pub(super) struct Canvas {
     painted: Vec<bool>,
     /// Indexed like [`Self::phases`]: `true` once that member has written a cell.
     pub(super) wrote: Vec<bool>,
-    /// `(overridden, overriding)` member pairs, in discovery order, to how many voxels the second
-    /// took from each `(before, after)` pair of palette slots.
+    /// Indexed like [`Self::phases`]: what that member's line declares, once its painter read it.
+    declared: Vec<Option<Declared>>,
+    /// `(overridden, overriding)` member pairs, in the order they are judged, to how many voxels
+    /// the second took from each `(before, after)` pair of palette slots.
     pub(super) conflicts: IndexMap<(u32, u32), IndexMap<(PaletteIndex, PaletteIndex), u32>>,
+    /// [`Self::conflicts`] for the frames members lay, which meet only one another.
+    pub(super) frame_conflicts: IndexMap<(u32, u32), IndexMap<(PaletteIndex, PaletteIndex), u32>>,
+    /// Indexed like [`Self::phases`]: `true` while that member's contests wait on
+    /// [`Self::settle_contests`].
+    held: Vec<bool>,
+    /// The contests a held member took part in, in the order they happened.
+    deferred: Vec<Contest>,
+    /// Each block entity a member set beside a block it painted, with that member.
+    block_entities: Vec<(u32, BlockEntity)>,
+    /// Each entity a member placed, with that member and the start of its line.
+    entities: Vec<(u32, usize, Entity)>,
+    /// Each trade a `trade` line offers, with the start of the line of the villager it names.
+    trades: Vec<(usize, Trade)>,
+}
+
+/// One cell a member wrote over another member's in the same phase.
+#[derive(Debug, Clone, Copy)]
+struct Contest {
+    overridden: u32,
+    overriding: u32,
+    before: PaletteIndex,
+    after: PaletteIndex,
 }
 
 impl Canvas {
@@ -151,10 +211,159 @@ impl Canvas {
             voxels: vec![PaletteIndex::AIR; dims.volume()],
             owners: vec![0; dims.volume()],
             wrote: vec![false; phases.len()],
+            declared: vec![None; phases.len()],
+            held: vec![false; phases.len()],
             phases,
             painted: vec![false; 1],
             conflicts: IndexMap::new(),
+            frame_conflicts: IndexMap::new(),
+            deferred: Vec::new(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            trades: Vec::new(),
         }
+    }
+
+    /// Each entity placed, with the index of its member in the flattened paint list and a
+    /// villager's trades attached, in the order of their cells as [`Dims::index`] lays them out
+    /// and in line order within one cell.
+    pub(super) fn entities(&self) -> Vec<(u32, Entity)> {
+        let mut placed: Vec<(usize, u32, Entity)> = self
+            .entities
+            .iter()
+            .map(|(member, line, entity)| {
+                let mut entity = entity.clone();
+                if let EntityData::Villager { trades, .. } = &mut entity.data {
+                    trades.extend(
+                        self.trades
+                            .iter()
+                            .filter(|(villager, _)| villager == line)
+                            .map(|(_, trade)| trade.clone()),
+                    );
+                }
+                let (x, y, z) = entity.block_pos;
+                (
+                    self.dims.index(x, y, z).unwrap_or(usize::MAX),
+                    *member,
+                    entity,
+                )
+            })
+            .collect();
+        placed.sort_by_key(|(cell, _, _)| *cell);
+        placed
+            .into_iter()
+            .map(|(_, member, entity)| (member, entity))
+            .collect()
+    }
+
+    /// Each block entity whose member still holds its cell, in the order of their cells, as
+    /// [`Dims::index`] lays them out, and in the order they were set within one cell.
+    pub(super) fn block_entities(&self) -> Vec<BlockEntity> {
+        let mut kept: Vec<(usize, BlockEntity)> = self
+            .block_entities
+            .iter()
+            .filter_map(|(member, entity)| {
+                let (x, y, z) = entity.pos;
+                let cell = self.dims.index(x, y, z)?;
+                (self.owner_of(cell) == Some(*member)).then(|| (cell, entity.clone()))
+            })
+            .collect();
+        kept.sort_by_key(|(cell, _)| *cell);
+        kept.into_iter().map(|(_, entity)| entity).collect()
+    }
+
+    /// Record that a write named `slot`, for a state a member settled on in a cell it no longer
+    /// holds.
+    pub(super) fn name(&mut self, slot: PaletteIndex) {
+        let slot = usize::from(slot.0);
+        if self.painted.len() <= slot {
+            self.painted.resize(slot + 1, false);
+        }
+        self.painted[slot] = true;
+    }
+
+    /// Judge every held contest with each held member's slots mapped by `settled`, the
+    /// `(member, painted)` → slot it settled on, and stop holding them.
+    pub(super) fn settle_contests(&mut self, settled: impl Fn(u32, PaletteIndex) -> PaletteIndex) {
+        for contest in std::mem::take(&mut self.deferred) {
+            let before = settled(contest.overridden, contest.before);
+            let after = settled(contest.overriding, contest.after);
+            if before != after {
+                self.count(contest.overridden, contest.overriding, before, after);
+            }
+        }
+        self.held.fill(false);
+    }
+
+    /// Count one voxel `overriding` took from `overridden`, from slot `before` to `after`.
+    fn count(
+        &mut self,
+        overridden: u32,
+        overriding: u32,
+        before: PaletteIndex,
+        after: PaletteIndex,
+    ) {
+        *self
+            .conflicts
+            .entry((overridden, overriding))
+            .or_default()
+            .entry((before, after))
+            .or_default() += 1;
+    }
+
+    /// Whether the member's contests wait on [`Self::settle_contests`].
+    fn holds(&self, member: u32) -> bool {
+        self.held.get(member as usize).copied().unwrap_or(false)
+    }
+
+    /// Per voxel: `0` while unwritten, `n + 1` once member `n` of the flattened paint list did.
+    pub(super) fn owners(&self) -> &[u32] {
+        &self.owners
+    }
+
+    /// The palette slot `pos` holds, or `None` outside the grid.
+    pub(super) fn slot_at(&self, pos: (u32, u32, u32)) -> Option<PaletteIndex> {
+        Some(self.voxels[self.dims.index(pos.0, pos.1, pos.2)?])
+    }
+
+    /// Every cell a member wrote, with the slot it holds.
+    pub(super) fn cells(&self) -> impl Iterator<Item = ((u32, u32, u32), PaletteIndex)> + '_ {
+        self.voxels
+            .iter()
+            .zip(&self.owners)
+            .enumerate()
+            .filter(|(_, (_, owner))| **owner != 0)
+            .filter_map(|(i, (slot, _))| Some((self.dims.position(i)?, *slot)))
+    }
+
+    /// Every cell one of `members` of the flattened paint list wrote last.
+    pub(super) fn cells_owned_by(&self, members: &[u32]) -> HashSet<(u32, u32, u32)> {
+        self.owners
+            .iter()
+            .enumerate()
+            .filter(|(_, owner)| {
+                owner
+                    .checked_sub(1)
+                    .is_some_and(|member| members.contains(&member))
+            })
+            .filter_map(|(i, _)| self.dims.position(i))
+            .collect()
+    }
+
+    /// What member `index` of the flattened paint list declared, or `None` if it declared nothing.
+    pub(super) fn declared(&self, index: u32) -> Option<Declared> {
+        self.declared.get(index as usize).copied().flatten()
+    }
+
+    /// The member of the flattened paint list that wrote `pos` last, or `None` for a cell no member
+    /// wrote or one outside the grid.
+    pub(super) fn owner_at(&self, pos: (u32, u32, u32)) -> Option<u32> {
+        self.owner_of(self.dims.index(pos.0, pos.1, pos.2)?)
+    }
+
+    /// [`Self::owner_at`] for the cell at `index`, as [`Dims::index`] numbers it.
+    fn owner_of(&self, index: usize) -> Option<u32> {
+        self.owners[index].checked_sub(1)
     }
 
     /// Borrow the canvas as the member at `index` of the flattened paint list sees it.
@@ -166,15 +375,29 @@ impl Canvas {
         MemberCanvas {
             canvas: self,
             member: index,
+            frame: false,
         }
+    }
+
+    /// [`Self::for_member`] for laying the member's frame, whose contests are counted apart.
+    pub(super) fn for_frame(&mut self, index: u32) -> MemberCanvas<'_> {
+        MemberCanvas {
+            frame: true,
+            ..self.for_member(index)
+        }
+    }
+
+    /// The phase that paints member `index` of the flattened paint list, if any.
+    pub(super) fn phase_of(&self, index: u32) -> Option<Phase> {
+        self.phases.get(index as usize).copied().flatten()
     }
 
     /// Whether two members of the flattened paint list run in one phase; never for `None`.
     fn same_phase(&self, a: u32, b: u32) -> bool {
         matches!(
             (
-                self.phases.get(a as usize).copied().flatten(),
-                self.phases.get(b as usize).copied().flatten(),
+                self.phase_of(a),
+                self.phase_of(b),
             ),
             (Some(x), Some(y)) if x == y
         )
@@ -185,9 +408,42 @@ impl Canvas {
 pub(super) struct MemberCanvas<'a> {
     canvas: &'a mut Canvas,
     member: u32,
+    /// Whether the writes lay the member's frame.
+    frame: bool,
 }
 
 impl MemberCanvas<'_> {
+    /// The index in the flattened paint list of the member this canvas files writes under.
+    pub(super) fn member(&self) -> u32 {
+        self.member
+    }
+
+    /// The member of the flattened paint list whose opening holds `pos`, its cut or the frame
+    /// around it, or `None`.
+    pub(super) fn opening_at(&self, pos: (u32, u32, u32)) -> Option<u32> {
+        let owner = self.canvas.owner_at(pos)?;
+        (self.canvas.phase_of(owner) == Some(Phase::Openings)).then_some(owner)
+    }
+
+    /// Record what this member's line declares.
+    pub(super) fn declare(&mut self, declared: Declared) {
+        let member = self.member;
+        let Some(slot) = self.canvas.declared.get_mut(member as usize) else {
+            debug_assert!(false, "member {member} is not in the flattened paint list");
+            return;
+        };
+        debug_assert!(slot.is_none(), "member {member} declares twice");
+        *slot = Some(declared);
+    }
+
+    /// Hold every contest this member's writes take part in until
+    /// [`Canvas::settle_contests`], for a member whose states are settled after it paints.
+    pub(super) fn hold_contests(&mut self) {
+        if let Some(held) = self.canvas.held.get_mut(self.member as usize) {
+            *held = true;
+        }
+    }
+
     /// Paint one voxel, claiming its palette slot only once the cell is known to exist.
     pub(super) fn paint(&mut self, pos: (u32, u32, u32), claim: impl FnOnce() -> PaletteIndex) {
         if !self.try_paint(pos, claim) {
@@ -199,11 +455,59 @@ impl MemberCanvas<'_> {
         }
     }
 
+    /// [`Self::paint`] for a block that keeps `data` beside it, as its block entity, while this
+    /// member holds the cell.
+    pub(super) fn paint_with_entity(
+        &mut self,
+        pos: (u32, u32, u32),
+        claim: impl FnOnce() -> PaletteIndex,
+        data: BlockEntityData,
+    ) {
+        if !self.write(pos, claim, Some(data)) {
+            debug_assert!(
+                false,
+                "voxel {pos:?} lies outside {:?}; the dim math and the generator disagree",
+                self.canvas.dims,
+            );
+        }
+    }
+
+    /// [`Self::paint_with_entity`] without the assertion, for a cell the author placed; whether it
+    /// existed.
+    pub(super) fn try_paint_with_entity(
+        &mut self,
+        pos: (u32, u32, u32),
+        claim: impl FnOnce() -> PaletteIndex,
+        data: BlockEntityData,
+    ) -> bool {
+        self.write(pos, claim, Some(data))
+    }
+
+    /// Place `entity` for this member, whose line starts at byte `line`.
+    pub(super) fn place_entity(&mut self, line: usize, entity: Entity) {
+        self.canvas.entities.push((self.member, line, entity));
+    }
+
+    /// Offer `trade` from the villager whose line starts at byte `villager`.
+    pub(super) fn offer_trade(&mut self, villager: usize, trade: Trade) {
+        self.canvas.trades.push((villager, trade));
+    }
+
     /// [`Self::paint`] without the assertion, for a cell the author placed; whether it existed.
     pub(super) fn try_paint(
         &mut self,
         pos: (u32, u32, u32),
         claim: impl FnOnce() -> PaletteIndex,
+    ) -> bool {
+        self.write(pos, claim, None)
+    }
+
+    /// Paint one voxel with the block entity its block keeps, if any; whether the cell existed.
+    fn write(
+        &mut self,
+        pos: (u32, u32, u32),
+        claim: impl FnOnce() -> PaletteIndex,
+        entity: Option<BlockEntityData>,
     ) -> bool {
         let member = self.member;
         let canvas = &mut *self.canvas;
@@ -211,30 +515,58 @@ impl MemberCanvas<'_> {
             return false;
         };
         let after = claim();
-        let slot = usize::from(after.0);
-        if canvas.painted.len() <= slot {
-            canvas.painted.resize(slot + 1, false);
-        }
-        canvas.painted[slot] = true;
+        canvas.name(after);
         if let Some(wrote) = canvas.wrote.get_mut(member as usize) {
             *wrote = true;
         }
         let before = canvas.voxels[i];
         canvas.voxels[i] = after;
         let previous = std::mem::replace(&mut canvas.owners[i], member + 1);
-        // A write that changes nothing, or a first write, is not a contest.
-        if before == after || previous == 0 {
+        let overridden = previous.checked_sub(1);
+        let entity_changes = overridden.is_some_and(|overridden| {
+            canvas
+                .block_entities
+                .iter()
+                .rev()
+                .find(|(owner, kept)| *owner == overridden && kept.pos == pos)
+                .map(|(_, kept)| &kept.data)
+                != entity.as_ref()
+        });
+        if let Some(data) = entity {
+            canvas
+                .block_entities
+                .push((member, BlockEntity { pos, data }));
+        }
+        // A first write is not a contest, and a same-member overwrite is a generator fault no
+        // author can move, so never a finding.
+        let Some(overridden) = overridden else {
+            return true;
+        };
+        if overridden == member || !canvas.same_phase(overridden, member) {
             return true;
         }
-        // A same-member overwrite is a generator fault no author can move, so never a finding.
-        let overridden = previous - 1;
-        if overridden != member && canvas.same_phase(overridden, member) {
-            *canvas
-                .conflicts
-                .entry((overridden, member))
-                .or_default()
-                .entry((before, after))
-                .or_default() += 1;
+        if self.frame {
+            if before != after {
+                *canvas
+                    .frame_conflicts
+                    .entry((overridden, member))
+                    .or_default()
+                    .entry((before, after))
+                    .or_default() += 1;
+            }
+            return true;
+        }
+        // A held slot may settle on another state, so even an unchanged one is judged later; a
+        // held member is a door, which keeps no block entity.
+        if canvas.holds(overridden) || canvas.holds(member) {
+            canvas.deferred.push(Contest {
+                overridden,
+                overriding: member,
+                before,
+                after,
+            });
+        } else if before != after || entity_changes {
+            canvas.count(overridden, member, before, after);
         }
         true
     }

@@ -1,82 +1,79 @@
 //! The lockfile a compile writes, and what it says about the one it replaces.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::lock::{
-    HashHex, LOCK_SCHEMA_VERSION, LockError, LockInputs, LockPlacement, LockTarget, LockWalkway,
-    Lockfile, MemberSensitivity, hash_resolved_ir, hash_source,
+    LOCK_SCHEMA_VERSION, LockError, LockInputs, LockPlacement, LockTarget, LockWalkway, Lockfile,
+    LockfileRead, MemberSensitivity, hash_resolved_ir, hash_source,
 };
+use cairn_lang_core::resolve::{FloorVerdict, SemanticSensitiveFinding};
 use cairn_lang_core::{CAIRN_VERSION, Edition};
+use cairn_lang_formats::data_version::ResolvedTarget;
+use cairn_lang_formats::registry::{builtin_constraints, builtin_pack};
 
-use crate::target::ResolvedTarget;
+/// The findings of each member of `block_ir` the constraint catalog lists as meaning something
+/// else across a boundary version of `edition`, the edition `target` is a version of.
+pub(crate) fn sensitive_members(
+    block_ir: &BlockArrayIr,
+    edition: Edition,
+    target: &ResolvedTarget,
+) -> Vec<Vec<SemanticSensitiveFinding>> {
+    builtin_pack(edition)
+        .view(Some(target.mc_version()))
+        .semantic_sensitive(builtin_constraints(), block_ir)
+}
 
-/// Warn where the lockfile at `lock_path` records another target, as `spec/versioning-editions`
-/// "Provenance and lock" does, or cannot be read; an absent one is silent.
-pub(crate) fn report_previous_target(lock_path: &Path, edition: Edition, target: &ResolvedTarget) {
-    // Read once, so the lenient parse below sees the bytes the strict one did.
-    let body = match std::fs::read_to_string(lock_path) {
-        Ok(body) => body,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+/// Warn where the lockfile at `lock_path` records another target than this build's, whose
+/// [`sensitive_members`] are `sensitive`, or cannot be read, as `spec/versioning-editions`
+/// "Provenance and lock" does.
+pub(crate) fn report_previous_target(
+    lock_path: &Path,
+    edition: Edition,
+    target: &ResolvedTarget,
+    sensitive: &[Vec<SemanticSensitiveFinding>],
+) {
+    let path = lock_path.display();
+    let previous = match LockfileRead::from_path(lock_path) {
+        Ok(Some(previous)) => previous,
+        Ok(None) => return,
         Err(err) => {
-            warn_unreadable_lock(lock_path, &LockError::from(err));
-            return;
-        }
-    };
-    let previous = match Lockfile::from_yaml(&body) {
-        Ok(previous) => previous,
-        Err(LockError::UnsupportedSchemaVersion { found, supported }) => {
             eprintln!(
-                "warning: {}: the existing lockfile is schema version {found} and this build \
-                 reads {supported}; it was written by a newer Cairn and is being replaced",
-                lock_path.display(),
+                "warning: {path}: the existing lockfile could not be read ({}), so its target is \
+                 not compared with this build's",
+                LockError::from(err),
             );
             return;
         }
-        Err(err) => {
-            match Lockfile::refused_identifier(&body) {
-                Ok(Some(refused)) => {
-                    eprintln!(
-                        "warning: {}: the existing lockfile records an identifier this build \
-                         refuses ({}) but is otherwise valid, as one an earlier Cairn wrote \
-                         would be; it is being replaced",
-                        lock_path.display(),
-                        refused.error,
-                    );
-                    report_target_change(
-                        &refused.target,
-                        &refused.member_version_sensitivity,
-                        edition,
-                        target,
-                    );
-                }
-                // `cause`, not `err`: the strict read may have stopped at an identifier first.
-                Err(cause) => warn_unreadable_lock(lock_path, &cause),
-                // Unreachable while the probe mirrors the strict schema.
-                Ok(None) => warn_unreadable_lock(lock_path, &err),
-            }
-            return;
-        }
     };
-    report_target_change(
-        &previous.target,
-        &previous.member_version_sensitivity,
-        edition,
-        target,
-    );
+    match previous {
+        LockfileRead::Valid(previous) => {
+            report_target_change(&previous.target, sensitive, edition, target);
+        }
+        LockfileRead::RefusedIdentifier(refused) => {
+            eprintln!(
+                "warning: {path}: the existing lockfile records an identifier this build refuses \
+                 ({}) but is otherwise valid, as one an earlier Cairn wrote would be; it is being \
+                 replaced",
+                refused.error,
+            );
+            report_target_change(&refused.target, sensitive, edition, target);
+        }
+        LockfileRead::NewerSchema { found, supported } => eprintln!(
+            "warning: {path}: the existing lockfile is schema version {found} and this build reads \
+             {supported}; it was written by a newer Cairn and is being replaced",
+        ),
+        LockfileRead::Invalid(err) => eprintln!(
+            "warning: {path}: the existing lockfile could not be read ({err}); replacing it",
+        ),
+    }
 }
 
-fn warn_unreadable_lock(lock_path: &Path, err: &LockError) {
-    eprintln!(
-        "warning: {}: the existing lockfile could not be read ({err}); replacing it",
-        lock_path.display(),
-    );
-}
-
-/// Warn where `verified`, the previous lockfile's target, differs from this build's.
+/// Warn where `verified`, the previous lockfile's target, differs from this build's, naming the
+/// members of `sensitive` whose boundary lies between the two.
 fn report_target_change(
     verified: &LockTarget,
-    sensitive: &[MemberSensitivity],
+    sensitive: &[Vec<SemanticSensitiveFinding>],
     edition: Edition,
     target: &ResolvedTarget,
 ) {
@@ -94,20 +91,62 @@ fn report_target_change(
         describe_verified(verified, show_edition),
         describe_now(&now, show_edition),
     );
-    if sensitive.is_empty() {
+    let listed: Vec<String> = sensitive
+        .iter()
+        .filter_map(|findings| {
+            let crossed = crossed(findings, verified, edition, target);
+            let first = crossed.first()?;
+            let changes: Vec<String> = crossed.iter().map(|finding| change(finding)).collect();
+            Some(format!("{} ({})", first.member, changes.join(", ")))
+        })
+        .collect();
+    if listed.is_empty() {
         return;
     }
-    let ids: Vec<&str> = sensitive.iter().map(|m| m.id.as_str()).collect();
     eprintln!(
         "W_SEMANTIC_SENSITIVITY: {} member{} may resolve differently: {}",
-        ids.len(),
-        if ids.len() == 1 { "" } else { "s" },
-        ids.join(", "),
+        listed.len(),
+        if listed.len() == 1 { "" } else { "s" },
+        listed.join(", "),
     );
 }
 
-/// The left half of the warning: `1.20.4/DataVersion 3700`.
-fn describe_verified(target: &LockTarget, show_edition: bool) -> String {
+/// What `finding` says changes, and where: `item format at 1.20.5`.
+fn change(finding: &SemanticSensitiveFinding) -> String {
+    format!("{} at {}", finding.reason, finding.boundary_version)
+}
+
+/// The findings of `sensitive`, all of `edition`, whose boundary `target` and `verified` lie on
+/// different sides of; every one when `verified` is no version of the edition's table, and none
+/// when it is of the other edition.
+fn crossed<'s>(
+    sensitive: &'s [SemanticSensitiveFinding],
+    verified: &LockTarget,
+    edition: Edition,
+    target: &ResolvedTarget,
+) -> Vec<&'s SemanticSensitiveFinding> {
+    if verified.edition != edition {
+        return Vec::new();
+    }
+    let order = builtin_pack(edition).version_order();
+    let before = order.key_of(&verified.mc_version);
+    let after = order
+        .key_of(target.mc_version())
+        .expect("a resolved target is a row of its edition's version order");
+    let below = |boundary: &str, key| order.verdict(boundary, key) == FloorVerdict::Below;
+    sensitive
+        .iter()
+        .filter(|finding| {
+            before.is_none_or(|before| {
+                below(&finding.boundary_version, before) != below(&finding.boundary_version, after)
+            })
+        })
+        .collect()
+}
+
+/// A lock's target in its verified spelling, `1.20.4/DataVersion 3700`, led by the edition when
+/// `show_edition`.
+pub(crate) fn describe_verified(target: &LockTarget, show_edition: bool) -> String {
     let field = match target.edition {
         Edition::Java => "DataVersion",
         Edition::Bedrock => "block version",
@@ -139,13 +178,6 @@ fn edition_prefix(target: &LockTarget, show_edition: bool) -> String {
     }
 }
 
-/// `<source>.lock`, keeping `.crn` so no two sources share a lock.
-pub(crate) fn default_lock_path(source: &Path) -> PathBuf {
-    let mut p = source.as_os_str().to_owned();
-    p.push(".lock");
-    PathBuf::from(p)
-}
-
 pub(crate) fn build_lockfile(
     source: &str,
     block_ir: &BlockArrayIr,
@@ -162,13 +194,19 @@ pub(crate) fn build_lockfile(
             data_version: target.version_int(),
         },
         inputs: LockInputs {
-            // No constraint catalog ships, so its hash is zero.
             registry_pack_hash: target.registry_pack().bytes_hash().clone(),
-            constraint_catalog_hash: HashHex::zero(),
+            constraint_catalog_hash: builtin_constraints().hash().clone(),
         },
         resolved_ir_hash: hash_resolved_ir(block_ir)?,
         verified: true,
-        member_version_sensitivity: vec![],
+        member_version_sensitivity: sensitive_members(block_ir, edition, target)
+            .iter()
+            .flatten()
+            .map(|finding| MemberSensitivity {
+                id: finding.member.clone(),
+                reason: change(finding),
+            })
+            .collect(),
         placements: block_ir
             .placements
             .values()

@@ -8,30 +8,47 @@ Write commands flat and in any order. The compiler assigns each one to a phase a
 phases in this fixed order:
 
 ```
-massing     floor / walls / volume
-envelope    roof / stair
-openings    door / window
-fixtures    sign / painting / frame / bed / sensors / actuators
+massing     floor / walls / fill / column
+envelope    roof / stair / beam
+openings    door / window / arch
+fixtures    sign / bed / chest / trapdoor / note_block / sensors / actuators / Tier 0 parts /
+            painting / item_frame / armor_stand / villager / trade / displays / hologram / spawn /
+            place in a body
+fluids      fill fluid= / water
 logic_synth redstone: Logic IR → Netlist IR (and Edition Cell selection)
-logic_place cell placement → Placement IR
-logic_route routing, delay insertion and crossing legalization over the Placement IR, delay determined
-raw         escape hatch
+logic_place pads, risers and cells laid under the floor → Placement IR
+logic_route routing, delay insertion and legalization over the Placement IR, delay determined
+raw         raw_block / raw_fill / raw_repeat (the escape hatch)
 ```
 
-Not every row runs today. `volume`, `sign`, `painting`, `frame`, `bed` and `raw` are not keywords
-yet and are each refused as `E_UNKNOWN_KEYWORD`, so the phases that paint are `massing`,
-`envelope`, `openings` and `fixtures`, whose one member is `pressure_plate`. `cairn compile` does
-not run the three `logic_*` phases, so a `logic` line lays no redstone in the artifact; they are
-reached only through `cairn synth --experimental-logic-synth`.
+A `fill` is `massing` with a `mat_slot=` and `fluids` with a `fluid=`
+([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)), so its water is poured once the blocks
+it may hold are placed. A part a `theme` selector row binds is its member's and is laid in its
+member's phase ([Materials and Themes](/spec/materials-themes/#selector-bindings)): a `walls`
+member's corner posts in `massing`, and a `door` or `window` frame in `openings`, once every
+opening is cut.
+
+Not every row runs today. `water` is not a keyword yet and is refused as `E_UNKNOWN_KEYWORD`, so the
+phases that paint are `massing`, `envelope`, `openings`, `fixtures` (whose members are `sign`,
+`bed`, `chest`, `trapdoor`, `note_block`, every sensor and actuator but `door`, the Tier 0 parts
+([Redstone §14.1](/spec/redstone/#tier-0-parts)), the entities ([Entities
+§8.1](/spec/entities/#81-two-tiers)) and a `def` placed in a body ([Components, Editing, and
+Multi-building §9.1.1](/spec/components-editing-sites/#911-a-def-placed-in-a-body))), `fluids` and
+`raw` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)). The three `logic_*`
+phases lay each struct's circuit in the layers its `circuit` line reserves under the base plane,
+where no other phase paints, so they read the struct as every other phase leaves it, `raw` included,
+and contest no voxel with any of them.
 
 A `window` written after `roof` is still cut as an opening in the wall. Source order never decides
 what a member means. Nor does it decide what the artifact is
 ([§4.8](#48-within-phase-conflicts-and-the-palette)): permuting two members that share no voxel
 leaves the whole `BlockArray` equal, palette numbering included, not only the voxels.
 
-`circuit` marks a routing region and writes no voxel, so it belongs to no phase. The three
+`circuit` reserves the layers the circuit is laid in and writes no voxel itself, so it belongs to
+no phase. The three
 `logic_*` phases follow `fixtures` because port coordinates are not fixed until sensors and
-actuators are placed in 3D. See [Redstone](/spec/redstone/).
+actuators are placed in 3D, and `fluids` because water washes away the wire it reaches. See
+[Redstone](/spec/redstone/).
 
 Last-wins applies only to **local overrides within the same phase**, and `raw` always runs last. Two
 different members contesting a voxel inside a phase resolve the same way and are reported. See
@@ -65,6 +82,10 @@ cairn compile build.crn --edition bedrock --target 1.21.40
 `--edition` is required and `--target` alone is refused. "1.21" means different things on Java and
 Bedrock, and Java's DataVersion has nothing to do with Bedrock's block_version.
 
+The file format is not part of the target. `--structure-format` picks one of Java's formats, which
+changes the files written and never the block array or the lockfile
+([§12.1](/spec/ecosystem-interop/#121-forward-direction)).
+
 ## 4.3 Gable roof voxel rules
 
 `roof kind=gable [overhang=N] mat_slot=...` lowers to two opposite stair slopes meeting at a ridge.
@@ -86,12 +107,16 @@ to the geometry, with `W_DEFERRED_MEMBER`. An eave `stair kind=stairs` follows t
 rule, but takes its states from its own arguments.
 
 Those arguments are `facing=out | in`, `half=top | bottom` and
-`shape=straight | outer_left | outer_right`, each a bare identifier, defaulting to `out`, `top` and
-`straight`. An identifier outside the list is `E_INVALID_MEMBER`, and the stair is not built. A
-value of another shape (`half="bottom"`, `facing=1`) is an unreadable value: the stair is built
-with that key's default, and the value is reported as `W_IGNORED_ARGUMENT`.
-The value is reported even when the stair is refused for another reason, with a note saying the
-stair is not built either way ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
+`shape=straight | inner_left | inner_right | outer_left | outer_right`, each a bare identifier,
+defaulting to `out`, `top` and `straight`. The `shape=` values are a stair's five shapes, written
+on Java as named. A Bedrock version with no stair `shape` state drops any but `straight`, and the
+stair renders straight, with `W_INTENT_DEGRADED`
+([§10.7](/spec/versioning-editions/#107-java--bedrock-portability)). An identifier outside the
+list is `E_INVALID_MEMBER`, and the stair is not built. A value of another shape (`half="bottom"`,
+`facing=1`) is an unreadable value: the stair is built with that key's default, and the value is
+reported as `W_IGNORED_ARGUMENT`. The value is reported even when the stair is refused for another
+reason, with a note saying the stair is not built either way
+([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
 **Ridge axis.** The ridge runs along the long horizontal axis of the footprint. A square footprint
 (`size=WxW`) ties to `x`, giving an east-west ridge.
@@ -199,7 +224,7 @@ The volume a struct lowers into is derived, never written:
 ```
 Dims.x = size.W + 2 × overhang
 Dims.z = size.H + 2 × overhang
-Dims.y = 1 + wall_top + roof_extra
+Dims.y = void + max(1 + wall_top + roof_extra, imported)
 ```
 
 Each term counts only the members that will paint:
@@ -210,20 +235,32 @@ Each term counts only the members that will paint:
   enclosing level's offset and `0` in the body.
 - `roof_extra`: the tallest per-kind contribution from [§4.3](#43-gable-roof-voxel-rules)–[§4.6](#46-flat-roof-voxel-rules).
 - `1`: the base plane, which every struct has.
+- `imported`: one more than the highest row an `origin=imported` raw member names, the last copy of
+  its `raw_repeat` included, `N` being the enclosing level's offset ([Materials and Themes
+  §7.4](/spec/materials-themes/#74-raw-blocks)), and `0` with none.
+- `void`: the layers a `circuit` line reserves under the base plane once the struct's logic lays a
+  circuit in them, raising every other row by as many, while a `def` placed in a `site` has its
+  origin lowered by as many ([Redstone §14.5](/spec/redstone/#145-place-and-route)), and `0`
+  otherwise.
 
-Members inside a `level` count in all three, at their offset: `walls height=3` written directly
-gives `Dims.y = 4`, and the same walls under `level y=5` give `Dims.y = 9` (`1 + 5 + 3`).
+Members inside a `level` count in each, at their offset: `walls height=3` written directly gives
+`Dims.y = 4`, and the same walls under `level y=5` give `Dims.y = 9` (`1 + 5 + 3`).
 
-**Not every role lowers at a non-zero offset.** `walls`, `door`, `window`, `stair`, and
-`pressure_plate` read `N` as the base their geometry is measured from. A `floor` and a `roof` are
-planes a struct has one of, and what one under a raised `level` builds is reserved for a later
-extension: under `level y=N` with `N > 0` each fires `W_DEFERRED_MEMBER` and lowers to nothing.
+**Not every role lowers at a non-zero offset.** `walls`, `door`, `window`, `stair`, `beam`,
+`column`, `arch`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, every sensor and actuator, the
+Tier 0 parts, every entity, `hologram`, `fill`, `raw_block` and `raw_fill`, under a `raw_repeat` or
+not, read `N` as the base their geometry is measured from, except that a `beam` over an opening lies
+where its opening's `level` puts it. A `floor` and a `roof` are planes a struct has one of, and what
+one under a raised `level` builds is reserved for a later extension: under `level y=N` with `N > 0`
+each fires `W_DEFERRED_MEMBER` and lowers to nothing.
 
 **A member that does not paint does not size the volume.** The `overhang=` of a roof under
 `level y=N` with `N > 0` does not widen the footprint, and its height does not raise `Dims.y`; under
 `level y=0` the roof draws, and widens and raises the volume as one in the body does. The same
-holds for every way a member drops out: a `roof` with no `kind=` or a `shed` with no `slope_to=`
-does not widen the footprint, and `walls` whose material does not resolve do not raise `Dims.y`.
+holds for every way a member drops out: a `roof` with no `kind=`, a `shed` with no `slope_to=`
+and a `roof` whose `footprint=` or `bounds=` takes a value other than its one
+([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls`
+whose material does not resolve do not raise `Dims.y`.
 
 The material half applies to `walls` and not to `roof`, because a roof whose `mat_slot=` does not
 resolve falls back to a material of its own and still draws. A themeless struct shows the asymmetry:
@@ -236,9 +273,10 @@ is `E_UNKNOWN_ID`, so no artifact ships from that shape.
 
 ## 4.8 Within-phase conflicts and the palette
 
-Across phases, the phase order decides: a `door` cut through `walls` is massing followed by
-openings, and the hole is the point. Inside one phase, only source order separates two members,
-which is what [§4.1](#41-phase-evaluation) grants to "local overrides within the same phase".
+Across phases, the phase order decides: a `door` set into `walls` is massing followed by
+openings, and taking the wall's cells is the point. Inside one phase, only source order separates
+two members, which is what [§4.1](#41-phase-evaluation) grants to "local overrides within the same
+phase".
 
 That grant is for an author restating a member. Two footprints that intersect by accident are a
 different thing, so the compiler keeps the last write and emits `W_PHASE_CONFLICT` naming both
@@ -249,6 +287,17 @@ Two cases are not conflicts:
 
 - A cell whose value does not change, as when two `walls` of one material meet over shared rows.
 - A member writing over itself, as when a `window`'s `repeat=` / `step=` stamps overlap.
+
+A cell's value is its block and what the block keeps in its block entity ([Entities
+§8.1](/spec/entities/#81-two-tiers)), so two signs of one wood on one cell whose text differs
+conflict, and the finding says the block entity changed hands.
+
+A `door` whose `hinge` is derived is judged by the hinge it is built with, which is settled once
+every opening is cut ([Blockstate Model
+§6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)): two doors in one opening
+conflict when the blocks they would build differ, whichever line comes first. An opening that
+takes one of a door's two cells, or a fixture that takes one of a bed's, leaves half a door or half
+a bed, which the game removes, and the finding says so.
 
 **The palette** of an evaluated body (a `struct`, a `def`, and each `place` that instantiates one)
 is a *set with a canonical rendering*, not a log of the writes that filled it. It lists the blocks
@@ -278,7 +327,10 @@ rows, and `resolved_ir_hash`:
   on which of their lines came first, so nothing about the artifact may either. That is the promise
   §4.1 opens with, and it is a claim about the bytes, not only about the voxels. Sorting is what
   makes it true: the palette is derived from the finished grid alone, so any permutation of the
-  source that leaves the grid alone leaves the whole `BlockArray` alone.
+  source that leaves the grid alone leaves the whole `BlockArray` alone. The body's `members`
+  record is ordered the same way, by the first cell each member owns
+  ([Blockstate Model §6.2](/spec/blockstate/#62-intent_state-and-resolved_state)), so it does not
+  move either.
 
 The sort is over the resolved state, so it is stable across editions and versions in the sense that
 matters: it does not consult source spans, member ids, phases, or paint order. It is not a claim

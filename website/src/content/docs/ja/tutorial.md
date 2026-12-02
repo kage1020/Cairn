@@ -5,7 +5,7 @@ description: 1 棟のコテージから始めて、テーマ付きの塔、レ�
 
 [サンプル](/ja/examples/)を 1 つずつ順にたどり、考え方を 1 つずつ紹介します。各節は前の節の内容を前提にしているので、上から順に読んでください。
 
-> このページの `cairn compile` は、現在のコンパイラで実行できます。ただし、レッドストーンはまだコンパイル結果に含まれないので、3 節の門番小屋は回路なしで作られます。
+> このページの `cairn compile` は、現在のコンパイラで実行できます。
 
 ## 1. コテージを建てる
 
@@ -36,6 +36,14 @@ cairn compile examples/cottage.crn --edition java    --target 1.21.4
 cairn compile examples/cottage.crn --edition bedrock --target 1.21.40
 ```
 
+`cairn install` で、Java のビルドを 1.21.4 で保存したワールドに入れます。そのワールドで `/place template minecraft:cottage` を実行すると建ちます。
+
+```sh
+cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
+```
+
+別のリリースで保存したワールドには、`cairn install` はファイルを入れず、当てはまるターゲットがあれば再コンパイルに使う `--target` を示します ([バージョンとエディション](/ja/spec/versioning-editions/#バージョンをまたいだ適用))。
+
 **Minecraft のバージョンはソースでは決めません。** バージョンは `--target` で指定し、`--edition` も必ず一緒に指定します。ソースに書けるのは、ターゲットが満たすべき下限を示す `@requires`、作者が想定しているバージョンをヒントとして示す `@intended_targets`、このファイルが対象とする言語バージョンを示す `@cairn` です。
 
 **struct は「どこに」を、theme は「何で」を書きます。** `mat_slot=wall` はブロック名ではなく、素材を差し込む場所を表します。そこにブロックを割り当てるのが theme です。`theme medieval` を別のテーマに差し替えても、形は変わりません。CSS の考え方をブロックに当てはめたものです。
@@ -44,7 +52,7 @@ cairn compile examples/cottage.crn --edition bedrock --target 1.21.40
 
 **書く順番は問いません。** `window` の行を `walls` より前に移しても、壁の開口としてきちんと切り抜かれます。コンパイラは評価の前にコマンドを固定のフェーズに振り分けるので、読みやすい順に書いて構いません。
 
-**ブロックステートは導出されます。** 屋根の階段の `facing`、`half`、`shape` は、どれも書いていません。コンパイラが、それぞれの階段が屋根のどこにあるかから求めます。ドアの向きやガラス板のつながりも同じように導出する予定ですが、今の `door` は開口を切り抜くだけです。
+**ブロックステートは導出されます。** 屋根の階段の `facing`、`half`、`shape` は、どれも書いていません。コンパイラが、それぞれの階段が屋根のどこにあるかから求めます。ドアも同じように置かれます。小屋の内側を向き、蝶番の側は左右の壁から決まります。ガラス板のつながりも同じように導出します。どのガラス板も隣の壁とガラス板につながり、ドアに接する側は開いたままです。ドアのその側の面は完全ではないからです。
 
 ## 2. 抽象マテリアルと階
 
@@ -91,28 +99,29 @@ struct gatehouse size=7x5
   door  id=front side=front at=center
 
   pressure_plate id=plate at=front.outside offset=3 y=0 -> sig.step
-  pressure_plate id=inner at=inside.front  offset=3 y=1 -> sig.exit
+  pressure_plate id=inner at=inside.front  offset=2 y=1 -> sig.exit
 
   logic sig.open = sig.step or sig.exit
   door[id=front] opened_by=sig.open
 
-  circuit region=floor void=2
+  circuit region=floor void=3
 
   assert truth(sig.step, sig.exit -> sig.open) { 00->0; 01->1; 10->1; 11->1 }
-  assert always(sig.step -> eventually sig.open within 2)
+  assert latency(sig.step -> sig.open) <= 3
+  assert always(sig.step -> eventually sig.open within 3)
 ```
 
-**壁の外のプレートは、屋根の軒の出の下に置かれます。** `at=front.outside` は、`offset=3` で壁の前にあるセル、つまりドアのすぐ外側を取ります。このセルは、屋根の `overhang=1` の分だけ壁の周りに広がるリングの中にあります。軒の出がなければ struct は壁で終わるので、プレートの置き場がなく、`E_INVALID_MEMBER` で拒否されます。`at=inside.front` はすぐ内側の、床の上に載る `y=1` のセルを取ります。壁の内側では段 `y=0` が床そのもので、外側では地面だからです。
+**壁の外のプレートは、屋根の軒の出の下に置かれます。** `at=front.outside` は、`offset=3` で壁の前にあるセル、つまりドアのすぐ外側を取ります。このセルは、屋根の `overhang=1` の分だけ壁の周りに広がるリングの中にあります。軒の出がなければ struct は壁で終わるので、プレートの置き場がなく、`E_INVALID_MEMBER` で拒否されます。`at=inside.front` はすぐ内側の、床の上に載る `y=1` のセルを取ります。壁の内側では段 `y=0` が床そのもので、外側では地面だからです。内側のプレートをドアから 1 列ずらしているのは、ドアの正面に置いたプレートの下のダストが、ドアを開けるトーチの隣に来てしまうからです。
 
 **センサーが信号を出し、アクチュエーターが受け取ります。** `-> sig.step` はセンサーの出力、`opened_by=sig.open` はアクチュエーターの入力です。その間の依存関係を書くのが `logic` です。
 
-**tick の計算は書きません。** 論理式は時間をいっさい持ちません。数値が tick を表すのは、アサーションの `within 2` だけです。遅延は、回路を配置して配線するまで分からないからです。
+**tick の計算は書きません。** 論理式は時間をいっさい持ちません。数値が tick を表すのは、アサーションの `<= 3` と `within 3` だけです。遅延は、回路を配置して配線するまで分からないからです。
 
-**`circuit region=…` は配置配線のための領域を確保します。** 配線が収まらなければ、修正案付きの `E_ROUTE_CONGESTION` が出ます。黙って領域からはみ出すことはありません。今のところ配線を行うのは実験的な `cairn synth --experimental-logic-synth` だけなので、`cairn compile` はこのエラーを出しません。
+**`circuit region=floor void=3` は床下に 3 層を確保します。** `cairn compile` はそこにダスト、トーチ、リピーターを実寸で組み上げ、門番小屋はその上へ 3 層持ち上がります。回路が収まらなければ、修正案付きの `E_ROUTE_CONGESTION` が出ます。黙って領域からはみ出すことはありません。壁の高い位置のレバーのように、床下の回路が届かないセンサーやアクチュエーターは `E_ROUTE_UNREACHABLE_COMPONENT` になります。
 
-**アサーションは 3 種類です。** 組み合わせ論理を検証する `truth(…)`、遅延の上限を検証する `latency(in -> out) <= N`、時間の範囲を区切った時相論理を検証する `always(in -> eventually out within N)` です。完全な LTL は意図的に持たず、tick 単位のシミュレータで安く判定できるものだけに絞っています。ただし、このシミュレータはまだなく、`latency` もまだパーサが受け付けません。
+**アサーションは 3 種類です。** 組み合わせ論理を検証する `truth(…)`、遅延の上限を検証する `latency(in -> out) <= N`、時間の範囲を区切った時相論理を検証する `always(in -> eventually out within N)` です。完全な LTL は意図的に持たず、tick 単位のシミュレータで安く判定できるものだけに絞っています。回路を組み上げるどのコマンドも、ビルドするエディションについて敷いた回路で 3 つすべてを検査し、守れないものを `E_SIM_ASSERTION_FAILED` で拒否します。レイテンシの上限は回路の最も遅い経路に沿って数え、`truth` と `always` は、落ち着いた状態から感圧板の踏み方のすべての組み合わせで回路を動かして検査します。ここの OR はリピーター 2 つで 1 tick で、信号をドアまで持ち上げる 2 本のトーチがさらに 2 tick かかるので、踏んでから 3 tick でドアが開きます。
 
-**エディションの違いは、言語ではなくセルライブラリが吸収します。** 同じ論理が、Java では `ComparatorAND` セルに、Bedrock では `TorchAND` セルになります。疑似接続 (quasi-connectivity) やブロック更新の順序に依存する回路は、気付かないうちに壊れる仕掛けを残すのではなく、コンパイルエラーにする方針です。ただし、回路がそれに依存しているかを検査するものは、まだありません。
+**エディションの違いは、言語ではなくセルライブラリが吸収します。** 同じ論理が、Java では `ComparatorAND` セルに、Bedrock では `TorchAND` セルになります。疑似接続 (quasi-connectivity) やブロック更新の順序に依存する回路は、気付かないうちに壊れる仕掛けを残すのではなく、コンパイルエラー `E_NO_PORTABLE_IMPL` になります。たとえば、回路が開けるドアを見張るオブザーバーや、Java でレバーが真上のセルを通して動力を与える、回路が駆動するピストンです。
 
 続きは[レッドストーン](/ja/spec/redstone/)で。
 
@@ -151,7 +160,7 @@ site hamlet:
 
 | したいこと | 読む場所 |
 |---|---|
-| 全体を書き直さずに一部だけ変える (予定) | [編集モデル §9.2](/ja/spec/components-editing-sites#92-編集モデル)。例: `edit window[class=vent] set shape=arch` |
+| 全体を書き直さずに一部だけ変える | [編集モデル §9.2](/ja/spec/components-editing-sites#92-編集モデル)。例: `edit window[class=vent] set y=2` |
 | ファイルがどの Minecraft バージョンで動くかを知る | [バージョンとエディション §10.5](/ja/spec/versioning-editions#105-どのバージョン向けかの答えは-3-つある)。`cairn info` が報告する内容 |
 | 既存の schematic を Cairn に取り込む (予定) | [エコシステム連携](/ja/spec/ecosystem-interop/)。写し取り、引き上げ、voxel-diff |
 | 他の種類の屋根を試す | [サンプル](/ja/examples/)の `roof-shed` / `roof-hip` / `roof-flat` |

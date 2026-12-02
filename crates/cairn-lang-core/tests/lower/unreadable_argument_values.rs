@@ -19,6 +19,40 @@ fn underlined<'s>(source: &'s str, ir: &BlockArrayIr, i: usize) -> &'s str {
     &source[ir.diagnostics[i].span.clone()]
 }
 
+// --- integer keys ----------------------------------------------------------
+
+/// An integer key is never handed a decimal it would have to round.
+#[test]
+fn a_decimal_on_an_integer_key_refuses_its_member() {
+    let source = "struct s size=7x3\n  \
+                  walls  mat_slot=wall height=2.5\n  \
+                  window side=front offset=1.5 y=1 size=1x1 mat_slot=glass\n\n\
+                  theme t:\n  \
+                  slot wall  -> @cobblestone\n  \
+                  slot glass -> @glass_pane\n";
+    let ir = lowered(source);
+    assert_eq!(
+        findings(&ir),
+        vec![
+            (
+                "E_INVALID_MEMBER",
+                "walls `height=` must be a positive integer that fits in u32, not decimal `2.5`",
+            ),
+            (
+                "E_INVALID_MEMBER",
+                "window has an `offset=` that is not a non-negative integer that fits in u32",
+            ),
+        ],
+    );
+    assert_eq!(
+        (underlined(source, &ir, 0), underlined(source, &ir, 1)),
+        (
+            "walls  mat_slot=wall height=2.5",
+            "window side=front offset=1.5 y=1 size=1x1 mat_slot=glass",
+        ),
+    );
+}
+
 // --- window `sym=` ---------------------------------------------------------
 
 /// A window at `offset=1` on a 7-wide wall, so a mirrored build differs from an unmirrored one.
@@ -46,6 +80,9 @@ fn an_unreadable_sym_draws_the_unmirrored_window_and_says_so() {
         ("yes", "identifier `yes`"),
         ("\"true\"", "string `\"true\"`"),
         ("1", "integer `1`"),
+        ("1,2,3", "coordinate `1,2,3`"),
+        ("1.5", "decimal `1.5`"),
+        ("{a:1}", "NBT compound `{a:1}`"),
     ] {
         let source = window(&format!(" sym={written}"));
         let ir = lowered(&source);
@@ -160,6 +197,7 @@ fn a_side_of_the_wrong_shape_is_refused_with_the_value_written() {
         ("3", "integer `3`"),
         ("true", "boolean `true`"),
         ("[front]", "a list"),
+        ("minecraft:stone", "block id `minecraft:stone`"),
     ] {
         let window = lowered(&window("").replace("side=front", &format!("side={written}")));
         assert_eq!(
@@ -193,7 +231,7 @@ fn a_side_of_the_wrong_shape_is_refused_with_the_value_written() {
     }
 }
 
-// --- stair `facing=` / `half=` / `shape=` ----------------------------------
+// --- stair `facing=` / `half=` / `shape=` / `waterlogged=` ------------------
 
 /// An eave band on a struct whose roof overhangs one block, the least an eave needs.
 fn stair(args: &str) -> String {
@@ -219,9 +257,10 @@ fn an_unreadable_stair_state_builds_the_default_and_says_so() {
         (
             "shape",
             "outer_left",
-            "`straight`, `outer_left`, or `outer_right`",
+            "`straight`, `inner_left`, `inner_right`, `outer_left`, or `outer_right`",
             "straight",
         ),
+        ("waterlogged", "true", "`auto`, `true` or `false`", "auto"),
     ] {
         // Guard: the identifier meant changes the build, so the equality below is not vacuous.
         let meant = lowered(&stair(&format!(" {key}={readable}")));
@@ -268,8 +307,8 @@ fn every_unreadable_stair_state_is_reported_once_on_its_own_value() {
         vec![
             (
                 "W_IGNORED_ARGUMENT",
-                "`shape=` must be `straight`, `outer_left`, or `outer_right`, not string \
-                 `\"outer_left\"`; the value was ignored",
+                "`shape=` must be `straight`, `inner_left`, `inner_right`, `outer_left`, or \
+                 `outer_right`, not string `\"outer_left\"`; the value was ignored",
             ),
             (
                 "W_IGNORED_ARGUMENT",
@@ -299,8 +338,8 @@ fn an_unreadable_stair_state_on_a_stair_that_is_not_built_is_still_reported() {
             ),
             (
                 "W_IGNORED_ARGUMENT",
-                "`shape=` must be `straight`, `outer_left`, or `outer_right`, not string \
-                 `\"straight\"`; the value was ignored",
+                "`shape=` must be `straight`, `inner_left`, `inner_right`, `outer_left`, or \
+                 `outer_right`, not string `\"straight\"`; the value was ignored",
             ),
         ],
     );

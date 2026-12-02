@@ -14,7 +14,7 @@ is the sequence.
    `canary`, and release-plz reads it. `main` takes merge commits only, so a hotfix writes each of
    its own commits as a Conventional Commits line too.
    - Scope is the crate without its prefix or the spec area: `core`, `nbt`, `formats`,
-     `redstone`, `cli`, `lsp`, `wasm`, `tree-sitter`, `xtask`, `spec`, `deps`.
+     `redstone`, `cli`, `lsp`, `wasm`, `tree-sitter`, `xtask`, `eval`, `spec`, `deps`.
    - `feat`, `fix`, `perf`, `refactor` and `build` make a patch release due, which goes out at the
      next promote to `main`, or at once for a hotfix; `docs`, `test`, `ci`, `chore` and `style`
      do not.
@@ -31,7 +31,9 @@ is the sequence.
    | `build` | `build` |
    | any, with `!` | `breaking`, naming every removed or retyped public item |
 
-   `docs`, `test`, `ci`, `chore` and `style` changes get no fragment. Write each entry as
+   `docs`, `test`, `ci`, `chore` and `style` changes get no fragment, except a `docs(spec)`
+   change that graduates a surface to Stable, which gets a `changed` fragment announcing it
+   (`spec/compatibility` "Evolving"). Write each entry as
    `- *(scope)* ...` lines that say what changed for a user and why, without issue or PR numbers.
    Never edit `CHANGELOG.md`.
 4. Fill in the sections of `.github/pull_request_template.md` for the body.

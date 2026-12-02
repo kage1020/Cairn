@@ -1,9 +1,9 @@
-//! `E_MISSING_MATERIAL`: a `floor` or `walls` with no `mat_slot=` paints nothing, so it is an
-//! error at the member; a present but unusable `mat_slot=` is another code's finding.
+//! `E_MISSING_MATERIAL`: a `floor`, `walls` or material `fill` with no `mat_slot=` paints nothing,
+//! so it is an error at the member; a present but unusable `mat_slot=` is another code's finding.
 
 use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::check::{Diagnostic, DiagnosticCode, Severity};
-use cairn_lang_core::intent::MemberRole;
+use cairn_lang_core::intent::{MemberRole, known_keywords, role_of};
 use cairn_lang_core::{lower, parse, resolve};
 
 use crate::common::{diagnose, of_code};
@@ -44,6 +44,31 @@ fn floor_with_no_mat_slot_is_refused() {
         1,
         "a floor takes the same route to a block as a walls; got {:?}",
         codes(&diagnose(&src)),
+    );
+}
+
+#[test]
+fn a_fill_with_neither_a_material_nor_a_fluid_is_offered_both() {
+    let src = format!("{THEME}struct s size=3x3\n  fill from=0,0,0 to=1,1,1\n");
+    let diagnostics = of_code(&src, DiagnosticCode::MissingMaterial);
+    let found: Vec<(&str, Vec<&str>)> = diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.primary.as_str(),
+                d.notes.iter().map(|note| note.message.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            "`fill` has no `mat_slot=`, so it paints nothing",
+            vec![
+                "add `mat_slot=NAME` to the `fill`, naming a slot the applied theme declares",
+                "or write `fluid=water` to pour water into the box, which needs no `mat_slot=`",
+            ],
+        )],
     );
 }
 
@@ -222,6 +247,9 @@ site x:\n  floor\n"
 const PAINTERS: &[(&str, &str, &str)] = &[
     ("floor", "floor id=extra", ""),
     ("walls", "walls class=inner height=2", ""),
+    ("fill", "fill from=1,1,1 to=1,1,1", ""),
+    // A pour names its fluid instead of a material.
+    ("fill", "fill fluid=water from=1,1,1 to=1,1,1", ""),
     ("door", "door id=d side=front at=center", ""),
     (
         "window",
@@ -235,14 +263,58 @@ const PAINTERS: &[(&str, &str, &str)] = &[
         // An eave band needs a roof drawing an overhang of at least 1.
         "roof id=r kind=gable overhang=1",
     ),
+    ("beam", "beam id=lintel kind=pillar at=front.top", ""),
+    ("column", "column id=post at=2,1,2 height=3", ""),
+    ("arch", "arch id=gate from=1,1,0 to=3,2,0", ""),
     (
         "pressure_plate",
         "pressure_plate id=p at=inside.front offset=1 y=0",
         "",
     ),
+    ("lever", "lever id=l at=inside.front offset=1 y=0", ""),
+    ("button", "button id=b at=inside.front offset=1 y=0", ""),
+    ("daylight", "daylight id=d at=inside.front offset=1 y=0", ""),
+    ("observer", "observer id=o at=inside.front offset=1 y=0", ""),
+    ("lamp", "lamp id=l at=inside.front offset=1 y=0", ""),
+    ("piston", "piston id=p at=inside.front offset=1 y=0", ""),
+    (
+        "dispenser",
+        "dispenser id=d at=inside.front offset=1 y=0",
+        "",
+    ),
+    ("chest", "chest id=c at=inside.front offset=1 y=0", ""),
+    ("trapdoor", "trapdoor id=t at=inside.front offset=1 y=1", ""),
+    ("note_block", "note_block at=1,1,1 note=12", ""),
+    ("sign", "sign at=1,1,1 text=\"Inn\"", ""),
+    ("bed", "bed at=inside.front offset=1 y=1", ""),
+    (
+        "painting",
+        "painting at=inside.front offset=1 y=1 variant=kebab",
+        "",
+    ),
+    ("item_frame", "item_frame at=inside.front offset=1 y=1", ""),
+    ("armor_stand", "armor_stand at=1,1,1", ""),
+    ("villager", "villager id=v at=1,1,1", ""),
+    ("text_display", "text_display at=1,1,1 text=\"Inn\"", ""),
+    ("block_display", "block_display at=1,1,1", ""),
+    ("item_display", "item_display at=1,1,1 item=diamond", ""),
+    ("hologram", "hologram at=1,1,1 text=\"Inn\"", ""),
+    ("spawn", "spawn type=cat at=1,1,1", ""),
+    ("repeater", "repeater at=1,1,1 facing=east", ""),
+    ("comparator", "comparator at=inside.front offset=1 y=1", ""),
+    ("redstone_torch", "redstone_torch at=1,1,1", ""),
+    ("redstone_dust", "redstone_dust at=1,1,1", ""),
+    // A raw member names its block with `mat=` instead of a slot.
+    ("raw_block", "raw_block mat=minecraft:stone at=1,1,1", ""),
+    (
+        "raw_fill",
+        "raw_fill mat=minecraft:stone from=1,1,1 to=2,1,2",
+        "",
+    ),
 ];
 
-/// The lowered structure's extents, its sorted painted block ids, and its finding count.
+/// The lowered structure's extents, its sorted painted block ids and entity ids, and its finding
+/// count.
 fn footprint(src: &str) -> (String, Vec<String>, usize) {
     let module = parse(src).expect("parse");
     let ir = lower(&module);
@@ -258,6 +330,7 @@ fn footprint(src: &str) -> (String, Vec<String>, usize) {
         .iter()
         .filter(|index| index.0 != 0)
         .map(|index| array.palette.entries[index.0 as usize].id.clone())
+        .chain(array.entities.iter().map(|entity| entity.id.clone()))
         .collect();
     painted.sort();
     (
@@ -314,13 +387,46 @@ fn every_role_is_either_measured_here_or_paints_nothing() {
         match role {
             MemberRole::Floor
             | MemberRole::Walls
+            | MemberRole::Fill
             | MemberRole::Door
             | MemberRole::Window
             | MemberRole::Roof
             | MemberRole::Stair
-            | MemberRole::PressurePlate => true,
-            // None of these lays a block of its own material.
-            MemberRole::Level
+            | MemberRole::Beam
+            | MemberRole::Column
+            | MemberRole::Arch
+            | MemberRole::PressurePlate
+            | MemberRole::Lever
+            | MemberRole::Button
+            | MemberRole::Daylight
+            | MemberRole::Observer
+            | MemberRole::Lamp
+            | MemberRole::Piston
+            | MemberRole::Dispenser
+            | MemberRole::Chest
+            | MemberRole::Trapdoor
+            | MemberRole::NoteBlock
+            | MemberRole::Sign
+            | MemberRole::Bed
+            | MemberRole::Painting
+            | MemberRole::ItemFrame
+            | MemberRole::ArmorStand
+            | MemberRole::Villager
+            | MemberRole::TextDisplay
+            | MemberRole::BlockDisplay
+            | MemberRole::ItemDisplay
+            | MemberRole::Hologram
+            | MemberRole::Spawn
+            | MemberRole::Repeater
+            | MemberRole::Comparator
+            | MemberRole::RedstoneTorch
+            | MemberRole::RedstoneDust
+            | MemberRole::RawBlock
+            | MemberRole::RawFill => true,
+            // None of these lays a block of its own material; a trade adds to a villager.
+            MemberRole::Trade
+            | MemberRole::Level
+            | MemberRole::RawRepeat
             | MemberRole::Circuit
             | MemberRole::Place
             | MemberRole::Connect
@@ -328,27 +434,29 @@ fn every_role_is_either_measured_here_or_paints_nothing() {
         }
     }
 
-    let roles = [
-        MemberRole::Floor,
-        MemberRole::Walls,
-        MemberRole::Door,
-        MemberRole::Window,
-        MemberRole::Roof,
-        MemberRole::Stair,
-        MemberRole::Level,
-        MemberRole::PressurePlate,
-        MemberRole::Circuit,
-        MemberRole::Place,
-        MemberRole::Connect,
-        MemberRole::Other("mystery".to_owned()),
-    ];
+    let roles = known_keywords()
+        .iter()
+        .map(|keyword| role_of(keyword))
+        .chain([MemberRole::Other("mystery".to_owned())]);
     let painters: Vec<&str> = PAINTERS.iter().map(|(keyword, _, _)| *keyword).collect();
-    for role in &roles {
+    for role in roles {
         let keyword = role.keyword();
         assert_eq!(
-            measured(role),
+            measured(&role),
             painters.contains(&keyword),
             "`{keyword}` must either have a row in PAINTERS or a reason above",
         );
     }
+}
+
+#[test]
+fn a_line_a_raw_repeat_does_not_write_again_needs_no_material() {
+    let theme = "theme plain:\n  slot wall -> @cobblestone\n\nstruct s size=5x3\n";
+    let held = format!(
+        "{theme}  raw_repeat count=2 step=1,0,0\n    raw_block mat=minecraft:stone at=0,0,0\n    \
+         walls height=1\n"
+    );
+    assert_eq!(codes(&diagnose(&held)), ["E_UNSUPPORTED_NESTING"]);
+    let own = format!("{theme}  walls height=1\n");
+    assert_eq!(codes(&diagnose(&own)), ["E_MISSING_MATERIAL"]);
 }

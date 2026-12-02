@@ -1,5 +1,6 @@
 //! Helpers the test modules share: running the binary, the examples, and temp directories.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,66 @@ pub fn cargo_bin() -> PathBuf {
 }
 
 /// The number of `.crn` files `examples/` ships; bump it with the next example.
-pub const SHIPPED_EXAMPLES: usize = 12;
+pub const SHIPPED_EXAMPLES: usize = 17;
+
+/// One `struct hut` of walls, which builds cleanly on either edition and writes `hut.nbt` on Java.
+pub const HUT: &str = concat!(
+    "@cairn 2026.06\n",
+    "\n",
+    "theme t:\n",
+    "  slot w -> @stone\n",
+    "\n",
+    "struct hut size=3x3\n",
+    "  walls mat_slot=w height=2\n",
+);
+
+/// A lever too high on the wall for the circuit under the floor to read, on either edition: line
+/// 8 is the lever's.
+pub const WALL_LEVER: &str = concat!(
+    "theme t:\n",
+    "  slot wall -> @oak_planks\n",
+    "\n",
+    "struct room size=9x7\n",
+    "  floor mat_slot=wall\n",
+    "  walls mat_slot=wall height=3\n",
+    "  door id=d side=front at=center\n",
+    "  lever id=l at=inside.back offset=2 y=2 -> sig.a\n",
+    "  door[id=d] opened_by=sig.a\n",
+    "  circuit region=floor void=3\n",
+);
+
+/// A dispenser Java powers through the cell above it, by a lever too high for Bedrock's circuit
+/// to read: Java refuses line 8, the dispenser's, and Bedrock line 9, the lever's.
+pub const QUASI_CONNECTED_DISPENSER: &str = concat!(
+    "theme t:\n",
+    "  slot wall -> @cobblestone\n",
+    "\n",
+    "struct s size=7x5\n",
+    "  floor mat_slot=wall\n",
+    "  walls mat_slot=wall height=4\n",
+    "  roof kind=flat mat_slot=wall overhang=1\n",
+    "  dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n",
+    "  lever id=sw at=inside.back offset=2 y=3 -> sig.a\n",
+    "  logic sig.p = not sig.a\n",
+    "  circuit region=floor void=4\n",
+);
+
+/// A build that paints `@stonebrick`, last declared at Bedrock 1.21.0, under three floors: line 1's
+/// at that version, and line 2's and the line 8 `def cottage` floor above it.
+pub const STONEBRICK_UNDER_THREE_FLOORS: &str = concat!(
+    "@requires version>=1.21.0\n",
+    "@requires bedrock version>=1.21.40\n",
+    "\n",
+    "theme t:\n",
+    "  slot wall -> @stonebrick\n",
+    "\n",
+    "def cottage size=2x2:\n",
+    "  requires bedrock version>=1.21.40\n",
+    "  floor mat_slot=wall\n",
+    "\n",
+    "site hamlet:\n",
+    "  place id=a use=cottage theme=t at=origin\n",
+);
 
 /// The repository's `examples/` directory.
 pub fn examples_dir() -> PathBuf {
@@ -70,6 +130,100 @@ pub fn folds_case(dir: &Path) -> bool {
     };
     fs::remove_file(dir.join("case-oracle")).expect("remove the lower-case spelling");
     folds
+}
+
+/// Every regular file directly in `dir`, keyed by name, or none when `dir` cannot be read.
+pub fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            out.insert(name, fs::read(&path).expect("read artifact"));
+        }
+    }
+    out
+}
+
+/// The name of every entry directly in `dir`, sorted.
+///
+/// # Panics
+///
+/// When `dir` or one of its entries cannot be read.
+pub fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", dir.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|err| panic!("cannot read an entry of {}: {err}", dir.display()))
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// A directory holding [`HUT`] under each of `names`, in its subdirectory `sub`.
+pub fn sources_in(sub: &str, names: &[&str]) -> TempDir {
+    let dir = TempDir::new().expect("tempdir");
+    fs::create_dir(dir.path().join(sub)).expect("make the source directory");
+    for name in names {
+        fs::write(dir.path().join(sub).join(name), HUT).expect("write source");
+    }
+    dir
+}
+
+/// The binary run from `dir` with `argv`, each path as spelled.
+pub fn cairn_in(dir: &Path, argv: &[&str]) -> Run {
+    Run::from(
+        Command::new(cargo_bin())
+            .current_dir(dir)
+            .args(argv)
+            .output()
+            .expect("run cairn"),
+    )
+}
+
+/// `cairn compile <source> --edition java <flags>`, run from `dir` with each path as spelled.
+pub fn compile_in(dir: &Path, source: &str, flags: &[&str]) -> Run {
+    cairn_in(
+        dir,
+        &[&["compile", source, "--edition", "java"], flags].concat(),
+    )
+}
+
+/// Assert that [`compile_in`] exits `code` with `stderr` alone, leaving every file in `dir/sub`
+/// for each of `subs` as it was, and the source byte for byte as it was.
+pub fn assert_compile_refused(
+    dir: &Path,
+    source: &str,
+    flags: &[&str],
+    code: i32,
+    stderr: &str,
+    subs: &[&str],
+) {
+    let before: Vec<_> = subs.iter().map(|sub| snapshot(&dir.join(sub))).collect();
+    let text = fs::read(dir.join(source)).expect("read source");
+
+    let run = compile_in(dir, source, flags);
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (Some(code), "", stderr),
+        "{source} {flags:?}",
+    );
+    let after: Vec<_> = subs.iter().map(|sub| snapshot(&dir.join(sub))).collect();
+    assert_eq!(after, before, "{source} {flags:?}");
+    assert_eq!(
+        fs::read(dir.join(source)).expect("read source"),
+        text,
+        "{source} {flags:?}"
+    );
 }
 
 /// Write `source` to `dir/name` and return the path.
@@ -202,6 +356,24 @@ pub fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+/// The `buildable targets:` row `cairn info` prints for the fixture's source.
+pub fn buildable_row(fixture: &Fixture) -> String {
+    let source = fixture.source();
+    let out = cairn_argv(&["info", source.to_str().expect("utf-8 path")]);
+    let stdout = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout: {stdout}\nstderr: {}",
+        stderr_of(&out),
+    );
+    stdout
+        .lines()
+        .find(|line| line.starts_with("buildable targets:"))
+        .unwrap_or_else(|| panic!("the row is printed: {stdout}"))
+        .to_owned()
+}
+
 /// The gunzipped NBT inside a Java `.nbt` artifact.
 pub fn nbt_body(path: &Path) -> Vec<u8> {
     let bytes = fs::read(path).expect("read artifact");
@@ -210,6 +382,58 @@ pub fn nbt_body(path: &Path) -> Vec<u8> {
         .read_to_end(&mut body)
         .expect("gzip decode");
     body
+}
+
+/// Where the payload of each tag of type `type_id` named `name` starts in an uncompressed NBT
+/// `body`, in the order written; `little_endian` is Bedrock's byte order.
+fn tag_payloads(body: &[u8], type_id: u8, name: &str, little_endian: bool) -> Vec<usize> {
+    let name_length = u16::try_from(name.len()).expect("a tag name fits a u16");
+    let mut header = vec![type_id];
+    header.extend(if little_endian {
+        name_length.to_le_bytes()
+    } else {
+        name_length.to_be_bytes()
+    });
+    header.extend(name.as_bytes());
+    body.windows(header.len())
+        .enumerate()
+        .filter(|(_, window)| *window == header.as_slice())
+        .map(|(at, _)| at + header.len())
+        .collect()
+}
+
+/// The value of every string tag named `name` in an uncompressed NBT `body`, in the order written;
+/// `little_endian` is Bedrock's byte order, as a `.mcstructure` writes it.
+pub fn string_tags(body: &[u8], name: &str, little_endian: bool) -> Vec<String> {
+    tag_payloads(body, 8, name, little_endian)
+        .into_iter()
+        .map(|start| {
+            let pair = [body[start], body[start + 1]];
+            let length = usize::from(if little_endian {
+                u16::from_le_bytes(pair)
+            } else {
+                u16::from_be_bytes(pair)
+            });
+            String::from_utf8(body[start + 2..start + 2 + length].to_vec())
+                .expect("utf-8 string tag")
+        })
+        .collect()
+}
+
+/// The value of every int tag named `name` in an uncompressed NBT `body`, in the order written;
+/// `little_endian` is Bedrock's byte order.
+pub fn int_tags(body: &[u8], name: &str, little_endian: bool) -> Vec<i32> {
+    tag_payloads(body, 3, name, little_endian)
+        .into_iter()
+        .map(|start| {
+            let bytes: [u8; 4] = body[start..start + 4].try_into().expect("four bytes");
+            if little_endian {
+                i32::from_le_bytes(bytes)
+            } else {
+                i32::from_be_bytes(bytes)
+            }
+        })
+        .collect()
 }
 
 /// Whether `needle` occurs in `hay`; both writers store a block id as a string tag's bytes.

@@ -1,0 +1,641 @@
+//! `spec/redstone` "Place-and-route": where each sensor's signal enters the circuit under the base
+//! plane, where each actuator's leaves it, and which columns the top layer may wire under.
+
+mod powered;
+
+use std::collections::HashMap;
+
+use cairn_lang_core::Edition;
+use cairn_lang_core::block_array::{
+    BlockArray, BlockState, Face, ResolvedBlock, ResolvedMember, TargetRegistry,
+};
+use cairn_lang_core::error::Span;
+use cairn_lang_core::intent::{Actuator, Member, SENSOR_HOSTS};
+
+use crate::diagnostic::{Diagnostic, DiagnosticCode};
+use crate::edition_netlist_ir::EditionNetlistIr;
+use crate::geometry::Voxel;
+use crate::netlist_ir::NetRef;
+use crate::synth::{actuator_host, patch_candidates, signal_named_by};
+use crate::tile::PadKind;
+
+use self::powered::{Powered, powered};
+
+/// A cell of the built array, `(x, y, z)`, its `y = 0` the base plane.
+type Cell = (u32, u32, u32);
+
+/// What paints a cell, and the line of the member that does.
+#[derive(Debug, Clone, Copy)]
+struct Paint<'a> {
+    painter: Painter,
+    span: &'a Span,
+}
+
+/// What paints a cell of the base plane or the row over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Painter {
+    /// A component a circuit reads, or a block that gives power.
+    Sensor,
+    /// A component power moves, or a block it moves.
+    Actuator,
+    /// A block that gives power and that power moves, or a Tier 0 part or a raw member, which
+    /// coupling takes for one whatever its block.
+    Both,
+}
+
+impl Painter {
+    /// What paints the cells of a member written with `keyword`, or `None` when its blocks do.
+    fn of(keyword: &str) -> Option<Self> {
+        if SENSOR_HOSTS.contains(&keyword) {
+            Some(Self::Sensor)
+        } else if Actuator::ALL
+            .iter()
+            .any(|actuator| actuator.keyword() == keyword)
+        {
+            Some(Self::Actuator)
+        } else if matches!(
+            keyword,
+            "repeater"
+                | "comparator"
+                | "redstone_torch"
+                | "redstone_dust"
+                | "raw_block"
+                | "raw_fill"
+        ) {
+            Some(Self::Both)
+        } else {
+            None
+        }
+    }
+
+    /// What paints a cell holding `state` at `edition`, or `None` when power does not move it and
+    /// it gives none.
+    fn of_block(edition: Edition, state: &BlockState) -> Option<Self> {
+        Some(match powered(edition, &state.id)? {
+            Powered::Moves => Self::Actuator,
+            Powered::Gives => Self::Sensor,
+            Powered::Both => Self::Both,
+        })
+    }
+
+    /// Whether a block beside it may be powered, or power what is under it, through it.
+    const fn signals(self) -> bool {
+        matches!(self, Self::Sensor | Self::Both)
+    }
+
+    /// Whether power moves it.
+    const fn moves(self) -> bool {
+        matches!(self, Self::Actuator | Self::Both)
+    }
+}
+
+/// One column of the base plane, as the top layer under it sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Column {
+    /// The base-plane cell holds a block.
+    pub(crate) filled: bool,
+    /// The cell is air, or a block nothing paints.
+    pub(crate) plain: bool,
+    /// The cell is plain and nothing beside or over it signals into it, so dust may run under it.
+    pub(crate) quiet: bool,
+    /// The column of the one cell beside or over it that signals into it, if one does and no
+    /// other.
+    pub(crate) heard: Option<(i32, i32)>,
+}
+
+impl Column {
+    /// Whether dust may run under the cell for a pad whose sensor stands in column `own`, which
+    /// may signal into the cell since its signal is the pad's.
+    pub(crate) fn quiet_but_for(self, own: (i32, i32)) -> bool {
+        self.quiet || (self.plain && self.heard == Some(own))
+    }
+}
+
+/// The base plane over a reservation, column by column.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Surface {
+    pub(crate) width: u32,
+    pub(crate) depth: u32,
+    columns: Vec<Column>,
+}
+
+impl Surface {
+    /// The column at `(x, z)`, or `None` outside the reservation.
+    pub(crate) fn column(&self, x: i32, z: i32) -> Option<Column> {
+        let x = u32::try_from(x).ok().filter(|x| *x < self.width)?;
+        let z = u32::try_from(z).ok().filter(|z| *z < self.depth)?;
+        let index = usize::try_from(z * self.width + x).ok()?;
+        self.columns.get(index).copied()
+    }
+}
+
+/// Where a sensor's signal enters the circuit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Pad {
+    /// The input of the netlist the sensor drives.
+    pub(crate) input: usize,
+    pub(crate) kind: PadKind,
+    /// The pad's origin, in the top layer.
+    pub(crate) origin: Voxel,
+    /// The sensor's line.
+    pub(crate) span: Span,
+    /// The sensor as a finding names it.
+    pub(crate) named: String,
+}
+
+/// Where an actuator's signal leaves the circuit: the torch under the block that drives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Riser {
+    /// The output of the netlist that drives the actuator.
+    pub(crate) output: usize,
+    /// The riser's top torch, in the top layer.
+    pub(crate) top: Voxel,
+    /// The actuator's line.
+    pub(crate) span: Span,
+    /// The actuator as a finding names it.
+    pub(crate) named: String,
+}
+
+/// A scope's terminals and the surface over its reservation.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Coupled {
+    pub(crate) surface: Surface,
+    pub(crate) pads: Vec<Pad>,
+    pub(crate) risers: Vec<Riser>,
+}
+
+/// One component as built.
+struct Component<'a> {
+    keyword: &'a str,
+    /// Its lowest cell.
+    cell: Cell,
+    cells: Vec<Cell>,
+    facing: Option<Face>,
+    span: Span,
+    named: String,
+}
+
+/// What the floor row holds under a cell of the row over it.
+#[derive(Debug, Clone, Copy)]
+enum Floor<'a> {
+    Air,
+    /// A block that passes power, or one the target cannot say of.
+    Passes,
+    /// A block that passes no power.
+    Insulates(&'a BlockState),
+}
+
+/// The terminals of `netlist` in `array`, the struct `members` lowered to, over a circuit `layers`
+/// deep, with `registry` saying which floor blocks pass power; a component that cannot reach the
+/// circuit is a finding.
+pub(crate) fn couple(
+    netlist: &EditionNetlistIr,
+    members: &[Member],
+    array: &BlockArray,
+    resolved: &[ResolvedMember],
+    layers: u32,
+    scope: &str,
+    registry: Option<&dyn TargetRegistry>,
+) -> (Coupled, Vec<Diagnostic>) {
+    let painted = painted(resolved, netlist.edition);
+    let surface = surface(array, &painted);
+    let top = i32::try_from(layers).unwrap_or(i32::MAX) - 1;
+    let candidates = patch_candidates(members);
+    let built: HashMap<(usize, usize), &ResolvedMember> = resolved
+        .iter()
+        .map(|member| ((member.span.start, member.span.end), member))
+        .collect();
+    let floor = |cell: Cell| match state_at(array, cell) {
+        None => Floor::Air,
+        Some(state) if registry.and_then(|r| r.conducts(state)) == Some(false) => {
+            Floor::Insulates(state)
+        }
+        Some(_) => Floor::Passes,
+    };
+    let mut coupled = Coupled {
+        surface,
+        ..Coupled::default()
+    };
+    let mut diagnostics = Vec::new();
+
+    for (input, sensor) in netlist.inputs.iter().enumerate() {
+        if !has_sinks(netlist, NetRef::Input(crate::saturating_index(input))) {
+            continue;
+        }
+        let Some(member) = candidates.iter().find(|member| {
+            member
+                .binding
+                .as_ref()
+                .is_some_and(|binding| binding.span == sensor.span)
+        }) else {
+            continue;
+        };
+        let Some(component) = component(member, &built) else {
+            continue;
+        };
+        match pad_for(&component, floor) {
+            Ok((kind, (x, z))) => coupled.pads.push(Pad {
+                input,
+                kind,
+                origin: Voxel::new(coord(x), top, coord(z)),
+                span: component.span.clone(),
+                named: component.named.clone(),
+            }),
+            Err(reason) => diagnostics.push(unreachable(&component, scope, &reason, resolved, &[])),
+        }
+    }
+
+    for (output, actuator) in netlist.outputs.iter().enumerate() {
+        let Some(host) = candidates.iter().find_map(|member| {
+            member
+                .written_fields()
+                .any(|(_, value)| {
+                    value.span == actuator.span && signal_named_by(&value.value).is_some()
+                })
+                .then(|| actuator_host(member, &candidates).ok())
+                .flatten()
+        }) else {
+            continue;
+        };
+        let Some(component) = component(host, &built) else {
+            continue;
+        };
+        let shared = riser_for(&component, floor)
+            .map_err(|reason| (reason, Vec::new()))
+            .and_then(|column| unshared(&component, column, &painted));
+        match shared {
+            Ok((x, z)) => coupled.risers.push(Riser {
+                output,
+                top: Voxel::new(coord(x), top, coord(z)),
+                span: component.span.clone(),
+                named: component.named.clone(),
+            }),
+            Err((reason, sharing)) => {
+                diagnostics.push(unreachable(&component, scope, &reason, resolved, &sharing));
+            }
+        }
+    }
+    (coupled, diagnostics)
+}
+
+/// The riser column `(x, z)` of `component`, or, when the block the riser powers touches another
+/// component, or a block that power moves, that it would drive too, why and their lines.
+fn unshared<'a>(
+    component: &Component<'_>,
+    (x, z): (u32, u32),
+    painted: &HashMap<Cell, Paint<'a>>,
+) -> Result<(u32, u32), (Unreachable<'static>, Vec<&'a Span>)> {
+    let beside = [
+        x.checked_sub(1).map(|x| (x, 0, z)),
+        Some((x + 1, 0, z)),
+        z.checked_sub(1).map(|z| (x, 0, z)),
+        Some((x, 0, z + 1)),
+        Some((x, 1, z)),
+    ];
+    let mut sharing: Vec<&Span> = beside
+        .into_iter()
+        .flatten()
+        .filter(|cell| !component.cells.contains(cell))
+        .filter_map(|cell| painted.get(&cell))
+        .filter(|paint| paint.painter.moves())
+        .map(|paint| paint.span)
+        .collect();
+    sharing.sort_by_key(|span| (span.start, span.end));
+    sharing.dedup();
+    if sharing.is_empty() {
+        return Ok((x, z));
+    }
+    Err((
+        Unreachable::new(
+            "the block that drives it from under the floor would power what stands beside that block too",
+            "move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
+        ),
+        sharing,
+    ))
+}
+
+/// Whether anything reads `net`.
+fn has_sinks(netlist: &EditionNetlistIr, net: NetRef) -> bool {
+    netlist
+        .cells
+        .iter()
+        .any(|cell| cell.drivers.iter().any(|driver| driver.net == net))
+        || netlist.outputs.iter().any(|output| output.driver == net)
+}
+
+/// What paints each cell that a sensor, an actuator, a Tier 0 part or a raw member holds, and
+/// each other cell of the base plane and the row over it that holds a block that power moves or
+/// that gives power.
+fn painted(resolved: &[ResolvedMember], edition: Edition) -> HashMap<Cell, Paint<'_>> {
+    let mut by_cell = HashMap::new();
+    let mut laid = HashMap::new();
+    for member in resolved {
+        let painter = Painter::of(&member.role);
+        for block in &member.resolved_state {
+            for cell in block.cells() {
+                let span = &member.span;
+                match painter {
+                    Some(painter) => {
+                        by_cell.insert(cell, Paint { painter, span });
+                    }
+                    None if cell.1 < 2 => {
+                        laid.insert(cell, (&block.state, span));
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+    for (cell, (state, span)) in laid {
+        if let Some(painter) = Painter::of_block(edition, state) {
+            by_cell.entry(cell).or_insert(Paint { painter, span });
+        }
+    }
+    by_cell
+}
+
+fn filled(array: &BlockArray, cell: Cell) -> bool {
+    state_at(array, cell).is_some()
+}
+
+/// The block at `cell`, or `None` for air.
+fn state_at(array: &BlockArray, (x, y, z): Cell) -> Option<&BlockState> {
+    let slot = array
+        .dims
+        .index(x, y, z)
+        .and_then(|index| array.voxels.get(index))
+        .filter(|slot| slot.0 != 0)?;
+    array.palette.entries.get(usize::from(slot.0))
+}
+
+fn surface(array: &BlockArray, painted: &HashMap<Cell, Paint<'_>>) -> Surface {
+    let (width, depth) = (array.dims.x, array.dims.z);
+    let mut columns = Vec::new();
+    for z in 0..depth {
+        for x in 0..width {
+            let filled = filled(array, (x, 0, z));
+            let plain = !painted.contains_key(&(x, 0, z));
+            let beside = [
+                x.checked_sub(1).map(|x| (x, 0, z)),
+                Some((x + 1, 0, z)),
+                z.checked_sub(1).map(|z| (x, 0, z)),
+                Some((x, 0, z + 1)),
+                Some((x, 1, z)),
+            ];
+            let mut signalling: Vec<(i32, i32)> = beside
+                .into_iter()
+                .flatten()
+                .filter(|cell| {
+                    painted
+                        .get(cell)
+                        .is_some_and(|paint| paint.painter.signals())
+                })
+                .map(|(x, _, z)| (coord(x), coord(z)))
+                .collect();
+            signalling.sort_unstable();
+            signalling.dedup();
+            columns.push(Column {
+                filled,
+                plain,
+                quiet: plain && signalling.is_empty(),
+                heard: match signalling.as_slice() {
+                    [one] => Some(*one),
+                    _ => None,
+                },
+            });
+        }
+    }
+    Surface {
+        width,
+        depth,
+        columns,
+    }
+}
+
+fn component<'a>(
+    member: &'a Member,
+    built: &HashMap<(usize, usize), &'a ResolvedMember>,
+) -> Option<Component<'a>> {
+    let resolved = built.get(&(member.span.start, member.span.end))?;
+    let cells: Vec<Cell> = resolved
+        .resolved_state
+        .iter()
+        .flat_map(ResolvedBlock::cells)
+        .collect();
+    let cell = cells.iter().copied().min_by_key(|&(x, y, z)| (y, z, x))?;
+    let facing = resolved
+        .resolved_state
+        .first()
+        .and_then(|block| block.state.properties.get("facing"))
+        .and_then(|name| Face::from_name(name));
+    let keyword = member.role.keyword();
+    let named = match &member.id {
+        Some(id) => format!("the {keyword} `{id}`"),
+        None => format!("the {keyword}"),
+    };
+    Some(Component {
+        keyword,
+        cell,
+        cells,
+        facing,
+        span: member.span.clone(),
+        named,
+    })
+}
+
+/// Why a component cannot reach the circuit, and how to move it so it does.
+struct Unreachable<'a> {
+    reason: Reason<'a>,
+    fix: &'static str,
+}
+
+/// Why a component cannot reach the circuit.
+enum Reason<'a> {
+    /// A reason worded the same for every component it holds of.
+    Fixed(&'static str),
+    /// The floor block `block` at `cell` under it passes no power.
+    Insulated { block: &'a BlockState, cell: Cell },
+}
+
+impl Unreachable<'_> {
+    fn new(reason: &'static str, fix: &'static str) -> Self {
+        Self {
+            reason: Reason::Fixed(reason),
+            fix,
+        }
+    }
+}
+
+/// `block` as a finding names it: its id, then its states in brackets if it has any.
+fn block_named(block: &BlockState) -> String {
+    if block.properties.is_empty() {
+        block.id.clone()
+    } else {
+        format!("{}[{}]", block.id, block.properties_text())
+    }
+}
+
+/// The pad a sensor's signal enters by, and the column it stands in.
+fn pad_for<'a>(
+    sensor: &Component<'_>,
+    floor: impl Fn(Cell) -> Floor<'a>,
+) -> Result<(PadKind, (u32, u32)), Unreachable<'a>> {
+    let (x, y, z) = sensor.cell;
+    let under = (y == 1).then(|| floor((x, 0, z)));
+    let on_floor = matches!(under, Some(Floor::Passes | Floor::Insulates(_)));
+    let kind = match sensor.keyword {
+        "pressure_plate" if y == 0 => PadKind::Block,
+        "pressure_plate" if on_floor => PadKind::Dust,
+        "pressure_plate" => {
+            return Err(Unreachable::new(
+                "a pressure plate reaches the layer under the floor from the floor row `y = 0`, or from `y = 1` standing on a block that passes power, which it powers whole",
+                "set `y=0` on the plate, or `y=1` over a floor block that passes power",
+            ));
+        }
+        "lever" | "button" if y == 0 => PadKind::Dust,
+        "lever" | "button" => {
+            return Err(Unreachable::new(
+                "a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it",
+                "set `y=0` on it",
+            ));
+        }
+        "daylight" if y == 0 => PadKind::Repeater,
+        "daylight" => {
+            return Err(Unreachable::new(
+                "a daylight detector reaches the layer under the floor only from the floor row `y = 0`, the row over it",
+                "set `y=0` on it",
+            ));
+        }
+        "observer" if sensor.facing == Some(Face::Up) && (y == 0 || on_floor) => PadKind::Observer,
+        _ => {
+            return Err(Unreachable::new(
+                "an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power",
+            ));
+        }
+    };
+    if let Some(Floor::Insulates(block)) = under {
+        return Err(Unreachable {
+            reason: Reason::Insulated {
+                block,
+                cell: (x, 0, z),
+            },
+            fix: FIX_OVER_INSULATOR,
+        });
+    }
+    Ok((kind, (x, z)))
+}
+
+/// The fix of a component met over a floor block that passes no power, but for a door.
+const FIX_OVER_INSULATOR: &str =
+    "set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`";
+
+/// The column of the block, or the actuator itself, that the riser's top torch powers.
+fn riser_for<'a>(
+    actuator: &Component<'_>,
+    floor: impl Fn(Cell) -> Floor<'a>,
+) -> Result<(u32, u32), Unreachable<'a>> {
+    let (x, y, z) = actuator.cell;
+    if actuator.keyword == "piston" && actuator.facing == Some(Face::Down) {
+        return Err(Unreachable::new(
+            "a piston looking down would push into the torch that drives it from under the floor",
+            "turn the piston with another `facing=`",
+        ));
+    }
+    let under = (y == 1).then(|| floor((x, 0, z)));
+    let on_floor = matches!(under, Some(Floor::Passes | Floor::Insulates(_)));
+    let door = actuator.keyword == "door";
+    if door && !on_floor {
+        return Err(Unreachable::new(
+            "a door is driven through the block under its lower half, so it must stand at `y = 1` over a floor block that passes power",
+            "stand the door on a floor block that passes power",
+        ));
+    }
+    if !door && y != 0 && !on_floor {
+        return Err(Unreachable::new(
+            "an actuator is driven from the layer under the floor, so it must stand in the floor row `y = 0`, or at `y = 1` over a floor block that passes power",
+            "set `y=0` on it, or `y=1` over a floor block that passes power",
+        ));
+    }
+    if let Some(Floor::Insulates(block)) = under {
+        return Err(Unreachable {
+            reason: Reason::Insulated {
+                block,
+                cell: (x, 0, z),
+            },
+            fix: if door {
+                "build the floor under the door of a block that passes power, such as `@stone`"
+            } else {
+                FIX_OVER_INSULATOR
+            },
+        });
+    }
+    Ok((x, z))
+}
+
+/// `component`'s refusal, with a note at the member of `resolved` that lays a floor block under it
+/// that passes no power, and at each member in `sharing` that the block under it touches.
+fn unreachable(
+    component: &Component<'_>,
+    scope: &str,
+    why: &Unreachable<'_>,
+    resolved: &[ResolvedMember],
+    sharing: &[&Span],
+) -> Diagnostic {
+    let reason = match why.reason {
+        Reason::Fixed(reason) => reason.to_owned(),
+        Reason::Insulated { block, .. } => format!(
+            "the floor block under it, `{}`, passes no power between it and the layer under the \
+             floor",
+            block_named(block),
+        ),
+    };
+    let mut diagnostic = Diagnostic::new(
+        DiagnosticCode::RouteUnreachableComponent,
+        component.span.clone(),
+        format!(
+            "{scope} {named} at y={y} cannot reach the circuit under the floor: {reason}",
+            named = component.named,
+            y = component.cell.1,
+        ),
+    );
+    if let Reason::Insulated { block, cell } = why.reason
+        && let Some(layer) = laid_by(resolved, block, cell)
+    {
+        diagnostic = diagnostic.with_note(
+            layer.clone(),
+            format!(
+                "the `{}` under {} is laid here",
+                block_named(block),
+                component.named
+            ),
+        );
+    }
+    sharing
+        .iter()
+        .fold(diagnostic, |diagnostic, span| {
+            diagnostic.with_note(
+                (*span).clone(),
+                "the block that drives it touches this member, which it would power too",
+            )
+        })
+        .with_footer(format!("Fix: {}", why.fix))
+}
+
+/// The line of the last member of `resolved` that lays `block` at `cell`.
+fn laid_by<'a>(resolved: &'a [ResolvedMember], block: &BlockState, cell: Cell) -> Option<&'a Span> {
+    resolved
+        .iter()
+        .rev()
+        .find(|member| {
+            member
+                .resolved_state
+                .iter()
+                .any(|laid| laid.state == *block && laid.cells().any(|at| at == cell))
+        })
+        .map(|member| &member.span)
+}
+
+fn coord(value: u32) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}

@@ -17,6 +17,8 @@ struct FakeResolver {
     ids: Vec<String>,
     /// One alias group; empty means no alias table.
     group: Vec<String>,
+    /// The ids a later version of the edition, `2.0`, adds.
+    later: Vec<String>,
 }
 
 impl FakeResolver {
@@ -25,6 +27,7 @@ impl FakeResolver {
             entries,
             ids: Vec::new(),
             group: Vec::new(),
+            later: Vec::new(),
         }
     }
 
@@ -32,6 +35,12 @@ impl FakeResolver {
     fn pinned(mut self, ids: &[&str]) -> Self {
         self.ids = ids.iter().map(|id| (*id).to_owned()).collect();
         self.ids.sort();
+        self
+    }
+
+    /// Have version `2.0` add `ids`.
+    fn later(mut self, ids: &[&str]) -> Self {
+        self.later = ids.iter().map(|id| (*id).to_owned()).collect();
         self
     }
 
@@ -67,6 +76,14 @@ impl TargetRegistry for FakeResolver {
             .filter(|spelling| self.ids.binary_search(spelling).is_ok())
             .cloned()
             .collect()
+    }
+
+    fn declared_elsewhere(&self, id: &str) -> Option<DeclaredElsewhere> {
+        if self.later.iter().any(|later| later == id) {
+            DeclaredElsewhere::new(Edition::Java, None, Some("2.0".to_owned()))
+        } else {
+            None
+        }
     }
 }
 
@@ -156,13 +173,15 @@ fn an_authored_id_the_target_lacks_is_refused_with_its_registry_named() {
     let err = resolve_block_state(&token("oak_plank"), Some(&registry)).unwrap_err();
     assert_eq!(
         err,
-        MaterialDeferred::UnknownId(UnknownId {
+        MaterialDeferred::UnknownId(Box::new(UnknownId {
             id: "minecraft:oak_plank".into(),
             registry: "test 1.0".into(),
             origin: IdOrigin::Authored,
             suggestion: Some("minecraft:oak_planks".into()),
             aliases: Vec::new(),
-        }),
+            elsewhere: None,
+            absent: None,
+        })),
     );
 }
 
@@ -299,6 +318,27 @@ fn a_suggestion_is_still_found_inside_the_namespace_that_has_one() {
 }
 
 #[test]
+fn an_id_a_later_version_declares_is_answered_with_that_version_rather_than_a_spelling() {
+    // One edit from a declared id, so only the suppression keeps the spelling out.
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:oak_planks"])
+        .later(&["minecraft:oak_plank"]);
+    let err = resolve_block_state(&token("oak_plank"), Some(&registry)).unwrap_err();
+    assert_eq!(
+        err,
+        MaterialDeferred::UnknownId(Box::new(UnknownId {
+            id: "minecraft:oak_plank".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: Vec::new(),
+            elsewhere: DeclaredElsewhere::new(Edition::Java, None, Some("2.0".into())),
+            absent: None,
+        })),
+    );
+}
+
+#[test]
 fn an_authored_id_the_target_declares_passes() {
     let registry = FakeResolver::new(vec![]).pinned(&["minecraft:light"]);
     let bs = resolve_block_state(&token("light"), Some(&registry)).unwrap();
@@ -319,7 +359,7 @@ fn a_catalog_mapping_onto_a_missing_id_names_the_token_that_reached_it() {
     let err = resolve_block_state(&token("floor.stone.smooth"), Some(&registry)).unwrap_err();
     assert_eq!(
         err,
-        MaterialDeferred::UnknownId(UnknownId {
+        MaterialDeferred::UnknownId(Box::new(UnknownId {
             id: "minecraft:stone_bricks".into(),
             registry: "test 1.0".into(),
             origin: IdOrigin::Catalog {
@@ -327,7 +367,9 @@ fn a_catalog_mapping_onto_a_missing_id_names_the_token_that_reached_it() {
             },
             suggestion: Some("minecraft:stonebrick".into()),
             aliases: Vec::new(),
-        }),
+            elsewhere: None,
+            absent: None,
+        })),
     );
 }
 
@@ -372,4 +414,179 @@ fn every_id_origin_has_a_wire_name_and_the_token_that_goes_with_it() {
         assert_eq!(origin.kind(), kind);
         assert_eq!(origin.token(), token);
     }
+}
+
+/// A target declaring `iron_chain` and `water_cauldron`, which spells `chain` `iron_chain`, splits
+/// `cauldron` by `fluid`, and whose catalog maps `@chain.link` onto `chain`.
+struct Respeller {
+    ids: Vec<String>,
+}
+
+impl Respeller {
+    fn new() -> Self {
+        Self {
+            ids: vec![
+                "minecraft:iron_chain".to_owned(),
+                "minecraft:water_cauldron".to_owned(),
+            ],
+        }
+    }
+}
+
+impl TargetRegistry for Respeller {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        (token == "chain.link").then(|| BlockState::bare("minecraft:chain"))
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        vec!["chain.link".to_owned()]
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Some(BlockIdSet::new("test 2.0", &self.ids))
+    }
+
+    fn meant(&self, state: &BlockState) -> Option<BlockState> {
+        let fluid = state.properties.get("fluid")?;
+        (state.id == "minecraft:cauldron" && fluid == "water")
+            .then(|| BlockState::bare("minecraft:water_cauldron"))
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        // Answers for the declared `iron_chain` too, which the lowering must not ask.
+        let id = match state.id.as_str() {
+            "minecraft:chain" => "minecraft:iron_chain",
+            "minecraft:iron_chain" => "minecraft:chain",
+            _ => return None,
+        };
+        Some(BlockState {
+            id: id.to_owned(),
+            properties: state.properties.clone(),
+        })
+    }
+}
+
+#[test]
+fn a_canonical_token_the_target_respells_resolves_to_its_spelling() {
+    let registry = Respeller::new();
+    let chain = resolve_block_state(&token("chain"), Some(&registry)).unwrap();
+    assert_eq!(chain, BlockState::bare("minecraft:iron_chain"));
+    let iron_chain = resolve_block_state(&token("iron_chain"), Some(&registry)).unwrap();
+    assert_eq!(
+        iron_chain,
+        BlockState::bare("minecraft:iron_chain"),
+        "a declared id is written as itself"
+    );
+}
+
+#[test]
+fn a_meaning_token_resolves_to_the_block_it_picks() {
+    let registry = Respeller::new();
+    let water = resolve_block_state(&token("cauldron[fluid=water]"), Some(&registry)).unwrap();
+    assert_eq!(water, BlockState::bare("minecraft:water_cauldron"));
+    let err = resolve_block_state(&token("cauldron[fluid=lava]"), Some(&registry)).unwrap_err();
+    let MaterialDeferred::UnknownId(unknown) = err else {
+        panic!("a value the target has no block for is an unknown id, got {err:?}");
+    };
+    assert_eq!(unknown.id, "minecraft:cauldron");
+}
+
+#[test]
+fn an_abstract_token_is_not_respelled() {
+    let registry = Respeller::new();
+    let err = resolve_block_state(&token("chain.link"), Some(&registry)).unwrap_err();
+    assert!(
+        matches!(err, MaterialDeferred::UnknownId(_)),
+        "the catalog's id is checked as written, got {err:?}"
+    );
+}
+
+#[test]
+fn the_bound_canonical_tokens_are_each_slot_and_path_once_in_source_order() {
+    let source = "theme t:\n  slot floor -> @oak_log[axis=x]\n  slot wall -> @floor.stone.smooth\n  \
+                  slot roof -> @chain\n\ndef hut size=3x3:\n  floor mat_slot=floor\n  walls \
+                  mat_slot=wall height=2\n  door id=entry side=front at=center\n\nstruct s \
+                  size=2x2\n  floor mat_slot=floor\n\nsite pair:\n  place id=a use=hut theme=t \
+                  at=origin\n  place id=b use=hut theme=t east_of=a gap=4\n  connect a.entry to \
+                  b.entry path=@gravel\n";
+    let module = crate::parse(source).expect("the source parses");
+    let ir = crate::lower(&module);
+    let resolution = crate::resolve(&ir, None);
+    let tokens: Vec<(&str, BlockState)> = bound_canonical_tokens(&resolution)
+        .into_iter()
+        .map(|(span, state)| (&source[span], state))
+        .collect();
+    let mut log = BlockState::bare("minecraft:oak_log");
+    log.properties.insert("axis".to_owned(), "x".to_owned());
+    assert_eq!(
+        tokens,
+        [
+            ("@oak_log[axis=x]", log),
+            ("@gravel", BlockState::bare("minecraft:gravel")),
+        ],
+        "`roof` binds no member, and the abstract `wall` is the catalog's",
+    );
+}
+
+#[test]
+fn a_part_a_selector_row_lays_is_a_bound_canonical_token_once_per_row() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n  walls[class=outer] -> trim=@chain\n  \
+                  door[class=main] -> frame=@spruce_wood\n\nstruct a size=5x4\n  walls class=outer \
+                  mat_slot=wall height=3\n  door class=main side=front at=center\n\nstruct b \
+                  size=5x4\n  walls class=outer mat_slot=wall height=3\n";
+    let module = crate::parse(source).expect("the source parses");
+    let ir = crate::lower(&module);
+    let resolution = crate::resolve(&ir, None);
+    let tokens: Vec<(&str, BlockState)> = bound_canonical_tokens(&resolution)
+        .into_iter()
+        .map(|(span, state)| (&source[span], state))
+        .collect();
+    assert_eq!(
+        tokens,
+        [
+            ("@cobblestone", BlockState::bare("minecraft:cobblestone")),
+            ("@chain", BlockState::bare("minecraft:chain")),
+            ("@spruce_wood", BlockState::bare("minecraft:spruce_wood")),
+        ],
+    );
+}
+
+#[test]
+fn a_library_def_a_body_places_binds_its_tokens_at_the_place_line() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n  \
+                  slot chair_seat -> @spruce_stairs[facing=north]\n\nstruct s size=5x5\n  \
+                  walls mat_slot=wall height=3\n  place use=fireplace at=1,1,1\n  \
+                  place use=chair at=1,1,3\n";
+    let module = crate::parse(source).expect("the source parses");
+    let ir = crate::lower(&module);
+    let resolution = crate::resolve(&ir, None);
+    let tokens: Vec<(&str, BlockState)> = bound_canonical_tokens(&resolution)
+        .into_iter()
+        .map(|(span, state)| (&source[span], state))
+        .collect();
+    let faced = |id: &str, facing: &str| {
+        let mut state = BlockState::bare(id);
+        state
+            .properties
+            .insert("facing".to_owned(), facing.to_owned());
+        state
+    };
+    assert_eq!(
+        tokens,
+        [
+            ("@cobblestone", BlockState::bare("minecraft:cobblestone")),
+            (
+                "@spruce_stairs[facing=north]",
+                faced("minecraft:spruce_stairs", "north")
+            ),
+            (
+                "place use=fireplace at=1,1,1",
+                BlockState::bare("minecraft:bricks")
+            ),
+            (
+                "place use=fireplace at=1,1,1",
+                faced("minecraft:campfire", "south")
+            ),
+        ],
+    );
 }

@@ -1,14 +1,32 @@
-//! Translate a resolved theme-slot value into a [`BlockState`] and check its id against the
-//! pinned target.
+//! Translate a resolved theme-slot value into a [`BlockState`], and the pinned target's answers
+//! about its id and its states.
+
+use std::num::NonZeroU32;
 
 use indexmap::IndexMap;
 
+use crate::Edition;
 use crate::ast::ValueKind;
-use crate::intent::ValueWithSpan;
-use crate::resolve::{TokenKind, classify_token};
+use crate::error::Span;
+use crate::intent::{BindingKey, ValueWithSpan};
+use crate::resolve::{Resolution, TokenKind, classify_token};
 use crate::suggest::{nearest_match, nearest_namespaced_id};
 
 use super::BlockState;
+use super::constraint::{Constraint, Contents, EntityBox};
+use super::joins::{Face, Joins};
+
+/// A block state the pinned target's state map has no form for, as
+/// [`TargetRegistry::unmapped_state`] reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmappedState {
+    /// The target, as a diagnostic names it, such as `"bedrock 1.21.40"`.
+    pub registry: String,
+    /// Why, as a clause.
+    pub reason: String,
+    /// The edition's other targetable versions whose state maps have a form for it, oldest first.
+    pub mapped_at: Vec<String>,
+}
 
 /// What the registry pack tells lowering, for one compile.
 ///
@@ -29,6 +47,134 @@ pub trait TargetRegistry {
         Vec::new()
     }
 
+    /// The block the canonical token `state` names through a meaning token, a property its block
+    /// lacks whose value picks one of the blocks it split into (`@cauldron[fluid=water]` is
+    /// `water_cauldron`), with that property dropped; `None` when it carries none, or a value that
+    /// names no block.
+    fn meant(&self, state: &BlockState) -> Option<BlockState> {
+        let _ = state;
+        None
+    }
+
+    /// The state the palette holds for the canonical token `state` when the pinned target does
+    /// not declare its id but writes the block under another spelling (`spec/materials-themes`
+    /// "Mappings across version and edition"); `None` otherwise, and with no version pinned.
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        let _ = state;
+        None
+    }
+
+    /// Why the pinned target's state map has no form for `state`, or `None` when it has one, the
+    /// registry keeps no state map, or `state` is not one of its block's states
+    /// (`spec/versioning-editions` "Java / Bedrock portability").
+    fn unmapped_state(&self, state: &BlockState) -> Option<UnmappedState> {
+        let _ = state;
+        None
+    }
+
+    /// The id the target spells `state` with when its states make it another block there, as
+    /// Bedrock spells an unlit wall torch `unlit_redstone_torch`; `None` keeps `state.id`.
+    fn spelling(&self, state: &BlockState) -> Option<String> {
+        let _ = state;
+        None
+    }
+
+    /// The nearest targetable versions of the pinned target's edition on either side of it that
+    /// declare `id`, asked only for an id the target does not declare; `None` when no other does,
+    /// or no version is pinned.
+    fn declared_elsewhere(&self, id: &str) -> Option<DeclaredElsewhere> {
+        let _ = id;
+        None
+    }
+
+    /// The other edition's block `id` names, when the pinned target's edition has no counterpart
+    /// for it; asked only for an id the target does not declare.
+    fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
+        let _ = id;
+        None
+    }
+
+    /// What the pinned target's tables say about `state`'s properties, [`StateDomain::Unrecorded`]
+    /// unless the registry overrides it
+    /// (`spec/versioning-editions` "A state is checked against its block's states at the target").
+    fn state_domain(&self, state: &BlockState) -> StateDomain {
+        let _ = state;
+        StateDomain::Unrecorded
+    }
+
+    /// [`Self::state_domain`] for a canonical token's literal: its own block's states where its id
+    /// names one, even where the target writes other blocks under that id, with the meaning token
+    /// [`Self::meant`] reads (`spec/versioning-editions` "A state is checked against its block's
+    /// states at the target").
+    fn token_state_domain(&self, state: &BlockState) -> StateDomain {
+        self.state_domain(state)
+    }
+
+    /// What `state` is to the rules joining panes, fences, walls and chests to their neighbours
+    /// at the pinned target (`spec/blockstate` "Connections"), or `None` when the registry cannot
+    /// say.
+    fn joins(&self, state: &BlockState) -> Option<Joins> {
+        let _ = state;
+        None
+    }
+
+    /// Whether `state` can hold water at the pinned target, so water overlapping it waterlogs it
+    /// (`spec/blockstate` "`waterlogged`"), or `None` when the registry cannot say.
+    fn holds_water(&self, state: &BlockState) -> Option<bool> {
+        let _ = state;
+        None
+    }
+
+    /// What `state` needs of the cells beside it for the game to keep it at the pinned target
+    /// (`spec/lint` "Constraint checks"), or `None` when it needs nothing or the registry cannot
+    /// say.
+    fn constraint(&self, state: &BlockState) -> Option<Constraint> {
+        let _ = state;
+        None
+    }
+
+    /// Whether `host`, the block in the cell [`Self::constraint`] names for `state`, holds `state`
+    /// there, or `None` when the registry cannot say.
+    fn holds(&self, state: &BlockState, host: &BlockState) -> Option<bool> {
+        let _ = (state, host);
+        None
+    }
+
+    /// Whether `face` of `state` keeps in the water `state` holds, or `None` when the registry
+    /// cannot say.
+    fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
+        let _ = (state, face);
+        None
+    }
+
+    /// Whether every face of `state` is whole, so an entity in its cell stands inside it, or
+    /// `None` when the registry cannot say.
+    fn solid(&self, state: &BlockState) -> Option<bool> {
+        let _ = state;
+        None
+    }
+
+    /// Whether `state` conducts redstone power at the target, so power given it whole reaches each
+    /// block next to it (`spec/redstone` "Place-and-route"), or `None` when the registry cannot
+    /// say.
+    fn conducts(&self, state: &BlockState) -> Option<bool> {
+        let _ = state;
+        None
+    }
+
+    /// The box of the entity `id` at the pinned target (`spec/lint` "Entity AABB"), or `None`
+    /// when the registry gives it none.
+    fn entity_box(&self, id: &str) -> Option<EntityBox> {
+        let _ = id;
+        None
+    }
+
+    /// What a cell holding `state` holds at the pinned target, or `None` when the registry cannot
+    /// say.
+    fn contents(&self, state: &BlockState) -> Option<Contents> {
+        Some(Contents::of_id(&state.id))
+    }
+
     /// Whether a version this registry covers may declare `id`, asked only when
     /// [`Self::block_ids`] is `None`. Lowering paints an id this denies as a stand-in, which no
     /// structure file can hold, so a registry whose lowering is written out denies none.
@@ -36,14 +182,124 @@ pub trait TargetRegistry {
         let _ = id;
         true
     }
+
+    /// Whether a version this registry covers may write the canonical token naming `id`, under
+    /// that id or another, asked only when [`Self::block_ids`] is `None`; a token this denies is
+    /// a stand-in, as for [`Self::may_declare`], which it answers unless the registry overrides it.
+    fn may_write_token(&self, id: &str) -> bool {
+        self.may_declare(id)
+    }
+
+    /// The canonical block `token` stands for where the target spells several canonical blocks
+    /// as the one it resolves to, as Bedrock's `bed` is every dyed bed; `None` otherwise.
+    fn canonical_block(&self, token: &str) -> Option<String> {
+        let _ = token;
+        None
+    }
+
+    /// What the target's painting table says of `variant`, a name without its namespace
+    /// (`spec/entities` "Hanging entities").
+    fn painting(&self, variant: &str) -> PaintingLookup {
+        let _ = variant;
+        PaintingLookup::Unrecorded
+    }
+
+    /// The other edition's entity `id` names, when the target's edition has none; `None` when it
+    /// has one or the registry cannot say.
+    fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
+        let _ = id;
+        None
+    }
 }
 
-/// The registry of a lowering with no target. It lifts every abstract token, and every id no
-/// version of the edition declares, to a stand-in rather than a canonical state; that is safe
-/// because nothing it lowers leaves [`findings_without_target`](super::findings_without_target).
+/// What a target's painting table says of one variant, as [`TargetRegistry::painting`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PaintingLookup {
+    /// The target has the variant.
+    Known(PaintingVariant),
+    /// The target has no such variant.
+    Unknown {
+        /// The target, as a diagnostic names it, such as `"java 1.20.4"`.
+        registry: String,
+        /// The variants the target has, in table order.
+        known: Vec<String>,
+        /// The edition's other targetable versions that have it, oldest first.
+        elsewhere: Vec<String>,
+    },
+    /// No table answers, so the variant is not checked and hangs as one cell.
+    Unrecorded,
+}
+
+/// One painting variant of a target's table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaintingVariant {
+    /// The variant as the target's entity data spells it, as `minecraft:kebab` or `Kebab`.
+    pub spelling: String,
+    /// Its width in blocks.
+    pub width: NonZeroU32,
+    /// Its height in blocks.
+    pub height: NonZeroU32,
+}
+
+/// An entity of one edition that the other has no counterpart for, as
+/// [`TargetRegistry::absent_entity`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsentEntity {
+    /// The target that lacks it, as a diagnostic names it, such as `"bedrock 1.21.60"`.
+    pub registry: String,
+    /// The edition that has it.
+    pub declared_by: Edition,
+    /// What the entity is and why the target's edition has none, as the registry pack words it.
+    pub reason: String,
+}
+
+/// What the versions of an edition make of a block id, as a lowering with no target weighs it,
+/// in ascending order of standing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IdStanding {
+    /// No version declares it, nor writes the canonical token naming it.
+    Unknown,
+    /// No version declares it, but some version writes the canonical token naming it under
+    /// another id (`spec/materials-themes` "Mappings across version and edition").
+    Respelled,
+    /// Some version declares it.
+    Declared,
+}
+
+/// What the shipped versions of each edition answer a lowering that pins none of them
+/// (`spec/lint` "Error vs warning").
+pub trait EditionTables {
+    /// What the versions of `edition` make of block `id`.
+    fn id_standing(&self, edition: Edition, id: &str) -> IdStanding;
+
+    /// What `edition`'s painting table, read across its versions, says of `variant`.
+    fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup;
+
+    /// The other edition's entity `id` names, when no version of `edition` has one.
+    fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity>;
+}
+
+/// The registry of a lowering with no target. It lifts every abstract token, block id no version
+/// of the edition declares, and canonical token none writes to a stand-in rather than a canonical
+/// state, which is safe because nothing it lowers leaves
+/// [`findings_without_target`](super::findings_without_target).
 pub(crate) struct NoTarget<'a> {
-    /// Whether some version of the edition being lowered declares a block id.
-    pub(crate) declared: &'a dyn Fn(&str) -> bool,
+    /// The editions the lowering stands for, the first answering for paintings and entities.
+    pub(crate) editions: &'a [Edition],
+    /// What the versions of each edition answer.
+    pub(crate) tables: &'a dyn EditionTables,
+}
+
+impl NoTarget<'_> {
+    /// The least standing any of the editions gives `id`.
+    fn standing(&self, id: &str) -> IdStanding {
+        self.editions
+            .iter()
+            .map(|edition| self.tables.id_standing(*edition, id))
+            .min()
+            .unwrap_or(IdStanding::Declared)
+    }
 }
 
 impl TargetRegistry for NoTarget<'_> {
@@ -60,7 +316,92 @@ impl TargetRegistry for NoTarget<'_> {
     }
 
     fn may_declare(&self, id: &str) -> bool {
-        id.starts_with(STAND_IN_MARK) || (self.declared)(id)
+        id.starts_with(STAND_IN_MARK) || self.standing(id) == IdStanding::Declared
+    }
+
+    fn may_write_token(&self, id: &str) -> bool {
+        self.standing(id) > IdStanding::Unknown
+    }
+
+    fn state_domain(&self, _state: &BlockState) -> StateDomain {
+        StateDomain::Unpinned
+    }
+
+    fn painting(&self, variant: &str) -> PaintingLookup {
+        self.editions
+            .first()
+            .map_or(PaintingLookup::Unrecorded, |edition| {
+                self.tables.painting(*edition, variant)
+            })
+    }
+
+    fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
+        self.editions
+            .first()
+            .and_then(|edition| self.tables.absent_entity(*edition, id))
+    }
+}
+
+/// What a registry's tables say about one block state's properties at the pinned target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StateDomain {
+    /// No version is pinned, so a build that pins one answers.
+    Unpinned,
+    /// The pinned target's pack records no states for the block.
+    Unrecorded,
+    /// The block's id, or its state map, is another code's to answer: `E_UNKNOWN_ID` or
+    /// `E_STATE_UNMAPPED`.
+    AnsweredElsewhere,
+    /// Each property or value outside the block's states at the target, in the state's order;
+    /// empty when there is none.
+    Checked(Vec<OutOfDomain>),
+}
+
+/// One property or value of a block state that its block does not take at the pinned target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutOfDomain {
+    /// The property.
+    pub key: String,
+    /// The value the state gives it.
+    pub value: String,
+    /// Whether the block lacks the property or only the value, with what it takes instead.
+    pub fault: DomainFault,
+    /// The edition's other versions whose tables take `key=value` on the block, oldest first.
+    pub valid_at: Vec<String>,
+}
+
+/// How a pair falls outside its block's states.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DomainFault {
+    /// The block has no such property.
+    UnknownProperty {
+        /// The properties it has, in its table's order.
+        properties: Vec<String>,
+    },
+    /// The block has the property, but it takes no such value.
+    ValueOutside {
+        /// The values it takes, in its table's order.
+        values: Vec<String>,
+    },
+}
+
+impl DomainFault {
+    /// Stable wire name for the diagnostic payload.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::UnknownProperty { .. } => "unknown_property",
+            Self::ValueOutside { .. } => "value_outside",
+        }
+    }
+
+    /// The properties or values the target takes instead.
+    #[must_use]
+    pub fn valid(&self) -> &[String] {
+        match self {
+            Self::UnknownProperty { properties } => properties,
+            Self::ValueOutside { values } => values,
+        }
     }
 }
 
@@ -151,7 +492,7 @@ pub enum MaterialDeferred {
     /// Not a `@TOKEN` at all; the resolver already reported `E_UNKNOWN_SLOT_TARGET`.
     AlreadyDiagnosed,
     /// An undeclared id (`spec/versioning-editions` "Fail-loud and minimum-version inference").
-    UnknownId(UnknownId),
+    UnknownId(Box<UnknownId>),
 }
 
 /// An id that resolved cleanly but does not exist in the pinned target.
@@ -163,10 +504,87 @@ pub struct UnknownId {
     pub registry: String,
     /// Whether the author named the id or the pack's catalog did.
     pub origin: IdOrigin,
-    /// Closest id the target does declare, within `nearest_match`'s edit cap.
+    /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
+    /// version of the edition declares the id, or the id is a block only the other edition has.
     pub suggestion: Option<String>,
     /// The ids this target declares for the same block, from the registry's alias table.
     pub aliases: Vec<String>,
+    /// The edition's versions nearest the target that do declare the id.
+    pub elsewhere: Option<DeclaredElsewhere>,
+    /// Set when the id names a block only the other edition has.
+    pub absent: Option<AbsentConcept>,
+}
+
+/// A block of one edition that the other has no counterpart for
+/// (`spec/versioning-editions` "A block only the other edition has").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsentConcept {
+    /// The edition that has the block.
+    pub declared_by: Edition,
+    /// What the block is and why the other edition has none, as the registry pack words it.
+    pub reason: String,
+}
+
+/// The versions of the pinned edition nearest the target that declare an id it does not, at
+/// least one of them (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredElsewhere {
+    edition: Edition,
+    sides: Sides,
+}
+
+/// Which sides of the target a version declaring the id lies on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Sides {
+    /// Only before it: the last version that does.
+    Until(String),
+    /// Only after it: the first version that does.
+    Since(String),
+    /// Both: the last before and the first after.
+    Both { until: String, since: String },
+}
+
+impl DeclaredElsewhere {
+    /// The answer for an id `until`, the last version before the target, and `since`, the first
+    /// after it, declare; `None` when neither does.
+    #[must_use]
+    pub fn new(edition: Edition, until: Option<String>, since: Option<String>) -> Option<Self> {
+        let sides = match (until, since) {
+            (Some(until), Some(since)) => Sides::Both { until, since },
+            (Some(until), None) => Sides::Until(until),
+            (None, Some(since)) => Sides::Since(since),
+            (None, None) => return None,
+        };
+        Some(Self { edition, sides })
+    }
+
+    /// The pinned target's edition.
+    #[must_use]
+    pub fn edition(&self) -> Edition {
+        self.edition
+    }
+
+    /// The last version before the target that declares the id.
+    #[must_use]
+    pub fn until(&self) -> Option<&str> {
+        match &self.sides {
+            Sides::Until(until) | Sides::Both { until, .. } => Some(until),
+            Sides::Since(_) => None,
+        }
+    }
+
+    /// The first version after the target that declares the id.
+    #[must_use]
+    pub fn since(&self) -> Option<&str> {
+        match &self.sides {
+            Sides::Since(since) | Sides::Both { since, .. } => Some(since),
+            Sides::Until(_) => None,
+        }
+    }
+
+    pub(crate) fn sides(&self) -> &Sides {
+        &self.sides
+    }
 }
 
 /// Who chose the id that turned out not to exist.
@@ -222,8 +640,8 @@ pub fn resolve_block_state(
             let ValueKind::Token(inner) = &slot.value.kind else {
                 unreachable!("classify_token reports Canonical only for ValueKind::Token");
             };
-            let state = canonical_to_block_state(inner);
-            validated_id(state, registry, &IdOrigin::Authored)
+            validated_token(canonical_to_block_state(inner), registry)
+                .map_err(MaterialDeferred::UnknownId)
         }
         TokenKind::Abstract => {
             let ValueKind::Token(inner) = &slot.value.kind else {
@@ -239,7 +657,8 @@ pub fn resolve_block_state(
                     &IdOrigin::Catalog {
                         token: inner.clone(),
                     },
-                );
+                )
+                .map_err(MaterialDeferred::UnknownId);
             }
             let pool = registry.known_tokens();
             let suggestion =
@@ -253,13 +672,91 @@ pub fn resolve_block_state(
     }
 }
 
+/// Each canonical token `resolution` binds to a member's `mat_slot=`, to a part a theme selector
+/// row lays, or to a walkway's `path=`, once per place it is written, in source order, as the
+/// block state it spells.
+#[must_use]
+pub fn bound_canonical_tokens(resolution: &Resolution) -> Vec<(Span, BlockState)> {
+    // A def a body's `place` builds is resolved under that body, one level down.
+    let bindings = || {
+        resolution
+            .scopes
+            .values()
+            .flat_map(|scope| std::iter::once(scope).chain(scope.placed.values()))
+            .flat_map(|scope| scope.members.values())
+    };
+    let slots = bindings().filter_map(|binding| binding.slot_value.as_ref());
+    let parts = bindings()
+        .flat_map(|binding| &binding.selector_extras)
+        .filter(|(key, _)| BindingKey::from_key(key).is_some())
+        .map(|(_, value)| value);
+    let paths = resolution.connects.iter().map(|connect| &connect.path);
+    let mut tokens: Vec<(Span, BlockState)> = slots
+        .chain(parts)
+        .chain(paths)
+        .filter_map(
+            |value| match (&value.value.kind, classify_token(&value.value)) {
+                (ValueKind::Token(inner), TokenKind::Canonical) => {
+                    Some((value.span.clone(), canonical_to_block_state(inner)))
+                }
+                _ => None,
+            },
+        )
+        .collect();
+    tokens.sort_by_key(|(span, _)| span.start);
+    // The library's slots are all written at the `place` line that reads them.
+    let mut kept: Vec<(Span, BlockState)> = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let written = kept
+            .iter()
+            .rev()
+            .take_while(|(span, _)| span.start == token.0.start)
+            .any(|(_, state)| *state == token.1);
+        if !written {
+            kept.push(token);
+        }
+    }
+    kept
+}
+
+/// [`validated_id`] for a canonical token, which the target may spell another way.
+///
+/// # Errors
+///
+/// The [`UnknownId`] the pinned target refuses.
+pub(crate) fn validated_token(
+    state: BlockState,
+    registry: Option<&dyn TargetRegistry>,
+) -> Result<BlockState, Box<UnknownId>> {
+    let Some(registry) = registry else {
+        return Ok(state);
+    };
+    let state = registry.meant(&state).unwrap_or(state);
+    let Some(ids) = registry.block_ids() else {
+        if registry.may_write_token(&state.id) {
+            return Ok(state);
+        }
+        return Ok(stand_in(&state.id));
+    };
+    if !ids.contains(&state.id)
+        && let Some(respelled) = registry.respelled(&state)
+    {
+        return Ok(respelled);
+    }
+    validated_id(state, Some(registry), &IdOrigin::Authored)
+}
+
 /// Refuse `state` when the pinned target does not declare its id; pass it when none is pinned,
 /// as a stand-in when no version the registry covers declares it.
+///
+/// # Errors
+///
+/// The [`UnknownId`] the pinned target refuses.
 pub(crate) fn validated_id(
     state: BlockState,
     registry: Option<&dyn TargetRegistry>,
     origin: &IdOrigin,
-) -> Result<BlockState, MaterialDeferred> {
+) -> Result<BlockState, Box<UnknownId>> {
     let Some(registry) = registry else {
         return Ok(state);
     };
@@ -273,15 +770,28 @@ pub(crate) fn validated_id(
     if ids.contains(&state.id) {
         return Ok(state);
     }
-    // Both can be filled: a rename has aliases, a typo a suggestion, and one id can be both.
+    // An id another version or the other edition declares is no typo, so it gets no nearest
+    // spelling; aliases answer it either way, and only an id neither declares can carry both.
     let aliases = registry.aliases_for(&state.id);
-    Err(MaterialDeferred::UnknownId(UnknownId {
-        suggestion: nearest_namespaced_id(&state.id, ids.iter()),
+    let elsewhere = registry.declared_elsewhere(&state.id);
+    let absent = registry.absent_concept(&state.id);
+    Err(Box::new(UnknownId {
+        suggestion: (elsewhere.is_none() && absent.is_none())
+            .then(|| nearest_namespaced_id(&state.id, ids.iter()))
+            .flatten(),
         aliases,
+        elsewhere,
+        absent,
         registry: ids.label().to_owned(),
         origin: origin.clone(),
         id: state.id,
     }))
+}
+
+/// The state a block id names as written, `minecraft:light[level=15]` with its literal's
+/// properties (`spec/materials-themes` "Raw blocks").
+pub(crate) fn block_id_state(id: &str) -> BlockState {
+    canonical_to_block_state(id)
 }
 
 /// Turn a canonical token body (`oak_planks`, `minecraft:oak_log[axis=x]`) into a [`BlockState`].

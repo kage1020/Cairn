@@ -104,21 +104,17 @@ fn duplicate_selector_attribute_is_reported() {
 
 #[test]
 fn duplicate_header_arg_other_than_size_is_arg_not_size() {
-    // The surviving `class=` is also `W_IGNORED_ARGUMENT`, since no pass reads it.
+    // The surviving `class=` is also `E_UNKNOWN_ARGUMENT`, since a header takes only `size=`.
     let src = "struct s size=1x1 class=house class=hut\n  floor mat_slot=m\n";
     let diags = diagnose(src);
-    assert_eq!(diags.len(), 2, "got {diags:#?}");
-    let dup: Vec<_> = diags
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::DuplicateArg)
-        .collect();
-    assert_eq!(dup.len(), 1, "got {diags:#?}");
-    assert_eq!(slice(src, dup[0]), "class=hut");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.code == DiagnosticCode::IgnoredArgument && slice(src, d) == "hut"),
-        "got {diags:#?}",
+    let found: Vec<(DiagnosticCode, &str)> =
+        diags.iter().map(|d| (d.code, slice(src, d))).collect();
+    assert_eq!(
+        found,
+        [
+            (DiagnosticCode::DuplicateArg, "class=hut"),
+            (DiagnosticCode::UnknownArgument, "hut"),
+        ],
     );
 }
 
@@ -862,14 +858,15 @@ mod selector {
 
     use crate::common::{diagnose, notes, of_code, one_of_code};
 
-    /// Every code `source` raises but the `W_IGNORED_ARGUMENT` on each binding written on a row
-    /// whose keyword is known.
+    /// Every code `source` raises but the `E_UNKNOWN_ARGUMENT` on each binding whose key its row's
+    /// known keyword does not bind.
     fn row_codes(source: &str) -> Vec<&'static str> {
         let found = diagnose(source);
-        let (dropped, kept): (Vec<_>, Vec<_>) = found
-            .iter()
-            .partition(|d| d.code == DiagnosticCode::IgnoredArgument);
-        let mut written: Vec<Span> = parse(source)
+        let (dropped, kept): (Vec<_>, Vec<_>) = found.iter().partition(|d| {
+            d.code == DiagnosticCode::UnknownArgument
+                && d.primary.contains("is not a key a theme binds")
+        });
+        let mut unbindable: Vec<Span> = parse(source)
             .expect("fixtures parse")
             .items
             .into_iter()
@@ -881,25 +878,23 @@ mod selector {
             .filter_map(|rule| match rule {
                 ThemeRule::Selector {
                     keyword, bindings, ..
-                } if !matches!(role_of(&keyword), MemberRole::Other(_)) => Some(bindings),
+                } if !matches!(role_of(&keyword), MemberRole::Other(_)) => {
+                    Some(bindings.into_iter().filter(move |binding| {
+                        role_of(&keyword).binding_key(&binding.key).is_none()
+                    }))
+                }
                 _ => None,
             })
             .flatten()
             .map(|binding| binding.value.span)
             .collect();
         let mut reported: Vec<Span> = dropped.iter().map(|d| d.span.clone()).collect();
-        written.sort_by_key(|span| (span.start, span.end));
+        unbindable.sort_by_key(|span| (span.start, span.end));
         reported.sort_by_key(|span| (span.start, span.end));
         assert_eq!(
-            reported, written,
-            "one W_IGNORED_ARGUMENT on each binding's value, got {found:#?}",
+            reported, unbindable,
+            "one E_UNKNOWN_ARGUMENT on each unbindable binding's value, got {found:#?}",
         );
-        for d in &dropped {
-            assert!(
-                d.primary.contains("is bound by a theme selector"),
-                "only binding findings may be filtered out here: {d:#?}",
-            );
-        }
         kept.iter().map(|d| d.code.as_str()).collect()
     }
 
@@ -977,7 +972,7 @@ mod selector {
             notes(&d),
             vec![
                 "`frame=` bound here",
-                "rows with the same attributes match exactly the same members, and bindings merge in source order, so every member's merged bindings keep this row's `frame=` and the earlier value is dead text whatever a binding comes to mean (no pass lowers a selector's bindings yet, so neither value is built today)",
+                "rows with the same attributes match exactly the same members, and bindings merge in source order, so every member's merged bindings keep this row's `frame=` and the earlier value is built for none of them",
                 "delete the value you do not mean from one of the rows, or narrow one selector so they pick different members",
             ],
         );
@@ -985,6 +980,33 @@ mod selector {
             d.notes[1].span.is_none() && d.notes[2].span.is_none(),
             "the explanation and the repair are about the pair, not about a line: {:#?}",
             d.notes,
+        );
+    }
+
+    #[test]
+    fn a_key_the_keyword_does_not_bind_is_left_out_of_what_the_later_row_keeps() {
+        let src = theme_with(
+            "  window[class=small] -> frame=@spruce_wood sill=@oak_slab\n  \
+         window[class=small] -> frame=@dark_oak_wood sill=@stone_slab\n",
+        );
+        assert_eq!(
+            notes(&one_of_code(&src, DiagnosticCode::DuplicateSelector)),
+            vec![
+                "`frame=` and `sill=` bound here",
+                "rows with the same attributes match exactly the same members, and bindings merge in source order, so every member's merged bindings keep this row's `frame=` and the earlier value is built for none of them",
+                "delete the value you do not mean from one of the rows, or narrow one selector so they pick different members",
+            ],
+        );
+        let src = theme_with(
+            "  window[class=small] -> sill=@oak_slab\n  window[class=small] -> sill=@stone_slab\n",
+        );
+        assert_eq!(
+            notes(&one_of_code(&src, DiagnosticCode::DuplicateSelector)),
+            vec![
+                "`sill=` bound here",
+                "delete the value you do not mean from one of the rows, or narrow one selector so they pick different members",
+            ],
+            "neither `sill=` is built, so no note says the later one is kept",
         );
     }
 
@@ -1057,6 +1079,16 @@ mod selector {
                 "a quoted `{attr}` selects nothing the bare one selects, so the rows are not a pair",
             );
         }
+    }
+
+    #[test]
+    fn a_level_attribute_compares_as_label_text_and_chained_brackets_as_one() {
+        let src = "theme medieval:\n  slot glass -> @glass_pane\n  \
+                   window[level=upper][side=front] -> frame=@spruce_wood\n  \
+                   window[side=front,level=\"upper\"] -> frame=@dark_oak_wood\n\n\
+                   struct cottage size=9x7\n  level id=upper y=3\n    \
+                   window side=front offset=2 y=1 size=2x2 mat_slot=glass\n";
+        assert_eq!(row_codes(src), vec!["E_DUPLICATE_SELECTOR"]);
     }
 
     /// Two rows binding one key, filtering on `attr` bare and quoted.

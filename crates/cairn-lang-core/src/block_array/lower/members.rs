@@ -1,23 +1,29 @@
 //! The paint set of a body: its members, the phase that paints each, and the material each reads.
 
+use std::collections::HashSet;
+
 use crate::diagnostic::Diagnostic;
-use crate::intent::{Member, MemberRole, ValueWithSpan};
-use crate::resolve::ScopeResolution;
+use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
+use crate::resolve::{ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{
     diag_deferred_member_reason, diag_invalid_member, member_or_slot_span,
 };
-use crate::block_array::material::{MaterialDeferred, TargetRegistry, resolve_block_state};
+use crate::block_array::material::{
+    IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_id,
+};
 use crate::block_array::openings::WallSide;
+pub(super) use crate::block_array::openings::side_name;
 use crate::block_array::wall_column::WallColumn;
-use crate::block_array::{BlockState, Dims, PaletteIndex};
+use crate::block_array::{Bbox, BlockState, Dims, PaletteIndex};
 
 use super::canvas::ScopePalette;
 use super::phase::Phase;
+use super::repeat::{Repeat, Repeats, diag_empty_repeat, read_repeat};
 use super::roof_kind::roof_line_refused;
 use super::token_diag::{
-    MemberFallback, TokenSite, diag_abstract_token, diag_state_literal_unchecked,
-    diag_unknown_abstract_token, diag_unknown_id,
+    IdSite, MemberFallback, NamedBy, TokenSite, check_state_literal, diag_abstract_token,
+    diag_state_unmapped, diag_undeclared_id, diag_unknown_abstract_token,
 };
 use super::written::Written;
 
@@ -25,6 +31,8 @@ use super::written::Written;
 pub(super) struct StructCtx<'a> {
     pub(super) scope: Option<&'a ScopeResolution>,
     pub(super) registry: Option<&'a dyn TargetRegistry>,
+    /// The file's defs, which a `place` line builds ahead of the furniture library's.
+    pub(super) defs: &'a [DefIr],
     pub(super) theme_missing: bool,
     pub(super) dims: Dims,
     pub(super) overhang: u32,
@@ -36,11 +44,45 @@ pub(super) struct StructCtx<'a> {
     pub(super) rise: u32,
     /// Every row the walls members paint, gaps and all; ports read this same column.
     pub(super) wall_column: WallColumn,
+    /// The `(level y, height)` of each `walls` member that paints.
+    pub(super) painting_walls: Vec<(u32, u32)>,
     /// The struct as written, which a member's own line is judged against.
     pub(super) written: Written,
+    /// The span start of each member a well-formed actuator patch binds a signal to.
+    pub(super) patched: HashSet<usize>,
+    /// The copies of each raw member a `raw_repeat` holds.
+    pub(super) repeats: Repeats,
+    /// Every `door` and `window` of the paint set, with its level's `y` offset, for a `beam` to
+    /// rest on.
+    pub(super) openings: Vec<(u32, &'a Member)>,
+    /// Every `villager` of the paint set, for a `trade` to name.
+    pub(super) villagers: Vec<&'a Member>,
+    /// The flattened paint list, in the order a canvas numbers its members.
+    pub(super) paint_set: Vec<&'a Member>,
 }
 
 impl StructCtx<'_> {
+    /// The copies `member` is written as: its `raw_repeat`'s, or the one line.
+    pub(super) fn repeat_of(&self, member: &Member) -> Repeat {
+        self.repeats
+            .get(&member.span.start)
+            .copied()
+            .unwrap_or(Repeat::ONCE)
+    }
+
+    /// The cells over the body's `size=` footprint from row `low` to row `high`.
+    pub(super) fn footprint_box(&self, low: u32, high: u32) -> Bbox {
+        let o = self.overhang;
+        Bbox::spanning(
+            (o, low, o),
+            (
+                o.saturating_add(self.interior_w).saturating_sub(1),
+                high,
+                o.saturating_add(self.interior_h).saturating_sub(1),
+            ),
+        )
+    }
+
     /// The note on a refusal above the struct as written when a roof whose shape does not read
     /// may raise its top row, or `None`.
     pub(super) fn unread_roof_note(&self) -> Option<String> {
@@ -59,6 +101,40 @@ impl StructCtx<'_> {
             roof: self.written.rise > self.rise,
         }
     }
+
+    /// How a member whose top row is `top` fits the body; a wait's note says of `rows` that
+    /// `outcome` happens once the member it waits on builds.
+    pub(super) fn row_fit(&self, top: u64, rows: &str, outcome: &str) -> RowFit {
+        let written = &self.written;
+        let above_written = top >= u64::from(written.height);
+        if above_written && !written.unplaced_walls && top >= u64::from(written.reach) {
+            return RowFit::Above;
+        }
+        let note = if above_written && written.unplaced_walls {
+            unplaced_walls_note(rows, outcome)
+        } else if above_written {
+            format!(
+                "a `roof` whose `kind=` or `slope_to=` does not read may rise to {rows}; \
+                 {outcome} once that roof draws"
+            )
+        } else if top >= u64::from(self.dims.y) {
+            self.shortfall().note(rows, outcome)
+        } else {
+            return RowFit::Fits;
+        };
+        RowFit::Waits(note)
+    }
+}
+
+/// How a member's top row stands against the rows of its body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum RowFit {
+    /// The body holds it.
+    Fits,
+    /// It is above every row the struct as written reaches.
+    Above,
+    /// It is above the body as built until another member builds, as the note says.
+    Waits(String),
 }
 
 /// Which members keep the struct built below the struct as written.
@@ -83,22 +159,22 @@ impl Shortfall {
         }
     }
 
-    /// The note on a member deferred to a row the struct as written reaches and the struct built
+    /// The note on a member deferred to `rows` the struct as written reaches and the struct built
     /// does not, with `outcome` saying what happens to it then: "the stair is built".
-    pub(super) fn note(self, outcome: &str) -> String {
+    pub(super) fn note(self, rows: &str, outcome: &str) -> String {
         match self {
             Self {
                 walls: true,
                 roof: true,
             } => format!(
                 "a `walls` member that paints nothing and a `roof` that draws nothing keep the \
-                 struct below this row; {outcome} once both build"
+                 struct below {rows}; {outcome} once both build"
             ),
             Self { roof: true, .. } => format!(
-                "a `roof` that would rise to this row draws nothing; {outcome} once that roof draws"
+                "a `roof` that would rise to {rows} draws nothing; {outcome} once that roof draws"
             ),
             Self { .. } => format!(
-                "a `walls` member that would reach this row paints nothing; {outcome} once that \
+                "a `walls` member that would reach {rows} paints nothing; {outcome} once that \
                  member's material resolves to a block"
             ),
         }
@@ -112,25 +188,59 @@ pub(super) enum MemberDisposition {
     Paints(Phase),
     /// Reserves something a later pass reads and paints nothing; its shape is still checked.
     Reserves,
-    /// Nothing in this pass lowers it; it earns a `W_DEFERRED_MEMBER`.
-    NotLowered,
+    /// The check pass refuses its line, so this pass builds and reports nothing for it.
+    Refused,
 }
 
 /// Where a member's role puts it, per `spec/compilation` "Phase evaluation".
 ///
 /// Every role is spelled out, so a new one fails the compile here instead of panicking later.
-pub(super) fn member_disposition(role: &MemberRole) -> MemberDisposition {
-    match role {
-        MemberRole::Floor | MemberRole::Walls => MemberDisposition::Paints(Phase::Massing),
-        MemberRole::Roof | MemberRole::Stair => MemberDisposition::Paints(Phase::Envelope),
-        MemberRole::Door | MemberRole::Window => MemberDisposition::Paints(Phase::Openings),
-        MemberRole::PressurePlate => MemberDisposition::Paints(Phase::Fixtures),
-        MemberRole::Circuit => MemberDisposition::Reserves,
-        MemberRole::Place | MemberRole::Connect | MemberRole::Other(_) => {
-            MemberDisposition::NotLowered
+pub(super) fn member_disposition(member: &Member) -> MemberDisposition {
+    match &member.role {
+        MemberRole::Fill if member.pours_fluid() => MemberDisposition::Paints(Phase::Fluids),
+        MemberRole::Floor | MemberRole::Walls | MemberRole::Fill | MemberRole::Column => {
+            MemberDisposition::Paints(Phase::Massing)
         }
-        MemberRole::Level => unreachable!(
-            "`Level` members must be flattened before phase-bucketing (see `flatten_members`)"
+        MemberRole::Roof | MemberRole::Stair | MemberRole::Beam => {
+            MemberDisposition::Paints(Phase::Envelope)
+        }
+        MemberRole::Door | MemberRole::Window | MemberRole::Arch => {
+            MemberDisposition::Paints(Phase::Openings)
+        }
+        MemberRole::PressurePlate
+        | MemberRole::Lever
+        | MemberRole::Button
+        | MemberRole::Daylight
+        | MemberRole::Observer
+        | MemberRole::Lamp
+        | MemberRole::Piston
+        | MemberRole::Dispenser
+        | MemberRole::Chest
+        | MemberRole::Trapdoor
+        | MemberRole::NoteBlock
+        | MemberRole::Sign
+        | MemberRole::Bed
+        | MemberRole::Painting
+        | MemberRole::ItemFrame
+        | MemberRole::ArmorStand
+        | MemberRole::Villager
+        | MemberRole::Trade
+        | MemberRole::TextDisplay
+        | MemberRole::BlockDisplay
+        | MemberRole::ItemDisplay
+        | MemberRole::Hologram
+        | MemberRole::Spawn
+        | MemberRole::Repeater
+        | MemberRole::Comparator
+        | MemberRole::RedstoneTorch
+        | MemberRole::RedstoneDust
+        | MemberRole::Place => MemberDisposition::Paints(Phase::Fixtures),
+        MemberRole::RawBlock | MemberRole::RawFill => MemberDisposition::Paints(Phase::Raw),
+        MemberRole::Circuit => MemberDisposition::Reserves,
+        MemberRole::Connect | MemberRole::Other(_) => MemberDisposition::Refused,
+        MemberRole::Level | MemberRole::RawRepeat => unreachable!(
+            "`{}` members must be flattened before phase-bucketing (see `flatten_members`)",
+            member.role.keyword(),
         ),
     }
 }
@@ -157,7 +267,7 @@ const LEVEL_Y_FORM: &str = "write `level y=N`, where `N` is a non-negative integ
 
 /// The `E_INVALID_MEMBER` on a `level` whose `y=` is missing or not a non-negative integer.
 fn level_offset_refusal(level: &Member) -> Diagnostic {
-    let primary = match level.intent_state.get("y") {
+    let primary = match level.arguments.get("y") {
         Some(raw) => format!(
             "level `y=` must be a non-negative integer that fits in u32, not {}",
             raw.value.describe(),
@@ -167,14 +277,16 @@ fn level_offset_refusal(level: &Member) -> Diagnostic {
     diag_invalid_member(level, primary, vec![LEVEL_Y_FORM.to_owned()])
 }
 
-/// Flatten `level` blocks into the body's paint set, each member with its level's `y` offset.
+/// Flatten `level` and `raw_repeat` blocks into the body's paint set, each member with its level's
+/// `y` offset, and the copies of each raw member a `raw_repeat` holds.
 ///
 /// Sizing reads the same list, so the volume and the paint agree on which members count.
 pub(super) fn flatten_members<'a>(
     members: &'a [Member],
     diagnostics: &mut Vec<Diagnostic>,
-) -> Vec<(u32, &'a Member)> {
+) -> (Vec<(u32, &'a Member)>, Repeats) {
     let mut out: Vec<(u32, &'a Member)> = Vec::new();
+    let mut repeats = Repeats::new();
     for member in members {
         if matches!(member.role, MemberRole::Level) {
             let Some(y_offset) = member.nonneg_u32("y") else {
@@ -199,13 +311,54 @@ pub(super) fn flatten_members<'a>(
                     }
                     continue;
                 }
-                out.push((y_offset, child));
+                push_painted(y_offset, child, &mut out, &mut repeats, diagnostics);
             }
         } else {
-            out.push((0, member));
+            push_painted(0, member, &mut out, &mut repeats, diagnostics);
         }
     }
-    out
+    (out, repeats)
+}
+
+/// Add `member` to the paint set at `y_offset`, or for a `raw_repeat`, the raw members under it
+/// with its copies.
+fn push_painted<'a>(
+    y_offset: u32,
+    member: &'a Member,
+    out: &mut Vec<(u32, &'a Member)>,
+    repeats: &mut Repeats,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !matches!(member.role, MemberRole::RawRepeat) {
+        out.push((y_offset, member));
+        return;
+    }
+    let repeat = match read_repeat(member) {
+        Ok(repeat) => repeat,
+        Err(refusal) => {
+            diagnostics.push(*refusal);
+            return;
+        }
+    };
+    if !member
+        .children
+        .members
+        .iter()
+        .any(|child| child.role.is_repeatable())
+    {
+        diagnostics.push(diag_empty_repeat(member));
+        return;
+    }
+    // `check` refuses any other line under a `raw_repeat` as `E_UNSUPPORTED_NESTING`.
+    for child in member
+        .children
+        .members
+        .iter()
+        .filter(|child| child.role.is_repeatable())
+    {
+        repeats.insert(child.span.start, repeat);
+        out.push((y_offset, child));
+    }
 }
 
 /// Why a role has no lowering at a non-zero `level y=`, or `None` when it lowers at any offset.
@@ -220,11 +373,44 @@ fn level_offset_role_defer(role: &MemberRole, y_offset: u32) -> Option<&'static 
         MemberRole::Roof => Some("level-scoped `roof` is not yet supported"),
         // A level-scoped `circuit` region is not shifted: its recogniser takes no `y_offset`.
         MemberRole::Walls
+        | MemberRole::Fill
         | MemberRole::Door
         | MemberRole::Window
         | MemberRole::Stair
+        | MemberRole::Beam
+        | MemberRole::Column
+        | MemberRole::Arch
         | MemberRole::PressurePlate
+        | MemberRole::Lever
+        | MemberRole::Button
+        | MemberRole::Daylight
+        | MemberRole::Observer
+        | MemberRole::Lamp
+        | MemberRole::Piston
+        | MemberRole::Dispenser
+        | MemberRole::Chest
+        | MemberRole::Trapdoor
+        | MemberRole::NoteBlock
+        | MemberRole::Sign
+        | MemberRole::Bed
+        | MemberRole::Painting
+        | MemberRole::ItemFrame
+        | MemberRole::ArmorStand
+        | MemberRole::Villager
+        | MemberRole::Trade
+        | MemberRole::TextDisplay
+        | MemberRole::BlockDisplay
+        | MemberRole::ItemDisplay
+        | MemberRole::Hologram
+        | MemberRole::Spawn
+        | MemberRole::Repeater
+        | MemberRole::Comparator
+        | MemberRole::RedstoneTorch
+        | MemberRole::RedstoneDust
         | MemberRole::Circuit
+        | MemberRole::RawBlock
+        | MemberRole::RawFill
+        | MemberRole::RawRepeat
         | MemberRole::Place
         | MemberRole::Connect
         | MemberRole::Other(_) => None,
@@ -234,55 +420,197 @@ fn level_offset_role_defer(role: &MemberRole, y_offset: u32) -> Option<&'static 
     }
 }
 
-/// Resolve a member's `mat_slot=` binding into a [`BlockState`] without touching the palette.
-///
-/// `None` when there is no material, with at most one diagnostic saying why.
+/// A member's `mat_slot=` binding, resolved without touching the palette.
+#[derive(Debug)]
+pub(super) enum MemberState {
+    /// The block state the binding names.
+    Bound(BlockState),
+    /// No material, with the diagnostic saying why reported; a geometry member falls back.
+    Unbound,
+    /// A state literal the pinned target refuses, already reported; the member is not built.
+    Refused,
+}
+
+impl MemberState {
+    /// The bound block state, or `None` for a member that paints nothing from its binding.
+    pub(super) fn bound(self) -> Option<BlockState> {
+        match self {
+            Self::Bound(state) => Some(state),
+            Self::Unbound | Self::Refused => None,
+        }
+    }
+}
+
+/// Resolve a member's `mat_slot=` binding into a [`MemberState`], with each finding it raises.
 pub(super) fn resolve_member_state(
     member: &Member,
     scope: Option<&ScopeResolution>,
     registry: Option<&dyn TargetRegistry>,
     diagnostics: &mut Vec<Diagnostic>,
     theme_missing: bool,
-) -> Option<BlockState> {
-    if theme_missing {
-        return None;
+) -> MemberState {
+    if theme_missing || member.read_slot().is_none() {
+        return MemberState::Unbound;
     }
-    let scope = scope?;
-    let binding = scope.members.get(&member.span.start)?;
+    let Some(binding) = scope.and_then(|scope| scope.members.get(&member.span.start)) else {
+        return MemberState::Unbound;
+    };
     // INVARIANT(upstream-diagnosed): every reason `slot_value` is `None` is reported on the same
     // diagnostic stream; `ResolvedMemberBinding::slot_value` names who reports each.
-    let slot_value: &ValueWithSpan = binding.slot_value.as_ref()?;
-    match resolve_block_state(slot_value, registry) {
-        Ok(state) => {
-            diagnostics.extend(diag_state_literal_unchecked(slot_value, &state));
-            Some(state)
+    let Some(slot_value) = binding.slot_value.as_ref() else {
+        return MemberState::Unbound;
+    };
+    if member_form(&slot_value.value).is_some() {
+        diagnostics.push(diag_member_form_bound(member, slot_value));
+        return MemberState::Unbound;
+    }
+    let unbound = match resolve_block_state(slot_value, registry) {
+        Ok(state) if check_state_literal(slot_value, &state, registry, diagnostics) => {
+            return MemberState::Bound(state);
         }
-        Err(MaterialDeferred::Abstract(token)) => {
+        Ok(_) => return MemberState::Refused,
+        Err(unbound) => unbound,
+    };
+    match unbound {
+        MaterialDeferred::Abstract(token) => {
             diagnostics.push(diag_abstract_token(
                 member_or_slot_span(member, slot_value),
                 &token,
                 TokenSite::MemberSlot(MemberFallback::for_role(&member.role)),
             ));
-            None
         }
-        Err(MaterialDeferred::UnknownAbstract { token, suggestion }) => {
+        MaterialDeferred::UnknownAbstract { token, suggestion } => {
             diagnostics.push(diag_unknown_abstract_token(
                 member_or_slot_span(member, slot_value),
                 &token,
                 suggestion.as_deref(),
                 TokenSite::MemberSlot(MemberFallback::for_role(&member.role)),
             ));
-            None
         }
-        Err(MaterialDeferred::UnknownId(unknown)) => {
-            diagnostics.push(diag_unknown_id(slot_value.span.clone(), &unknown));
-            None
+        MaterialDeferred::UnknownId(unknown) => {
+            diagnostics.push(diag_undeclared_id(
+                slot_value.span.clone(),
+                &unknown,
+                IdSite::Semantic(TokenSite::MemberSlot(MemberFallback::for_role(
+                    &member.role,
+                ))),
+            ));
         }
-        Err(MaterialDeferred::AlreadyDiagnosed) => {
-            // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
-            None
-        }
+        // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
+        MaterialDeferred::AlreadyDiagnosed => {}
     }
+    MemberState::Unbound
+}
+
+/// The `E_INVALID_MEMBER` on a member other than a `hologram` whose slot binds a member form.
+fn diag_member_form_bound(member: &Member, slot_value: &ValueWithSpan) -> Diagnostic {
+    let keyword = member.role.keyword();
+    let slot = member.read_slot().unwrap_or_default();
+    let mut diagnostic = diag_invalid_member(
+        member,
+        format!(
+            "{keyword} `mat_slot={slot}` binds the member form `{}`, which only a `hologram` is \
+             built as",
+            form_word(&slot_value.value),
+        ),
+        vec![format!(
+            "bind `{slot}` to a block, as `slot {slot} -> @oak_planks`, or give the {keyword} a \
+             slot that binds one"
+        )],
+    );
+    diagnostic.span = member_or_slot_span(member, slot_value);
+    diagnostic
+}
+
+/// The block a theme selector row binds `key` to on `member`, or `None` when no row does or after
+/// the finding that says the target cannot build its value.
+pub(super) fn bound_block(
+    member: &Member,
+    key: BindingKey,
+    ctx: &StructCtx<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<BlockState> {
+    let value = ctx
+        .scope?
+        .members
+        .get(&member.span.start)?
+        .selector_extras
+        .get(key.key())?;
+    let site = TokenSite::Binding(key);
+    let unbound = match resolve_block_state(value, ctx.registry) {
+        Ok(state) => {
+            if !check_state_literal(value, &state, ctx.registry, diagnostics) {
+                return None;
+            }
+            let unmapped = ctx.registry.and_then(|registry| {
+                diag_state_unmapped(value.span.clone(), &state, registry, NamedBy::Part(key))
+            });
+            return match unmapped {
+                Some(finding) => {
+                    diagnostics.push(finding);
+                    None
+                }
+                None => Some(state),
+            };
+        }
+        Err(unbound) => unbound,
+    };
+    match unbound {
+        MaterialDeferred::Abstract(token) => {
+            diagnostics.push(diag_abstract_token(value.span.clone(), &token, site));
+        }
+        MaterialDeferred::UnknownAbstract { token, suggestion } => {
+            diagnostics.push(diag_unknown_abstract_token(
+                value.span.clone(),
+                &token,
+                suggestion.as_deref(),
+                site,
+            ));
+        }
+        MaterialDeferred::UnknownId(unknown) => {
+            diagnostics.push(diag_undeclared_id(
+                value.span.clone(),
+                &unknown,
+                IdSite::Semantic(site),
+            ));
+        }
+        // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
+        MaterialDeferred::AlreadyDiagnosed => {}
+    }
+    None
+}
+
+/// The block a member is built from when no `mat_slot=` binds one: the pack's `token`, or
+/// `base_id` when no pack declares it, checked against the target.
+///
+/// # Errors
+///
+/// The `E_UNKNOWN_ID` for an id the target does not declare.
+pub(super) fn default_block_id(
+    member: &Member,
+    registry: Option<&dyn TargetRegistry>,
+    token: &'static str,
+    base_id: &'static str,
+) -> Result<String, Box<Diagnostic>> {
+    let (state, origin) = match registry.and_then(|r| r.lookup(token)) {
+        Some(state) => (
+            state,
+            IdOrigin::Catalog {
+                token: token.to_owned(),
+            },
+        ),
+        None => (BlockState::bare(base_id), IdOrigin::Builtin { token }),
+    };
+    validated_id(state, registry, &origin)
+        .map(|state| state.id)
+        .map_err(|unknown| {
+            let site = TokenSite::MemberSlot(MemberFallback::for_role(&member.role));
+            Box::new(diag_undeclared_id(
+                member.span.clone(),
+                &unknown,
+                IdSite::Semantic(site),
+            ))
+        })
 }
 
 /// [`resolve_member_state`], interned.
@@ -295,6 +623,7 @@ pub(super) fn palette_index_for(
     theme_missing: bool,
 ) -> Option<PaletteIndex> {
     resolve_member_state(member, scope, registry, diagnostics, theme_missing)
+        .bound()
         .map(|state| palette.intern(state))
 }
 
@@ -313,12 +642,13 @@ pub(super) fn member_will_paint(
         &mut ignored_diagnostics,
         theme_missing,
     )
+    .bound()
     .is_some()
 }
 
 pub(super) fn side_of(member: &Member, diagnostics: &mut Vec<Diagnostic>) -> Option<WallSide> {
     let Some(raw) = member.ident_value("side") else {
-        let reason = match member.intent_state.get("side") {
+        let reason = match member.written("side") {
             Some(written) => format!(
                 "`side=` must be one of front, back, left, right, not {}",
                 written.value.describe(),
@@ -337,13 +667,4 @@ pub(super) fn side_of(member: &Member, diagnostics: &mut Vec<Diagnostic>) -> Opt
         Vec::new(),
     ));
     None
-}
-
-pub(super) fn side_name(side: WallSide) -> &'static str {
-    match side {
-        WallSide::Front => "front",
-        WallSide::Back => "back",
-        WallSide::Left => "left",
-        WallSide::Right => "right",
-    }
 }

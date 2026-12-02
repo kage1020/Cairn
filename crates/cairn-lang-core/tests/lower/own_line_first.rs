@@ -30,7 +30,8 @@ fn a_door_above_every_course_is_refused_beside_walls_that_paint_nothing() {
             "door opens at y=4, which is not inside any wall course (the walls occupy y=1..=3)",
             vec![
                 "a door opens one row above the base of its `level`, or of the body outside one; \
-                 move it under a `level` whose walls hold that row, or add walls there"
+                 move it under a `level` whose walls hold that row and the one above, or add \
+                 walls there"
             ],
         )],
     );
@@ -45,9 +46,12 @@ fn a_door_whose_at_names_no_anchor_is_refused_beside_walls_that_paint_nothing() 
         [(
             DiagnosticCode::InvalidMember,
             "door side=front at=middle",
-            "door has `at=middle`, which is not one of center, left, right — use `at=center | \
-             left | right`",
-            vec![],
+            "door has `at=middle`, which is not one of center, left, right",
+            vec![
+                "name the door's column with `at=center`, `at=left` or `at=right`, or with \
+                 `offset=N` counted from 0 at the wall's left end seen from outside; `offset=` \
+                 takes a column between the wall's corners, from 1 to 3",
+            ],
         )],
     );
 }

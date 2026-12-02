@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use crate::common::{
     Fixture, assert_stream, bytes_contain, cairn, compile_as, crn_examples, example_in_tempdir,
-    examples_dir, nbt_body, write_source,
+    examples_dir, nbt_body, stderr_of, write_source,
 };
 
 /// From cargo, not `CAIRN_VERSION`, which would only restate what the binary wrote.
@@ -254,42 +254,45 @@ fn bedrock_mcstructure_is_uncompressed_little_endian() {
     assert_eq!(&bytes[..3], &[0x0a, 0x00, 0x00], "unnamed root compound");
 }
 
+/// A lock records the block-state version a release's structures carry, which `1.26.60` shares
+/// with `1.21.60`, and not the release's key in Bedrock's version order.
 #[test]
 fn bedrock_lockfile_records_bedrock_target_and_pack_hash() {
-    let tmp = TempDir::new().expect("tempdir");
-    let dst = tmp.path().join("roof-flat.crn");
-    fs::copy(examples_dir().join("roof-flat.crn"), &dst).expect("copy roof-flat");
-    let out_dir = TempDir::new().expect("out tempdir");
-    let lock_path = out_dir.path().join("bedrock.lock");
-    let result = cairn(
-        "compile",
-        &[
-            dst.to_str().unwrap(),
-            "--edition",
-            "bedrock",
-            "--target",
-            "1.21.60",
-            "--out",
-            out_dir.path().to_str().unwrap(),
-            "--lock",
-            lock_path.to_str().unwrap(),
-        ],
-    );
-    assert!(
-        result.status.success(),
-        "stderr={}",
-        String::from_utf8_lossy(&result.stderr),
-    );
-    let lf = Lockfile::read_from_path(&lock_path).expect("read lock");
-    assert_eq!(lf.target.edition, Edition::Bedrock);
-    assert_eq!(lf.target.mc_version, "1.21.60");
-    // Bedrock's block-palette version integer, not a Java DataVersion.
-    assert_eq!(lf.target.data_version, 18_168_865);
-    assert_ne!(
-        lf.inputs.registry_pack_hash.as_str(),
-        HashHex::ZERO_STR,
-        "bedrock pack hash must be filled in",
-    );
+    for mc_version in ["1.21.60", "1.26.60"] {
+        let tmp = TempDir::new().expect("tempdir");
+        let dst = tmp.path().join("roof-flat.crn");
+        fs::copy(examples_dir().join("roof-flat.crn"), &dst).expect("copy roof-flat");
+        let out_dir = TempDir::new().expect("out tempdir");
+        let lock_path = out_dir.path().join("bedrock.lock");
+        let result = cairn(
+            "compile",
+            &[
+                dst.to_str().unwrap(),
+                "--edition",
+                "bedrock",
+                "--target",
+                mc_version,
+                "--out",
+                out_dir.path().to_str().unwrap(),
+                "--lock",
+                lock_path.to_str().unwrap(),
+            ],
+        );
+        assert!(
+            result.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&result.stderr),
+        );
+        let lf = Lockfile::read_from_path(&lock_path).expect("read lock");
+        assert_eq!(lf.target.edition, Edition::Bedrock);
+        assert_eq!(lf.target.mc_version, mc_version);
+        assert_eq!(lf.target.data_version, 18_168_865, "{mc_version}");
+        assert_ne!(
+            lf.inputs.registry_pack_hash.as_str(),
+            HashHex::ZERO_STR,
+            "bedrock pack hash must be filled in",
+        );
+    }
 }
 
 #[test]
@@ -326,7 +329,7 @@ fn bedrock_cottage_maps_stair_states_without_degradation() {
 
 #[test]
 fn bedrock_themed_tower_degrades_stair_shape_but_compiles() {
-    // The eave's one `shape=outer_left` stair has no Bedrock state.
+    // The eave's one `shape=outer_left` stair has no state at 1.21.60.
     let tmp = TempDir::new().expect("tempdir");
     let dst = tmp.path().join("themed-tower.crn");
     fs::copy(examples_dir().join("themed-tower.crn"), &dst).expect("copy themed-tower");
@@ -337,6 +340,8 @@ fn bedrock_themed_tower_degrades_stair_shape_but_compiles() {
             dst.to_str().unwrap(),
             "--edition",
             "bedrock",
+            "--target",
+            "1.21.60",
             "--out",
             out_dir.path().to_str().unwrap(),
         ],
@@ -351,8 +356,8 @@ fn bedrock_themed_tower_degrades_stair_shape_but_compiles() {
         .filter(|line| line.starts_with("warning[W_INTENT_DEGRADED]"))
         .collect();
     let quoted = "warning[W_INTENT_DEGRADED]: struct::keep: \
-        minecraft:dark_oak_stairs[facing=south,half=top,shape=outer_left]: Bedrock has no `shape` \
-        state; its stairs render straight, so corners show visual gaps";
+        minecraft:dark_oak_stairs[facing=south,half=top,shape=outer_left]: this Bedrock version \
+        has no stair `shape` state; its stairs render straight, so corners show visual gaps";
     assert_eq!(
         degraded,
         [quoted],
@@ -630,6 +635,7 @@ const DEFER_FREE_EXAMPLES: &[(&str, &str)] = &[
     ("cottage.crn", "cottage.nbt"),
     ("themed-tower.crn", "keep.nbt"),
     ("redstone-door.crn", "gatehouse.nbt"),
+    ("control-room.crn", "control_room.nbt"),
     ("roof-shed.crn", "roof_shed.nbt"),
     ("roof-hip.crn", "roof_hip.nbt"),
     ("roof-flat.crn", "roof_flat.nbt"),
@@ -670,7 +676,6 @@ fn covered_examples_compile_without_deferred_warnings() {
 
 #[test]
 fn lockfile_hashes_are_populated() {
-    // `constraint_catalog_hash` is zero while there is no catalog.
     let (_tmp_src, src) = example_in_tempdir("cottage.crn");
     let out_dir = TempDir::new().expect("out tempdir");
     let lock_path = out_dir.path().join("pack.lock");
@@ -699,9 +704,49 @@ fn lockfile_hashes_are_populated() {
         "resolved_ir_hash must be the hash of the IR the compile lowered",
     );
     assert_eq!(
-        lf.inputs.constraint_catalog_hash.as_str(),
-        HashHex::ZERO_STR,
-        "constraint_catalog_hash stays zero until its own ingest lands",
+        lf.inputs.constraint_catalog_hash,
+        HashHex::from_bytes(include_bytes!(
+            "../../../../cairn-lang-formats/registry-data/constraints.json"
+        )),
+        "constraint_catalog_hash is the hash of the catalog the build read",
+    );
+    assert_eq!(lf.member_version_sensitivity, []);
+}
+
+#[test]
+fn the_lock_records_each_sensitive_member_with_its_boundary() {
+    let fixture = Fixture::new(concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "struct s size=5x5\n",
+        "  floor mat_slot=wall\n",
+        "  walls mat_slot=wall height=3\n",
+        "  raw_block id=pot mat=minecraft:cauldron at=1,1,1\n",
+        "  raw_fill mat=minecraft:chest from=2,1,1 to=3,1,1\n",
+    ));
+    let result = compile_as(&fixture, "java", "26.3");
+    assert!(result.status.success(), "stderr={}", stderr_of(&result));
+    let lf = Lockfile::read_from_path(&fixture.lock()).expect("read lock");
+    let recorded: Vec<(&str, &str)> = lf
+        .member_version_sensitivity
+        .iter()
+        .map(|member| (member.id.as_str(), member.reason.as_str()))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            ("pot", "cauldron split at 1.17"),
+            ("raw_fill[0]", "item format at 1.20.5"),
+        ],
+    );
+    let bedrock = Fixture::new(&fs::read_to_string(fixture.source()).expect("read source"));
+    assert!(compile_as(&bedrock, "bedrock", "1.26.60").status.success());
+    let lf = Lockfile::read_from_path(&bedrock.lock()).expect("read lock");
+    assert_eq!(
+        lf.member_version_sensitivity,
+        [],
+        "the catalog lists Java boundaries only"
     );
 }
 
@@ -1530,6 +1575,7 @@ fn a_connect_pair_is_lost_once_and_only_when_no_row_laid_it() {
     // A walkway is judged by the pair its row names, so a duplicate of a laid pair loses nothing.
     let hut = concat!(
         "def hut size=5x5:\n",
+        "  floor mat_slot=wall\n",
         "  walls id=w mat_slot=wall height=3\n",
         "  door  id=p side=front at=center\n",
         "\n",
@@ -1547,7 +1593,7 @@ fn a_connect_pair_is_lost_once_and_only_when_no_row_laid_it() {
     let result = compile_as(&laid, "java", "1.21.4");
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "stderr={stderr}");
-    assert_stream(&stderr, &[(12, 3, "warning", "W_DUPLICATE_WALKWAY")]);
+    assert_stream(&stderr, &[(13, 3, "warning", "W_DUPLICATE_WALKWAY")]);
     assert!(!stderr.contains("E_PARTIAL_BUILD"), "stderr={stderr}");
     let lf = Lockfile::read_from_path(&laid.lock()).expect("read lock");
     assert_eq!(lf.walkways.len(), 1);
@@ -1568,8 +1614,8 @@ fn a_connect_pair_is_lost_once_and_only_when_no_row_laid_it() {
     assert_stream(
         &stderr,
         &[
-            (11, 3, "warning", "W_INVALID_WALKWAY_IDENT"),
             (12, 3, "warning", "W_INVALID_WALKWAY_IDENT"),
+            (13, 3, "warning", "W_INVALID_WALKWAY_IDENT"),
             (0, 0, "error", "E_PARTIAL_BUILD"),
         ],
     );
@@ -1714,6 +1760,7 @@ fn walkways_that_flatten_to_one_filename_are_refused_before_anything_is_written(
     // Both walkways flatten to `s_walkway_a_b_c__d_e_f.nbt`, though their scope keys differ.
     let fixture = Fixture::new(concat!(
         "def hut size=5x5:\n",
+        "  floor mat_slot=wall\n",
         "  walls id=w mat_slot=wall height=3\n",
         "  door  id=c   side=front at=center\n",
         "  door  id=f   side=front at=left\n",

@@ -1,44 +1,39 @@
 //! The `arguments` pass: each `key=value` and member selector judged against the vocabulary of
 //! the member's role or the header's, and each binding on a known keyword's theme-selector row
-//! reported as ignored whatever its key. A theme selector's attribute (`window[tags=...]`) widens
+//! against the keys that keyword binds. A theme selector's attribute (`window[tags=...]`) widens
 //! a role's vocabulary for its keyword only.
-
-use std::collections::{BTreeSet, HashMap};
 
 use indexmap::IndexMap;
 
 use crate::ast::{Item, Module, ThemeRule, ValueKind};
-use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
+use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::intent::{
-    ACTUATOR_BINDINGS, IntentModule, Member, MemberRole, SelectorValue, UNIVERSAL_ARGUMENTS,
-    Unread, ValueWithSpan, known_keywords, role_of,
+    Actuator, BindingKey, BodyKind, IntentModule, Member, MemberRole, SelectorKeys, SelectorValue,
+    UNIVERSAL_ARGUMENTS, Unread, ValueWithSpan, role_of, selector_keys,
 };
 use crate::prose::or_list;
 use crate::suggest::{did_you_mean_note, nearest_match, one_edit_match};
 
 use super::DiagnosticSink;
 
-/// Keys the theme selectors match on, per keyword; ordered for a stable closed-set note.
-type SelectorKeys<'a> = HashMap<&'a str, BTreeSet<&'a str>>;
-
 pub(super) fn run(module: &Module, ir: &IntentModule, sink: &mut DiagnosticSink) {
     check_selector_bindings(module, sink);
-    let selected = selector_keys(ir);
+    let selected = selector_keys(&ir.themes);
     for s in &ir.structs {
         check_header("struct", &s.args, sink);
-        walk(&s.members, &selected, sink);
+        walk(&s.members, &selected, BodyKind::Geometry, sink);
     }
     for d in &ir.defs {
         check_header("def", &d.args, sink);
-        walk(&d.members, &selected, sink);
+        walk(&d.members, &selected, BodyKind::Geometry, sink);
     }
     for s in &ir.sites {
-        walk(&s.placements, &selected, sink);
+        walk(&s.placements, &selected, BodyKind::Site, sink);
     }
 }
 
-/// One `W_IGNORED_ARGUMENT` per selector binding as written; the IR keeps only the last value of a
-/// key a row repeats.
+/// One `E_UNKNOWN_ARGUMENT` per selector binding as written whose key its keyword does not bind;
+/// the IR keeps only the last value of a key a row repeats.
 fn check_selector_bindings(module: &Module, sink: &mut DiagnosticSink) {
     for item in &module.items {
         let Item::Theme { body, .. } = item else {
@@ -51,67 +46,61 @@ fn check_selector_bindings(module: &Module, sink: &mut DiagnosticSink) {
             else {
                 continue;
             };
+            let role = role_of(keyword);
             // An unknown keyword's own finding carries the repair.
-            if matches!(role_of(keyword), MemberRole::Other(_)) {
+            if matches!(role, MemberRole::Other(_)) {
                 continue;
             }
             for binding in bindings {
-                sink.push(unlowered_binding(
-                    keyword,
-                    &binding.key,
-                    &binding.value.span,
-                ));
+                if role.binding_key(&binding.key).is_none() {
+                    sink.push(unbindable_key(&role, &binding.key, &binding.value.span));
+                }
             }
         }
     }
 }
 
 /// Keys a `struct` / `def` header may carry, in the closed-set note's order.
-///
-/// `class=` is from `spec/components-editing-sites` "`def`, the component construct".
-const HEADER_ARGUMENTS: &[&str] = &["size", "class"];
-
-/// Keys in [`HEADER_ARGUMENTS`] that no pass reads yet.
-const UNREAD_HEADER_ARGUMENTS: &[&str] = &["class"];
+pub(super) const HEADER_ARGUMENTS: &[&str] = &["size"];
 
 /// A `size=` left in `args` is not `WxH`, which `check::type_mismatch` reports instead.
 fn check_header(keyword: &str, args: &IndexMap<String, ValueWithSpan>, sink: &mut DiagnosticSink) {
     for (key, value) in args {
-        if !HEADER_ARGUMENTS.contains(&key.as_str()) {
-            sink.push(unknown_key(
-                Field::Header,
-                keyword,
-                key,
-                &value.span,
-                HEADER_ARGUMENTS,
-            ));
-        } else if UNREAD_HEADER_ARGUMENTS.contains(&key.as_str()) {
-            sink.push(unread_header_argument(keyword, key, &value.span));
+        if HEADER_ARGUMENTS.contains(&key.as_str()) {
+            continue;
         }
+        let mut finding = unknown_key(Field::Header, keyword, key, &value.span, HEADER_ARGUMENTS);
+        if UNIVERSAL_ARGUMENTS.contains(&key.as_str()) {
+            finding.notes.push(DiagnosticNote {
+                span: None,
+                message: format!(
+                    "`{key}=` is a member's key, written on a line in the body; remove it from \
+                     the `{keyword}` header"
+                ),
+            });
+        }
+        sink.push(finding);
     }
 }
 
-fn selector_keys(ir: &IntentModule) -> SelectorKeys<'_> {
-    let mut keys: SelectorKeys<'_> = HashMap::new();
-    for theme in &ir.themes {
-        for rule in &theme.selectors {
-            let entry = keys.entry(rule.keyword.as_str()).or_default();
-            for key in rule.attrs.keys() {
-                entry.insert(key.as_str());
-            }
-        }
-    }
-    keys
-}
-
-fn walk(members: &[Member], selected: &SelectorKeys<'_>, sink: &mut DiagnosticSink) {
+fn walk(
+    members: &[Member],
+    selected: &SelectorKeys<'_>,
+    body: BodyKind,
+    sink: &mut DiagnosticSink,
+) {
     for m in members {
-        check_member(m, selected, sink);
-        walk(&m.children.members, selected, sink);
+        check_member(m, selected, body, sink);
+        walk(&m.children.members, selected, body, sink);
     }
 }
 
-fn check_member(member: &Member, selected: &SelectorKeys<'_>, sink: &mut DiagnosticSink) {
+fn check_member(
+    member: &Member,
+    selected: &SelectorKeys<'_>,
+    body: BodyKind,
+    sink: &mut DiagnosticSink,
+) {
     // An unknown keyword's own finding carries the repair.
     let Some(own) = member.role.accepted_arguments() else {
         return;
@@ -123,9 +112,9 @@ fn check_member(member: &Member, selected: &SelectorKeys<'_>, sink: &mut Diagnos
     if let Some(extra) = widened {
         accepted.extend(extra.iter().copied().filter(|k| !own.contains(k)));
     }
-    for (key, value) in &member.intent_state.fields {
-        let coined = widened.is_some_and(|extra| extra.contains(key.as_str()));
-        if !accepted.contains(&key.as_str()) {
+    for (key, value) in member.written_fields() {
+        let coined = widened.is_some_and(|extra| extra.contains(key));
+        if !accepted.contains(&key) {
             sink.push(unknown_key(
                 Field::Argument,
                 keyword,
@@ -133,7 +122,7 @@ fn check_member(member: &Member, selected: &SelectorKeys<'_>, sink: &mut Diagnos
                 &value.span,
                 &accepted,
             ));
-        } else if coined && !own.contains(&key.as_str()) {
+        } else if coined && !own.contains(&key) {
             // Only the role's own keys: the widened set holds the key itself, so it finds nothing.
             if let Some(suggested) = one_edit_match(key, own.iter().copied()) {
                 sink.push(coined_near_miss(
@@ -145,10 +134,12 @@ fn check_member(member: &Member, selected: &SelectorKeys<'_>, sink: &mut Diagnos
                     &own,
                 ));
             }
+        } else if let Some(finding) = unread_place_key(member, body, key, &value.span) {
+            sink.push(finding);
         } else if let Some(why) = member.role.unread_argument(key) {
             // A universal key left in the fields failed to hoist, which `check::type_mismatch` or
             // `check::duplicate` reports.
-            if !UNIVERSAL_ARGUMENTS.contains(&key.as_str()) {
+            if !UNIVERSAL_ARGUMENTS.contains(&key) {
                 sink.push(unread_argument(keyword, key, &value.span, why));
             }
         } else if let Some(finding) = routed_past(member, key, &value.span) {
@@ -194,24 +185,112 @@ fn check_member(member: &Member, selected: &SelectorKeys<'_>, sink: &mut Diagnos
     }
 }
 
-/// A `key=value` on the right of a theme selector's arrow, which no pass lowers yet
-/// (`spec/materials-themes` "Slots as dependency injection").
-fn unlowered_binding(keyword: &str, key: &str, span: &crate::error::Span) -> Diagnostic {
-    Diagnostic {
+/// The `W_IGNORED_ARGUMENT` on a `place` key the other body reads, or the other form of `at=`
+/// (`spec/components-editing-sites` "A `def` placed in a body").
+fn unread_place_key(
+    member: &Member,
+    body: BodyKind,
+    key: &str,
+    span: &crate::error::Span,
+) -> Option<Diagnostic> {
+    if !matches!(member.role, MemberRole::Place) {
+        return None;
+    }
+    let at = member.written("at").map(|at| &at.value.kind);
+    let (primary, note) = match (body, key) {
+        (BodyKind::Geometry, "theme") => (
+            "`theme=` is a key of a site's `place`, and nothing reads it on a `place` in a body",
+            "the def is built with the theme of the body it stands in — remove the argument",
+        ),
+        (BodyKind::Geometry, "east_of" | "north_of" | "gap") => (
+            "is a key of a site's `place`, and nothing reads it on a `place` in a body",
+            "a def placed in a body stands where its `at=` says, by a wall as `at=inside.<side>` \
+             or at a cell as `at=X,Y,Z` — remove the argument",
+        ),
+        (BodyKind::Geometry, "facing") if matches!(at, Some(ValueKind::DotRef(_))) => (
+            "`facing=` is read on a `place` at a coordinate triple, and this one stands by a wall",
+            "a def placed by a wall faces away from it; to turn it another way, stand it at a \
+             cell with `at=X,Y,Z facing=...`",
+        ),
+        (BodyKind::Geometry, "offset" | "y") if matches!(at, Some(ValueKind::Coord { .. })) => (
+            "is read on a `place` by a wall, and this one stands at a coordinate triple",
+            "the triple names the cell it stands at, its row included — remove the argument",
+        ),
+        (BodyKind::Site, "offset" | "y" | "facing") => (
+            "is a key of a `place` in a body, and nothing reads it on a site's `place`",
+            "a site's `place` stands where its `at=`, `east_of=` or `north_of=` puts it, facing \
+             as its def is written — remove the argument",
+        ),
+        _ => return None,
+    };
+    let primary = if primary.starts_with('`') {
+        format!("{primary}; the value was ignored")
+    } else {
+        format!("`{key}=` {primary}; the value was ignored")
+    };
+    Some(Diagnostic {
         code: DiagnosticCode::IgnoredArgument,
         span: span.clone(),
-        primary: format!(
-            "`{key}=` is bound by a theme selector on `{keyword}`, and no pass lowers a \
-             selector's bindings yet; the value was ignored",
-        ),
+        primary,
         notes: vec![DiagnosticNote {
             span: None,
-            message: "the build is the same with this binding or without it; delete it, or \
-                      the whole row if it binds nothing else, or keep it and expect no effect \
-                      until selector bindings are lowered"
-                .into(),
+            message: note.to_owned(),
         }],
         data: None,
+    })
+}
+
+/// A key on the right of a theme selector's arrow that `role`'s keyword lays no part for
+/// (`spec/materials-themes` "Selector bindings").
+fn unbindable_key(role: &MemberRole, key: &str, span: &crate::error::Span) -> Diagnostic {
+    let keyword = role.keyword();
+    let bound: Vec<&str> = role.binding_keys().iter().map(|b| b.key()).collect();
+    let suggestion = nearest_match(key, bound.iter().copied());
+    let mut notes = Vec::with_capacity(3);
+    notes.extend(suggestion.map(did_you_mean_note));
+    notes.push(DiagnosticNote {
+        span: None,
+        message: if bound.is_empty() {
+            format!(
+                "a theme binds no key on a `{keyword}`, so no row on it builds anything; delete \
+                 the row"
+            )
+        } else {
+            format!("expected one of: {}", bound.join(", "))
+        },
+    });
+    if let Some(binding) = BindingKey::from_key(key) {
+        let hosts: Vec<String> = binding
+            .keywords()
+            .iter()
+            .map(|host| format!("`{host}`"))
+            .collect();
+        let hosts = or_list(&hosts).expect("every binding key has a keyword that binds it");
+        notes.push(DiagnosticNote {
+            span: None,
+            message: format!(
+                "`{key}=` lays {} of a {hosts}, so it belongs on a {hosts} row",
+                binding.part(),
+            ),
+        });
+    } else if role
+        .accepted_arguments()
+        .is_some_and(|accepted| accepted.contains(&key))
+    {
+        notes.push(DiagnosticNote {
+            span: None,
+            message: format!(
+                "`{key}=` is an argument of the `{keyword}` line itself, and a theme binds only \
+                 the block of a part; write it on the member"
+            ),
+        });
+    }
+    Diagnostic {
+        code: DiagnosticCode::UnknownArgument,
+        span: span.clone(),
+        primary: Field::Binding.nothing_reads(keyword, key),
+        notes,
+        data: Some(unknown_argument_data(key, suggestion)),
     }
 }
 
@@ -225,7 +304,7 @@ fn routed_past(member: &Member, key: &str, span: &crate::error::Span) -> Option<
             continue;
         }
         // An unwritten selector still picks a rule, such as the `place` one that reads `gap=`.
-        let written = match member.intent_state.get(axis.selector) {
+        let written = match member.written(axis.selector) {
             None => None,
             Some(value) => match &value.value.kind {
                 ValueKind::Ident(name) => Some(name.as_str()),
@@ -316,6 +395,8 @@ enum Field {
     /// The member's own `[key=value]`.
     Selector,
     Header,
+    /// A key right of a theme selector row's arrow.
+    Binding,
 }
 
 impl Field {
@@ -324,6 +405,7 @@ impl Field {
             Self::Argument => format!("`{key}=` is not an argument `{keyword}` reads"),
             Self::Selector => format!("`{key}=` is not an attribute a `{keyword}` carries"),
             Self::Header => format!("`{key}=` is not an argument a `{keyword}` header reads"),
+            Self::Binding => format!("`{key}=` is not a key a theme binds on `{keyword}`"),
         }
     }
 }
@@ -335,8 +417,9 @@ fn unknown_key(
     span: &crate::error::Span,
     accepted: &[&str],
 ) -> Diagnostic {
+    let suggestion = nearest_match(key, accepted.iter().copied());
     let mut notes = Vec::with_capacity(2);
-    notes.extend(nearest_match(key, accepted.iter().copied()).map(did_you_mean_note));
+    notes.extend(suggestion.map(did_you_mean_note));
     notes.push(DiagnosticNote {
         span: None,
         message: format!("expected one of: {}", accepted.join(", ")),
@@ -347,21 +430,16 @@ fn unknown_key(
         span: span.clone(),
         primary: field.nothing_reads(keyword, key),
         notes,
-        data: None,
+        data: Some(unknown_argument_data(key, suggestion)),
     }
 }
 
 /// Where an actuator key belongs, when `key` is one (`spec/redstone` "Signal binding").
 fn actuator_host_note(key: &str) -> Option<DiagnosticNote> {
-    let (_, host) = ACTUATOR_BINDINGS.iter().find(|(k, _)| *k == key)?;
-    let message = if known_keywords().contains(host) {
-        format!("`{key}=` binds a signal to a `{host}`, so it belongs on a `{host}` line")
-    } else {
-        format!("`{key}=` binds a signal to a `{host}`, which is not a keyword yet")
-    };
+    let host = Actuator::reading(key)?.keyword();
     Some(DiagnosticNote {
         span: None,
-        message,
+        message: format!("`{key}=` binds a signal to a `{host}`, so it belongs on a `{host}` line"),
     })
 }
 
@@ -392,7 +470,14 @@ fn coined_near_miss(
                 message: format!("expected one of: {}", own.join(", ")),
             },
         ],
-        data: None,
+        data: Some(unknown_argument_data(key, Some(suggested))),
+    }
+}
+
+fn unknown_argument_data(key: &str, suggestion: Option<&str>) -> DiagnosticData {
+    DiagnosticData::UnknownArgument {
+        key: key.to_owned(),
+        suggestion: suggestion.map(str::to_owned),
     }
 }
 
@@ -427,39 +512,5 @@ fn unread_argument(keyword: &str, key: &str, span: &crate::error::Span, why: Unr
             message: note,
         }],
         data: None,
-    }
-}
-
-fn unread_header_argument(keyword: &str, key: &str, span: &crate::error::Span) -> Diagnostic {
-    Diagnostic {
-        code: DiagnosticCode::IgnoredArgument,
-        span: span.clone(),
-        primary: format!(
-            "`{key}=` is an argument a `{keyword}` header takes and no pass reads yet; the value \
-             was ignored",
-        ),
-        notes: vec![DiagnosticNote {
-            span: None,
-            message: format!(
-                "the `{keyword}` is built without it — remove the argument, or keep it and \
-                 expect no effect until a pass reads it"
-            ),
-        }],
-        data: None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{HEADER_ARGUMENTS, UNREAD_HEADER_ARGUMENTS};
-
-    #[test]
-    fn every_unread_header_argument_is_in_the_header_vocabulary() {
-        for key in UNREAD_HEADER_ARGUMENTS {
-            assert!(
-                HEADER_ARGUMENTS.contains(key),
-                "`{key}` is called unread but the header vocabulary does not list it",
-            );
-        }
     }
 }

@@ -1,17 +1,29 @@
-//! A [`BlockArray`] as a Java structure file: `size`, `palette`, `blocks`, an empty `entities`
-//! and `DataVersion`. Lowering never fills the IR's entities or block entities, so none is written.
+//! A [`BlockArray`] as a Java structure file: `size`, `palette`, `blocks`, each with its block
+//! entity's `nbt`, `entities`, each with its point, its cell and its `nbt`, and `DataVersion`.
+//! [`read_structure`] reads such a file back, whichever tool saved it.
 
-use cairn_lang_core::block_array::{BlockArray, BlockState};
+mod entities;
+mod read;
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use cairn_lang_core::block_array::{
+    BlockArray, BlockEntityData, BlockState, Dims, SIGN_FACE_LINES, SignText,
+};
 pub use cairn_lang_nbt::Compound;
 use cairn_lang_nbt::tag::{List, Tag};
 use cairn_lang_nbt::{
-    CompoundStream, NbtIoError, check_string, stream_java_uncompressed, write_java_gzip,
+    CompoundStream, NbtIoError, check_java_string, stream_java_uncompressed, write_java_gzip,
 };
 use thiserror::Error;
 
 use crate::block_id::is_concrete_id;
 use crate::data_version::JavaTarget;
 use crate::dims::{VolumeError, dim_to_i32, dims_to_i32, fits_list_limit, list_volume};
+use crate::nbt_text::{compound_of, excerpt, first_unencodable};
+
+pub use read::{StoredStructure, StructureReadError, read_structure};
 
 /// Why a [`BlockArray`] cannot be written as a Java structure.
 #[derive(Debug, Error)]
@@ -34,6 +46,16 @@ pub enum JavaStructureError {
         /// The palette's length.
         len: usize,
     },
+    /// A block entity on no voxel of the grid, reachable only through the public fields.
+    #[error("block entity `{id}` at {pos:?} lies outside the {dims:?} grid, so no block holds it")]
+    BlockEntityOutsideGrid {
+        /// Its id.
+        id: String,
+        /// Where it sits.
+        pos: (u32, u32, u32),
+        /// The grid's extents.
+        dims: (u32, u32, u32),
+    },
     /// A dimension past the `i32` wire width.
     #[error("dimension {axis} = {value} exceeds Java NBT i32 wire limit")]
     DimensionOverflow {
@@ -55,7 +77,7 @@ pub enum JavaStructureError {
     /// A list longer than an NBT list's `i32` length prefix allows.
     #[error("the `{list}` list would hold {len} entries, past the NBT list limit of 2147483647")]
     ListTooLong {
-        /// `"blocks"` or `"palette"`.
+        /// `"blocks"`, `"palette"` or `"entities"`.
         list: &'static str,
         /// Its length.
         len: usize,
@@ -69,7 +91,11 @@ pub enum JavaStructureError {
         voxels: usize,
     },
     /// A palette string the NBT encoder cannot write.
-    #[error("palette entry `{id}`: {field} cannot be written as NBT: {source}")]
+    #[error(
+        "palette entry `{}`: {field} cannot be written as NBT: {source}. Fix: shorten the `mat=` \
+         of the `raw_block` or `raw_fill` that names it",
+        excerpt(id)
+    )]
     UnencodablePaletteString {
         /// The entry's id.
         id: String,
@@ -77,6 +103,47 @@ pub enum JavaStructureError {
         field: String,
         /// The encoder's refusal.
         source: NbtIoError,
+    },
+    /// A line of sign text the NBT encoder cannot write.
+    #[error(
+        "the sign at {pos:?} has the line `{}`{}, which cannot be written as NBT: {source}. Fix: \
+         shorten the sign's text",
+        excerpt(text),
+        if *saved_as_json { ", saved as a JSON string with its quotes and escapes" } else { "" }
+    )]
+    UnencodableSignText {
+        /// The sign's voxel.
+        pos: (u32, u32, u32),
+        /// The line.
+        text: String,
+        /// Whether the target saves the line as a JSON string, which the encoder measured.
+        saved_as_json: bool,
+        /// The encoder's refusal.
+        source: NbtIoError,
+    },
+    /// A string of an entity, its text or one its `nbt=` writes, the NBT encoder cannot write.
+    #[error(
+        "the `{id}` at {pos:?} holds the string `{}`, which cannot be written as NBT: {source}. \
+         Fix: shorten that string",
+        excerpt(text)
+    )]
+    UnencodableEntity {
+        /// The entity's id.
+        id: String,
+        /// The entity's cell.
+        pos: (u32, u32, u32),
+        /// The string.
+        text: String,
+        /// The encoder's refusal.
+        source: NbtIoError,
+    },
+    /// An `nbt={...}` compound the lexer would refuse, reachable only through the public fields.
+    #[error("the `nbt=` compound at {pos:?}, `{text}`, is not one an `nbt=` value holds")]
+    MalformedNbt {
+        /// The cell of the entity or block entity it fills.
+        pos: (u32, u32, u32),
+        /// The compound's text.
+        text: String,
     },
 }
 
@@ -103,13 +170,17 @@ impl From<VolumeError> for JavaStructureError {
 
 /// A [`BlockArray`] checked to write as a Java structure for its target, so writing it can fail
 /// only on I/O.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct JavaStructure<'a> {
     block_array: &'a BlockArray,
     size: [i32; 3],
     /// The `blocks` list's length, checked to fit `i32` and to equal `voxels.len()`.
     volume: usize,
     data_version: i32,
+    /// Each block entity's `nbt`, by its voxel.
+    block_entities: HashMap<(u32, u32, u32), Compound>,
+    /// The `entities` list's entries.
+    entities: Vec<Compound>,
 }
 
 /// Leaves out the grid, which can hold millions of voxels.
@@ -121,7 +192,8 @@ impl std::fmt::Debug for JavaStructure<'_> {
             .field("volume", &self.volume)
             .field("palette_len", &self.block_array.palette.entries.len())
             .field("data_version", &self.data_version)
-            .finish()
+            .field("entities", &self.entities.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -154,11 +226,44 @@ pub fn prepare_structure<'a>(
     if let Some((index, len)) = block_array.first_index_outside_palette() {
         return Err(JavaStructureError::PaletteIndexOutOfRange { index, len });
     }
+    if let Some(entity) = block_array.first_block_entity_outside() {
+        let Dims { x, y, z } = block_array.dims;
+        return Err(JavaStructureError::BlockEntityOutsideGrid {
+            id: java_entity_id(&entity.data).to_owned(),
+            pos: entity.pos,
+            dims: (x, y, z),
+        });
+    }
+    for entity in &block_array.block_entities {
+        let BlockEntityData::Sign { front, back } = &entity.data else {
+            continue;
+        };
+        for line in front.lines().iter().chain(back.lines()) {
+            check_java_string(&text_component(line, target.data_version)).map_err(|source| {
+                JavaStructureError::UnencodableSignText {
+                    pos: entity.pos,
+                    text: line.clone(),
+                    saved_as_json: target.data_version < TEXT_COMPONENTS_FROM,
+                    source,
+                }
+            })?;
+        }
+    }
+    let block_entities = block_entities_at(block_array, target.data_version)?;
+    let entities = entities::entities_list(&block_array.entities, target.data_version)?;
+    if !fits_list_limit(entities.len()) {
+        return Err(JavaStructureError::ListTooLong {
+            list: "entities",
+            len: entities.len(),
+        });
+    }
     Ok(JavaStructure {
         block_array,
         size,
         volume,
         data_version: target.data_version,
+        block_entities,
+        entities,
     })
 }
 
@@ -169,10 +274,11 @@ fn check_palette_strings(entry: &BlockState) -> Result<(), JavaStructureError> {
         field,
         source,
     };
-    check_string(&entry.id).map_err(|source| refuse("its id".to_owned(), source))?;
+    check_java_string(&entry.id).map_err(|source| refuse("its id".to_owned(), source))?;
     for (key, value) in &entry.properties {
-        check_string(key).map_err(|source| refuse(format!("property name `{key}`"), source))?;
-        check_string(value)
+        check_java_string(key)
+            .map_err(|source| refuse(format!("property name `{key}`"), source))?;
+        check_java_string(value)
             .map_err(|source| refuse(format!("the value of property `{key}`"), source))?;
     }
     Ok(())
@@ -186,9 +292,13 @@ impl JavaStructure<'_> {
     /// [`NbtIoError::Io`] only, since [`prepare_structure`] ruled out every encoding error.
     pub fn write_gzip<W: std::io::Write>(&self, writer: &mut W) -> Result<(), NbtIoError> {
         // As `write_java_gzip` does; the streaming API names no `flate2` type.
-        let mut gz = flate2::write::GzEncoder::new(writer, flate2::Compression::default());
+        let gz = flate2::write::GzEncoder::new(writer, flate2::Compression::default());
+        // The stream writes a few bytes at a time, and each write into the encoder compresses.
+        let mut gz = std::io::BufWriter::new(gz);
         stream_java_uncompressed(&mut gz, "", |root| self.write_root(root))?;
-        gz.finish()?;
+        gz.into_inner()
+            .map_err(std::io::IntoInnerError::into_error)?
+            .finish()?;
         Ok(())
     }
 
@@ -201,8 +311,12 @@ impl JavaStructure<'_> {
         root.tag("size", &Tag::List(List::of_ints(self.size)))?;
         root.tag(
             "palette",
-            &Tag::List(palette_list(&block_array.palette.entries)),
+            &Tag::List(palette_list(
+                &block_array.palette.entries,
+                self.data_version,
+            )),
         )?;
+        let entities = &self.block_entities;
         root.list("blocks", 10, self.volume, |blocks| {
             // `blocks_list`'s (y, z, x) order.
             for y in 0..block_array.dims.y {
@@ -222,14 +336,23 @@ impl JavaStructure<'_> {
                                 pos.item(&Tag::Int(xi))?;
                                 pos.item(&Tag::Int(yi))?;
                                 pos.item(&Tag::Int(zi))
-                            })
+                            })?;
+                            match entities.get(&(x, y, z)) {
+                                Some(nbt) => entry.compound_tag("nbt", nbt),
+                                None => Ok(()),
+                            }
                         })?;
                     }
                 }
             }
             Ok(())
         })?;
-        root.tag("entities", &Tag::List(List::empty()))?;
+        root.list("entities", 10, self.entities.len(), |list| {
+            for entity in &self.entities {
+                list.item(&Tag::Compound(entity.clone()))?;
+            }
+            Ok(())
+        })?;
         root.tag("DataVersion", &Tag::Int(self.data_version))
     }
 }
@@ -250,10 +373,16 @@ pub fn build_structure_tag(
     root.insert("size", Tag::List(List::of_ints(prepared.size)));
     root.insert(
         "palette",
-        Tag::List(palette_list(&block_array.palette.entries)),
+        Tag::List(palette_list(
+            &block_array.palette.entries,
+            prepared.data_version,
+        )),
     );
-    root.insert("blocks", Tag::List(blocks_list(block_array)?));
-    root.insert("entities", Tag::List(List::empty()));
+    root.insert(
+        "blocks",
+        Tag::List(blocks_list(block_array, &prepared.block_entities)?),
+    );
+    root.insert("entities", Tag::List(List::of_compounds(prepared.entities)));
     root.insert("DataVersion", Tag::Int(prepared.data_version));
     Ok(root)
 }
@@ -286,11 +415,16 @@ pub fn write_compound_gzip<W: std::io::Write>(
 
 /// The file extension of a compiled structure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OutputExt {
     /// Java vanilla structure (`.nbt`).
     Nbt,
     /// Bedrock structure (`.mcstructure`).
     Mcstructure,
+    /// Litematica schematic (`.litematic`).
+    Litematic,
+    /// Sponge Schematic (`.schem`).
+    Schem,
 }
 
 impl OutputExt {
@@ -300,39 +434,204 @@ impl OutputExt {
         match self {
             OutputExt::Nbt => "nbt",
             OutputExt::Mcstructure => "mcstructure",
+            OutputExt::Litematic => "litematic",
+            OutputExt::Schem => "schem",
         }
     }
 }
 
-/// The file name of one structure, such as `"cottage.nbt"` for `"struct::cottage"`.
+/// The file name of one structure from the stem
+/// [`BlockArrayIr::artifact_stem`](cairn_lang_core::block_array::BlockArrayIr::artifact_stem)
+/// gives, such as `"cottage.nbt"` for `"cottage"`.
 #[must_use]
-pub fn output_filename(source_scope: &str, ext: OutputExt) -> String {
-    format!(
-        "{}.{}",
-        cairn_lang_core::artifact_stem(source_scope),
-        ext.as_str()
-    )
+pub fn output_filename(stem: &str, ext: OutputExt) -> String {
+    format!("{stem}.{}", ext.as_str())
 }
 
-fn palette_list(entries: &[BlockState]) -> List {
-    let compounds: Vec<Compound> = entries.iter().map(palette_entry).collect();
+/// The first `DataVersion` whose block states the game reads as `id` and `properties`; an older
+/// file's `Name` and `Properties` reach it only through the `DataFixer`, which a file stamped with
+/// the newer version skips. `cargo xtask lint state-keys` holds `minecraft_load.py` to it.
+const LOWERCASE_STATE_KEYS_FROM: i32 = 5006;
+
+/// The keys a palette entry names its block and its properties by, for `data_version`.
+fn palette_entry_keys(data_version: i32) -> (&'static str, &'static str) {
+    if data_version >= LOWERCASE_STATE_KEYS_FROM {
+        ("id", "properties")
+    } else {
+        ("Name", "Properties")
+    }
+}
+
+fn palette_list(entries: &[BlockState], data_version: i32) -> List {
+    let keys = palette_entry_keys(data_version);
+    let compounds: Vec<Compound> = entries.iter().map(|e| palette_entry(e, keys)).collect();
     List::of_compounds(compounds)
 }
 
-fn palette_entry(state: &BlockState) -> Compound {
+pub(crate) fn palette_entry(
+    state: &BlockState,
+    (id_key, properties_key): (&str, &str),
+) -> Compound {
     let mut compound = Compound::new();
-    compound.insert("Name", Tag::String(state.id.clone()));
+    compound.insert(id_key, Tag::String(state.id.clone()));
     if !state.properties.is_empty() {
         let mut props = Compound::new();
         for (k, v) in &state.properties {
             props.insert(k.clone(), Tag::String(v.clone()));
         }
-        compound.insert("Properties", Tag::Compound(props));
+        compound.insert(properties_key, Tag::Compound(props));
     }
     compound
 }
 
-fn blocks_list(block_array: &BlockArray) -> Result<List, JavaStructureError> {
+/// The `nbt` of the last block entity at each voxel of `block_array`, by that voxel, as
+/// `data_version` saves it, for each one Java keeps beside its block.
+fn block_entities_at(
+    block_array: &BlockArray,
+    data_version: i32,
+) -> Result<HashMap<(u32, u32, u32), Compound>, JavaStructureError> {
+    // Java keeps the last block entity at a voxel.
+    let last: HashMap<(u32, u32, u32), usize> = block_array
+        .block_entities
+        .iter()
+        .enumerate()
+        .map(|(at, entity)| (entity.pos, at))
+        .collect();
+    let mut found = HashMap::new();
+    for (at, entity) in block_array.block_entities.iter().enumerate() {
+        if last[&entity.pos] != at {
+            continue;
+        }
+        if let Some(nbt) = entity_nbt(&entity.data, entity.pos, data_version)? {
+            found.insert(entity.pos, nbt);
+        }
+    }
+    Ok(found)
+}
+
+/// The block entities a structure file holds, each as the compound `data_version` saves: the last
+/// at each voxel that Java keeps beside its block, in the grid's `(y, z, x)` order.
+pub(crate) fn placed_block_entities(
+    block_array: &BlockArray,
+    data_version: i32,
+) -> Vec<((u32, u32, u32), Compound)> {
+    let dims = block_array.dims;
+    let at = block_entities_at(block_array, data_version)
+        .expect("prepare_structure refuses a block entity that does not encode");
+    let mut placed: Vec<(usize, (u32, u32, u32), Compound)> = at
+        .into_iter()
+        .map(|((x, y, z), nbt)| {
+            let index = dims
+                .index(x, y, z)
+                .expect("prepare_structure refuses one off the grid");
+            (index, (x, y, z), nbt)
+        })
+        .collect();
+    placed.sort_unstable_by_key(|&(index, ..)| index);
+    placed.into_iter().map(|(_, pos, nbt)| (pos, nbt)).collect()
+}
+
+/// The id Java saves a block entity holding `data` under, `raw_block` for an `nbt=` compound,
+/// which is saved as written.
+pub(crate) fn java_entity_id(data: &BlockEntityData) -> &str {
+    match data {
+        BlockEntityData::Fields { id, .. } => id,
+        BlockEntityData::Sign { .. } => "minecraft:sign",
+        BlockEntityData::Bed { .. } => "minecraft:bed",
+        BlockEntityData::Nbt { .. } => "raw_block",
+    }
+}
+
+/// The first `DataVersion` that saves text, a sign's messages among it, as text components,
+/// 1.21.5's.
+const TEXT_COMPONENTS_FROM: i32 = 4325;
+
+/// A block entity as the game saves one in a structure's `blocks`, without the position its block
+/// entry already gives; `None` for one whose block holds all of it, as a bed's id names its colour.
+fn entity_nbt(
+    data: &BlockEntityData,
+    pos: (u32, u32, u32),
+    data_version: i32,
+) -> Result<Option<Compound>, JavaStructureError> {
+    let mut nbt = Compound::new();
+    match data {
+        BlockEntityData::Fields { id, fields } => {
+            nbt.insert("id", Tag::String(id.clone()));
+            for (field, value) in fields {
+                nbt.insert(field.clone(), Tag::Int(*value));
+            }
+        }
+        BlockEntityData::Sign { front, back } => {
+            nbt.insert("id", Tag::String(java_entity_id(data).to_owned()));
+            nbt.insert("front_text", Tag::Compound(sign_text(front, data_version)));
+            nbt.insert("back_text", Tag::Compound(sign_text(back, data_version)));
+            nbt.insert("is_waxed", Tag::Byte(0));
+        }
+        BlockEntityData::Bed { .. } => return Ok(None),
+        BlockEntityData::Nbt { compound } => {
+            nbt = compound_of(compound).ok_or_else(|| JavaStructureError::MalformedNbt {
+                pos,
+                text: compound.clone(),
+            })?;
+            if let Some((text, source)) = first_unencodable(&nbt, check_java_string) {
+                return Err(JavaStructureError::UnencodableEntity {
+                    id: "raw_block".to_owned(),
+                    pos,
+                    text,
+                    source,
+                });
+            }
+        }
+    }
+    Ok(Some(nbt))
+}
+
+/// One face of a sign: its four messages, black and glowing or not.
+fn sign_text(text: &SignText, data_version: i32) -> Compound {
+    let messages: Vec<Tag> = (0..SIGN_FACE_LINES)
+        .map(|line| {
+            let line = text.lines().get(line).map_or("", String::as_str);
+            Tag::String(text_component(line, data_version))
+        })
+        .collect();
+    let mut face = Compound::new();
+    face.insert("messages", Tag::List(List::of_tags(8, messages)));
+    face.insert("color", Tag::String("black".to_owned()));
+    face.insert("has_glowing_text", Tag::Byte(i8::from(text.glowing)));
+    face
+}
+
+/// `text` as `data_version` saves a text component: a plain string, a JSON one before 1.21.5.
+fn text_component(text: &str, data_version: i32) -> String {
+    if data_version >= TEXT_COMPONENTS_FROM {
+        text.to_owned()
+    } else {
+        json_string(text)
+    }
+}
+
+/// `text` as a JSON string.
+fn json_string(text: &str) -> String {
+    let mut json = String::with_capacity(text.len() + 2);
+    json.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => json.push_str("\\\""),
+            '\\' => json.push_str("\\\\"),
+            c if u32::from(c) < 0x20 => {
+                write!(json, "\\u{:04x}", u32::from(c)).expect("a `String` takes any write");
+            }
+            c => json.push(c),
+        }
+    }
+    json.push('"');
+    json
+}
+
+fn blocks_list(
+    block_array: &BlockArray,
+    entities: &HashMap<(u32, u32, u32), Compound>,
+) -> Result<List, JavaStructureError> {
     // Air is written too, as the game's structure blocks do, so placement can tell it from void.
     let mut entries: Vec<Compound> = Vec::with_capacity(block_array.dims.volume());
     for y in 0..block_array.dims.y {
@@ -349,6 +648,9 @@ fn blocks_list(block_array: &BlockArray) -> Result<List, JavaStructureError> {
                 let mut entry = Compound::new();
                 entry.insert("state", Tag::Int(i32::from(palette_index.0)));
                 entry.insert("pos", Tag::List(List::of_ints([xi, yi, zi])));
+                if let Some(nbt) = entities.get(&(x, y, z)) {
+                    entry.insert("nbt", Tag::Compound(nbt.clone()));
+                }
                 entries.push(entry);
             }
         }

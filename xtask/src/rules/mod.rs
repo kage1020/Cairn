@@ -1,16 +1,22 @@
 //! The rules `cargo xtask lint` runs, and the finding each one reports.
 
+mod bedrock_conductors;
 mod circuit_advice;
 mod comment_length;
 mod diagnostic_catalog;
 mod editor_keywords;
+mod furniture_library;
 mod grammar_fields;
+mod internal_tier;
+mod keyword_reference;
+mod logic_highlights;
 mod manifest;
 mod module_cycles;
 mod readme;
 mod session_refs;
 mod site_parity;
 mod spec_citations;
+mod state_keys;
 mod subject_to_change;
 mod tier_1_tokens;
 mod unsafe_code;
@@ -38,13 +44,19 @@ pub const RULES: &[Rule] = &[
     readme::PUBLIC_API,
     readme::SUBCOMMANDS,
     readme::SYNTH_STAGES,
+    internal_tier::RULE,
     diagnostic_catalog::RULE,
     tier_1_tokens::RULE,
+    keyword_reference::RULE,
     grammar_fields::RULE,
     editor_keywords::RULE,
+    logic_highlights::RULE,
     comment_length::RULE,
     module_cycles::RULE,
     circuit_advice::RULE,
+    state_keys::RULE,
+    bedrock_conductors::RULE,
+    furniture_library::RULE,
 ];
 
 /// A fault a rule found, at a file and, when it has one, a line.

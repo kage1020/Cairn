@@ -27,6 +27,30 @@ impl Edition {
             Self::Bedrock => "bedrock",
         }
     }
+
+    /// The capitalized name, as prose writes it.
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Java => "Java",
+            Self::Bedrock => "Bedrock",
+        }
+    }
+
+    /// The edition this one is not.
+    #[must_use]
+    pub fn other(self) -> Self {
+        match self {
+            Self::Java => Self::Bedrock,
+            Self::Bedrock => Self::Java,
+        }
+    }
+
+    /// The editions a front end with one optional pin is about: the pin, or both without one.
+    #[must_use]
+    pub fn weighed(pin: Option<Self>) -> Vec<Self> {
+        pin.map_or_else(|| vec![Self::Java, Self::Bedrock], |one| vec![one])
+    }
 }
 
 impl fmt::Display for Edition {

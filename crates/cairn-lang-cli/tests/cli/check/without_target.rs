@@ -1,6 +1,6 @@
 //! `cairn check` without `--target`: the lowering findings every target that reads their line
-//! raises, weighed as if every id some shipped version declares were declared, and none whose
-//! verdict is a target's pack's to give.
+//! raises, weighed as if every id some shipped version declares, and every canonical token one
+//! writes, were declared, and none whose verdict is a target's pack's to give.
 
 use std::path::Path;
 
@@ -64,6 +64,32 @@ fn a_bare_check_reports_the_lowering_findings_a_pinned_check_reports() {
         &["--edition", "bedrock"],
         &["--edition", "java", "--target", "1.21.4"],
         &["--edition", "bedrock", "--target", "1.21.60"],
+    ] {
+        let run = check(&src, flags);
+        assert_eq!(run.code, Some(1), "{flags:?}: {}", run.stderr);
+        assert_eq!(run.stderr, bare.stderr, "{flags:?}");
+    }
+}
+
+/// Bedrock declares no `oak_sign`, and writes the token as `standing_sign` at every version.
+#[test]
+fn a_token_some_version_writes_under_another_id_is_weighed_without_a_target() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "hut.crn",
+        "theme t:\n  slot wall -> @cobblestone\n  slot roof -> @oak_sign\n\n\
+         struct hut size=5x5\n  walls mat_slot=wall height=3\n  \
+         roof kind=shed slope_to=front mat_slot=roof\n",
+    );
+    let bare = check(&src, &[]);
+    assert_eq!(bare.code, Some(1), "{}", bare.stderr);
+    assert_stream(&bare.stderr, &[(3, 16, "error", "E_INCOMPATIBLE_MATERIAL")]);
+    for flags in [
+        &["--edition", "bedrock"][..],
+        &["--edition", "bedrock", "--target", "1.21.0"],
+        &["--edition", "bedrock", "--target", "1.26.60"],
+        &["--edition", "java", "--target", "1.21.4"],
     ] {
         let run = check(&src, flags);
         assert_eq!(run.code, Some(1), "{flags:?}: {}", run.stderr);
@@ -179,6 +205,36 @@ fn an_id_no_shipped_version_declares_is_left_to_a_pinned_check() {
                 (7, 3, "warning", "W_DEFERRED_MEMBER"),
             ],
         );
+    }
+}
+
+#[test]
+fn a_constraint_finding_is_left_to_a_pinned_check() {
+    // A lever on the side of a glass pane, which gives it no whole face.
+    let source = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n\n",
+        "struct s size=5x5\n",
+        "  floor mat_slot=wall\n",
+        "  walls mat_slot=wall height=3\n",
+        "  raw_block mat=minecraft:glass_pane at=2,1,2\n",
+        "  raw_block mat=minecraft:lever[face=wall, facing=south] at=2,1,3\n",
+    );
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(tmp.path(), "s.crn", source);
+    for flags in [&[][..], &["--edition", "java"], &["--edition", "bedrock"]] {
+        let bare = check(&src, flags);
+        assert_eq!(bare.code, Some(0), "{flags:?}: {}", bare.stderr);
+        assert_eq!(bare.stderr, "", "{flags:?}");
+    }
+    // A version the edition does not ship lowers unpinned before it is refused.
+    let unshipped = check(&src, &["--edition", "java", "--target", "9.9.9"]);
+    assert_eq!(unshipped.code, Some(1), "{}", unshipped.stderr);
+    assert_stream(&unshipped.stderr, &[]);
+    for (edition, target) in [("java", "1.21.4"), ("bedrock", "1.21.60")] {
+        let pinned = check(&src, &["--edition", edition, "--target", target]);
+        assert_eq!(pinned.code, Some(0), "{edition}: {}", pinned.stderr);
+        assert_stream(&pinned.stderr, &[(8, 3, "warning", "W_NO_ATTACHMENT_FACE")]);
     }
 }
 

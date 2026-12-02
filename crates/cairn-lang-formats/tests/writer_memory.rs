@@ -1,10 +1,14 @@
 //! The structure writers' peak heap does not grow with the volume. One test in its own binary,
 //! because the allocation counter is process-wide.
 
+use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
 use cairn_lang_formats::bedrock_structure::{build_mcstructure_tag, prepare_mcstructure};
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::{build_structure_tag, prepare_structure};
+use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_litematic};
+use cairn_lang_formats::registry::builtin_pack;
+use cairn_lang_formats::schem::{SchemFile, prepare_schem};
 use peak_alloc::PeakAlloc;
 
 // A local `GlobalAlloc` would need `unsafe`, which the workspace forbids here.
@@ -45,6 +49,7 @@ fn cube(side: u32) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::cube".to_owned(),
+        derived: Vec::new(),
     }
 }
 
@@ -55,6 +60,9 @@ const SLACK: usize = 64 * 1024;
 fn writing_a_structure_does_not_hold_memory_per_voxel() {
     let java = resolve_java_target("latest").expect("latest");
     let bedrock = resolve_bedrock_target("latest").expect("latest");
+    let states = builtin_pack(Edition::Bedrock)
+        .states_at(&bedrock.mc_version)
+        .expect("the built-in Bedrock pack maps every targetable version");
     let small = cube(8);
     let large = cube(48);
     let grown = large.dims.volume() - small.dims.volume();
@@ -69,15 +77,48 @@ fn writing_a_structure_does_not_hold_memory_per_voxel() {
     };
     let bedrock_write = |array: &BlockArray| {
         peak_during(|| {
-            let (prepared, _notes) = prepare_mcstructure(array, &bedrock).expect("prepare");
+            let (prepared, _notes) =
+                prepare_mcstructure(array, &bedrock, &states).expect("prepare");
             prepared.write(&mut std::io::sink()).expect("write");
+        })
+    };
+    let litematic_write = |array: &BlockArray| {
+        peak_during(|| {
+            let file = LitematicFile {
+                scope: "struct::cube".to_owned(),
+                stem: "cube".to_owned(),
+                regions: vec![LitematicRegion {
+                    scope: "struct::cube",
+                    name: "cube".to_owned(),
+                    min_corner: (0, 0, 0),
+                    block_array: array,
+                }],
+            };
+            prepare_litematic(file, &java)
+                .expect("prepare")
+                .write_gzip(&mut std::io::sink())
+                .expect("write");
+        })
+    };
+    let schem_write = |array: &BlockArray| {
+        peak_during(|| {
+            let file = SchemFile {
+                scope: "struct::cube",
+                stem: "cube".to_owned(),
+                offset: (0, 0, 0),
+                block_array: array,
+            };
+            prepare_schem(file, &java)
+                .expect("prepare")
+                .write_gzip(&mut std::io::sink())
+                .expect("write");
         })
     };
     let java_tree = |array: &BlockArray| {
         peak_during(|| drop(build_structure_tag(array, &java).expect("build")))
     };
     let bedrock_tree = |array: &BlockArray| {
-        peak_during(|| drop(build_mcstructure_tag(array, &bedrock).expect("build")))
+        peak_during(|| drop(build_mcstructure_tag(array, &bedrock, &states).expect("build")))
     };
 
     // Controls: the trees must grow, or the harness cannot see a per-voxel allocation.
@@ -96,6 +137,8 @@ fn writing_a_structure_does_not_hold_memory_per_voxel() {
     for (label, write) in [
         ("java write", &java_write as &dyn Fn(&BlockArray) -> usize),
         ("bedrock write", &bedrock_write),
+        ("litematic write", &litematic_write),
+        ("schem write", &schem_write),
     ] {
         let (small_peak, large_peak) = (write(&small), write(&large));
         // Zero would mean the allocations escaped the counter, such as into a C allocator.

@@ -1,13 +1,27 @@
 //! Helpers shared by the core integration test binaries.
 
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState, lower_to_block_array};
-use cairn_lang_core::{Diagnostic, DiagnosticCode, check, lower, parse, resolve};
+use cairn_lang_core::ast::ValueKind;
+use cairn_lang_core::block_array::{
+    AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables, IdStanding,
+    PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
+};
+use cairn_lang_core::{Diagnostic, DiagnosticCode, Edition, check, lower, parse, resolve};
 
 /// The number of `.crn` files `examples/` ships, pinned so a sweep cannot pass over fewer.
-pub const SHIPPED_EXAMPLES: usize = 12;
+pub const SHIPPED_EXAMPLES: usize = 17;
+
+/// `n` blocks, as a painting's side.
+///
+/// # Panics
+///
+/// When `n` is 0.
+pub fn blocks(n: u32) -> NonZeroU32 {
+    NonZeroU32::new(n).expect("a painting's side is a block or more")
+}
 
 /// The repository's `examples/` directory.
 pub fn examples_dir() -> PathBuf {
@@ -75,6 +89,20 @@ pub fn diagnose(source: &str) -> Vec<Diagnostic> {
     check(&module, &ir, None)
 }
 
+/// Every finding `check` and block-array lowering for `edition` raise over `source`, with no
+/// registry pack.
+///
+/// # Panics
+///
+/// When `source` does not parse.
+pub fn checked_and_lowered(source: &str, edition: Option<Edition>) -> Vec<Diagnostic> {
+    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
+    let ir = lower(&module);
+    let mut found = check(&module, &ir, edition);
+    found.extend(lower_to_block_array(&ir, &resolve(&ir, edition), None).diagnostics);
+    found
+}
+
 /// The findings `source` raises with `code`, in report order.
 ///
 /// # Panics
@@ -99,6 +127,27 @@ pub fn one_of_code(source: &str, code: DiagnosticCode) -> Diagnostic {
 /// The codes of every finding `source` raises, in report order.
 pub fn codes(source: &str) -> Vec<&'static str> {
     diagnose(source).iter().map(|d| d.code.as_str()).collect()
+}
+
+/// The `key=value` bindings matching theme selectors injected, for every member of every scope.
+///
+/// # Panics
+///
+/// When `source` does not parse.
+pub fn selector_extras(source: &str) -> Vec<(String, ValueKind)> {
+    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
+    let ir = lower(&module);
+    resolve(&ir, None)
+        .scopes
+        .values()
+        .flat_map(|scope| scope.members.values())
+        .flat_map(|binding| {
+            binding
+                .selector_extras
+                .iter()
+                .map(|(key, value)| (key.clone(), value.value.kind.clone()))
+        })
+        .collect()
 }
 
 /// The text `diag` points at.
@@ -134,6 +183,19 @@ pub fn code_spans(found: &[Diagnostic]) -> Vec<(&'static str, Range<usize>)> {
     found
         .iter()
         .map(|d| (d.code.as_str(), d.span.clone()))
+        .collect()
+}
+
+/// Each finding as its code and the 1-based `line:column` it starts at.
+pub fn positioned(source: &str, found: &[Diagnostic]) -> Vec<(&'static str, String)> {
+    found
+        .iter()
+        .map(|d| {
+            let before = &source[..d.span.start];
+            let line = before.matches('\n').count() + 1;
+            let column = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
+            (d.code.as_str(), format!("{line}:{column}"))
+        })
         .collect()
 }
 
@@ -179,6 +241,48 @@ pub fn lowered(source: &str) -> BlockArrayIr {
     let resolution = resolve(&ir, None);
     lower_to_block_array(&ir, &resolution, None)
 }
+
+/// `source` lowered to the block-array IR against `registry`; only that pass's diagnostics.
+///
+/// # Panics
+///
+/// When `source` does not parse.
+pub fn lowered_with(source: &str, registry: &dyn TargetRegistry) -> BlockArrayIr {
+    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
+    let ir = lower(&module);
+    lower_to_block_array(&ir, &resolve(&ir, None), Some(registry))
+}
+
+/// Each edition's answers to a lowering with no target, as a test gives them.
+pub struct Tables<'a> {
+    /// What an edition's versions make of a block id.
+    pub standing: &'a dyn Fn(Edition, &str) -> IdStanding,
+    /// What an edition's painting table says of a variant.
+    pub painting: &'a dyn Fn(Edition, &str) -> PaintingLookup,
+    /// The other edition's entity an id names, when an edition has none.
+    pub absent: &'a dyn Fn(Edition, &str) -> Option<AbsentEntity>,
+}
+
+impl EditionTables for Tables<'_> {
+    fn id_standing(&self, edition: Edition, id: &str) -> IdStanding {
+        (self.standing)(edition, id)
+    }
+
+    fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup {
+        (self.painting)(edition, variant)
+    }
+
+    fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
+        (self.absent)(edition, id)
+    }
+}
+
+/// Tables that declare every id and record no painting and no absent entity.
+pub const DECLARED: Tables<'static> = Tables {
+    standing: &|_, _| IdStanding::Declared,
+    painting: &|_, _| PaintingLookup::Unrecorded,
+    absent: &|_, _| None,
+};
 
 /// [`lowered`], with the resolver's diagnostics ahead of the block-array pass's.
 ///
@@ -232,6 +336,26 @@ pub fn walkway_was_laid(source: &str) -> bool {
     !skipped
 }
 
+/// Whether two builds match in blocks, placements and walkways, leaving out the source spans the
+/// walkways and the diagnostics carry.
+pub fn same_build(left: &BlockArrayIr, right: &BlockArrayIr) -> bool {
+    let laid = |ir: &BlockArrayIr| -> Vec<(String, Walkway)> {
+        ir.walkways
+            .iter()
+            .map(|(key, walkway)| {
+                let walkway = Walkway {
+                    span: 0..0,
+                    ..walkway.clone()
+                };
+                (key.to_string(), walkway)
+            })
+            .collect()
+    };
+    left.structures == right.structures
+        && left.placements == right.placements
+        && laid(left) == laid(right)
+}
+
 /// The cells of `array` that are not air.
 pub fn solid_cells(array: &BlockArray) -> usize {
     array.voxels.iter().filter(|c| c.0 != 0).count()
@@ -248,6 +372,55 @@ pub fn state_at(array: &BlockArray, x: u32, y: u32, z: u32) -> &BlockState {
         .index(x, y, z)
         .unwrap_or_else(|| panic!("({x}, {y}, {z}) is outside {:?}", array.dims));
     &array.palette.entries[array.voxels[i].0 as usize]
+}
+
+/// The door standing with its lower half at `(x, y, z)` of `array`, as `id[properties]` per half.
+///
+/// # Panics
+///
+/// When either cell is outside `array`.
+pub fn door_at(array: &BlockArray, x: u32, y: u32, z: u32) -> [String; 2] {
+    [y, y + 1].map(|y| {
+        let state = state_at(array, x, y, z);
+        format!("{}[{}]", state.id, state.properties_text())
+    })
+}
+
+/// The two halves of a closed oak door facing `facing`, hinged on `hinge`, as [`door_at`] reads.
+pub fn oak_door(facing: &str, hinge: &str) -> [String; 2] {
+    ["lower", "upper"].map(|half| {
+        format!("minecraft:oak_door[facing={facing},half={half},hinge={hinge},open=false]")
+    })
+}
+
+/// Each chest of `array`, by its cell, as `id[properties]`, in `(x, y, z)` order.
+pub fn chests(array: &BlockArray) -> Vec<((u32, u32, u32), String)> {
+    blocks_where(array, |id| id.ends_with("chest"))
+}
+
+/// Each cell of `array` whose block id `keep` accepts, as `id[properties]` (or a bare `id`), in
+/// `(x, y, z)` order.
+pub fn blocks_where(
+    array: &BlockArray,
+    keep: impl Fn(&str) -> bool,
+) -> Vec<((u32, u32, u32), String)> {
+    let mut found = Vec::new();
+    for x in 0..array.dims.x {
+        for y in 0..array.dims.y {
+            for z in 0..array.dims.z {
+                let state = state_at(array, x, y, z);
+                if keep(&state.id) {
+                    let written = if state.properties.is_empty() {
+                        state.id.clone()
+                    } else {
+                        format!("{}[{}]", state.id, state.properties_text())
+                    };
+                    found.push(((x, y, z), written));
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The single structure `ir` holds.
@@ -295,3 +468,96 @@ pub fn with_header(header: &str) -> String {
 pub fn def_with(row: &str) -> String {
     format!("{PRELUDE}def lodge size=5x5:\n  floor mat_slot=floor\n  {row}\n")
 }
+
+/// A target on which panes, chests, stairs and trapdoors hold water and no other block does.
+pub struct Wet;
+
+impl TargetRegistry for Wet {
+    fn lookup(&self, _token: &str) -> Option<BlockState> {
+        None
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        None
+    }
+
+    fn holds_water(&self, state: &BlockState) -> Option<bool> {
+        let id = state.id.strip_prefix("minecraft:")?;
+        Some(matches!(
+            id,
+            "glass_pane" | "chest" | "oak_stairs" | "oak_trapdoor"
+        ))
+    }
+}
+
+/// The theme [`bin`] builds under: `wall`, `stone`, `pane` and `step`.
+pub const BIN_THEME: &str = "theme t:\n  \
+                             slot wall  -> @cobblestone\n  \
+                             slot stone -> @stone\n  \
+                             slot pane  -> @glass_pane\n  \
+                             slot step  -> @oak_stairs\n\n";
+
+/// A 5x4 struct with 2-row cobblestone walls under a flat roof one voxel past them, `members`
+/// after the roof; the overhang shifts the footprint's cells one voxel along `x` and `z`.
+pub fn bin(members: &str) -> String {
+    format!(
+        "{BIN_THEME}struct s size=5x4\n  walls mat_slot=wall height=2\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  {members}\n"
+    )
+}
+
+/// Row `y` of `array`, one string per `z`, one character per `x`: `.` air, `~` water, `#`
+/// cobblestone, `=` stone, `p` a pane, `c` a chest, `s` a stair, each upper-case when waterlogged.
+///
+/// # Panics
+///
+/// When a cell holds a block with no mark.
+pub fn layer(array: &BlockArray, y: u32) -> Vec<String> {
+    (0..array.dims.z)
+        .map(|z| {
+            (0..array.dims.x)
+                .map(|x| {
+                    let state = state_at(array, x, y, z);
+                    let wet = state.properties.get("waterlogged").map(String::as_str);
+                    let mark = match state.id.as_str() {
+                        "air" | "minecraft:air" => '.',
+                        "minecraft:water" => '~',
+                        "minecraft:cobblestone" => '#',
+                        "minecraft:stone" => '=',
+                        "minecraft:glass_pane" => 'p',
+                        "minecraft:chest" => 'c',
+                        "minecraft:oak_stairs" => 's',
+                        other => {
+                            panic!("({x}, {y}, {z}) holds `{other}`, which `layer` has no mark for")
+                        }
+                    };
+                    if wet == Some("true") {
+                        mark.to_ascii_uppercase()
+                    } else {
+                        mark
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The note a `W_DEFERRED_MEMBER` carries for a member lowering does not draw yet, listing the
+/// roles it does.
+pub const DRAWN_ROLES: &str = "block-array lowering currently voxelises floor, walls, fill \
+    (from=x,y,z to=x,y,z with mat_slot= or fluid=water), door, window, roof \
+    (kind=gable|shed|hip|flat), stair (kind=stairs), pressure_plate, lever, button, daylight, \
+    observer, lamp, piston, dispenser and chest (at=<side>.outside|inside.<side>), trapdoor, sign, \
+    bed, repeater, comparator, redstone_torch and redstone_dust (at=x,y,z or \
+    at=<side>.outside|inside.<side>), note_block (at=x,y,z), painting, item_frame, armor_stand, \
+    villager, text_display, block_display, item_display, hologram and spawn (at=x,y,z or \
+    at=<side>.outside|inside.<side>), trade (villager=<id>), beam (kind=pillar \
+    at=<side>.top|<id>.top), column (at=x,y,z height=N), arch (from=x,y,z to=x,y,z), raw_block \
+    (mat=<namespace:path> at=x,y,z) and raw_fill (mat=<namespace:path> from=x,y,z to=x,y,z), and \
+    level y=N grouping, and recognises circuit \
+    region=<label> void=<N> (u32, N>=1) plus actuator patches such as door[id=<name>] \
+    opened_by=sig.<name>; other roles will be added as their lowering rules are spec'd";

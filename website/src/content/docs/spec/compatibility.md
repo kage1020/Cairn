@@ -31,14 +31,22 @@ Stable surfaces:
 - `.crn` syntax that is normative in the spec (keywords, headers, block kinds, blockstate
   primitives, theme/material primitives, edition guards), except what a section flags
   [subject to change](#subject-to-change).
+- The redstone DSL of [chapter 14](/spec/redstone/) (the `logic`, `circuit` and `assert` lines, the
+  built-in logic library, signal bindings and the sensors and actuators they bind, Tier 0 parts),
+  except what a section flags [subject to change](#subject-to-change).
 - The lockfile format (`<source>.lock`: fields, hash inputs, the `verified` semantics defined in
   [§10.6](/spec/versioning-editions/#106-provenance-and-lock)).
 - `cairn compile`, `cairn check`, and `cairn info`: their flag names, argument shapes, JSON
-  output schemas, and process exit codes.
+  output schemas, and process exit codes, apart from a flag or flag value in its first three
+  monthly minors.
+- The language server's commands, such as `cairn.info`: their names and argument shapes, apart
+  from a command in its first three monthly minors. What one returns takes the tier of the CLI
+  output it carries.
 - The tier-1 material vocabulary: the abstract tokens the built-in `materials` catalogs declare,
   listed in [§7.2](/spec/materials-themes/#tier-1-tokens). Adding one is not a break.
 - The error and warning codes (`E_*`, `W_*`) [Lint §11.1](/spec/lint/#111-diagnostic-codes) lists,
-  and the meaning the spec states for a reserved code ([§C.3](#c3-how-a-break-is-communicated)).
+  but for the ones only an Evolving subcommand raises, and the meaning the spec states for a
+  reserved code ([§C.3](#c3-how-a-break-is-communicated)).
 
 ### Evolving
 
@@ -54,29 +62,49 @@ Evolving surfaces:
 
 - Spec chapters or sections explicitly marked as draft (the [Open Issues](/spec/open-issues/)
   list), and the syntax a section flags [subject to change](#subject-to-change).
-- New `cairn` subcommands during their first three monthly minors after introduction.
+- New `cairn` subcommands, new flags and flag values of `cairn compile`, `cairn check` and
+  `cairn info`, and new language server commands such as `cairn.info`
+  ([§10.5](/spec/versioning-editions/#the-report-in-an-editor)) and `cairn.diffBlocks`
+  ([§12.2.5](/spec/ecosystem-interop/#1225-the-report-in-an-editor)), during their first three
+  monthly minors after introduction. A new subcommand's flags, output and exit codes are Evolving
+  with it, and so are the codes [Lint §11.1](/spec/lint/#111-diagnostic-codes) lists that only such
+  a subcommand raises. What a language server command returns is the JSON document of the
+  subcommand it runs, at that document's tier. `cairn diff-blocks` is one such subcommand: its JSON
+  document, which `cairn.diffBlocks` returns, stays Evolving until this document moves it among the
+  Stable surfaces.
 - The registry pack and constraint catalog file layout (their *hashes* feed Stable lock semantics,
-  but the *internal structure* is Evolving). No constraint catalog ships yet, and a lock records
-  its hash as zeros.
+  but the *internal structure* is Evolving), and which blocks the built-in catalog lists, so a
+  release may raise a constraint check or a `semantic-sensitive` entry on a source an earlier one
+  passed ([Lint §11.4](/spec/lint/#114-constraint-catalog)).
 - The tier-2 material vocabulary: the block each tier-1 token resolves to at a target
   ([§7.2](/spec/materials-themes/#tier-1-tokens)).
+- The block the furniture library's theme binds each of its slots to
+  ([§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). Its defs, their sizes and
+  the slots they read are `.crn` syntax, at that row's tier.
 - Canonical block tokens: the names a target accepts, which follow its registry pack, and the
   block each names there ([§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)).
 - The CLI's human-readable diagnostic format and prose (the *codes* are Stable; the *prose*
   is not).
 - The `--features` set on `cairn-lang-cli` (cargo features) and `[features]` on workspace crates.
+- The JavaScript API of the module `cairn-lang-wasm` builds for the [playground](/playground/):
+  the names and arguments of `cairn_version`, `compile`, `info` and `targets`, and the fields of
+  what `compile` and `targets` answer. A finding in it takes the shape
+  [Lint §11.2](/spec/lint/#112-machine-readable-payload) gives, and the `ir` `compile` carries is
+  the block-array IR, which is Internal. What `info` answers is `cairn info`'s JSON document for a
+  source with no lock beside it ([§10.5](/spec/versioning-editions/#the-report-in-a-browser)), at
+  that document's tier.
 
 #### Subject to change
 
-The flag is for the syntax the `.crn` syntax row of [§C.2](#c2-tier-of-each-surface-by-milestone)
-covers: chapters 5 to 9, and [§10.7](/spec/versioning-editions/#107-java--bedrock-portability),
-which writes the edition guards. A section there that specifies syntax the compiler does not build
+The flag is for the syntax the `.crn` syntax and redstone DSL rows of
+[§C.2](#c2-tier-of-each-surface-by-milestone) cover: chapters 5 to 9,
+[§10.7](/spec/versioning-editions/#107-java--bedrock-portability), which writes the edition guards,
+and [chapter 14](/spec/redstone/). A section there that specifies syntax the compiler does not build
 yet opens with a **Subject to change.** paragraph naming that syntax. What the flag names stays
 Evolving whatever tier the row gives, and the flag says nothing about the rest of its section. The
 change that builds the syntax takes the flag off. The syntax then takes the row's tier, and when
 that tier is Stable, the CHANGELOG entry says it graduates. No flag is added to syntax that is
-already Stable, since that would be a demotion. Chapter 14 carries no flag: the redstone DSL has a
-row of its own, Evolving until M6.
+already Stable, since that would be a demotion.
 
 ### Internal
 
@@ -85,11 +113,13 @@ surfaces are responsible for their own pinning.**
 
 Internal surfaces:
 
-- The Rust API of every workspace crate (`cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats`,
-  `cairn-lang-redstone`, `cairn-lang-lsp`, `cairn-lang-wasm`, `cairn-lang-tree-sitter`,
-  `cairn-lang-docs`). These crates are published to crates.io from the first monthly minor that
-  contains them, but every item that is not the CLI's transitive public dependency is marked
-  `#[doc(hidden)]`. No item is marked yet.
+- The Rust API of every workspace crate with a library: `cairn-lang-core`, `cairn-lang-nbt`,
+  `cairn-lang-formats`, `cairn-lang-redstone`, `cairn-lang-lsp`, `cairn-lang-wasm`,
+  `cairn-lang-tree-sitter` and `cairn-lang-docs`. `cairn-lang-cli` has none, only the `cairn`
+  binary. These crates are published to crates.io from the first monthly minor that contains them.
+  Each published one opens its crate-level `//!` doc, which docs.rs shows first, and its README,
+  which crates.io shows, with the same sentence: that its Rust API is in the Internal tier and
+  carries no promise, linked to this definition.
 - `cairn synth`, which runs only behind `--experimental-logic-synth`, and the JSON it prints.
 - The compiler's intermediate representation (Intent IR, Semantic IR, block-array pivot
   layouts).
@@ -108,6 +138,7 @@ project matures along the [roadmap](/roadmap/). The table is the canonical recor
 | `.crn` syntax (chapters 5-9, §10.7) | Evolving | Evolving | **Stable** | Stable | Stable |
 | Lockfile format | Evolving | **Stable** | Stable | Stable | Stable |
 | `cairn compile/check/info` flags | Evolving | Evolving | **Stable** | Stable | Stable |
+| Language server commands (`cairn.info`, `cairn.diffBlocks`) | Evolving | Evolving | **Stable** | Stable | Stable |
 | Diagnostic codes (`E_*`, `W_*`) | Evolving | Evolving | **Stable** | Stable | Stable |
 | Tier-1 material vocabulary | Evolving | Evolving | **Stable** | Stable | Stable |
 | LSP wire protocol (LSP std) | — | — | — | **Stable** | Stable |
@@ -117,6 +148,10 @@ project matures along the [roadmap](/roadmap/). The table is the canonical recor
 
 Reading the table: **the column where a row first turns Stable is the soft commitment.** Until that
 milestone lands, the project reserves the right to change the surface without a deprecation window.
+The columns run in milestone order, which is not the order the milestones are reached in: M5 came
+before M2, and M6 is planned before M3. A row is Stable from the release that reaches the milestone
+of its first Stable column, even when that milestone comes before one to its left, and a cell to the
+left of that column describes the surface only until that milestone is reached.
 
 The Rust API row never graduates within the planned roadmap. Cairn is consumed through the `cairn`
 CLI binary and the language server, not as a Rust library. If a downstream consumer wants a stable
@@ -160,10 +195,9 @@ every later release, so a removed form never falls back to that other error. A f
 Evolving surface has no deprecation window and gets no `E_BREAKING`: it earns the error any source
 spelling it earns, and the CHANGELOG entry names the replacement.
 
-**Reserved codes.** The codes a stable command raises are the ones
-[Lint §11.1](/spec/lint/#111-diagnostic-codes) lists. The redstone pipeline's codes, which only the
-Internal `cairn synth` raises, are outside that catalog on purpose. Any other code the spec names,
-such as `E_STATE_DOMAIN` or `E_REQUIRES_CONFLICT`, is a reserved code: no command raises it yet. A
+**Reserved codes.** The codes a stable command raises are the ones [Lint
+§11.1](/spec/lint/#111-diagnostic-codes) lists, the redstone pipeline's among them. Any other code
+the spec names, such as `W_DEPRECATED`, is a reserved code: no command raises it yet. A
 reserved code lands with the meaning the spec states for it, where it states one, and its row
 landing is adding a code.
 
@@ -181,18 +215,13 @@ placeholder's code still means what it meant. A placeholder stands in only for w
 build yet, or what the spec reserves for a later extension. Source the spec itself refuses keeps its
 code. The placeholders today include:
 
-- `E_PARSE`, on syntax the spec specifies that does not parse yet, such as coordinate triples,
-  decimals, `nbt={...}` values, `edit`, `@edition` and `assert latency`;
 - `E_UNKNOWN_KEYWORD`, on a keyword the spec specifies that the compiler does not know yet, such as
-  `spawn`, `chest`, `lever` and `raw_block`;
+  `water`;
 - `W_IGNORED_ARGUMENT`, on an unreached key, which [Lint §11.3](/spec/lint/#113-error-vs-warning)
-  lists, a theme selector's bindings among them;
-- `E_UNRESOLVED_PORT`, on a port of a member under a `level`, which
-  [§9.3.5](/spec/components-editing-sites/#935-ports-and-connect) reserves for a later extension;
-- `W_STATE_LITERAL_UNCHECKED`, until `E_STATE_DOMAIN` checks a state literal against the target;
+  lists;
 - `W_DEFERRED_MEMBER`, on a member whose line writes what the block-array pass does not lower yet
-  ([Lint](/spec/lint/#lowering)), such as a member whose keyword lowering does not handle yet, a
-  `floor` or `roof` under a raised `level`, and a `window` with `repeat=` above 1 and `sym=true`.
+  ([Lint](/spec/lint/#lowering)), such as a `floor` or `roof` under a raised `level` and a `window`
+  with `repeat=` above 1 and `sym=true`.
 
 A placeholder that nothing raises any more keeps its row in
 [Lint §11.1](/spec/lint/#111-diagnostic-codes), which says from which release nothing raises it,
@@ -205,8 +234,6 @@ Two classes of change sit outside this matrix:
 - **Bug fixes** that align behaviour with the spec are never breaking, even if a consumer was
   depending on the buggy behaviour. The spec, not the implementation, defines the contract.
 - **Output bit-equality** of emitted `.nbt` / `.litematic` / `.schem` / `.mcstructure` is not
-  promised at any tier. Only the `.nbt` and `.mcstructure` writers exist today
-  ([§12.1](/spec/ecosystem-interop/#121-forward-direction)). Two releases may produce
-  structurally-different files for the same source; what matters is that the result is valid for
-  the target `(edition, version)` and matches the lockfile's `resolved_ir_hash`. See
-  [§10.6](/spec/versioning-editions/#106-provenance-and-lock).
+  promised at any tier. Two releases may produce structurally-different files for the same source;
+  what matters is that the result is valid for the target `(edition, version)` and matches the
+  lockfile's `resolved_ir_hash`. See [§10.6](/spec/versioning-editions/#106-provenance-and-lock).

@@ -3,15 +3,15 @@
 
 use std::path::PathBuf;
 
-use crate::common::{assert_stream, cairn, crn_examples, examples_dir};
+use crate::common::{assert_stream, cairn, compile, crn_examples, examples_dir};
 
 /// A theme slot bound to a block no version has.
 const UNKNOWN_ID: &str =
     "theme t:\n  slot floor -> @totally_not_a_block\nstruct s size=2x2\n  floor mat_slot=floor\n";
 
-/// A slot bound to an id Bedrock spells only from 1.21.40.
+/// A slot bound to an id Bedrock spells only from 1.21.40: 1.21.0 writes every head as `skull`.
 const RENAMED_ID: &str =
-    "theme t:\n  slot floor -> @stone_bricks\nstruct s size=2x2\n  floor mat_slot=floor\n";
+    "theme t:\n  slot floor -> @skeleton_skull\nstruct s size=2x2\n  floor mat_slot=floor\n";
 
 /// A typo'd abstract token, a lowering-stage error needing no id table, in a struct whose walls
 /// still paint, so it is not a lost scope.
@@ -69,6 +69,37 @@ const UNKNOWN_ID_PLACED_THREE_TIMES: &str = concat!(
     "  place id=c use=hut theme=t east_of=b gap=4\n",
 );
 
+/// A slot bound to a state Bedrock 1.21.40's map has no form for, which its other versions carry.
+const STATE_ONE_MAP_LACKS: &str =
+    "theme t:\n  slot f -> @cherry_wood[axis=x]\n\nstruct s size=3x3\n  floor mat_slot=f\n";
+
+/// A slot bound to a value only Bedrock 1.26.60's map holds, read from the first Java release with it.
+const VALUE_ONLY_THE_NEWEST_MAP_HOLDS: &str = "theme t:\n  slot f -> @noteblock[instrument=trumpet]\n\n\
+     struct s size=3x3\n  floor mat_slot=f\n";
+
+/// An item frame hung in the cell a `fill` builds stone in.
+const FRAME_ON_A_BLOCK: &str = concat!(
+    "theme t:\n",
+    "  slot floor -> @oak_planks\n",
+    "  slot dark -> @stone\n\n",
+    "struct room size=9x9:\n",
+    "  floor mat_slot=floor\n",
+    "  walls mat_slot=floor height=3\n",
+    "  fill mat_slot=dark from=4,1,4 to=4,1,4\n",
+    "  item_frame id=f at=4,1,4 facing=up\n",
+);
+
+/// Two item frames hung in one cell.
+const TWO_FRAMES_IN_ONE_CELL: &str = concat!(
+    "theme t:\n",
+    "  slot floor -> @oak_planks\n\n",
+    "struct room size=9x9:\n",
+    "  floor mat_slot=floor\n",
+    "  walls mat_slot=floor height=3\n",
+    "  item_frame id=a at=4,1,4 facing=up\n",
+    "  item_frame id=b at=4,1,4 facing=north\n",
+);
+
 fn fixture(dir: &std::path::Path, source: &str) -> PathBuf {
     let path = dir.join("s.crn");
     std::fs::write(&path, source).expect("write fixture");
@@ -117,6 +148,33 @@ fn without_a_target_the_same_source_still_passes() {
     assert_eq!(out.status.code(), Some(0), "stderr={stderr}");
 }
 
+/// `spec/versioning-editions` "A floor is weighed against the registry": `check` weighs no floor.
+#[test]
+fn a_pinned_check_weighs_no_floor_against_the_blocks_the_build_paints() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = fixture(
+        tmp.path(),
+        "@requires bedrock version>=1.21.40\ntheme t:\n  slot floor -> @stonebrick\nstruct s \
+         size=2x2\n  floor mat_slot=floor\n",
+    );
+    let out = cairn(
+        "check",
+        &[
+            src.to_str().unwrap(),
+            "--edition",
+            "bedrock",
+            "--target",
+            "1.21.0",
+        ],
+    );
+    let stderr = String::from_utf8(out.stderr).expect("utf-8");
+    assert_eq!(out.status.code(), Some(0), "stderr={stderr}");
+    assert_eq!(
+        stderr, "",
+        "no `E_REQUIRES_CONFLICT` and no `E_VERSION_CAP`"
+    );
+}
+
 #[test]
 fn a_renamed_id_is_judged_per_version_not_per_edition() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
@@ -143,7 +201,7 @@ fn a_renamed_id_is_judged_per_version_not_per_edition() {
     );
     // From the pack's alias table, not a distance search.
     assert!(
-        stderr.contains("stonebrick"),
+        stderr.contains("minecraft:skull"),
         "the older spelling is the repair, got: {stderr}",
     );
 
@@ -154,7 +212,7 @@ fn a_renamed_id_is_judged_per_version_not_per_edition() {
             "--edition",
             "bedrock",
             "--target",
-            "1.21.40",
+            "1.21.60",
         ],
     );
     let stderr = String::from_utf8(accepted.stderr).expect("utf-8");
@@ -193,6 +251,138 @@ fn the_json_report_carries_the_unknown_id_payload() {
     );
     assert_eq!(first["data"]["registry"], "java 1.21.4", "got: {stdout}");
     assert_eq!(first["data"]["origin"], "authored", "got: {stdout}");
+}
+
+/// `cairn check` and `cairn compile` pinned to one Bedrock `target`, as their exit codes.
+fn check_and_compile_exits(src: &std::path::Path, target: &str) -> (Option<i32>, Option<i32>) {
+    let out = tempfile::TempDir::new().expect("out tempdir");
+    let checked = cairn(
+        "check",
+        &[
+            src.to_str().unwrap(),
+            "--edition",
+            "bedrock",
+            "--target",
+            target,
+        ],
+    );
+    let lock = out.path().join("s.lock");
+    let compiled = compile(src, "bedrock", target, out.path(), Some(&lock));
+    (checked.status.code(), compiled.status.code())
+}
+
+#[test]
+fn a_pinned_target_reports_a_state_its_map_has_no_form_for() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = fixture(tmp.path(), STATE_ONE_MAP_LACKS);
+    let pinned = |target| {
+        cairn(
+            "check",
+            &[
+                src.to_str().unwrap(),
+                "--edition",
+                "bedrock",
+                "--target",
+                target,
+            ],
+        )
+    };
+
+    let refused = pinned("1.21.40");
+    let stderr = String::from_utf8(refused.stderr).expect("utf-8");
+    assert_eq!(refused.status.code(), Some(1), "stderr={stderr}");
+    assert_stream(&stderr, &[(5, 3, "error", "E_STATE_UNMAPPED")]);
+
+    let accepted = pinned("1.21.60");
+    let stderr = String::from_utf8(accepted.stderr).expect("utf-8");
+    assert_eq!(accepted.status.code(), Some(0), "stderr={stderr}");
+    assert_stream(&stderr, &[]);
+}
+
+#[test]
+fn the_json_report_carries_the_state_unmapped_payload() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = fixture(tmp.path(), STATE_ONE_MAP_LACKS);
+    let out = cairn(
+        "check",
+        &[
+            src.to_str().unwrap(),
+            "--edition",
+            "bedrock",
+            "--target",
+            "1.21.40",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8(out.stdout).expect("utf-8");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON document");
+    let data: Vec<&serde_json::Value> = parsed
+        .as_array()
+        .unwrap_or_else(|| panic!("a diagnostics array: {stdout}"))
+        .iter()
+        .map(|finding| &finding["data"])
+        .collect();
+    assert_eq!(
+        data,
+        [&serde_json::json!({
+                "kind": "state_unmapped",
+                "id": "minecraft:cherry_wood",
+                "states": "axis=x",
+            "registry": "bedrock 1.21.40",
+        })],
+        "got: {stdout}",
+    );
+}
+
+#[test]
+fn a_value_only_another_versions_map_holds_refuses_check_and_compile_alike() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = fixture(tmp.path(), VALUE_ONLY_THE_NEWEST_MAP_HOLDS);
+    for (target, exit) in [
+        ("1.21.0", 1),
+        ("1.21.40", 1),
+        ("1.21.60", 1),
+        ("1.26.60", 0),
+    ] {
+        assert_eq!(
+            check_and_compile_exits(&src, target),
+            (Some(exit), Some(exit)),
+            "at {target}",
+        );
+    }
+}
+
+#[test]
+fn a_bedrock_frame_in_a_taken_cell_refuses_check_and_compile_alike_at_its_line() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    for (source, line) in [(FRAME_ON_A_BLOCK, 9), (TWO_FRAMES_IN_ONE_CELL, 8)] {
+        let src = fixture(tmp.path(), source);
+        let checked = cairn(
+            "check",
+            &[
+                src.to_str().unwrap(),
+                "--edition",
+                "bedrock",
+                "--target",
+                "1.21.60",
+            ],
+        );
+        let stderr = String::from_utf8(checked.stderr).expect("utf-8");
+        assert_eq!(checked.status.code(), Some(1), "{stderr}");
+        assert_stream(&stderr, &[(line, 3, "error", "E_FRAME_CELL_TAKEN")]);
+
+        let out = tmp.path().join(line.to_string());
+        let compiled = compile(&src, "bedrock", "1.21.60", &out, Some(&out.join("s.lock")));
+        assert_eq!(compiled.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8(compiled.stderr).expect("utf-8"),
+            stderr,
+            "the compile refuses with the check's findings, before the writer",
+        );
+        assert!(!out.exists(), "nothing is written");
+    }
 }
 
 #[test]

@@ -4,12 +4,14 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use cairn_lang_core::resolve::DroppedIntent;
-use cairn_lang_formats::bedrock_state::degradation_detail;
-use serde_json::Value;
+use cairn_lang_core::resolve::{declared_version_floors, versions_satisfying};
+use cairn_lang_core::{Edition, parse};
+use cairn_lang_formats::registry::builtin_pack;
+use serde_json::{Value, json};
 
 use crate::common::{
     assert_stream, cargo_bin, compile, crn_examples, example_in_tempdir, examples_dir, stderr_of,
+    write_source,
 };
 
 fn info_json(file: &str, editions: &str) -> Value {
@@ -43,7 +45,11 @@ fn info_json_at(path: &std::path::Path, editions: &str) -> Value {
             distinct.push(name);
         }
     }
-    for axis in ["edition_portability", "buildable_targets"] {
+    for axis in [
+        "edition_portability",
+        "buildable_targets",
+        "recommended_test_targets",
+    ] {
         assert_eq!(
             axes[axis].as_array().map(Vec::len),
             Some(distinct.len()),
@@ -175,10 +181,22 @@ fn the_java_axis_is_pure_portable_for_a_source_java_can_build() {
     }
 }
 
-/// Compile a temp copy of `examples/<example>` for Bedrock; return its `W_INTENT_DEGRADED` lines.
+/// Why Bedrock up to 1.21.60 drops a stair `shape`, as the built-in pack words it.
+const NO_SHAPE: &str = "this Bedrock version has no stair `shape` state; its stairs render \
+                        straight, so corners show visual gaps";
+
+/// The Bedrock versions without a stair corner state.
+const SHAPELESS: [&str; 3] = ["1.21.0", "1.21.40", "1.21.60"];
+
+/// Compile a temp copy of `examples/<example>` for Bedrock 1.21.60, the newest version without a
+/// stair corner state; return its `W_INTENT_DEGRADED` lines.
 fn degraded_warnings(example: &str) -> Vec<String> {
+    degraded_warnings_at(example, "1.21.60")
+}
+
+fn degraded_warnings_at(example: &str, target: &str) -> Vec<String> {
     let (tmp, copied) = example_in_tempdir(example);
-    let compiled = compile(&copied, "bedrock", "latest", tmp.path(), None);
+    let compiled = compile(&copied, "bedrock", target, tmp.path(), None);
     let stderr = stderr_of(&compiled);
     assert!(
         compiled.status.success(),
@@ -209,6 +227,16 @@ fn info_degraded_count_matches_compile_intent_degraded_warnings() {
 }
 
 #[test]
+fn a_version_with_a_stair_corner_state_degrades_nothing() {
+    let latest = degraded_warnings_at("themed-tower.crn", "latest");
+    assert_eq!(
+        latest,
+        [] as [String; 0],
+        "the latest Bedrock keeps the corner"
+    );
+}
+
+#[test]
 fn each_dropped_intent_gets_a_warning_naming_the_entry_info_names() {
     // `roof-hip`'s four degraded entries are four states of one id.
     let axes = info_json("roof-hip.crn", "bedrock");
@@ -225,11 +253,8 @@ fn each_dropped_intent_gets_a_warning_naming_the_entry_info_names() {
             let dropped = entry["dropped"].as_array().expect("what it lost");
             dropped.iter().map(move |one| {
                 assert_eq!(one["key"], "shape", "got: {entry}");
-                let value = one["value"].as_str().expect("the value that was asked for");
-                let detail = degradation_detail(&DroppedIntent::Shape {
-                    value: value.to_owned(),
-                });
-                format!("warning[W_INTENT_DEGRADED]: struct::roof_hip: {id}[{states}]: {detail}")
+                assert_eq!(one["mc_versions"], json!(SHAPELESS), "got: {entry}");
+                format!("warning[W_INTENT_DEGRADED]: struct::roof_hip: {id}[{states}]: {NO_SHAPE}")
             })
         })
         .collect();
@@ -239,8 +264,9 @@ fn each_dropped_intent_gets_a_warning_naming_the_entry_info_names() {
     assert_eq!(
         warnings[0],
         "warning[W_INTENT_DEGRADED]: struct::roof_hip: \
-         minecraft:spruce_stairs[facing=north,half=bottom,shape=outer_left]: Bedrock has no \
-         `shape` state; its stairs render straight, so corners show visual gaps",
+         minecraft:spruce_stairs[facing=north,half=bottom,shape=outer_left]: this Bedrock \
+         version has no stair `shape` state; its stairs render straight, so corners show visual \
+         gaps",
     );
 }
 
@@ -334,12 +360,12 @@ fn a_source_no_supported_version_can_build_says_so() {
     );
     assert_eq!(
         strings(entry, "considered"),
-        ["1.21.0", "1.21.40", "1.21.60"]
+        ["1.21.0", "1.21.40", "1.21.60", "1.26.60"]
     );
 
     // The premise, asked of the command that decides it.
     let out = tmp.path().join("out");
-    for version in ["1.21.0", "1.21.40", "1.21.60"] {
+    for version in ["1.21.0", "1.21.40", "1.21.60", "1.26.60"] {
         assert!(
             !compile_accepts(&src, "bedrock", version, &out.join(version)),
             "premise: bedrock {version} should refuse this source",
@@ -355,7 +381,7 @@ fn a_source_no_supported_version_can_build_says_so() {
     );
     assert!(
         stdout.contains(
-            "buildable targets:       Bedrock: none (1.21.0, 1.21.40, 1.21.60 all refuse)"
+            "buildable targets:         Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)"
         ),
         "the row must carry the same answer the JSON does, got: {stdout}",
     );
@@ -366,12 +392,62 @@ fn a_source_no_supported_version_can_build_says_so() {
             (2, 17, "error", "E_UNKNOWN_ID"),
             (3, 17, "error", "E_UNKNOWN_ID"),
             (2, 17, "error", "E_UNKNOWN_ID"),
+            (2, 17, "error", "E_UNKNOWN_ID"),
         ],
     );
     assert!(
         stderr.contains("pale_moss_block"),
         "the refusing ids should reach the user: {stderr}",
     );
+}
+
+#[test]
+fn a_frame_bedrock_builds_over_a_block_refuses_its_report_and_leaves_java_buildable() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = tmp.path().join("framed.crn");
+    std::fs::write(
+        &src,
+        "theme t:\n\
+         \x20\x20slot floor -> @oak_planks\n\
+         \x20\x20slot dark  -> @stone\n\n\
+         struct room size=9x9:\n\
+         \x20\x20floor mat_slot=floor\n\
+         \x20\x20walls mat_slot=floor height=3\n\
+         \x20\x20fill mat_slot=dark from=4,1,4 to=4,1,4\n\
+         \x20\x20item_frame id=f at=4,1,4 facing=up\n",
+    )
+    .expect("write source");
+
+    let (code, stdout, stderr) = info_raw(&src, "bedrock");
+    assert_eq!(code, Some(1), "stderr={stderr}");
+    assert_eq!(stdout, "", "no row claims a Bedrock build");
+    assert_stream(&stderr, &[(9, 3, "error", "E_FRAME_CELL_TAKEN"); 5]);
+    let headers: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("note: "))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            "note: reported for --editions bedrock",
+            "note: bedrock 1.21.0 refuses this source",
+            "note: bedrock 1.21.40 refuses this source",
+            "note: bedrock 1.21.60 refuses this source",
+            "note: bedrock 1.26.60 refuses this source",
+        ],
+    );
+
+    let axes = info_json_at(&src, "java");
+    assert_eq!(
+        strings(buildable_entry(&axes, "java"), "buildable"),
+        ["1.20.4", "1.21", "1.21.4", "26.3"],
+    );
+    assert!(compile_accepts(
+        &src,
+        "java",
+        "26.3",
+        &tmp.path().join("out")
+    ));
 }
 
 /// Unpinned, `@floor.stone.smooth` takes its default mapping, which 1.21.0 respells.
@@ -395,7 +471,7 @@ fn a_palette_whose_default_ids_never_overlap_can_still_have_a_buildable_target()
     assert_eq!(strings(entry, "buildable"), ["1.21.0"]);
     assert_eq!(
         strings(entry, "considered"),
-        ["1.21.0", "1.21.40", "1.21.60"],
+        ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
         "the versions weighed are carried too, so an empty set can be read",
     );
 
@@ -429,101 +505,128 @@ fn a_warning_at_every_version_leaves_every_target_buildable() {
 }
 
 #[test]
-fn every_example_lists_every_supported_target() {
+fn every_example_lists_every_supported_target_its_floors_admit() {
     for path in crn_examples() {
-        let name = path.display();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("utf-8 name");
+        let source = std::fs::read_to_string(&path).expect("read example");
+        let module = parse(&source).expect("example parses");
         let axes = info_json_at(&path, "java,bedrock");
-        for edition in ["java", "bedrock"] {
-            let entry = buildable_entry(&axes, edition);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let entry = buildable_entry(&axes, edition.as_str());
+            let considered = strings(entry, "considered");
+            let floors = declared_version_floors(&module, edition);
+            let expected: Vec<&str> =
+                versions_satisfying(&builtin_pack(edition).version_order(), &floors, &considered);
             assert_eq!(
                 strings(entry, "buildable"),
-                strings(entry, "considered"),
-                "{name} on {edition} should build on every supported target",
+                expected,
+                "{name} on {edition} should build on every supported target its floors admit",
             );
         }
     }
 }
 
+/// Sources the `buildable targets` row and `compile --target` are compared over.
+const BUILDABLE_FIXTURES: &[(&str, &str)] = &[
+    // Two blocks Bedrock declares on disjoint parts of its range.
+    (
+        "split.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @stonebrick\n\
+         \x20\x20slot wall  -> @pale_moss_block\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n\
+         \x20\x20walls class=outer mat_slot=wall height=3\n",
+    ),
+    // A default mapping the earliest target respells, beside the respelling written out.
+    (
+        "mix.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @floor.stone.smooth\n\
+         \x20\x20slot wall  -> @stonebrick\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n\
+         \x20\x20walls class=outer mat_slot=wall height=3\n",
+    ),
+    // A floor above part of the supported range.
+    (
+        "floor.crn",
+        "@requires version>=1.21.40\n\n\
+         theme t:\n\
+         \x20\x20slot floor -> @cobblestone\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // A scope that does not lower: only `E_PARTIAL_BUILD` refuses it.
+    (
+        "partial.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @cobblestone\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n\n\
+         struct nosize\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // A floor no edition's table can place, refusing every version at once.
+    (
+        "unorderable.crn",
+        "@requires version>=24w14a\n\n\
+         theme t:\n\
+         \x20\x20slot floor -> @cobblestone\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // A floor Java places and Bedrock cannot, so the editions disagree in one run.
+    (
+        "cross_edition.crn",
+        "@requires version>=1.21.4\n\n\
+         theme t:\n\
+         \x20\x20slot floor -> @cobblestone\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // A state no Bedrock version's map carries, refusing every version of the edition.
+    (
+        "states.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @frame[facing=north]\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // A state only some Bedrock versions' maps carry, refusing the others alone.
+    (
+        "some_states.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @cherry_wood[axis=x]\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // A value only the newest Bedrock version's map holds, its Java release being the first
+    // to have it.
+    (
+        "new_value.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @noteblock[instrument=trumpet]\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+    // One that builds everywhere, so "refuse everything" fails.
+    (
+        "clean.crn",
+        "theme t:\n\
+         \x20\x20slot floor -> @cobblestone\n\n\
+         struct hut size=5x5\n\
+         \x20\x20floor mat_slot=floor\n",
+    ),
+];
+
 #[test]
 fn the_buildable_set_is_the_set_of_targets_compile_accepts() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let fixtures: &[(&str, &str)] = &[
-        // Two blocks Bedrock declares on disjoint parts of its range.
-        (
-            "split.crn",
-            "theme t:\n\
-             \x20\x20slot floor -> @stonebrick\n\
-             \x20\x20slot wall  -> @pale_moss_block\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n\
-             \x20\x20walls class=outer mat_slot=wall height=3\n",
-        ),
-        // A default mapping the earliest target respells, beside the respelling written out.
-        (
-            "mix.crn",
-            "theme t:\n\
-             \x20\x20slot floor -> @floor.stone.smooth\n\
-             \x20\x20slot wall  -> @stonebrick\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n\
-             \x20\x20walls class=outer mat_slot=wall height=3\n",
-        ),
-        // A floor above part of the supported range.
-        (
-            "floor.crn",
-            "@requires version>=1.21.40\n\n\
-             theme t:\n\
-             \x20\x20slot floor -> @cobblestone\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n",
-        ),
-        // A scope that does not lower: only `E_PARTIAL_BUILD` refuses it.
-        (
-            "partial.crn",
-            "theme t:\n\
-             \x20\x20slot floor -> @cobblestone\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n\n\
-             struct nosize\n\
-             \x20\x20floor mat_slot=floor\n",
-        ),
-        // A floor no edition's table can place, refusing every version at once.
-        (
-            "unorderable.crn",
-            "@requires version>=24w14a\n\n\
-             theme t:\n\
-             \x20\x20slot floor -> @cobblestone\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n",
-        ),
-        // A floor Java places and Bedrock cannot, so the editions disagree in one run.
-        (
-            "cross_edition.crn",
-            "@requires version>=1.21.4\n\n\
-             theme t:\n\
-             \x20\x20slot floor -> @cobblestone\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n",
-        ),
-        // A state Bedrock's writer cannot carry, refused after every source gate has passed.
-        (
-            "states.crn",
-            "theme t:\n\
-             \x20\x20slot floor -> @oak_log[axis=x]\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n",
-        ),
-        // One that builds everywhere, so "refuse everything" fails.
-        (
-            "clean.crn",
-            "theme t:\n\
-             \x20\x20slot floor -> @cobblestone\n\n\
-             struct hut size=5x5\n\
-             \x20\x20floor mat_slot=floor\n",
-        ),
-    ];
-
-    for (name, source) in fixtures {
+    for (name, source) in BUILDABLE_FIXTURES {
         let path = tmp.path().join(name);
         std::fs::write(&path, source).expect("write fixture");
         let axes = info_json_at(&path, "java,bedrock");
@@ -550,11 +653,11 @@ fn the_versions_weighed_are_listed_in_release_order() {
     let axes = info_json_at(&examples_dir().join("cottage.crn"), "java,bedrock");
     assert_eq!(
         strings(buildable_entry(&axes, "java"), "considered"),
-        ["1.20.4", "1.21", "1.21.4"],
+        ["1.20.4", "1.21", "1.21.4", "26.3"],
     );
     assert_eq!(
         strings(buildable_entry(&axes, "bedrock"), "considered"),
-        ["1.21.0", "1.21.40", "1.21.60"],
+        ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
     );
 }
 
@@ -658,7 +761,7 @@ fn an_unplaceable_floor_does_not_hide_what_each_version_refused() {
     );
     assert_eq!(
         strings(&row, "considered"),
-        ["1.21.0", "1.21.40", "1.21.60"],
+        ["1.21.0", "1.21.40", "1.21.60", "1.26.60"],
         "{row}",
     );
     assert_eq!(
@@ -667,7 +770,7 @@ fn an_unplaceable_floor_does_not_hide_what_each_version_refused() {
     );
 }
 
-/// Two floors at different heights: `1.21.0` is under both, the two after it only the second.
+/// Two floors at different heights: `1.21.0` is under both, the three after it only the second.
 #[test]
 fn a_floor_above_every_release_names_the_line_under_each_version() {
     let (_tmp, row) = buildable_row(
@@ -689,6 +792,7 @@ fn a_floor_above_every_release_names_the_line_under_each_version() {
             ("1.21.0".to_owned(), "below_floor".to_owned()),
             ("1.21.40".to_owned(), "below_floor".to_owned()),
             ("1.21.60".to_owned(), "below_floor".to_owned()),
+            ("1.26.60".to_owned(), "below_floor".to_owned()),
         ],
         "{row}",
     );
@@ -700,7 +804,7 @@ fn a_floor_above_every_release_names_the_line_under_each_version() {
         ],
         "{row}",
     );
-    for later in [1, 2] {
+    for later in [1, 2, 3] {
         assert_eq!(
             floors(&row["reason"]["versions"][later], "floors"),
             [("bedrock version>=1.99".to_owned(), 5, 3)],
@@ -744,7 +848,7 @@ fn a_floor_is_credited_only_with_the_versions_it_refuses() {
     );
     assert!(
         below[1].ends_with(
-            "bedrock 1.21.0, 1.21.40, 1.21.60 are below the `bedrock version>=1.99` `def cottage` \
+            "bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60 are below the `bedrock version>=1.99` `def cottage` \
              declares"
         ),
         "{stderr}",
@@ -799,6 +903,7 @@ fn a_floor_does_not_hide_a_scope_that_produced_no_voxels() {
             ("1.21.0".to_owned(), "below_floor".to_owned()),
             ("1.21.40".to_owned(), "below_floor".to_owned()),
             ("1.21.60".to_owned(), "below_floor".to_owned()),
+            ("1.26.60".to_owned(), "below_floor".to_owned()),
         ],
         "both causes, in one run: {row}",
     );
@@ -808,7 +913,7 @@ fn a_floor_does_not_hide_a_scope_that_produced_no_voxels() {
 fn a_state_the_writer_cannot_carry_names_the_palette_entry() {
     let (tmp, row) = buildable_row(
         "theme t:\n\
-         \x20\x20slot floor -> @oak_log[axis=x]\n\n\
+         \x20\x20slot floor -> @frame[facing=north]\n\n\
          struct hut size=5x5\n\
          \x20\x20floor mat_slot=floor\n",
         "bedrock",
@@ -816,7 +921,7 @@ fn a_state_the_writer_cannot_carry_names_the_palette_entry() {
     assert!(strings(&row, "buildable").is_empty(), "{row}");
     assert_eq!(
         strings(&row["reason"], "states_unmapped"),
-        ["minecraft:oak_log[axis=x]"],
+        ["minecraft:frame[facing=north]"],
         "the entry the writer refuses, not the versions: {row}",
     );
     assert!(row["reason"].get("versions").is_none(), "{row}");
@@ -825,7 +930,7 @@ fn a_state_the_writer_cannot_carry_names_the_palette_entry() {
     assert_eq!(code, Some(0), "info reports; the build refuses: {stderr}");
     assert!(
         stdout.contains(
-            "buildable targets:       Bedrock: none (1.21.0, 1.21.40, 1.21.60 all refuse)"
+            "buildable targets:         Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)"
         ),
         "{stdout}",
     );
@@ -837,7 +942,7 @@ fn a_state_the_writer_cannot_carry_names_the_palette_entry() {
         notes,
         [
             "note: no bedrock target can build this source: its writer cannot carry the states \
-             of `minecraft:oak_log[axis=x]`"
+             of `minecraft:frame[facing=north]`"
         ],
         "{stderr}",
     );
@@ -862,6 +967,7 @@ fn a_refused_lowering_names_what_each_version_refused() {
             ("1.21.0".to_owned(), "lowering_refused".to_owned()),
             ("1.21.40".to_owned(), "lowering_refused".to_owned()),
             ("1.21.60".to_owned(), "lowering_refused".to_owned()),
+            ("1.26.60".to_owned(), "lowering_refused".to_owned()),
         ],
         "{row}",
     );
@@ -895,6 +1001,7 @@ fn versions_refused_for_different_reasons_each_carry_their_own() {
             ("1.21.0".to_owned(), "below_floor".to_owned()),
             ("1.21.40".to_owned(), "lowering_refused".to_owned()),
             ("1.21.60".to_owned(), "lowering_refused".to_owned()),
+            ("1.26.60".to_owned(), "lowering_refused".to_owned()),
         ],
         "{row}",
     );
@@ -943,7 +1050,7 @@ fn naming_the_reason_does_not_move_the_exit_code_or_the_text_row() {
     assert_eq!(code, Some(0), "info reports; the build refuses: {stderr}");
     assert!(
         stdout.contains(
-            "buildable targets:       Bedrock: none (1.21.0, 1.21.40, 1.21.60 all refuse)"
+            "buildable targets:         Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)"
         ),
         "the text row is unchanged: {stdout}",
     );
@@ -993,17 +1100,42 @@ fn assert_build_refuses_the_id(
 }
 
 #[test]
+fn each_edition_counts_the_blocks_of_its_own_guards_and_none_of_the_others() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = write_source(
+        dir.path(),
+        "s.crn",
+        "@requires bedrock version>=1.21.40\ntheme t:\n  slot floor -> @oak_planks\n\
+         struct s size=3x3\n  floor mat_slot=floor\n  walls class=outer mat_slot=floor height=3\n  \
+         @edition java\n    raw_block mat=minecraft:light[level=15] at=1,1,1\n  \
+         @edition bedrock\n    raw_block mat=minecraft:light_block_15 at=1,1,1\n    \
+         raw_fill mat=minecraft:glass from=1,2,1 to=1,2,1\n",
+    );
+    let axes = info_json_at(&path, "java,bedrock");
+    let counts = |edition| {
+        let entry = portability_entry(&axes, edition);
+        (
+            as_u64(entry, "portable"),
+            as_u64(entry, "degraded"),
+            as_u64(entry, "unsupported"),
+        )
+    };
+    assert_eq!(counts("java"), (2, 0, 0));
+    assert_eq!(counts("bedrock"), (3, 0, 0));
+}
+
+#[test]
 fn a_java_only_block_is_not_reported_as_bedrock_portable() {
-    // `minecraft:oak_sign` is Bedrock's `standing_sign`, and has no properties to translate.
+    // Bedrock keeps a pot's plant in its block entity, so no block it writes says which plant.
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let src = one_slot_source(tmp.path(), "javaonly.crn", "oak_sign");
+    let src = one_slot_source(tmp.path(), "javaonly.crn", "potted_poppy");
 
     assert_build_refuses_the_id(
         &src,
         "bedrock",
         "1.21.60",
         &tmp.path().join("out"),
-        "minecraft:oak_sign",
+        "minecraft:potted_poppy",
         (4, 17),
     );
 
@@ -1056,7 +1188,7 @@ fn a_block_only_part_of_the_range_declares_stays_portable() {
     // `stone_bricks` is `stonebrick` on Bedrock 1.21.0, and `info` lowers the default mapping.
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let src = one_slot_source(tmp.path(), "renamed.crn", "floor.stone.smooth");
-    for target in ["1.21.0", "1.21.40", "1.21.60"] {
+    for target in ["1.21.0", "1.21.40", "1.21.60", "1.26.60"] {
         let run = compile(&src, "bedrock", target, &tmp.path().join(target), None);
         let stderr = stderr_of(&run);
         assert_eq!(
@@ -1084,15 +1216,15 @@ fn stdout_rows(stdout: &str) -> Vec<&str> {
 #[test]
 fn the_unsupported_figure_names_the_entry_and_the_reason() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let src = one_slot_source(tmp.path(), "javaonly.crn", "oak_sign");
-    let (code, stdout, stderr) = info_raw(&src, "bedrock");
+    let src = one_slot_source(tmp.path(), "bedrockspelling.crn", "standing_sign");
+    let (code, stdout, stderr) = info_raw(&src, "java");
     assert_eq!(code, Some(0), "info reports; it does not refuse: {stderr}");
     assert!(
         stdout.contains("unsupported: 1"),
         "premise: the figure is the thing being explained, got: {stdout}",
     );
     assert!(
-        stderr.contains("minecraft:oak_sign"),
+        stderr.contains("minecraft:standing_sign"),
         "the entry behind the figure must be named, got: {stderr}",
     );
     assert!(
@@ -1100,7 +1232,7 @@ fn the_unsupported_figure_names_the_entry_and_the_reason() {
         "and the reason with it, since the three have three different repairs, got: {stderr}",
     );
     assert!(
-        stderr.contains("it spells the block `minecraft:standing_sign`"),
+        stderr.contains("it spells the block `minecraft:oak_sign`"),
         "the reason must end on what this edition calls the block, got: {stderr}",
     );
 }
@@ -1109,7 +1241,7 @@ fn the_unsupported_figure_names_the_entry_and_the_reason() {
 fn naming_the_entry_does_not_move_the_rows() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let clean = one_slot_source(tmp.path(), "clean.crn", "cobblestone");
-    let named = one_slot_source(tmp.path(), "javaonly.crn", "oak_sign");
+    let named = one_slot_source(tmp.path(), "javaonly.crn", "potted_poppy");
     let (_, clean_out, _) = info_raw(&clean, "bedrock");
     let (_, named_out, named_err) = info_raw(&named, "bedrock");
     let labels: Vec<String> = stdout_rows(&clean_out)
@@ -1120,10 +1252,14 @@ fn naming_the_entry_does_not_move_the_rows() {
         labels,
         [
             "registry compatibility",
+            "inferred range",
             "edition portability",
+            "respelled",
             "buildable targets",
             "intended targets",
             "semantic-sensitive",
+            "recommended test targets",
+            "verified target",
         ],
         "premise: these are the rows, got: {clean_out}",
     );
@@ -1133,11 +1269,11 @@ fn naming_the_entry_does_not_move_the_rows() {
         "naming an entry must not add a row, got: {named_out}",
     );
     assert!(
-        !named_out.contains("oak_sign"),
+        !named_out.contains("potted_poppy"),
         "the id belongs on stderr with the other notes, got: {named_out}",
     );
     assert!(
-        named_err.contains("oak_sign"),
+        named_err.contains("potted_poppy"),
         "premise: it is on stderr, got: {named_err}",
     );
 }
@@ -1146,7 +1282,7 @@ fn naming_the_entry_does_not_move_the_rows() {
 fn an_entry_is_named_even_when_no_target_was_weighed() {
     // A floor above every version skips them all, leaving the portability count the only report.
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let src = one_slot_source(tmp.path(), "floored.crn", "oak_sign");
+    let src = one_slot_source(tmp.path(), "floored.crn", "potted_poppy");
     let body = std::fs::read_to_string(&src).expect("read the probe source back");
     let floored = body.replace(
         "@cairn 2026.06\n",
@@ -1163,7 +1299,7 @@ fn an_entry_is_named_even_when_no_target_was_weighed() {
     // Premise: the floor skipped every version, so nothing else named it.
     assert_stream(&stderr, &[]);
     assert!(
-        stderr.contains("minecraft:oak_sign"),
+        stderr.contains("minecraft:potted_poppy"),
         "the count is the only report left, so it has to name the entry: {stderr}",
     );
 }
@@ -1171,18 +1307,18 @@ fn an_entry_is_named_even_when_no_target_was_weighed() {
 #[test]
 fn the_json_row_names_exactly_what_its_count_counts() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let src = one_slot_source(tmp.path(), "javaonly.crn", "oak_sign");
+    let src = one_slot_source(tmp.path(), "bedrockspelling.crn", "standing_sign");
     let axes = info_json_at(&src, "java,bedrock");
-    let bedrock = portability_entry(&axes, "bedrock");
-    let entries = bedrock["unsupported_entries"]
+    let java = portability_entry(&axes, "java");
+    let entries = java["unsupported_entries"]
         .as_array()
         .expect("unsupported_entries is a JSON array");
     assert_eq!(
         entries.len() as u64,
-        bedrock["unsupported"].as_u64().expect("a count"),
-        "the list and the figure count the same entries, got: {bedrock}",
+        java["unsupported"].as_u64().expect("a count"),
+        "the list and the figure count the same entries, got: {java}",
     );
-    assert_eq!(entries[0]["id"], "minecraft:oak_sign");
+    assert_eq!(entries[0]["id"], "minecraft:standing_sign");
     assert_eq!(entries[0]["reason"], "absent_from_edition");
     let aliases = entries[0]["aliases"]
         .as_array()
@@ -1190,28 +1326,63 @@ fn the_json_row_names_exactly_what_its_count_counts() {
     let alias = aliases
         .first()
         .and_then(serde_json::Value::as_str)
-        .expect("Bedrock has this block under another name");
-    let (_, _, stderr) = info_raw(&src, "bedrock");
+        .expect("Java has this block under another name");
+    assert_eq!(alias, "minecraft:oak_sign");
+    let (_, _, stderr) = info_raw(&src, "java");
     assert!(
         stderr.contains(&format!("it spells the block `{alias}`")),
         "the note and the JSON must offer the same id, got: {stderr}",
     );
-    let java = portability_entry(&axes, "java");
-    assert_eq!(java["unsupported"], 0);
+    let bedrock = portability_entry(&axes, "bedrock");
+    assert_eq!(bedrock["unsupported"], 0);
     assert!(
-        java["unsupported_entries"]
+        bedrock["unsupported_entries"]
             .as_array()
             .expect("every row carries the key")
             .is_empty(),
-        "Java has the block, so its list is empty rather than absent: {java}",
+        "Bedrock has the block, so its list is empty rather than absent: {bedrock}",
     );
-    assert_eq!(java["degraded"], 0);
+    assert_eq!(bedrock["degraded"], 0);
     assert!(
-        java["degraded_entries"]
+        bedrock["degraded_entries"]
             .as_array()
             .expect("every row carries the key")
             .is_empty(),
-        "Java loses nothing here, so its list is empty rather than absent: {java}",
+        "Bedrock loses nothing here, so its list is empty rather than absent: {bedrock}",
+    );
+}
+
+#[test]
+fn a_block_only_the_other_edition_has_is_counted_with_the_reason_its_pack_gives() {
+    const REASON: &str =
+        "the border block, which Bedrock uses to wall players in; Java has no such block";
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = one_slot_source(tmp.path(), "bedrockonly.crn", "border_block");
+    let axes = info_json_at(&src, "java,bedrock");
+    let java = portability_entry(&axes, "java");
+    assert_eq!(java["unsupported"], 1);
+    assert_eq!(
+        java["unsupported_entries"],
+        json!([{
+            "id": "minecraft:border_block",
+            "reason": "no_counterpart",
+            "detail": REASON,
+        }]),
+    );
+    let bedrock = portability_entry(&axes, "bedrock");
+    assert_eq!(bedrock["unsupported_entries"], json!([]));
+    let (_, _, stderr) = info_raw(&src, "java");
+    assert_eq!(
+        stderr.lines().take(2).collect::<Vec<_>>(),
+        [
+            "note: what `unsupported: 1` counts on java:".to_owned(),
+            format!(
+                "  note: `minecraft:border_block` — only the other edition has the block: \
+                 {REASON} — bind the slot to a block this edition has, or build for the other \
+                 edition"
+            ),
+        ],
+        "the note and the JSON give the same reason, got: {stderr}",
     );
 }
 
@@ -1254,6 +1425,11 @@ fn the_degraded_figure_names_the_entry_and_what_it_lost() {
         assert!(!dropped.is_empty(), "got: {entry}");
         for one in dropped {
             assert_eq!(one["key"], "shape", "got: {entry}");
+            assert_eq!(
+                one["mc_versions"],
+                json!(SHAPELESS),
+                "the versions that lose it, oldest first: {entry}",
+            );
             let value = one["value"].as_str().expect("the value that was asked for");
             assert_ne!(
                 value, "straight",
@@ -1305,13 +1481,12 @@ fn the_degraded_notes_and_the_build_share_one_wording() {
         figure,
         "one line per entry, counted against the header's own figure: {stderr}",
     );
+    let versions = SHAPELESS.join(", ");
     assert_eq!(
         named[0],
         format!(
-            "  note: `minecraft:spruce_stairs[facing=north,half=bottom,shape=outer_left]` — {}",
-            degradation_detail(&DroppedIntent::Shape {
-                value: "outer_left".to_owned(),
-            }),
+            "  note: `minecraft:spruce_stairs[facing=north,half=bottom,shape=outer_left]` — \
+             {NO_SHAPE} ({versions})",
         ),
         "got: {stderr}",
     );
@@ -1330,7 +1505,13 @@ fn the_degraded_notes_and_the_build_share_one_wording() {
     }
     let from_build: Vec<String> = from_build
         .iter()
-        .map(|(entry, details)| format!("  note: `{entry}` — {}", details.join("; ")))
+        .map(|(entry, details)| {
+            let details: Vec<String> = details
+                .iter()
+                .map(|d| format!("{d} ({versions})"))
+                .collect();
+            format!("  note: `{entry}` — {}", details.join("; "))
+        })
         .collect();
     assert_eq!(
         named, from_build,
@@ -1374,7 +1555,7 @@ fn a_source_info_refuses_prints_no_rows_at_all() {
 #[test]
 fn an_unsupported_entry_is_a_figure_not_a_gate() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let src = one_slot_source(tmp.path(), "javaonly.crn", "oak_sign");
+    let src = one_slot_source(tmp.path(), "javaonly.crn", "potted_poppy");
     let out = Command::new(cargo_bin())
         .args(["info", src.to_str().unwrap(), "--editions", "bedrock"])
         .output()
@@ -1391,7 +1572,7 @@ fn an_unsupported_entry_is_a_figure_not_a_gate() {
         "the text row must carry the same figure the JSON does, got: {stdout}",
     );
     assert!(
-        stdout.contains("buildable targets:       Bedrock: none"),
+        stdout.contains("buildable targets:         Bedrock: none"),
         "the buildable row reports too, got: {stdout}",
     );
 }
@@ -1414,7 +1595,7 @@ fn a_walkway_path_material_reaches_the_portability_row() {
          site duo:\n\
          \x20\x20place id=a use=hut theme=t at=origin\n\
          \x20\x20place id=b use=hut theme=t east_of=a gap=2\n\
-         \x20\x20connect a.entry to b.entry path=@oak_sign\n",
+         \x20\x20connect a.entry to b.entry path=@potted_poppy\n",
     )
     .expect("write walkway source");
 
@@ -1423,7 +1604,7 @@ fn a_walkway_path_material_reaches_the_portability_row() {
         "bedrock",
         "1.21.60",
         &tmp.path().join("out"),
-        "minecraft:oak_sign",
+        "minecraft:potted_poppy",
         (15, 35),
     );
 

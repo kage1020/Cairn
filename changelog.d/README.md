@@ -6,7 +6,9 @@ heading conflict with one another on every merge; twenty PRs that each add their
 do.
 
 This covers the root CHANGELOG.md only. `editors/vscode/CHANGELOG.md` is the extension's own and
-is still edited by hand.
+is still edited by hand, under `## [Unreleased]`. The release renames that heading to the version
+it ships, or writes a section saying the extension did not change, since the registries show that
+file as the version's notes.
 
 ## Writing one
 
@@ -56,8 +58,9 @@ The `Changelog` workflow runs `changelog.py pr` on every PR. It reports, all at 
   a `README.md` or `README.<lang>.md` directly inside it does not);
 - a fragment that is empty, does not start on its first line with a `- ` item, has an item with
   nothing after its scope, or has a line that is neither an item nor indented under one;
-- an issue or PR number, as `#123` or as a link to an issue or PR. Say what changed, so a reader
-  need not open GitHub to learn what a line means;
+- an issue or PR number, as `#123` (after a word too, as in `owner/repo#123`), as `GH-123`, or as
+  a link to an issue or PR. Say what changed, so a reader need not open GitHub to learn what a line
+  means;
 - an entry scoped to `ci` alone, which has no entry of its own, as release-plz skips the group;
 - a title with `!` and no `breaking` fragment added by this PR, or one added and no `!`;
 - a line CHANGELOG.md gains or loses, except in the release PR, which `github-actions[bot]` opens

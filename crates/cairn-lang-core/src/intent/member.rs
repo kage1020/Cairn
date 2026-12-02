@@ -1,18 +1,20 @@
 //! Named member of an Intent IR, the rich member of `spec/architecture`
 //! "The Intent IR is rich and carries invariants".
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{Value, ValueKind};
+use crate::ast::{Arg, Value, ValueKind};
+use crate::edition::Edition;
 use crate::error::Span;
 
-use super::{AssertIr, LogicBinding, MemberRole};
+use super::{AssertIr, LogicBinding, MemberAddress, MemberRole};
 
 /// One named member produced by lowering a body statement.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Member {
     /// Explicit `id=` value, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -20,6 +22,10 @@ pub struct Member {
     /// Explicit `class=` grouping, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
+    /// Where it stands in its `struct` or `def` body; `None` on a `site` row, on an actuator patch
+    /// and on a member nested under one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<MemberAddress>,
     /// What kind of member this is; unknown keywords are [`MemberRole::Other`].
     pub role: MemberRole,
     /// Explicit `mat_slot=` slot name, if any; [`Self::read_slot`] says whether it is read.
@@ -34,14 +40,17 @@ pub struct Member {
     /// `-> VALUE` tail at the end of the line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binding: Option<Value>,
-    /// `key=value` attributes the fields above did not consume.
+    /// `key=value` attributes the fields above did not consume and that name no blockstate.
+    pub arguments: Arguments,
+    /// The blockstate keys the line writes, those [`MemberRole::state_arguments`] names.
     pub intent_state: IntentState,
-    /// Per-edition resolved blockstate; `None` until the member is `Lifted`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolved_state: Option<ResolvedState>,
     /// Nested body indented under this member.
     #[serde(default, skip_serializing_if = "MemberBody::is_empty")]
     pub children: MemberBody,
+    /// The edition of the `@edition` guard the member's line stands under, if any
+    /// (`spec/versioning-editions` "An `@edition` guard holds the escape hatch").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edition_guard: Option<Edition>,
     /// Byte range of the member's own line, children excluded.
     #[serde(skip)]
     pub span: Span,
@@ -58,10 +67,45 @@ impl Member {
             .map(|slot| slot.name.as_str())
     }
 
+    /// The def name this line's `use=` writes, or `None` when it writes none or no label.
+    #[must_use]
+    pub fn used_def(&self) -> Option<&str> {
+        self.arguments
+            .get("use")
+            .and_then(|written| written.value.as_label_str())
+    }
+
+    /// The value the line writes for `key=`, blockstate or not; a hoisted key is not here.
+    #[must_use]
+    pub fn written(&self, key: &str) -> Option<&ValueWithSpan> {
+        self.arguments
+            .get(key)
+            .or_else(|| self.intent_state.get(key))
+    }
+
+    /// Whether it is a `fill` that writes `fluid=`, which pours in the `fluids` phase instead of
+    /// painting a material (`spec/compilation` "Phase evaluation").
+    #[must_use]
+    pub fn pours_fluid(&self) -> bool {
+        matches!(self.role, MemberRole::Fill) && self.written("fluid").is_some()
+    }
+
+    /// Every `key=value` [`Self::written`] answers for, in source order.
+    pub fn written_fields(&self) -> impl Iterator<Item = (&str, &ValueWithSpan)> {
+        let mut fields: Vec<(&str, &ValueWithSpan)> = self
+            .arguments
+            .iter()
+            .chain(self.intent_state.iter())
+            .map(|(key, value)| (key.as_str(), value))
+            .collect();
+        fields.sort_by_key(|(_, value)| value.span.start);
+        fields.into_iter()
+    }
+
     /// Read `key=` as a non-negative `u32`, or `None`.
     #[must_use]
     pub fn nonneg_u32(&self, key: &str) -> Option<u32> {
-        match &self.intent_state.get(key)?.value.kind {
+        match &self.written(key)?.value.kind {
             ValueKind::Int(v) if *v >= 0 => u32::try_from(*v).ok(),
             _ => None,
         }
@@ -70,7 +114,7 @@ impl Member {
     /// Read `key=` as a bare identifier, or `None`.
     #[must_use]
     pub fn ident_value(&self, key: &str) -> Option<&str> {
-        match &self.intent_state.get(key)?.value.kind {
+        match &self.written(key)?.value.kind {
             ValueKind::Ident(name) => Some(name.as_str()),
             _ => None,
         }
@@ -117,27 +161,94 @@ impl MemberRole {
                 BodyKind::Geometry,
                 Self::Floor
                 | Self::Walls
+                | Self::Fill
                 | Self::Door
                 | Self::Window
                 | Self::Roof
                 | Self::Stair
+                | Self::Beam
+                | Self::Column
+                | Self::Arch
                 | Self::Level
                 | Self::PressurePlate
-                | Self::Circuit,
+                | Self::Lever
+                | Self::Button
+                | Self::Daylight
+                | Self::Observer
+                | Self::Lamp
+                | Self::Piston
+                | Self::Dispenser
+                | Self::Chest
+                | Self::Trapdoor
+                | Self::NoteBlock
+                | Self::Sign
+                | Self::Bed
+                | Self::Painting
+                | Self::ItemFrame
+                | Self::ArmorStand
+                | Self::Villager
+                | Self::Trade
+                | Self::TextDisplay
+                | Self::BlockDisplay
+                | Self::ItemDisplay
+                | Self::Hologram
+                | Self::Spawn
+                | Self::Repeater
+                | Self::Comparator
+                | Self::RedstoneTorch
+                | Self::RedstoneDust
+                | Self::Circuit
+                | Self::RawBlock
+                | Self::RawFill
+                | Self::RawRepeat
+                | Self::Place,
             )
             | (BodyKind::Site, Self::Place | Self::Connect) => true,
-            (BodyKind::Geometry, Self::Place | Self::Connect)
+            (BodyKind::Geometry, Self::Connect)
             | (
                 BodyKind::Site,
                 Self::Floor
                 | Self::Walls
+                | Self::Fill
                 | Self::Door
                 | Self::Window
                 | Self::Roof
                 | Self::Stair
+                | Self::Beam
+                | Self::Column
+                | Self::Arch
                 | Self::Level
                 | Self::PressurePlate
-                | Self::Circuit,
+                | Self::Lever
+                | Self::Button
+                | Self::Daylight
+                | Self::Observer
+                | Self::Lamp
+                | Self::Piston
+                | Self::Dispenser
+                | Self::Chest
+                | Self::Trapdoor
+                | Self::NoteBlock
+                | Self::Sign
+                | Self::Bed
+                | Self::Painting
+                | Self::ItemFrame
+                | Self::ArmorStand
+                | Self::Villager
+                | Self::Trade
+                | Self::TextDisplay
+                | Self::BlockDisplay
+                | Self::ItemDisplay
+                | Self::Hologram
+                | Self::Spawn
+                | Self::Repeater
+                | Self::Comparator
+                | Self::RedstoneTorch
+                | Self::RedstoneDust
+                | Self::Circuit
+                | Self::RawBlock
+                | Self::RawFill
+                | Self::RawRepeat,
             )
             | (_, Self::Other(_)) => false,
         }
@@ -149,13 +260,46 @@ impl MemberRole {
         match self {
             Self::Floor => "floor",
             Self::Walls => "walls",
+            Self::Fill => "fill",
             Self::Door => "door",
             Self::Window => "window",
             Self::Roof => "roof",
             Self::Stair => "stair",
+            Self::Beam => "beam",
+            Self::Column => "column",
+            Self::Arch => "arch",
             Self::Level => "level",
             Self::PressurePlate => "pressure_plate",
+            Self::Lever => "lever",
+            Self::Button => "button",
+            Self::Daylight => "daylight",
+            Self::Observer => "observer",
+            Self::Lamp => "lamp",
+            Self::Piston => "piston",
+            Self::Dispenser => "dispenser",
+            Self::Chest => "chest",
+            Self::Trapdoor => "trapdoor",
+            Self::NoteBlock => "note_block",
+            Self::Sign => "sign",
+            Self::Bed => "bed",
+            Self::Painting => "painting",
+            Self::ItemFrame => "item_frame",
+            Self::ArmorStand => "armor_stand",
+            Self::Villager => "villager",
+            Self::Trade => "trade",
+            Self::TextDisplay => "text_display",
+            Self::BlockDisplay => "block_display",
+            Self::ItemDisplay => "item_display",
+            Self::Hologram => "hologram",
+            Self::Spawn => "spawn",
+            Self::Repeater => "repeater",
+            Self::Comparator => "comparator",
+            Self::RedstoneTorch => "redstone_torch",
+            Self::RedstoneDust => "redstone_dust",
             Self::Circuit => "circuit",
+            Self::RawBlock => "raw_block",
+            Self::RawFill => "raw_fill",
+            Self::RawRepeat => "raw_repeat",
             Self::Place => "place",
             Self::Connect => "connect",
             Self::Other(keyword) => keyword,
@@ -204,12 +348,12 @@ impl MemberBody {
     }
 }
 
-/// Raw `key=value` attributes attached to a [`Member`], in source order.
+/// The blockstate `key=value` attributes a [`Member`]'s line writes, in source order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct IntentState {
     /// Attributes in source order.
-    pub fields: IndexMap<String, ValueWithSpan>,
+    fields: IndexMap<String, ValueWithSpan>,
 }
 
 impl IntentState {
@@ -217,6 +361,11 @@ impl IntentState {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Record `key=value`, a key of its member's [`MemberRole::state_arguments`].
+    pub(super) fn insert(&mut self, key: String, value: ValueWithSpan) {
+        self.fields.insert(key, value);
     }
 }
 
@@ -228,9 +377,37 @@ impl Deref for IntentState {
     }
 }
 
-impl DerefMut for IntentState {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.fields
+/// The `key=value` attributes a [`Member`]'s line writes that name no blockstate, in source order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Arguments {
+    /// Attributes in source order.
+    fields: IndexMap<String, ValueWithSpan>,
+}
+
+impl Arguments {
+    /// Construct an empty argument list.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record `key=value`, a key no [`MemberRole::state_arguments`] of its member names.
+    pub(crate) fn insert(&mut self, key: String, value: ValueWithSpan) {
+        self.fields.insert(key, value);
+    }
+
+    /// Drop `key`, keeping the others in source order.
+    pub(super) fn remove(&mut self, key: &str) {
+        self.fields.shift_remove(key);
+    }
+}
+
+impl Deref for Arguments {
+    type Target = IndexMap<String, ValueWithSpan>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.fields
     }
 }
 
@@ -254,6 +431,18 @@ impl ValueWithSpan {
     }
 }
 
+/// `args` keyed by name; a repeated key keeps its last value.
+pub(crate) fn args_to_map(args: &[Arg]) -> IndexMap<String, ValueWithSpan> {
+    let mut map = IndexMap::with_capacity(args.len());
+    for arg in args {
+        map.insert(
+            arg.key.clone(),
+            ValueWithSpan::from_value(arg.value.clone()),
+        );
+    }
+    map
+}
+
 /// An identifier or string hoisted out of a member's arguments, with where it was written.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -265,24 +454,84 @@ pub struct Label {
     pub span: Span,
 }
 
-/// Resolved, per-edition blockstate for a [`Member`]; always empty for now.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(transparent)]
-pub struct ResolvedState {
-    /// Resolved state fields in source-stable order.
-    pub fields: IndexMap<String, ValueWithSpan>,
+/// A key whose label value a member keeps in a field of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LabelKey {
+    /// `id=`.
+    Id,
+    /// `class=`.
+    Class,
+    /// `mat_slot=`.
+    MatSlot,
 }
 
-impl Deref for ResolvedState {
-    type Target = IndexMap<String, ValueWithSpan>;
+impl LabelKey {
+    /// The label key spelled `key`.
+    pub(crate) fn of(key: &str) -> Option<Self> {
+        match key {
+            "id" => Some(Self::Id),
+            "class" => Some(Self::Class),
+            "mat_slot" => Some(Self::MatSlot),
+            _ => None,
+        }
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.fields
+    /// The label `member` holds under this key.
+    pub(crate) fn read(self, member: &Member) -> Option<&str> {
+        match self {
+            Self::Id => member.id.as_deref(),
+            Self::Class => member.class.as_deref(),
+            Self::MatSlot => member.mat_slot.as_ref().map(|slot| slot.name.as_str()),
+        }
+    }
+
+    /// Put `label` in `member`'s field for this key.
+    pub(crate) fn write(self, member: &mut Member, label: Label) {
+        match self {
+            Self::Id => member.id = Some(label.name),
+            Self::Class => member.class = Some(label.name),
+            Self::MatSlot => member.mat_slot = Some(label),
+        }
+    }
+
+    /// Empty `member`'s field for this key.
+    pub(crate) fn clear(self, member: &mut Member) {
+        match self {
+            Self::Id => member.id = None,
+            Self::Class => member.class = None,
+            Self::MatSlot => member.mat_slot = None,
+        }
     }
 }
 
-impl DerefMut for ResolvedState {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.fields
+/// Where one `key=value` of a member goes, whether its line or an edit writes it
+/// (`spec/blockstate` "`intent_state` and `resolved_state`").
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Destination {
+    /// The field of a [`LabelKey`], holding the value as a label.
+    Label(LabelKey, Label),
+    /// The member's [`IntentState`].
+    State,
+    /// The member's [`Arguments`].
+    Argument,
+}
+
+/// Where `key=value` goes on a member of `role`.
+pub(crate) fn destination(role: &MemberRole, key: &str, value: &ValueWithSpan) -> Destination {
+    if let Some(label_key) = LabelKey::of(key)
+        && let Some(name) = value.value.as_label_str()
+    {
+        return Destination::Label(
+            label_key,
+            Label {
+                name: name.to_owned(),
+                span: value.span.clone(),
+            },
+        );
+    }
+    if role.state_arguments().contains(&key) {
+        Destination::State
+    } else {
+        Destination::Argument
     }
 }

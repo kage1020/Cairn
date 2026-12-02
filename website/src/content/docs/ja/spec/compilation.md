@@ -7,21 +7,26 @@ title: "4. コンパイルモデル"
 コマンドは、順番を気にせず並べて書けます。コンパイラが各コマンドをフェーズに振り分け、フェーズを次の決まった順番で評価します。
 
 ```
-massing     floor / walls / volume
-envelope    roof / stair
-openings    door / window
-fixtures    sign / painting / frame / bed / センサー / アクチュエーター
+massing     floor / walls / fill / column
+envelope    roof / stair / beam
+openings    door / window / arch
+fixtures    sign / bed / chest / trapdoor / note_block / センサー / アクチュエーター / Tier 0 の部品 /
+            painting / item_frame / armor_stand / villager / trade / display / hologram / spawn /
+            本体の place
+fluids      fill fluid= / water
 logic_synth レッドストーンの合成: Logic IR → Netlist IR (Edition Cell の選択を含む)
-logic_place セルの配置 → Placement IR
-logic_route Placement IR 上での配線、遅延の挿入、交差の合法化。遅延が確定
-raw         エスケープハッチ
+logic_place 床下へのパッド、ライザー、セルの配置 → Placement IR
+logic_route Placement IR 上での配線、遅延の挿入、合法化。遅延が確定
+raw         raw_block / raw_fill / raw_repeat (エスケープハッチ)
 ```
 
-ただし、今のところすべての行が動くわけではありません。`volume`、`sign`、`painting`、`frame`、`bed`、`raw` はまだキーワードではなく、どれも `E_UNKNOWN_KEYWORD` として拒否されるので、ブロックを置くフェーズは `massing`、`envelope`、`openings`、`fixtures` の 4 つで、`fixtures` に属するのは `pressure_plate` だけです。また、`cairn compile` は 3 つの `logic_*` フェーズを実行しないので、`logic` 行を書いても成果物にレッドストーンは置かれません。これらのフェーズを実行できるのは `cairn synth --experimental-logic-synth` だけです。
+水を含めるブロックを置いてから水を注げるよう、`fill` は `mat_slot=` を書けば `massing`、`fluid=` を書けば `fluids` に属します ([ブロックステート §6.3](/ja/spec/blockstate/#63-waterlogged))。`theme` のセレクタ行が割り当てる部位はメンバーのもので、メンバーのフェーズで作ります ([マテリアルとテーマ](/ja/spec/materials-themes/#セレクタのバインディング))。`walls` メンバーの隅柱は `massing` で、`door` や `window` の枠はすべての開口を切り抜いたあとの `openings` で作ります。
+
+ただし、今のところすべての行が動くわけではありません。`water` はまだキーワードではなく、`E_UNKNOWN_KEYWORD` として拒否されるので、ブロックを置くフェーズは `massing`、`envelope`、`openings`、`fixtures`、`fluids`、`raw` の 6 つで、`fixtures` に属するのは `sign`、`bed`、`chest`、`trapdoor`、`note_block`、`door` 以外のすべてのセンサーとアクチュエーター、Tier 0 の部品 ([レッドストーン §14.1](/ja/spec/redstone/#tier-0-の部品))、エンティティ ([エンティティ §8.1](/ja/spec/entities/#81-2-つの段階))、そして本体に置く `def` ([コンポーネント・編集・複数建築 §9.1.1](/ja/spec/components-editing-sites/#911-本体に置く-def)) です ([マテリアルとテーマ §7.4](/ja/spec/materials-themes/#74-生のブロック))。3 つの `logic_*` フェーズは、各 struct の回路を、`circuit` 行が基準面の下に確保した層に敷きます。そこはほかのどのフェーズもブロックを置かない場所なので、これらのフェーズは `raw` を含むほかのすべてのフェーズが残した struct を読み、どのフェーズともボクセルを取り合いません。
 
 `roof` の後に書いた `window` も、壁の開口として切り抜かれます。ソース上の順番がメンバーの意味を決めることはありません。成果物の内容も同じで、ソース上の順番には左右されません ([§4.8](#48-同一フェーズ内の衝突とパレット))。ボクセルを共有しない 2 つのメンバーを入れ替えても、ボクセルだけでなく、パレットの番号付けを含めた `BlockArray` 全体が変わりません。
 
-`circuit` は配線のための領域を確保するだけで、ボクセルを書かないので、どのフェーズにも属しません。3 つの `logic_*` フェーズが `fixtures` の後にあるのは、センサーとアクチュエーターを 3D 空間に配置するまで、ポートの座標が決まらないからです ([レッドストーン](/ja/spec/redstone/))。
+`circuit` は回路を敷く層を確保するだけで、自分ではボクセルを書かないので、どのフェーズにも属しません。3 つの `logic_*` フェーズが `fixtures` の後にあるのは、センサーとアクチュエーターを 3D 空間に配置するまで、ポートの座標が決まらないからです。`fluids` の後にあるのは、水が届いた配線を押し流すからです ([レッドストーン](/ja/spec/redstone/))。
 
 後勝ちになるのは **同じフェーズの中での局所的な上書き** だけで、`raw` は常に最後に評価します。同じフェーズの中で別々のメンバーが 1 つのボクセルを取り合う場合も、同じ規則で決着し、そのことを報告します ([§4.8](#48-同一フェーズ内の衝突とパレット))。
 
@@ -51,6 +56,8 @@ cairn compile build.crn --edition bedrock --target 1.21.40
 
 `--edition` は必須で、`--target` だけを指定すると拒否されます。同じ「1.21」でも、Java と Bedrock では意味が違います。Java の DataVersion と Bedrock の block_version にも関係はありません。
 
+ファイル形式はターゲットに含まれません。`--structure-format` は Java の形式のどれかを選び、書き出すファイルを変えますが、block array とロックファイルは変えません ([§12.1](/ja/spec/ecosystem-interop/#121-順方向の変換))。
+
 ## 4.3 切妻屋根のボクセル規則
 
 `roof kind=gable [overhang=N] mat_slot=...` は、棟で向かい合わせに出会う 2 つの階段の斜面になります。
@@ -61,7 +68,7 @@ cairn compile build.crn --edition bedrock --target 1.21.40
 
 階段の系統でも、独自のブロックステートを持つ割り当ての場合は、id はそのまま使い、ステートは屋根の形状が決めた値で置き換えて、`W_DEFERRED_MEMBER` を出します。軒に置く `stair kind=stairs` も同じ材質の規則に従いますが、ステートは自分の引数から取ります。
 
-その引数は `facing=out | in`、`half=top | bottom`、`shape=straight | outer_left | outer_right` で、どれも裸の識別子です。既定値はそれぞれ `out`、`top`、`straight` です。一覧にない識別子は `E_INVALID_MEMBER` になり、その階段は作られません。識別子ではない形の値 (`half="bottom"`、`facing=1`) は読み取れない値として扱います。階段はそのキーの既定値で作られ、その値は `W_IGNORED_ARGUMENT` として報告されます。階段が別の理由で拒否された場合も、この値は報告されます。その際は、どちらにしても階段は作られないという注記が付きます ([Lint §11.3](/ja/spec/lint/#113-エラーと警告の区分))。
+その引数は `facing=out | in`、`half=top | bottom`、`shape=straight | inner_left | inner_right | outer_left | outer_right` で、どれも裸の識別子です。既定値はそれぞれ `out`、`top`、`straight` です。`shape=` の値は階段の 5 つの形で、Java には書いたとおりに書き出します。階段の `shape` ステートを持たない Bedrock のバージョンでは `straight` 以外の形は落ち、その階段はまっすぐに描かれ、`W_INTENT_DEGRADED` が報告されます ([§10.7](/ja/spec/versioning-editions/#107-java--bedrock-の可搬性))。一覧にない識別子は `E_INVALID_MEMBER` になり、その階段は作られません。識別子ではない形の値 (`half="bottom"`、`facing=1`) は読み取れない値として扱います。階段はそのキーの既定値で作られ、その値は `W_IGNORED_ARGUMENT` として報告されます。階段が別の理由で拒否された場合も、この値は報告されます。その際は、どちらにしても階段は作られないという注記が付きます ([Lint §11.3](/ja/spec/lint/#113-エラーと警告の区分))。
 
 **棟の向き。** 棟は、敷地 (footprint) の長いほうの水平軸に沿って走ります。正方形の敷地 (`size=WxW`) では `x` 軸を選び、東西方向の棟になります。
 
@@ -127,7 +134,7 @@ struct が lowering される体積は、自分で書くものではなく、導
 ```
 Dims.x = size.W + 2 × overhang
 Dims.z = size.H + 2 × overhang
-Dims.y = 1 + wall_top + roof_extra
+Dims.y = void + max(1 + wall_top + roof_extra, imported)
 ```
 
 それぞれの項が数えるのは、実際にブロックを置くメンバーだけです。
@@ -136,12 +143,14 @@ Dims.y = 1 + wall_top + roof_extra
 - `wall_top`: `mat_slot=` が解決できる walls の `N + height` のうち、最大の値。`N` はそれを囲む level のオフセットで、本体に直接書いた場合は `0` です。
 - `roof_extra`: 種類ごとの寄与 ([§4.3](#43-切妻屋根のボクセル規則)–[§4.6](#46-陸屋根のボクセル規則)) のうち、最大のもの。
 - `1`: どの struct にもある基準面。
+- `imported`: `origin=imported` の生のメンバーが指す最も高い段 (その `raw_repeat` の最後のコピーも含み、`N` はそれを囲む level のオフセット) に 1 を足した値 ([マテリアルとテーマ §7.4](/ja/spec/materials-themes/#74-生のブロック))。そういうメンバーがなければ `0` です。
+- `void`: struct のロジックが回路を敷くときに、`circuit` 行が基準面の下に確保する層の数。ほかのすべての行はその分だけ上がり、`site` に置いた `def` はその分だけ原点が下がります ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。回路を敷かないときは `0` です。
 
-`level` の中のメンバーも、この 3 つの項すべてに、level のオフセットを含めて数えます。`walls height=3` を本体に直接書けば `Dims.y = 4` ですが、同じ walls を `level y=5` の下に書くと `Dims.y = 9` (`1 + 5 + 3`) になります。
+`level` の中のメンバーも、どの項にも、level のオフセットを含めて数えます。`walls height=3` を本体に直接書けば `Dims.y = 4` ですが、同じ walls を `level y=5` の下に書くと `Dims.y = 9` (`1 + 5 + 3`) になります。
 
-**すべての種類のメンバーが、0 以外のオフセットで lowering できるわけではありません。** `walls` / `door` / `window` / `stair` / `pressure_plate` は、`N` を自分の形状を測る基準として読みます。`floor` と `roof` は struct に 1 つしかない面で、持ち上げた `level` の下に書いたものが何を作るかは将来の拡張のために予約しています。そのため、`N > 0` の `level y=N` の下に書くと `W_DEFERRED_MEMBER` を出し、ブロックを生成しません。
+**すべての種類のメンバーが、0 以外のオフセットで lowering できるわけではありません。** `walls` / `door` / `window` / `stair` / `beam` / `column` / `arch` / `chest` / `trapdoor` / `note_block` / `sign` / `bed` / すべてのセンサーとアクチュエーター / Tier 0 の部品 / すべてのエンティティ / `hologram` / `fill` / `raw_block` / `raw_fill` は、`raw_repeat` の下にあってもなくても、`N` を自分の形状を測る基準として読みます。ただし開口の上に渡す `beam` は、その開口の `level` が決める位置に置きます。`floor` と `roof` は struct に 1 つしかない面で、持ち上げた `level` の下に書いたものが何を作るかは将来の拡張のために予約しています。そのため、`N > 0` の `level y=N` の下に書くと `W_DEFERRED_MEMBER` を出し、ブロックを生成しません。
 
-**ブロックを置かないメンバーは、体積も決めません。** `N > 0` の `level y=N` の下に書いた屋根の `overhang=` は敷地を広げず、その高さも `Dims.y` を上げません。`level y=0` の下に書いた屋根は描かれるので、本体に書いた屋根と同じように敷地を広げ、`Dims.y` も上げます。メンバーが脱落するどの場合も同じです。`kind=` のない `roof` や `slope_to=` のない `shed` は敷地を広げず、材質が解決できない `walls` は `Dims.y` を上げません。
+**ブロックを置かないメンバーは、体積も決めません。** `N > 0` の `level y=N` の下に書いた屋根の `overhang=` は敷地を広げず、その高さも `Dims.y` を上げません。`level y=0` の下に書いた屋根は描かれるので、本体に書いた屋根と同じように敷地を広げ、`Dims.y` も上げます。メンバーが脱落するどの場合も同じです。`kind=` のない `roof`、`slope_to=` のない `shed`、`footprint=` か `bounds=` が取る 1 つの値以外を書いた `roof` ([エンティティ §8.2](/ja/spec/entities/#82-アンカーの規約)) は敷地を広げず、材質が解決できない `walls` は `Dims.y` を上げません。
 
 ただし、材質による脱落が起きるのは `walls` だけで、`roof` には起きません。`mat_slot=` が解決できない屋根は、自分の既定の材質を代わりに使って描かれるからです。テーマのない struct を見ると、この違いがよく分かります。壁は作られず、高さも占めませんが、その上の `roof kind=gable` は描かれ、壁がまったくない場合と同じ位置に載ります。
 
@@ -149,7 +158,7 @@ Dims.y = 1 + wall_top + roof_extra
 
 ## 4.8 同一フェーズ内の衝突とパレット
 
-フェーズが異なるメンバー同士では、フェーズの順番で決まります。`walls` を貫く `door` は massing の後の openings なので、壁に穴が開くのは狙いどおりです。同じフェーズの中で 2 つのメンバーを区別するのはソース上の順番だけで、[§4.1](#41-フェーズ評価) はこれを「同じフェーズの中での局所的な上書き」として認めています。
+フェーズが異なるメンバー同士では、フェーズの順番で決まります。`walls` にはめ込む `door` は massing の後の openings なので、壁のセルをドアが占めるのは狙いどおりです。同じフェーズの中で 2 つのメンバーを区別するのはソース上の順番だけで、[§4.1](#41-フェーズ評価) はこれを「同じフェーズの中での局所的な上書き」として認めています。
 
 この上書きは、作者が同じメンバーを書き直すことを想定したものです。たまたま敷地が重なっただけのメンバー同士は事情が違います。この場合、コンパイラは最後の書き込みを残し、両方のメンバー名と、入れ替わったボクセルの数を示す `W_PHASE_CONFLICT` を出します。ビルドの結果は変わりません。動かせる 1 行が結果を左右していることを、作者に知らせるためのものです。
 
@@ -157,6 +166,10 @@ Dims.y = 1 + wall_top + roof_extra
 
 - 値が変わらないセル。たとえば、同じ材質の `walls` 2 つが共通の行で重なる場合です。
 - メンバーが自分自身の上に書く場合。たとえば、`window` の `repeat=` / `step=` で複製した窓同士が重なる場合です。
+
+セルの値は、そのブロックと、ブロックがブロックエンティティに持つものです ([エンティティ §8.1](/ja/spec/entities/#81-2-つの段階))。そのため、同じ木の看板 2 つが 1 つのセルで異なる文字を持てば衝突し、警告はブロックエンティティが入れ替わったことを伝えます。
+
+`hinge` を導出する `door` は、組み上げる蝶番の側で判定します。蝶番の側は、すべての開口を切り抜いたあとで決まります ([ブロックステート §6.1](/ja/spec/blockstate/#61-既定では導出し上書きで昇格する))。1 つの開口に立つ 2 つの `door` は、どちらの行が先でも、組み上げるブロックが異なるときに衝突します。ドアの 2 つのセルのうち 1 つを開口が占めると、またはベッドの 2 つのセルのうち 1 つを設備が占めると、半分だけのドアやベッドが残り、ゲームはそれを取り除きます。警告はそのことも伝えます。
 
 **パレット** は、評価する本体 (`struct`、`def`、それらを実体化する各 `place`) ごとにあり、書き込みの履歴ではなく、*決まった並べ方を持つ集合* です。パレットにはその本体に含まれるブロックを並べ、並び順は 1 通りに固定されます。スロット `0` は空気で、それ以外は `(id, properties)` の昇順に並べます。
 
@@ -167,7 +180,7 @@ Dims.y = 1 + wall_top + roof_extra
 ここから 2 つの規則が導かれます。どちらの規則も、この番号付けが `.nbt`、`cairn info` のエントリごとの行、`resolved_ir_hash` にまで影響するために必要です。
 
 - 最後の 1 ボクセルが後のフェーズで覆われた材質は**削除**し、残りのスロットを詰めて番号を振り直します。そうしなければ、「どちらのメンバーが上書きされたか」だけが異なる 2 つのソースが、同じビルドに対して別々の成果物を生むことになります。
-- ボクセルを共有しない 2 つのメンバーの間には、順序を付けません。完成した格子がどちらの行が先かに左右されない以上、成果物も左右されてはなりません。これが §4.1 の冒頭で約束したことで、ボクセルだけでなくバイト列についての約束です。それを実現するのがソートです。パレットは完成した格子だけから導くので、格子を変えないソースの並べ替えは `BlockArray` 全体を変えません。
+- ボクセルを共有しない 2 つのメンバーの間には、順序を付けません。完成した格子がどちらの行が先かに左右されない以上、成果物も左右されてはなりません。これが §4.1 の冒頭で約束したことで、ボクセルだけでなくバイト列についての約束です。それを実現するのがソートです。パレットは完成した格子だけから導くので、格子を変えないソースの並べ替えは `BlockArray` 全体を変えません。本体の `members` の記録も、各メンバーが持つ最初のセルの順に同じように並べるので ([ブロックステート §6.2](/ja/spec/blockstate/#62-intent_state-と-resolved_state))、やはり変わりません。
 
 ソートの対象は解決済みのステートです。ソース上の位置、メンバーの id、フェーズ、ブロックを置いた順番のどれも参照しないという意味で、エディションやバージョンが変わっても安定しています。ただし、2 つのターゲットが同じパレットを持つという意味ではありません。そこに並ぶ id 自体が、ターゲットごとに同じとは限らないからです。
 

@@ -94,6 +94,20 @@ const SYNTACTIC_FIXTURES: &[(&str, Source)] = &[
         ),
     ),
     (
+        "E_EDIT_UNKNOWN_KEY",
+        Source::WithPrologue(
+            "struct s size=5x5\n  floor mat_slot=floor\n\
+             \nedit floor[0] set height=3\n",
+        ),
+    ),
+    (
+        "E_EDIT_UNMATCHED",
+        Source::WithPrologue(
+            "struct s size=5x5\n  floor mat_slot=floor\n\
+             \nedit floor[1] set mat_slot=wall\n",
+        ),
+    ),
+    (
         "E_INVALID_REQUIRES",
         Source::Whole(
             "@requires version<1.20\n\
@@ -106,8 +120,28 @@ const SYNTACTIC_FIXTURES: &[(&str, Source)] = &[
         Source::WithPrologue("struct nul size=3x3\n  floor mat_slot=floor\n"),
     ),
     (
+        "E_INVALID_SITE_NAME",
+        Source::WithPrologue(
+            "def hut size=3x3:\n  floor id=floor mat_slot=floor\n\n\
+             site aux:\n  place id=a use=hut theme=t at=origin\n",
+        ),
+    ),
+    (
         "E_MISSING_MATERIAL",
         Source::WithPrologue("struct s size=5x5\n  walls class=outer height=3\n"),
+    ),
+    (
+        "E_SEMANTIC_IN_EDITION_GUARD",
+        Source::WithPrologue(
+            "struct s size=5x5\n  @edition java\n    walls class=outer mat_slot=wall height=3\n",
+        ),
+    ),
+    (
+        "E_NBT_OUTSIDE_EDITION_GUARD",
+        Source::WithPrologue(
+            "struct s size=5x5\n  walls class=outer mat_slot=wall height=3\n  \
+             armor_stand at=2,1,2 nbt={Invisible:1b}\n",
+        ),
     ),
     (
         "E_MISPLACED_BINDING",
@@ -130,6 +164,18 @@ const SYNTACTIC_FIXTURES: &[(&str, Source)] = &[
     (
         "E_UNKNOWN_ARGUMENT",
         Source::WithPrologue("struct s size=5x5\n  walls clas=outer mat_slot=wall height=3\n"),
+    ),
+    (
+        // Whole, so the row joins the theme the struct binds; a theme binds `trim=` on `walls`.
+        "E_UNKNOWN_ARGUMENT",
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\n\
+             theme t:\n  slot wall -> @cobblestone\n  \
+             window[class=small] -> trim=@spruce_log\n\n\
+             struct s size=5x5\n  \
+             walls mat_slot=wall height=3\n  \
+             window class=small side=front offset=1 y=1 size=1x1 mat_slot=wall\n",
+        ),
     ),
     (
         // A bare value beside the keys, which `spec/syntax` "Lexical" forbids.

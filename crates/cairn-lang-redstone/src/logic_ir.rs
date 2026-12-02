@@ -1,13 +1,12 @@
-//! Logic IR: the edition-neutral, zero-delay signal DAG the synth pass builds from sensor,
-//! actuator and `logic` bindings. Nodes are in topological order, so a cycle is not encodable.
-
-use std::fmt;
-use std::marker::PhantomData;
+//! Logic IR: the edition-neutral signal DAG, without ticks, the synth pass builds from sensor,
+//! actuator and `logic` bindings. Nodes are in topological order, so a cycle is not encodable; a
+//! `latch` or `counter` keeps its feedback inside its gate.
 
 use cairn_lang_core::ast::DottedRef;
 use cairn_lang_core::error::Span;
+use cairn_lang_core::logic_library::StageCount;
 use indexmap::IndexMap;
-use serde::de::{self, MapAccess, Visitor};
+use serde::de;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -21,7 +20,7 @@ pub enum SignalRef {
     Gate(u32),
 }
 
-/// Boolean primitive a [`GateNode`] represents, with its operands inline.
+/// Primitive a [`GateNode`] represents, with its operands and stage count inline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -45,28 +44,28 @@ pub enum GateKind {
         /// Sole operand.
         a: SignalRef,
     },
-    /// `xor(a, b)`. Reserved: no surface syntax produces it.
+    /// `a xor b`.
     Xor2 {
         /// Left operand.
         a: SignalRef,
         /// Right operand.
         b: SignalRef,
     },
-    /// `nand(a, b)`. Reserved: no surface syntax produces it.
+    /// `a nand b`.
     Nand2 {
         /// Left operand.
         a: SignalRef,
         /// Right operand.
         b: SignalRef,
     },
-    /// `nor(a, b)`. Reserved: no surface syntax produces it.
+    /// `a nor b`.
     Nor2 {
         /// Left operand.
         a: SignalRef,
         /// Right operand.
         b: SignalRef,
     },
-    /// `mux(sel=..., a=..., b=...)`. Reserved: no surface syntax produces it.
+    /// `mux(sel=…, a=…, b=…)`.
     Mux {
         /// Select operand — chooses between `a` and `b`.
         sel: SignalRef,
@@ -75,10 +74,48 @@ pub enum GateKind {
         /// Value forwarded when `sel` is high.
         b: SignalRef,
     },
+    /// `latch(set=…, reset=…)`.
+    Latch {
+        /// Turns the latch on.
+        set: SignalRef,
+        /// Turns the latch off, winning over `set`.
+        reset: SignalRef,
+    },
+    /// `delay(a, stages)`.
+    Delay {
+        /// Sole operand.
+        a: SignalRef,
+        /// Stages `a` is delayed by.
+        stages: StageCount,
+    },
+    /// `pulse(a, stages)`.
+    Pulse {
+        /// Sole operand.
+        a: SignalRef,
+        /// Stages the pulse lasts at most.
+        stages: StageCount,
+    },
+    /// `edge_rising(a)`.
+    EdgeRising {
+        /// Sole operand.
+        a: SignalRef,
+    },
+    /// `edge_falling(a)`.
+    EdgeFalling {
+        /// Sole operand.
+        a: SignalRef,
+    },
+    /// `counter(a, stages)`.
+    Counter {
+        /// Sole operand, counted as it turns on.
+        a: SignalRef,
+        /// Times `a` turns on between two toggles.
+        stages: StageCount,
+    },
 }
 
 impl GateKind {
-    /// Passes each operand of this gate to `sink`, `sel` first for `Mux`.
+    /// Passes each operand of this gate to `sink`, `sel` first for `Mux` and `set` for `Latch`.
     pub fn each_input(self, mut sink: impl FnMut(SignalRef)) {
         match self {
             Self::And2 { a, b }
@@ -89,20 +126,29 @@ impl GateKind {
                 sink(a);
                 sink(b);
             }
-            Self::Not { a } => sink(a),
+            Self::Not { a }
+            | Self::Delay { a, .. }
+            | Self::Pulse { a, .. }
+            | Self::EdgeRising { a }
+            | Self::EdgeFalling { a }
+            | Self::Counter { a, .. } => sink(a),
             Self::Mux { sel, a, b } => {
                 sink(sel);
                 sink(a);
                 sink(b);
             }
+            Self::Latch { set, reset } => {
+                sink(set);
+                sink(reset);
+            }
         }
     }
 }
 
-/// One combinational gate in the DAG of [`LogicIr::nodes`].
+/// One gate in the DAG of [`LogicIr::nodes`], a combinational primitive or a macro.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GateNode {
-    /// Boolean primitive this node computes, with its operands inline.
+    /// Primitive this node computes, with its operands and stage count inline.
     pub kind: GateKind,
     /// Byte range of the enclosing `logic` line; the AST has no per-expression spans.
     #[serde(skip)]
@@ -161,38 +207,6 @@ pub(crate) fn serialize_signal_defs<S: Serializer, V: Serialize>(
         map.serialize_entry(&name.to_string(), value)?;
     }
     map.end()
-}
-
-/// Reads `signal_defs` back from the object [`serialize_signal_defs`] writes, refusing a name
-/// given twice.
-pub(crate) fn deserialize_signal_defs<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<IndexMap<DottedRef, V>, D::Error> {
-    struct DefsVisitor<V>(PhantomData<V>);
-
-    impl<'de, V: Deserialize<'de>> Visitor<'de> for DefsVisitor<V> {
-        type Value = IndexMap<DottedRef, V>;
-
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("an object keyed by dotted signal name")
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut defs = IndexMap::new();
-            while let Some((name, value)) = map.next_entry::<String, V>()? {
-                let dotted =
-                    dotted_ref_from_segments(name.split('.').map(str::to_owned).collect())?;
-                if defs.insert(dotted, value).is_some() {
-                    return Err(de::Error::custom(format_args!(
-                        "`signal_defs` names `{name}` twice, and a signal has one definition"
-                    )));
-                }
-            }
-            Ok(defs)
-        }
-    }
-
-    deserializer.deserialize_map(DefsVisitor(PhantomData))
 }
 
 /// Reads back a [`DottedRef`] written as its list of segments.
@@ -280,7 +294,7 @@ pub struct Scoped<T> {
     pub scopes: Vec<ScopedEntry<T>>,
 }
 
-// Not derived: the derive would require `T: Default`, which `PlacementIr` lacks.
+// Not derived: the derive would require `T: Default`, which `CircuitLayout` lacks.
 impl<T> Default for Scoped<T> {
     fn default() -> Self {
         Self { scopes: Vec::new() }

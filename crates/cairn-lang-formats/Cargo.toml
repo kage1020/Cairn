@@ -12,11 +12,15 @@ authors.workspace = true
 [dependencies]
 cairn-lang-core.workspace = true
 cairn-lang-nbt.workspace = true
+cairn-lang-redstone.workspace = true
 flate2.workspace = true
 indexmap.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
 
 [lints]
 workspace = true

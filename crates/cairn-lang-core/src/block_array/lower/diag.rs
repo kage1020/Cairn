@@ -1,11 +1,8 @@
-//! Findings about a body or member lowering skips, and about a scope
-//! with no theme to paint with.
+//! Findings about a body lowering skips, and about a scope with no theme to paint with.
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
-use crate::intent::{DefIr, Member, MemberRole, StructIr};
-
-use crate::block_array::args::diag_deferred_member_reason;
+use crate::intent::{DefIr, StructIr};
 
 /// Which lowering entry point produced this body: what is voxelised, not what was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,10 +45,16 @@ pub(super) fn diag_no_theme_bound_generic(
         notes: vec![
             DiagnosticNote {
                 span: None,
-                message: "a `floor` is left air; no `walls` is built or takes up rows, so no \
-                          `door` or `window` is cut; a `roof` is built from its default block, \
-                          and so is an eave `stair` or `pressure_plate` that still fits the \
-                          shorter structure"
+                message: "a `floor` is left air and a `fill` with a `mat_slot=` paints none \
+                          of its box; no `walls` is built or takes up rows, so no `door` or \
+                          `window` is cut and no `beam` laid; a `roof` is built from its default \
+                          block, and so is an eave `stair`, `column`, `arch`, `pressure_plate`, \
+                          `button`, `chest`, `trapdoor`, `sign` or `bed` that still fits the \
+                          shorter structure; any other sensor or actuator, a `note_block`, a \
+                          `raw_block` and a `raw_fill` need no theme and are built where the \
+                          shorter structure still holds them; a `place` builds nothing of a \
+                          `def` of the file, and a def of the furniture library from the \
+                          library's theme"
                     .to_owned(),
             },
             DiagnosticNote {
@@ -81,12 +84,4 @@ pub(super) fn diag_def_no_size(def: &DefIr) -> Diagnostic {
         }],
         data: None,
     }
-}
-
-pub(super) fn diag_deferred_member(member: &Member) -> Diagnostic {
-    let role = MemberRole::keyword(&member.role);
-    diag_deferred_member_reason(
-        member,
-        &format!("`{role}` is not yet handled by block-array lowering"),
-    )
 }

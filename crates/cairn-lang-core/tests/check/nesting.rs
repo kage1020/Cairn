@@ -5,6 +5,12 @@ use cairn_lang_core::{Diagnostic, DiagnosticCode, Severity};
 
 use crate::common::{PRELUDE, diagnose, of_code, one_of_code, slice};
 
+/// The note every finding of the pass ends with.
+const NOT_GONE: &str = "these members are not gone: they still take a theme binding, and any \
+                        `-> sig.NAME` tail, `logic` line, or binding under `opened_by=`, \
+                        `powered_by=`, `lit_by=`, or `fired_by=` still reaches redstone \
+                        synthesis. What they do not produce is blocks";
+
 /// The advice note, the one without a span; the `declared here` note quotes the same keyword.
 fn advice(diag: &Diagnostic) -> &str {
     diag.notes.iter().find(|n| n.span.is_none()).map_or_else(
@@ -62,15 +68,25 @@ fn a_member_nested_under_a_geometry_member_is_reported() {
         "`walls` does not group members: the 1 member indented under it produces no blocks",
     );
     assert_eq!(slice(&src, &d), "door id=d side=front at=center");
-    assert!(
-        advice(&d).contains("level"),
-        "the advice should point at the one construct that does group members, got: {}",
-        advice(&d),
-    );
-    assert!(
-        d.notes.iter().any(|n| n.message.contains("redstone")),
-        "a note should say what the members still take part in, got: {:#?}",
-        d.notes,
+    let notes: Vec<(Option<&str>, &str)> = d
+        .notes
+        .iter()
+        .map(|n| (n.span.clone().map(|span| &src[span]), n.message.as_str()))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            (
+                Some("walls class=outer mat_slot=wall height=3"),
+                "`walls` declared here"
+            ),
+            (
+                None,
+                "only `level y=N` groups members inside a `struct` or `def` body — move these out \
+                 to the enclosing body, or into a `level`",
+            ),
+            (None, NOT_GONE),
+        ],
     );
 }
 
@@ -206,7 +222,26 @@ fn a_level_inside_a_level_is_reported_by_check_not_left_to_lowering() {
 #[test]
 fn a_level_without_a_usable_offset_is_reported() {
     // No value position reads a `-`, so `y=-3` fails in the parser.
-    for y in ["", " y=abc", " y=99999999999", " y=plain"] {
+    for (y, reason) in [
+        ("", "`level` has no `y=` offset"),
+        (
+            " y=abc",
+            "the `level`'s `y=` is identifier `abc`, not a row",
+        ),
+        (
+            " y=99999999999",
+            "the `level`'s `y=` is integer `99999999999`, not a row",
+        ),
+        (
+            " y=plain",
+            "the `level`'s `y=` is identifier `plain`, not a row",
+        ),
+        (
+            " y=1,2,3",
+            "the `level`'s `y=` is coordinate `1,2,3`, not a row",
+        ),
+    ] {
+        let advice_verb = if y.is_empty() { "add" } else { "write" };
         let src = format!(
             "{PRELUDE}struct s size=5x5\n  floor mat_slot=floor\n  \
              level{y}\n    walls class=outer mat_slot=wall height=3\n"
@@ -214,10 +249,20 @@ fn a_level_without_a_usable_offset_is_reported() {
         let d = one_of_code(&src, DiagnosticCode::UnsupportedNesting);
         assert_eq!(
             d.primary,
-            "`level` has no `y=` offset to place its children at: the 1 member indented under it produces no blocks",
+            format!(
+                "{reason} to place its children at: the 1 member indented under it produces no \
+                 blocks"
+            ),
             "for `level{y}`",
         );
-        assert!(advice(&d).contains("y=N"), "for `level{y}`");
+        assert_eq!(
+            advice(&d),
+            format!(
+                "{advice_verb} `y=N`, where N is a non-negative integer height above the body's \
+                 floor"
+            ),
+            "for `level{y}`",
+        );
     }
 }
 
@@ -282,10 +327,26 @@ mod lowering {
 
     use cairn_lang_core::{lower, parse, resolve};
 
-    use crate::common::{PRELUDE, lowered, solid_cells};
+    use crate::common::{PRELUDE, lowered, state_at};
+
+    /// The ids in the two cells a `door side=front at=center` stands in on `struct s size=5x5`.
+    fn front_door_cells(source: &str) -> [String; 2] {
+        let built = lowered(source);
+        let array = &built.structures["struct::s"];
+        [1, 2].map(|y| state_at(array, 2, y, 4).id.clone())
+    }
+
+    /// The id of the front wall's cell beside the door, at `y=1`.
+    fn front_wall_id(source: &str) -> String {
+        state_at(&lowered(source).structures["struct::s"], 1, 1, 4)
+            .id
+            .clone()
+    }
+
+    const DOOR: [&str; 2] = ["minecraft:oak_door", "minecraft:oak_door"];
 
     #[test]
-    fn a_nested_door_cuts_no_opening() {
+    fn a_nested_door_sets_no_door_block_into_the_wall() {
         let flat = format!(
             "{PRELUDE}struct s size=5x5\n  floor mat_slot=floor\n  \
          walls class=outer mat_slot=wall height=3\n  \
@@ -296,32 +357,19 @@ mod lowering {
          walls class=outer mat_slot=wall height=3\n    \
          door id=d side=front at=center\n"
         );
-        let flat_solid = solid_cells(&lowered(&flat).structures["struct::s"]);
-        let nested_solid = solid_cells(&lowered(&nested).structures["struct::s"]);
-        assert!(
-            nested_solid > flat_solid,
-            "the nested door should cut nothing, so the wall stays solid: \
-         flat={flat_solid} nested={nested_solid}",
-        );
+        assert_eq!(front_door_cells(&flat), DOOR);
+        let wall = front_wall_id(&nested);
+        assert_eq!(front_door_cells(&nested), [wall.clone(), wall]);
     }
 
     #[test]
-    fn a_door_under_a_level_still_cuts_its_opening() {
-        let flat = format!(
-            "{PRELUDE}struct s size=5x5\n  floor mat_slot=floor\n  \
-         walls class=outer mat_slot=wall height=3\n  \
-         door id=d side=front at=center\n"
-        );
+    fn a_door_under_a_level_still_stands_in_its_opening() {
         let levelled = format!(
             "{PRELUDE}struct s size=5x5\n  floor mat_slot=floor\n  \
          walls class=outer mat_slot=wall height=3\n  \
          level y=0\n    door id=d side=front at=center\n"
         );
-        assert_eq!(
-            solid_cells(&lowered(&levelled).structures["struct::s"]),
-            solid_cells(&lowered(&flat).structures["struct::s"]),
-            "a `level` body reaches the build, so the opening is cut either way",
-        );
+        assert_eq!(front_door_cells(&levelled), DOOR);
     }
 
     #[test]
@@ -383,4 +431,94 @@ mod lowering {
             "the nested member's `mat_slot=` should still resolve through the theme",
         );
     }
+}
+
+/// A finding as its code, the text it points at, its primary, and its notes with their spans.
+type Nested<'a> = (
+    &'static str,
+    &'a str,
+    &'a str,
+    Vec<(Option<&'a str>, &'a str)>,
+);
+
+#[test]
+fn a_raw_repeat_reads_the_raw_members_under_it_and_reports_any_other_line() {
+    let src = "theme plain:\n  slot floor -> @oak_planks\n  slot wall -> @cobblestone\n\n\
+               struct s size=5x5\n  floor mat_slot=floor\n  \
+               raw_repeat count=2 step=1,0,0\n    raw_block mat=minecraft:stone at=0,1,0\n    \
+               walls mat_slot=wall height=3\n    raw_repeat count=2 step=0,1,0\n      \
+               raw_block mat=minecraft:stone at=1,1,1\n    \
+               raw_fill mat=minecraft:stone from=0,1,1 to=0,1,2\n      \
+               raw_block mat=minecraft:stone at=2,1,2\n";
+    let diags = diagnose(src);
+    let found: Vec<Nested<'_>> = diags
+        .iter()
+        .map(|d| {
+            let notes = d
+                .notes
+                .iter()
+                .map(|n| (n.span.clone().map(|span| &src[span]), n.message.as_str()))
+                .collect();
+            (d.code.as_str(), slice(src, d), d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "E_UNSUPPORTED_NESTING",
+                "walls mat_slot=wall height=3",
+                "`raw_repeat` writes again only the `raw_block` and `raw_fill` lines under it, \
+                 not a `walls`: the 1 member indented under it produces no blocks",
+                vec![
+                    (
+                        Some("raw_repeat count=2 step=1,0,0"),
+                        "`raw_repeat` declared here"
+                    ),
+                    (
+                        None,
+                        "move the `walls` out of the `raw_repeat`, to the body that holds the \
+                         `raw_repeat`",
+                    ),
+                    (None, NOT_GONE),
+                ],
+            ),
+            (
+                "E_UNSUPPORTED_NESTING",
+                "raw_repeat count=2 step=0,1,0\n      raw_block mat=minecraft:stone at=1,1,1",
+                "`raw_repeat` writes again only the `raw_block` and `raw_fill` lines under it, \
+                 not a `raw_repeat`: the 1 member indented under it produces no blocks",
+                vec![
+                    (
+                        Some("raw_repeat count=2 step=1,0,0"),
+                        "`raw_repeat` declared here"
+                    ),
+                    (
+                        None,
+                        "move the `raw_repeat` out of the `raw_repeat`, to the body that holds \
+                         the `raw_repeat`",
+                    ),
+                    (None, NOT_GONE),
+                ],
+            ),
+            (
+                "E_UNSUPPORTED_NESTING",
+                "raw_block mat=minecraft:stone at=2,1,2",
+                "`raw_fill` does not group members: the 1 member indented under it produces no \
+                 blocks",
+                vec![
+                    (
+                        Some("raw_fill mat=minecraft:stone from=0,1,1 to=0,1,2"),
+                        "`raw_fill` declared here",
+                    ),
+                    (
+                        None,
+                        "only `level y=N` groups members inside a `struct` or `def` body — move \
+                         these out to the enclosing body, or into a `level`",
+                    ),
+                    (None, NOT_GONE),
+                ],
+            ),
+        ],
+    );
 }
