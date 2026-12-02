@@ -117,8 +117,7 @@ fn a_comment_after_the_value_is_still_a_comment() {
     assert_eq!(codes(&format!("@cairn 2026.6 # $ ~\n{BODY}")), []);
 }
 
-/// An unterminated quote runs to end of line. tree-sitter reads this `#` as a comment; the two
-/// parsers disagree here.
+/// An unterminated quote runs to end of line.
 #[test]
 fn a_comment_inside_an_unterminated_quote_is_part_of_the_value() {
     let source = format!("@cairn 2026.6 \"draft # note\n{BODY}");
@@ -130,13 +129,51 @@ fn a_comment_inside_an_unterminated_quote_is_part_of_the_value() {
     assert_eq!(codes(&source), [DiagnosticCode::InvalidCairnVersion]);
 }
 
+/// A closed quote is a token, as is a compound with the quoted strings it holds, so what they
+/// hold is never stray.
+#[test]
+fn a_tab_inside_a_quote_is_part_of_the_value() {
+    let source = format!("@cairn 2026.6 \"dr\taft\"\n{BODY}");
+    let module = parse(&source).expect("the quote is the value's to judge");
+    let Header::Cairn { version, .. } = &module.headers[0] else {
+        panic!("expected a `@cairn` header, got {:?}", module.headers);
+    };
+    assert_eq!(version.as_str(), "2026.6 \"dr\taft\"");
+    assert_eq!(codes(&source), [DiagnosticCode::InvalidCairnVersion]);
+
+    for (header, raw) in [
+        (
+            "@requires version>=1.21 \"a\tb\"\n",
+            "version>=1.21 \"a\tb\"",
+        ),
+        ("@requires feature={a:'\t'}\n", "feature={a:'\t'}"),
+    ] {
+        let source = format!("{header}{BODY}");
+        let module = parse(&source).expect("the quote is the value's to judge");
+        let Header::Requires { requirement, .. } = &module.headers[0] else {
+            panic!("expected a `@requires` header, got {:?}", module.headers);
+        };
+        assert_eq!(requirement.as_str(), raw, "{header:?}");
+        assert_eq!(
+            codes(&source),
+            [DiagnosticCode::InvalidRequires],
+            "{header:?}"
+        );
+    }
+}
+
 #[test]
 fn the_same_stretch_anywhere_else_is_refused() {
     for source in [
         // Whitespace other than a space.
         "@cairn 2026.6\tdraft\ntheme t:\n  slot wall -> @stone\n",
+        "@cairn 2026.6 a\u{a0}b\ntheme t:\n  slot wall -> @stone\n",
         // A tab inside a stretch the lexer refused.
         "@cairn 2026.6 \"dr\taft\ntheme t:\n  slot wall -> @stone\n",
+        // And after a closed quote.
+        "@cairn 2026.6 \"draft\"\tx\ntheme t:\n  slot wall -> @stone\n",
+        // And between closed quotes, which pair left to right.
+        "@cairn 2026.6 \"a\"\t\"b\"\ntheme t:\n  slot wall -> @stone\n",
         // Not a raw value at all.
         "theme t:\n  slot wall -> @st$one\n",
         // `@intended_targets` re-reads its value as tokens.
