@@ -248,6 +248,41 @@ fn a_write_the_world_refuses_names_the_folder_and_its_fix() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_scratch_file_the_world_refuses_is_named_with_the_file_it_is_for() {
+    let (saves, structure, world) = world_and_cottage();
+    let namespace = saves
+        .path()
+        .join(&world)
+        .join("generated")
+        .join("minecraft");
+    fs::create_dir_all(&namespace).expect("make the namespace folder");
+    std::os::unix::fs::symlink("/proc", namespace.join("structures")).expect("symlink");
+    let target = structure_at(&world, "structures", "minecraft", &["cottage.nbt"]);
+    let scratch = structure_at(&world, "structures", "minecraft", &["cottage.nbt.tmp"]);
+    let reason = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(saves.path().join(&scratch))
+        .expect_err("refused");
+    let run = saves.install(&[&structure, "--world", &world]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error[E_WORLD_UNWRITABLE]: creating scratch file `{}` for structure file `{}`: \
+                 {reason}\n  fix: make `{world}` writable, with room for the files, then install \
+                 again\n",
+                scratch.display(),
+                target.display(),
+            )
+        )
+    );
+}
+
 #[test]
 fn a_dry_run_says_where_each_file_would_go_and_writes_nothing() {
     let (saves, structure, world) = world_and_cottage();

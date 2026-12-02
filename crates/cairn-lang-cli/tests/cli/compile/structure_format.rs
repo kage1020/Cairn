@@ -2,12 +2,13 @@
 //! same whichever is picked.
 
 use std::fs;
+use std::path::Path;
 use std::process::Output;
 
 use cairn_lang_formats::litematic::read_litematic;
 use cairn_lang_formats::schem::read_schem;
 
-use crate::common::{Fixture, cairn};
+use crate::common::{Fixture, cairn, cairn_in};
 
 /// A struct, and a site of two placements joined by a walkway.
 const YARD: &str = "theme t:\n  slot wall -> @cobblestone\n\n\
@@ -164,11 +165,16 @@ fn a_site_named_after_a_struct_collides_only_as_one_litematic() {
     }
 
     let litematic = Fixture::new(&source);
-    let out = litematic.out();
-    let result = cairn(
-        "compile",
+    let source_path = litematic.source();
+    let dir = source_path.parent().expect("the source has a directory");
+    // Two directories below one already there, both of which the refused compile removes.
+    fs::create_dir(dir.join("a")).expect("make the directory already there");
+    let out = Path::new("a").join("b").join("c");
+    let result = cairn_in(
+        dir,
         &[
-            litematic.source().to_str().expect("utf-8 path"),
+            "compile",
+            "s.crn",
             "--edition",
             "java",
             "--target",
@@ -179,20 +185,26 @@ fn a_site_named_after_a_struct_collides_only_as_one_litematic() {
             "litematic",
         ],
     );
-    assert_eq!(result.status.code(), Some(1));
     assert_eq!(
-        String::from_utf8_lossy(&result.stderr),
-        format!(
-            "error: output filename `{}` collides between scopes `struct::yard` and \
-             `site::yard`\n  note: rename the site or the struct, or compile with \
-             `--structure-format nbt`, which writes the site as a file per placement\n",
-            out.join("yard.litematic").display(),
+        (result.code, result.stdout.as_str(), result.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error: output filename `{}` collides between scopes `struct::yard` and \
+                 `site::yard`\n  note: rename the site or the struct, or compile with \
+                 `--structure-format nbt`, which writes the site as a file per placement\n",
+                out.join("yard.litematic").display(),
+            )
         ),
     );
-    assert!(
-        litematic.artifacts().is_empty(),
-        "{:?}",
-        litematic.artifacts()
+    assert_eq!(litematic.artifacts(), Vec::<String>::new());
+    assert_eq!(
+        fs::read_dir(dir.join("a"))
+            .expect("the directory already there stays")
+            .count(),
+        0,
+        "every directory made for `--out` is removed",
     );
 }
 

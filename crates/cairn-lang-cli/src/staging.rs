@@ -67,6 +67,44 @@ impl fmt::Display for CommitFailure {
     }
 }
 
+/// Which half of staging failed, so the message names the path the system refused.
+#[derive(Debug, Clone, Copy)]
+enum StageStep {
+    /// Creating the scratch file.
+    Create,
+    /// Writing the file's bytes to it.
+    Write,
+}
+
+/// A file that could not be staged.
+#[derive(Debug)]
+pub struct StageFailure {
+    kind: Kind,
+    step: StageStep,
+    final_path: PathBuf,
+    source: io::Error,
+}
+
+impl fmt::Display for StageFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            kind,
+            step,
+            final_path,
+            source,
+        } = self;
+        let shown = final_path.display();
+        match step {
+            StageStep::Create => write!(
+                f,
+                "creating scratch file `{}` for {kind} `{shown}`: {source}",
+                Scratch::Staged.of(final_path).display(),
+            ),
+            StageStep::Write => write!(f, "writing {kind} `{shown}`: {source}"),
+        }
+    }
+}
+
 /// A file written beside its destination, waiting to be renamed there.
 struct Staged {
     kind: Kind,
@@ -146,7 +184,8 @@ pub fn blocked_scratch(kind: Kind, final_path: &Path) -> Vec<ScratchBlocked> {
         .into_iter()
         .filter_map(|scratch| {
             let unlookable = match fs::symlink_metadata(&scratch) {
-                // Under a file where a directory should be, the write reports the real fault.
+                // Under a file where a directory should be, a later check or the write reports
+                // the real fault.
                 Err(err) if is_absent(&err) => return None,
                 Ok(_) => None,
                 Err(err) => Some(err),
@@ -176,21 +215,29 @@ impl StagedSet {
     ///
     /// # Errors
     ///
-    /// The I/O failure, after removing the scratch file if this call created it.
+    /// The step that failed, after removing the scratch file if this call created it, or warning
+    /// that it was left behind.
     pub fn stage(
         &mut self,
         final_path: &Path,
         kind: Kind,
         write: impl FnOnce(&mut io::BufWriter<fs::File>) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> Result<(), StageFailure> {
         use std::io::Write as _;
 
         let tmp_path = Scratch::Staged.of(final_path);
+        let failure = |step, source| StageFailure {
+            kind,
+            step,
+            final_path: final_path.to_path_buf(),
+            source,
+        };
         // `create_new` neither truncates an entry there nor follows a symbolic link.
         let created = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&tmp_path)?;
+            .open(&tmp_path)
+            .map_err(|err| failure(StageStep::Create, err))?;
         let result = (|| {
             let mut file = io::BufWriter::new(created);
             write(&mut file)?;
@@ -200,7 +247,7 @@ impl StagedSet {
         })();
         if let Err(err) = result {
             remove_staged(&tmp_path);
-            return Err(err);
+            return Err(failure(StageStep::Write, err));
         }
         self.entries.push(Staged {
             kind,

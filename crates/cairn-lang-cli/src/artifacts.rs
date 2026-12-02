@@ -18,12 +18,23 @@ use cairn_lang_formats::target::PreparedStructure;
 use cairn_lang_formats::write_path::{self, WritePath};
 
 use crate::cli::StructureFormat;
+use crate::folders::{make_folders, remove_folders};
 use crate::lockfile::build_lockfile;
 use crate::name_case::NameCase;
 use crate::report::report_structure_message;
 use crate::staging;
 
-pub(crate) fn prepare_out_dir(file: &Path, requested: Option<&Path>) -> Result<PathBuf, ExitCode> {
+/// The directory `file`'s artifacts go in, made if missing, with each directory made for it, the
+/// outermost first.
+///
+/// # Errors
+///
+/// The exit code once a source with no parent directory and no `--out`, or an `--out` that cannot
+/// be made, is reported.
+pub(crate) fn prepare_out_dir(
+    file: &Path,
+    requested: Option<&Path>,
+) -> Result<(PathBuf, Vec<PathBuf>), ExitCode> {
     let Some(out_dir) = resolve_out_dir(file, requested) else {
         eprintln!(
             "error: source `{}` has no parent directory and --out was not given",
@@ -31,14 +42,17 @@ pub(crate) fn prepare_out_dir(file: &Path, requested: Option<&Path>) -> Result<P
         );
         return Err(ExitCode::from(1));
     };
-    std::fs::create_dir_all(&out_dir).map_err(|err| {
+    let mut made = Vec::new();
+    if let Err(failure) = make_folders(&out_dir, &mut made) {
+        remove_folders(&made);
         eprintln!(
-            "error: cannot create output directory `{}`: {err}",
+            "error: cannot create output directory `{}`: {failure}",
             out_dir.display(),
         );
-        ExitCode::from(1)
-    })?;
-    Ok(out_dir)
+        eprintln!("  note: give `--out` a directory, or a path where one can be created");
+        return Err(ExitCode::from(1));
+    }
+    Ok((out_dir, made))
 }
 
 fn resolve_out_dir(source: &Path, requested: Option<&Path>) -> Option<PathBuf> {
@@ -597,10 +611,11 @@ pub(crate) fn write_artifacts_and_lock(
 ) -> ExitCode {
     let mut staged = staging::StagedSet::default();
     for (path, structure) in prepared {
-        if let Err(err) = staged.stage(path, staging::Kind::Artifact, |file| structure.write(file))
+        if let Err(failure) =
+            staged.stage(path, staging::Kind::Artifact, |file| structure.write(file))
         {
             staged.discard();
-            eprintln!("error: writing `{}`: {err}", path.display());
+            eprintln!("error: {failure}");
             return ExitCode::from(1);
         }
     }
@@ -616,11 +631,11 @@ pub(crate) fn write_artifacts_and_lock(
             return ExitCode::from(1);
         }
     };
-    if let Err(err) = staged.stage(lock_path, staging::Kind::Lockfile, |file| {
+    if let Err(failure) = staged.stage(lock_path, staging::Kind::Lockfile, |file| {
         std::io::Write::write_all(file, lock_body.as_bytes())
     }) {
         staged.discard();
-        eprintln!("error: writing lockfile `{}`: {err}", lock_path.display());
+        eprintln!("error: {failure}");
         return ExitCode::from(1);
     }
 
