@@ -2192,6 +2192,11 @@ static const TSStateId ts_primary_state_ids[STATE_COUNT] = {
   [517] = 511,
 };
 
+static const TSCharacterRange sym_directive_literal_character_set_2[] = {
+  {0, 0x08}, {0x0e, '"'}, {'$', 0x84}, {0x86, 0x9f}, {0xa1, 0x167f}, {0x1681, 0x1fff}, {0x200b, 0x2027}, {0x202a, 0x202e},
+  {0x2030, 0x205e}, {0x2060, 0x2fff}, {0x3001, 0x10ffff},
+};
+
 static bool ts_lex(TSLexer *lexer, TSStateId state) {
   START_LEXER();
   eof = lexer->eof(lexer);
@@ -2201,7 +2206,6 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (lookahead == ' ') SKIP(43);
       if (lookahead == '"') ADVANCE(14);
       if (lookahead == '#') ADVANCE(101);
-      if (lookahead == '\'') ADVANCE(17);
       if (lookahead == '(') ADVANCE(51);
       if (lookahead == ')') ADVANCE(53);
       if (lookahead == '+') ADVANCE(20);
@@ -2229,7 +2233,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 1:
       if (lookahead == ' ') SKIP(1);
-      if (lookahead == '"') ADVANCE(16);
+      if (lookahead == '"') ADVANCE(14);
       if (lookahead == '#') ADVANCE(101);
       if (lookahead == '(') ADVANCE(51);
       if (lookahead == ')') ADVANCE(53);
@@ -2249,7 +2253,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 2:
       if (lookahead == ' ') SKIP(2);
-      if (lookahead == '"') ADVANCE(16);
+      if (lookahead == '"') ADVANCE(14);
       if (lookahead == '#') ADVANCE(101);
       if (lookahead == '-') ADVANCE(58);
       if (lookahead == '@') ADVANCE(46);
@@ -2262,7 +2266,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 3:
       if (lookahead == ' ') SKIP(3);
-      if (lookahead == '"') ADVANCE(13);
+      if (lookahead == '"') ADVANCE(15);
       if (lookahead == '#') ADVANCE(101);
       if (lookahead == '\'') ADVANCE(17);
       if (lookahead == '0') ADVANCE(80);
@@ -2291,7 +2295,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 5:
       if (lookahead == ' ') SKIP(5);
-      if (lookahead == '"') ADVANCE(13);
+      if (lookahead == '"') ADVANCE(15);
       if (lookahead == '#') ADVANCE(101);
       if (lookahead == '\'') ADVANCE(17);
       if (lookahead == '}') ADVANCE(56);
@@ -2323,23 +2327,36 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 9:
       if (lookahead == ' ') SKIP(9);
+      if (lookahead == '"') ADVANCE(89);
       if (lookahead == '#') ADVANCE(101);
-      if (lookahead != 0 &&
-          lookahead != '\t' &&
-          lookahead != '\n' &&
-          lookahead != '\r') ADVANCE(89);
+      if ((!eof && set_contains(sym_directive_literal_character_set_2, 11, lookahead))) ADVANCE(90);
       END_STATE();
     case 10:
       if (lookahead == ' ') ADVANCE(10);
+      if (lookahead == '"') ADVANCE(90);
+      if (lookahead == '\t' ||
+          lookahead == 0x0b ||
+          lookahead == '\f' ||
+          lookahead == 0x85 ||
+          lookahead == 0xa0 ||
+          lookahead == 0x1680 ||
+          (0x2000 <= lookahead && lookahead <= 0x200a) ||
+          lookahead == 0x2028 ||
+          lookahead == 0x2029 ||
+          lookahead == 0x202f ||
+          lookahead == 0x205f ||
+          lookahead == 0x3000) ADVANCE(16);
       if (lookahead != 0 &&
-          lookahead != '\t' &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != '#') ADVANCE(89);
+          (lookahead < '\t' || '\r' < lookahead)) ADVANCE(89);
       END_STATE();
     case 11:
-      if (lookahead == ' ') SKIP(12);
-      if (lookahead == '"') ADVANCE(16);
+      if (lookahead == ' ') ADVANCE(11);
+      if (lookahead == '"') ADVANCE(89);
+      if ((!eof && set_contains(sym_directive_literal_character_set_2, 11, lookahead))) ADVANCE(90);
+      END_STATE();
+    case 12:
+      if (lookahead == ' ') SKIP(13);
+      if (lookahead == '"') ADVANCE(14);
       if (lookahead == '#') ADVANCE(101);
       if (lookahead == ',') ADVANCE(57);
       if (lookahead == '-') ADVANCE(27);
@@ -2353,9 +2370,9 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
           lookahead == '_' ||
           ('a' <= lookahead && lookahead <= 'z')) ADVANCE(100);
       END_STATE();
-    case 12:
-      if (lookahead == ' ') SKIP(12);
-      if (lookahead == '"') ADVANCE(16);
+    case 13:
+      if (lookahead == ' ') SKIP(13);
+      if (lookahead == '"') ADVANCE(14);
       if (lookahead == '#') ADVANCE(101);
       if (lookahead == ',') ADVANCE(57);
       if (lookahead == '-') ADVANCE(27);
@@ -2369,29 +2386,21 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
           lookahead == '_' ||
           ('a' <= lookahead && lookahead <= 'z')) ADVANCE(100);
       END_STATE();
-    case 13:
-      if (lookahead == '"') ADVANCE(84);
-      if (lookahead == '\\') ADVANCE(34);
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r') ADVANCE(13);
-      END_STATE();
     case 14:
-      if (lookahead == '"') ADVANCE(84);
-      if (lookahead == '\\') ADVANCE(15);
+      if (lookahead == '"') ADVANCE(92);
       if (lookahead != 0 &&
           lookahead != '\n' &&
           lookahead != '\r') ADVANCE(14);
       END_STATE();
     case 15:
-      if (lookahead == '"') ADVANCE(92);
-      if (lookahead == '\\') ADVANCE(14);
+      if (lookahead == '"') ADVANCE(84);
+      if (lookahead == '\\') ADVANCE(34);
       if (lookahead != 0 &&
           lookahead != '\n' &&
-          lookahead != '\r') ADVANCE(16);
+          lookahead != '\r') ADVANCE(15);
       END_STATE();
     case 16:
-      if (lookahead == '"') ADVANCE(91);
+      if (lookahead == '"') ADVANCE(90);
       if (lookahead != 0 &&
           lookahead != '\n' &&
           lookahead != '\r') ADVANCE(16);
@@ -2463,7 +2472,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 34:
       if (lookahead == '"' ||
-          lookahead == '\\') ADVANCE(13);
+          lookahead == '\\') ADVANCE(15);
       END_STATE();
     case 35:
       if (lookahead == '\'' ||
@@ -2483,7 +2492,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(37);
       END_STATE();
     case 38:
-      if (('0' <= lookahead && lookahead <= '9')) ADVANCE(90);
+      if (('0' <= lookahead && lookahead <= '9')) ADVANCE(91);
       END_STATE();
     case 39:
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(18);
@@ -2504,7 +2513,6 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (lookahead == ' ') SKIP(43);
       if (lookahead == '"') ADVANCE(14);
       if (lookahead == '#') ADVANCE(101);
-      if (lookahead == '\'') ADVANCE(17);
       if (lookahead == '(') ADVANCE(51);
       if (lookahead == ')') ADVANCE(53);
       if (lookahead == '+') ADVANCE(20);
@@ -2732,26 +2740,34 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
     case 89:
       ACCEPT_TOKEN(sym_directive_literal);
       if (lookahead == ' ') ADVANCE(10);
+      if (lookahead == '"') ADVANCE(90);
+      if (lookahead == '\t' ||
+          lookahead == 0x0b ||
+          lookahead == '\f' ||
+          lookahead == 0x85 ||
+          lookahead == 0xa0 ||
+          lookahead == 0x1680 ||
+          (0x2000 <= lookahead && lookahead <= 0x200a) ||
+          lookahead == 0x2028 ||
+          lookahead == 0x2029 ||
+          lookahead == 0x202f ||
+          lookahead == 0x205f ||
+          lookahead == 0x3000) ADVANCE(16);
       if (lookahead != 0 &&
-          lookahead != '\t' &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != '#') ADVANCE(89);
+          (lookahead < '\t' || '\r' < lookahead)) ADVANCE(89);
       END_STATE();
     case 90:
-      ACCEPT_TOKEN(sym_decimal);
-      if (('0' <= lookahead && lookahead <= '9')) ADVANCE(90);
+      ACCEPT_TOKEN(sym_directive_literal);
+      if (lookahead == ' ') ADVANCE(11);
+      if (lookahead == '"') ADVANCE(89);
+      if ((!eof && set_contains(sym_directive_literal_character_set_2, 11, lookahead))) ADVANCE(90);
       END_STATE();
     case 91:
-      ACCEPT_TOKEN(sym_string);
+      ACCEPT_TOKEN(sym_decimal);
+      if (('0' <= lookahead && lookahead <= '9')) ADVANCE(91);
       END_STATE();
     case 92:
       ACCEPT_TOKEN(sym_string);
-      if (lookahead == '"') ADVANCE(84);
-      if (lookahead == '\\') ADVANCE(34);
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r') ADVANCE(13);
       END_STATE();
     case 93:
       ACCEPT_TOKEN(sym_identifier);
@@ -3428,18 +3444,18 @@ static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [54] = {.lex_state = 1, .reserved_word_set_id = 2},
   [55] = {.lex_state = 1, .reserved_word_set_id = 2},
   [56] = {.lex_state = 1},
-  [57] = {.lex_state = 11, .external_lex_state = 3},
+  [57] = {.lex_state = 12, .external_lex_state = 3},
   [58] = {.lex_state = 1, .reserved_word_set_id = 1},
   [59] = {.lex_state = 1, .reserved_word_set_id = 1},
   [60] = {.lex_state = 3},
   [61] = {.lex_state = 1, .reserved_word_set_id = 1},
   [62] = {.lex_state = 1, .reserved_word_set_id = 1},
   [63] = {.lex_state = 1, .reserved_word_set_id = 1},
-  [64] = {.lex_state = 11},
+  [64] = {.lex_state = 12},
   [65] = {.lex_state = 3},
   [66] = {.lex_state = 1, .external_lex_state = 3},
   [67] = {.lex_state = 3},
-  [68] = {.lex_state = 11, .external_lex_state = 3},
+  [68] = {.lex_state = 12, .external_lex_state = 3},
   [69] = {.lex_state = 1, .external_lex_state = 3},
   [70] = {.lex_state = 1, .reserved_word_set_id = 2},
   [71] = {.lex_state = 1, .external_lex_state = 3, .reserved_word_set_id = 1},
@@ -3559,7 +3575,7 @@ static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [185] = {.lex_state = 0, .external_lex_state = 6},
   [186] = {.lex_state = 0, .external_lex_state = 7},
   [187] = {.lex_state = 0, .external_lex_state = 7},
-  [188] = {.lex_state = 11, .reserved_word_set_id = 1},
+  [188] = {.lex_state = 12, .reserved_word_set_id = 1},
   [189] = {.lex_state = 0, .external_lex_state = 7},
   [190] = {.lex_state = 1, .reserved_word_set_id = 1},
   [191] = {.lex_state = 0, .external_lex_state = 7},
@@ -3608,7 +3624,7 @@ static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [234] = {.lex_state = 0, .external_lex_state = 9},
   [235] = {.lex_state = 0, .external_lex_state = 9},
   [236] = {.lex_state = 1},
-  [237] = {.lex_state = 1},
+  [237] = {.lex_state = 0},
   [238] = {.lex_state = 0, .external_lex_state = 9},
   [239] = {.lex_state = 0, .external_lex_state = 8},
   [240] = {.lex_state = 0, .external_lex_state = 11},
@@ -3651,8 +3667,8 @@ static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [277] = {.lex_state = 0, .external_lex_state = 11},
   [278] = {.lex_state = 1},
   [279] = {.lex_state = 0},
-  [280] = {.lex_state = 1},
-  [281] = {.lex_state = 1},
+  [280] = {.lex_state = 0},
+  [281] = {.lex_state = 0},
   [282] = {.lex_state = 1},
   [283] = {.lex_state = 1},
   [284] = {.lex_state = 0},
@@ -3682,7 +3698,7 @@ static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [308] = {.lex_state = 0},
   [309] = {.lex_state = 0, .external_lex_state = 11},
   [310] = {.lex_state = 0, .external_lex_state = 9},
-  [311] = {.lex_state = 1},
+  [311] = {.lex_state = 0},
   [312] = {.lex_state = 1, .reserved_word_set_id = 1},
   [313] = {.lex_state = 0},
   [314] = {.lex_state = 0, .external_lex_state = 9},
@@ -3730,7 +3746,7 @@ static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [356] = {.lex_state = 0},
   [357] = {.lex_state = 0},
   [358] = {.lex_state = 0, .external_lex_state = 13},
-  [359] = {.lex_state = 1},
+  [359] = {.lex_state = 0},
   [360] = {.lex_state = 0, .external_lex_state = 11},
   [361] = {.lex_state = 0, .external_lex_state = 3},
   [362] = {.lex_state = 0, .external_lex_state = 11},
@@ -3969,7 +3985,6 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_slot] = ACTIONS(1),
     [anon_sym_LBRACK2] = ACTIONS(1),
     [aux_sym_nbt_array_token2] = ACTIONS(1),
-    [sym_nbt_string] = ACTIONS(1),
     [aux_sym_size_literal_token1] = ACTIONS(1),
     [aux_sym_size_literal_token2] = ACTIONS(1),
     [anon_sym_cairn] = ACTIONS(1),
@@ -11105,7 +11120,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_cairn(void) {
     .max_reserved_word_set_size = 7,
     .metadata = {
       .major_version = 234,
-      .minor_version = 11,
+      .minor_version = 12,
       .patch_version = 0,
     },
   };
