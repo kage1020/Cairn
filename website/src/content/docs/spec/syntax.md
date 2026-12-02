@@ -250,12 +250,13 @@ Spaces before a line break are not part of the line, so a row may end in them, a
 nothing but spaces is a blank line. A blank line's leading spaces are counted like any other line's
 and then discarded with the line, so their width is neither an indent nor a mistake.
 
-A space is the one whitespace character between tokens. A tab, or any other whitespace character,
-outside a string or a comment is `E_PARSE` where it stands: as indentation in front of a command or
-a truth table's row, and anywhere else on a line as a stray character. That holds in the value of an
-`@cairn` or `@requires` header and of a part's `requires` line too, which take any other text to
-the end of the line ([§5.3](#53-headers)). Inside a string, a quoted string of an NBT compound
-included, or a comment, it is text like any other character.
+A space is the one whitespace character between tokens. Outside a string or a comment, a tab
+among a line's leading spaces is `E_PARSE` as indentation, a blank or comment line's included, and
+a tab anywhere else, or any other whitespace character anywhere, is `E_PARSE` as a stray character
+where it stands. That holds in the value of an `@cairn` or `@requires` header and of a part's
+`requires` line too, which take any other text up to a comment ([§5.3](#53-headers)). Inside a
+string, a quoted string of an NBT compound included, or a comment, it is text like any other
+character.
 
 A UTF-8 byte-order mark at the very start of a file is ignored; one anywhere else is an ordinary
 stray character.
@@ -269,18 +270,19 @@ The tree-sitter grammar is a known exception in three ways. Its runtime advances
 alone, so a file terminated only by lone `\r` highlights as one long line even though it parses
 correctly. It also accepts fifteen forms the parser refuses, because tree-sitter cannot express
 their rules: a size with a zero extent (`0x3`), a third extent (`2x2x9`) or a trailing word
-(`2x2y`), an integer past 2^63 − 1, alone or as a coordinate's component, a size's extent, an
-address step's `N`, an assertion's `within` or `<=` bound or a macro's stage count past 2^32 − 1, a
-stage count of 0, a coordinate whose last component runs into a size (`1,2,3x4`), a truth row whose
-width differs from the input count, a block-state literal naming one property twice, a decimal that
-runs into a word (`1.5e3`) or is past a double's range, and an NBT compound that names one key
+(`2x2y`); an integer past 2^63 − 1, alone or as a coordinate's component; a size's extent, an
+address step's `N`, an assertion's `within` or `<=` bound or a macro's stage count past 2^32 − 1; a
+stage count of 0; a coordinate whose last component runs into a size (`1,2,3x4`); a truth row whose
+width differs from the input count; a block-state literal naming one property twice; a decimal that
+runs into a word (`1.5e3`) or is past a double's range; and an NBT compound that names one key
 twice, holds a list of mixed types or a number past its type's range, or nests past 64. And it
 refuses two forms the parser accepts. One is a bare value after the name on a `site` or `theme`
 header, which the parser reads and reports as `E_UNEXPECTED_POSITIONAL`, because taking one there
 would let error recovery read an over-indented first body line into the header. The other is a tab
-inside a single-quoted string of an NBT compound in a header's value, such as one between the
-quotes of `@requires feature={a:''}`: the parser reads the compound as one token, while the grammar
-reads the value as text, where a `'` that opens a string and a stray `'` look alike.
+inside a single-quoted string of an NBT compound in a header's value or a part's `requires` line,
+such as one between the quotes of `@requires feature={a:''}`: the parser reads the compound as one
+token, while the grammar reads the value as text, where a `'` that opens a string and a stray `'`
+look alike.
 
 ## 5.2 Nesting
 

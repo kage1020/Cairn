@@ -3236,7 +3236,7 @@
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "([^#\\r\\n \\t]|\"[^\"\\r\\n]*\")+( +([^#\\r\\n \\t]|\"[^\"\\r\\n]*\")+)*"
+        "value": "([^#\"\\p{White_Space}]|\"[^\"\\r\\n]*\")+( +([^#\"\\p{White_Space}]|\"[^\"\\r\\n]*\")+)*( *\"[^\"\\p{White_Space}]*( +[^\"\\p{White_Space}]+)*)?|\"[^\"\\p{White_Space}]*( +[^\"\\p{White_Space}]+)*"
       }
     },
     "string_list": {

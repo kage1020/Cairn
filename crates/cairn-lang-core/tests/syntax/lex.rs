@@ -102,9 +102,35 @@ struct keep size=11x9
 }
 
 #[test]
-fn tabs_are_rejected() {
-    let err = lex("\tstruct\n").unwrap_err();
-    assert!(matches!(err, LexError::TabIndent { .. }));
+fn a_tab_in_a_lines_leading_spaces_is_indentation_even_on_a_blank_or_comment_line() {
+    for (source, at) in [
+        ("\tstruct\n", (1, 1)),
+        ("struct s size=3x3\n\t# c\n", (2, 1)),
+        ("struct s size=3x3\n  \t\n", (2, 3)),
+    ] {
+        let err = lex(source).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                LexError::TabIndent { position }
+                    if (position.line.get(), position.col.get()) == at,
+            ),
+            "{source:?}: {err:?}",
+        );
+    }
+}
+
+#[test]
+fn other_whitespace_at_the_start_of_a_line_is_a_stray_character() {
+    let err = lex("struct s size=3x3\n\u{c}# c\n").unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LexError::UnexpectedChar { ch: '\u{c}', position }
+                if (position.line.get(), position.col.get()) == (2, 1),
+        ),
+        "{err:?}",
+    );
 }
 
 #[test]

@@ -67,6 +67,50 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"draft\"\tx\n",
         Reject,
     ),
+    // Quotes pair left to right, so a quote after the tab opens no string around it.
+    (
+        "cairn_tab_between_closed_quotes",
+        "@cairn 2026.6 \"a\"\t\"b\"\n",
+        Reject,
+    ),
+    (
+        "requires_tab_between_closed_quotes",
+        "@requires version>=1.21 \"a\"\t\"b\"\n",
+        Reject,
+    ),
+    // And a quote inside a comment opens none either.
+    (
+        "cairn_tab_in_a_comment_after_a_closed_quote",
+        "@cairn 2026.6 \"draft\" # see \"notes\"\tlater\n",
+        Accept,
+    ),
+    // An unterminated quote takes the `#`, so the tab after it is in the value.
+    (
+        "cairn_tab_after_a_comment_sign_in_unterminated_quote",
+        "@cairn 2026.6 \"draft # see\tlater\n",
+        Reject,
+    ),
+    // Whitespace but a space is refused in a value like a tab; a byte-order mark is no whitespace.
+    (
+        "cairn_no_break_space_in_value",
+        "@cairn 2026.6 a\u{a0}b\n",
+        Reject,
+    ),
+    (
+        "cairn_ideographic_space_in_value",
+        "@cairn 2026.6 a\u{3000}b\n",
+        Reject,
+    ),
+    (
+        "cairn_form_feed_in_value",
+        "@cairn 2026.6 a\u{c}b\n",
+        Reject,
+    ),
+    (
+        "cairn_byte_order_mark_in_value",
+        "@cairn 2026.6 a\u{feff}b\n",
+        Accept,
+    ),
     (
         "requires_unlexable_operator",
         "@requires version~=1.21\n",
@@ -359,6 +403,11 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "def_member_requires_tab_in_closed_quote",
         "def d size=2x2:\n  requires version>=1.21 \"a\tb\"\n",
         Accept,
+    ),
+    (
+        "def_member_requires_tab_between_closed_quotes",
+        "def d size=2x2:\n  requires version>=1.21 \"a\"\t\"b\"\n",
+        Reject,
     ),
     (
         "def_member_requires_no_value",
@@ -1805,6 +1854,22 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n\n\tfloor a=1\n",
         Reject,
     ),
+    // A tab is indentation on a blank or comment line too; other whitespace there is stray.
+    (
+        "tab_before_a_comment_line",
+        "struct s size=3x3\n\t# c\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "tab_alone_on_a_line",
+        "struct s size=3x3\n\t\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "form_feed_before_a_comment_line",
+        "struct s size=3x3\n\u{c}# c\n  floor a=1\n",
+        Reject,
+    ),
     // A legal level, refused by the grammar: a slot row opens no body.
     (
         "indent_under_a_slot_row",
@@ -2113,7 +2178,7 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  logic s.out = delay(a.b, 4294967296)\n",
         Accept,
     ),
-    // A size's extent is a `u32`, as is each of the bounds below.
+    // The lexer refuses a size's extent past `u32`.
     (
         "size_width_out_of_range",
         "struct s size=4294967296x3\n  floor mat_slot=f\n",
@@ -2223,12 +2288,17 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "theme t dark:\n  slot a -> @b\n",
         Reject,
     ),
-    // -- a tab in a quoted string of a header value's NBT compound -------
+    // -- a tab in a single-quoted string of a raw value's NBT compound ---
     // Core keeps the compound after `feature=` as one token. The grammar reads the value as text,
     // where it cannot tell a `'` that opens a string from a stray one, so it refuses the tab.
     (
         "header_nbt_string_holding_a_tab",
         "@requires feature={a:'\t'}\n",
+        Reject,
+    ),
+    (
+        "def_member_requires_nbt_string_holding_a_tab",
+        "def d size=2x2:\n  requires feature={a:'\t'}\n",
         Reject,
     ),
     // -- a state literal naming one property twice ----------------------

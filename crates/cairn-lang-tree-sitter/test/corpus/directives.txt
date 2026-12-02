@@ -177,3 +177,30 @@ A directive name is one whole word
   (directive
     (directive_name)
     (directive_literal)))
+
+==================
+@cairn with a quoted comment after a closed quote
+==================
+
+@cairn 2026.6 "draft" # was "beta"
+
+---
+
+(source_file
+  (directive
+    (directive_name)
+    (directive_literal))
+  (comment))
+
+==================
+@cairn with a comment sign inside an unterminated quote
+==================
+
+@cairn 2026.6 "draft # was beta
+
+---
+
+(source_file
+  (directive
+    (directive_name)
+    (directive_literal)))

@@ -25,7 +25,6 @@ fn a_namespace_and_a_path_touching_a_colon_are_one_block_id() {
     );
 }
 
-/// Either half is a word, and `true` and `false` are words there as Minecraft would spell them.
 #[test]
 fn true_and_false_are_halves_like_any_other_word() {
     for id in [
@@ -167,6 +166,18 @@ fn a_slot_row_binding_a_block_id_is_told_to_write_a_canonical_token() {
             "true:stone",
             "a slot row binds a canonical token, not the block id `true:stone`; write a canonical \
              token, as `@stone`, or place the block as written with a `raw_block` or `raw_fill`",
+        ),
+        (
+            "minecraft:true",
+            "a slot row binds a canonical token, not the block id `minecraft:true`; write a \
+             canonical token, as `@stone`, or place the block as written with a `raw_block` or \
+             `raw_fill`",
+        ),
+        (
+            "minecraft:false[a=b]",
+            "a slot row binds a canonical token, not the block id `minecraft:false[a=b]`; write a \
+             canonical token, as `@stone`, or place the block as written with a `raw_block` or \
+             `raw_fill`",
         ),
     ] {
         let source = format!("theme t:\n  slot wall -> {target}\n");

@@ -10,7 +10,7 @@ use crate::calver::future_version_note;
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition::Edition;
 use crate::error::{IntContext, LexError, ParseError, Position};
-use crate::lex::{Lexed, Token, TokenKind, lex, lex_deferring};
+use crate::lex::{Lexed, Token, TokenKind, is_ident, lex, lex_deferring};
 use crate::lines::LineStarts;
 use crate::logic_library::{CallSignature, LogicPrimitive, Notation, StageCount, infix_rank_above};
 use crate::prose::{and_list, or_list};
@@ -1874,9 +1874,12 @@ impl<'a> Parser<'a> {
             Ok(id) => id,
             Err(err) => return err,
         };
+        // `@true` and `@false` lex as `@` and a boolean, so neither is a canonical token.
         let repair = match id.strip_prefix("minecraft:") {
-            Some(token) => format!("write its canonical token, `@{token}`"),
-            None => "write a canonical token, as `@stone`".to_owned(),
+            Some(token) if is_ident(token.split('[').next().unwrap_or(token)) => {
+                format!("write its canonical token, `@{token}`")
+            }
+            _ => "write a canonical token, as `@stone`".to_owned(),
         };
         ParseError::Syntax {
             position,
@@ -1897,15 +1900,24 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    /// Read a block id's text, its state literal folded in as a token's is.
+    /// Read the block id [`Self::at_block_id`] found, its state literal folded in as a token's is.
     fn read_block_id(&mut self) -> Result<String, ParseError> {
-        let mut text =
-            self.expect_block_id_half(|got| format!("expected a namespace, got {got}"))?;
+        let mut text = self.source[self.tokens[self.pos].span.clone()].to_owned();
+        self.advance();
         self.expect(&TokenKind::Colon)?;
-        let path =
-            self.expect_block_id_half(|got| format!("expected a path after `{text}:`, got {got}"))?;
+        let Some(path) = self.peek().filter(|t| is_block_id_half(&t.kind)) else {
+            return Err(ParseError::Syntax {
+                position: self.position(),
+                message: format!(
+                    "a block id expected a path after `{text}:`, got {}; a block id is \
+                     `namespace:path`, as `minecraft:stone`",
+                    self.next_token_text(),
+                ),
+            });
+        };
         text.push(':');
-        text.push_str(&path);
+        text.push_str(&self.source[path.span.clone()]);
+        self.advance();
         if self
             .peek()
             .is_some_and(|t| t.kind == TokenKind::LBracket && t.span.start == self.last_byte())
@@ -1913,26 +1925,6 @@ impl<'a> Parser<'a> {
             let literal = self.parse_state_literal(&text)?;
             text.push_str(&literal);
         }
-        Ok(text)
-    }
-
-    /// Read a block id's namespace or path as written, or refuse the next token with what
-    /// `expected` says of it.
-    fn expect_block_id_half(
-        &mut self,
-        expected: impl FnOnce(&str) -> String,
-    ) -> Result<String, ParseError> {
-        let Some(token) = self.peek().filter(|t| is_block_id_half(&t.kind)) else {
-            return Err(ParseError::Syntax {
-                position: self.position(),
-                message: format!(
-                    "a block id {}; a block id is `namespace:path`, as `minecraft:stone`",
-                    expected(&self.next_token_text()),
-                ),
-            });
-        };
-        let text = self.source[token.span.clone()].to_owned();
-        self.advance();
         Ok(text)
     }
 
