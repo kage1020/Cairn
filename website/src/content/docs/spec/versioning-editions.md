@@ -13,10 +13,11 @@ from the latest release onward, date-based. Cairn does not compare version strin
 Vmin/Vmax, `@requires`, and `semantic_sensitivity` boundaries working across the semver → date-based
 transition.
 
-The backend holds a "version string ↔ DataVersion" table, so `--target` accepts either spelling of
-the same version. Bedrock has no DataVersion, so its table keys each release by the release's own
-numbers, packed into one monotonic integer. The block-state version a Bedrock structure carries is
-not that key, since releases can share one, as `1.21.60` and `1.26.60` do.
+The backend holds a "version string ↔ DataVersion" table that orders the labels. `--target` takes a
+label, not the integer the table keys it by, and every spelling of one version names the same row.
+Bedrock has no DataVersion, so its table keys each release by the release's own numbers, packed into
+one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
+releases can share one, as `1.21.60` and `1.26.60` do.
 Two labels are the same version when they differ only in ways that carry no information: a missing
 trailing component is zero, and a leading zero in a numeric component is padding rather than a
 digit. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is
