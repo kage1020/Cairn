@@ -11,6 +11,7 @@ use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
 use cairn_lang_formats::write_path::WritePath;
 
+use crate::folders::{make_folders, remove_folders};
 use crate::report::report_diagnostics;
 use crate::staging::{Kind, StagedSet, blocked_scratch};
 use crate::structure_file::{file_name, open_structure, refuse_extension};
@@ -131,20 +132,28 @@ fn default_out(file: &Path) -> PathBuf {
     file.with_file_name(format!("{stem}.raw.crn"))
 }
 
-/// Write `source` to `out` whole or not at all, creating the directory it is in.
+/// Write `source` to `out` whole or not at all, making the directories it is in, which a failed
+/// write removes.
 fn write(out: &Path, source: &str) -> Result<(), String> {
-    let failed = |err: std::io::Error| format!("writing source `{}`: {err}", out.display());
-    if let Some(parent) = out.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(failed)?;
+    let mut made = Vec::new();
+    let written = (|| {
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            make_folders(parent, &mut made)
+                .map_err(|failure| format!("writing source `{}`: {failure}", out.display()))?;
+        }
+        let mut staged = StagedSet::default();
+        staged
+            .stage(out, Kind::Source, |file| file.write_all(source.as_bytes()))
+            .map_err(|failure| failure.to_string())?;
+        staged
+            .commit()
+            .map(drop)
+            .map_err(|failure| failure.to_string())
+    })();
+    if written.is_err() {
+        remove_folders(&made);
     }
-    let mut staged = StagedSet::default();
-    staged
-        .stage(out, Kind::Source, |file| file.write_all(source.as_bytes()))
-        .map_err(failed)?;
-    staged
-        .commit()
-        .map(drop)
-        .map_err(|failure| failure.to_string())
+    written
 }

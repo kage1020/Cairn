@@ -21,6 +21,7 @@ macro_rules! errln {
 mod artifacts;
 mod cli;
 mod commands;
+mod folders;
 mod lockfile;
 mod name_case;
 mod output;
