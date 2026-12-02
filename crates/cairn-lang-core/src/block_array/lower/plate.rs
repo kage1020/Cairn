@@ -10,7 +10,7 @@ use crate::block_array::geometry::Declared;
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::fixture::{Fixture, Refusal, fixture_cell, note_unbuilt_binding, outside_the_array};
 use super::geometry_material::{
-    Family, GeometryMemberDescription, bare_binding, incompatible_material,
+    Family, GeometryMemberDescription, bare_binding, incompatible_material, softened_fallback,
 };
 use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state};
 
@@ -73,8 +73,8 @@ fn place_plate(
 /// The block id a `pressure_plate` paints: its `mat_slot=` when that binds a pressure plate, else
 /// the pack's default; `None` for a binding whose state literal the target refused.
 ///
-/// A pressure plate's taken state literal defers and paints nothing; an unresolved binding, already
-/// reported, falls back with no further finding.
+/// A pressure plate's taken state literal defers and paints nothing; an unbound one falls back,
+/// with a finding of its own only where no other says why.
 fn plate_id_for_member(
     member: &Member,
     ctx: &StructCtx<'_>,
@@ -120,7 +120,16 @@ fn plate_id_for_member(
                 &bare_binding(&state.id),
             )))
         }
-        MemberState::Unbound => fallback().map(Some),
+        MemberState::Unbound => {
+            let fallback = fallback()?;
+            diagnostics.extend(softened_fallback(
+                member,
+                ctx.scope,
+                PLATE.keyword,
+                &fallback,
+            ));
+            Ok(Some(fallback))
+        }
         MemberState::Refused => Ok(None),
     }
 }

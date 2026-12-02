@@ -99,9 +99,8 @@ fn a_floor_or_roof_under_a_raised_level_says_how_to_build_it_in_the_body() {
             (
                 "level-scoped `floor` is not yet supported",
                 vec![
-                    "a `floor` under a raised `level` is reserved for a later extension; lay this \
-                     storey's floor with a `fill` across the `level`'s base row, or write the \
-                     `floor` in the body",
+                    "a `floor` under a raised `level` is reserved for a later extension; lay it \
+                     with a `fill` across the `level`'s base row",
                 ],
             ),
             (

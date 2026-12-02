@@ -116,7 +116,7 @@ fn hang_painting(
     };
     let far = at(width.get() - 1, height.get() - 1)
         .filter(|&(x, y, z)| ctx.dims.index(x, y, z).is_some())
-        .ok_or_else(|| past_the_array(member, name, (width, height), placed, ctx))?;
+        .ok_or_else(|| past_the_array(member, name, (width, height), placed, y_offset, ctx))?;
     canvas.declare(Declared {
         anchor: placed.cell,
         bbox: Bbox::spanning(placed.cell, far),
@@ -167,13 +167,14 @@ fn painting_point(
     )
 }
 
-/// The finding on a painting of `variant=name`, `width` by `height` and hung at `placed`, some
-/// cells of which leave the struct's block array.
+/// The finding on a painting of `variant=name`, `width` by `height` and hung at `placed` under a
+/// `level` `y_offset` rows up, some cells of which leave the struct's block array.
 fn past_the_array(
     member: &Member,
     name: &str,
     (width, height): (NonZeroU32, NonZeroU32),
     placed: Placed,
+    y_offset: u32,
     ctx: &StructCtx<'_>,
 ) -> Refusal {
     let (x, y, z) = placed.cell;
@@ -207,11 +208,14 @@ fn past_the_array(
         member.written("at").map(|raw| &raw.value.kind),
         Some(ValueKind::Coord { .. })
     );
+    let fits = (columns == 0 || width.get() <= side)
+        && (rows == 0 || height.get() <= ctx.dims.y.saturating_sub(y_offset));
     let shift = match (by_the_wall, columns > 0, rows > 0) {
-        (false, ..) => "move it with `at=`",
-        (true, true, true) => "move it along the wall with `offset=` and lower it with `y=`",
-        (true, true, false) => "move it along the wall with `offset=`",
-        (true, false, _) => "lower it with `y=`",
+        _ if !fits => "",
+        (false, ..) => ", or move it with `at=`",
+        (true, true, true) => ", or move it along the wall with `offset=` and lower it with `y=`",
+        (true, true, false) => ", or move it along the wall with `offset=`",
+        (true, false, _) => ", or lower it with `y=`",
     };
     Box::new(diag_deferred_member_noted(
         member,
@@ -227,8 +231,8 @@ fn past_the_array(
         ),
         &format!(
             "a painting runs right and up from the cell its line names, seen from in front of \
-             it, and the struct's block array is {}x{}x{} cells; hang a smaller `variant=`, or \
-             {shift}, so that every cell of it lies inside",
+             it, and the struct's block array is {}x{}x{} cells; hang a smaller \
+             `variant=`{shift}, so that every cell of it lies inside",
             ctx.dims.x, ctx.dims.y, ctx.dims.z,
         ),
     ))

@@ -195,9 +195,19 @@ pub(super) fn prior_not_lowered(member: &Member, site: &SiteIr) -> Diagnostic {
         ),
         notes: vec![DiagnosticNote {
             span: prior.map(|row| row.span.clone()),
-            message: "this row is placed relative to that one, so the repair is on that row; \
-                      this row is placed once it lowers"
-                .to_owned(),
+            message: written.map_or_else(
+                || {
+                    "the row it names did not lower, and that row's own finding says why; this \
+                     row is placed once that row lowers"
+                        .to_owned()
+                },
+                |(_, target)| {
+                    format!(
+                        "`{target}` did not lower, and its own finding says why; this row is \
+                         placed once `{target}` lowers"
+                    )
+                },
+            ),
         }],
         data: None,
     }

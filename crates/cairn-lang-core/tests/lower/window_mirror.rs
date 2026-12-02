@@ -138,7 +138,7 @@ fn a_wall_one_long_offers_only_dropping_sym() {
 }
 
 #[test]
-fn a_mirrored_window_series_says_how_to_cut_it_today() {
+fn a_mirrored_window_series_says_how_to_cut_it_unmirrored() {
     let window = "window side=front offset=0 y=1 size=1x1 repeat=2 step=2 sym=true mat_slot=glass";
     let src = struct_with_window(6, 5, window);
     let out = lowered(&src);

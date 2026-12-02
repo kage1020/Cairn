@@ -384,9 +384,8 @@ fn level_offset_role_defer(
     match role {
         MemberRole::Floor => Some((
             "level-scoped `floor` is not yet supported",
-            "a `floor` under a raised `level` is reserved for a later extension; lay this \
-             storey's floor with a `fill` across the `level`'s base row, or write the `floor` in \
-             the body",
+            "a `floor` under a raised `level` is reserved for a later extension; lay it with a \
+             `fill` across the `level`'s base row",
         )),
         MemberRole::Roof => Some((
             "level-scoped `roof` is not yet supported",
@@ -477,8 +476,9 @@ pub(super) fn resolve_member_state(
     let Some(binding) = scope.and_then(|scope| scope.members.get(&member.span.start)) else {
         return MemberState::Unbound;
     };
-    // INVARIANT(upstream-diagnosed): every reason `slot_value` is `None` is reported on the same
-    // diagnostic stream; `ResolvedMemberBinding::slot_value` names who reports each.
+    // INVARIANT(upstream-diagnosed): the resolver reports every reason `slot_value` is `None` but
+    // a slot only a sibling variant binds, which `softened_fallback` reports for a member built
+    // from a default block.
     let Some(slot_value) = binding.slot_value.as_ref() else {
         return MemberState::Unbound;
     };

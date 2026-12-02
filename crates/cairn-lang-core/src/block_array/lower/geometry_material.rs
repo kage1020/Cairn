@@ -275,23 +275,7 @@ pub(super) fn geometry_material_id<E>(
 ) -> Result<String, E> {
     let Some(state) = resolved else {
         let fallback = fallback()?;
-        // Elsewhere the slot's own finding, or the scope's `W_NO_THEME_BOUND`, says so already.
-        if let Some(theme) = softened_under(member, scope) {
-            // Names the theme, so two placements under two themes write two findings.
-            diagnostics.push(diag_deferred_member_noted(
-                member,
-                &format!(
-                    "{}'s `mat_slot=` did not resolve to a block id under theme `{theme}`; it \
-                     falls back to `{fallback}`",
-                    shape.subject,
-                ),
-                &format!(
-                    "only a sibling variant of theme `{theme}` binds this slot, and with no \
-                     `--edition` pin it is not judged; bind it in `{theme}` too, or pin the \
-                     edition of the variant that binds it",
-                ),
-            ));
-        }
+        diagnostics.extend(softened_fallback(member, scope, &shape.subject, &fallback));
         return Ok(fallback);
     };
     if let Some(refusal) = incompatible_material(member, scope, registry, state, shape) {
@@ -313,13 +297,34 @@ pub(super) fn geometry_material_id<E>(
     Ok(state.id.clone())
 }
 
-/// The theme `member`'s `mat_slot=` was read against when only a sibling variant of it binds the
-/// slot, which the resolver leaves unreported until an `--edition` pin picks a variant.
-fn softened_under<'s>(member: &Member, scope: Option<&'s ScopeResolution>) -> Option<&'s str> {
+/// The `W_DEFERRED_MEMBER` on `member`, named `subject` and built from `fallback`, when only a
+/// sibling variant of its theme binds its slot, or `None` when another finding says why it falls
+/// back: the slot's own, or the scope's `W_NO_THEME_BOUND`.
+pub(super) fn softened_fallback(
+    member: &Member,
+    scope: Option<&ScopeResolution>,
+    subject: &str,
+    fallback: &str,
+) -> Option<Diagnostic> {
     let scope = scope?;
     let binding = scope.members.get(&member.span.start)?;
+    let theme = scope.bound_theme.as_deref()?;
     let softened = member.read_slot().is_some() && binding.slot_value.is_none() && !binding.refused;
-    softened.then_some(scope.bound_theme.as_deref()?)
+    // Names the theme, so two placements under two themes write two findings.
+    softened.then(|| {
+        diag_deferred_member_noted(
+            member,
+            &format!(
+                "{subject}'s `mat_slot=` did not resolve to a block id under theme `{theme}`; it \
+                 falls back to `{fallback}`",
+            ),
+            &format!(
+                "only a sibling variant of theme `{theme}` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `{theme}` too, or pin the edition \
+                 of the variant that binds it",
+            ),
+        )
+    })
 }
 
 /// The note on a `mat_slot=` binding to `id` whose bracketed states are not applied.

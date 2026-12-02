@@ -650,34 +650,6 @@ impl TargetRegistry for FakeResolver {
     }
 }
 
-/// A registry whose tokens carry blockstates, unlike [`FakeResolver`]'s bare ones.
-struct StatefulResolver {
-    token: &'static str,
-    id: &'static str,
-    properties: Vec<(&'static str, &'static str)>,
-}
-
-impl TargetRegistry for StatefulResolver {
-    fn lookup(&self, token: &str) -> Option<BlockState> {
-        (token == self.token).then(|| BlockState {
-            id: format!("minecraft:{}", self.id),
-            properties: self
-                .properties
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
-        })
-    }
-
-    fn known_tokens(&self) -> Vec<String> {
-        vec![self.token.to_owned()]
-    }
-
-    fn block_ids(&self) -> Option<crate::block_array::BlockIdSet<'_>> {
-        None
-    }
-}
-
 /// A registry with a pinned target, for the `E_UNKNOWN_ID` path.
 struct PinnedRegistry {
     entries: Vec<(&'static str, &'static str)>,
@@ -2074,6 +2046,53 @@ fn a_roof_whose_binding_resolves_to_nothing_falls_back_under_the_slots_finding_a
 }
 
 #[test]
+fn a_roof_whose_binding_paints_nothing_falls_back_under_the_bindings_finding_alone() {
+    let roofed = |binding: &str| {
+        format!(
+            "theme t:\n  slot w -> @cobblestone\n  slot r -> {binding}\n\n\
+             struct s size=9x7\n  walls mat_slot=w height=4\n  \
+             roof kind=gable mat_slot=r overhang=1\n"
+        )
+    };
+    let pack = FakeResolver {
+        entries: vec![("roof.stair.oak", "oak_stairs")],
+    };
+    let pinned = PinnedRegistry::new(
+        Vec::new(),
+        &[
+            "minecraft:cobblestone",
+            "minecraft:oak_stairs",
+            STAIR_BASE_ID,
+        ],
+    );
+    let cases: [(&str, Option<&dyn TargetRegistry>, DiagnosticCode); 3] = [
+        ("@roof.fancy", None, DiagnosticCode::AbstractTokenDeferred),
+        (
+            "@roof.fancy",
+            Some(&pack),
+            DiagnosticCode::UnknownAbstractToken,
+        ),
+        ("@oak_stair", Some(&pinned), DiagnosticCode::UnknownId),
+    ];
+    for (binding, registry, code) in cases {
+        let src = roofed(binding);
+        let ir = lower(&parse(&src).expect("parse"));
+        let out = lower_to_block_array(&ir, &resolve(&ir, None), registry);
+        let found: Vec<(DiagnosticCode, &str)> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, &src[d.span.clone()]))
+            .collect();
+        assert_eq!(found, [(code, binding)], "{binding} under {code:?}");
+        let stated = ids_carrying_properties(&out);
+        assert!(
+            !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
+            "{binding} under {code:?}: the roof wears the fallback, got {stated:?}",
+        );
+    }
+}
+
+#[test]
 fn a_roof_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
     let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
                theme t_bedrock:\n  slot w -> @cobblestone\n  slot r -> @birch_stairs\n\n\
@@ -2100,6 +2119,43 @@ fn a_roof_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_b
                  the variant that binds it",
             ],
         )],
+    );
+}
+
+#[test]
+fn a_plate_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
+    let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
+               theme t_bedrock:\n  slot w -> @cobblestone\n  slot p -> @birch_pressure_plate\n\n\
+               struct s size=7x7\n  walls mat_slot=w height=4\n  \
+               pressure_plate at=inside.front offset=2 mat_slot=p\n";
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "pressure_plate at=inside.front offset=2 mat_slot=p",
+            "pressure_plate's `mat_slot=` did not resolve to a block id under theme `t_java`; it \
+             falls back to `minecraft:oak_pressure_plate`",
+            vec![
+                "only a sibling variant of theme `t_java` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `t_java` too, or pin the edition of \
+                 the variant that binds it",
+            ],
+        )],
+    );
+    assert!(
+        palette_of(&out)
+            .iter()
+            .any(|e| e.id == "minecraft:oak_pressure_plate"),
+        "the plate wears the fallback",
     );
 }
 
@@ -2217,18 +2273,11 @@ fn an_eave_stair_takes_any_stair_species_without_comment() {
 fn a_binding_inside_the_family_keeps_its_id_and_loses_its_states() {
     let src = theme_t!(
         "w",
-        "  slot r -> @roof.fancy\n\n\
+        "  slot r -> @birch_stairs[facing=north]\n\n\
          struct s size=9x7\n  walls mat_slot=w height=4\n  \
          roof kind=gable mat_slot=r overhang=1\n"
     );
-    let out = lowered_with_resolver(
-        src,
-        &StatefulResolver {
-            token: "roof.fancy",
-            id: "birch_stairs",
-            properties: vec![("facing", "north")],
-        },
-    );
+    let out = lowered(src);
     let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = out
         .diagnostics
         .iter()

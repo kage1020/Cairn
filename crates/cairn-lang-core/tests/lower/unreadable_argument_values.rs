@@ -523,8 +523,8 @@ fn rows_past_the_range_are_not_stacked_on_one_coordinate() {
              resolved",
             vec![(
                 Some("place id=b use=box theme=t east_of=a gap=2147483647"),
-                "this row is placed relative to that one, so the repair is on that row; this row \
-                 is placed once it lowers",
+                "`b` did not lower, and its own finding says why; this row is placed once `b` \
+                 lowers",
             )],
         ),
     );
