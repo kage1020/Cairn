@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use indexmap::IndexMap;
 
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::intent::{DefIr, IntentModule, ThemeIr};
 
@@ -31,10 +31,23 @@ pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     resolve_branch(ir.branch_for(edition).as_ref(), edition)
 }
 
-/// The findings resolution raises on `edition`'s branch of `ir`, its guarded members included, with
-/// no theme variant pinned (`spec/lint` "Error vs warning").
-pub(crate) fn findings_on_branch(ir: &IntentModule, edition: Edition) -> Vec<Diagnostic> {
-    resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics
+/// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
+/// `@edition` guard, those [`agreed`] keeps of each edition's branch resolved with no variant pinned
+/// (`spec/lint` "Error vs warning").
+pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
+    if edition.is_some() || !ir.has_edition_guards() {
+        return resolve(ir, edition).diagnostics;
+    }
+    agreed(
+        [Edition::Java, Edition::Bedrock]
+            .into_iter()
+            .map(|edition| EditionFindings {
+                found: resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics,
+                own_lines: ir.lines_read_only_by(edition),
+                themes: Vec::new(),
+            })
+            .collect(),
+    )
 }
 
 /// [`resolve`] of a module already branched, with `edition` picking only the theme variants.

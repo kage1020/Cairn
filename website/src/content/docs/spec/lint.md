@@ -584,7 +584,7 @@ the author to a line that is correct.
 
 | Code | Meaning |
 |---|---|
-| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet. |
+| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block because only a sibling variant of its theme binds the member's slot. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
 | `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
@@ -617,18 +617,24 @@ so the note asks a build that pins one to split the scope rather than to pin a t
 for the reason above.
 
 `W_DEFERRED_MEMBER` keeps a partial build inspectable rather than failing the module: the rest of
-the scope lowers, and the finding names what is missing from it. In a struct body it covers three
+the scope lowers, and the finding names what is missing from it. In a struct body it covers four
 things, and in none of them does the member's own line keep it from being built. A member another
 member keeps out: a `door` or `window` in a course whose `walls` paint nothing or beside `walls`
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
 whose line writes what the pass does not lower yet: a `floor` or `roof` under a raised `level`, a
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
-whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of a `sym=true`
-window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
-or button that takes its own. The `place` and `connect` rows of a site it covers are in
+whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
+a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
+door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block
+because only a sibling variant of its theme binds the slot its `mat_slot=` names; under the
+softening in [Materials and targets](#materials-and-targets) no other finding reports it. A check
+with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
+raise it. A member that falls back after its slot's own finding, or under the scope's
+`W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
-refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect`
-in a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
+refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect` in
+a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
 
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
@@ -1160,7 +1166,10 @@ reported otherwise but every edition raises one, so that a check or build pinned
 fails, each edition's errors are reported too, each with a note naming its edition, and
 `cairn check` counts its circuit findings among them: a line two editions refuse for different
 reasons, or a source they refuse at different lines, fails the check as it fails the build for each
-edition. Where some line stands under a guard, resolution's findings are kept by the same rule, each
+edition. Each edition's findings also hold the `E_UNRESOLVED_SLOT` and `E_UNKNOWN_SLOT_TARGET` its
+variants raise on a member's `mat_slot=` where resolution with no variant pinned reports none at
+that span, so a slot every edition's variant refuses is reported whether or not another error is.
+Where some line stands under a guard, resolution's findings are kept by the same rule, each
 edition's branch resolved with no variant pinned, so the edition-variant softening of
 `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
 with no guard. A check with `--target` lowers once, against the target, so no finding is reported

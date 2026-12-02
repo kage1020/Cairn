@@ -110,7 +110,10 @@ fn render_invalid_int(context: IntContext, lexeme: &str, kind: IntErrorKind) -> 
         IntContext::StageCount => {
             format!("; a stage count is a whole number from 1 to {}", u32::MAX)
         }
-        IntContext::SizeWidth | IntContext::SizeHeight | IntContext::IntLiteral => String::new(),
+        IntContext::SizeWidth | IntContext::SizeHeight => {
+            format!("; a size's extent is a whole number from 1 to {}", u32::MAX)
+        }
+        IntContext::IntLiteral => format!("; an integer is a whole number up to {}", i64::MAX),
     };
     format!(
         "{} `{}`: {}{valid}",
