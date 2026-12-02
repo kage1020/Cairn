@@ -2,6 +2,276 @@
 
 ## [Unreleased]
 
+## 2026.12.0 — 2026-12-02
+
+### Added
+- *(core)* [**breaking**] refuse a site named after a Windows device
+- *(lsp)* run cairn diff-blocks from the editor through workspace/executeCommand
+- *(core,formats)* [**breaking**] write entities and check their boxes
+- *(core,cli)* compare a lift with its structure file with cairn diff-blocks
+- *(eval)* add the evaluation harness the specification calls for
+- *(cli)* pin a version with `cairn lower --target`
+- *(core,formats,cli)* [**breaking**] read structure files back as raw-member sources with cairn import
+- *(cli)* print cairn info's recommended test targets row
+- *(formats)* [**breaking**] ship the first constraint catalog
+- *(cli,formats,nbt)* add `cairn install`, which enforces cross-version application
+- *(lsp)* run cairn info from the editor through workspace/executeCommand
+- *(wasm)* export the compiler to the browser and build the docs site's live playground
+- *(core)* [**breaking**] build the corner posts and frames a theme's selector rows bind
+- *(core)* [**breaking**] resolve canonical tokens across renames, splits and merges per target
+- *(core)* [**breaking**] apply top-level `edit` patches against a selector or an address
+- *(lsp)* [**breaking**] answer textDocument/codeAction with quick-fixes from diagnostic payloads
+- *(cli)* [**breaking**] infer each edition's version range and raise E_REQUIRES_CONFLICT
+- *(formats,cli)* [**breaking**] write Sponge Schematic v3 files with cairn compile --structure-format schem
+- *(core)* [**breaking**] build beam, trapdoor and note_block members
+- *(formats,cli)* [**breaking**] write Litematica schematics with cairn compile --structure-format litematic
+- *(core)* [**breaking**] give every member of a struct or def body a meaning-based address
+- *(cli)* [**breaking**] report the verified lock target in cairn info
+- *(core)* [**breaking**] keep bare values on header, rule, logic and assert lines
+- *(redstone)* [**breaking**] check `assert truth` and `always` by running the built circuit
+- *(redstone)* [**breaking**] build each struct's circuit under its floor
+- *(redstone,cli)* refuse circuits that depend on block-update order
+- *(core,redstone)* parse `assert latency` and check it against the placed circuit
+- *(core)* [**breaking**] add the lever, button, daylight, observer, lamp, piston and dispenser components
+- *(core)* [**breaking**] refuse a block only the other edition has with `E_PARITY_UNSUPPORTED`
+- *(core)* [**breaking**] add `@edition` guards for the escape-hatch layer
+- *(core)* [**breaking**] fill a box with a material or with water
+- *(core)* [**breaking**] stand a chest against a wall and pair it with the chest beside it
+- *(core)* [**breaking**] set a door block into the opening a door cuts, with its facing and hinge derived from where it stands
+- *(core)* [**breaking**] name the version an unknown block id first appears in, or was last declared in
+- *(core)* [**breaking**] check a state literal against its block's states at the pinned target
+- *(formats)* [**breaking**] write every Bedrock block's states through per-version state maps
+- *(formats)* [**breaking**] extract the registry packs from the game with block states, and target Java 26.3 and Bedrock 1.26.60
+- *(core)* [**breaking**] build defs inside a body and ship a furniture library
+- *(core)* [**breaking**] build column, arch and window shape=arch
+- *(core)* record the connect row that laid each walkway
+- *(core)* [**breaking**] place the structured entities, spawn and hologram
+- *(core,formats)* [**breaking**] build sign and bed members and write block entities
+- *(core)* [**breaking**] drop class= from the struct and def header
+- *(core)* [**breaking**] expose connect ports on members under a level
+- *(core)* accept shape=inner_left and inner_right on an eave stair
+- *(core)* [**breaking**] report place rows and walkways that overlap another placement
+- *(core)* place a door at a numeric column with offset=N
+- *(core)* [**breaking**] parse decimal (scale=1.5) and nbt={...} values
+- *(core)* [**breaking**] record each member's anchor, bboxes and host face
+- *(core,formats)* [**breaking**] place the Tier 0 redstone parts by hand
+- *(core,redstone)* [**breaking**] add the sequential macros to the built-in logic library
+- *(core)* [**breaking**] add `xor`, `nand`, `nor` and `mux` to the built-in logic library
+- *(core)* [**breaking**] place a block id as written with raw_block and raw_fill
+- *(core)* [**breaking**] join panes, fences and walls to the blocks beside them
+- *(core)* [**breaking**] split a member's blockstate from its arguments, and record what each member resolved to
+- *(core)* [**breaking**] split a member's blockstate from its arguments, and record what each member resolved to
+- *(core,tree-sitter)* parse coordinate triples (`at=4,3,2`)
+- *(xtask)* check that Bedrock's conductor table classifies each Java conductor
+- *(docs)* give each term the term whose item it is nested under
+- *(website)* answer Accept: text/markdown, describe Cairn to agents and link previews
+- *(lsp)* answer textDocument/hover from the keyword reference and the IR
+- *(lsp)* [**breaking**] complete every canonical block id the registry packs declare
+- *(lsp)* answer pulled diagnostics with textDocument/diagnostic
+
+### Build
+- *(formats)* drop the build script, since Cargo already rebuilds on a pack file change
+
+### Changed
+- *(formats)* give the lock path its own module and the scratch paths their own type
+- *(formats)* build the cairn info report on the shared build passes
+- *(core,formats)* [**breaking**] name a walkway's artifact from its typed parts
+- *(core)* report phase conflicts from their own function
+- *(core)* report phase conflicts from their own function
+- *(core)* fold lower_connects' routed-path assertion into one
+- *(core)* [**breaking**] parse a logic line without its `=` as `Statement::UnboundLogic`
+- *(core)* keep the scope-key stem inside core
+- *(formats)* take a raw_block's written compound out of its entry, and pin a written id over the note block's
+- *(redstone)* give an unreachable component's reason a type of its own
+
+### Docs
+- *(spec)* [**breaking**] check `assert truth` and `always` by running the circuit
+- *(spec)* [**breaking**] lay each struct's circuit at full size under its floor
+
+### Fixed
+- *(cli)* refuse an --out in a file's way and keep concurrent compiles working
+- *(cli)* take a file named with a separator at its end for one that cannot be located
+- *(cli)* leave no directory behind when a compile writes nothing
+- *(cli)* take a path through a file for one that locates nothing
+- *(core)* say a block where a stand-in holds a frame's cell, and pin the refusal's order and reach
+- *(core)* point a def floor's edit notes at the edits that placed the def
+- *(cli)* let a litematic collision's fix note carry the remedy, and pin every note
+- *(cli)* let a stray scratch file say it was left behind, and pin the rollback paths
+- *(nbt,formats)* [**breaking**] say what an overlong NBT string counted, and how to fix it
+- *(cli)* fail an unpinned check of a source every edition refuses
+- *(core)* refuse a Bedrock item frame in a taken cell at its line
+- *(core)* take a body placement's def floor from the edited members
+- *(cli)* fold litematic site and struct names to lower case on every host
+- *(cli)* refuse a compile or import whose scratch paths already hold an entry
+- *(nbt,formats)* [**breaking**] write every character an NBT string holds
+- *(core)* drop the deferral warning from a line the checks refuse
+- *(cli)* refuse an import that would write its source through a scratch path reaching the file
+- *(cli,formats)* read a file name as Windows does, with its trailing dots and spaces dropped
+- *(cli,formats)* give each refusal a fix that works for how the path reaches the source
+- *(formats)* tell two hard links to one file apart from two files on Windows
+- *(redstone)* refuse a component over a floor block that passes no power
+- *(cli)* [**breaking**] refuse a --lock whose file name ends in .crn
+- *(cli)* refuse a compile that would write over its own source
+- *(cli)* refuse a --lock that names the source being compiled
+- *(core)* bound, inherit and turn a def placed in a body
+- *(import)* refuse what the readers and the grids cannot hold, and pin the folding rules
+- *(lsp)* guard quick-fixes on both sides and pin what the CLI reports
+- *(cli)* refuse a diff-blocks build on a floor no target meets, as compile does
+- *(cli,core)* leave a floor no carried version meets to E_VERSION_CAP
+- *(formats)* hold a .schem to the layout its Version gives it
+- *(cli)* say how to avoid a refusal only .litematic makes
+- *(core,cli)* classify a lockfile once for compile and info
+- *(redstone)* refuse a circuit laid wrong and report each edition's own finding
+- *(redstone,core)* route a `mux` beside another cell, and refuse a malformed call for what is wrong
+- *(core,cli)* keep an unguarded line's unpinned verdict, and let no check read a refused line
+- *(core)* ask a walkway's `path=` for a block both editions have
+- *(core,lsp)* judge the lines deeper under a guard, and refuse each misplaced guard on its own
+- *(core,cli)* read one branch in resolution and lowering, and judge every guarded line
+- *(core,formats)* name only targetable neighbours for an unknown id, and word them as targets
+- *(formats)* refuse every state a Bedrock version's map has no form for
+- *(formats)* refuse a registry pack table that would load other than it reads
+- *(core)* count a comment's columns in characters
+- *(formats)* scope the token reading's docs and pin where the readings part
+- *(core)* keep the findings on a line only one edition's build reads
+- *(core)* say a pressure plate's family where its states are read, and pin the refusal of a non-plate literal
+- *(core)* pin block entities' cell order with entities that keep one
+- *(core)* forgive an unread line only where a raw value stands
+- *(core)* say a refused line is not deferred, and pin it in every body
+- *(core)* order a pre-release tag's runs where letters meet digits too
+- *(core)* drop a raw_repeat whose raw members a build drops
+- *(formats)* check a canonical token's literal against its own Java block on Bedrock
+- *(core)* refuse a pressure plate bound outside its family
+- *(core)* list block entities in the order of their cells
+- *(core)* report the parse error ahead of a later raw value's character
+- *(core)* accept the pre-release labels Mojang's date-based versions use
+- *(formats)* say whether a block conducts only where its table settles it
+- *(core)* compare a needed state the target does not read by its presence
+- *(formats)* [**breaking**] write the default state that picks a Bedrock block on import
+- *(core)* hang a sign as the wall sign its target writes
+- *(core)* refuse arch series whose copies overlap
+- *(core)* route each walkway around its own site's floors, and name the overlaps left unchecked
+- *(core)* point a numbered at= at the key that names its column, and pin each door column fault
+- *(core)* report every key that refuses a roof, and keep window geometry from the arguments it reads
+- *(core)* keep a number's suffix in the fix for a missing digit by its `.`
+- *(core)* open an NBT compound only after a key's `=`, and say how to fix each refusal
+- *(core)* lay a beam only where its opening and walls are placed
+- *(formats)* read .litematic field by field and hold BlockVolume to its parts
+- *(core)* name `class=` beside `size=` in a struct or def header's positional note
+- *(core)* refuse a block id among a header's bare values at its `:`
+- *(core)* say what a line that takes no `key=value` holds when it refuses one
+- *(core,redstone)* note only a binding synthesis reads, and refuse a sensor line in the selector form
+- *(core)* judge a raw member's mat= when its cells wait, and read a raw joiner's own sides
+- *(core)* share the water-fill test, walk phases by name, report each chest refusal
+- *(formats)* hold no water in a double slab
+- *(core)* take a chest's block from what the pack reads as a chest
+- *(formats)* [**breaking**] stand a wall's sides and post from what the block above covers
+- *(core)* judge a derived door's same-phase conflicts by the hinge it is built with
+- *(core,formats)* tell a state another code answers from a checked one, and fit each note to its case
+- *(core)* build no roof, eave stair or pressure plate from a refused state literal
+- *(core)* name a bare block E_STATE_UNMAPPED refuses without empty brackets
+- *(core)* order the resolved_state record by first cell, and store it as runs
+- *(core)* name what a coordinate triple is refused for
+- *(formats)* hold a structure file's NBT read whole to a budget, refusing past it by field
+- *(redstone)* couple a circuit to the blocks power moves or gives, whatever member lays them
+- *(redstone)* let a counter's and a latch's long-running port enter by a repeater
+- *(redstone)* name the input, its reading and its need in E_ATTENUATION_LIMIT
+- *(redstone)* give no source group to a gate whose rear input reads nothing
+- *(formats)* keep a raw_block's compound under the Bedrock chest pairing and note
+- *(lsp)* prefer an alias fix only when the id has one alias
+- *(xtask)* read the Internal-tier openings as rustdoc and crates.io render them
+- *(formats)* refuse a second litematic region of one name
+- *(formats)* keep a needed state unread and try every declared id shorter
+- *(formats)* keep a version 2 schematic's Offset without calling it a paste
+- *(lsp)* keep every fuzzy match in a material-token answer
+- *(formats)* write a .litematic's block entities as the .nbt writer places them
+- *(formats)* refuse a stray state on a partly refused Bedrock block as unmapped
+- *(lsp)* resolve a selector binding's token on hover, as a slot's
+- *(lsp)* hover a walkway, a refused document and a guarded line truly
+- *(lsp)* cancel queued pulls, end the session when the diagnostics thread dies
+- *(nbt)* refuse input that ends early or runs past the root
+- *(tree-sitter)* refuse a bare value among an edit's keys, as core does
+
+### Other
+- Fold the every-edition gate into the build and pin its edges
+- Compare a Bedrock item frame as the block it is saved as
+- Share the diff-blocks document and the structure file read between the CLI and the server
+- Note the entities a .litematic or .schem build leaves out
+- Weigh paintings and missing entities across an edition's versions without a target
+- Refuse a .schem block entity that has no string id
+- Compare a structure's regions laid at their corners with a lift of one body
+- Keep an eval run's record sound when a reply or the compiler fails
+- Address the diff-blocks review
+- File the recommended test targets row as breaking and pin it per edition
+- Run the constraint checks in the language server and fix what they read
+- Install into the folder the world's version reads, and refuse what the install would lose
+- Settle a build in one verdict and report every playground failure
+- Read the diff-blocks JSON report's keys in sorted order
+- Answer cairn.info's refusals in the editor's terms and pin what the editor reads
+- Address review on edit selection, ripples and repairs
+- Read meaning tokens on canonical tokens only, and rename before the state map
+- Route walkways round the rooms of the placements on their row
+- Weigh conflicts against the newest carried version in the unit tests
+- Address members by an order the spec states in full
+- Run each assertion until the circuit rests, and warn on what it leaves unchecked
+- Record a circuit's own palette entries as derived
+- Conduct through lamps and dispensers, read an observer's head-cell watch, and fix the check's fixes
+- Match an assert latency's pad by name and pin its edge cases
+- Expect the guard note to name `cairn lower --edition E`
+- Size a lowered body in its own function
+- Save a painting's point at the middle of the face it covers
+- Test the entity cases the suite left out
+- Quote a villager's profession= or level= of another kind once
+- Face every entity but an item frame one of the four compass ways
+- Give a painting's sides a type with no zero
+- Hold an item's count to a stack's 1 to 64 by its type
+- Type a villager's profession and level and a display's billboard
+- Assert entity tests' whole results
+- Keep a painting's name apart from the spelling its target gives it
+- Drop a guarded villager's trades with it
+- Hold only an nbt= compound to an edition guard, on lines the build reads
+- Say which way an entity faces when its facing= is ignored
+- Hold a display's scale to the float it is saved as
+- Expect no unread binding in the level-attribute selector tests
+- Pass an id's standing to the edit tests' target-free lowering
+- Read the frame binding in the level-attribute selector test
+- Answer the second selector-bindings review
+- Cite the sign tests' spec section by its title
+- Contest block entities, split beds and single chest halves
+- Pin a header's note lists exactly and key its label skip on the vocabulary
+- Expect one finding where a theme row binds a key walls takes
+- Hold canary's compound and number-selector tests to read bindings
+- Narrow what the address hash covers and fix address docs
+- Hold the well-formed rule test to a frame binding
+- Warn of written states Bedrock re-derives, tighten dust faces, and pin guarded parts
+- Count macro stages as two ticks, bound stage counts, and refuse malformed macro cells
+- Name what stands beside the driven block and widen the powered table
+- Charge held NBT before building it and count it over the whole file
+- Keep the latch as it was and pin the counter's entry repeater
+- Count every block of dust and fit the fix to what drives the net
+- Pin a dead gate on another gate's rear and say what is exempted
+- Stamp a Bedrock import with the target that spells the most blocks
+- Say a check without a target raises E_PARITY_UNSUPPORTED on an entity
+- Answer a diff-blocks run refused whole with RequestFailed, and read the structure first
+- Raise the playground module's size budget to 4 MiB
+- Build the playground's module at opt-level s
+- Name only raw_repeat among the keywords the compiler does not know yet
+- Drop the module size from the wasm budget comment
+- Read an always consequent at the actuators that name it
+- Rewrap the paragraph on latency findings in the redstone spec
+- Run delay and pulse operands through one-tick repeaters
+- Wrap the Verification paragraph on dependence at 100 columns
+- Pin a Bedrock item frame's comparison in the shared diff
+- List BuiltinEditions among the formats crate's re-exports
+- List Bedrock 1.21.0 with the Tricky Trials paintings
+- Name the entity a Bedrock enchantment or frame refusal is about
+- Move the state map check and the pack hash out of the pack loader
+- Pin that the language server leaves an edition's circuit out
+- Offer the Tier 0 parts after a guard's raw member
+- Offer the I/O components after a guard's raw member
+
+### Performance
+- *(core)* parse unlexable raw values in linear time
+
 ## 2026.11.0 — 2026-11-01
 
 ### Breaking changes
