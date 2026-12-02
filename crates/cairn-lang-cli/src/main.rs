@@ -13,6 +13,7 @@ macro_rules! outln {
 mod artifacts;
 mod cli;
 mod commands;
+mod folders;
 mod lockfile;
 mod name_case;
 mod pipeline;

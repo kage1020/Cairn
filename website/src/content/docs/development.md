@@ -185,7 +185,8 @@ wasm-pack test --node crates/cairn-lang-wasm
 a file the same way is the job of the `Minecraft` workflow, whose check is
 `Examples load in Minecraft Java`. It runs weekly, and on a pull request or a push to `canary` that
 touches the examples, `cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats` and its registry
-packs, `cairn-lang-cli` or `Cargo.lock`.
+packs, `cairn-lang-redstone`, which picks the blocks and states of each circuit, `cairn-lang-cli` or
+`Cargo.lock`.
 
 For each targetable row of the built-in Java pack, the job compiles every example and has that
 version's server jar load each `.nbt` through its data generator. `--dev` turns the files into

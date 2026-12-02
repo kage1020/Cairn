@@ -2,6 +2,15 @@ use std::io::Write as _;
 
 use super::*;
 
+/// What the file system answers a `create_new` of `path`, as staging makes its scratch file.
+fn create_new_error(path: &Path) -> io::Error {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .expect_err("the scratch file cannot be created")
+}
+
 #[test]
 fn staging_over_an_entry_at_the_scratch_path_fails_and_leaves_it_as_it_was() {
     let dir = tempfile::TempDir::new().expect("tempdir");
@@ -9,12 +18,58 @@ fn staging_over_an_entry_at_the_scratch_path_fails_and_leaves_it_as_it_was() {
     let tmp_path = Scratch::Staged.of(&path);
     fs::write(&tmp_path, "mine").expect("plant the file");
     let mut staged = StagedSet::default();
-    let err = staged
+    let failure = staged
         .stage(&path, Kind::Artifact, |file| file.write_all(b"new"))
         .expect_err("the scratch path is taken");
-    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        failure.to_string(),
+        format!(
+            "creating scratch file `{}` for artifact `{}`: {}",
+            tmp_path.display(),
+            path.display(),
+            create_new_error(&tmp_path),
+        )
+    );
     assert_eq!(fs::read_to_string(&tmp_path).expect("reads"), "mine");
     assert!(fs::symlink_metadata(&path).is_err(), "nothing is placed");
+}
+
+#[test]
+fn a_scratch_file_that_cannot_be_created_is_named_and_nothing_is_left() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("missing").join("hut.crn.lock");
+    let tmp_path = Scratch::Staged.of(&path);
+    let mut staged = StagedSet::default();
+    let failure = staged
+        .stage(&path, Kind::Lockfile, |file| file.write_all(b"new"))
+        .expect_err("no directory holds the scratch file");
+    assert_eq!(
+        failure.to_string(),
+        format!(
+            "creating scratch file `{}` for lockfile `{}`: {}",
+            tmp_path.display(),
+            path.display(),
+            create_new_error(&tmp_path),
+        )
+    );
+    assert!(fs::read_dir(dir.path()).expect("lists").next().is_none());
+}
+
+#[test]
+fn a_write_that_fails_names_the_file_and_removes_its_scratch_file() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("hut.nbt");
+    let mut staged = StagedSet::default();
+    let failure = staged
+        .stage(&path, Kind::Artifact, |_| {
+            Err(io::Error::other("the disk is full"))
+        })
+        .expect_err("the write fails");
+    assert_eq!(
+        failure.to_string(),
+        format!("writing artifact `{}`: the disk is full", path.display())
+    );
+    assert!(fs::read_dir(dir.path()).expect("lists").next().is_none());
 }
 
 #[test]
