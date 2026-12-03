@@ -162,6 +162,33 @@ fn of_several_palettes_the_first_is_read_and_the_rest_counted() {
 }
 
 #[test]
+fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
+    let log = compound([
+        ("id", Tag::String("oak_log".to_owned())),
+        (
+            "properties",
+            Tag::Compound(compound([("axis", Tag::String("y".to_owned()))])),
+        ),
+    ]);
+    let root = structure(
+        [3, 1, 1],
+        vec![named("stone"), named("air"), log],
+        vec![block(0, [0, 0, 0]), block(2, [2, 0, 0])],
+    );
+    let read = read(&root);
+    let mut log = BlockState::bare("minecraft:oak_log");
+    log.properties.insert("axis".to_owned(), "y".to_owned());
+    assert_eq!(
+        (read.volume.palette(), read.volume.voxels(), read.void_cells),
+        (
+            [BlockState::bare("minecraft:stone"), BlockState::air(), log].as_slice(),
+            [PaletteIndex(0), PaletteIndex(1), PaletteIndex(2)].as_slice(),
+            1,
+        )
+    );
+}
+
+#[test]
 fn a_block_entry_the_palette_or_size_cannot_place_is_refused() {
     let stone = || vec![named("minecraft:stone")];
     let two = || vec![named("minecraft:stone"), named("minecraft:dirt")];

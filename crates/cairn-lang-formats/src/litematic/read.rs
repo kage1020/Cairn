@@ -1,6 +1,7 @@
 //! Reads a `.litematic` one field at a time, so only the fields it returns are held, and only one
 //! region's `BlockStates` is in memory as NBT at once.
 
+use std::collections::HashMap;
 use std::io::Read;
 
 use cairn_lang_core::block_array::{
@@ -164,6 +165,16 @@ pub enum LitematicReadError {
         index: u64,
         /// The palette's length.
         len: usize,
+    },
+    /// A `TileEntities` entry at the voxel of an earlier one.
+    #[error(
+        "`{path}` is at block entity {first}'s position too, where a voxel holds one block entity"
+    )]
+    DuplicatePosition {
+        /// The later entry, as `Regions.house.TileEntities[3]`.
+        path: String,
+        /// The earlier entry's index in `TileEntities`.
+        first: usize,
     },
 }
 
@@ -536,6 +547,7 @@ fn decode_region(
             len: palette.len(),
         },
     })?;
+    let mut first_at = HashMap::with_capacity(fields.block_entities.len());
     for (index, entity) in fields.block_entities.iter().enumerate() {
         let (pos, extents) = ([entity.pos.0, entity.pos.1, entity.pos.2], [x, y, z]);
         if let Some(axis) = (0..3).find(|&axis| pos[axis] >= extents[axis]) {
@@ -544,6 +556,13 @@ fn decode_region(
                 "an int below the region's `Size` on that axis",
             ));
         }
+        if let Some(&first) = first_at.get(&entity.pos) {
+            return Err(LitematicReadError::DuplicatePosition {
+                path: format!("{path}.TileEntities[{index}]"),
+                first,
+            });
+        }
+        first_at.insert(entity.pos, index);
     }
     let volume = BlockVolume::new(dims, palette, voxels, fields.block_entities)
         .expect("each part of a region is checked as it is decoded");
