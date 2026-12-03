@@ -13,7 +13,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::blocks::BlocksIndex;
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `constraints.schema_version` this build reads.
 pub const SUPPORTED_CONSTRAINTS_SCHEMA: u32 = 1;

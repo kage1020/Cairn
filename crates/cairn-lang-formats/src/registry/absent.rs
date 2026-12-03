@@ -7,7 +7,7 @@
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `absent.schema_version` this build reads; version 2 adds `entities`.
 pub const SUPPORTED_ABSENT_SCHEMA: u32 = 2;

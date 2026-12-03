@@ -163,8 +163,8 @@ to compare.
 | `E_PARITY_UNSUPPORTED` | A semantic member's `mat_slot=`, the value of a key a `theme` selector row's keyword binds, or a `connect … path=`, resolved to a block only the other edition has, which the pinned target's pack lists as absent ([Versioning and Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)), or a member places an entity only the other edition has, such as a display on Bedrock ([Entities §8.1](/spec/entities/#displays)). |
 | `E_STATE_UNMAPPED` | A block state a member or a walkway's `path=` built that the pinned target's state map has no form for ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
 | `E_STATE_DOMAIN` | A property or value of a block state a member resolves to that its block does not take at the pinned target, from a state literal, from a state a member's line writes, or from a state lowering derived ([Versioning and Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)). |
-| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([versioning-editions §10.4](/spec/versioning-editions/)). |
-| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([versioning-editions §10.4](/spec/versioning-editions/)). |
+| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([Versioning and Editions §10.4](/spec/versioning-editions/#the-declared-floor-is-enforced)). |
+| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([Versioning and Editions §10.4](/spec/versioning-editions/#ordering-is-by-dataversion-per-edition)). |
 | `E_REQUIRES_CONFLICT` | An `@requires` floor lies above the edition's inferred range, and at or below the newest version the edition's pack carries: every version it admits lacks a block the build paints ([Versioning and Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)). |
 | `E_INTENDED_TARGET_CAP` | Every version `@intended_targets` names is below a floor the same file declares. |
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
@@ -904,13 +904,16 @@ sits within a length-scaled Damerau-Levenshtein cap of ≤ 1 edit for 1–3 char
 ≤ 3 beyond. The names are a keyword, an argument key, a `mat_slot=` name, a place, def, theme or
 port reference, an abstract token, the side in the `at=` of a `pressure_plate`, `chest` or other
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
-and a `--target` version. The note reads ``did you mean `X`?``, with `X` written as the line would
-be (`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
-`E_UNKNOWN_ID` instead names the target's nearest block, or, when another version of the edition
-declares the ID, that version. `E_UNKNOWN_SLOT_TARGET` on a bare word names the member form within
-the cap of it, for a slot, and otherwise the word written as a token: `text_dispaly` is answered
-with `text_display`, and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and
-block, and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
+edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
+one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
+as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
+`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
+version of the edition declares the ID, that version. `E_UNKNOWN_SLOT_TARGET` on a bare word names
+the member form within the cap of it, for a slot, and otherwise the word written as a token:
+`text_dispaly` is answered with `text_display`, and `oak_planks` with `@oak_planks`. The nearest
+keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
+`data.suggestion` too
 ([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
 there alone, since the source has no literal to correct.
 

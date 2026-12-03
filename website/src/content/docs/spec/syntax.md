@@ -135,16 +135,23 @@ space on either side of a `,` inside the triple, two components alone, a fourth 
 A cell outside the footprint, or above the top row the scope as written reaches ([Compilation Model
 §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), is outside the scope. The member
 that reads the triple refuses it as `E_INVALID_MEMBER`, as one refuses an `offset=` at or past its
-wall's length. The `from=` and `to=` of a `fill` ([Blockstate Model
-§6.3](/spec/blockstate/#63-waterlogged)) and a `raw_fill`, and the `at=` of a `raw_block`
-([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)), a Tier 0 part ([Redstone
-§14.1](/spec/redstone/#tier-0-parts)), a `trapdoor`, a `note_block`, a `sign` and a `bed`
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), and an entity
-([Entities §8.1](/spec/entities/#81-two-tiers)) read a triple, and no other key does. A key that
-reads another kind of value treats a triple as any value of the wrong kind. A label or size key
-refuses it as a type mismatch, a member key such as `side=` or `height=` refuses its member as
-`E_INVALID_MEMBER`, and a key that falls back to its default, such as `sym=` or `overhang=`, says so
-with `W_IGNORED_ARGUMENT`.
+wall's length. These keys read a triple, and no other key does:
+
+- the `from=` and `to=` of a `fill` ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)), a
+  `raw_fill` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)) and an `arch`
+  ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override));
+- the `at=` of a `raw_block` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)),
+  a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)), a `column`, a `trapdoor`, a
+  `note_block`, a `sign` and a `bed` ([Blockstate Model
+  §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), an entity and a `hologram`
+  ([Entities §8.1](/spec/entities/#81-two-tiers)), and a `place` in a body ([Components, Editing,
+  and Multi-building §9.1.1](/spec/components-editing-sites/#911-a-def-placed-in-a-body));
+- the `step=` of a `raw_repeat`, a `column` and an `arch`, read as a distance rather than a cell.
+
+A key that reads another kind of value treats a triple as any value of the wrong kind. A label or
+size key refuses it as a type mismatch, a member key such as `side=` or `height=` refuses its member
+as `E_INVALID_MEMBER`, and a key that falls back to its default, such as `sym=` or `overhang=`, says
+so with `W_IGNORED_ARGUMENT`.
 
 Outside a coordinate triple, commas are **optional separators**, not structure.
 `@intended_targets ["1.20.4", "1.21.4"]` and `@intended_targets ["1.20.4" "1.21.4"]` name the same

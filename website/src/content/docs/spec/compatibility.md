@@ -161,18 +161,19 @@ embedding API, the project will treat that as a new, separately tracked surface.
 
 Regardless of tier, every breaking change MUST appear in the CHANGELOG in a section named
 `Breaking changes`. For Stable surfaces this is the second appearance, the first being the
-preceding release's `Deprecations` section.
+preceding release's `Deprecations` section. The sketch below shows the two sections; its version,
+date and entries are placeholders, not a release's.
 
 ```text
-## 2026.11.0 — 2026-11-01
+## YYYY.M.0 — YYYY-MM-DD
 
 ### Breaking changes
-- `cairn compile --java-target` removed (deprecated in 2026.10.0). Use `--target` with
+- `cairn compile --java-target` removed (deprecated in an earlier release). Use `--target` with
   `--edition java`.
 
 ### Deprecations
 - `slot` keyword without an arrow form is now deprecated; emits `W_DEPRECATED`.
-  Will be removed no earlier than 2026.12.0.
+  Will be removed no earlier than the next release.
 ```
 
 A break reaches every file at once. Cairn has no per-file opt-in to a revision of the language,

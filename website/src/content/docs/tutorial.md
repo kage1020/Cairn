@@ -149,7 +149,8 @@ actuator's input. `logic` writes the dependency between them.
 
 **There is no tick arithmetic.** The logic expression carries no time at all. The `<= 3` and the
 `within 3` in the assertions are the only numbers that mean ticks, because delay is not known until
-the circuit has been placed and routed.
+the circuit has been placed and routed. A tick is a redstone tick, two game ticks or 0.1 s, so
+`within 3` allows 0.3 s.
 
 **`circuit region=floor void=3` reserves three layers under the floor.** `cairn compile` builds
 the circuit there at full size, dust, torches and repeaters, and the gatehouse rises three layers

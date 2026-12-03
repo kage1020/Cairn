@@ -1036,6 +1036,35 @@ fn per_edition_java_preferred_over_bedrock_when_unsuffixed_absent() {
 }
 
 #[test]
+fn an_unpinned_pick_binds_the_unsuffixed_theme_whatever_order_the_variants_are_declared_in() {
+    let src = [
+        "theme t_bedrock:",
+        "  slot floor -> @dark_oak_planks",
+        "",
+        "theme t_java:",
+        "  slot floor -> @spruce_planks",
+        "",
+        "theme t:",
+        "  slot floor -> @oak_planks",
+        "",
+        "struct s size=4x4",
+        "  floor mat_slot=floor",
+        "",
+        "def hut size=4x4:",
+        "  floor mat_slot=floor",
+        "",
+    ]
+    .join("\n");
+    let r = resolve(&ir(&src), None);
+    let bound: Vec<(&str, Option<&str>)> = r
+        .scopes
+        .iter()
+        .map(|(key, scope)| (key.as_str(), scope.bound_theme.as_deref()))
+        .collect();
+    assert_eq!(bound, [("struct::s", Some("t")), ("def::hut", Some("t"))]);
+}
+
+#[test]
 fn distinct_logical_themes_still_leave_scope_unbound() {
     let src = [
         "theme cottage:",

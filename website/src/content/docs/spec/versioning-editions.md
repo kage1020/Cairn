@@ -13,10 +13,11 @@ from the latest release onward, date-based. Cairn does not compare version strin
 Vmin/Vmax, `@requires`, and `semantic_sensitivity` boundaries working across the semver → date-based
 transition.
 
-The backend holds a "version string ↔ DataVersion" table, so `--target` accepts either spelling of
-the same version. Bedrock has no DataVersion, so its table keys each release by the release's own
-numbers, packed into one monotonic integer. The block-state version a Bedrock structure carries is
-not that key, since releases can share one, as `1.21.60` and `1.26.60` do.
+The backend holds a "version string ↔ DataVersion" table that orders the labels. `--target` takes a
+label, not the integer the table keys it by, and every spelling of one version names the same row.
+Bedrock has no DataVersion, so its table keys each release by the release's own numbers, packed into
+one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
+releases can share one, as `1.21.60` and `1.26.60` do.
 Two labels are the same version when they differ only in ways that carry no information: a missing
 trailing component is zero, and a leading zero in a numeric component is padding rather than a
 digit. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is
@@ -796,10 +797,10 @@ contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates the compa
 that is decidable, and the reader makes it for the rest. A file declaring none gets `(none
 declared)` rather than a missing row.
 
-The eight lines go to stdout; what each figure is made of goes to stderr as `note:` lines. A
-pipeline reading the rows sees the same eight lines every time `cairn info` runs to completion. A
-run that does not complete is a different case: a finding refuses the command before any row is
-computed, so stdout is empty rather than short a line.
+The rows go to stdout, one line each; what each figure is made of goes to stderr as `note:` lines.
+A pipeline reading the rows sees the same rows in the same order every time `cairn info` runs to
+completion. A run that does not complete is a different case: a finding refuses the command before
+any row is computed, so stdout is empty rather than short a line.
 
 ### The `registry compatibility` row
 
@@ -1694,8 +1695,9 @@ semantic layer is meant to carry.
 
 With no `--edition` pin, nothing re-picks a variant the author named. A declared name binds
 verbatim. A name written *without* a suffix resolves through the same unpinned order the
-module-level pick uses. A name written *with* a suffix the module does not declare is
-`E_UNRESOLVED_THEME_REF`.
+module-level pick uses ([Materials and Themes
+§7.1](/spec/materials-themes/#71-slots-as-dependency-injection)). A name written *with* a suffix
+the module does not declare is `E_UNRESOLVED_THEME_REF`.
 
 ### Cross-version application
 
