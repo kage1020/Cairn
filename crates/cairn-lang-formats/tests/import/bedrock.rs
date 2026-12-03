@@ -376,15 +376,24 @@ fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
     let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
         panic!("a compound");
     };
-    let mut quoted = Compound::new();
-    quoted.insert("two words", Tag::String("say \"hi\"".to_owned()));
+    let mut keyed = Compound::new();
+    keyed.insert("ok_key", Tag::Byte(1));
+    keyed.insert("a.b-c+d", Tag::String("a\\b".to_owned()));
+    keyed.insert("", Tag::Int(0));
+    keyed.insert("two words", Tag::String("say \"hi\"".to_owned()));
+    keyed.insert("a\\b", Tag::Short(2));
     let mut odd = Compound::new();
-    odd.insert("float", Tag::Float(1.0));
+    odd.insert("float", Tag::Float(1.5));
     odd.insert("double", Tag::Double(0.5));
+    odd.insert("huge", Tag::Float(1e20));
+    odd.insert("tiny", Tag::Double(1e-7));
+    odd.insert("nan", Tag::Float(f32::NAN));
+    odd.insert("infinite", Tag::Double(f64::INFINITY));
+    odd.insert("negative", Tag::Float(f32::NEG_INFINITY));
     odd.insert("short", Tag::Short(3));
     odd.insert("long", Tag::Long(-4));
     odd.insert("list", Tag::List(List::of_ints([1, 2])));
-    odd.insert("compound", Tag::Compound(quoted));
+    odd.insert("compound", Tag::Compound(keyed));
     odd.insert("bytes", Tag::ByteArray(vec![1, -2]));
     odd.insert("ints", Tag::IntArray(vec![3]));
     odd.insert("longs", Tag::LongArray(vec![5, 6]));
@@ -395,10 +404,12 @@ fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
         [loss(
             "odd",
             LossKind::Unspelled,
-            "`minecraft:dirt[float=1.0f,double=0.5d,short=3s,long=-4L,list=[1,2],\
-             compound={\"two words\":\"say \\\"hi\\\"\"},bytes=[B;1b,-2b],ints=[I;3],\
-             longs=[L;5L,6L]]` (1 cell) has no canonical state at bedrock 1.21.60, so it is \
-             written by its id alone and builds that block's default states"
+            "`minecraft:dirt[float=1.5f,double=0.5d,huge=100000000000000000000f,tiny=0.0000001d,\
+             nan=NaNf,infinite=Infinityd,negative=-Infinityf,short=3s,long=-4L,list=[1,2],\
+             compound={ok_key:1b,a.b-c+d:\"a\\\\b\",\"\":0,\"two words\":\"say \\\"hi\\\"\",\
+             \"a\\\\b\":2s},bytes=[B;1b,-2b],ints=[I;3],longs=[L;5L,6L]]` (1 cell) has no \
+             canonical state at bedrock 1.21.60, so it is written by its id alone and builds that \
+             block's default states"
         )]
     );
 }

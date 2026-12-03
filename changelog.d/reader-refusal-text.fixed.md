@@ -6,5 +6,6 @@
     structure void, was called "past the palette's" entries. The refusal now says which side of
     the palette the index falls off and names the indices that are valid.
   - A `.mcstructure` block state of a type no state map reads, such as a float, was spelled in the
-    import's `W_SEMANTIC_LOSS` as Rust debug output (`Float(1.0)`). It is now spelled in SNBT
-    (`1.0f`).
+    import's `W_SEMANTIC_LOSS` as Rust debug output (`Float(1.5)`). It is now spelled in SNBT
+    (`1.5f`), a number in decimal with no exponent, and a float or double SNBT has no literal for
+    as `NaNf`, `Infinityf` or `-Infinityf`.

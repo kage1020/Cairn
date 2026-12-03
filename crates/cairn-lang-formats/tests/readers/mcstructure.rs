@@ -41,13 +41,24 @@ fn default_mut(root: &mut Compound) -> &mut Compound {
     }
 }
 
-fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
+fn block_palette_mut(root: &mut Compound) -> &mut List {
+    match default_mut(root).entries.get_mut("block_palette") {
+        Some(Tag::List(entries)) => entries,
+        other => panic!("`block_palette` is not a list: {other:?}"),
+    }
+}
+
+fn layers_mut(root: &mut Compound) -> &mut List {
     match structure_mut(root).entries.get_mut("block_indices") {
-        Some(Tag::List(layers)) => match &mut layers.items[layer] {
-            Tag::List(items) => &mut items.items,
-            other => panic!("a layer is not a list: {other:?}"),
-        },
+        Some(Tag::List(layers)) => layers,
         other => panic!("`block_indices` is not a list: {other:?}"),
+    }
+}
+
+fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
+    match &mut layers_mut(root).items[layer] {
+        Tag::List(items) => &mut items.items,
+        other => panic!("a layer is not a list: {other:?}"),
     }
 }
 
@@ -191,14 +202,10 @@ fn a_layer_or_index_the_structure_cannot_hold_is_refused() {
     layer_mut(&mut below, 1)[0] = Tag::Int(-2);
     let palette_of = |len: usize| {
         let mut root = one_stone();
-        if let Some(Tag::Compound(palette)) = structure_mut(&mut root).entries.get_mut("palette")
-            && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-            && let Some(Tag::List(entries)) = default.entries.get_mut("block_palette")
-        {
-            entries.items.truncate(len);
-            if entries.items.is_empty() {
-                *entries = List::empty();
-            }
+        let entries = block_palette_mut(&mut root);
+        entries.items.truncate(len);
+        if entries.items.is_empty() {
+            *entries = List::empty();
         }
         root
     };
@@ -257,12 +264,7 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         .entries
         .shift_remove("palette");
     let mut one_layer = one_stone();
-    if let Some(Tag::List(layers)) = structure_mut(&mut one_layer)
-        .entries
-        .get_mut("block_indices")
-    {
-        layers.items.pop();
-    }
+    layers_mut(&mut one_layer).items.pop();
     let mut nameless = one_stone();
     let mut entry = Compound::new();
     entry.insert("states", Tag::Compound(Compound::new()));
