@@ -176,7 +176,7 @@ pub(crate) fn block_state_from_nbt(entry: &Compound) -> Result<BlockState, NotAB
         Some(_) => return Err(refuse(properties_key.to_owned(), "a compound of strings")),
     }
     Ok(BlockState {
-        id: namespaced(id),
+        id: namespaced("minecraft", id),
         properties,
     })
 }

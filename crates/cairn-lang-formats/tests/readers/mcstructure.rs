@@ -31,6 +31,16 @@ fn structure_mut(root: &mut Compound) -> &mut Compound {
     }
 }
 
+fn default_mut(root: &mut Compound) -> &mut Compound {
+    match structure_mut(root).entries.get_mut("palette") {
+        Some(Tag::Compound(palette)) => match palette.entries.get_mut("default") {
+            Some(Tag::Compound(default)) => default,
+            other => panic!("`default` is not a compound: {other:?}"),
+        },
+        other => panic!("`palette` is not a compound: {other:?}"),
+    }
+}
+
 fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
     match structure_mut(root).entries.get_mut("block_indices") {
         Some(Tag::List(layers)) => match &mut layers.items[layer] {
@@ -218,23 +228,35 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         layers.items.pop();
     }
     let mut nameless = one_stone();
-    if let Some(Tag::Compound(palette)) = structure_mut(&mut nameless).entries.get_mut("palette")
-        && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-    {
-        let mut entry = Compound::new();
-        entry.insert("states", Tag::Compound(Compound::new()));
-        default.insert("block_palette", Tag::List(List::of_compounds(vec![entry])));
-    }
-    let mut stray = one_stone();
-    if let Some(Tag::Compound(palette)) = structure_mut(&mut stray).entries.get_mut("palette")
-        && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-    {
+    let mut entry = Compound::new();
+    entry.insert("states", Tag::Compound(Compound::new()));
+    default_mut(&mut nameless).insert("block_palette", Tag::List(List::of_compounds(vec![entry])));
+    let with_position_data = |data: Tag| {
+        let mut root = one_stone();
+        default_mut(&mut root).insert("block_position_data", data);
+        root
+    };
+    let one_entry = |key: &str, entry: Tag| {
         let mut data = Compound::new();
-        data.insert("7", Tag::Compound(Compound::new()));
-        default.insert("block_position_data", Tag::Compound(data));
-    }
+        data.insert(key, entry);
+        with_position_data(Tag::Compound(data))
+    };
+    let stray = one_entry("7", Tag::Compound(Compound::new()));
+    let listed = with_position_data(Tag::List(List::of_compounds(vec![Compound::new()])));
+    let valued = with_position_data(Tag::Int(0));
+    let listed_entry = one_entry("0", Tag::List(List::of_ints([1, 2])));
+    let valued_entry = one_entry("0", Tag::Byte(1));
     let refused: Vec<(String, &str)> = [
-        no_version, short_size, no_palette, one_layer, nameless, stray,
+        no_version,
+        short_size,
+        no_palette,
+        one_layer,
+        nameless,
+        stray,
+        listed,
+        valued,
+        listed_entry,
+        valued_entry,
     ]
     .iter()
     .map(|root| match read_mcstructure(bytes(root).as_slice()) {
@@ -259,6 +281,22 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
             (
                 "structure.palette.default.block_position_data.7".to_owned(),
                 "keyed by a voxel's index, in decimal as the game writes it"
+            ),
+            (
+                "structure.palette.default.block_position_data".to_owned(),
+                "a compound"
+            ),
+            (
+                "structure.palette.default.block_position_data".to_owned(),
+                "a compound"
+            ),
+            (
+                "structure.palette.default.block_position_data.0".to_owned(),
+                "a compound"
+            ),
+            (
+                "structure.palette.default.block_position_data.0".to_owned(),
+                "a compound"
             ),
         ]
     );
@@ -304,19 +342,15 @@ fn input_past_the_root_is_refused() {
 /// [`one_stone`] with `block_position_data` holding `entry` under `key`.
 fn one_stone_with_position_data(key: &str, entry: Compound) -> Compound {
     let mut root = one_stone();
-    if let Some(Tag::Compound(palette)) = structure_mut(&mut root).entries.get_mut("palette")
-        && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-    {
-        let mut data = Compound::new();
-        data.insert(key, Tag::Compound(entry));
-        default.insert("block_position_data", Tag::Compound(data));
-    }
+    let mut data = Compound::new();
+    data.insert(key, Tag::Compound(entry));
+    default_mut(&mut root).insert("block_position_data", Tag::Compound(data));
     root
 }
 
 /// The bytes of [`one_stone`] with `block_position_data` holding `entries` in order, a key given
 /// twice stored twice.
-fn one_stone_storing_position_data(entries: &[(&str, Compound)]) -> Vec<u8> {
+fn one_stone_storing_position_data(entries: &[(&str, Tag)]) -> Vec<u8> {
     let stone = one_stone();
     let with_entries = |default: &Compound, stream: &mut CompoundStream<'_, Vec<u8>>| {
         for (name, tag) in &default.entries {
@@ -325,7 +359,7 @@ fn one_stone_storing_position_data(entries: &[(&str, Compound)]) -> Vec<u8> {
         stream.compound("block_position_data", |data| {
             entries
                 .iter()
-                .try_for_each(|(key, entry)| data.compound_tag(key, entry))
+                .try_for_each(|(key, entry)| data.tag(key, entry))
         })
     };
     let mut bytes = Vec::new();
@@ -365,25 +399,43 @@ fn a_position_key_stored_twice_is_refused() {
     chest.insert("id", Tag::String("Chest".to_owned()));
     let mut entry = Compound::new();
     entry.insert("block_entity_data", Tag::Compound(chest));
+    let entry = Tag::Compound(entry);
+    let mut ticks = Compound::new();
+    ticks.insert("tick_queue_data", Tag::List(List::of_compounds(Vec::new())));
+    let ticks = Tag::Compound(ticks);
     let once =
         read_mcstructure(one_stone_storing_position_data(&[("0", entry.clone())]).as_slice())
             .expect("the file reads");
-    assert_eq!(once.volume.block_entities().len(), 1);
-    let twice = one_stone_storing_position_data(&[("0", entry.clone()), ("0", entry)]);
-    let err = read_mcstructure(twice.as_slice()).expect_err("the key is stored twice");
-    assert!(
-        matches!(
-            &err,
-            McStructureReadError::StoredTwice { path }
-                if path == "structure.palette.default.block_position_data.0"
-        ),
-        "got {err:?}"
-    );
     assert_eq!(
-        err.to_string(),
-        "`structure.palette.default.block_position_data.0` is stored twice, where a compound \
-         holds each name once"
+        once.volume.block_entities(),
+        [StoredBlockEntity {
+            pos: (0, 0, 0),
+            id: "Chest".to_owned(),
+            data: Compound::new(),
+        }]
     );
+    // Only block entities, only ticks, and a second entry that is no compound.
+    for stored in [
+        [("0", entry.clone()), ("0", entry)],
+        [("0", ticks.clone()), ("0", ticks.clone())],
+        [("0", ticks), ("0", Tag::Byte(0))],
+    ] {
+        let err = read_mcstructure(one_stone_storing_position_data(&stored).as_slice())
+            .expect_err("the key is stored twice");
+        assert!(
+            matches!(
+                &err,
+                McStructureReadError::StoredTwice { path }
+                    if path == "structure.palette.default.block_position_data.0"
+            ),
+            "for {stored:?}, got {err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "`structure.palette.default.block_position_data.0` is stored twice, where a compound \
+             holds each name once"
+        );
+    }
 }
 
 #[test]

@@ -151,12 +151,13 @@ read.
 ([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
 
 The four readers read blocks and block entities alike wherever their formats agree. Each Java
-reader, of `.nbt`, `.litematic` or `.schem`, reads a block id stored without a namespace as the
-game does, `stone` as `minecraft:stone`. Each reader refuses, by its path, a block entity at a
-voxel an earlier one takes, which the game would load as one: a `.nbt` `blocks` entry at an
-earlier one's `pos`, whether or not it holds a block entity; a `.litematic` `TileEntities` entry
-at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier one's `Pos`
-([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key stored twice.
+reader, of `.nbt`, `.litematic` or `.schem`, reads a block id stored without a namespace, or with
+an empty one, as the game does, `stone` and `:stone` as `minecraft:stone`. Each reader refuses, by
+its path, an entry at a voxel an earlier one takes, which the game would load as one: a `.nbt`
+`blocks` entry at an earlier one's `pos`, whether or not it holds a block entity; a `.litematic`
+`TileEntities` entry at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier
+one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key
+stored twice, whatever its entries hold.
 
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so

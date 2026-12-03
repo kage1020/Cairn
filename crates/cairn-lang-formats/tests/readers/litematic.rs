@@ -271,13 +271,50 @@ fn a_second_tile_entity_at_one_voxel_is_refused_by_its_path() {
 }
 
 #[test]
-fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
+fn two_regions_may_each_hold_a_tile_entity_at_their_own_origin() {
+    let chest_at_origin = |position| {
+        let mut chest = Compound::new();
+        chest.insert("id", Tag::String("minecraft:chest".to_owned()));
+        for axis in ["x", "y", "z"] {
+            chest.insert(axis, Tag::Int(0));
+        }
+        let mut stored = region(position, [1, 1, 1], vec![0]);
+        stored.insert("TileEntities", Tag::List(List::of_compounds(vec![chest])));
+        Tag::Compound(stored)
+    };
+    let mut regions = Compound::new();
+    regions.insert("a", chest_at_origin([0, 0, 0]));
+    regions.insert("b", chest_at_origin([3, 0, 0]));
+    let bytes = gzip(&root_bytes(vec![
+        ("Version", Tag::Int(7)),
+        ("MinecraftDataVersion", Tag::Int(4189)),
+        ("Metadata", Tag::Compound(Compound::new())),
+        ("Regions", Tag::Compound(regions)),
+    ]));
+    let read = read_litematic(bytes.as_slice()).expect("the file reads");
+    let chest = StoredBlockEntity {
+        pos: (0, 0, 0),
+        id: "minecraft:chest".to_owned(),
+        data: Compound::new(),
+    };
+    assert_eq!(
+        read.regions
+            .iter()
+            .map(|region| (region.name.as_str(), region.volume.block_entities()))
+            .collect::<Vec<_>>(),
+        [("a", [chest.clone()].as_slice()), ("b", [chest].as_slice())],
+    );
+}
+
+#[test]
+fn a_palette_name_without_a_namespace_or_with_an_empty_one_is_read_in_minecraft() {
     let mut stored = region([0, 0, 0], [1, 1, 1], vec![0]);
     stored.insert(
         "BlockStatePalette",
         Tag::List(List::of_compounds(vec![
             named("air"),
             named("stone"),
+            named(":dirt"),
             named("cairn:block_1"),
         ])),
     );
@@ -287,6 +324,7 @@ fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
         [
             BlockState::air(),
             BlockState::bare("minecraft:stone"),
+            BlockState::bare("minecraft:dirt"),
             BlockState::bare("cairn:block_1"),
         ]
     );

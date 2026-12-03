@@ -853,7 +853,7 @@ fn parse_state(spelled: &str) -> Option<BlockState> {
     if id.is_empty() {
         return None;
     }
-    let id = namespaced(id);
+    let id = namespaced("minecraft", id);
     let mut properties = IndexMap::new();
     if !body.is_empty() {
         for pair in body.split(',') {

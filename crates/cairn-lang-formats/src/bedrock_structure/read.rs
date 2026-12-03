@@ -176,7 +176,8 @@ pub enum McStructureReadError {
         /// The most a block array holds.
         limit: usize,
     },
-    /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
+    /// A field whose NBT read whole, or whose entries counted as they are read, would take what the
+    /// reader holds of the file past its limit.
     #[error(
         "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
          file's entities, block entity data, palettes and metadata must fit together"
@@ -345,8 +346,8 @@ fn read_structure<R: Read>(
     }
 }
 
-/// The open `structure.palette` compound's last `default` palette, `None` for one that is no
-/// compound.
+/// The open `structure.palette` compound's last `default` palette, `None` when none is stored or
+/// the last is no compound.
 fn read_palettes<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
@@ -376,7 +377,7 @@ fn read_palettes<R: Read>(
 struct DefaultPalette {
     /// `block_palette` as stored, or a stand-in for a value `decode` refuses.
     block_palette: Option<Tag>,
-    /// `block_position_data`.
+    /// `block_position_data` as stored, its entries in the file's order.
     block_position_data: Option<StoredPositionData>,
 }
 
