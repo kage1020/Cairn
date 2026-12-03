@@ -33,7 +33,7 @@ Stable な面:
 
 - 利用者は、マイナーバージョンを上げる前に CHANGELOG を読むべきです (SHOULD)。
 - パッチリリースに Evolving な面の破壊的変更を含めてはいけません (MUST NOT)。許されるのは月次マイナーリリースだけです。
-- ある面を Evolving から Stable に昇格させるときは、この文書での移動と CHANGELOG の両方で示します。Stable から Evolving への降格は禁止で、行うには仕様の改訂が必要です。
+- ある面は、この文書の中で移したうえで CHANGELOG に載せることで、Evolving から Stable に昇格させてもかまいません (MAY)。Stable から Evolving への降格は禁止で、行うには仕様の改訂が必要です。
 
 Evolving な面:
 
@@ -86,18 +86,18 @@ Rust API の行は、計画中のロードマップの範囲では昇格しま�
 
 ## C.3 破壊的変更の告知方法
 
-ティアにかかわらず、破壊的変更は CHANGELOG の `Breaking changes` 節に必ず載せます (MUST)。Stable な面の場合、これは 2 回目の告知です。1 回目は前のリリースの `Deprecations` 節です。
+ティアにかかわらず、破壊的変更は CHANGELOG の `Breaking changes` 節に必ず載せます (MUST)。Stable な面の場合、これは 2 回目の告知です。1 回目は前のリリースの `Deprecations` 節です。下の例は 2 つの節の形を示すものです。バージョン、日付、項目はどれも仮のもので、実際のリリースのものではありません。
 
 ```text
-## 2026.11.0 — 2026-11-01
+## YYYY.M.0 — YYYY-MM-DD
 
 ### Breaking changes
-- `cairn compile --java-target` を削除 (2026.10.0 で非推奨)。
+- `cairn compile --java-target` を削除 (以前のリリースで非推奨)。
   `--target` と `--edition java` を使ってください。
 
 ### Deprecations
 - 矢印のない形の `slot` キーワードを非推奨にしました。`W_DEPRECATED` を出します。
-  早くても 2026.12.0 までは削除しません。
+  削除するのは早くても次のリリースです。
 ```
 
 破壊的変更は、すべてのファイルに同時に及びます。Cairn には、Rust のエディションのような、言語の改訂をファイルごとにオプトインする仕組みはありません。`@cairn` はファイルを書いたときの言語のバージョンを記録するだけで、規則を選びません ([§5.3](/ja/spec/syntax/#53-ヘッダ))。また、「エディション」は Java / Bedrock を指します ([用語集](/ja/spec/glossary/#エディションとバージョン))。リリースが壊してよい範囲は、オプトインではなくその面のティアで決まります。Stable な面を壊すときは `W_DEPRECATED` の猶予期間を置くので、ファイルは少なくとも 1 リリースのあいだに移行できます。

@@ -377,7 +377,7 @@ fn a_grid_of_only_air_is_refused() {
 fn a_block_whose_id_or_state_no_mat_spells_is_refused() {
     let cases = [
         ("create:andesite-casing", UnspellablePart::Id),
-        ("minecraft:true", UnspellablePart::Id),
+        ("minecraft:2x2", UnspellablePart::Id),
         ("stone", UnspellablePart::Id),
         (
             "minecraft:stone[note-id=1]",
@@ -467,6 +467,27 @@ fn a_grid_with_no_cell_is_refused_as_holding_nothing() {
             unit: "flat".to_owned()
         }
     );
+}
+
+/// The written line parses, so the compile, not the spelling, is what refuses the block.
+#[test]
+fn a_block_id_whose_path_is_a_boolean_word_is_written() {
+    let error = refused(&[unit(
+        "odd",
+        grid(
+            Dims { x: 1, y: 1, z: 1 },
+            "t",
+            &[('t', GridEntry::exact(state("minecraft:true")))],
+        ),
+    )]);
+    let TransliterateError::Refused { source, errors, .. } = &error else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    let found: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|e| (e.code.as_str(), &source[e.span.clone()]))
+        .collect();
+    assert_eq!(found, [("E_UNKNOWN_ID", "minecraft:true")]);
 }
 
 #[test]

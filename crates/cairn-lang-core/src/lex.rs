@@ -518,6 +518,7 @@ impl<'src> Lexer<'src> {
         if self.peek() == Some(b'x') && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
             self.advance();
             let h_start = self.pos;
+            let h_position = self.position();
             self.skip_digits();
             let w_str = &self.src[start..lexeme_end];
             let h_str = &self.src[h_start..self.pos];
@@ -540,7 +541,7 @@ impl<'src> Lexer<'src> {
                 kind: *err.kind(),
             })?;
             let h = h_str.parse::<u32>().map_err(|err| LexError::InvalidInt {
-                position,
+                position: h_position,
                 context: IntContext::SizeHeight,
                 lexeme: h_str.to_owned(),
                 kind: *err.kind(),
@@ -764,10 +765,13 @@ fn is_ident_start(b: u8) -> bool {
 
 /// Whether `text` lexes as one [`TokenKind::Ident`].
 pub(crate) fn is_ident(text: &str) -> bool {
+    is_word(text) && !matches!(text, "true" | "false")
+}
+
+/// Whether `text` lexes as one [`TokenKind::Ident`] or [`TokenKind::Bool`].
+pub(crate) fn is_word(text: &str) -> bool {
     let mut bytes = text.bytes();
-    bytes.next().is_some_and(is_ident_start)
-        && bytes.all(is_ident_continue)
-        && !matches!(text, "true" | "false")
+    bytes.next().is_some_and(is_ident_start) && bytes.all(is_ident_continue)
 }
 
 fn is_ident_continue(b: u8) -> bool {
