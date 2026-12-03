@@ -1,11 +1,10 @@
-//! What `cairn check` reports on a source, which the language server reports too while it pins no
-//! target.
+//! What `cairn check` reports on a source, with each circuit laid, or only synthesized as the
+//! language server asks.
 
 use cairn_lang_core::ast::Module;
-use cairn_lang_core::intent::IntentModule;
-use cairn_lang_core::{Edition, Severity};
+use cairn_lang_core::{Edition, Severity, lower};
 
-use super::circuits::{CircuitStage, check_circuits, synthesized};
+use super::circuits::{CircuitStage, check_circuits};
 use super::every_edition::refused_by_every_edition;
 use super::finding::{Finding, Found};
 use super::gate::build_diagnostics;
@@ -26,45 +25,40 @@ pub struct Checked {
     pub unsupported: Option<UnsupportedTarget>,
 }
 
-/// What `cairn check` reports on `module`, whose Intent IR is `ir`, with `edition` and `target`
-/// pinned or not, each struct's circuit built as far as `circuits` goes, and with no edition each
-/// edition's errors noted with what `raised` says of it when every edition refuses the source.
+/// The findings of `cairn check`'s passes on `module`, with `edition` and `target` pinned or not,
+/// each struct's circuit built as far as `circuits` goes, and with no edition each edition's errors
+/// noted with what `raised` says of it when every edition refuses the source.
 #[must_use]
 pub fn check_source(
     module: &Module,
-    ir: &IntentModule,
     edition: Option<Edition>,
     target: Option<&str>,
     circuits: CircuitStage,
     raised: &dyn Fn(Edition) -> String,
 ) -> Checked {
+    let ir = lower(module);
     let CheckLowering {
         diagnostics: lowering,
         dropped_scopes,
         built_scopes,
         unsupported,
-    } = check_lowering(ir, edition, target);
+    } = check_lowering(&ir, edition, target);
     let mut findings: Vec<Found> =
-        build_diagnostics(module, ir, edition, &Edition::weighed(edition), lowering)
+        build_diagnostics(module, &ir, edition, &Edition::weighed(edition), lowering)
             .into_iter()
             .map(Found::Core)
             .collect();
-    let circuit_findings = match circuits {
-        CircuitStage::Synthesized => synthesized(ir, findings.iter().map(Found::severity)),
-        // A member that failed to lower is not there for the circuit to wire.
-        CircuitStage::Laid if findings.iter().any(|d| d.severity() == Severity::Error) => {
-            Vec::new()
-        }
-        CircuitStage::Laid => check_circuits(ir, edition, target),
-    };
-    findings.extend(circuit_findings.into_iter().map(Found::Circuit));
+    // A member that failed to lower is not there for the circuit to wire.
+    if !findings.iter().any(|d| d.severity() == Severity::Error) {
+        let built = check_circuits(&ir, edition, target, circuits);
+        findings.extend(built.into_iter().map(Found::Circuit));
+    }
     if edition.is_none() {
-        // Synthesis reads no edition, so its errors are among those reported already.
         let refused = refused_by_every_edition(
             module,
-            ir,
+            &ir,
             findings.iter().map(Found::severity),
-            circuits == CircuitStage::Laid,
+            circuits,
             raised,
         );
         findings.extend(refused);

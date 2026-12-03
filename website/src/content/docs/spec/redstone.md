@@ -889,7 +889,7 @@ whose notes' spans is on a line under that edition's guard, and each edition's e
 edition refuses the source and no error is reported otherwise
 ([Lint](/spec/lint/#113-error-vs-warning)), and `info` reports each edition's own under that
 edition. The language server runs synthesis alone, since it lays no circuit, and reports what it
-finds where no other error is reported ([Lint](/spec/lint/#materials-and-targets)).
+finds where the passes before it report no error ([Lint](/spec/lint/#materials-and-targets)).
 `cairn synth --experimental-logic-synth` prints each IR on the way.
 
 The phase model ([Compilation Model](/spec/compilation/)) splits the step right after `fixtures` into

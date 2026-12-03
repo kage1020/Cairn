@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::{Edition, Severity, diagnose_parse_failure, lower, parse};
+use cairn_lang_core::{Edition, Severity, diagnose_parse_failure, parse};
 use cairn_lang_formats::build::check::{Checked, check_source};
 use cairn_lang_formats::build::circuits::CircuitStage;
 use cairn_lang_formats::build::finding::{Finding, render_findings};
@@ -49,14 +49,9 @@ pub(crate) fn run_check(
         dropped_scopes,
         built_scopes,
         unsupported,
-    } = check_source(
-        &module,
-        &lower(&module),
-        edition,
-        target,
-        CircuitStage::Laid,
-        &|edition| format!("raised for `--edition {edition}`"),
-    );
+    } = check_source(&module, edition, target, CircuitStage::Laid, &|edition| {
+        format!("raised for `--edition {edition}`")
+    });
     let has_error = diagnostics.iter().any(|d| d.severity() == Severity::Error);
     let lines = LineStarts::new(&source);
 

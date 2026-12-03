@@ -253,12 +253,14 @@ circuit, so of the [Redstone](#redstone) codes it raises only those of synthesis
 circuit's passes, which reads the `logic` lines and the bindings, takes no edition and lays nothing
 ([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)): the `E_LOGIC_` and
 `W_LOGIC_` codes, and the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend
-on its start. It reports them where no other error is reported, as a command reports its circuit
-findings. Nor does it weigh a floor against the blocks the build paints, so it raises no
-`E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target, as `E_VERSION_CAP` below it,
-or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A new pin re-reports every open document: published again, or, for a client that pulls
-diagnostics, asked for again with `workspace/diagnostic/refresh` where the client takes it, and
-otherwise answered in full at its next pull.
+on its start. It reports them where the passes before synthesis report no error, as a command
+reports the findings of its circuits, so beside an `E_VERSION_CAP` too: `cairn compile` lays its
+circuits whatever the floors say of the target. Nor does it weigh a floor against the blocks the
+build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target,
+as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A
+new pin re-reports every open document: published again, or, for a client that pulls diagnostics,
+asked for again with `workspace/diagnostic/refresh` where the client takes it, and otherwise
+answered in full at its next pull.
 
 `E_INCOMPATIBLE_MATERIAL` today means a sloped roof or an eave `stair` bound outside the stair
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound

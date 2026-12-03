@@ -2,7 +2,7 @@
 //! pinned target, with each struct's circuit synthesized and not laid.
 
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::{Module, Severity, diagnose_parse_failure, lower, parse};
+use cairn_lang_core::{Module, Severity, diagnose_parse_failure, parse};
 use cairn_lang_formats::build::check::check_source;
 use cairn_lang_formats::build::circuits::{CircuitStage, synthesized};
 use cairn_lang_formats::build::finding::{Finding, Found};
@@ -12,7 +12,8 @@ use crate::line_index::LineIndex;
 use crate::pin::{Pin, PinnedTarget};
 
 /// The findings of `parse → lower → check` on `source`, of block-array lowering against what
-/// `pin` pins, and of synthesizing its circuits, as diagnostics in the document at `uri`.
+/// `pin` pins, and of synthesizing its `logic` lines and bindings, as diagnostics in the document
+/// at `uri`.
 #[must_use]
 pub fn compute_diagnostics(
     uri: &lsp_types::Uri,
@@ -44,7 +45,6 @@ fn findings(module: &Module, pin: &Pin) -> Vec<Found> {
     };
     check_source(
         module,
-        &lower(module),
         edition,
         None,
         CircuitStage::Synthesized,
@@ -81,9 +81,9 @@ fn to_lsp_diagnostic(
     index: &LineIndex,
     finding: &Found,
 ) -> lsp_types::Diagnostic {
-    let (span, data) = match finding {
-        Found::Core(d) => (&d.span, d.data.as_ref()),
-        Found::Circuit(d) => (&d.span, None),
+    let data = match finding {
+        Found::Core(d) => d.data.as_ref(),
+        Found::Circuit(_) => None,
     };
     let severity = match finding.severity() {
         Severity::Error => lsp_types::DiagnosticSeverity::ERROR,
@@ -106,7 +106,7 @@ fn to_lsp_diagnostic(
         }
     }
     lsp_types::Diagnostic {
-        range: index.range(source, span),
+        range: index.range(source, finding.span()),
         severity: Some(severity),
         code: Some(lsp_types::NumberOrString::String(
             finding.code_str().to_owned(),

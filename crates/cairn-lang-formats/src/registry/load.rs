@@ -519,6 +519,12 @@ impl Conduction {
 }
 
 impl<'a> PackView<'a> {
+    /// The version the view is pinned to, `None` unpinned.
+    #[must_use]
+    pub fn mc_version(&self) -> Option<&'a str> {
+        self.mc_version
+    }
+
     /// This view, with `catalog`'s checks run on what it lowers (`spec/lint` "Constraint checks").
     #[must_use]
     pub fn with_constraints(self, catalog: &'a ConstraintIndex) -> Self {
