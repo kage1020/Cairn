@@ -15,6 +15,7 @@ use indexmap::IndexMap;
 use thiserror::Error;
 
 use super::STATE_SEPARATORS;
+use crate::block_id::namespaced;
 use crate::read_stream::{Held, HeldError, lists_compounds, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity};
@@ -852,11 +853,7 @@ fn parse_state(spelled: &str) -> Option<BlockState> {
     if id.is_empty() {
         return None;
     }
-    let id = if id.contains(':') {
-        id.to_owned()
-    } else {
-        format!("minecraft:{id}")
-    };
+    let id = namespaced("minecraft", id);
     let mut properties = IndexMap::new();
     if !body.is_empty() {
         for pair in body.split(',') {

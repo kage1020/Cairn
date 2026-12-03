@@ -26,6 +26,15 @@ fn the_default_lock_keeps_the_source_extension() {
 }
 
 #[test]
+fn a_lock_is_written_into_its_parent_or_the_current_directory() {
+    let nested = Path::new("a").join("b").join("x.lock");
+    assert_eq!(
+        [lock_dir(&nested), lock_dir(Path::new("x.lock"))],
+        [Path::new("a").join("b").as_path(), Path::new(".")],
+    );
+}
+
+#[test]
 fn a_lock_path_reaching_the_source_is_refused_however_it_is_spelled() {
     let (dir, file) = hut();
     fs::create_dir(dir.path().join("sub")).expect("make sub");

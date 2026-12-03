@@ -40,8 +40,9 @@ FRAGMENT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*\.(?P<kind>[a-z]+)\.md$")
 # A language subtag, so `README.fixed.md` is a misnamed fragment rather than a README.
 README_NAME = re.compile(r"^README(\.[a-z]{2,3})?\.md$")
 BREAKING_TITLE = re.compile(r"^[a-z]+(\([^)]*\))?!:")
-# The `&` keeps a numeric HTML entity such as `&#8217;` from reading as one.
-BARE_NUMBER = re.compile(r"(?<![\w&])#\d+\b")
+# A `#123` after a word, as in `owner/repo#123`, is still a reference, and so is `GH-123`. Only `&`
+# is spared, for a numeric HTML entity such as `&#8217;`.
+ISSUE_NUMBER = re.compile(r"(?<!&)#\d+\b|\bGH-\d+\b")
 GITHUB_REFERENCE = re.compile(r"github\.com/[\w.-]+/[\w.-]+/(issues|pull)/\d+")
 CI_ONLY_SCOPE = re.compile(r"^- \*\(ci\)\*")
 SCOPE = re.compile(r"^\*\([^)]*\)\*")
@@ -107,7 +108,7 @@ def check_fragment(path: Path) -> bool:
         if line.startswith("- ") and not SCOPE.sub("", line[2:]).strip():
             error(path, number, "the item says nothing; write what changed")
             ok = False
-        if BARE_NUMBER.search(line) or GITHUB_REFERENCE.search(line):
+        if ISSUE_NUMBER.search(line) or GITHUB_REFERENCE.search(line):
             error(path, number, "no issue or PR number or link in the tree: say what "
                   "changed, so a reader need not open GitHub to learn it")
             ok = False

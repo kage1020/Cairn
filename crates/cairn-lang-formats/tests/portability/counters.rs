@@ -711,13 +711,26 @@ fn a_suggestion_can_come_from_any_version_the_edition_declares() {
 }
 
 #[test]
-fn a_suggestion_is_never_drawn_from_the_other_namespace() {
+fn a_namespace_more_edits_away_than_the_paths_cap_gets_no_suggestion() {
     let ir = one_state_ir(vec![BlockState::bare("mod:oak_planck")]);
     let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty());
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
+            aliases: Vec::new(),
+        },
+    );
+}
+
+#[test]
+fn a_slip_in_the_namespace_is_answered_with_the_nearest_id() {
+    let ir = one_state_ir(vec![BlockState::bare("minecraf:oak_planck")]);
+    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty());
+    assert_eq!(
+        only_reason(&report),
+        &UnsupportedReason::AbsentFromEdition {
+            suggestion: Some("minecraft:oak_planks".to_owned()),
             aliases: Vec::new(),
         },
     );
