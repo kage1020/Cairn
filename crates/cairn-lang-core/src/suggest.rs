@@ -43,7 +43,7 @@ where
 fn nearest_match_by<'a, I>(
     input: &str,
     candidates: I,
-    distance_of: impl FnMut(&str, &str) -> usize,
+    mut distance_of: impl FnMut(&str, &str) -> usize,
 ) -> Option<&'a str>
 where
     I: IntoIterator<Item = &'a str>,
@@ -52,17 +52,18 @@ where
         input,
         candidates,
         max_distance(input.chars().count()),
-        distance_of,
+        |input, cand| (distance_of(input, cand), 0),
     )
 }
 
-/// The candidate closest to `input` at most `max_edits` away, the first on a tie; `None` when
-/// `input` is empty or is itself a candidate.
+/// The candidate closest to `input` at most `max_edits` away, by the distance `rank_of` gives and
+/// then its tie-break, the first on a full tie; `None` when `input` is empty or is itself a
+/// candidate.
 fn nearest_within<'a, I>(
     input: &str,
     candidates: I,
     max_edits: usize,
-    mut distance_of: impl FnMut(&str, &str) -> usize,
+    mut rank_of: impl FnMut(&str, &str) -> (usize, usize),
 ) -> Option<&'a str>
 where
     I: IntoIterator<Item = &'a str>,
@@ -71,7 +72,7 @@ where
         return None;
     }
     let input_len = input.chars().count();
-    let mut best: Option<(usize, &'a str)> = None;
+    let mut best: Option<((usize, usize), &'a str)> = None;
     for cand in candidates {
         if cand == input {
             return None;
@@ -80,13 +81,13 @@ where
         if cand.chars().count().abs_diff(input_len) > max_edits {
             continue;
         }
-        let distance = distance_of(input, cand);
-        if distance > max_edits {
+        let rank = rank_of(input, cand);
+        if rank.0 > max_edits {
             continue;
         }
         match best {
-            Some((best_distance, _)) if distance >= best_distance => {}
-            _ => best = Some((distance, cand)),
+            Some((best_rank, _)) if rank >= best_rank => {}
+            _ => best = Some((rank, cand)),
         }
     }
     best.map(|(_, c)| c)
@@ -99,29 +100,37 @@ pub(crate) fn one_edit_match<'a, I>(input: &str, candidates: I) -> Option<&'a st
 where
     I: IntoIterator<Item = &'a str>,
 {
-    nearest_within(input, candidates, 1, damerau_levenshtein)
+    nearest_within(input, candidates, 1, |input, cand| {
+        (damerau_levenshtein(input, cand), 0)
+    })
 }
 
 /// The candidate closest to `id`, as the candidate spells it, scoring a namespace's edits with the
-/// path's under the cap for the path's length, so the prefix buys no extra edits; `None` when `id`
-/// has no `namespace:` prefix.
+/// path's under the cap for the path's length and breaking a tie by the namespace's edits; `None`
+/// when `id` has no `namespace:` prefix or no path, is a candidate, or is too far from all.
 #[must_use]
 pub fn nearest_namespaced_id<'a, I>(id: &str, candidates: I) -> Option<String>
 where
     I: IntoIterator<Item = &'a str>,
 {
     let (namespace, path) = id.split_once(':')?;
+    if path.is_empty() {
+        return None;
+    }
     let cap = max_distance(path.chars().count());
     nearest_within(id, candidates, cap, |_, known| {
         known
             .split_once(':')
-            .map_or(usize::MAX, |(known_namespace, known_path)| {
+            .map_or((usize::MAX, 0), |(known_namespace, known_path)| {
                 let namespace_edits = if known_namespace == namespace {
                     0
                 } else {
                     damerau_levenshtein(namespace, known_namespace)
                 };
-                namespace_edits.saturating_add(damerau_levenshtein(path, known_path))
+                (
+                    namespace_edits.saturating_add(damerau_levenshtein(path, known_path)),
+                    namespace_edits,
+                )
             })
     })
     .map(str::to_owned)

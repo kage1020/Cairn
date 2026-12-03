@@ -203,10 +203,18 @@ fn a_namespace_in_another_case_is_answered_as_the_candidate_spells_it() {
 
 #[test]
 fn a_namespace_and_a_path_slip_share_the_paths_cap() {
-    // `oak_plnks` may take three edits, `ston` two and `icx` one.
+    // `oak_plnks` and `oak_plnk` may take three edits, `ston` two and `icx` one.
     assert_eq!(
         nearest_namespaced_id("minecraf:oak_plnks", BLOCK_IDS.iter().copied()).as_deref(),
         Some("minecraft:oak_planks"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecraf:oak_plnk", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:oak_planks"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecra:oak_plnk", BLOCK_IDS.iter().copied()),
+        None,
     );
     assert_eq!(
         nearest_namespaced_id("minecraf:ston", BLOCK_IDS.iter().copied()).as_deref(),
@@ -222,6 +230,25 @@ fn a_namespace_and_a_path_slip_share_the_paths_cap() {
 fn another_namespace_is_too_far_from_the_candidates_to_answer() {
     assert_eq!(
         nearest_namespaced_id("foo:oak_planks", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
+#[test]
+fn of_two_ids_equally_near_the_one_in_the_written_namespace_wins() {
+    for candidates in [["a:stone", "b:stonee"], ["b:stonee", "a:stone"]] {
+        assert_eq!(
+            nearest_namespaced_id("b:stone", candidates).as_deref(),
+            Some("b:stonee"),
+            "for {candidates:?}",
+        );
+    }
+}
+
+#[test]
+fn a_namespace_with_no_path_is_answered_with_nothing() {
+    assert_eq!(
+        nearest_namespaced_id("minecraft:", BLOCK_IDS.iter().copied()),
         None,
     );
 }
