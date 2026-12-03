@@ -95,8 +95,14 @@ pub enum SchemReadError {
     },
     /// A `Version` outside the ones read.
     #[error(
-        "Sponge Schematic `Version` {version} is not one this reader reads (2 or 3); version 1 \
-         has no `DataVersion`"
+        "Sponge Schematic `Version` {version} is {}",
+        match *version {
+            1 => "not one this reader reads (2 or 3); version 1 has no `DataVersion`",
+            newer if newer > *VERSIONS.end() => {
+                "newer than this reader reads (2 or 3); a newer `cairn` may read it"
+            }
+            _ => "not one this reader reads (2 or 3)",
+        }
     )]
     UnsupportedVersion {
         /// The version.

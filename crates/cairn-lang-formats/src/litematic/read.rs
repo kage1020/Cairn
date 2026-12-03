@@ -84,8 +84,12 @@ pub enum LitematicReadError {
     },
     /// A `Version` outside the ones read.
     #[error(
-        "litematic `Version` {version} is not one this reader reads (5 to 7); a file older \
-         than 5 predates the flattening"
+        "litematic `Version` {version} is {}",
+        if *version > *VERSIONS.end() {
+            "newer than this reader reads (5 to 7); a newer `cairn` may read it"
+        } else {
+            "not one this reader reads (5 to 7); a file older than 5 predates the flattening"
+        }
     )]
     UnsupportedVersion {
         /// The version.
