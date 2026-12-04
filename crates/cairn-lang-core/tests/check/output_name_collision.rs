@@ -71,13 +71,18 @@ fn names_that_differ_only_in_case_collide() {
     );
 }
 
+/// A site placing `first` and then `second`, each quoted.
+fn placed_pair(first: &str, second: &str) -> String {
+    format!(
+        "{PRELUDE}site s:\n  place id=\"{first}\" use=hut theme=plain at=origin\n  \
+         place id=\"{second}\" use=hut theme=plain east_of=\"{first}\" gap=2\n"
+    )
+}
+
 /// macOS files the two Unicode spellings of one name, as `é` or as `e` and an accent, as one.
 #[test]
 fn two_unicode_spellings_of_one_name_collide() {
-    let source = format!(
-        "{PRELUDE}site s:\n  place id=\"caf\u{e9}\" use=hut theme=plain at=origin\n  \
-         place id=\"cafe\u{301}\" use=hut theme=plain east_of=\"caf\u{e9}\" gap=2\n"
-    );
+    let source = placed_pair("caf\u{e9}", "cafe\u{301}");
     let found = one_of_code(&source, DiagnosticCode::OutputNameCollision);
     assert_eq!(
         found.primary,
@@ -85,27 +90,46 @@ fn two_unicode_spellings_of_one_name_collide() {
          id=caf\u{e9}` in site `s`",
     );
     assert_eq!(
-        notes(&found)[1],
-        "`caf\u{e9}` and `cafe\u{301}` are one name in two Unicode spellings, `caf\\u{e9}` and \
-         `cafe\\u{301}`, which makes them one file on the file systems macOS uses by default; \
-         rename one, or spell both alike",
+        notes(&found),
+        [
+            "`place id=caf\u{e9}` in site `s` is declared here",
+            "`caf\u{e9}` and `cafe\u{301}` are one name in two Unicode spellings, `caf\\u{e9}` \
+             and `cafe\\u{301}`, which makes them one file on the file systems macOS uses by \
+             default; rename one, or spell both alike",
+        ],
     );
 }
 
-/// `σ` and `ς` are each their own lower case, and fold to one letter.
+/// Unicode case folding joins `σ` and `ς`, `É` and `e` with an accent, and `ß` and `ss`, which
+/// NTFS keeps apart, so the note names no host.
 #[test]
-fn names_whose_case_lower_casing_leaves_apart_still_collide() {
-    let source = format!(
-        "{PRELUDE}site s:\n  place id=\"\u{3c3}x\" use=hut theme=plain at=origin\n  \
-         place id=\"\u{3c2}x\" use=hut theme=plain east_of=\"\u{3c3}x\" gap=2\n"
-    );
-    let found = one_of_code(&source, DiagnosticCode::OutputNameCollision);
-    assert_eq!(
-        notes(&found)[1],
-        "`\u{3c3}x` and `\u{3c2}x` differ only in case, which makes them one file on the \
-         case-insensitive file systems macOS and Windows use by default; rename one so the names \
-         differ by more than case",
-    );
+fn names_one_under_unicode_case_folding_collide_with_their_code_points_shown() {
+    for (first, second, spelled) in [
+        ("\u{3c3}x", "\u{3c2}x", "`\\u{3c3}x` and `\\u{3c2}x`"),
+        (
+            "CAF\u{c9}",
+            "cafe\u{301}",
+            "`CAF\\u{c9}` and `cafe\\u{301}`",
+        ),
+        ("stra\u{df}e", "strasse", "`stra\\u{df}e` and `strasse`"),
+    ] {
+        let found = one_of_code(
+            &placed_pair(first, second),
+            DiagnosticCode::OutputNameCollision,
+        );
+        assert_eq!(
+            notes(&found),
+            [
+                format!("`place id={first}` in site `s` is declared here"),
+                format!(
+                    "`{first}` and `{second}`, {spelled}, are one name once Unicode case folding \
+                     and normalization are applied, which a file system that ignores case may \
+                     take for one file; rename one so they differ by more"
+                ),
+            ],
+            "{first:?} and {second:?}",
+        );
+    }
 }
 
 #[test]

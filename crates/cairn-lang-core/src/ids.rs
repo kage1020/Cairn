@@ -585,12 +585,13 @@ impl fmt::Display for WalkwayEndpoint {
 
 /// The most bytes an artifact's file name takes before its extension: the 255 a file name holds,
 /// less the longest a build adds after it, `.mcstructure.tmp`.
-pub(crate) const MAX_ARTIFACT_STEM_BYTES: usize = 255 - ".mcstructure.tmp".len();
+pub const MAX_ARTIFACT_STEM_BYTES: usize = 255 - ".mcstructure.tmp".len();
 
-/// `name` as the key a file system that ignores case files it under: decomposed, case folded and
-/// decomposed again (Unicode's canonical caseless match), so `Hut`, `hut`, `σx` and `ςx` meet.
+/// `name` keyed by Unicode's canonical caseless match, so `Hut` and `hut`, `σx` and `ςx`, and `é`
+/// and `e` with a combining accent share a key.
 #[must_use]
 pub fn caseless_name_key(name: &str) -> String {
+    // Joins names NTFS keeps apart: joining too many refuses a build, too few loses a file.
     name.nfd().default_case_fold().nfd().collect()
 }
 

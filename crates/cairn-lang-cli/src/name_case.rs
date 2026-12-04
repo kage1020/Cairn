@@ -54,7 +54,8 @@ impl NameCase {
         answer
     }
 
-    /// `name` as a key, its caseless key where names fold, so `hut.nbt` and `HUT.nbt` share one.
+    /// `name` as a key, where names fold compared as `E_OUTPUT_NAME_COLLISION` compares them, so
+    /// `hut.nbt` and `HUT.nbt` share one.
     pub(crate) fn key(self, name: &OsStr) -> OsString {
         match self {
             Self::Sensitive => name.to_os_string(),

@@ -24,7 +24,11 @@ pub(super) fn check_output_names(
     connects: &[ValidatedConnect],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let mut seen_sites: HashSet<&str> = HashSet::new();
     for site in &ir.sites {
+        if !seen_sites.insert(&site.name) {
+            continue;
+        }
         let label = format!("`site {}` under `--structure-format litematic`", site.name);
         if let Some(found) = too_long(&label, &site.name, &site.span, "the site's name") {
             diagnostics.push(found);
@@ -61,11 +65,19 @@ pub(super) fn check_output_names(
                 code_points(first_stem),
                 code_points(&stem),
             )
-        } else {
+        } else if first_stem.eq_ignore_ascii_case(&stem) {
             format!(
                 "`{first_stem}` and `{stem}` differ only in case, which makes them one file on \
                  the case-insensitive file systems macOS and Windows use by default; rename one \
                  so the names differ by more than case"
+            )
+        } else {
+            format!(
+                "`{first_stem}` and `{stem}`, `{}` and `{}`, are one name once Unicode case \
+                 folding and normalization are applied, which a file system that ignores case \
+                 may take for one file; rename one so they differ by more",
+                code_points(first_stem),
+                code_points(&stem),
             )
         };
         diagnostics.push(Diagnostic {

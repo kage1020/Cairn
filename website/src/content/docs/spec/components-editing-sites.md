@@ -387,19 +387,19 @@ name (`E_INVALID_STRUCT_NAME` when that name spells such a device), and every wa
 ([§9.3.5](#935-ports-and-connect)). Two artifacts that would share a file name, compared ignoring
 case and Unicode normalization, are `E_OUTPUT_NAME_COLLISION`: a `place` named after a `struct`, or
 one `id=` placed in two sites, is refused rather than written over the other. A name longer than 239
-bytes in UTF-8 is `E_OUTPUT_NAME_TOO_LONG`, since the file name would have no room left for the
-extension and the scratch suffix it is written through. Nor is an artifact written over the source
-being compiled: one whose path, or a scratch path it is written through, names the source, as
-`hut.nbt` does when the source is `hut.nbt` and builds `struct hut`, refuses the compile
+bytes in UTF-8 is `E_OUTPUT_NAME_TOO_LONG`, since a file name has no room left once the longest
+extension and scratch suffix a build adds, `.mcstructure.tmp`, follow it. Nor is an artifact written
+over the source being compiled: one whose path, or a scratch path it is written through, names the
+source, as `hut.nbt` does when the source is `hut.nbt` and builds `struct hut`, refuses the compile
 ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)).
 
 `cairn compile --structure-format litematic` writes a site as one `.litematic` named after the site
-instead, each placement and walkway a region in it named as its `.nbt` file would be. A `struct`
-or another site whose name matches the site's ignoring case would write the same file, and the
-compile refuses it ([§12.1.1](/spec/ecosystem-interop/#1211-litematica)). A site named after such a device is
-`E_INVALID_SITE_NAME`, and one whose name is longer than 239 bytes `E_OUTPUT_NAME_TOO_LONG`,
-whichever format the build writes. `--structure-format schem` names the
-files as `.nbt` does, each `.schem` carrying its placement's or walkway's origin as its `Offset`
+instead, each placement and walkway a region in it named as its `.nbt` file would be. A `struct` or
+another site whose name matches the site's ignoring case would write the same file, and the compile
+refuses it ([§12.1.1](/spec/ecosystem-interop/#1211-litematica)). A site named after such a device
+is `E_INVALID_SITE_NAME`, and one whose name is longer than 239 bytes `E_OUTPUT_NAME_TOO_LONG`,
+whichever format the build writes. `--structure-format schem` names the files as `.nbt` does, each
+`.schem` carrying its placement's or walkway's origin as its `Offset`
 ([§12.1.2](/spec/ecosystem-interop/#1212-sponge-schematic)).
 
 The world-space origin and the `(site, def, theme)` provenance of every placement is recorded in
