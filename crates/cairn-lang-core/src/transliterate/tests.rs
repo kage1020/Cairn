@@ -591,14 +591,16 @@ fn a_unit_name_is_cut_so_it_and_its_chunks_names_fit_an_artifacts_file_name() {
     );
 }
 
+/// The written source is checked as it is written, so it compiles only if every name fits.
 #[test]
-fn a_unit_named_past_what_a_file_name_holds_is_written_under_a_name_every_artifact_fits() {
+fn a_unit_named_past_what_a_file_name_holds_writes_a_source_whose_artifacts_fit() {
+    let dims = Dims { x: 49, y: 2, z: 49 };
     let cells = format!("{}{}", "s".repeat(49 * 49), ".".repeat(49 * 49));
-    let out = written(&[unit(
-        &"a".repeat(300),
-        grid(Dims { x: 49, y: 2, z: 49 }, &cells, &[stone()]),
-    )]);
-    let name = "a".repeat(233);
+    let name = unit_names([("a".repeat(300).as_str(), dims)]).remove(0);
+    assert_eq!(name, "a".repeat(233));
+
+    let out = written(&[unit(&name, grid(dims, &cells, &[stone()]))]);
+
     assert_eq!(
         out.bodies,
         [WrittenBody {
