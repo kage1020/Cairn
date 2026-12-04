@@ -38,6 +38,47 @@ fn a_structure_file_that_is_not_there() {
 }
 
 #[test]
+fn a_structure_file_under_a_file_is_not_there() {
+    let (saves, _, world) = world_and_cottage();
+    let run = saves.install(&["cottage.crn/x.nbt", "--world", &world]);
+    let reason = fs::read(saves.path().join("cottage.crn/x.nbt"))
+        .expect_err("a path through a file cannot be located");
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_STRUCTURE_UNREADABLE]: `cottage.crn/x.nbt` cannot be read: {reason}\n  \
+                 fix: name a structure file `cairn compile --edition java` wrote\n"
+            )
+            .as_str()
+        )
+    );
+}
+
+#[test]
+fn a_structure_file_named_with_a_separator_at_its_end_is_not_there() {
+    let (saves, structure, world) = world_and_cottage();
+    let named = format!("{structure}/");
+    let run = saves.install(&[&named, "--world", &world]);
+    let reason = fs::read(saves.path().join(&named))
+        .expect_err("a path asking for a directory where a file is cannot be located");
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_STRUCTURE_UNREADABLE]: `{named}` cannot be read: {reason}\n  fix: name \
+                 it `{structure}`: a path ending in a separator asks for a directory\n"
+            )
+            .as_str()
+        )
+    );
+}
+
+#[test]
 fn a_file_that_is_no_structure() {
     let (saves, _, world) = world_and_cottage();
     let run = saves.install(&["cottage.crn", "--world", &world]);
@@ -203,6 +244,41 @@ fn a_write_the_world_refuses_names_the_folder_and_its_fix() {
                 .join("generated")
                 .join("minecraft")
                 .display(),
+        )
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_scratch_file_the_world_refuses_is_named_with_the_file_it_is_for() {
+    let (saves, structure, world) = world_and_cottage();
+    let namespace = saves
+        .path()
+        .join(&world)
+        .join("generated")
+        .join("minecraft");
+    fs::create_dir_all(&namespace).expect("make the namespace folder");
+    std::os::unix::fs::symlink("/proc", namespace.join("structures")).expect("symlink");
+    let target = structure_at(&world, "structures", "minecraft", &["cottage.nbt"]);
+    let scratch = structure_at(&world, "structures", "minecraft", &["cottage.nbt.tmp"]);
+    let reason = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(saves.path().join(&scratch))
+        .expect_err("refused");
+    let run = saves.install(&[&structure, "--world", &world]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error[E_WORLD_UNWRITABLE]: creating scratch file `{}` for structure file `{}`: \
+                 {reason}\n  fix: make `{world}` writable, with room for the files, then install \
+                 again\n",
+                scratch.display(),
+                target.display(),
+            )
         )
     );
 }

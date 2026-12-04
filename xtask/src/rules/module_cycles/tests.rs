@@ -119,3 +119,62 @@ mod d {
 ";
     assert_eq!(findings(source), Vec::<String>::new());
 }
+
+#[test]
+fn a_path_inside_a_macro_call_is_an_import() {
+    let source = "\
+mod a {
+    use super::b::B;
+    pub struct A;
+}
+mod b {
+    pub struct B;
+    fn f() -> String { format!(\"{}\", std::any::type_name::<super::a::A>()) }
+}
+";
+    assert_eq!(
+        findings(source),
+        [format!(
+            "lib.rs:2: module-cycles: `a`, `b` under `c` import each other: `a` → `b` \
+             (`super::b::B`, lib.rs:2), `b` → `a` (`super::a::A`, lib.rs:7); {ADVICE}"
+        )]
+    );
+}
+
+#[test]
+fn a_macro_body_is_read_through_nested_macros_use_groups_and_globs() {
+    let source = "\
+mod a { use super::b::B; pub struct A; }
+mod b {
+    pub struct B;
+    fn f() { assert!(matches!(super::a::A, _)); }
+}
+mod d { use super::e::E; pub struct D; }
+mod e {
+    pub struct E;
+    m! { use super::{d::D}; }
+}
+mod g { use super::h::H; pub struct G; }
+mod h {
+    pub struct H;
+    m!(use crate::g::*;);
+}
+";
+    assert_eq!(
+        findings(source),
+        [
+            format!(
+                "lib.rs:1: module-cycles: `a`, `b` under `c` import each other: `a` → `b` \
+                 (`super::b::B`, lib.rs:1), `b` → `a` (`super::a::A`, lib.rs:4); {ADVICE}"
+            ),
+            format!(
+                "lib.rs:6: module-cycles: `d`, `e` under `c` import each other: `d` → `e` \
+                 (`super::e::E`, lib.rs:6), `e` → `d` (`super::d::D`, lib.rs:9); {ADVICE}"
+            ),
+            format!(
+                "lib.rs:11: module-cycles: `g`, `h` under `c` import each other: `g` → `h` \
+                 (`super::h::H`, lib.rs:11), `h` → `g` (`crate::g`, lib.rs:14); {ADVICE}"
+            ),
+        ]
+    );
+}

@@ -15,6 +15,7 @@ use indexmap::IndexMap;
 use thiserror::Error;
 
 use super::STATE_SEPARATORS;
+use crate::block_id::namespaced;
 use crate::read_stream::{Held, HeldError, lists_compounds, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity};
@@ -94,8 +95,14 @@ pub enum SchemReadError {
     },
     /// A `Version` outside the ones read.
     #[error(
-        "Sponge Schematic `Version` {version} is not one this reader reads (2 or 3); version 1 \
-         has no `DataVersion`"
+        "Sponge Schematic `Version` {version} is {}",
+        match *version {
+            1 => "not one this reader reads (2 or 3); version 1 has no `DataVersion`",
+            newer if newer > *VERSIONS.end() => {
+                "newer than this reader reads (2 or 3); a newer `cairn` may read it"
+            }
+            _ => "not one this reader reads (2 or 3)",
+        }
     )]
     UnsupportedVersion {
         /// The version.
@@ -852,11 +859,7 @@ fn parse_state(spelled: &str) -> Option<BlockState> {
     if id.is_empty() {
         return None;
     }
-    let id = if id.contains(':') {
-        id.to_owned()
-    } else {
-        format!("minecraft:{id}")
-    };
+    let id = namespaced("minecraft", id);
     let mut properties = IndexMap::new();
     if !body.is_empty() {
         for pair in body.split(',') {

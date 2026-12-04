@@ -16,7 +16,7 @@ use serde::de::{self, MapAccess, SeqAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer};
 
 use self::table::VersionTable;
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `blocks.schema_version` this build reads; version 2 adds each block's states.
 pub const SUPPORTED_BLOCKS_SCHEMA: u32 = 2;
