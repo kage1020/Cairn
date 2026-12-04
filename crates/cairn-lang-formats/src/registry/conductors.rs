@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::held::{self, Held};
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `conductors.schema_version` this build reads.
 pub const SUPPORTED_CONDUCTORS_SCHEMA: u32 = 1;

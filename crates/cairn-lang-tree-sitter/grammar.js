@@ -33,6 +33,13 @@ function namedOperands(primitive, operands) {
   )]));
 }
 
+// A run of a raw value, where quotes pair left to right as core's strings do, so a tab or `#`
+// inside a pair is text, and any other whitespace but a space ends the run.
+const RAW_RUN = String.raw`([^#"\p{White_Space}]|"[^"\r\n]*")+`;
+
+// A last unpaired quote, which takes the rest of the line, a `#` included, as core's unlexed text does.
+const RAW_OPEN_QUOTE = String.raw`"[^"\p{White_Space}]*( +[^"\p{White_Space}]+)*`;
+
 // An `[X; ...]` array, whose every element is the one number `element` matches.
 function nbtArray(open, element, $) {
   const number = alias(token(element), $.nbt_number);
@@ -470,7 +477,9 @@ module.exports = grammar({
     _requires_name: _ => seq('@', 'requires'),
     _intended_targets_name: _ => seq('@', 'intended_targets'),
 
-    directive_literal: $ => token(/[^#\r\n \t]+( +[^#\r\n \t]+)*/),
+    directive_literal: _ => token(new RegExp(
+      `${RAW_RUN}( +${RAW_RUN})*( *${RAW_OPEN_QUOTE})?|${RAW_OPEN_QUOTE}`,
+    )),
 
     string_list: $ => seq('[', repeat(seq($.string, optional(','))), ']'),
 
