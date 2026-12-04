@@ -368,6 +368,53 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 }
 
 #[test]
+fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
+    let mut root = root(
+        &array("odd", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+        "1.21.60",
+    );
+    let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    let mut keyed = Compound::new();
+    keyed.insert("ok_key", Tag::Byte(1));
+    keyed.insert("a.b-c+d", Tag::String("a\\b".to_owned()));
+    keyed.insert("", Tag::Int(0));
+    keyed.insert("two words", Tag::String("say \"hi\"".to_owned()));
+    keyed.insert("a\\b", Tag::Short(2));
+    let mut odd = Compound::new();
+    odd.insert("float", Tag::Float(1.5));
+    odd.insert("double", Tag::Double(0.5));
+    odd.insert("huge", Tag::Float(1e20));
+    odd.insert("tiny", Tag::Double(1e-7));
+    odd.insert("nan", Tag::Float(f32::NAN));
+    odd.insert("infinite", Tag::Double(f64::INFINITY));
+    odd.insert("negative", Tag::Float(f32::NEG_INFINITY));
+    odd.insert("short", Tag::Short(3));
+    odd.insert("long", Tag::Long(-4));
+    odd.insert("list", Tag::List(List::of_ints([1, 2])));
+    odd.insert("compound", Tag::Compound(keyed));
+    odd.insert("bytes", Tag::ByteArray(vec![1, -2]));
+    odd.insert("ints", Tag::IntArray(vec![3]));
+    odd.insert("longs", Tag::LongArray(vec![5, 6]));
+    dirt.insert("states", Tag::Compound(odd));
+    let import = imported(&root, "odd.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "odd",
+            LossKind::Unspelled,
+            "`minecraft:dirt[float=1.5f,double=0.5d,huge=100000000000000000000f,tiny=0.0000001d,\
+             nan=NaNf,infinite=Infinityd,negative=-Infinityf,short=3s,long=-4L,list=[1,2],\
+             compound={ok_key:1b,a.b-c+d:\"a\\\\b\",\"\":0,\"two words\":\"say \\\"hi\\\"\",\
+             \"a\\\\b\":2s},bytes=[B;1b,-2b],ints=[I;3],longs=[L;5L,6L]]` (1 cell) has no \
+             canonical state at bedrock 1.21.60, so it is written by its id alone and builds that \
+             block's default states"
+        )]
+    );
+}
+
+#[test]
 fn a_block_version_between_shipped_targets_is_stamped_with_the_next() {
     let mut root = root(
         &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),

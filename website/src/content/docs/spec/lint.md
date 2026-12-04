@@ -249,12 +249,18 @@ with no edition, a name that is no edition and a target the edition does not shi
 client as a message (`window/showMessage`), and the server pins what the rest of the settings name,
 the edition alone or nothing. Three kinds of the commands' findings stay with the command line.
 `E_PARTIAL_BUILD` is a verdict on a build, so the server does not raise it. The server lays no
-circuit, so it raises none of the [Redstone](#redstone) codes. Nor does it weigh a floor against the
-blocks the build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the
-pinned target, as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the
-target lacks. A new pin re-reports every open document: published again, or, for a client that pulls
-diagnostics, asked for again with `workspace/diagnostic/refresh` where the client takes it, and
-otherwise answered in full at its next pull.
+circuit, so of the [Redstone](#redstone) codes it raises only those of synthesis, the first of the
+circuit's passes, which reads the `logic` lines and the bindings, takes no edition and lays nothing
+([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)): the `E_LOGIC_` and
+`W_LOGIC_` codes, and the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend
+on its start. It reports them where the passes before synthesis report no error, as a command
+reports the findings of its circuits, so beside an `E_VERSION_CAP` too: `cairn compile` lays its
+circuits whatever the floors say of the target. Nor does it weigh a floor against the blocks the
+build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target,
+as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A
+new pin re-reports every open document: published again, or, for a client that pulls diagnostics,
+asked for again with `workspace/diagnostic/refresh` where the client takes it, and otherwise
+answered in full at its next pull.
 
 `E_INCOMPATIBLE_MATERIAL` today means a sloped roof or an eave `stair` bound outside the stair
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
@@ -792,7 +798,9 @@ Every command that builds a struct's circuit reports these ([Redstone
 command that pins none reports the ones every edition raises at the same place, once for each
 wording the editions give it, and an edition's own by the rule for its guards
 ([§11.3](#113-error-vs-warning)). `cairn check` also reports each edition's errors when every
-edition refuses the source and no error is reported otherwise, by the same section's rule.
+edition refuses the source and no error is reported otherwise, by the same section's rule. The
+language server, which lays no circuit, reports the ones synthesis raises
+([§11.1](#materials-and-targets)).
 
 | Code | Meaning |
 |---|---|
@@ -902,13 +910,15 @@ sits within a length-scaled Damerau-Levenshtein cap of ≤ 1 edit for 1–3 char
 ≤ 3 beyond. The names are a keyword, an argument key, a `mat_slot=` name, a place, def, theme or
 port reference, an abstract token, the side in the `at=` of a `pressure_plate`, `chest` or other
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
-and a `--target` version. The note reads ``did you mean `X`?``, with `X` written as the line would
-be (`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
-`E_UNKNOWN_ID` instead names the target's nearest block, or, when another version of the edition
-declares the ID, that version. The nearest keyword, argument key and block, and the nearest pair of
-`E_STATE_DOMAIN`, are carried as `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on
-a state lowering derived, `E_STATE_DOMAIN` carries it there alone, since the source has no literal
-to correct.
+and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
+edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
+one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
+as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
+`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
+version of the edition declares the ID, that version. The nearest keyword, argument key and block,
+and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
+there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
