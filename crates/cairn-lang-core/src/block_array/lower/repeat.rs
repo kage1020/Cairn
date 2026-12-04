@@ -269,13 +269,13 @@ pub(super) fn origin_refusal(member: &Member) -> Option<Diagnostic> {
     ))
 }
 
-/// The imported raw member whose rows reach highest, which sets the `y` extent it reaches.
+/// The imported raw member whose rows reach highest.
 #[derive(Clone, Copy)]
 pub(super) struct HighestImport<'a> {
     pub(super) member: &'a Member,
     /// The offset of the `level` it is written under, `0` in the body.
     pub(super) y_offset: u32,
-    /// One more than the highest row it names with every copy.
+    /// One more than the highest row it reaches with every copy, counting its `level`.
     pub(super) rows: u128,
     pub(super) repeat: Repeat,
 }
@@ -314,7 +314,7 @@ pub(super) fn highest_import<'a>(
                 .get(&member.span.start)
                 .copied()
                 .unwrap_or(Repeat::ONCE);
-            // A row near `i64::MAX` with its copies' reach passes `u64`.
+            // A row and its copies' reach can pass `u64`.
             let rows = u128::from(top) + u128::from(repeat.reach().1) + u128::from(y_offset) + 1;
             Some(HighestImport {
                 member,

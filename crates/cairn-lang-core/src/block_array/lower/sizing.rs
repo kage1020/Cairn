@@ -12,15 +12,15 @@ use super::repeat::{HighestImport, Repeats, highest_import};
 use super::roof_kind::{roof_draws, roof_rise};
 use super::written::height_value;
 
-/// The roofs and imported raw members that set a body's extent past its `size=` and its walls,
-/// which the finding refusing the extent names (`spec/compilation` "Level grouping and volume
-/// derivation").
+/// The roofs and imported raw member that widen or raise a body's extent past its `size=` and
+/// walls (`spec/compilation` "Level grouping and volume derivation").
 pub(super) struct Raisers<'a> {
-    /// The roof with the largest `overhang=`, and that overhang.
+    /// The roof with the largest `overhang=`, and that overhang, `None` when no roof overhangs.
     pub(super) widest: Option<(&'a Member, u32)>,
-    /// The roof that rises most over the walls, and its rise.
-    pub(super) roof: Option<(&'a Member, u32)>,
-    pub(super) raw: Option<HighestImport<'a>>,
+    /// The roof that rises most over the walls, and its rise, `None` when no roof rises.
+    pub(super) tallest: Option<(&'a Member, u32)>,
+    /// The imported raw member whose rows reach highest.
+    pub(super) highest: Option<HighestImport<'a>>,
 }
 
 impl<'a> Raisers<'a> {
@@ -35,9 +35,10 @@ impl<'a> Raisers<'a> {
         let widest = widest_roof(flattened, diagnostics);
         let overhang = widest.map_or(0, |(_, overhang)| overhang);
         Self {
-            widest,
-            roof: tallest_roof(flattened, interior_w, interior_h, overhang),
-            raw: highest_import(flattened, repeats),
+            widest: widest.filter(|&(_, overhang)| overhang > 0),
+            tallest: tallest_roof(flattened, interior_w, interior_h, overhang)
+                .filter(|&(_, rise)| rise > 0),
+            highest: highest_import(flattened, repeats),
         }
     }
 
@@ -48,12 +49,12 @@ impl<'a> Raisers<'a> {
 
     /// The tallest rise of a roof that draws, `0` with none.
     pub(super) fn rise(&self) -> u32 {
-        self.roof.map_or(0, |(_, rise)| rise)
+        self.tallest.map_or(0, |(_, rise)| rise)
     }
 
     /// The `y` extent the imported raw members reach, saturating at `u32::MAX`, `0` with none.
     pub(super) fn imported(&self) -> u32 {
-        self.raw.map_or(0, HighestImport::extent)
+        self.highest.map_or(0, HighestImport::extent)
     }
 }
 
@@ -87,7 +88,8 @@ pub(super) fn painting_walls<'a>(
         .map(|(_, y_offset, h)| (y_offset, h))
 }
 
-/// The [`painting_walls`] member whose top row is highest, the first of a tie, with its pair.
+/// The [`painting_walls`] member whose top row is highest, the first of a tie, with its level
+/// offset and `height=`.
 pub(super) fn tallest_walls<'a>(
     flattened: &'a [(u32, &'a Member)],
     scope: Option<&'a ScopeResolution>,
@@ -104,7 +106,8 @@ pub(super) fn tallest_walls<'a>(
     })
 }
 
-/// Every walls member of `flattened` that will stand and paint, with its pair.
+/// Every walls member of `flattened` that will stand and paint, with its level offset and
+/// `height=`.
 fn painting_wall_members<'a>(
     flattened: &'a [(u32, &'a Member)],
     scope: Option<&'a ScopeResolution>,

@@ -768,8 +768,8 @@ fn diag_palette_too_large(
     }
 }
 
-/// The scope asked for more voxels than [`MAX_STRUCTURE_VOLUME`] allows, with the exact extent
-/// `raisers` and the tallest `walls` set and a note naming what sets each axis.
+/// The finding that the scope derives more voxels than [`MAX_STRUCTURE_VOLUME`] allows, naming
+/// what sets each axis it gives.
 fn diag_structure_too_large(
     body: &BodyDescriptor<'_>,
     raisers: &Raisers<'_>,
@@ -781,7 +781,7 @@ fn diag_structure_too_large(
             .is_none_or(|voxels| voxels > MAX_STRUCTURE_VOLUME)
     };
     let size = format!("`size={}x{}`", body.size.w, body.size.h);
-    let widest = raisers.widest.filter(|&(_, overhang)| overhang > 0);
+    let widest = raisers.widest;
     let widened =
         |side: u32| u128::from(side) + 2 * u128::from(widest.map_or(0, |(_, overhang)| overhang));
     let (x, z) = (widened(body.size.w.get()), widened(body.size.h.get()));
@@ -830,12 +830,12 @@ fn diag_structure_too_large(
     }
 }
 
-/// The `y` extent `raisers` and the tallest `walls` set, exactly, and the note at the member that
-/// sets it.
+/// The exact `y` extent `raisers` and the tallest `walls` give, with a note at each member that
+/// sets it, none when only the base row does.
 fn height_of(
     raisers: &Raisers<'_>,
     walls: Option<(&Member, u32, u32)>,
-) -> (u128, Option<DiagnosticNote>) {
+) -> (u128, Vec<DiagnosticNote>) {
     let at = |member: &Member, message: String| DiagnosticNote {
         span: Some(member.span.clone()),
         message,
@@ -845,11 +845,11 @@ fn height_of(
         _ => format!("{count} rows"),
     };
     let wall_top = walls.map_or(0, |(_, y_offset, h)| u128::from(y_offset) + u128::from(h));
-    let rise = raisers.roof.filter(|&(_, rise)| rise > 0);
+    let rise = raisers.tallest;
     let built = 1 + wall_top + rise.map_or(0, |(_, rise)| u128::from(rise));
-    if let Some(raw) = raisers.raw.filter(|raw| raw.rows > built) {
+    if let Some(raw) = raisers.highest.filter(|raw| raw.rows > built) {
         let row = raw.rows - 1;
-        let names = if raw.repeat.repeats() {
+        let names = if raw.repeat.reach().1 > 0 {
             format!(
                 "the last of this imported raw member's {} lands on row {row}",
                 raw.repeat.copies(),
@@ -862,9 +862,9 @@ fn height_of(
             y => format!(", counting `level y={y}`"),
         };
         let note = at(raw.member, format!("Y is {}, as {names}{level}", raw.rows));
-        return (raw.rows, Some(note));
+        return (raw.rows, vec![note]);
     }
-    let note = match (walls, rise) {
+    let notes = match (walls, rise) {
         (Some((walls, y_offset, h)), rise) => {
             let mut parts = vec!["the base row".to_owned()];
             if y_offset > 0 {
@@ -875,16 +875,23 @@ fn height_of(
                 parts.push(format!("the {} the roof over them rises", rows(rise)));
             }
             let parts = and_list(&parts).expect("the base row and the walls are listed");
-            Some(at(walls, format!("Y is {built}: {parts}")))
+            let mut notes = vec![at(walls, format!("Y is {built}: {parts}"))];
+            if let Some((roof, rise)) = rise {
+                notes.push(at(
+                    roof,
+                    format!("this roof rises {} over the walls", rows(rise)),
+                ));
+            }
+            notes
         }
-        (None, Some((roof, rise))) => Some(at(
+        (None, Some((roof, rise))) => vec![at(
             roof,
             format!(
                 "Y is {built}: the base row and the {} this roof rises",
                 rows(rise)
             ),
-        )),
-        (None, None) => None,
+        )],
+        (None, None) => Vec::new(),
     };
-    (built, note)
+    (built, notes)
 }
