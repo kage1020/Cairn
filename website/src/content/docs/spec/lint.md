@@ -249,12 +249,18 @@ with no edition, a name that is no edition and a target the edition does not shi
 client as a message (`window/showMessage`), and the server pins what the rest of the settings name,
 the edition alone or nothing. Three kinds of the commands' findings stay with the command line.
 `E_PARTIAL_BUILD` is a verdict on a build, so the server does not raise it. The server lays no
-circuit, so it raises none of the [Redstone](#redstone) codes. Nor does it weigh a floor against the
-blocks the build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the
-pinned target, as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the
-target lacks. A new pin re-reports every open document: published again, or, for a client that pulls
-diagnostics, asked for again with `workspace/diagnostic/refresh` where the client takes it, and
-otherwise answered in full at its next pull.
+circuit, so of the [Redstone](#redstone) codes it raises only those of synthesis, the first of the
+circuit's passes, which reads the `logic` lines and the bindings, takes no edition and lays nothing
+([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)): the `E_LOGIC_` and
+`W_LOGIC_` codes, and the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend
+on its start. It reports them where the passes before synthesis report no error, as a command
+reports the findings of its circuits, so beside an `E_VERSION_CAP` too: `cairn compile` lays its
+circuits whatever the floors say of the target. Nor does it weigh a floor against the blocks the
+build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target,
+as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A
+new pin re-reports every open document: published again, or, for a client that pulls diagnostics,
+asked for again with `workspace/diagnostic/refresh` where the client takes it, and otherwise
+answered in full at its next pull.
 
 `E_INCOMPATIBLE_MATERIAL` today means a sloped roof or an eave `stair` bound outside the stair
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
@@ -792,7 +798,9 @@ Every command that builds a struct's circuit reports these ([Redstone
 command that pins none reports the ones every edition raises at the same place, once for each
 wording the editions give it, and an edition's own by the rule for its guards
 ([§11.3](#113-error-vs-warning)). `cairn check` also reports each edition's errors when every
-edition refuses the source and no error is reported otherwise, by the same section's rule.
+edition refuses the source and no error is reported otherwise, by the same section's rule. The
+language server, which lays no circuit, reports the ones synthesis raises
+([§11.1](#materials-and-targets)).
 
 | Code | Meaning |
 |---|---|
