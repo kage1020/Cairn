@@ -68,6 +68,24 @@ body is resolved against that body's theme, and one of the furniture library fal
 library's own theme for a slot that theme does not bind ([Components, Editing, and Multi-building
 §9.1.2](/spec/components-editing-sites/#912-the-furniture-library)).
 
+**Which theme a scope binds.** A theme's logical name is its name less a `_java` or `_bedrock`
+suffix, and a suffix makes the theme that edition's variant of the logical theme ([Versioning and
+Editions](/spec/versioning-editions/#the-build-picks-the-variant-not-the-source)). A `site`'s
+`place ... theme=NAME` binds the theme it names to the `def` it places. Nothing places a `struct`,
+so the module picks its theme: when every theme the file declares has one logical name, that theme
+binds to every `struct`, and every `def` is checked against it even where nothing places it. When
+the file declares themes of two or more logical names, or none, the module picks nothing. No
+`struct` binds a theme then, so one that reads a `mat_slot=` draws `W_NO_THEME_BOUND` ([Lint
+§11.3](/spec/lint/#113-error-vs-warning)), and a `def` takes a theme only from a `site`'s `place`
+that names one.
+
+**Which variant binds.** Of a logical theme's variants, the build binds one. An `--edition` pin
+binds that edition's variant, or else the unsuffixed theme, and never the other edition's
+([Versioning and Editions](/spec/versioning-editions/#the-build-picks-the-variant-not-the-source)).
+With no pin, the unsuffixed theme binds, or else the `_java` variant, or else the `_bedrock` one,
+whatever order the file declares them in. The module's pick takes its variant this way, and so does
+a `place`'s `theme=` written without a suffix.
+
 ### Selector bindings
 
 A selector row binds the block of a **part** of each member it selects: cells the member builds, or
