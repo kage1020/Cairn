@@ -163,8 +163,8 @@ to compare.
 | `E_PARITY_UNSUPPORTED` | A semantic member's `mat_slot=`, the value of a key a `theme` selector row's keyword binds, or a `connect … path=`, resolved to a block only the other edition has, which the pinned target's pack lists as absent ([Versioning and Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)), or a member places an entity only the other edition has, such as a display on Bedrock ([Entities §8.1](/spec/entities/#displays)). |
 | `E_STATE_UNMAPPED` | A block state a member or a walkway's `path=` built that the pinned target's state map has no form for ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
 | `E_STATE_DOMAIN` | A property or value of a block state a member resolves to that its block does not take at the pinned target, from a state literal, from a state a member's line writes, or from a state lowering derived ([Versioning and Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)). |
-| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([versioning-editions §10.4](/spec/versioning-editions/)). |
-| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([versioning-editions §10.4](/spec/versioning-editions/)). |
+| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([Versioning and Editions §10.4](/spec/versioning-editions/#the-declared-floor-is-enforced)). |
+| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([Versioning and Editions §10.4](/spec/versioning-editions/#ordering-is-by-dataversion-per-edition)). |
 | `E_REQUIRES_CONFLICT` | An `@requires` floor lies above the edition's inferred range, and at or below the newest version the edition's pack carries: every version it admits lacks a block the build paints ([Versioning and Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)). |
 | `E_INTENDED_TARGET_CAP` | Every version `@intended_targets` names is below a floor the same file declares. |
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
@@ -249,12 +249,18 @@ with no edition, a name that is no edition and a target the edition does not shi
 client as a message (`window/showMessage`), and the server pins what the rest of the settings name,
 the edition alone or nothing. Three kinds of the commands' findings stay with the command line.
 `E_PARTIAL_BUILD` is a verdict on a build, so the server does not raise it. The server lays no
-circuit, so it raises none of the [Redstone](#redstone) codes. Nor does it weigh a floor against the
-blocks the build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the
-pinned target, as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the
-target lacks. A new pin re-reports every open document: published again, or, for a client that pulls
-diagnostics, asked for again with `workspace/diagnostic/refresh` where the client takes it, and
-otherwise answered in full at its next pull.
+circuit, so of the [Redstone](#redstone) codes it raises only those of synthesis, the first of the
+circuit's passes, which reads the `logic` lines and the bindings, takes no edition and lays nothing
+([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)): the `E_LOGIC_` and
+`W_LOGIC_` codes, and the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend
+on its start. It reports them where the passes before synthesis report no error, as a command
+reports the findings of its circuits, so beside an `E_VERSION_CAP` too: `cairn compile` lays its
+circuits whatever the floors say of the target. Nor does it weigh a floor against the blocks the
+build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target,
+as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A
+new pin re-reports every open document: published again, or, for a client that pulls diagnostics,
+asked for again with `workspace/diagnostic/refresh` where the client takes it, and otherwise
+answered in full at its next pull.
 
 `E_INCOMPATIBLE_MATERIAL` today means a sloped roof or an eave `stair` bound outside the stair
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
@@ -582,7 +588,7 @@ the author to a line that is correct.
 
 | Code | Meaning |
 |---|---|
-| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet. |
+| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block because only a sibling variant of its theme binds the member's slot. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
 | `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
@@ -615,18 +621,24 @@ so the note asks a build that pins one to split the scope rather than to pin a t
 for the reason above.
 
 `W_DEFERRED_MEMBER` keeps a partial build inspectable rather than failing the module: the rest of
-the scope lowers, and the finding names what is missing from it. In a struct body it covers three
+the scope lowers, and the finding names what is missing from it. In a struct body it covers four
 things, and in none of them does the member's own line keep it from being built. A member another
 member keeps out: a `door` or `window` in a course whose `walls` paint nothing or beside `walls`
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
 whose line writes what the pass does not lower yet: a `floor` or `roof` under a raised `level`, a
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
-whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of a `sym=true`
-window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
-or button that takes its own. The `place` and `connect` rows of a site it covers are in
+whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
+a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
+door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block
+because only a sibling variant of its theme binds the slot its `mat_slot=` names; under the
+softening in [Materials and targets](#materials-and-targets) no other finding reports it. A check
+with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
+raise it. A member that falls back after its slot's own finding, or under the scope's
+`W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
-refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect`
-in a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
+refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect` in
+a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
 
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
@@ -786,7 +798,9 @@ Every command that builds a struct's circuit reports these ([Redstone
 command that pins none reports the ones every edition raises at the same place, once for each
 wording the editions give it, and an edition's own by the rule for its guards
 ([§11.3](#113-error-vs-warning)). `cairn check` also reports each edition's errors when every
-edition refuses the source and no error is reported otherwise, by the same section's rule.
+edition refuses the source and no error is reported otherwise, by the same section's rule. The
+language server, which lays no circuit, reports the ones synthesis raises
+([§11.1](#materials-and-targets)).
 
 | Code | Meaning |
 |---|---|
@@ -896,13 +910,15 @@ sits within a length-scaled Damerau-Levenshtein cap of ≤ 1 edit for 1–3 char
 ≤ 3 beyond. The names are a keyword, an argument key, a `mat_slot=` name, a place, def, theme or
 port reference, an abstract token, the side in the `at=` of a `pressure_plate`, `chest` or other
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
-and a `--target` version. The note reads ``did you mean `X`?``, with `X` written as the line would
-be (`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
-`E_UNKNOWN_ID` instead names the target's nearest block, or, when another version of the edition
-declares the ID, that version. The nearest keyword, argument key and block, and the nearest pair of
-`E_STATE_DOMAIN`, are carried as `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on
-a state lowering derived, `E_STATE_DOMAIN` carries it there alone, since the source has no literal
-to correct.
+and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
+edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
+one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
+as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
+`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
+version of the edition declares the ID, that version. The nearest keyword, argument key and block,
+and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
+there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
@@ -1156,7 +1172,10 @@ reported otherwise but every edition raises one, so that a check or build pinned
 fails, each edition's errors are reported too, each with a note naming its edition, and
 `cairn check` counts its circuit findings among them: a line two editions refuse for different
 reasons, or a source they refuse at different lines, fails the check as it fails the build for each
-edition. Where some line stands under a guard, resolution's findings are kept by the same rule, each
+edition. Each edition's findings also hold the `E_UNRESOLVED_SLOT` and `E_UNKNOWN_SLOT_TARGET` its
+variants raise on a member's `mat_slot=` where resolution with no variant pinned reports none at
+that span, so a slot every edition's variant refuses is reported whether or not another error is.
+Where some line stands under a guard, resolution's findings are kept by the same rule, each
 edition's branch resolved with no variant pinned, so the edition-variant softening of
 `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
 with no guard. A check with `--target` lowers once, against the target, so no finding is reported
