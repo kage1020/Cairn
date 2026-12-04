@@ -440,16 +440,15 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   file's stem, or the region's name, as an identifier: lower case, each run of characters other than
   ASCII letters and digits one `_`, none at either end. A name left empty is `structure`, one that
   would start with a digit takes a `structure_` prefix, one that is a top-level keyword or a name
-  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`.
-  A name is cut at its end, before that suffix, to as many bytes as keep it and the name of each of
-  its chunks within the 239 a build writes as a file name (`E_OUTPUT_NAME_TOO_LONG`, [Components,
-  Editing, and Multi-building §9.3.4](/spec/components-editing-sites/#934-output-naming)), and a
-  `_` the cut leaves last is dropped. A body that holds no block but air is not written, since a
-  scope that lowers to air alone does not build (`E_PARTIAL_BUILD`, [Lint
-  §11.1](/spec/lint/#lowering)). It is reported lost ([§12.4](#124-import-stamping-and-pitfalls)),
-  and a file whose every body holds only air is refused
-  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Its name is still
-  taken, so the name of a body written does not depend on what another holds.
+  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`. A
+  name is cut at its end before such a number is added, with no `_` left at the cut, so that it and
+  the names of its chunks take at most the 239 bytes in UTF-8 an artifact's name may ([Lint
+  §11.1](/spec/lint/#sites-and-placements), `E_OUTPUT_NAME_TOO_LONG`). A body that holds no block
+  but air is not written, since a scope that lowers to air alone does not build (`E_PARTIAL_BUILD`,
+  [Lint §11.1](/spec/lint/#lowering)). It is reported lost
+  ([§12.4](#124-import-stamping-and-pitfalls)), and a file whose every body holds only air is
+  refused ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Its name is
+  still taken, so the name of a body written does not depend on what another holds.
 - **Header.** The source opens with three comment lines: the file and the version it was saved at,
   the target it is stamped with and why ([§12.4](#124-import-stamping-and-pitfalls)), and that what
   follows is blocks and their regularity rather than intent. `@cairn`,

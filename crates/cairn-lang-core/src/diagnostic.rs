@@ -157,8 +157,8 @@ pub enum DiagnosticCode {
     DuplicatePlaceId,
     /// Two scopes a build writes share a file name, ignoring case and Unicode normalization.
     OutputNameCollision,
-    /// An artifact a build writes, or a site's `.litematic`, named past the bytes a file name
-    /// holds once its extension and scratch suffix follow.
+    /// An artifact a build writes, or a site, named longer than a file name leaves once the
+    /// longest extension and scratch suffix a build adds follow.
     OutputNameTooLong,
     /// A `site`'s `place` with no origin selector or more than one, an `at=` other than `origin`,
     /// or an `east_of=` / `north_of=` that is not a label.

@@ -3,7 +3,7 @@
 
 use cairn_lang_core::{DiagnosticCode, Severity};
 
-use crate::common::{PRELUDE, notes, of_code, one_of_code, slice};
+use crate::common::{PRELUDE, diagnose, notes, of_code, one_of_code, positioned, slice};
 
 /// The note of a finding whose fix is to shorten `what`.
 fn note(what: &str) -> String {
@@ -144,4 +144,21 @@ fn a_site_name_past_239_bytes_is_refused_whatever_the_format() {
         )
     );
     assert_eq!(notes(&found), [note("the site's name")]);
+}
+
+#[test]
+fn a_site_declared_twice_is_refused_once_beside_the_duplicate() {
+    let name = "s".repeat(240);
+    let site = format!("site {name}:\n  place id=a use=hut theme=plain at=origin\n");
+    let source = format!("{PRELUDE}{site}\n{site}");
+
+    let found = diagnose(&source);
+
+    assert_eq!(
+        positioned(&source, &found),
+        [
+            ("E_OUTPUT_NAME_TOO_LONG", "10:1".to_owned()),
+            ("E_DUPLICATE_ITEM", "13:6".to_owned()),
+        ]
+    );
 }

@@ -249,12 +249,18 @@ with no edition, a name that is no edition and a target the edition does not shi
 client as a message (`window/showMessage`), and the server pins what the rest of the settings name,
 the edition alone or nothing. Three kinds of the commands' findings stay with the command line.
 `E_PARTIAL_BUILD` is a verdict on a build, so the server does not raise it. The server lays no
-circuit, so it raises none of the [Redstone](#redstone) codes. Nor does it weigh a floor against the
-blocks the build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the
-pinned target, as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the
-target lacks. A new pin re-reports every open document: published again, or, for a client that pulls
-diagnostics, asked for again with `workspace/diagnostic/refresh` where the client takes it, and
-otherwise answered in full at its next pull.
+circuit, so of the [Redstone](#redstone) codes it raises only those of synthesis, the first of the
+circuit's passes, which reads the `logic` lines and the bindings, takes no edition and lays nothing
+([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)): the `E_LOGIC_` and
+`W_LOGIC_` codes, and the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend
+on its start. It reports them where the passes before synthesis report no error, as a command
+reports the findings of its circuits, so beside an `E_VERSION_CAP` too: `cairn compile` lays its
+circuits whatever the floors say of the target. Nor does it weigh a floor against the blocks the
+build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target,
+as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A
+new pin re-reports every open document: published again, or, for a client that pulls diagnostics,
+asked for again with `workspace/diagnostic/refresh` where the client takes it, and otherwise
+answered in full at its next pull.
 
 `E_INCOMPATIBLE_MATERIAL` today means a sloped roof or an eave `stair` bound outside the stair
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
@@ -436,7 +442,7 @@ ripple only in where a member's blocks stand, such as the roof that taller walls
 | `E_INVALID_SITE_NAME` | A `site` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. |
 | `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case and Unicode normalization: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
-| `E_OUTPUT_NAME_TOO_LONG` | An artifact a build would write, or a site under `--structure-format litematic`, has a name longer than 239 bytes in UTF-8, which leaves no room in a file name for the extension and scratch suffix a build adds. |
+| `E_OUTPUT_NAME_TOO_LONG` | An artifact a build would write, or a site, which `--structure-format litematic` writes as a file, has a name longer than 239 bytes in UTF-8, which leaves no room for the longest extension and scratch suffix a build adds, `.mcstructure.tmp`. |
 | `E_INVALID_PLACE_ORIGIN` | A `site`'s `place` carries no origin selector or more than one, an `at=` other than `origin`, or an `east_of=` / `north_of=` that is not a label ([§9.3](/spec/components-editing-sites/#93-multi-building-with-site)). |
 | `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell, or a `connect` row's walkway lays a cell inside the box of a placement it does not join ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
 | `E_UNRESOLVED_PLACE_REF` | A `place use=`, an `east_of=` / `north_of=`, or a `connect` endpoint names a place or def that does not exist. A body's `place use=` may name a def of the furniture library as well ([§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). |
@@ -527,24 +533,27 @@ which lowering drops, and counts two `connect` rows for one pair of ports, in ei
 walkway, which is what lowering lays. It still counts a struct or placement that
 `W_STRUCTURE_TOO_LARGE` drops, and a walkway whose search area is past the router's cap, which
 `W_WALKWAY_BLOCKED` reports and does not lay, so the finding says the two files *would* be one.
-Names are compared ignoring case and Unicode normalization, because `Hut` and `hut`, or `σx` and
-`ςx`, are one file on the case-insensitive file systems macOS and Windows use by default, `café`
-spelled with `é` or with `e` and a combining accent is one file on macOS's, and whether a source
-builds should not depend on the host that builds it. Two names are one when Unicode's canonical
-caseless match finds them equal: each is decomposed, case folded and decomposed again. The finding
-is raised with the other site findings, before lowering, so `cairn check` reports it without a
-`--target`. A name declared twice is not this code: a second `struct hut` is `E_DUPLICATE_ITEM`,
-and a second `id=` in one site is `E_DUPLICATE_PLACE_ID`.
+Names are compared ignoring case and Unicode normalization, because `Hut` and `hut` are one file on
+the case-insensitive file systems macOS and Windows use by default, `café` spelled with `é` or with
+`e` and a combining accent is one file on macOS's, and a file system that ignores case may join
+more, such as `σx` and `ςx`; whether a source builds should not depend on the host that builds it.
+Two names are one when Unicode's canonical caseless match finds them equal: each is decomposed, case
+folded and decomposed again. The finding is raised with the other site findings, before lowering, so
+`cairn check` reports it without a `--target`. A name declared twice is not this code: a second
+`struct hut` is `E_DUPLICATE_ITEM`, and a second `id=` in one site is `E_DUPLICATE_PLACE_ID`.
 
-`E_OUTPUT_NAME_TOO_LONG` holds each of those names, and the name of every site, which `cairn
-compile --structure-format litematic` writes as a file, to 239 bytes in UTF-8. A file name holds at
-most 255 bytes on the file systems Linux and macOS use, and 255 UTF-16 code units, which 255 bytes
-never pass, on Windows. A build writes each file under its name with an extension and then the
-`.tmp` or `.bak` of the scratch path it goes through
+`E_OUTPUT_NAME_TOO_LONG` holds each of those names, and the name of every site, which
+`cairn compile --structure-format litematic` writes as a file, to 239 bytes in UTF-8. A file name
+holds at most 255 bytes on the file systems Linux and macOS use, and 255 UTF-16 code units, which
+255 bytes never pass, on Windows. A build writes each file under its name with an extension and then
+the `.tmp` or `.bak` of the scratch path it goes through
 ([§10.6](/spec/versioning-editions/#106-provenance-and-lock)), at most 16 bytes in
-`.mcstructure.tmp`, so a name `check` accepts can be written for either edition, in every format,
-on every host. The limit counts bytes, not characters, so a place id past ASCII reaches it sooner:
-`é` takes two.
+`.mcstructure.tmp`, so a name `check` accepts can be written for either edition, in every format, on
+the default file systems of Linux, macOS and Windows. It is an error even where the format being
+built has room, because `check` does not know which format a build will write, and whether a source
+builds should not depend on it. Every site is held to it, one that places nothing as well, and a
+site declared twice is reported once, beside its `E_DUPLICATE_ITEM`. The limit counts bytes, not
+characters, so a place id past ASCII reaches it sooner: `é` takes two.
 
 `E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
 one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
@@ -806,7 +815,9 @@ Every command that builds a struct's circuit reports these ([Redstone
 command that pins none reports the ones every edition raises at the same place, once for each
 wording the editions give it, and an edition's own by the rule for its guards
 ([§11.3](#113-error-vs-warning)). `cairn check` also reports each edition's errors when every
-edition refuses the source and no error is reported otherwise, by the same section's rule.
+edition refuses the source and no error is reported otherwise, by the same section's rule. The
+language server, which lays no circuit, reports the ones synthesis raises
+([§11.1](#materials-and-targets)).
 
 | Code | Meaning |
 |---|---|
@@ -916,13 +927,15 @@ sits within a length-scaled Damerau-Levenshtein cap of ≤ 1 edit for 1–3 char
 ≤ 3 beyond. The names are a keyword, an argument key, a `mat_slot=` name, a place, def, theme or
 port reference, an abstract token, the side in the `at=` of a `pressure_plate`, `chest` or other
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
-and a `--target` version. The note reads ``did you mean `X`?``, with `X` written as the line would
-be (`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
-`E_UNKNOWN_ID` instead names the target's nearest block, or, when another version of the edition
-declares the ID, that version. The nearest keyword, argument key and block, and the nearest pair of
-`E_STATE_DOMAIN`, are carried as `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on
-a state lowering derived, `E_STATE_DOMAIN` carries it there alone, since the source has no literal
-to correct.
+and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
+edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
+one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
+as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
+`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
+version of the edition declares the ID, that version. The nearest keyword, argument key and block,
+and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
+there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A

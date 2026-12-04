@@ -9,21 +9,23 @@ use crate::ids::{MAX_ARTIFACT_STEM_BYTES, is_windows_device_name};
 use super::CHUNK_FOOTPRINT;
 
 /// A body name for each of `units`, a raw name with the extents of its grid, in order:
-/// lower-case, every run of characters other than letters and digits one `_`, and none a
-/// top-level keyword, a device name Windows reserves, a name longer than an artifact's file name
-/// holds, or a name an earlier body or its chunks took, nor one whose own chunks would.
+/// lower-case, every run of characters other than letters and digits one `_`, cut so it and its
+/// chunks' names fit an artifact's file name, and none a top-level keyword, a device name Windows
+/// reserves, or a name an earlier body or its chunks took, nor one whose own chunks would.
 #[must_use]
 pub fn unit_names<'a>(units: impl IntoIterator<Item = (&'a str, Dims)>) -> Vec<String> {
     let mut taken: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
     for (raw, dims) in units {
         let base = identifier(raw);
-        let mut candidate = fitted(&base, "", dims);
+        let room = MAX_ARTIFACT_STEM_BYTES.saturating_sub(last_chunk_suffix(dims).len());
+        let mut candidate = cut(&base, room).to_owned();
         let mut n = 2;
         while taken.contains(&candidate)
             || chunk_names(&candidate, dims).any(|c| taken.contains(&c))
         {
-            candidate = fitted(&base, &format!("_{n}"), dims);
+            let suffix = format!("_{n}");
+            candidate = format!("{}{suffix}", cut(&base, room.saturating_sub(suffix.len())));
             n += 1;
         }
         taken.extend(chunk_names(&candidate, dims));
@@ -49,18 +51,17 @@ pub(super) fn chunk_name(unit: &str, i: u32, j: u32) -> String {
     format!("{unit}_x{i}_z{j}")
 }
 
-/// `base` then `suffix`, `base` cut short at its end, and of a `_` the cut leaves last, as far as
-/// keeps the name, and that of each chunk its grid of `dims` is cut into, within the bytes an
-/// artifact's file name holds.
-fn fitted(base: &str, suffix: &str, dims: Dims) -> String {
-    let chunk = chunk_counts(dims).map_or(0, |(columns, rows)| {
-        chunk_name("", columns - 1, rows - 1).len()
-    });
-    let room = MAX_ARTIFACT_STEM_BYTES - suffix.len() - chunk;
-    let kept = base
-        .get(..room)
-        .map_or(base, |cut| cut.trim_end_matches('_'));
-    format!("{kept}{suffix}")
+/// What the name of the last chunk a grid of `dims` is cut into adds to its body's, the longest of
+/// its chunks', empty when it is written as one body.
+fn last_chunk_suffix(dims: Dims) -> String {
+    chunk_counts(dims).map_or_else(String::new, |(columns, rows)| {
+        chunk_name("", columns - 1, rows - 1)
+    })
+}
+
+/// `name`, an ASCII identifier, cut to its first `bytes` with no `_` left at its end.
+fn cut(name: &str, bytes: usize) -> &str {
+    name[..name.len().min(bytes)].trim_end_matches('_')
 }
 
 /// The names of the chunks `unit`'s grid of `dims` is cut into.

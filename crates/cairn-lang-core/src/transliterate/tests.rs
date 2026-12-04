@@ -566,19 +566,48 @@ fn a_unit_name_never_takes_a_chunk_name_of_a_unit_past_the_footprint() {
 }
 
 #[test]
-fn a_unit_name_is_cut_until_it_and_its_chunks_names_fit_a_file_name() {
+fn a_unit_name_is_cut_so_it_and_its_chunks_names_fit_an_artifacts_file_name() {
     let one = Dims { x: 1, y: 1, z: 1 };
-    let wide = Dims { x: 49, y: 1, z: 1 };
-    let x = |n: usize| "x".repeat(n);
-    let (long, tailed) = (x(300), format!("{} tail", x(238)));
+    let wide = Dims {
+        x: 100,
+        y: 1,
+        z: 100,
+    };
+    let long = "a".repeat(300);
+    let split = format!("{}-{}", "b".repeat(238), "c".repeat(10));
     assert_eq!(
         unit_names([
             (long.as_str(), one),
             (long.as_str(), one),
+            (split.as_str(), one),
             (long.as_str(), wide),
-            (tailed.as_str(), one),
         ]),
-        [x(239), format!("{}_2", x(237)), x(233), x(238)]
+        [
+            "a".repeat(239),
+            format!("{}_2", "a".repeat(237)),
+            "b".repeat(238),
+            "a".repeat(233),
+        ]
+    );
+}
+
+#[test]
+fn a_unit_named_past_what_a_file_name_holds_is_written_under_a_name_every_artifact_fits() {
+    let cells = format!("{}{}", "s".repeat(49 * 49), ".".repeat(49 * 49));
+    let out = written(&[unit(
+        &"a".repeat(300),
+        grid(Dims { x: 49, y: 2, z: 49 }, &cells, &[stone()]),
+    )]);
+    let name = "a".repeat(233);
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: name.clone(),
+            chunks: ["x0_z0", "x0_z1", "x1_z0", "x1_z1"]
+                .map(|chunk| format!("{name}_{chunk}"))
+                .to_vec(),
+            lines: 8,
+        }]
     );
 }
 
