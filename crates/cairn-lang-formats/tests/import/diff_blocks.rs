@@ -17,7 +17,7 @@ use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
     admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
-    far_corner, ir_of, item_frame_at, lower_source,
+    far_corner, ir_of, item_frame_at, litematic_bytes, lower_source,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -129,6 +129,95 @@ fn a_lift_is_compared_with_its_structure_at_the_stamp() {
     assert_eq!(
         document,
         serde_json::to_value(&compared.document).expect("serialises")
+    );
+}
+
+#[test]
+fn a_region_of_only_air_is_no_body_so_its_corner_does_not_move_the_regions_laid_as_one() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let stone = array_of(
+        "stone",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:stone"],
+        &[1],
+    );
+    let dirt = array_of("dirt", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"], &[1]);
+    let bytes = litematic_bytes(&[
+        ("Hollow", (0, 0, 0), &air),
+        ("Stone", (3, 0, 0), &stone),
+        ("Dirt", (5, 0, 0), &dirt),
+    ]);
+    let structure = decode_structure(bytes.as_slice(), ImportFormat::Litematic, "trio.litematic")
+        .expect("the file decodes");
+    let lift = "struct lift size=3x1\n  raw_block mat=minecraft:stone at=0,0,0\n  \
+                raw_block mat=minecraft:dirt at=2,0,0\n";
+    let run = diff_blocks(lift, &structure);
+    let document = json(&run, lift);
+    assert_eq!(
+        (
+            found(&run, lift),
+            &document["block_iou"],
+            &document["state_accuracy"]
+        ),
+        (Vec::new(), &serde_json::json!(1.0), &serde_json::json!(1.0))
+    );
+}
+
+#[test]
+fn a_lift_is_paired_with_a_structure_of_only_air_as_its_whole() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let bytes = litematic_bytes(&[("Hollow", (0, 0, 0), &air)]);
+    let structure = decode_structure(
+        bytes.as_slice(),
+        ImportFormat::Litematic,
+        "hollow.litematic",
+    )
+    .expect("the file decodes");
+    let lift = "struct lift size=1x1\n  raw_block mat=minecraft:stone at=0,0,0\n";
+    let run = diff_blocks(lift, &structure);
+    let counts = serde_json::json!({
+        "both_blocks": 0,
+        "built_blocks": 1,
+        "matched": 0,
+        "residual": 1,
+        "states_matched": 0,
+        "structure_blocks": 0,
+    });
+    assert_eq!(found(&run, lift), Vec::new());
+    assert_eq!(
+        json(&run, lift),
+        serde_json::json!({
+            "code": "E_DECOMPILE_DIFF",
+            "structure": "hollow.litematic",
+            "target": { "edition": "java", "version": "1.21.4" },
+            "saved": "DataVersion 4189 (1.21.4)",
+            "converged": false,
+            "block_iou": 0.0,
+            "state_accuracy": 1.0,
+            "residual_ratio": 1.0,
+            "counts": counts,
+            "thresholds": { "block_iou": 0.985, "state_accuracy": 0.995, "residual_ratio": 0.05 },
+            "bodies": [{
+                "structure": "hollow",
+                "source": "lift",
+                "block_iou": 0.0,
+                "state_accuracy": 1.0,
+                "residual_ratio": 1.0,
+                "counts": counts,
+            }],
+            "regions": [{
+                "body": "lift",
+                "kind": "extra",
+                "mat": "minecraft:stone",
+                "from": [0, 0, 0],
+                "to": [0, 0, 0],
+                "cells": 1,
+                "cause": {
+                    "kind": "built_by",
+                    "member": { "address": "raw_block[0]", "keyword": "raw_block", "line": 2 },
+                },
+            }],
+        })
     );
 }
 
