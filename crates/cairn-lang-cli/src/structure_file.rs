@@ -13,7 +13,7 @@ use cairn_lang_formats::import::ImportFormat;
 /// else.
 pub(crate) fn open_structure(file: &Path) -> Result<BufReader<File>, ExitCode> {
     File::open(file).map(BufReader::new).map_err(|err| {
-        eprintln!("error: cannot read `{}`: {err}", file.display());
+        errln!("error: cannot read `{}`: {err}", file.display());
         ExitCode::from(if is_absent(&err) { 2 } else { 1 })
     })
 }
@@ -26,12 +26,12 @@ pub(crate) fn file_name(file: &Path) -> String {
 
 /// The refusal of a path whose extension names no format `cairn <command>` reads.
 pub(crate) fn refuse_extension(file: &Path, command: &str) {
-    eprintln!(
+    errln!(
         "error: `{}` is not a structure file `cairn {command}` reads",
         file.display()
     );
     if let Some(note) = ImportFormat::unread_note(file) {
-        eprintln!("  note: {note}");
+        errln!("  note: {note}");
     }
-    eprintln!("  note: name a {} file", ImportFormat::choices());
+    errln!("  note: name a {} file", ImportFormat::choices());
 }
