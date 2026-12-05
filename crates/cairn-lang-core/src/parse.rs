@@ -284,6 +284,14 @@ fn is_block_id_half(kind: &TokenKind) -> bool {
     matches!(kind, TokenKind::Ident(_) | TokenKind::Bool(_))
 }
 
+/// Whether `kind` ends a line or opens or closes an indented body.
+fn is_layout(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent
+    )
+}
+
 /// Whether `kind` is an identifier spelled as one of `names`.
 fn is_ident_in(kind: Option<&TokenKind>, names: &[&str]) -> bool {
     matches!(kind, Some(TokenKind::Ident(name)) if names.contains(&name.as_str()))
@@ -2133,9 +2141,139 @@ impl<'a> Parser<'a> {
             }
             other => Err(ParseError::Syntax {
                 position,
-                message: format!("unexpected {other} in value position"),
+                message: self
+                    .why_no_value_starts_here(&other)
+                    .unwrap_or_else(|| format!("unexpected {other} in value position")),
             }),
         }
+    }
+
+    /// The refusal of the next token, `found`, when it is a `-` no name or number runs into, the
+    /// first `,` of a coordinate triple with no key, or the `:` of a block id a raw member's
+    /// `mat=` could read, or `None` for any other.
+    fn why_no_value_starts_here(&self, found: &TokenKind) -> Option<String> {
+        let at = |offset: isize| {
+            self.pos
+                .checked_add_signed(offset)
+                .and_then(|i| self.tokens.get(i))
+        };
+        let touch = |before: &Token, after: &Token| before.span.end == after.span.start;
+        let here = at(0)?;
+        match found {
+            TokenKind::Minus => {
+                let joins = |t: &&Token| {
+                    matches!(
+                        t.kind,
+                        TokenKind::Ident(_)
+                            | TokenKind::Int { .. }
+                            | TokenKind::Decimal { .. }
+                            | TokenKind::Bool(_)
+                    )
+                };
+                if at(-1)
+                    .filter(joins)
+                    .is_some_and(|before| touch(before, here))
+                {
+                    return None;
+                }
+                let number = at(1).filter(|next| {
+                    touch(here, next)
+                        && matches!(next.kind, TokenKind::Int { .. } | TokenKind::Decimal { .. })
+                });
+                Some(match number {
+                    Some(number) => format!(
+                        "no value starts with `-`; write `{}`",
+                        &self.source[number.span.clone()]
+                    ),
+                    None => "no value starts with `-`; delete it".to_owned(),
+                })
+            }
+            TokenKind::Comma => {
+                let first = at(-1)?;
+                let mut run = vec![first];
+                for token in &self.tokens[self.pos..] {
+                    let last = run[run.len() - 1];
+                    if !touch(last, token) || is_layout(&token.kind) {
+                        break;
+                    }
+                    run.push(token);
+                }
+                let triple = run.len() == 5
+                    && run.iter().enumerate().all(|(i, t)| {
+                        if i % 2 == 0 {
+                            matches!(t.kind, TokenKind::Int { .. })
+                        } else {
+                            t.kind == TokenKind::Comma
+                        }
+                    });
+                if !triple {
+                    return None;
+                }
+                let written = &self.source[first.span.start..run[4].span.end];
+                Some(format!(
+                    "a bare value or a `->` binding reads one integer, and `{written}` is a \
+                     coordinate triple, which is a `key=` value: write it after the key that \
+                     reads it, as `at={written}` or `from={written}`"
+                ))
+            }
+            TokenKind::Colon => {
+                let namespace =
+                    at(-1).filter(|t| matches!(t.kind, TokenKind::Ident(_)) && touch(t, here))?;
+                // A name after an `@`, `.` or `:` belongs to a token, a dotted name or a block id.
+                if at(-2).is_some_and(|t| {
+                    matches!(t.kind, TokenKind::Colon | TokenKind::Dot | TokenKind::At)
+                }) {
+                    return None;
+                }
+                let path =
+                    at(1).filter(|t| matches!(t.kind, TokenKind::Ident(_)) && touch(here, t))?;
+                let raw_line = matches!(self.line_keyword()?, "raw_block" | "raw_fill");
+                if !raw_line && &self.source[namespace.span.clone()] != "minecraft" {
+                    return None;
+                }
+                let end = match at(2).filter(|t| t.kind == TokenKind::LBracket && touch(path, t)) {
+                    Some(_) => self.closing_bracket_end(self.pos + 2)?,
+                    None => path.span.end,
+                };
+                let id = &self.source[namespace.span.start..end];
+                Some(format!(
+                    "`{id}` is a block id, a `key=` value only the `mat=` of a raw member reads: \
+                     write `mat={id}` on a `raw_block` or `raw_fill`"
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// The keyword that opens the line the next token stands on, when a name opens it.
+    fn line_keyword(&self) -> Option<&str> {
+        let start = self.tokens[..self.pos]
+            .iter()
+            .rposition(|t| is_layout(&t.kind))
+            .map_or(0, |i| i + 1);
+        match &self.tokens.get(start)?.kind {
+            TokenKind::Ident(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The end of the `]` that closes the `[` at token `open`, when one does on its line.
+    fn closing_bracket_end(&self, open: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for token in &self.tokens[open..] {
+            match token.kind {
+                TokenKind::LBracket => depth += 1,
+                TokenKind::RBracket => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(token.span.end);
+                    }
+                }
+                ref kind if is_layout(kind) => return None,
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The decimal `lexeme`, refused when a `.` touches its end or a double cannot hold it.
