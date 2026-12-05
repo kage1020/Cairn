@@ -198,6 +198,9 @@ fn an_edit_line_in_a_body_is_refused_at_its_edit_whatever_its_target() {
     }
 }
 
+/// A member line as its keyword, each argument's key and value text, and its binding's text.
+type MemberLine<'a> = (&'a str, Vec<(&'a str, &'a str)>, Option<&'a str>);
+
 #[test]
 fn edit_is_a_name_inside_a_body() {
     let source = "struct s size=5x5\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n";
@@ -205,7 +208,7 @@ fn edit_is_a_name_inside_a_body() {
     let Item::Struct { body, .. } = &module.items[0] else {
         panic!("expected a struct, got {:?}", module.items[0]);
     };
-    let lines: Vec<(&str, Vec<(&str, &str)>, Option<&str>)> = body
+    let lines: Vec<MemberLine<'_>> = body
         .iter()
         .map(|line| match line {
             Statement::Generic {
