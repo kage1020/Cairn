@@ -574,6 +574,16 @@ characters, so a place id past ASCII reaches it sooner: `é` takes two.
 one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
 something for the name would build a site the source did not describe.
 
+An `east_of=` / `north_of=` naming the id of a row further down its site is `E_UNRESOLVED_PLACE_REF`
+as well, since a row is placed only beside one above it. The id is spelled as that row writes it,
+so the finding carries no nearest-match suggestion but a note at that row, saying to move it above
+the row that names it. One naming no row of the site has no row to move, and one closing a cycle
+has no order to move it into: following each row's `east_of=` / `north_of=` on from the row it
+names comes back to the row naming it, as naming its own row does at once. Both carry only the
+suggestion, when one fits. These findings point at the value they are about, as do
+`E_UNRESOLVED_PLACE_REF` on a row's `use=` and `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING`
+and `W_THEME_VARIANT_REBOUND` on its `theme=`.
+
 ### Connections and walkways
 
 | Code | Meaning |
