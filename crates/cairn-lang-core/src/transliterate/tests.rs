@@ -566,6 +566,54 @@ fn a_unit_name_never_takes_a_chunk_name_of_a_unit_past_the_footprint() {
 }
 
 #[test]
+fn a_unit_name_is_cut_so_it_and_its_chunks_names_fit_an_artifacts_file_name() {
+    let one = Dims { x: 1, y: 1, z: 1 };
+    let wide = Dims {
+        x: 100,
+        y: 1,
+        z: 100,
+    };
+    let long = "a".repeat(300);
+    let split = format!("{}-{}", "b".repeat(238), "c".repeat(10));
+    assert_eq!(
+        unit_names([
+            (long.as_str(), one),
+            (long.as_str(), one),
+            (split.as_str(), one),
+            (long.as_str(), wide),
+        ]),
+        [
+            "a".repeat(239),
+            format!("{}_2", "a".repeat(237)),
+            "b".repeat(238),
+            "a".repeat(233),
+        ]
+    );
+}
+
+/// The written source is checked as it is written, so it compiles only if every name fits.
+#[test]
+fn a_unit_named_past_what_a_file_name_holds_writes_a_source_whose_artifacts_fit() {
+    let dims = Dims { x: 49, y: 2, z: 49 };
+    let cells = format!("{}{}", "s".repeat(49 * 49), ".".repeat(49 * 49));
+    let name = unit_names([("a".repeat(300).as_str(), dims)]).remove(0);
+    assert_eq!(name, "a".repeat(233));
+
+    let out = written(&[unit(&name, grid(dims, &cells, &[stone()]))]);
+
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: name.clone(),
+            chunks: ["x0_z0", "x0_z1", "x1_z0", "x1_z1"]
+                .map(|chunk| format!("{name}_{chunk}"))
+                .to_vec(),
+            lines: 8,
+        }]
+    );
+}
+
+#[test]
 fn a_grid_as_wide_and_deep_as_the_chunk_footprint_is_written_as_one_struct() {
     let out = written(&[unit(
         "edge",
