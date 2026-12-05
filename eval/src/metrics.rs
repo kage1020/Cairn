@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use cairn_lang_core::lex::parse_compound;
 use cairn_lang_core::{LexError, Module, ParseError, TokenKind};
 use serde::Serialize;
 use serde_json::Value;
@@ -37,23 +38,27 @@ pub fn tokens(program: &str) -> Result<u64, LexError> {
 /// own: a body's `requires` lines, its other lines, a member's children and a truth table's rows.
 const NESTED: [&str; 4] = ["requires", "body", "children", "rows"];
 
-/// The arrays of `key=value` arguments, whose order a node does not keep.
-const ARGUMENTS: [&str; 5] = ["args", "selector", "attrs", "bindings", "set"];
-
-/// `value` with every array of [`ARGUMENTS`] in it sorted by key.
-fn sort_arguments(value: &mut Value) {
+/// `value` without what a node does not keep: every list of `key=value` arguments in key order,
+/// and every NBT compound as SNBT reads it, its entries in the order written.
+fn normalize(value: &mut Value) {
     match value {
         Value::Object(map) => {
-            for (key, nested) in map.iter_mut() {
-                if let Value::Array(arguments) = nested
-                    && ARGUMENTS.contains(&key.as_str())
-                {
-                    arguments.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
-                }
-                sort_arguments(nested);
+            if map.get("kind").and_then(Value::as_str) == Some("Nbt")
+                && let Some(compound) = map
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .and_then(parse_compound)
+            {
+                map.insert("value".to_owned(), Value::String(format!("{compound:?}")));
             }
+            map.values_mut().for_each(normalize);
         }
-        Value::Array(items) => items.iter_mut().for_each(sort_arguments),
+        Value::Array(items) => {
+            if items.iter().all(|item| item["key"].is_string()) {
+                items.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
+            }
+            items.iter_mut().for_each(normalize);
+        }
         _ => {}
     }
 }
@@ -69,7 +74,7 @@ fn flatten(mut value: Value, depth: usize, nodes: &mut Vec<String>) {
         // A member's address counts its siblings, so it is not what its line writes.
         map.remove("address");
     }
-    sort_arguments(&mut value);
+    normalize(&mut value);
     nodes.push(format!("{depth} {}", canonical(value)));
     for child in children {
         flatten(child, depth + 1, nodes);
