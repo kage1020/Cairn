@@ -4,7 +4,7 @@
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `materials.schema_version` this build reads.
 pub const SUPPORTED_MATERIALS_SCHEMA: u32 = 1;

@@ -4,11 +4,8 @@
 
 use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::resolve::resolve;
-use cairn_lang_core::{IntentModule, lower, parse};
 
-fn ir(source: &str) -> IntentModule {
-    lower(&parse(source).expect("parse"))
-}
+use crate::common::ir;
 
 /// Each finding of `source` as its code, the text it points at, its primary and its notes.
 fn found(source: &str) -> Vec<(DiagnosticCode, &str, String, Vec<String>)> {

@@ -7,7 +7,7 @@ use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
 use crate::resolve::{ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{
-    diag_deferred_member_reason, diag_invalid_member, member_or_slot_span,
+    diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
 };
 use crate::block_array::material::{
     IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_id,
@@ -68,6 +68,15 @@ impl StructCtx<'_> {
             .get(&member.span.start)
             .copied()
             .unwrap_or(Repeat::ONCE)
+    }
+
+    /// The note on a `noun` some cell of which lies outside the block array, giving its size.
+    pub(super) fn array_note(&self, noun: &str) -> String {
+        format!(
+            "the struct's block array is {}x{}x{} cells, its `size=` footprint with any overhang \
+             around it; move the {noun} so that every cell of it lies inside",
+            self.dims.x, self.dims.y, self.dims.z,
+        )
     }
 
     /// The cells over the body's `size=` footprint from row `low` to row `high`.
@@ -302,12 +311,12 @@ pub(super) fn flatten_members<'a>(
                 if matches!(child.role, MemberRole::Level) {
                     continue;
                 }
-                if let Some(reason) = level_offset_role_defer(&child.role, y_offset) {
+                if let Some((reason, note)) = level_offset_role_defer(&child.role, y_offset) {
                     // A roof's own line is read first, so the deferral hides none of its faults.
                     let refused = matches!(child.role, MemberRole::Roof)
                         && roof_line_refused(child, diagnostics);
                     if !refused {
-                        diagnostics.push(diag_deferred_member_reason(child, reason));
+                        diagnostics.push(diag_deferred_member_noted(child, reason, note));
                     }
                     continue;
                 }
@@ -361,16 +370,28 @@ fn push_painted<'a>(
     }
 }
 
-/// Why a role has no lowering at a non-zero `level y=`, or `None` when it lowers at any offset.
+/// Why a role has no lowering at a non-zero `level y=` and how to build it instead, or `None` when
+/// it lowers at any offset.
 ///
 /// Every role is spelled out, as in [`member_disposition`].
-fn level_offset_role_defer(role: &MemberRole, y_offset: u32) -> Option<&'static str> {
+fn level_offset_role_defer(
+    role: &MemberRole,
+    y_offset: u32,
+) -> Option<(&'static str, &'static str)> {
     if y_offset == 0 {
         return None;
     }
     match role {
-        MemberRole::Floor => Some("level-scoped `floor` is not yet supported"),
-        MemberRole::Roof => Some("level-scoped `roof` is not yet supported"),
+        MemberRole::Floor => Some((
+            "level-scoped `floor` is not yet supported",
+            "a `floor` under a raised `level` is reserved for a later extension; lay it with a \
+             `fill` across the `level`'s base row",
+        )),
+        MemberRole::Roof => Some((
+            "level-scoped `roof` is not yet supported",
+            "a `roof` under a raised `level` is reserved for a later extension; write the `roof` \
+             in the body, where it seats on the tallest walls, those under a `level` included",
+        )),
         // A level-scoped `circuit` region is not shifted: its recogniser takes no `y_offset`.
         MemberRole::Walls
         | MemberRole::Fill
@@ -483,8 +504,9 @@ pub(super) fn resolve_slot_state(
     let Some(binding) = scope.and_then(|scope| scope.members.get(&member.span.start)) else {
         return MemberState::Unbound;
     };
-    // INVARIANT(upstream-diagnosed): every reason `slot_value` is `None` is reported on the same
-    // diagnostic stream; `ResolvedMemberBinding::slot_value` names who reports each.
+    // INVARIANT(upstream-diagnosed): the resolver reports every reason `slot_value` is `None` but
+    // a slot only a sibling variant binds, which `softened_fallback` reports for a member built
+    // from a default block.
     let Some(slot_value) = binding.slot_value.as_ref() else {
         return MemberState::Unbound;
     };
