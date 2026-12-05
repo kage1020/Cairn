@@ -414,9 +414,9 @@ that is `E_INTENDED_TARGET_CAP`. A list only partly below the floor is `W_INTEND
 a version the target edition cannot build at all is `W_INTENDED_TARGET_UNSUPPORTED`. See
 [Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor).
 
-`@cairn` and `@intended_targets` appear at most once per module, and a repeat is
-`E_DUPLICATE_HEADER`. `@requires` is the exception: its floors compose, so repeating it adds a
-constraint rather than displacing one.
+`@cairn` and `@intended_targets` appear at most once per module. A repeat is `E_DUPLICATE_HEADER`,
+and the first line is the one read. `@requires` is the exception: its floors compose, so repeating
+it adds a constraint rather than displacing one.
 
 A `def` or a `theme` may carry the same expression as a body line, spelled `requires` without the
 `@`. It is a floor on that part rather than on the file, inherited by every build that instantiates

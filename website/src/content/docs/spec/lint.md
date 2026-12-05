@@ -50,8 +50,11 @@ nothing. Two `site` blocks of one name instead merge into a shared `site::NAME::
 namespace: every place with a distinct `id=` still builds, only a repeated `id=` collides, and
 `east_of=` does not reach across the blocks.
 
-`E_DUPLICATE_HEADER` covers `@cairn` and `@intended_targets`. `@requires` is excluded: its floors
-compose to the strictest across every line, so a second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
+`E_DUPLICATE_HEADER` covers `@cairn` and `@intended_targets`. The first declaration is the one read,
+and deleting a repeat is its whole repair, so a repeat earns `E_DUPLICATE_HEADER` alone: a repeated
+`@cairn` is not also weighed as a language version, nor a repeated `@intended_targets` against the
+file's floors. `@requires` is excluded: its floors compose to the strictest across every line, so a
+second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
 
 ### Syntax and structure
 
