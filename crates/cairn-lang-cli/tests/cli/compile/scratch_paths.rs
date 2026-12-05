@@ -235,3 +235,19 @@ fn a_compile_refused_by_its_scratch_check_removes_the_out_directory_it_made() {
         "a relative `--out` the compile made is removed"
     );
 }
+
+/// The longest name `check` passes leaves room for `.mcstructure` and `.tmp`, and for the `.bak`
+/// a second compile moves the first one's file to.
+#[test]
+fn the_longest_struct_name_compiles_to_mcstructure_and_over_it_again() {
+    let name = "a".repeat(239);
+    let fixture = Fixture::new(&HUT.replace("struct hut", &format!("struct {name}")));
+    for pass in ["first", "second"] {
+        let run = Run::from(compile_as(&fixture, "bedrock", "latest"));
+        assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""), "{pass}");
+    }
+    assert_eq!(
+        fixture.artifacts(),
+        [format!("{name}.mcstructure"), "s.crn.lock".to_owned()]
+    );
+}

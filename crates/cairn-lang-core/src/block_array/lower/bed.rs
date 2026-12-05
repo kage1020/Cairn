@@ -146,7 +146,7 @@ fn place_bed(
         .iter()
         .any(|&(x, y, z)| ctx.dims.index(x, y, z).is_none())
     {
-        return Err(Box::new(outside_the_array(BED, member)));
+        return Err(Box::new(outside_the_array(BED, member, ctx)));
     }
     canvas.declare(Declared {
         anchor: head,

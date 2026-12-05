@@ -23,14 +23,13 @@ use crate::error::Span;
 
 pub use self::edit::EditIr;
 pub(crate) use self::edit::{edit_may_set, names_an_unknown_keyword};
-pub(crate) use self::guard::{guarded_lines, is_escape_hatch_line, refused_under_guard};
+pub(crate) use self::guard::{RefusedLine, guarded_lines, refused_lines, refused_under_guard};
 pub use self::keyword_table::{
     Actuator, BindingKey, MemberRole, SENSOR_HOSTS, SelectorArm, SelectorAxis, SelectorValue,
     UNIVERSAL_ARGUMENTS, Unread, UnreadArgument, known_keywords, role_of,
 };
 pub use self::lower::lower;
 pub(crate) use self::member::ConnectEnd;
-pub(crate) use self::member::args_to_map;
 pub use self::member::{
     Arguments, BodyKind, IntentState, Label, Member, MemberBody, ValueWithSpan,
 };
@@ -104,12 +103,12 @@ impl IntentModule {
         self.edits.iter().map(|edit| edit.span.clone()).collect()
     }
 
-    /// Each member line an `edit` selected, paired with that edit's line, the edits in turn.
+    /// Each member line an `edit` set a key on, paired with that edit's line, the edits in turn.
     pub(crate) fn edited_members(&self) -> Vec<(Span, Span)> {
         self.edits
             .iter()
             .flat_map(|edit| {
-                edit.selected
+                edit.set_on
                     .iter()
                     .map(|line| (line.clone(), edit.span.clone()))
             })

@@ -118,6 +118,11 @@ reported as `W_IGNORED_ARGUMENT`. The value is reported even when the stair is r
 reason, with a note saying the stair is not built either way
 ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
+An eave band lies on the row its `y=` names, counted from the base plane, or from the base plane of
+the `level` it stands under ([§4.7](#47-level-grouping-and-volume-derivation)), and on that base
+plane itself without one. It does not follow the roof: a band written directly in the body with no
+`y=` lies on the struct's base plane, below the walls, however high the eaves are.
+
 **Ridge axis.** The ridge runs along the long horizontal axis of the footprint. A square footprint
 (`size=WxW`) ties to `x`, giving an east-west ridge.
 
@@ -248,11 +253,11 @@ Members inside a `level` count in each, at their offset: `walls height=3` writte
 
 **Not every role lowers at a non-zero offset.** `walls`, `door`, `window`, `stair`, `beam`,
 `column`, `arch`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, every sensor and actuator, the
-Tier 0 parts, every entity, `hologram`, `fill`, `raw_block` and `raw_fill`, under a `raw_repeat` or
-not, read `N` as the base their geometry is measured from, except that a `beam` over an opening lies
-where its opening's `level` puts it. A `floor` and a `roof` are planes a struct has one of, and what
-one under a raised `level` builds is reserved for a later extension: under `level y=N` with `N > 0`
-each fires `W_DEFERRED_MEMBER` and lowers to nothing.
+Tier 0 parts, every entity, `hologram`, a `place` in a body, `fill`, `raw_block` and `raw_fill`,
+under a `raw_repeat` or not, read `N` as the base their geometry is measured from, except that a
+`beam` over an opening lies where its opening's `level` puts it. A `floor` and a `roof` are planes a
+struct has one of, and what one under a raised `level` builds is reserved for a later extension:
+under `level y=N` with `N > 0` each fires `W_DEFERRED_MEMBER` and lowers to nothing.
 
 **A member that does not paint does not size the volume.** The `overhang=` of a roof under
 `level y=N` with `N > 0` does not widen the footprint, and its height does not raise `Dims.y`; under
@@ -341,3 +346,45 @@ several entries to one Bedrock block (stairs that differ only in `shape`, once `
 Those entries share the first one's slot, so air stays at `0` and no Bedrock block is listed twice.
 
 A walkway's array is laid by the `connect` pass rather than by the phases, and is not covered here.
+
+## 4.9 Exit codes
+
+`cairn compile`, `cairn check` and `cairn info` end with one of three exit codes. The code is the
+verdict a script reads, and stdout and stderr say what it rests on.
+
+| Code | Meaning |
+|---|---|
+| `0` | The command did what it was asked: `compile` wrote its structure files and its lockfile, `check` found no error and refused nothing, and `info` wrote its report. A warning never changes it. |
+| `1` | The source, or the build it describes, is refused, or the run fails: the source does not parse, a finding is an error ([Lint §11.3](/spec/lint/#113-error-vs-warning)), a refusal names no place in the source ([Lint §11.2](/spec/lint/#112-machine-readable-payload)), the source file is found but cannot be read, or a file cannot be written. |
+| `2` | A usage error: the command line cannot be acted on, so nothing in the source is checked. A flag or value the command does not take, one it requires left out, `--target` without `--edition` ([§4.2](#42-target-axes)), or a path that locates no source file. |
+
+A run that ends with any other code has crashed, as on a panic, and gives no verdict on the source.
+Nor does a reader of stdout that stops early change the code: what is written after the reader has
+gone is dropped, and the command exits as it would have.
+
+Each command draws the line between `0`, `1` and `2` as follows.
+
+- **`check`** exits `1` when a finding it reports is an error, `E_PARSE` included, and on the two
+  refusals at the run level, a `--target` the edition does not ship and a lowering that lost a scope
+  (`E_PARTIAL_BUILD`), which it reports on stderr in either format ([Lint
+  §11.2](/spec/lint/#112-machine-readable-payload)).
+- **`info`** exits `0` whatever its rows report, a source no supported version builds, a floor
+  above its inferred range (`E_REQUIRES_CONFLICT`) and a lock it cannot read among them
+  ([Versioning and Editions
+  §10.5](/spec/versioning-editions/#105-which-version-is-it-for-has-three-answers)). It exits `1`
+  when a finding refuses the run before any row is computed: a parse failure, an error from the
+  check passes or from a requested edition's lowering or circuit, or a palette carrying a
+  blockstate a registry pack was expected to refuse. An `--editions` list with an empty entry, or
+  one naming anything but `java` and `bedrock`, is a usage error.
+- **`compile`** exits `1` on every refusal of the build: an error from the lowering or from a
+  circuit, an `@requires` floor that refuses `--target` or that the blocks the build paints
+  contradict ([Versioning and Editions
+  §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)), a lost scope, a
+  `--target` the edition does not ship, a file it would write over the source and a scratch path
+  that already holds an entry ([Versioning and Editions
+  §10.6](/spec/versioning-editions/#106-provenance-and-lock)), and on a file it cannot write. Two
+  command lines are usage errors as well: `--structure-format` with `--edition bedrock`, and a
+  `--lock` whose file name ends in `.crn` or that reaches the source.
+
+The other subcommands give the three codes the same meanings, at the tier [Compatibility
+Tiers](/spec/compatibility/#c1-tier-definitions) gives each.

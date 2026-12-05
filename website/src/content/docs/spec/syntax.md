@@ -76,6 +76,21 @@ treats a coordinate triple (below): a label or size key refuses it as a type mis
 such as `height=` or `offset=` refuses its member as `E_INVALID_MEMBER`, and a key that falls back
 to its default, such as `sym=` or `overhang=`, says so with `W_IGNORED_ARGUMENT`.
 
+An **identifier** is an ASCII letter or `_` followed by any run of ASCII letters, digits and `_`,
+such as `front_door` or `_2`. Every keyword and key is one, and so is the name a `struct`, `def`,
+`theme`, `site` or `slot` line gives and each part of a token or a dotted name, as in
+`@oak_planks`, `@floor.wood` or `sig.a`. `true` and `false` are booleans rather than identifiers,
+so `struct true size=3x3` is `E_PARSE`. Outside a string or a comment, a letter outside ASCII, such
+as the `é` of `struct café`, is a stray character, `E_PARSE` where it stands.
+
+A **string** is `"`, then any characters but `"` and a line break, then `"`, as in
+`text="Welcome home"`. It holds no escapes: a `\` is kept as written and a `#` starts no comment,
+and since nothing stands for `"`, no string holds one. `text="a\"b"` is the string `a\`, the
+identifier `b` and a string left open, so it is `E_PARSE`, as is any string whose line ends before
+its closing `"`. Only `"` quotes a string, so `text='ab'` is `E_PARSE` at its `'`. A string inside
+an NBT compound is the one that differs: it may be quoted with `'` too, and it escapes `\` and its
+own quote (below).
+
 An **NBT compound** is raw NBT written as SNBT in braces, as in `nbt={variant:"black"}`. It is what
 a key reads when a `{` follows its `=`, with a space between them or none. Anywhere else a `{` keeps
 its own meaning, so a bare `{a:1}` and a compound in a value list are `E_PARSE`. A compound closes
@@ -135,16 +150,23 @@ space on either side of a `,` inside the triple, two components alone, a fourth 
 A cell outside the footprint, or above the top row the scope as written reaches ([Compilation Model
 §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), is outside the scope. The member
 that reads the triple refuses it as `E_INVALID_MEMBER`, as one refuses an `offset=` at or past its
-wall's length. The `from=` and `to=` of a `fill` ([Blockstate Model
-§6.3](/spec/blockstate/#63-waterlogged)) and a `raw_fill`, and the `at=` of a `raw_block`
-([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)), a Tier 0 part ([Redstone
-§14.1](/spec/redstone/#tier-0-parts)), a `trapdoor`, a `note_block`, a `sign` and a `bed`
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), and an entity
-([Entities §8.1](/spec/entities/#81-two-tiers)) read a triple, and no other key does. A key that
-reads another kind of value treats a triple as any value of the wrong kind. A label or size key
-refuses it as a type mismatch, a member key such as `side=` or `height=` refuses its member as
-`E_INVALID_MEMBER`, and a key that falls back to its default, such as `sym=` or `overhang=`, says so
-with `W_IGNORED_ARGUMENT`.
+wall's length. These keys read a triple, and no other key does:
+
+- the `from=` and `to=` of a `fill` ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)), a
+  `raw_fill` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)) and an `arch`
+  ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override));
+- the `at=` of a `raw_block` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)),
+  a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)), a `column`, a `trapdoor`, a
+  `note_block`, a `sign` and a `bed` ([Blockstate Model
+  §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), an entity and a `hologram`
+  ([Entities §8.1](/spec/entities/#81-two-tiers)), and a `place` in a body ([Components, Editing,
+  and Multi-building §9.1.1](/spec/components-editing-sites/#911-a-def-placed-in-a-body));
+- the `step=` of a `raw_repeat`, a `column` and an `arch`, read as a distance rather than a cell.
+
+A key that reads another kind of value treats a triple as any value of the wrong kind. A label or
+size key refuses it as a type mismatch, a member key such as `side=` or `height=` refuses its member
+as `E_INVALID_MEMBER`, and a key that falls back to its default, such as `sym=` or `overhang=`, says
+so with `W_IGNORED_ARGUMENT`.
 
 Outside a coordinate triple, commas are **optional separators**, not structure.
 `@intended_targets ["1.20.4", "1.21.4"]` and `@intended_targets ["1.20.4" "1.21.4"]` name the same
@@ -680,7 +702,7 @@ language server shows the entry's own line on hover.
   - **`facing=`.** Which way the stairs face: `out` from the wall or `in` toward it.
   - **`shape=`.** The stairs' shape: `straight`, `inner_left`, `inner_right`, `outer_left` or
     `outer_right`.
-  - **`y=`.** The row the band is on.
+  - **`y=`.** The row the band is on, counted from the base plane: `0`, the base plane, without one.
   - **`waterlogged=`.** `true` or `false` written into the stairs' state, or `auto` to let a water
     `fill` decide. See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
 - **`beam`.** A run of pillar blocks laid along a wall's top row or over an opening. See
