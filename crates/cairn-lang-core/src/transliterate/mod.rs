@@ -264,7 +264,7 @@ pub struct WrittenBody {
 /// Why a set of grids has no transliteration.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TransliterateError {
-    /// A unit holds no block but air, so nothing would size its body.
+    /// A unit holds no block other than `minecraft:air`, and a scope of air alone does not build.
     Empty {
         /// The unit's name.
         unit: String,
@@ -311,7 +311,8 @@ impl fmt::Display for TransliterateError {
         match self {
             Self::Empty { unit } => write!(
                 f,
-                "`{unit}` holds no block but air, so there is nothing to write"
+                "`{unit}` holds no block other than `minecraft:air`, and a scope that lowers to \
+                 air alone does not build (`E_PARTIAL_BUILD`), so there is nothing to write"
             ),
             Self::Unspellable { unit, block, part } => write!(
                 f,

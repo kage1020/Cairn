@@ -859,7 +859,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, a body that holds no block but air, which is not written at all, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air`, which is not written at all. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing

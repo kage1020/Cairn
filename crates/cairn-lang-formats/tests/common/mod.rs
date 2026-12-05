@@ -635,7 +635,7 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
 ///
 /// # Panics
 ///
-/// When an array does not write as a region, which no array of a palette's blocks fails to.
+/// When an array does not write as a region, or two regions share a name.
 pub fn litematic_bytes(regions: &[(&str, (i32, i32, i32), &BlockArray)]) -> Vec<u8> {
     let file = LitematicFile {
         scope: "site::regions".to_owned(),
