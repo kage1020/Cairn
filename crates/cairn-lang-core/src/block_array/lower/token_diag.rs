@@ -642,7 +642,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         _ if absent.is_some() => None,
         ([], Some(_), _) => None,
         ([], None, None) => Some(format!(
-            "no block in `{registry}` is near enough to suggest; compile against a target that writes `{id}`, or pick a block this one has",
+            "no block in `{registry}` is near enough to suggest; pick a block this target has",
         )),
         ([], None, Some(candidate)) => Some(format!(
             "`{registry}` spells the nearest block `{candidate}`"

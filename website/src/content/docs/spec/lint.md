@@ -90,7 +90,11 @@ line writes none.
 `E_UNSUPPORTED_NESTING`: only `level y=N` inside a `struct` or `def` groups members, a `raw_repeat`
 holds only the `raw_block` and `raw_fill` lines it writes again, and a `site` body is a flat list. A
 line under a `raw_repeat` that is neither is reported on its own, with a note at the `raw_repeat`.
-Reported once per dropped subtree, at its root.
+Reported once per dropped subtree, at its root. A `level` directly in a `struct` or `def` body
+whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
+reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
+draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
+to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard, and anything
@@ -163,8 +167,8 @@ to compare.
 | `E_PARITY_UNSUPPORTED` | A semantic member's `mat_slot=`, the value of a key a `theme` selector row's keyword binds, or a `connect … path=`, resolved to a block only the other edition has, which the pinned target's pack lists as absent ([Versioning and Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)), or a member places an entity only the other edition has, such as a display on Bedrock ([Entities §8.1](/spec/entities/#displays)). |
 | `E_STATE_UNMAPPED` | A block state a member or a walkway's `path=` built that the pinned target's state map has no form for ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
 | `E_STATE_DOMAIN` | A property or value of a block state a member resolves to that its block does not take at the pinned target, from a state literal, from a state a member's line writes, or from a state lowering derived ([Versioning and Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)). |
-| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([versioning-editions §10.4](/spec/versioning-editions/)). |
-| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([versioning-editions §10.4](/spec/versioning-editions/)). |
+| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([Versioning and Editions §10.4](/spec/versioning-editions/#the-declared-floor-is-enforced)). |
+| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([Versioning and Editions §10.4](/spec/versioning-editions/#ordering-is-by-dataversion-per-edition)). |
 | `E_REQUIRES_CONFLICT` | An `@requires` floor lies above the edition's inferred range, and at or below the newest version the edition's pack carries: every version it admits lacks a block the build paints ([Versioning and Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)). |
 | `E_INTENDED_TARGET_CAP` | Every version `@intended_targets` names is below a floor the same file declares. |
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
@@ -249,12 +253,18 @@ with no edition, a name that is no edition and a target the edition does not shi
 client as a message (`window/showMessage`), and the server pins what the rest of the settings name,
 the edition alone or nothing. Three kinds of the commands' findings stay with the command line.
 `E_PARTIAL_BUILD` is a verdict on a build, so the server does not raise it. The server lays no
-circuit, so it raises none of the [Redstone](#redstone) codes. Nor does it weigh a floor against the
-blocks the build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the
-pinned target, as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the
-target lacks. A new pin re-reports every open document: published again, or, for a client that pulls
-diagnostics, asked for again with `workspace/diagnostic/refresh` where the client takes it, and
-otherwise answered in full at its next pull.
+circuit, so of the [Redstone](#redstone) codes it raises only those of synthesis, the first of the
+circuit's passes, which reads the `logic` lines and the bindings, takes no edition and lays nothing
+([Redstone §14.8](/spec/redstone/#148-connection-to-the-ir-and-phases)): the `E_LOGIC_` and
+`W_LOGIC_` codes, and the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend
+on its start. It reports them where the passes before synthesis report no error, as a command
+reports the findings of its circuits, so beside an `E_VERSION_CAP` too: `cairn compile` lays its
+circuits whatever the floors say of the target. Nor does it weigh a floor against the blocks the
+build paints, so it raises no `E_REQUIRES_CONFLICT`: such a floor still shows at the pinned target,
+as `E_VERSION_CAP` below it, or at or above it as the `E_UNKNOWN_ID` of a block the target lacks. A
+new pin re-reports every open document: published again, or, for a client that pulls diagnostics,
+asked for again with `workspace/diagnostic/refresh` where the client takes it, and otherwise
+answered in full at its next pull.
 
 `E_INCOMPATIBLE_MATERIAL` today means a sloped roof or an eave `stair` bound outside the stair
 family ([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)), a `door` bound
@@ -319,8 +329,9 @@ name no material.
 resolved once as its own scope and once again for every `place` that instantiates it, and each of
 those resolutions binds a theme; a repeat against a theme already reported for that member is
 dropped. Two placements naming two themes are two findings: each names the theme it is about and
-each is a separate edit. Which resolution a surviving finding came from is not specified, because
-two of them can bind the same theme and still judge the slot differently.
+each is a separate edit. Two resolutions can also bind the same theme and judge the slot
+differently, as the softening below makes them; the finding of the softened one is then the one
+kept, since the fix it names covers the other's.
 
 The difference is edition-variant softening. Without an `--edition` pin, a slot that any sibling
 variant of the picked theme declares counts as known and is not reported: the concrete binding is
@@ -331,7 +342,9 @@ variant asks about that variant's slots alone. Two placements can therefore bind
 disagree about one slot. The softening does not let through a source every edition refuses: when no
 other error is reported but every edition raises one, as when each variant lacks a slot the source
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
-them ([§11.3](#113-error-vs-warning)).
+them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
+against the logical theme, and its fix names the variant each edition's build binds, since adding
+the slot to only one of them leaves the other edition's build refusing it.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -435,7 +448,8 @@ ripple only in where a member's blocks stand, such as the roof that taller walls
 | `E_INVALID_STRUCT_NAME` | A `struct` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_INVALID_SITE_NAME` | A `site` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. |
-| `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
+| `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case and Unicode normalization: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
+| `E_OUTPUT_NAME_TOO_LONG` | An artifact a build would write, or a site, which `--structure-format litematic` writes as a file, has a name longer than 239 bytes in UTF-8, which leaves no room for the longest extension and scratch suffix a build adds, `.mcstructure.tmp`. |
 | `E_INVALID_PLACE_ORIGIN` | A `site`'s `place` carries no origin selector or more than one, an `at=` other than `origin`, or an `east_of=` / `north_of=` that is not a label ([§9.3](/spec/components-editing-sites/#93-multi-building-with-site)). |
 | `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell, or a `connect` row's walkway lays a cell inside the box of a placement it does not join ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
 | `E_UNRESOLVED_PLACE_REF` | A `place use=`, an `east_of=` / `north_of=`, or a `connect` endpoint names a place or def that does not exist. A body's `place use=` may name a def of the furniture library as well ([§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). |
@@ -526,11 +540,27 @@ which lowering drops, and counts two `connect` rows for one pair of ports, in ei
 walkway, which is what lowering lays. It still counts a struct or placement that
 `W_STRUCTURE_TOO_LARGE` drops, and a walkway whose search area is past the router's cap, which
 `W_WALKWAY_BLOCKED` reports and does not lay, so the finding says the two files *would* be one.
-Names are compared ignoring case, because `Hut` and `hut` are one file on the case-insensitive file
-systems macOS and Windows use by default, and whether a source builds should not depend on the host
-that builds it. The finding is raised with the other site findings, before lowering, so `cairn
-check` reports it without a `--target`. A name declared twice is not this code: a second `struct
-hut` is `E_DUPLICATE_ITEM`, and a second `id=` in one site is `E_DUPLICATE_PLACE_ID`.
+Names are compared ignoring case and Unicode normalization, because `Hut` and `hut` are one file on
+the case-insensitive file systems macOS and Windows use by default, `café` spelled with `é` or with
+`e` and a combining accent is one file on macOS's, and a file system that ignores case may join
+more, such as `σx` and `ςx`; whether a source builds should not depend on the host that builds it.
+Two names are one when Unicode's canonical caseless match finds them equal: each is decomposed, case
+folded and decomposed again. The finding is raised with the other site findings, before lowering, so
+`cairn check` reports it without a `--target`. A name declared twice is not this code: a second
+`struct hut` is `E_DUPLICATE_ITEM`, and a second `id=` in one site is `E_DUPLICATE_PLACE_ID`.
+
+`E_OUTPUT_NAME_TOO_LONG` holds each of those names, and the name of every site, which
+`cairn compile --structure-format litematic` writes as a file, to 239 bytes in UTF-8. A file name
+holds at most 255 bytes on the file systems Linux and macOS use, and 255 UTF-16 code units, which
+255 bytes never pass, on Windows. A build writes each file under its name with an extension and then
+the `.tmp` or `.bak` of the scratch path it goes through
+([§10.6](/spec/versioning-editions/#106-provenance-and-lock)), at most 16 bytes in
+`.mcstructure.tmp`, so a name `check` accepts can be written for either edition, in every format, on
+the default file systems of Linux, macOS and Windows. It is an error even where the format being
+built has room, because `check` does not know which format a build will write, and whether a source
+builds should not depend on it. Every site is held to it, one that places nothing as well, and a
+site declared twice is reported once, beside its `E_DUPLICATE_ITEM`. The limit counts bytes, not
+characters, so a place id past ASCII reaches it sooner: `é` takes two.
 
 `E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
 one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
@@ -582,7 +612,7 @@ the author to a line that is correct.
 
 | Code | Meaning |
 |---|---|
-| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet. |
+| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block because only a sibling variant of its theme binds the member's slot. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
 | `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
@@ -595,10 +625,17 @@ the author to a line that is correct.
 `W_STRUCT_NO_SIZE` and `W_DEF_NO_SIZE` are one rule split by what carries it, so a filter matching
 on `code` can tell a struct that will not build from a template that will not instantiate.
 
-`W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=` and
-`level y=` are each range-checked on their own, and this is the product of them being out of reach.
-It is a warning rather than an error, matching the two above: the scope is skipped and the rest of
-the build is unaffected.
+`W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=`,
+`level y=` and the row an `origin=imported` raw member names are each range-checked on their own,
+and this is the product of them being out of reach ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). The finding gives the extent
+exactly, however far past `u32` an axis reaches, or only the footprint when the base row alone holds
+more voxels than the maximum. Its notes name what sets each axis: `size=` and the roof with the
+largest `overhang=` for X and Z, and for Y the walls whose top row is highest, with their `level y=`
+and the roof that rises most over them, the roof alone when no walls stand, or the imported raw
+member that names the highest row, with the last of its `raw_repeat` copies when they step up. It is
+a warning rather than an error, matching the two above: the scope is skipped and the rest of the
+build is unaffected.
 
 `W_PALETTE_TOO_LARGE` is the same kind of limit on what a scope paints rather than where. Every
 state a member writes counts, including one a later member covers, so the limit is on the states
@@ -615,25 +652,32 @@ so the note asks a build that pins one to split the scope rather than to pin a t
 for the reason above.
 
 `W_DEFERRED_MEMBER` keeps a partial build inspectable rather than failing the module: the rest of
-the scope lowers, and the finding names what is missing from it. In a struct body it covers three
+the scope lowers, and the finding names what is missing from it. In a struct body it covers four
 things, and in none of them does the member's own line keep it from being built. A member another
 member keeps out: a `door` or `window` in a course whose `walls` paint nothing or beside `walls`
 under a `level` that is not placed, or an eave `stair` beside a `roof` that draws nothing. A member
 whose line writes what the pass does not lower yet: a `floor` or `roof` under a raised `level`, a
 `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, or a `pressure_plate`
-whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of a `sym=true`
-window that would overlap it, or the states a `mat_slot=` binding carries onto a roof, door, chest
-or button that takes its own. The `place` and `connect` rows of a site it covers are in
+whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
+a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
+door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block
+because only a sibling variant of its theme binds the slot its `mat_slot=` names; under the
+softening in [Materials and targets](#materials-and-targets) no other finding reports it. A check
+with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
+raise it. A member that falls back after its slot's own finding, or under the scope's
+`W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
-refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect`
-in a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
+refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect` in
+a `struct` or `def` body, is not deferred: lowering builds nothing for it and adds no finding.
 
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
-member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` whose `y=`
-is not a non-negative integer, `walls` with no positive `height=`, a `raw_block` whose `mat=` is no
-block id, a `raw_repeat` with no `count=` or `step=` or with no raw member under it), a value
+member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` with
+nothing under it whose `y=` is not a non-negative integer, `walls` with no positive `height=`, a
+`raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
+member under it), a value
 outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
 whose `half=` is an identifier other than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a
 `step=0,0,0` over more than one copy, a raw member's `origin=` other than `imported`), or arguments
@@ -786,7 +830,9 @@ Every command that builds a struct's circuit reports these ([Redstone
 command that pins none reports the ones every edition raises at the same place, once for each
 wording the editions give it, and an edition's own by the rule for its guards
 ([§11.3](#113-error-vs-warning)). `cairn check` also reports each edition's errors when every
-edition refuses the source and no error is reported otherwise, by the same section's rule.
+edition refuses the source and no error is reported otherwise, by the same section's rule. The
+language server, which lays no circuit, reports the ones synthesis raises
+([§11.1](#materials-and-targets)).
 
 | Code | Meaning |
 |---|---|
@@ -896,13 +942,18 @@ sits within a length-scaled Damerau-Levenshtein cap of ≤ 1 edit for 1–3 char
 ≤ 3 beyond. The names are a keyword, an argument key, a `mat_slot=` name, a place, def, theme or
 port reference, an abstract token, the side in the `at=` of a `pressure_plate`, `chest` or other
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
-and a `--target` version. The note reads ``did you mean `X`?``, with `X` written as the line would
-be (`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
-`E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. The nearest keyword, argument key and block, and the nearest pair of
-`E_STATE_DOMAIN`, are carried as `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on
-a state lowering derived, `E_STATE_DOMAIN` carries it there alone, since the source has no literal
-to correct.
+and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
+edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
+one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
+as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
+`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
+target of the edition writes the ID, that target. On a bare word or dotted name,
+`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
+one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
+and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
+pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
+there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
@@ -1157,7 +1208,10 @@ reported otherwise but every edition raises one, so that a check or build pinned
 fails, each edition's errors are reported too, each with a note naming its edition, and
 `cairn check` counts its circuit findings among them: a line two editions refuse for different
 reasons, or a source they refuse at different lines, fails the check as it fails the build for each
-edition. Where some line stands under a guard, resolution's findings are kept by the same rule, each
+edition. Each edition's findings also hold the `E_UNRESOLVED_SLOT` and `E_UNKNOWN_SLOT_TARGET` its
+variants raise on a member's `mat_slot=` where resolution with no variant pinned reports none at
+that span, so a slot every edition's variant refuses is reported whether or not another error is.
+Where some line stands under a guard, resolution's findings are kept by the same rule, each
 edition's branch resolved with no variant pinned, so the edition-variant softening of
 `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
 with no guard. A check with `--target` lowers once, against the target, so no finding is reported

@@ -155,8 +155,11 @@ pub enum DiagnosticCode {
     InvalidSiteName,
     /// Two `place` rows in the same site share an `id=`; the first wins.
     DuplicatePlaceId,
-    /// Two scopes a build writes share a file name, ignoring case.
+    /// Two scopes a build writes share a file name, ignoring case and Unicode normalization.
     OutputNameCollision,
+    /// An artifact a build writes, or a site, named longer than a file name leaves once the
+    /// longest extension and scratch suffix a build adds follow.
+    OutputNameTooLong,
     /// A `site`'s `place` with no origin selector or more than one, an `at=` other than `origin`,
     /// or an `east_of=` / `north_of=` that is not a label.
     InvalidPlaceOrigin,
@@ -279,6 +282,7 @@ impl DiagnosticCode {
             Self::InvalidSiteName => "E_INVALID_SITE_NAME",
             Self::DuplicatePlaceId => "E_DUPLICATE_PLACE_ID",
             Self::OutputNameCollision => "E_OUTPUT_NAME_COLLISION",
+            Self::OutputNameTooLong => "E_OUTPUT_NAME_TOO_LONG",
             Self::InvalidPlaceOrigin => "E_INVALID_PLACE_ORIGIN",
             Self::PlacementOverlap => "E_PLACEMENT_OVERLAP",
             Self::UnusedDef => "W_UNUSED_DEF",
@@ -346,6 +350,7 @@ impl DiagnosticCode {
             | Self::ThemeVariantMissing
             | Self::DuplicatePlaceId
             | Self::OutputNameCollision
+            | Self::OutputNameTooLong
             | Self::IncompletePlace
             | Self::InvalidPlaceId
             | Self::InvalidStructName
@@ -528,7 +533,8 @@ pub enum DiagnosticData {
         reason: String,
         /// The block's properties, or the property's values, at the target.
         valid: Vec<String>,
-        /// `literal` for a state literal, `derived` for a state lowering wrote.
+        /// `literal` for a state literal, `argument` for a state a member's own `key=` wrote, such
+        /// as a `note_block`'s `instrument=`, or `derived` for a state lowering wrote.
         origin: String,
         /// The nearest of `valid`, when one is within the suggestion cap.
         #[serde(skip_serializing_if = "Option::is_none")]

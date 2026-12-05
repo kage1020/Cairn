@@ -260,3 +260,55 @@ fn an_id_no_version_declares_is_still_answered_by_distance() {
         }),
     );
 }
+
+#[test]
+fn an_id_no_version_declares_and_nothing_resembles_names_no_candidate_and_no_target() {
+    let source = "struct s size=3x3\n  raw_block mat=foo:oak_planks at=1,0,1\n";
+    let out = lowered_at(source);
+    assert_eq!(
+        findings(source, &out),
+        [(
+            DiagnosticCode::UnknownId,
+            "foo:oak_planks",
+            "`foo:oak_planks` is not a block in `java 2.0`",
+            vec!["no block in `java 2.0` is near enough to suggest; pick a block this target has"],
+        )],
+    );
+    assert_eq!(
+        payload(&out),
+        json!({
+            "kind": "unknown_id",
+            "id": "foo:oak_planks",
+            "registry": "java 2.0",
+            "origin": "authored",
+        }),
+    );
+}
+
+#[test]
+fn a_slip_in_the_namespace_is_answered_with_the_id_as_the_target_spells_it() {
+    for written in ["Minecraft:oak_planks", "minecraf:oak_plank"] {
+        let source = format!("struct s size=3x3\n  raw_block mat={written} at=1,0,1\n");
+        let primary = format!("`{written}` is not a block in `java 2.0`");
+        let out = lowered_at(&source);
+        assert_eq!(
+            findings(&source, &out),
+            [(
+                DiagnosticCode::UnknownId,
+                written,
+                primary.as_str(),
+                vec!["`java 2.0` spells the nearest block `minecraft:oak_planks`"],
+            )],
+        );
+        assert_eq!(
+            payload(&out),
+            json!({
+                "kind": "unknown_id",
+                "id": written,
+                "registry": "java 2.0",
+                "origin": "authored",
+                "suggestion": "minecraft:oak_planks",
+            }),
+        );
+    }
+}

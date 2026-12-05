@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::data_versions::DataVersionTable;
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `paintings.schema_version` this build reads.
 pub const SUPPORTED_PAINTINGS_SCHEMA: u32 = 1;

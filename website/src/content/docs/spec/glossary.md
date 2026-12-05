@@ -169,6 +169,9 @@ implementations and authors SHOULD use these exact spellings. The vocabulary is 
   FSMs / CPUs are out of scope for v1. A `logic` line accepts both: the combinational primitives
   `and`, `or`, `not`, `xor`, `nand`, `nor` and `mux`, and the macros, each one cell, a `latch` or
   `counter` keeping its feedback inside it. See [redstone §14.4](/spec/redstone/#144-time-model).
+- **Tick.** A redstone tick: two game ticks, 0.1 s at 20 game ticks a second, the delay of a torch
+  or a one-tick repeater. A stage of `delay` or `pulse` is two, and the bounds of `assert latency`
+  and `assert always` count them. See [redstone §14.4](/spec/redstone/#144-time-model).
 - **Truth / latency / temporal assertion.** The three verification kinds. See
   [redstone §14.7](/spec/redstone/#147-verification). Temporal is bounded `eventually within N` only, not
   full LTL. `assert latency` is checked against the ticks counted on the legalized circuit, and the
