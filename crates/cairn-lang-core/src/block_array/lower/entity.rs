@@ -10,10 +10,10 @@ use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_igno
 use crate::block_array::geometry::Declared;
 use crate::block_array::joins::{Compass, Face};
 use crate::block_array::material::AbsentEntity;
-use crate::block_array::{Bbox, Entity, EntityData, Item, StackCount};
+use crate::block_array::{Entity, EntityData, Item, StackCount};
 
 use super::canvas::MemberCanvas;
-use super::fixture::{Fixture, Refusal, fixture_cell, outside_the_array};
+use super::fixture::{Fixture, Refusal, fixture_cell};
 use super::members::StructCtx;
 use super::stand::{COMPASS_FACES, Stand, stand_of, triple_cell};
 
@@ -208,28 +208,6 @@ pub(super) fn place_one(
             nbt: nbt_of(member, unread),
         },
     );
-}
-
-/// Declare the box from `anchor` to `far` as `member`'s, or refuse one whose far corner leaves the
-/// array.
-pub(super) fn declare_box(
-    fixture: Fixture,
-    member: &Member,
-    ctx: &StructCtx<'_>,
-    canvas: &mut MemberCanvas<'_>,
-    anchor: (u32, u32, u32),
-    far: (u32, u32, u32),
-    host_face: Option<Face>,
-) -> Result<(), Refusal> {
-    if ctx.dims.index(far.0, far.1, far.2).is_none() {
-        return Err(Box::new(outside_the_array(fixture, member)));
-    }
-    canvas.declare(Declared {
-        anchor,
-        bbox: Bbox::spanning(anchor, far),
-        host_face,
-    });
-    Ok(())
 }
 
 /// The compound the line's `nbt=` writes, as written; a value of another kind joins `unread`.

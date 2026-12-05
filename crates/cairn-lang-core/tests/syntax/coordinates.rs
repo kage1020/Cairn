@@ -120,7 +120,9 @@ fn a_malformed_coordinate_is_refused_where_it_goes_wrong() {
         ),
         (
             "fill from=99999999999999999999,1,1",
-            "invalid integer literal `99999999999999999999`: value out of range".to_owned(),
+            "invalid integer literal `99999999999999999999`: value out of range; an integer is a \
+             whole number up to 9223372036854775807"
+                .to_owned(),
             13,
         ),
         (
@@ -139,7 +141,9 @@ fn a_malformed_coordinate_is_refused_where_it_goes_wrong() {
         ),
         (
             "fill from=9223372036854775808,0,0",
-            "invalid integer literal `9223372036854775808`: value out of range".to_owned(),
+            "invalid integer literal `9223372036854775808`: value out of range; an integer is a \
+             whole number up to 9223372036854775807"
+                .to_owned(),
             13,
         ),
         (

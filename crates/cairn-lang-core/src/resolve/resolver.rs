@@ -1,11 +1,11 @@
 //! [`resolve`]: with one logical theme every scope picks it; with several, a `struct` or `def`
 //! picks none and waits for a `place ... theme=X`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::intent::{DefIr, IntentModule, ThemeIr};
 
@@ -17,7 +17,7 @@ use super::scope::{ResolveCtx, resolve_struct_or_def};
 use super::site::{check_unused_defs, resolve_site_placements};
 use super::slots::{check_slot_targets, check_unmatched_selectors};
 use super::theme_reference::{
-    any_member_reads_a_slot, pick_variant, sibling_slot_names, single_logical_theme,
+    any_member_reads_a_slot, pick_variant, single_logical_theme, softening,
     theme_variant_missing_diag,
 };
 
@@ -31,10 +31,23 @@ pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     resolve_branch(ir.branch_for(edition).as_ref(), edition)
 }
 
-/// The findings resolution raises on `edition`'s branch of `ir`, its guarded members included, with
-/// no theme variant pinned (`spec/lint` "Error vs warning").
-pub(crate) fn findings_on_branch(ir: &IntentModule, edition: Edition) -> Vec<Diagnostic> {
-    resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics
+/// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
+/// `@edition` guard, those [`agreed`] keeps of each edition's branch resolved with no variant pinned
+/// (`spec/lint` "Error vs warning").
+pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
+    if edition.is_some() || !ir.has_edition_guards() {
+        return resolve(ir, edition).diagnostics;
+    }
+    agreed(
+        [Edition::Java, Edition::Bedrock]
+            .into_iter()
+            .map(|edition| EditionFindings {
+                found: resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics,
+                own_lines: ir.lines_read_only_by(edition),
+                themes: Vec::new(),
+            })
+            .collect(),
+    )
 }
 
 /// [`resolve`] of a module already branched, with `edition` picking only the theme variants.
@@ -53,9 +66,9 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     let mut scopes: IndexMap<String, ScopeResolution> = IndexMap::new();
     let mut applied_themes: HashSet<String> = HashSet::new();
     let mut reported_missing: HashSet<String> = HashSet::new();
-    let mut diagnosed: HashSet<(usize, String, String)> = HashSet::new();
+    let mut diagnosed = HashMap::new();
 
-    let (auto_picked, auto_siblings) = match single_logical.as_deref() {
+    let (auto_picked, auto_softening) = match single_logical.as_deref() {
         Some(logical) => {
             let picked = pick_variant(&themes, logical, edition).map(str::to_owned);
             // Only when some member reads a slot, since otherwise the pin costs nothing.
@@ -72,14 +85,14 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
                     first.span.clone(),
                 ));
             }
-            let siblings = match (&picked, edition) {
+            let softened = match (&picked, edition) {
                 // Only unpinned: a pinned build's findings ignore other variants' slots.
-                (Some(name), None) => sibling_slot_names(&themes, logical, name),
-                _ => HashSet::new(),
+                (Some(name), None) => softening(&themes, logical, name),
+                _ => None,
             };
-            (picked, siblings)
+            (picked, softened)
         }
-        None => (None, HashSet::new()),
+        None => (None, None),
     };
 
     let mut ctx = ResolveCtx {
@@ -92,15 +105,23 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     };
 
     for s in &ir.structs {
-        let resolution =
-            resolve_struct_or_def(&s.members, auto_picked.as_deref(), &auto_siblings, &mut ctx);
+        let resolution = resolve_struct_or_def(
+            &s.members,
+            auto_picked.as_deref(),
+            auto_softening.as_ref(),
+            &mut ctx,
+        );
         scopes.entry(struct_key(s)).or_insert(resolution);
     }
     // Each `place` walks its def again, but a file with no `site` is still worth checking;
     // `diagnosed` drops the repeats.
     for d in &ir.defs {
-        let resolution =
-            resolve_struct_or_def(&d.members, auto_picked.as_deref(), &auto_siblings, &mut ctx);
+        let resolution = resolve_struct_or_def(
+            &d.members,
+            auto_picked.as_deref(),
+            auto_softening.as_ref(),
+            &mut ctx,
+        );
         scopes.entry(def_key(d)).or_insert(resolution);
     }
     let mut used_defs: HashSet<String> = HashSet::new();
