@@ -442,5 +442,5 @@ it lays and takes no override, so `waterlogged=` on any of the four is `E_UNKNOW
 ```
 fill fluid=water kind=source from=1,1,1 to=5,3,5    # overlapping fences/stairs/signs auto-waterlogged
 trapdoor id=shutter at=inside.front offset=2 y=2 waterlogged=false  # an air window in a tank
-water id=stream from=.. flow=east level=4
+water id=stream from=1,1,1 flow=east level=4
 ```
