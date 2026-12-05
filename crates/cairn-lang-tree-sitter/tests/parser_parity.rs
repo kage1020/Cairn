@@ -51,6 +51,66 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"dr\taft\n",
         Reject,
     ),
+    // A closed quote is a string, which holds a tab like any other character.
+    (
+        "cairn_tab_in_closed_quote",
+        "@cairn 2026.6 \"dr\taft\"\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_closed_quote",
+        "@requires version>=1.21 \"a\tb\"\n",
+        Accept,
+    ),
+    (
+        "cairn_tab_after_closed_quote",
+        "@cairn 2026.6 \"draft\"\tx\n",
+        Reject,
+    ),
+    // Quotes pair left to right, so a quote after the tab opens no string around it.
+    (
+        "cairn_tab_between_closed_quotes",
+        "@cairn 2026.6 \"a\"\t\"b\"\n",
+        Reject,
+    ),
+    (
+        "requires_tab_between_closed_quotes",
+        "@requires version>=1.21 \"a\"\t\"b\"\n",
+        Reject,
+    ),
+    // And a quote inside a comment opens none either.
+    (
+        "cairn_tab_in_a_comment_after_a_closed_quote",
+        "@cairn 2026.6 \"draft\" # see \"notes\"\tlater\n",
+        Accept,
+    ),
+    // An unterminated quote takes the `#`, so the tab after it is in the value.
+    (
+        "cairn_tab_after_a_comment_sign_in_unterminated_quote",
+        "@cairn 2026.6 \"draft # see\tlater\n",
+        Reject,
+    ),
+    // Whitespace but a space is refused in a value like a tab; a byte-order mark is no whitespace.
+    (
+        "cairn_no_break_space_in_value",
+        "@cairn 2026.6 a\u{a0}b\n",
+        Reject,
+    ),
+    (
+        "cairn_ideographic_space_in_value",
+        "@cairn 2026.6 a\u{3000}b\n",
+        Reject,
+    ),
+    (
+        "cairn_form_feed_in_value",
+        "@cairn 2026.6 a\u{c}b\n",
+        Reject,
+    ),
+    (
+        "cairn_byte_order_mark_in_value",
+        "@cairn 2026.6 a\u{feff}b\n",
+        Accept,
+    ),
     (
         "requires_unlexable_operator",
         "@requires version~=1.21\n",
@@ -338,6 +398,16 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "def_member_requires_unlexable",
         "def d size=2x2:\n  requires version~=1.21\n",
         Accept,
+    ),
+    (
+        "def_member_requires_tab_in_closed_quote",
+        "def d size=2x2:\n  requires version>=1.21 \"a\tb\"\n",
+        Accept,
+    ),
+    (
+        "def_member_requires_tab_between_closed_quotes",
+        "def d size=2x2:\n  requires version>=1.21 \"a\"\t\"b\"\n",
+        Reject,
     ),
     (
         "def_member_requires_no_value",
@@ -1189,6 +1259,37 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("string_unterminated", "theme t:\n  slot a -> \"x\n", Reject),
+    (
+        "string_backslash_kept",
+        "theme t:\n  slot a -> \"C:\\\"\n",
+        Accept,
+    ),
+    (
+        "string_holds_a_hash_a_tab_and_non_ascii",
+        "theme t:\n  slot a -> \"#1\tcafé\"\n",
+        Accept,
+    ),
+    (
+        "string_single_quoted",
+        "theme t:\n  slot a -> 'x'\n",
+        Reject,
+    ),
+    // -- identifiers ------------------------------------------------------
+    (
+        "identifier_underscores_and_digits",
+        "struct _a_2 size=3x3\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "identifier_leading_digit",
+        "struct 2a size=3x3\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "identifier_non_ascii",
+        "struct café size=3x3\n  floor a=1\n",
+        Reject,
+    ),
     // -- coordinate triples ---------------------------------------------
     (
         "coordinate_triple",
@@ -1292,6 +1393,27 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "block_id_in_a_theme_selector",
         "theme t:\n  window[mat=minecraft:glass] -> frame=minecraft:stone\n",
         Accept,
+    ),
+    // Either half is a word, a boolean's included.
+    (
+        "block_id_true_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:true at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_false_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:false at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_true_namespace",
+        "struct s size=5x5\n  raw_block mat=true:stone at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_true_path_after_a_space",
+        "struct s size=5x5\n  raw_block mat=minecraft: true\n",
+        Reject,
     ),
     // A `:` ending a header line opens the body, so the name before it is no namespace.
     (
@@ -1763,6 +1885,22 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n\n\tfloor a=1\n",
         Reject,
     ),
+    // A tab is indentation on a blank or comment line too; other whitespace there is stray.
+    (
+        "tab_before_a_comment_line",
+        "struct s size=3x3\n\t# c\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "tab_alone_on_a_line",
+        "struct s size=3x3\n\t\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "form_feed_before_a_comment_line",
+        "struct s size=3x3\n\u{c}# c\n  floor a=1\n",
+        Reject,
+    ),
     // A legal level, refused by the grammar: a slot row opens no body.
     (
         "indent_under_a_slot_row",
@@ -2071,6 +2209,17 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  logic s.out = delay(a.b, 4294967296)\n",
         Accept,
     ),
+    // The lexer refuses a size's extent past `u32`.
+    (
+        "size_width_out_of_range",
+        "struct s size=4294967296x3\n  floor mat_slot=f\n",
+        Accept,
+    ),
+    (
+        "size_height_out_of_range",
+        "struct s size=3x4294967296\n  floor mat_slot=f\n",
+        Accept,
+    ),
     // An assertion's bound is a `u32`, which the grammar's `integer` does not narrow to.
     (
         "within_bound_out_of_range",
@@ -2168,6 +2317,19 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
     (
         "theme_header_bare_value",
         "theme t dark:\n  slot a -> @b\n",
+        Reject,
+    ),
+    // -- a tab in a single-quoted string of a raw value's NBT compound ---
+    // Core keeps the compound after `feature=` as one token. The grammar reads the value as text,
+    // where it cannot tell a `'` that opens a string from a stray one, so it refuses the tab.
+    (
+        "header_nbt_string_holding_a_tab",
+        "@requires feature={a:'\t'}\n",
+        Reject,
+    ),
+    (
+        "def_member_requires_nbt_string_holding_a_tab",
+        "def d size=2x2:\n  requires feature={a:'\t'}\n",
         Reject,
     ),
     // -- a state literal naming one property twice ----------------------

@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::common::{Fixture, Run, compile, compile_as};
+use crate::common::{Fixture, Run, compile, compile_as, compile_in, sources_in};
 
 const HUT: &str =
     "theme t:\n  slot w -> @stone\n\nstruct hut size=3x3\n  walls mat_slot=w height=2\n";
@@ -137,7 +137,7 @@ fn a_symbolic_link_at_a_scratch_path_is_not_written_through() {
 }
 
 #[test]
-fn a_lock_under_a_file_is_refused_by_its_write_rather_than_its_scratch_check() {
+fn a_lock_under_a_file_is_refused_for_its_directory_rather_than_its_scratch_path() {
     let fixture = Fixture::new(HUT);
     let notes = fixture.source().with_file_name("notes.txt");
     fs::write(&notes, "mine").expect("write the file");
@@ -149,16 +149,105 @@ fn a_lock_under_a_file_is_refused_by_its_write_rather_than_its_scratch_check() {
         &fixture.out(),
         Some(&lock),
     ));
-    assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""));
-    let prefix = format!("error: writing lockfile `{}`: ", lock.display());
-    assert!(
-        run.stderr.starts_with(&prefix) && run.stderr.lines().count() == 1,
-        "only the write reports the fault, in the platform's own words: {}",
-        run.stderr
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(1),
+            "",
+            format!(
+                "error: lockfile `{}` would be written in `{}`, which is not a directory\n  \
+                 note: give `--lock` a path in a directory, or leave it out to write `{}`\n",
+                lock.display(),
+                notes.display(),
+                fixture.lock().display(),
+            )
+            .as_str()
+        ),
     );
+    assert_eq!(fixture.artifacts(), ["notes.txt"], "nothing is written");
+    assert!(
+        !fixture.out().exists(),
+        "the directory made for `--out` is removed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lock_in_or_under_a_link_to_nothing_is_refused_for_the_link() {
+    let fixture = Fixture::new(HUT);
+    let gone = fixture.source().with_file_name("gone");
+    std::os::unix::fs::symlink(fixture.source().with_file_name("nowhere"), &gone).expect("symlink");
+    for (dir, why) in [
+        (gone.clone(), "which is not a directory".to_owned()),
+        (
+            gone.join("sub"),
+            format!("and `{}` is not a directory", gone.display()),
+        ),
+    ] {
+        let lock = dir.join("hut.crn.lock");
+        let run = Run::from(compile(
+            &fixture.source(),
+            "java",
+            "latest",
+            &fixture.out(),
+            Some(&lock),
+        ));
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error: lockfile `{}` would be written in `{}`, {why}\n  note: give `--lock` \
+                     a path in a directory, or leave it out to write `{}`\n",
+                    lock.display(),
+                    dir.display(),
+                    fixture.lock().display(),
+                )
+            ),
+        );
+        assert!(!fixture.out().exists(), "{}", dir.display());
+    }
+}
+
+#[test]
+fn a_compile_refused_by_its_scratch_check_removes_the_out_directory_it_made() {
+    let dir = sources_in("src", &["hut.crn"]);
+    fs::write(dir.path().join("src").join("hut.crn.lock.tmp"), "mine").expect("plant the file");
+
+    let run = compile_in(dir.path(), "src/hut.crn", &["--out", "build"]);
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(1),
+            "",
+            refusal(
+                "lockfile",
+                Path::new("src/hut.crn.lock"),
+                Path::new("src/hut.crn.lock.tmp")
+            )
+            .as_str()
+        ),
+    );
+    assert!(
+        !dir.path().join("build").exists(),
+        "a relative `--out` the compile made is removed"
+    );
+}
+
+/// The longest name `check` passes leaves room for `.mcstructure` and `.tmp`, and for the `.bak`
+/// a second compile moves the first one's file to.
+#[test]
+fn the_longest_struct_name_compiles_to_mcstructure_and_over_it_again() {
+    let name = "a".repeat(239);
+    let fixture = Fixture::new(&HUT.replace("struct hut", &format!("struct {name}")));
+    for pass in ["first", "second"] {
+        let run = Run::from(compile_as(&fixture, "bedrock", "latest"));
+        assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""), "{pass}");
+    }
     assert_eq!(
         fixture.artifacts(),
-        ["notes.txt"],
-        "the staged artifact is thrown away"
+        [format!("{name}.mcstructure"), "s.crn.lock".to_owned()]
     );
 }

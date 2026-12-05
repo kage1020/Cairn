@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::held::{self, Held};
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `connections.schema_version` this build reads.
 pub const SUPPORTED_CONNECTIONS_SCHEMA: u32 = 1;
