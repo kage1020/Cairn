@@ -290,7 +290,7 @@ fn is_ident_in(kind: Option<&TokenKind>, names: &[&str]) -> bool {
 }
 
 /// Render a parse failure as an `E_PARSE` [`Diagnostic`] running to the end of its line, with a
-/// note when the `@cairn` header names a later or unreadable version.
+/// note when the `@cairn` header names a version later than this build.
 #[must_use]
 pub fn diagnose_parse_failure(source: &str, lines: &LineStarts, err: &ParseError) -> Diagnostic {
     let start = lines.offset_of(source, err.position());
