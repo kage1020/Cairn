@@ -145,6 +145,7 @@ mod tests {
             | C::UnusedDef
             | C::UnresolvedPort
             | C::AmbiguousPort
+            | C::SelfConnect
             | C::MissingPathMaterial
             | C::InvalidPlaceId
             | C::IncompletePlace
