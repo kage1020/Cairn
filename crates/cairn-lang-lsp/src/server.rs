@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
@@ -128,8 +130,8 @@ impl Client {
 ///
 /// # Errors
 ///
-/// A transport or protocol failure, an `exit` that no `shutdown` preceded, or a panic on the
-/// diagnostics or hover thread.
+/// A transport or protocol failure, an `exit` that no `shutdown` preceded, or a panic or failed
+/// write on the diagnostics or hover thread.
 pub fn run() -> Result<(), DynError> {
     let (connection, io_threads) = Connection::stdio();
     let capabilities = serde_json::to_value(server_capabilities())?;
@@ -207,14 +209,12 @@ enum Job {
     Cancel(RequestId),
 }
 
-/// A `textDocument/hover` request still to answer, with the text and revision of the document it
-/// names.
+/// A `textDocument/hover` request still to answer, with the stored text of the document it names.
 #[derive(Debug, PartialEq, Eq)]
 struct Pointed {
     id: RequestId,
     uri: lsp_types::Uri,
     text: String,
-    revision: Revision,
     position: lsp_types::Position,
 }
 
@@ -229,6 +229,34 @@ enum HoverJob {
     Forget(lsp_types::Uri),
 }
 
+/// A thread [`dispatch`] hands work to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Worker {
+    Diagnostics,
+    Hover,
+}
+
+impl fmt::Display for Worker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Diagnostics => "diagnostics",
+            Self::Hover => "hover",
+        })
+    }
+}
+
+/// Why [`dispatch`] could not hand a worker its work: the thread ended first.
+#[derive(Debug)]
+struct Stopped(Worker);
+
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the {} thread stopped", self.0)
+    }
+}
+
+impl std::error::Error for Stopped {}
+
 /// What [`dispatch`] holds of each thread it hands work to: the queue it sends the work on, and a
 /// channel that disconnects once that thread ends.
 struct Workers {
@@ -239,8 +267,8 @@ struct Workers {
 }
 
 /// Runs [`dispatch`] while one thread computes diagnostics and another answers hovers, so only
-/// a pull or a hover waits on them, and ends with an error as soon as either thread stops before
-/// `dispatch` does.
+/// a pull or a hover waits on them; ends with an error as soon as either thread stops before
+/// `dispatch` does, and once `dispatch` returns, lets neither thread start another job.
 fn main_loop(
     connection: &Connection,
     client: Client,
@@ -251,11 +279,13 @@ fn main_loop(
     let (hovers, pointed) = mpsc::channel();
     let (alive, diagnostics_ended) = crossbeam_channel::bounded::<Infallible>(0);
     let (hovering, hovers_ended) = crossbeam_channel::bounded::<Infallible>(0);
+    let stopped = AtomicBool::new(false);
     thread::scope(|scope| {
+        let stopped = &stopped;
         let diagnostics_thread = thread::Builder::new()
             .name("cairn-lsp-diagnostics".to_owned())
             .spawn_scoped(scope, move || {
-                let served = serve_queued(connection, &queued, diagnose);
+                let served = serve_queued(connection, &queued, diagnose, stopped);
                 // A panic drops `alive` too, as it unwinds, so `dispatch` wakes however this ends.
                 drop(alive);
                 served
@@ -263,7 +293,8 @@ fn main_loop(
         let hover_thread = thread::Builder::new()
             .name("cairn-lsp-hover".to_owned())
             .spawn_scoped(scope, move || {
-                let served = serve_hovers(connection, &pointed, describe);
+                let served = serve_hovers(connection, &pointed, describe, stopped);
+                // A panic drops `hovering` too, as it unwinds, so `dispatch` wakes however it ends.
                 drop(hovering);
                 served
             })?;
@@ -274,18 +305,48 @@ fn main_loop(
             hovers_ended,
         };
         let dispatched = dispatch(connection, &workers, client);
+        // Whatever ended `dispatch` ends the session, so what is still queued goes unanswered.
+        stopped.store(true, Ordering::Relaxed);
         drop(workers);
-        let joined = |thread: thread::ScopedJoinHandle<'_, Result<(), DynError>>, name: &str| {
-            thread.join().unwrap_or_else(|panic| {
-                let message = panic_message(&*panic);
-                Err(format!("the {name} thread panicked: {message}").into())
-            })
-        };
-        let published = joined(diagnostics_thread, "diagnostics");
-        let hovered = joined(hover_thread, "hover");
-        // A thread's failure is why a dispatch could not queue.
-        published.and(hovered).and(dispatched)
+        let ended = [
+            joined(diagnostics_thread, Worker::Diagnostics),
+            joined(hover_thread, Worker::Hover),
+        ];
+        outcome(dispatched, ended)
     })
+}
+
+/// What a worker thread ended with, its error or panic said to come from `worker`.
+fn joined(
+    thread: thread::ScopedJoinHandle<'_, Result<(), DynError>>,
+    worker: Worker,
+) -> Result<(), DynError> {
+    match thread.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => Err(format!("the {worker} thread failed: {err}").into()),
+        Err(panic) => {
+            let message = panic_message(&*panic);
+            Err(format!("the {worker} thread panicked: {message}").into())
+        }
+    }
+}
+
+/// How a session whose `dispatch` ended with `dispatched` and whose worker threads with `ended`
+/// ends: every error among them, less a [`Stopped`] that a thread's own error explains.
+fn outcome(
+    dispatched: Result<Teardown, DynError>,
+    ended: [Result<(), DynError>; 2],
+) -> Result<Teardown, DynError> {
+    let failed: Vec<String> = ended
+        .into_iter()
+        .filter_map(|ended| ended.err().map(|err| err.to_string()))
+        .collect();
+    match dispatched {
+        Ok(teardown) if failed.is_empty() => Ok(teardown),
+        Err(err) if failed.is_empty() => Err(err),
+        Err(err) if !err.is::<Stopped>() => Err(format!("{err}; {}", failed.join("; ")).into()),
+        Ok(_) | Err(_) => Err(failed.join("; ").into()),
+    }
 }
 
 /// What a panic said, when it said it with a string.
@@ -299,13 +360,14 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
     }
 }
 
-/// Does what `queued` holds until the queue closes: every report first, in the order they came,
-/// then the publications, skipping every revision of a document that a newer one queued after it
-/// replaces. A report cancelled while still queued is answered as cancelled and never computed.
+/// Does what `queued` holds until the queue closes or `stopped` is set: every report first, in the
+/// order they came, then the publications, skipping every revision of a document that a newer one
+/// queued after it replaces. A report cancelled while still queued is answered as cancelled.
 fn serve_queued(
     connection: &Connection,
     queued: &mpsc::Receiver<Job>,
     diagnose: Diagnose,
+    stopped: &AtomicBool,
 ) -> Result<(), DynError> {
     let mut pending: VecDeque<Queued> = VecDeque::new();
     let mut reports: VecDeque<Report> = VecDeque::new();
@@ -343,6 +405,9 @@ fn serve_queued(
         let Some(job) = next else {
             return Ok(());
         };
+        if stopped.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         match job {
             Job::Report(report) => respond_with_report(connection, report, diagnose)?,
             Job::Publish((uri, Publication::Findings { version, text, pin })) => {
@@ -359,9 +424,9 @@ fn serve_queued(
     }
 }
 
-/// Does what `pointed` holds, in the order it came, until the queue closes, answering each hover
-/// from the document kept for its revision. A hover cancelled while still queued is answered as
-/// cancelled and never computed.
+/// Does what `pointed` holds, in the order it came, until the queue closes or `stopped` is set,
+/// answering each hover from the document kept while its text is the same. A hover cancelled while
+/// still queued is answered as cancelled.
 #[expect(
     clippy::mutable_key_type,
     reason = "documents are kept by `Uri`, which caches its authority in a `Cell`"
@@ -370,8 +435,9 @@ fn serve_hovers(
     connection: &Connection,
     pointed: &mpsc::Receiver<HoverJob>,
     describe: Describe,
+    stopped: &AtomicBool,
 ) -> Result<(), DynError> {
-    let mut kept: HashMap<lsp_types::Uri, (Revision, HoverDocument)> = HashMap::new();
+    let mut kept: HashMap<lsp_types::Uri, HoverDocument> = HashMap::new();
     let mut jobs: VecDeque<HoverJob> = VecDeque::new();
     loop {
         for job in pointed.try_iter() {
@@ -392,18 +458,23 @@ fn serve_hovers(
         let Some(job) = jobs.pop_front().or_else(|| pointed.recv().ok()) else {
             return Ok(());
         };
+        if stopped.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         match job {
             HoverJob::Hover(Pointed {
                 id,
                 uri,
                 text,
-                revision,
                 position,
             }) => {
-                if kept.get(&uri).is_none_or(|(seen, _)| *seen != revision) {
-                    kept.insert(uri.clone(), (revision, HoverDocument::new(text)));
+                if kept
+                    .get(&uri)
+                    .is_none_or(|document| document.source() != text)
+                {
+                    kept.insert(uri.clone(), HoverDocument::new(text));
                 }
-                let (_, document) = &kept[&uri];
+                let document = &kept[&uri];
                 let response = Response::new_ok(id, describe(document, position));
                 connection.sender.send(Message::Response(response))?;
             }
@@ -432,10 +503,8 @@ fn dispatch(
     loop {
         let message = crossbeam_channel::select! {
             recv(connection.receiver) -> message => message,
-            recv(workers.diagnostics_ended) -> _ => {
-                return Err("the diagnostics thread stopped".into());
-            }
-            recv(workers.hovers_ended) -> _ => return Err("the hover thread stopped".into()),
+            recv(workers.diagnostics_ended) -> _ => return Err(Stopped(Worker::Diagnostics).into()),
+            recv(workers.hovers_ended) -> _ => return Err(Stopped(Worker::Hover).into()),
         };
         let Ok(message) = message else {
             break;
@@ -475,7 +544,9 @@ fn dispatch(
                     Err("exit notification received before shutdown request".into())
                 };
             }
-            Message::Notification(_) if shutdown_requested => {}
+            // A cancel still reaches what was queued before `shutdown`.
+            Message::Notification(notification)
+                if shutdown_requested && notification.method != Cancel::METHOD => {}
             Message::Notification(notification)
                 if notification.method == DidChangeConfiguration::METHOD =>
             {
@@ -588,17 +659,16 @@ fn handle_hover(
                 position,
             } = params.text_document_position_params;
             let uri = text_document.uri;
-            if let Some((text, revision)) = store.get_with_revision(&uri) {
+            if let Some(text) = store.get(&uri) {
                 let pointed = Pointed {
                     id: request.id,
                     text: text.to_owned(),
                     uri,
-                    revision,
                     position,
                 };
                 hovers
                     .send(HoverJob::Hover(pointed))
-                    .map_err(|_| "the hover thread stopped")?;
+                    .map_err(|_| Stopped(Worker::Hover))?;
                 return Ok(());
             }
             format!("document not open: {}", uri.as_str())
@@ -694,7 +764,7 @@ fn refresh(
                 };
                 queue
                     .send(Job::Publish((uri.clone(), findings)))
-                    .map_err(|_| "the diagnostics thread stopped")?;
+                    .map_err(|_| Stopped(Worker::Diagnostics))?;
             }
         }
         DiagnosticsMode::Pull if client.refreshes => {
@@ -775,7 +845,7 @@ fn handle_pull(
     };
     queue
         .send(Job::Report(report))
-        .map_err(|_| "the diagnostics thread stopped")?;
+        .map_err(|_| Stopped(Worker::Diagnostics))?;
     Ok(())
 }
 
@@ -913,7 +983,7 @@ fn handle_notification(
             workers
                 .hovers
                 .send(HoverJob::Forget(uri.clone()))
-                .map_err(|_| "the hover thread stopped")?;
+                .map_err(|_| Stopped(Worker::Hover))?;
             pushed.then(|| Job::Publish((uri, Publication::Cleared)))
         }
         Cancel::METHOD => {
@@ -929,7 +999,7 @@ fn handle_notification(
             workers
                 .hovers
                 .send(HoverJob::Cancel(id.clone()))
-                .map_err(|_| "the hover thread stopped")?;
+                .map_err(|_| Stopped(Worker::Hover))?;
             Some(Job::Cancel(id))
         }
         _ => return Ok(()),
@@ -938,7 +1008,7 @@ fn handle_notification(
         workers
             .diagnostics
             .send(job)
-            .map_err(|_| "the diagnostics thread stopped")?;
+            .map_err(|_| Stopped(Worker::Diagnostics))?;
     }
     Ok(())
 }

@@ -459,7 +459,9 @@ theme t:
   slot f -> @oak_planks
   slot w -> @cobblestone
   slot top -> @oak_slab
+  slot low -> @stone
 def desk size=1x1:
+  fill id=low mat_slot=low from=0,0,0 to=0,0,0
   fill id=top mat_slot=top from=0,0,0 to=0,0,0
 struct s size=5x5
   floor mat_slot=f
@@ -469,35 +471,132 @@ site town:
   place id=d1 use=desk theme=t at=origin
 ";
 
-#[test]
-fn a_place_in_a_struct_body_shows_the_cells_it_builds_there() {
-    let built = "\n- `struct::s`: `minecraft:oak_slab` in 1 cell";
+/// The hover on `needle`'s member line, whose `resolved_state` is `built` on both editions.
+fn built_on_both(source: &str, needle: &str, keyword: &str, id: &str, built: &str) -> String {
+    let (text, _) = shown(source, needle).expect("a member's line has a hover");
     assert_eq!(
-        shown(DESK, "place use").map(|(text, _)| text),
-        Some(format!(
+        text,
+        format!(
             "{}\n\n---\n\n\
-             **`intent_state`**: nothing written\n\n\
+             {id}**`intent_state`**: nothing written\n\n\
              **`resolved_state`** on java, with no version pinned:{built}\n\n\
              **`resolved_state`** on bedrock, with no version pinned:{built}",
-            quoted("place"),
-        )),
+            quoted(keyword),
+        ),
+        "`{needle}`",
+    );
+    text
+}
+
+#[test]
+fn a_place_in_a_struct_body_shows_the_cells_it_builds_there() {
+    built_on_both(
+        DESK,
+        "place use",
+        "place",
+        "",
+        "\n- `struct::s`: `minecraft:oak_slab` in 1 cell",
     );
 }
 
 #[test]
-fn a_line_of_a_def_names_the_place_in_a_body_that_holds_its_cells() {
-    let built = "\n- `struct::s`: among the cells of the `place` on line 10\n\
-                 - `site::town::d1`: `minecraft:oak_slab` in 1 cell";
-    assert_eq!(
-        shown(DESK, "fill").map(|(text, _)| text),
-        Some(format!(
-            "{}\n\n---\n\n\
-             `id=top`\n\n\
-             **`intent_state`**: nothing written\n\n\
-             **`resolved_state`** on java, with no version pinned:{built}\n\n\
-             **`resolved_state`** on bedrock, with no version pinned:{built}",
-            quoted("fill"),
-        )),
+fn a_line_of_a_def_names_the_place_in_a_body_that_builds_it_whatever_of_it_is_left() {
+    built_on_both(
+        DESK,
+        "fill id=low",
+        "fill",
+        "`id=low`\n\n",
+        "\n- `struct::s`: built by the `place` on line 12",
+    );
+    built_on_both(
+        DESK,
+        "fill id=top",
+        "fill",
+        "`id=top`\n\n",
+        "\n- `struct::s`: built by the `place` on line 12\n\
+         - `site::town::d1`: `minecraft:oak_slab` in 1 cell",
+    );
+}
+
+const TABLE: &str = "\
+theme t:
+  slot w -> @cobblestone
+  slot post -> @oak_fence
+def leg size=1x1:
+  fill id=post mat_slot=post from=0,0,0 to=0,1,0
+def table size=5x5:
+  walls mat_slot=w height=3
+  place use=leg at=1,0,1
+  place use=leg at=3,0,3
+site town:
+  place id=t1 use=table theme=t at=origin
+";
+
+#[test]
+fn a_place_in_a_def_body_shows_its_cells_and_the_placed_defs_line_names_each_such_place() {
+    let fence = |sides: &str| format!("`minecraft:oak_fence[{sides}]` in 1 cell");
+    let alone = fence("east=false,north=false,south=false,west=false");
+    built_on_both(
+        TABLE,
+        "place use=leg at=1",
+        "place",
+        "",
+        &format!(
+            "\n- `site::town::t1`: {alone}, {}",
+            fence("east=false,north=true,south=false,west=true"),
+        ),
+    );
+    built_on_both(
+        TABLE,
+        "place use=leg at=3",
+        "place",
+        "",
+        &format!(
+            "\n- `site::town::t1`: {alone}, {}",
+            fence("east=true,north=false,south=true,west=false"),
+        ),
+    );
+    built_on_both(
+        TABLE,
+        "fill",
+        "fill",
+        "`id=post`\n\n",
+        "\n- `site::town::t1`: built by the `place` on line 8\n\
+         - `site::town::t1`: built by the `place` on line 9",
+    );
+}
+
+/// `desk` placed in `a`'s body twice, the one written last building the first cell, and once in
+/// `b`'s.
+const DESKS: &str = "\
+theme t:
+  slot f -> @oak_planks
+  slot w -> @cobblestone
+  slot top -> @oak_slab
+def desk size=1x1:
+  fill id=top mat_slot=top from=0,0,0 to=0,0,0
+struct a size=5x5
+  floor mat_slot=f
+  walls mat_slot=w height=3
+  place use=desk at=3,2,3
+  level y=1
+    place use=desk at=1,0,1
+struct b size=3x3
+  floor mat_slot=f
+  walls mat_slot=w height=2
+  place use=desk at=1,1,1
+";
+
+#[test]
+fn a_line_of_a_def_names_each_place_that_builds_it_in_line_order_under_its_structure() {
+    built_on_both(
+        DESKS,
+        "fill",
+        "fill",
+        "`id=top`\n\n",
+        "\n- `struct::a`: built by the `place` on line 10\n\
+         - `struct::a`: built by the `place` on line 12\n\
+         - `struct::b`: built by the `place` on line 16",
     );
 }
 
@@ -507,20 +606,14 @@ fn a_document_is_lowered_on_the_first_hover_that_reads_a_member_and_kept() {
     let at = |needle: &str| index.position(KEEP, KEEP.find(needle).expect("needle in source"));
     let document = HoverDocument::new(KEEP.to_owned());
     assert_eq!(document.hover(at("struct")), hover(KEEP, at("struct")));
-    assert!(
-        document.lowered.get().is_none(),
-        "a keyword reads no lowering"
-    );
+    assert!(!document.is_lowered(), "a keyword reads no lowering");
     for needle in ["floor mat_slot", "walls id"] {
         assert_eq!(
             document.hover(at(needle)),
             hover(KEEP, at(needle)),
             "`{needle}`"
         );
-        assert!(
-            document.lowered.get().is_some(),
-            "`{needle}` reads the lowering"
-        );
+        assert!(document.is_lowered(), "`{needle}` reads the lowering");
     }
 }
 

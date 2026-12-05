@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -586,7 +587,13 @@ fn a_document_queued_again_publishes_only_what_was_queued_last() {
         queue.send(Job::Publish(entry)).expect("the queue is open");
     }
     drop(queue);
-    serve_queued(&server, &queued, compute_diagnostics).expect("every publication is sent");
+    serve_queued(
+        &server,
+        &queued,
+        compute_diagnostics,
+        &AtomicBool::new(false),
+    )
+    .expect("every publication is sent");
 
     assert_eq!(
         sent(&client),
@@ -866,7 +873,13 @@ fn reports_are_answered_in_order_ahead_of_the_publications_queued_before_them() 
         queue.send(job).expect("the queue is open");
     }
     drop(queue);
-    serve_queued(&server, &queued, compute_diagnostics).expect("every job is done");
+    serve_queued(
+        &server,
+        &queued,
+        compute_diagnostics,
+        &AtomicBool::new(false),
+    )
+    .expect("every job is done");
 
     assert_eq!(
         sent(&client),
@@ -908,7 +921,13 @@ fn a_report_cancelled_while_queued_is_answered_cancelled() {
         queue.send(job).expect("the queue is open");
     }
     drop(queue);
-    serve_queued(&server, &queued, compute_diagnostics).expect("every job is done");
+    serve_queued(
+        &server,
+        &queued,
+        compute_diagnostics,
+        &AtomicBool::new(false),
+    )
+    .expect("every job is done");
 
     let cancelled = |id: serde_json::Value| {
         serde_json::json!({
@@ -930,6 +949,46 @@ fn a_report_cancelled_while_queued_is_answered_cancelled() {
                 "result": { "kind": "full", "resultId": "2", "items": [] },
             }),
         ],
+    );
+}
+
+/// Set by [`stopping`], as `main_loop` sets it once `dispatch` returns.
+static STOPPED_BY_DIAGNOSE: AtomicBool = AtomicBool::new(false);
+
+/// No findings, computed by a thread that is told to stop as it computes them.
+fn stopping(_: &lsp_types::Uri, _: &str, _: &Pin) -> Vec<lsp_types::Diagnostic> {
+    STOPPED_BY_DIAGNOSE.store(true, Ordering::Relaxed);
+    Vec::new()
+}
+
+#[test]
+fn a_stopped_diagnostics_thread_does_nothing_still_queued() {
+    let (server, client) = Connection::memory();
+    let (queue, queued) = mpsc::channel();
+    let findings = Publication::Findings {
+        version: Some(1),
+        text: CLEAN.to_owned(),
+        pin: Pin::Nothing,
+    };
+    for job in [
+        report(RequestId::from(5), CLEAN, 1),
+        report(RequestId::from(6), CLEAN, 1),
+        Job::Publish((
+            lsp_types::Uri::from_str(TEST_URI).expect("valid uri"),
+            findings,
+        )),
+    ] {
+        queue.send(job).expect("the queue is open");
+    }
+    drop(queue);
+    serve_queued(&server, &queued, stopping, &STOPPED_BY_DIAGNOSE).expect("the report is sent");
+
+    assert_eq!(
+        sent(&client),
+        [serde_json::json!({
+            "id": 5,
+            "result": { "kind": "full", "resultId": "1", "items": [] },
+        })],
     );
 }
 
@@ -970,6 +1029,30 @@ fn a_cancel_request_is_handed_to_both_threads_in_either_mode() {
     assert_eq!(
         pointed.try_iter().collect::<Vec<_>>(),
         ids.map(HoverJob::Cancel),
+    );
+}
+
+#[test]
+fn a_did_close_is_handed_to_the_hover_thread_in_either_mode() {
+    let (workers, queued, pointed) = workers();
+    let mut store = DocumentStore::new();
+    let uri = || lsp_types::Uri::from_str(TEST_URI).expect("valid uri");
+    for mode in [DiagnosticsMode::Push, DiagnosticsMode::Pull] {
+        store.open(uri(), FLOOR.to_owned());
+        let close = Notification::new(
+            "textDocument/didClose".to_owned(),
+            serde_json::json!({ "textDocument": { "uri": TEST_URI } }),
+        );
+        handle_notification(&workers, &mut store, close, mode, &Pin::Nothing)
+            .expect("the queues are open");
+    }
+    assert_eq!(
+        queued.try_iter().collect::<Vec<_>>(),
+        [Job::Publish((uri(), Publication::Cleared))],
+    );
+    assert_eq!(
+        pointed.try_iter().collect::<Vec<_>>(),
+        [HoverJob::Forget(uri()), HoverJob::Forget(uri())],
     );
 }
 
@@ -1240,26 +1323,46 @@ fn a_hover_on_an_unopened_document_or_with_malformed_params_is_invalid_params() 
         "params": { "textDocument": { "uri": TEST_URI } },
     }));
     let malformed = session.read_response(73);
-    assert_eq!(malformed["error"]["code"], serde_json::json!(-32602));
+    assert_eq!(
+        malformed["error"],
+        serde_json::json!({
+            "code": -32602,
+            "message": "malformed `textDocument/hover` params: missing field `position`",
+        }),
+    );
     session.shutdown();
 }
 
 const FLOOR: &str = "struct s size=2x2\n  floor\n";
+const WIDE: &str = "struct s size=3x3\n  floor\n";
 const TOWER: &str = "struct s size=2x2\n  tower\n";
 
-/// A [`HoverJob::Hover`] on the second line of `text`, which is [`TEST_URI`]'s `revision`.
-fn pointed(id: i32, text: &str, revision: u64) -> HoverJob {
+/// A [`HoverJob::Hover`] on the second line of `text`, which [`TEST_URI`] holds.
+fn pointed(id: i32, text: &str) -> HoverJob {
     HoverJob::Hover(Pointed {
         id: RequestId::from(id),
         uri: lsp_types::Uri::from_str(TEST_URI).expect("valid uri"),
         text: text.to_owned(),
-        revision: Revision::numbered(revision),
         position: lsp_types::Position::new(1, 3),
     })
 }
 
+/// Sends a hover request on the second line of [`TEST_URI`], for a test that reads the answer
+/// itself.
+fn send_hover(session: &Session, id: i64) {
+    session.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "textDocument/hover",
+        "params": {
+            "textDocument": { "uri": TEST_URI },
+            "position": { "line": 1, "character": 3 },
+        },
+    }));
+}
+
 #[test]
-fn a_hover_is_handed_to_the_hover_thread_with_the_stored_text_and_its_revision() {
+fn a_hover_is_handed_to_the_hover_thread_with_the_stored_text() {
     let (server, client) = Connection::memory();
     let (workers, _, pointed_at) = workers();
     let mut store = DocumentStore::new();
@@ -1278,40 +1381,48 @@ fn a_hover_is_handed_to_the_hover_thread_with_the_stored_text_and_its_revision()
     handle_hover(&server, &workers.hovers, &store, request).expect("the queue is open");
     assert_eq!(
         pointed_at.try_iter().collect::<Vec<_>>(),
-        [pointed(74, FLOOR, 1)]
+        [pointed(74, FLOOR)]
     );
     assert_eq!(sent(&client), Vec::<serde_json::Value>::new());
 }
 
-#[test]
-fn hovers_read_the_document_kept_for_their_revision_until_it_is_closed() {
-    let (server, client) = Connection::memory();
-    let (queue, queued) = mpsc::channel();
-    let uri = lsp_types::Uri::from_str(TEST_URI).expect("valid uri");
-    for job in [
-        pointed(1, FLOOR, 1),
-        pointed(2, TOWER, 1),
-        pointed(3, TOWER, 2),
-        HoverJob::Forget(uri),
-        pointed(4, FLOOR, 2),
-    ] {
-        queue.send(job).expect("the queue is open");
-    }
-    drop(queue);
-    serve_hovers(&server, &queued, HoverDocument::hover).expect("every hover is answered");
+/// A hover saying whether one before it lowered the document, which this one then does.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "it answers in place of `HoverDocument::hover`, as a `Describe`"
+)]
+fn lowered_before(
+    document: &HoverDocument,
+    position: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let lowered = document.is_lowered();
+    let _ = document.hover(position);
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Scalar(lsp_types::MarkedString::String(
+            lowered.to_string(),
+        )),
+        range: None,
+    })
+}
 
-    let floor = crate::hover::hover(FLOOR, lsp_types::Position::new(1, 3));
-    assert!(floor.is_some(), "`floor` has a hover");
-    let answer = |id: i32, hover: &Option<lsp_types::Hover>| serde_json::json!({ "id": id, "result": hover });
+#[test]
+fn hovers_read_the_document_kept_while_its_text_is_the_same_whatever_the_pin_until_it_closes() {
+    let session = Session::start_describing(lowered_before);
+    let lowered = |id: i64| session.request_hover(id, TEST_URI, 1, 3)["result"]["contents"].take();
+    session.did_open(FLOOR, 1);
+    let first = lowered(80);
+    session.configure(&pinning("java", "1.21"));
+    let repinned = lowered(81);
+    session.did_change(TEST_URI, WIDE, 2);
+    let changed = lowered(82);
+    session.did_close(TEST_URI);
+    session.did_open(WIDE, 3);
+    let reopened = lowered(83);
     assert_eq!(
-        sent(&client),
-        [
-            answer(1, &floor),
-            answer(2, &floor),
-            answer(3, &None),
-            answer(4, &floor),
-        ],
+        [first, repinned, changed, reopened],
+        ["false", "true", "false", "false"],
     );
+    session.shutdown();
 }
 
 #[test]
@@ -1319,15 +1430,21 @@ fn a_hover_cancelled_while_queued_is_answered_cancelled() {
     let (server, client) = Connection::memory();
     let (queue, queued) = mpsc::channel();
     for job in [
-        pointed(5, TOWER, 1),
-        pointed(6, TOWER, 1),
+        pointed(5, TOWER),
+        pointed(6, TOWER),
         HoverJob::Cancel(RequestId::from(5)),
         HoverJob::Cancel(RequestId::from(8)),
     ] {
         queue.send(job).expect("the queue is open");
     }
     drop(queue);
-    serve_hovers(&server, &queued, HoverDocument::hover).expect("every hover is answered");
+    serve_hovers(
+        &server,
+        &queued,
+        HoverDocument::hover,
+        &AtomicBool::new(false),
+    )
+    .expect("every hover is answered");
 
     assert_eq!(
         sent(&client),
@@ -1354,18 +1471,168 @@ fn panicking_hover(_: &HoverDocument, _: lsp_types::Position) -> Option<lsp_type
 fn a_panic_on_the_hover_thread_ends_the_session() {
     let session = Session::start_describing(panicking_hover);
     session.did_open(FLOOR, 1);
-    session.send(&serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 75,
-        "method": "textDocument/hover",
-        "params": {
-            "textDocument": { "uri": TEST_URI },
-            "position": { "line": 1, "character": 3 },
-        },
-    }));
+    send_hover(&session, 75);
     assert_eq!(
         session.join(),
         Err("the hover thread panicked: the description failed".to_owned()),
+    );
+}
+
+/// Set by [`stopping_hover`], as `main_loop` sets it once `dispatch` returns.
+static STOPPED_BY_HOVER: AtomicBool = AtomicBool::new(false);
+
+/// No description, answered by a thread that is told to stop as it answers.
+fn stopping_hover(_: &HoverDocument, _: lsp_types::Position) -> Option<lsp_types::Hover> {
+    STOPPED_BY_HOVER.store(true, Ordering::Relaxed);
+    None
+}
+
+#[test]
+fn a_stopped_hover_thread_answers_nothing_still_queued() {
+    let (server, client) = Connection::memory();
+    let (queue, queued) = mpsc::channel();
+    for job in [pointed(1, FLOOR), pointed(2, FLOOR)] {
+        queue.send(job).expect("the queue is open");
+    }
+    drop(queue);
+    serve_hovers(&server, &queued, stopping_hover, &STOPPED_BY_HOVER).expect("the hover is sent");
+
+    assert_eq!(
+        sent(&client),
+        [serde_json::json!({ "id": 1, "result": null })]
+    );
+}
+
+/// Whether [`gated_hover`] may answer, and how it learns that it may.
+static GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// No description, answered once [`GATE`] opens.
+fn gated_hover(_: &HoverDocument, _: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let (open, opened) = &GATE;
+    let open = open.lock().expect("the gate is not poisoned");
+    drop(
+        opened
+            .wait_while(open, |open| !*open)
+            .expect("the gate is not poisoned"),
+    );
+    None
+}
+
+#[test]
+fn a_cancel_sent_after_shutdown_reaches_a_hover_still_queued() {
+    let session = Session::start_running(
+        Client {
+            mode: DiagnosticsMode::Pull,
+            ..PUSHED
+        },
+        compute_diagnostics,
+        gated_hover,
+    );
+    session.did_open(FLOOR, 1);
+    send_hover(&session, 76);
+    send_hover(&session, 77);
+    session.request_shutdown();
+    session.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "$/cancelRequest",
+        "params": { "id": 77 },
+    }));
+    // Refused at once, so answered only once the cancel ahead of it is queued.
+    send_hover(&session, 78);
+    let mut answers = Vec::new();
+    while answers
+        .last()
+        .is_none_or(|answer: &serde_json::Value| answer["id"] != 78)
+    {
+        answers.push(session.read_message());
+    }
+    let (open, opened) = &GATE;
+    *open.lock().expect("the gate is not poisoned") = true;
+    opened.notify_all();
+    while answers.len() < 3 {
+        answers.push(session.read_message());
+    }
+    answers.sort_by_key(|answer| answer["id"].as_i64());
+    assert_eq!(
+        answers,
+        [
+            serde_json::json!({ "id": 76, "result": null }),
+            serde_json::json!({
+                "id": 77,
+                "error": {
+                    "code": -32800,
+                    "message": "`textDocument/hover` cancelled by the client before it was \
+                                answered",
+                },
+            }),
+            serde_json::json!({
+                "id": 78,
+                "error": {
+                    "code": -32600,
+                    "message": "`textDocument/hover` received after `shutdown`; the server is \
+                                shutting down",
+                },
+            }),
+        ],
+    );
+    assert_eq!(session.exit(), Ok(Teardown::AfterShutdown));
+}
+
+#[test]
+fn a_thread_s_error_or_panic_says_which_thread_it_came_from() {
+    let ended = thread::scope(|scope| {
+        let failing = scope.spawn(|| -> Result<(), DynError> { Err("the client is gone".into()) });
+        let panicking = scope.spawn(|| -> Result<(), DynError> { panic!("the passes failed") });
+        [
+            joined(failing, Worker::Diagnostics),
+            joined(panicking, Worker::Hover),
+        ]
+        .map(|ended| ended.map_err(|err| err.to_string()))
+    });
+    assert_eq!(
+        ended,
+        [
+            Err("the diagnostics thread failed: the client is gone".to_owned()),
+            Err("the hover thread panicked: the passes failed".to_owned()),
+        ],
+    );
+}
+
+#[test]
+fn a_session_ends_with_each_error_less_a_stop_that_a_threads_own_error_explains() {
+    let failed = |message: &str| -> Result<(), DynError> { Err(message.into()) };
+    let diagnostics = "the diagnostics thread failed: the client is gone";
+    let hover = "the hover thread panicked: the description failed";
+    let early = "exit notification received before shutdown request";
+    let ended = |dispatched: Result<Teardown, DynError>, threads| {
+        outcome(dispatched, threads).map_err(|err| err.to_string())
+    };
+    assert_eq!(
+        ended(Ok(Teardown::AfterShutdown), [Ok(()), Ok(())]),
+        Ok(Teardown::AfterShutdown),
+    );
+    assert_eq!(
+        ended(Err(Stopped(Worker::Hover).into()), [Ok(()), failed(hover)]),
+        Err(hover.to_owned()),
+    );
+    assert_eq!(
+        ended(Ok(Teardown::AfterShutdown), [failed(diagnostics), Ok(())]),
+        Err(diagnostics.to_owned()),
+    );
+    assert_eq!(
+        ended(
+            Err(Stopped(Worker::Diagnostics).into()),
+            [failed(diagnostics), failed(hover)],
+        ),
+        Err(format!("{diagnostics}; {hover}")),
+    );
+    assert_eq!(
+        ended(Err(early.into()), [failed(diagnostics), Ok(())]),
+        Err(format!("{early}; {diagnostics}")),
+    );
+    assert_eq!(
+        ended(Err(early.into()), [Ok(()), Ok(())]),
+        Err(early.to_owned()),
     );
 }
 

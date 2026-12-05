@@ -3,6 +3,7 @@
 //! member's `intent_state` and `resolved_state`.
 
 use std::cell::OnceCell;
+use std::num::NonZeroU32;
 
 use cairn_lang_core::ast::{Arg, Item, Module, Statement, ThemeRule, Value, ValueKind};
 use cairn_lang_core::block_array::resolve_block_state;
@@ -55,6 +56,18 @@ impl HoverDocument {
             module,
             lowered: OnceCell::new(),
         }
+    }
+
+    /// The text this document was made from.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Whether a hover has lowered this document yet.
+    #[cfg(test)]
+    pub(crate) fn is_lowered(&self) -> bool {
+        self.lowered.get().is_some()
     }
 
     /// What hovering `position` shows, or `None` when nothing there has a description, the
@@ -348,7 +361,7 @@ fn own_text(entry: &str) -> String {
 #[derive(Debug)]
 struct Lowered {
     ir: IntentModule,
-    editions: Vec<EditionLowering>,
+    editions: [EditionLowering; 2],
 }
 
 /// What lowering a document makes on one edition with no version pinned.
@@ -363,19 +376,16 @@ struct EditionLowering {
 impl Lowered {
     fn of(module: &Module) -> Self {
         let ir = lower(module);
-        let editions = EDITIONS
-            .into_iter()
-            .map(|edition| {
-                let resolution = resolve(&ir, Some(edition));
-                let registry = builtin_pack(edition).view(None);
-                let built = lower_to_block_array(&ir, &resolution, Some(&registry));
-                EditionLowering {
-                    edition,
-                    errors: errors(module, &ir, edition, &built),
-                    built,
-                }
-            })
-            .collect();
+        let editions = EDITIONS.map(|edition| {
+            let resolution = resolve(&ir, Some(edition));
+            let registry = builtin_pack(edition).view(None);
+            let built = lower_to_block_array(&ir, &resolution, Some(&registry));
+            EditionLowering {
+                edition,
+                errors: errors(module, &ir, edition, &built),
+                built,
+            }
+        });
         Self { ir, editions }
     }
 }
@@ -492,8 +502,9 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-/// What `member` holds in each structure `built` lays, a block state and its cell count to a
-/// line, or `None` for a `site`'s `place`, a `level` or a `circuit` row.
+/// What `member` holds in each structure `built` lays, to a line: each block state with its cell
+/// count, or the line of each body `place` that builds its def there; `None` for a `site`'s
+/// `place`, a `level` or a `circuit` row.
 fn resolved_state(
     ir: &IntentModule,
     member: &Member,
@@ -522,32 +533,7 @@ fn resolved_state(
                 Some(scope_line(scope.as_str(), &held(array)))
             })
             .collect(),
-        _ => {
-            let places = &places_building(ir, start);
-            built
-                .members
-                .iter()
-                .flat_map(|(scope, members)| {
-                    members.iter().filter_map(move |resolved| {
-                        if resolved.span.start == start {
-                            let blocks: Vec<(&BlockState, u32)> = resolved
-                                .resolved_state
-                                .iter()
-                                .map(|block| {
-                                    (&block.state, block.runs.iter().map(|run| run.len).sum())
-                                })
-                                .collect();
-                            return Some(scope_line(scope, &blocks));
-                        }
-                        let place = places.iter().find(|place| **place == resolved.span.start)?;
-                        let line = position_at(source, *place).line;
-                        Some(format!(
-                            "- `{scope}`: among the cells of the `place` on line {line}"
-                        ))
-                    })
-                })
-                .collect()
-        }
+        _ => member_lines(built, start, &places_building(ir, start), source),
     };
     Some(if scopes.is_empty() {
         " no cell".to_owned()
@@ -556,8 +542,37 @@ fn resolved_state(
     })
 }
 
+/// A list item for each structure `built` lays the member at `start` in: each block state with its
+/// cell count, then the line of each of `places` that builds it there.
+fn member_lines(built: &BlockArrayIr, start: usize, places: &[usize], source: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (scope, members) in &built.members {
+        for resolved in members
+            .iter()
+            .filter(|resolved| resolved.span.start == start)
+        {
+            let blocks: Vec<(&BlockState, u32)> = resolved
+                .resolved_state
+                .iter()
+                .map(|block| (&block.state, block.runs.iter().map(|run| run.len).sum()))
+                .collect();
+            lines.push(scope_line(scope, &blocks));
+        }
+        let mut building: Vec<NonZeroU32> = members
+            .iter()
+            .filter(|resolved| places.contains(&resolved.span.start))
+            .map(|resolved| position_at(source, resolved.span.start).line)
+            .collect();
+        building.sort_unstable();
+        for line in building {
+            lines.push(format!("- `{scope}`: built by the `place` on line {line}"));
+        }
+    }
+    lines
+}
+
 /// Where each `place` in a `struct` or `def` body that builds the def holding the line at `start`
-/// starts, since such a `place` holds the cells of every line of that def.
+/// starts, since such a `place` builds every line of that def.
 fn places_building(ir: &IntentModule, start: usize) -> Vec<usize> {
     let Some(def) = ir
         .defs
