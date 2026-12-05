@@ -469,6 +469,9 @@ struct Unreachable<'a> {
     fix: &'static str,
     /// The fix for a component a `level` lifts, whose own `y=` cannot bring it down far enough.
     lifted: &'static str,
+    /// The fix for a component `level y=1` stands in the row over the floor, which it can reach
+    /// the circuit from.
+    raised: &'static str,
 }
 
 /// Why a component cannot reach the circuit.
@@ -479,19 +482,45 @@ enum Reason<'a> {
     Insulated { block: &'a BlockState, cell: Cell },
 }
 
-impl Unreachable<'_> {
-    /// A refusal whose fix reads the same under a `level`.
+impl<'a> Unreachable<'a> {
+    /// A refusal whose fix stays the same under a `level` unless `under_level` gives one.
     fn new(reason: &'static str, fix: &'static str) -> Self {
         Self {
             reason: Reason::Fixed(reason),
             fix,
             lifted: fix,
+            raised: fix,
         }
     }
 
     /// This refusal with `lifted` as the fix for a component a `level` lifts.
     const fn under_level(self, lifted: &'static str) -> Self {
-        Self { lifted, ..self }
+        Self {
+            lifted,
+            raised: lifted,
+            ..self
+        }
+    }
+
+    /// This refusal with `raised` as the fix for a component `level y=1` stands over the floor.
+    const fn raised(self, raised: &'static str) -> Self {
+        Self { raised, ..self }
+    }
+
+    /// The refusal of a component over `block`, the floor block at `cell`, which passes no power.
+    const fn insulated(
+        block: &'a BlockState,
+        cell: Cell,
+        fix: &'static str,
+        raised: &'static str,
+    ) -> Self {
+        // Only a component at `y = 1` stands over the floor, so none a `level` lifts higher.
+        Self {
+            reason: Reason::Insulated { block, cell },
+            fix,
+            lifted: raised,
+            raised,
+        }
     }
 }
 
@@ -522,6 +551,9 @@ fn pad_for<'a>(
             )
             .under_level(
                 "move the plate out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power",
+            )
+            .raised(
+                "stand the plate on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it",
             ));
         }
         "lever" | "button" if y == 0 => PadKind::Dust,
@@ -542,24 +574,35 @@ fn pad_for<'a>(
         }
         "observer" if sensor.facing == Some(Face::Up) && (y == 0 || on_floor) => PadKind::Observer,
         _ => {
+            let raised = match under {
+                Some(Floor::Passes) => "write `facing=up` on the observer",
+                Some(Floor::Insulates(_)) => {
+                    "write `facing=up` on the observer, and build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it"
+                }
+                _ if sensor.facing == Some(Face::Up) => {
+                    "stand the observer on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
+                }
+                _ => {
+                    "write `facing=up` on the observer, and stand it on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
+                }
+            };
             return Err(Unreachable::new(
                 "an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
                 "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power",
             )
             .under_level(
                 "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power",
-            ));
+            )
+            .raised(raised));
         }
     };
     if let Some(Floor::Insulates(block)) = under {
-        return Err(Unreachable {
-            reason: Reason::Insulated {
-                block,
-                cell: (x, 0, z),
-            },
-            fix: FIX_OVER_INSULATOR,
-            lifted: FIX_OVER_INSULATOR_LIFTED,
-        });
+        return Err(Unreachable::insulated(
+            block,
+            (x, 0, z),
+            FIX_OVER_INSULATOR,
+            FIX_OVER_INSULATOR_RAISED,
+        ));
     }
     Ok((kind, (x, z)))
 }
@@ -572,8 +615,8 @@ const FIX_FLOOR_ROW_LIFTED: &str =
 const FIX_OVER_INSULATOR: &str =
     "set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`";
 
-/// [`FIX_OVER_INSULATOR`] for a component a `level` lifts.
-const FIX_OVER_INSULATOR_LIFTED: &str = "move it out of the `level` to the scope's top level, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`";
+/// [`FIX_OVER_INSULATOR`] for a component `level y=1` stands over the floor.
+const FIX_OVER_INSULATOR_RAISED: &str = "build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it";
 
 /// The column of the block, or the actuator itself, that the riser's top torch powers.
 fn riser_for<'a>(
@@ -606,25 +649,21 @@ fn riser_for<'a>(
         )
         .under_level(
             "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power",
+        )
+        .raised(
+            "stand it on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it",
         ));
     }
     if let Some(Floor::Insulates(block)) = under {
-        // A door a `level` lifts never stands over the floor, so its fix needs no lifted form.
-        let (fix, lifted) = if door {
+        // A door a `level` lifts never stands over the floor, so its fix needs no raised form.
+        let (fix, raised) = if door {
             let fix =
                 "build the floor under the door of a block that passes power, such as `@stone`";
             (fix, fix)
         } else {
-            (FIX_OVER_INSULATOR, FIX_OVER_INSULATOR_LIFTED)
+            (FIX_OVER_INSULATOR, FIX_OVER_INSULATOR_RAISED)
         };
-        return Err(Unreachable {
-            reason: Reason::Insulated {
-                block,
-                cell: (x, 0, z),
-            },
-            fix,
-            lifted,
-        });
+        return Err(Unreachable::insulated(block, (x, 0, z), fix, raised));
     }
     Ok((x, z))
 }
@@ -648,6 +687,7 @@ fn unreachable(
     };
     let (at, fix) = match (component.cell.1, component.lift) {
         (y, 0) => (format!("at y={y}"), why.fix),
+        (1, lift) => (format!("at y=1, under `level y={lift}`,"), why.raised),
         (y, lift) => (format!("at y={y}, under `level y={lift}`,"), why.lifted),
     };
     let mut diagnostic = Diagnostic::new(
