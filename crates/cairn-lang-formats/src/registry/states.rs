@@ -820,12 +820,9 @@ impl<'a> VersionStates<'a> {
     where
         'a: 's,
     {
-        if self.reads_as_own(id, given) {
-            return vec![id];
-        }
         let mut ids: Vec<&'s str> = Vec::new();
-        for (java, at) in self.map.onto.get(id).map_or(&[][..], Vec::as_slice) {
-            if self.index.families[*at].takes(given) && !ids.contains(&java.as_str()) {
+        for (java, _) in self.read_as(id, given) {
+            if !ids.contains(&java) {
                 ids.push(java);
             }
         }
@@ -844,16 +841,56 @@ impl<'a> VersionStates<'a> {
     where
         'a: 's,
     {
+        self.read_as(id, given)
+            .into_iter()
+            .map(|(java, family)| match family {
+                Some(family) => (java, family.filled(given)),
+                None => (java, Some(given.clone())),
+            })
+            .collect()
+    }
+
+    /// [`Self::canonical_states`] with each property a family leaves open left out, rather than
+    /// the whole state refused.
+    pub(crate) fn pinned_states<'s>(
+        &self,
+        id: &'s str,
+        given: &IndexMap<String, String>,
+    ) -> Vec<(&'s str, IndexMap<String, String>)>
+    where
+        'a: 's,
+    {
+        self.read_as(id, given)
+            .into_iter()
+            .map(|(java, family)| match family {
+                Some(family) => (java, family.pinned(given)),
+                None => (java, given.clone()),
+            })
+            .collect()
+    }
+
+    /// Each Java block `id` with the states `given` is read as here, with the family that maps it
+    /// onto `id`, or no family where `id` reads as its own Java block.
+    fn read_as<'s>(
+        &self,
+        id: &'s str,
+        given: &IndexMap<String, String>,
+    ) -> Vec<(&'s str, Option<&'a Family>)>
+    where
+        'a: 's,
+    {
         if self.reads_as_own(id, given) {
-            return vec![(id, Some(given.clone()))];
+            return vec![(id, None)];
         }
+        let index: &'a StateMapIndex = self.index;
         self.map
             .onto
             .get(id)
             .map_or(&[][..], Vec::as_slice)
             .iter()
-            .filter(|(_, at)| self.index.families[*at].takes(given))
-            .map(|(java, at)| (java.as_str(), self.index.families[*at].filled(given)))
+            .map(|(java, at)| (java.as_str(), &index.families[*at]))
+            .filter(|(_, family)| family.takes(given))
+            .map(|(java, family)| (java, Some(family)))
             .collect()
     }
 
@@ -1505,13 +1542,20 @@ impl Family {
             .all(|(key, value)| self.java.get(key).is_some_and(|held| held.contains(value)))
     }
 
-    /// The whole state `given`, part of one it takes, names: each other property at the Java
-    /// default where the family holds it, else at the one value it holds; `None` when it holds
-    /// several values of one and not the default.
+    /// The whole state `given`, part of one it takes, names: [`Self::pinned`], or `None` when the
+    /// family leaves a property open.
     fn filled(&self, given: &IndexMap<String, String>) -> Option<IndexMap<String, String>> {
+        let pinned = self.pinned(given);
+        (pinned.len() == self.java.len()).then_some(pinned)
+    }
+
+    /// `given`, part of a state it takes, with each other property at the Java default where the
+    /// family holds it, else at the one value it holds, and left out where it holds several values
+    /// of one and not the default.
+    fn pinned(&self, given: &IndexMap<String, String>) -> IndexMap<String, String> {
         self.java
             .iter()
-            .map(|(key, held)| {
+            .filter_map(|(key, held)| {
                 let value = match (given.get(key), &self.defaults[key]) {
                     (Some(value), _) => value,
                     (None, default) if held.contains(default) => default,
