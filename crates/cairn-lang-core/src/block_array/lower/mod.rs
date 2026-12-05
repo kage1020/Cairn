@@ -141,11 +141,13 @@ fn lower_to_block_array_within(
             &mut diagnostics,
         );
     }
-    let BuiltBodies {
-        mut structures,
-        members,
-        overhangs,
-    } = built;
+    let (mut structures, mut members, mut overhangs) =
+        (IndexMap::new(), IndexMap::new(), IndexMap::new());
+    for (key, body) in built.0 {
+        structures.insert(key.clone(), body.array);
+        members.insert(key.clone(), body.members);
+        overhangs.insert(key, body.overhang);
+    }
     report_placement_overlaps(&placed, &mut diagnostics);
     lower_connects(
         &ConnectInputs {
@@ -338,24 +340,28 @@ fn lower_site<'a>(
     }
 }
 
-/// The arrays the struct and place bodies lowered to, the members that built each, and its roof
-/// overhang.
-#[derive(Default)]
-struct BuiltBodies {
-    structures: IndexMap<String, BlockArray>,
-    members: IndexMap<String, Vec<ResolvedMember>>,
-    overhangs: IndexMap<String, u32>,
+/// A struct or place body as lowering keeps it: its array, the members that built it, and how
+/// many cells the array reaches past each side of the `size=` footprint along x and z.
+struct BuiltBody {
+    array: BlockArray,
+    members: Vec<ResolvedMember>,
+    overhang: u32,
 }
+
+/// The struct and place bodies lowered, each under its scope key.
+#[derive(Default)]
+struct BuiltBodies(IndexMap<String, BuiltBody>);
 
 impl BuiltBodies {
     /// Keep `array` under its scope key, unless an earlier body holds the key.
     fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>, overhang: u32) {
-        if self.structures.contains_key(&array.source_scope) {
-            return;
-        }
-        self.members.insert(array.source_scope.clone(), members);
-        self.overhangs.insert(array.source_scope.clone(), overhang);
-        self.structures.insert(array.source_scope.clone(), array);
+        self.0
+            .entry(array.source_scope.clone())
+            .or_insert(BuiltBody {
+                array,
+                members,
+                overhang,
+            });
     }
 }
 

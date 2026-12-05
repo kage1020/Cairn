@@ -1,4 +1,5 @@
-- *(core)* `W_EDIT_RIPPLE` names the first cell it changed as a member's `at=` writes it, `6,1,1`,
-  counted from the corner of the struct's interior, as the constraint checks name theirs. It named
-  the cell in the block array's own frame, `(8, 1, 3)`, which a roof's `overhang=` moves out by the
-  ring it adds, so the cell it named read as one of another column.
+- *(core)* `W_EDIT_RIPPLE` names the first cell it changed as a member's `at=` would write it,
+  counted from the low corner of the body's `size=` footprint, as the constraint checks do
+  (`spec/lint` "Naming a cell"). It counted from the corner of the block array, which a roof's
+  `overhang=` widens past the footprint, so under `overhang=2` the cell `at=6,1,1` was named
+  `(8, 1, 3)`.

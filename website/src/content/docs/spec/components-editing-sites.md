@@ -281,12 +281,12 @@ compares the cells of every member no edit selected, matched by its line. A memb
 selects counts as selected, since it moves with that member, as the windows of a `level` do when an
 edit sets the level's `y=`. Such a member is reported once per structure when one of its cells holds
 another state with the edits than without them, or when it holds a cell in one build and not in the
-other. The finding names the first such cell in block-array order, written as a member's `at=`
-would write it ([Lint](/spec/lint/#naming-a-cell)), and the edits that set a key of a member of that
-body. A cell a selected member holds in either build is left out, since what stands
-there is the edit's own doing. An edit that changes the box a body builds into moves every other
-member's cells with it, as a roof's `overhang=` widens the box on each side alike, so the written
-build's cells are shifted by half the change in width and in depth before they are compared.
+other. The finding names the first such cell in block-array order, written as a member's `at=` would
+write it ([Lint](/spec/lint/#naming-a-cell)), and the edits that set a key of a member of that body.
+A cell a selected member holds in either build is left out, since what stands there is the edit's
+own doing. An edit that changes the box a body builds into moves every other member's cells with it,
+as a roof's `overhang=` widens the box on each side alike, so the written build's cells are shifted
+by half the change in width and in depth before they are compared.
 
 `W_EDIT_RIPPLE` is a finding of block-array lowering, and each command sees the changes its lowering
 derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from its `edition` stage on,

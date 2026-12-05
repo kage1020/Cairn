@@ -86,8 +86,8 @@ impl<'a> Grid<'a> {
     }
 }
 
-/// `cell` of an array whose interior starts `overhang` cells in along x and z, as an `at=` on a
-/// line of its body names it (`spec/lint` "Naming a cell").
+/// The cell `(x, y, z)` of an array whose interior starts `overhang` cells in along x and z, as an
+/// `at=` on a line directly in its body writes it (`spec/lint` "Naming a cell").
 pub(super) fn at_text((x, y, z): (i64, i64, i64), overhang: u32) -> String {
     let inward = i64::from(overhang);
     format!("{},{y},{}", x - inward, z - inward)

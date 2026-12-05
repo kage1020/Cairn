@@ -969,13 +969,14 @@ reference, a token and a block id print no such list.
 
 ### Naming a cell
 
-A finding that names a cell of the block array a `struct` or `place` body lowers to writes it as an
-`at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted from the low corner
-of the `size=` footprint and `y` up from the base plane
-([§5.1.1](/spec/syntax/#511-literals-and-separators)). A roof's `overhang=` widens the array by a
-ring of cells on each side, and the array counts from the ring's outer corner, so the name takes the
-overhang off `x` and `z`, and a cell of the ring, which no `at=` reaches, has a negative `x` or `z`.
-The constraint checks and `W_EDIT_RIPPLE` therefore name one cell alike.
+A finding of block-array lowering that names a cell of the array a `struct` or `place` body lowers
+to writes it as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted
+from the low corner of the `size=` footprint and `y` up from the base plane
+([§5.1.1](/spec/syntax/#511-literals-and-separators)). The largest `overhang=` of the body's roofs
+widens the array by that many cells past each side of the footprint along x and z, and the array
+counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
+outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
+and `W_EDIT_RIPPLE` both name cells this way.
 
 ## 11.2 Machine-readable payload
 

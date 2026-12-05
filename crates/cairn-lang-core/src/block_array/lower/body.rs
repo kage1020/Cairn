@@ -74,15 +74,12 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
-    /// The cells of roof the array keeps on each side of the interior along x and z.
+    /// How many cells the array reaches past each side of the `size=` footprint along x and z, the
+    /// largest roof `overhang=`.
     pub(super) overhang: u32,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one body's passes in the order each reads the one before"
-)]
 pub(super) fn lower_body_to_block_array<'a>(
     body: BodyDescriptor<'a>,
     scope: Option<&'a ScopeResolution>,
@@ -182,18 +179,20 @@ pub(super) fn lower_body_to_block_array<'a>(
     let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
-    if let Some(registry) = registry {
-        let built = Built {
-            members: &members,
-            array: &array,
-            overhang,
-        };
-        let entities = placed_entities(&flattened, &placed);
-        let refused = flattened
-            .iter()
-            .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
-        target_findings(&built, &entities, registry, refused, raised, diagnostics);
-    }
+    let built = Built {
+        members: &members,
+        array: &array,
+        overhang,
+    };
+    target_findings(
+        &built,
+        &flattened,
+        &placed,
+        scope,
+        registry,
+        raised,
+        diagnostics,
+    );
 
     Some(LoweredBody {
         array,
@@ -221,17 +220,25 @@ fn kept_entities(
     placed
 }
 
-/// The findings `registry`, a pinned target's, gives on `built` and its `entities`: the constraint
-/// checks only when no member is `refused` and nothing raised since `raised` is an error.
+/// The findings a pinned target's `registry` gives on `built` and on the entities `placed` of the
+/// members `flattened`, none with no target: the constraint checks only when `scope` refuses none
+/// of those members and nothing raised since `raised` is an error.
 fn target_findings(
     built: &Built<'_>,
-    entities: &[PlacedEntity<'_>],
-    registry: &dyn TargetRegistry,
-    refused: bool,
+    flattened: &[(u32, &Member)],
+    placed: &[(u32, Entity)],
+    scope: Option<&ScopeResolution>,
+    registry: Option<&dyn TargetRegistry>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let Some(registry) = registry else {
+        return;
+    };
     diagnostics.extend(state_findings(built.members, registry));
+    let refused = flattened
+        .iter()
+        .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
     // A member an error refuses may paint nothing, and no block of the body is judged against the
     // air it leaves.
     if !refused
@@ -240,7 +247,8 @@ fn target_findings(
             .all(|d| d.severity() != Severity::Error)
     {
         diagnostics.extend(constraint_findings(built, registry));
-        diagnostics.extend(entity_findings(built, entities, registry));
+        let entities = placed_entities(flattened, placed);
+        diagnostics.extend(entity_findings(built, &entities, registry));
     }
 }
 

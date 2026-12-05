@@ -2,12 +2,15 @@
 //! ripple into (`spec/components-editing-sites` "Editing model").
 
 use cairn_lang_core::DiagnosticCode;
-use cairn_lang_core::block_array::findings_without_target;
+use cairn_lang_core::block_array::{
+    BlockIdSet, BlockState, Constraint, Joins, StateDomain, TargetRegistry, findings_without_target,
+};
 use cairn_lang_core::intent::{IntentModule, Member};
 use cairn_lang_core::{Diagnostic, lower, parse};
 
 use crate::common::{DECLARED, Finding, findings, lowered_with, notes, slice};
 use crate::connections::Rules;
+use crate::constraints::Catalog;
 
 /// `source` parsed and lowered to the Intent IR, its edits applied.
 fn edited(source: &str) -> IntentModule {
@@ -330,36 +333,112 @@ fn an_edit_that_parts_two_chests_ripples_into_the_one_it_left() {
     );
 }
 
+/// [`Rules`]' joins, under which two chests beside each other pair, with [`Catalog`]'s
+/// constraints, under which a lever hangs only on a whole face.
+struct Hung;
+
+impl TargetRegistry for Hung {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        Rules.lookup(token)
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Rules.known_tokens()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Rules.block_ids()
+    }
+
+    fn state_domain(&self, state: &BlockState) -> StateDomain {
+        Rules.state_domain(state)
+    }
+
+    fn joins(&self, state: &BlockState) -> Option<Joins> {
+        Rules.joins(state)
+    }
+
+    fn constraint(&self, state: &BlockState) -> Option<Constraint> {
+        Catalog.constraint(state)
+    }
+
+    fn holds(&self, state: &BlockState, host: &BlockState) -> Option<bool> {
+        Catalog.holds(state, host)
+    }
+}
+
 #[test]
-fn a_ripple_names_its_cell_as_an_at_writes_it_whatever_the_roof_overhang() {
-    let parted = storeroom(
-        "chest at=inside.back offset=1 y=1\n  chest at=inside.back offset=2 y=1",
-        "edit chest@inside.back[1] set offset=4\n",
-    );
-    let firsts: Vec<(u32, Vec<String>)> = ["overhang=0", "overhang=1", "overhang=2"]
-        .into_iter()
-        .map(|overhang| {
-            let out = lowered_with(&parted.replace("overhang=1", overhang), &Rules);
-            let width = out.structures["struct::s"].dims.x;
-            let firsts = out
-                .diagnostics
-                .iter()
-                .map(|d| d.notes[0].message.clone())
-                .collect();
-            (width, firsts)
-        })
-        .collect();
-    let first = "first at 5,1,1 of `struct::s`, which holds \
-                 `minecraft:chest[facing=south,type=left]` as written and \
-                 `minecraft:chest[facing=south,type=single]` with the edits";
-    assert_eq!(
-        firsts,
-        [
-            (7, vec![first.to_owned()]),
-            (9, vec![first.to_owned()]),
-            (11, vec![first.to_owned()]),
-        ],
-    );
+fn a_ripple_and_a_constraint_check_name_cells_as_an_at_writes_them_whatever_the_overhang() {
+    let members = "chest at=inside.back offset=1 y=1\n  chest at=inside.back offset=2 y=1\n  \
+                   raw_block mat=minecraft:lever[face=wall,facing=south] at=5,1,2";
+    let parted = "edit chest@inside.back[1] set offset=4\n";
+    let source = storeroom(members, parted);
+    let cases = [
+        (
+            "overhang=0",
+            source.replace("overhang=1", "overhang=0"),
+            7,
+            1,
+        ),
+        ("overhang=1", source.clone(), 9, 1),
+        (
+            "overhang=2",
+            source.replace("overhang=1", "overhang=2"),
+            11,
+            1,
+        ),
+        (
+            "two roofs",
+            source.replace(
+                "overhang=1\n",
+                "overhang=1\n  roof kind=flat mat_slot=wall overhang=2\n",
+            ),
+            11,
+            1,
+        ),
+        (
+            "an edit widens the roof",
+            storeroom(members, &format!("{parted}edit roof[0] set overhang=2\n")),
+            11,
+            2,
+        ),
+    ];
+    let advice = advice("chest@inside.back[0]");
+    for (label, source, width, edits) in cases {
+        let out = lowered_with(&source, &Hung);
+        let mut ripple = vec![
+            "first at 5,1,1 of `struct::s`, which holds `minecraft:chest[facing=south,type=left]` \
+             as written and `minecraft:chest[facing=south,type=single]` with the edits",
+        ];
+        ripple.extend(["this edit sets a key of a member of the same body"].repeat(edits));
+        ripple.push(&advice);
+        let expected: Vec<Finding<'_>> = vec![
+            (
+                DiagnosticCode::EditRipple,
+                "chest at=inside.back offset=1 y=1",
+                "no edit selects `chest@inside.back[0]`, and the edits change its resolved state \
+                 at 1 cell",
+                ripple,
+            ),
+            (
+                DiagnosticCode::NoAttachmentFace,
+                "raw_block mat=minecraft:lever[face=wall,facing=south] at=5,1,2",
+                "`raw_block` builds a block the game drops for want of a whole face to hang on: \
+                 `minecraft:lever[face=wall,facing=south]` at 5,1,2 hangs on the south face of \
+                 `minecraft:chest[facing=south,type=single]`",
+                vec![
+                    "it hangs only on a whole face: a full block's side, or the face of a slab or \
+                     stair that covers its cell; a glass pane, fence, wall or air gives none",
+                    "put a full block where it hangs, or move the member so it hangs on one",
+                ],
+            ),
+        ];
+        assert_eq!(
+            (out.structures["struct::s"].dims.x, findings(&source, &out)),
+            (width, expected),
+            "{label}"
+        );
+    }
 }
 
 #[test]

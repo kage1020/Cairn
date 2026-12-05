@@ -18,7 +18,11 @@ type Cell = (i64, i64, i64);
 
 /// One finding per structure for each member no edit selected whose cells resolve differently in
 /// `edited` than in `written`, `as_written` built without its edits, naming the first such cell
-/// in block-array order; `overhangs` holds each of `edited`'s structures' roof overhang.
+/// in block-array order as an `at=` writes it, by the overhang `overhangs` holds for the body.
+///
+/// # Panics
+///
+/// When `overhangs` holds no overhang for a body `edited` holds members of.
 pub(super) fn edit_ripples(
     edits: &[EditIr],
     as_written: &IntentModule,
@@ -30,14 +34,14 @@ pub(super) fn edit_ripples(
     let selected = selected_lines(edits, as_written);
     let mut out = Vec::new();
     for (key, after) in &edited.members {
-        let (Some(before), Some(after_array), Some(before_array), Some(&overhang)) = (
+        let (Some(before), Some(after_array), Some(before_array)) = (
             written.members.get(key),
             edited.structures.get(key),
             written.structures.get(key),
-            overhangs.get(key),
         ) else {
             continue;
         };
+        let overhang = overhangs[key];
         // An `overhang=` an edit changes widens the box on each side alike.
         let shift = (
             (i64::from(after_array.dims.x) - i64::from(before_array.dims.x)) / 2,
