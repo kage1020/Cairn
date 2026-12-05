@@ -6,7 +6,8 @@ use std::slice;
 
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, diff};
+use cairn_lang_core::transliterate::{BlockGrid, GridEntry, GridUnit};
+use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, StructureBodies, diff};
 use cairn_lang_core::{Edition, diagnose_parse_failure, parse};
 use serde::Serialize;
 
@@ -21,6 +22,7 @@ use crate::build::scopes::built_scopes;
 use crate::data_version::{ResolvedTarget, resolve_target};
 use crate::import::DecodedStructure;
 use crate::info::FailureDocument;
+use crate::registry::PackView;
 
 /// The document `cairn diff-blocks --format json` prints for a lift it compares.
 #[derive(Debug, Serialize)]
@@ -165,8 +167,12 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(refusal) => return refused(findings, DiffBlocksRefusal::Backend(refusal)),
     };
     let build = |text: &str| build_candidate(text, edition, target);
+    let units = compared_units(structure);
     let report = diff(&DiffInput {
-        structure: structure.bodies(),
+        structure: StructureBodies {
+            units: &units,
+            ..structure.bodies()
+        },
         source,
         module: &lowered.ir,
         built: &as_saved(edition, Cow::Borrowed(&lowered.block_ir)),
@@ -187,6 +193,44 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
             degraded,
         }),
     }
+}
+
+/// The grids of `structure` as the diff compares them: on Java, each entry with the default state
+/// the stamped target gives its block, which the game builds for a property the file leaves out.
+fn compared_units(structure: &DecodedStructure) -> Cow<'_, [GridUnit]> {
+    if structure.stamp.edition() == Edition::Bedrock {
+        return Cow::Borrowed(&structure.units);
+    }
+    let view = structure.registry();
+    Cow::Owned(
+        structure
+            .units
+            .iter()
+            .map(|unit| GridUnit {
+                name: unit.name.clone(),
+                grid: defaulted(&unit.grid, &view),
+                corner: unit.corner,
+                comment: unit.comment.clone(),
+            })
+            .collect(),
+    )
+}
+
+/// `grid` with each entry given the default state `view` gives its block, where it gives one.
+fn defaulted(grid: &BlockGrid, view: &PackView<'_>) -> BlockGrid {
+    let palette = grid
+        .palette()
+        .iter()
+        .map(|entry| GridEntry {
+            defaults: view
+                .default_state(&entry.state.id)
+                .cloned()
+                .unwrap_or_default(),
+            ..entry.clone()
+        })
+        .collect();
+    BlockGrid::new(grid.dims(), palette, grid.voxels().to_vec())
+        .expect("the grid's voxels fill its extents and index its palette")
 }
 
 /// A run that compares nothing, for `refusal`.

@@ -15,7 +15,8 @@ use crate::volume::{BlockVolume, StoredBlockEntity};
 /// The Bedrock ids the second layer holds where a block stands in water.
 const WATER_IDS: [&str; 2] = ["minecraft:water", "minecraft:flowing_water"];
 
-/// A Java volume as a grid: every state as the file stores it, which Java builds as written.
+/// A Java volume as a grid: every state as the file stores it, with no default, so an import writes
+/// each one.
 pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
     let palette = volume
         .palette()

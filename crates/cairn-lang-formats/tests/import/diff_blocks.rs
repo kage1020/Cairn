@@ -237,6 +237,88 @@ fn a_needed_state_bedrock_does_not_read_agrees_at_any_value_and_differs_left_out
     );
 }
 
+/// `block` as the one block of a 1x1 struct `s`.
+fn one_block(block: &str) -> String {
+    format!("struct s size=1x1\n  raw_block mat=minecraft:{block} at=0,0,0\n")
+}
+
+/// A state the report finds differs, as its key, the structure's value and the build's.
+type Differing = (String, Option<String>, Option<String>);
+
+/// The `state_accuracy` of `lift` against `structure`, with each state the report finds differs.
+fn state_differences(lift: &str, structure: &DecodedStructure) -> (f64, Vec<Differing>) {
+    let report = diff_blocks(lift, structure)
+        .outcome
+        .expect("the lift is compared")
+        .document
+        .report;
+    let states = report
+        .regions
+        .iter()
+        .flat_map(|region| &region.states)
+        .map(|s| (s.key.clone(), s.structure.clone(), s.built.clone()))
+        .collect();
+    (report.metrics.state_accuracy, states)
+}
+
+#[test]
+fn a_java_property_a_lift_leaves_out_is_compared_at_its_block_s_default_state() {
+    let turned = java_structure(&one_block(
+        "oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]",
+    ));
+    let at_default = java_structure(&one_block(
+        "oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]",
+    ));
+    let named = |key: &str, structure: &str, built: &str| {
+        (
+            key.to_owned(),
+            Some(structure.to_owned()),
+            Some(built.to_owned()),
+        )
+    };
+    assert_eq!(
+        [
+            state_differences(&one_block("oak_stairs"), &turned),
+            state_differences(&one_block("oak_stairs[facing=south,half=top]"), &turned),
+            state_differences(&one_block("oak_stairs"), &at_default),
+        ],
+        [
+            (
+                0.0,
+                vec![
+                    named("facing", "south", "north"),
+                    named("half", "top", "bottom")
+                ]
+            ),
+            (1.0, Vec::new()),
+            (1.0, Vec::new()),
+        ],
+    );
+}
+
+#[test]
+fn a_java_default_state_is_the_stamped_version_s() {
+    let sign = one_block("oak_sign[rotation=0]");
+    let bare = one_block("oak_sign");
+    assert_eq!(
+        [
+            state_differences(&bare, &written(&sign, Edition::Java, "1.21.4")),
+            state_differences(&bare, &written(&sign, Edition::Java, "26.3")),
+        ],
+        [
+            (1.0, Vec::new()),
+            (
+                0.0,
+                vec![(
+                    "rotation".to_owned(),
+                    Some("0".to_owned()),
+                    Some("8".to_owned())
+                )]
+            ),
+        ],
+    );
+}
+
 /// A stone box of 40 blocks with an item frame and a glow item frame lying on its floor.
 const FRAMED: &str = "theme t:\n  slot wall -> @stone\n\nstruct s size=4x4\n  floor mat_slot=wall\n  \
      walls height=2 mat_slot=wall\n  item_frame id=plain at=1,1,1 facing=up\n  item_frame id=lit \

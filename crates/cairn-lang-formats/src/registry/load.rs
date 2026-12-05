@@ -31,6 +31,7 @@ use super::constraints::{ConstraintIndex, ConstraintsCatalog, ConstraintsError};
 use super::data_versions::{
     BedrockTarget, DataVersionEntry, DataVersionTable, JavaTarget, UnsupportedTarget,
 };
+use super::defaults::{DefaultIndex, DefaultsError};
 use super::hash::pack_hash;
 use super::manifest::PackManifest;
 use super::materials::{MaterialsError, MaterialsIndex};
@@ -57,11 +58,21 @@ struct BuiltinFiles {
     paintings: &'static str,
     states: Option<&'static str>,
     sensitivity: Option<&'static str>,
+    defaults: Option<&'static str>,
 }
 
 macro_rules! builtin_files {
-    ($dir:literal) => {
-        builtin_files!($dir, None, None)
+    ($dir:literal, defaults) => {
+        builtin_files!(
+            $dir,
+            None,
+            None,
+            Some(include_str!(concat!(
+                "../../registry-data/",
+                $dir,
+                "/defaults.json"
+            )))
+        )
     };
     ($dir:literal, states) => {
         builtin_files!(
@@ -75,10 +86,11 @@ macro_rules! builtin_files {
                 "../../registry-data/",
                 $dir,
                 "/sensitivity.json"
-            )))
+            ))),
+            None
         )
     };
-    ($dir:literal, $states:expr, $sensitivity:expr) => {
+    ($dir:literal, $states:expr, $sensitivity:expr, $defaults:expr) => {
         BuiltinFiles {
             manifest: include_str!(concat!("../../registry-data/", $dir, "/pack.json")),
             data_versions: include_str!(concat!(
@@ -96,11 +108,12 @@ macro_rules! builtin_files {
             paintings: include_str!(concat!("../../registry-data/", $dir, "/paintings.json")),
             states: $states,
             sensitivity: $sensitivity,
+            defaults: $defaults,
         }
     };
 }
 
-const BUILTIN_JAVA: BuiltinFiles = builtin_files!("java");
+const BUILTIN_JAVA: BuiltinFiles = builtin_files!("java", defaults);
 const BUILTIN_BEDROCK: BuiltinFiles = builtin_files!("bedrock", states);
 
 /// The highest manifest `schema_version` this build reads.
@@ -134,6 +147,7 @@ pub struct RegistryPack {
     connections: ConnectionIndex,
     conductors: ConductorIndex,
     paintings: PaintingIndex,
+    defaults: DefaultIndex,
     bytes_hash: HashHex,
     source: PackSource,
 }
@@ -160,6 +174,7 @@ pub struct PackView<'a> {
     connections: &'a ConnectionIndex,
     conductors: &'a ConductorIndex,
     paintings: &'a PaintingIndex,
+    defaults: &'a DefaultIndex,
     /// The constraint catalog the view's checks read; `None` runs none.
     constraints: Option<&'a ConstraintIndex>,
     /// The target as a diagnostic names it, such as `"bedrock 1.21.60"` or `"bedrock"`.
@@ -606,6 +621,14 @@ impl<'a> PackView<'a> {
         (written != token.id).then_some(Respelling { written, through })
     }
 
+    /// The default state of the block `id` at the pinned version, each of its properties with the
+    /// value the game builds where a structure's palette entry leaves the property out; `None`
+    /// unpinned, on Bedrock, or where the pack gives `id` none there.
+    #[must_use]
+    pub fn default_state(&self, id: &str) -> Option<&'a IndexMap<String, String>> {
+        self.defaults.default_state(self.mc_version?, id)
+    }
+
     /// How `version` writes the canonical block `id` names when its table does not declare `id`.
     fn respelled_here(&self, version: &str, id: &str) -> Option<Respelled<'a>> {
         respelled_at(self.blocks, self.aliases, self.state_maps, version, id)
@@ -991,6 +1014,78 @@ pub enum RegistryError {
         #[from]
         source: ConductorsError,
     },
+    /// The pack's `defaults` component failed to validate.
+    #[error(transparent)]
+    Defaults {
+        /// The validation error.
+        #[from]
+        source: DefaultsError,
+    },
+    /// A Bedrock pack names a `defaults` component, though its state maps give its defaults.
+    #[error(
+        "registry pack names `defaults` for bedrock, whose state maps give each block's default \
+         state; only a java pack names one"
+    )]
+    DefaultsOnBedrock,
+    /// `defaults` lacks a table for a targetable version, or has one for a version not in the
+    /// table.
+    #[error(
+        "registry pack `defaults` and `data_versions` disagree: no table for [{missing}], and a table for unsupported [{extra}]"
+    )]
+    DefaultsVersionMismatch {
+        /// Versions only `data_versions` declares, comma-joined.
+        missing: String,
+        /// Versions only `defaults` describes, comma-joined.
+        extra: String,
+    },
+    /// `defaults` gives a default state to a block `blocks` does not declare at the version.
+    #[error(
+        "registry pack `defaults` gives `{id}` a default state, but `blocks` does not declare it at \
+         `{mc_version}`"
+    )]
+    DefaultsUnknownBlock {
+        /// The version.
+        mc_version: String,
+        /// The id.
+        id: String,
+    },
+    /// `defaults` gives a block a property, or a value of one, that `blocks` does not give it.
+    #[error(
+        "registry pack `defaults` gives `{id}` the default `{state}`, which `blocks` does not give \
+         it at `{mc_version}`"
+    )]
+    DefaultsUnknownState {
+        /// The version.
+        mc_version: String,
+        /// The id.
+        id: String,
+        /// The state, `property=value`.
+        state: String,
+    },
+    /// `defaults` leaves out a property `blocks` gives the block.
+    #[error(
+        "registry pack `defaults` gives `{id}` no default `{property}` at `{mc_version}`, though \
+         `blocks` gives it that property there; a default state holds every property of its block"
+    )]
+    DefaultsMissingProperty {
+        /// The version.
+        mc_version: String,
+        /// The id.
+        id: String,
+        /// The first property `blocks` gives the block that its default state leaves out.
+        property: String,
+    },
+    /// `defaults` gives no default state to a block that takes a property at the version.
+    #[error(
+        "registry pack `defaults` gives `{id}` no default state at `{mc_version}`, though `blocks` \
+         gives it properties there; every block that takes a property has one"
+    )]
+    DefaultsMissingBlock {
+        /// The version.
+        mc_version: String,
+        /// The id.
+        id: String,
+    },
     /// `conductors` lacks a table for a targetable version, or has one for a version not in the
     /// table.
     #[error(
@@ -1312,6 +1407,12 @@ impl RegistryPack {
         &self.paintings
     }
 
+    /// Each block's default state per version, empty without the component.
+    #[must_use]
+    pub fn defaults(&self) -> &DefaultIndex {
+        &self.defaults
+    }
+
     /// The pack hash the lockfile records as `inputs.registry_pack_hash`.
     #[must_use]
     pub fn bytes_hash(&self) -> &HashHex {
@@ -1495,6 +1596,7 @@ impl RegistryPack {
             connections: &self.connections,
             conductors: &self.conductors,
             paintings: &self.paintings,
+            defaults: &self.defaults,
             constraints: None,
             label: match mc_version {
                 Some(version) => format!("{} {version}", self.manifest.edition.as_str()),
@@ -1667,6 +1769,7 @@ enum Component {
     Connections,
     Conductors,
     Paintings,
+    Defaults,
 }
 
 impl Component {
@@ -1684,6 +1787,7 @@ impl Component {
             Component::Connections => "connections",
             Component::Conductors => "conductors",
             Component::Paintings => "paintings",
+            Component::Defaults => "defaults",
         };
         RegistryError::File {
             file: file.to_owned(),
@@ -1718,6 +1822,7 @@ impl ComponentSource for BuiltinFiles {
             Component::Connections => self.connections,
             Component::Conductors => self.conductors,
             Component::Paintings => self.paintings,
+            Component::Defaults => embedded(self.defaults, "defaults")?,
         }))
     }
 
@@ -1808,14 +1913,8 @@ fn load_pack(
     validate_meanings(&meanings, &blocks, states.as_ref())?;
     validate_material_canonicals(&materials, states.as_ref(), expected_edition)?;
     validate_states(states.as_ref(), &data_versions, &blocks, expected_edition)?;
-    let (connections, connections_text) = optional_component(
-        source,
-        Component::Connections,
-        manifest.files.connections.as_deref(),
-        ConnectionIndex::from_catalog,
-        ConnectionIndex::empty,
-    )?;
-    validate_connections(&connections, &data_versions, &blocks, expected_edition)?;
+    let (connections, connections_text) =
+        connection_tables(source, &manifest, &data_versions, &blocks)?;
     let (conductors, conductors_text) =
         conductor_tables(source, &manifest, &data_versions, &blocks, states.as_ref())?;
     let (paintings, paintings_text) = optional_component(
@@ -1825,6 +1924,7 @@ fn load_pack(
         |catalog| PaintingIndex::from_catalog(catalog, &data_versions),
         PaintingIndex::empty,
     )?;
+    let (defaults, defaults_text) = default_states(source, &manifest, &data_versions, &blocks)?;
 
     let bytes_hash = texts_hash(
         &manifest_text,
@@ -1840,6 +1940,7 @@ fn load_pack(
             (&manifest.files.connections, &connections_text),
             (&manifest.files.conductors, &conductors_text),
             (&manifest.files.paintings, &paintings_text),
+            (&manifest.files.defaults, &defaults_text),
         ],
     );
     Ok(RegistryPack {
@@ -1854,6 +1955,7 @@ fn load_pack(
         connections,
         conductors,
         paintings,
+        defaults,
         bytes_hash,
         source: source.provenance(),
     })
@@ -2075,6 +2177,24 @@ fn validate_states_cover_versions(
     }
 }
 
+/// The pack's connection tables and their text.
+fn connection_tables<'s>(
+    source: &'s impl ComponentSource,
+    manifest: &PackManifest,
+    data_versions: &DataVersionTable,
+    blocks: &BlocksIndex,
+) -> Result<(ConnectionIndex, ComponentText<'s>), RegistryError> {
+    let (connections, text) = optional_component(
+        source,
+        Component::Connections,
+        manifest.files.connections.as_deref(),
+        ConnectionIndex::from_catalog,
+        ConnectionIndex::empty,
+    )?;
+    validate_connections(&connections, data_versions, blocks, manifest.edition)?;
+    Ok((connections, text))
+}
+
 /// Refuses connection tables that miss a targetable version or describe one `data_versions` lacks,
 /// and, on Java, a block a version's `blocks` does not declare.
 fn validate_connections(
@@ -2243,6 +2363,102 @@ fn validate_conductors(
     Ok(())
 }
 
+/// The pack's default states and their text.
+fn default_states<'s>(
+    source: &'s impl ComponentSource,
+    manifest: &PackManifest,
+    data_versions: &DataVersionTable,
+    blocks: &BlocksIndex,
+) -> Result<(DefaultIndex, ComponentText<'s>), RegistryError> {
+    let (defaults, text) = optional_component(
+        source,
+        Component::Defaults,
+        manifest.files.defaults.as_deref(),
+        DefaultIndex::from_catalog,
+        DefaultIndex::empty,
+    )?;
+    validate_defaults(&defaults, data_versions, blocks)?;
+    Ok((defaults, text))
+}
+
+/// Refuses default states that miss a targetable version or describe one `data_versions` lacks,
+/// and, checked against `blocks`, a block the version does not declare, a property or value it
+/// does not give the block, and a property of a block, or a block that takes one, given no default.
+fn validate_defaults(
+    defaults: &DefaultIndex,
+    data_versions: &DataVersionTable,
+    blocks: &BlocksIndex,
+) -> Result<(), RegistryError> {
+    if defaults.is_empty() {
+        return Ok(());
+    }
+    let missing: Vec<&str> = data_versions
+        .versions
+        .iter()
+        .filter(|e| e.targetable && defaults.states_at(&e.mc_version).is_none())
+        .map(|e| e.mc_version.as_str())
+        .collect();
+    let extra: Vec<&str> = defaults
+        .versions()
+        .filter(|v| !data_versions.versions.iter().any(|e| e.mc_version == *v))
+        .collect();
+    if !missing.is_empty() || !extra.is_empty() {
+        return Err(RegistryError::DefaultsVersionMismatch {
+            missing: missing.join(", "),
+            extra: extra.join(", "),
+        });
+    }
+    for version in defaults.versions() {
+        let Some(ids) = blocks.ids_for(version) else {
+            continue;
+        };
+        let described = defaults
+            .states_at(version)
+            .expect("a version the index lists has a table");
+        for (id, state) in described {
+            let (mc_version, id) = (version.to_owned(), id.to_owned());
+            if !contains(ids, &id) {
+                return Err(RegistryError::DefaultsUnknownBlock { mc_version, id });
+            }
+            let domain = blocks
+                .states_of(version, &id)
+                .map_or_else(Domain::new, domain_of);
+            if let Some((key, value)) = state.iter().find(|(key, value)| {
+                domain
+                    .get(*key)
+                    .is_none_or(|values| !values.contains(value))
+            }) {
+                let state = format!("{key}={value}");
+                return Err(RegistryError::DefaultsUnknownState {
+                    mc_version,
+                    id,
+                    state,
+                });
+            }
+            if let Some(property) = domain.keys().find(|key| !state.contains_key(*key)) {
+                let property = property.clone();
+                return Err(RegistryError::DefaultsMissingProperty {
+                    mc_version,
+                    id,
+                    property,
+                });
+            }
+        }
+        if let Some(id) = ids.iter().find(|id| {
+            defaults.default_state(version, id).is_none()
+                && blocks
+                    .states_of(version, id)
+                    .is_some_and(|states| !states.is_empty())
+        }) {
+            return Err(RegistryError::DefaultsMissingBlock {
+                mc_version: version.to_owned(),
+                id: id.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Refuses a materials override naming a version `data_versions` lacks, which would never fire.
 fn validate_material_overrides(
     materials: &MaterialsIndex,
@@ -2377,6 +2593,9 @@ fn validate_manifest(manifest: &PackManifest, expected: Edition) -> Result<(), R
     let maps_states = manifest.files.states.is_some() || manifest.files.sensitivity.is_some();
     if expected == Edition::Java && maps_states {
         return Err(RegistryError::StatesOnJava);
+    }
+    if expected == Edition::Bedrock && manifest.files.defaults.is_some() {
+        return Err(RegistryError::DefaultsOnBedrock);
     }
     Ok(())
 }
