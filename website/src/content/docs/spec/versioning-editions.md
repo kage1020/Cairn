@@ -1449,6 +1449,14 @@ Across editions it names no member, since two editions' versions are not ordered
 other. A lock whose version the edition's table cannot place has every sensitive member named, since
 where it stood cannot be told.
 
+A lock whose `verified` is `false` names a target nothing verified, so
+`W_PREVIOUSLY_VERIFIED_TARGET` words it as [the `verified target` row](#the-verified-target-row)
+does:
+
+```text
+W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), now 1.21.4/4189.
+```
+
 ## 10.7 Java / Bedrock portability
 
 Derivation rules are edition-specific: **`intent_state` is neutral, and the blocks it resolves to
