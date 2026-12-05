@@ -36,12 +36,7 @@ pub(super) fn resolve_site_placements(
 
     let def_names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
     let theme_names: Vec<String> = ctx.themes.keys().cloned().collect();
-    let declared: Vec<(&str, &Span)> = site
-        .placements
-        .iter()
-        .filter(|member| matches!(member.role, MemberRole::Place))
-        .filter_map(|member| Some((member.id.as_deref()?, &member.span)))
-        .collect();
+    let declared = declared_rows(site);
 
     for member in &site.placements {
         if matches!(member.role, MemberRole::Connect) {
@@ -149,6 +144,15 @@ pub(super) fn resolve_site_placements(
 
 /// The `id=` each `place` row of a site writes, with its row, in source order.
 type DeclaredRows<'a> = [(&'a str, &'a Span)];
+
+/// The [`DeclaredRows`] of `site`.
+fn declared_rows(site: &SiteIr) -> Vec<(&str, &Span)> {
+    site.placements
+        .iter()
+        .filter(|member| matches!(member.role, MemberRole::Place))
+        .filter_map(|member| Some((member.id.as_deref()?, &member.span)))
+        .collect()
+}
 
 /// Whether the row's origin selector is usable; on `false` at least one finding was pushed.
 fn validate_place_origin(
