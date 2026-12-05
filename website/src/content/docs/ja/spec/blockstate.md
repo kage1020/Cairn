@@ -119,5 +119,5 @@ lowering は、組み上げる block-array の隣に、各メンバーの `resol
 ```
 fill fluid=water kind=source from=1,1,1 to=5,3,5    # 重なったフェンス・階段・看板は自動で waterlogged になる
 trapdoor id=shutter at=inside.front offset=2 y=2 waterlogged=false  # 水槽の中の空気の窓
-water id=stream from=.. flow=east level=4
+water id=stream from=1,1,1 flow=east level=4
 ```

@@ -9,8 +9,8 @@ use cairn_lang_formats::bedrock_structure::{
 };
 use cairn_lang_formats::data_version::{BedrockTarget, resolve_bedrock_target};
 use cairn_lang_formats::volume::StoredBlockEntity;
-use cairn_lang_nbt::NbtReadError;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
+use cairn_lang_nbt::{CompoundStream, NbtReadError, stream_bedrock_uncompressed};
 
 use crate::common::{comparator_array, examples, latest, lower_example, states_for};
 
@@ -31,13 +31,34 @@ fn structure_mut(root: &mut Compound) -> &mut Compound {
     }
 }
 
-fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
-    match structure_mut(root).entries.get_mut("block_indices") {
-        Some(Tag::List(layers)) => match &mut layers.items[layer] {
-            Tag::List(items) => &mut items.items,
-            other => panic!("a layer is not a list: {other:?}"),
+fn default_mut(root: &mut Compound) -> &mut Compound {
+    match structure_mut(root).entries.get_mut("palette") {
+        Some(Tag::Compound(palette)) => match palette.entries.get_mut("default") {
+            Some(Tag::Compound(default)) => default,
+            other => panic!("`default` is not a compound: {other:?}"),
         },
+        other => panic!("`palette` is not a compound: {other:?}"),
+    }
+}
+
+fn block_palette_mut(root: &mut Compound) -> &mut List {
+    match default_mut(root).entries.get_mut("block_palette") {
+        Some(Tag::List(entries)) => entries,
+        other => panic!("`block_palette` is not a list: {other:?}"),
+    }
+}
+
+fn layers_mut(root: &mut Compound) -> &mut List {
+    match structure_mut(root).entries.get_mut("block_indices") {
+        Some(Tag::List(layers)) => layers,
         other => panic!("`block_indices` is not a list: {other:?}"),
+    }
+}
+
+fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
+    match &mut layers_mut(root).items[layer] {
+        Tag::List(items) => &mut items.items,
+        other => panic!("a layer is not a list: {other:?}"),
     }
 }
 
@@ -177,24 +198,56 @@ fn a_layer_or_index_the_structure_cannot_hold_is_refused() {
     layer_mut(&mut short, 1).push(Tag::Int(-1));
     let mut past = one_stone();
     layer_mut(&mut past, 0)[0] = Tag::Int(5);
-    let mut version = one_stone();
-    version.insert("format_version", Tag::Int(2));
+    let mut below = one_stone();
+    layer_mut(&mut below, 1)[0] = Tag::Int(-2);
+    let palette_of = |len: usize| {
+        let mut root = one_stone();
+        let entries = block_palette_mut(&mut root);
+        entries.items.truncate(len);
+        if entries.items.is_empty() {
+            *entries = List::empty();
+        }
+        root
+    };
+    let format_version = |version: i32| {
+        let mut root = one_stone();
+        root.insert("format_version", Tag::Int(version));
+        root
+    };
     let mut huge = one_stone();
     huge.insert("size", Tag::List(List::of_ints([300, 300, 300])));
-    let refused: Vec<String> = [short, past, version, huge]
-        .iter()
-        .map(|root| {
-            read_mcstructure(bytes(root).as_slice())
-                .expect_err("refused")
-                .to_string()
-        })
-        .collect();
+    let refused: Vec<String> = [
+        short,
+        past,
+        below,
+        palette_of(1),
+        palette_of(0),
+        format_version(2),
+        format_version(0),
+        huge,
+    ]
+    .iter()
+    .map(|root| {
+        read_mcstructure(bytes(root).as_slice())
+            .expect_err("refused")
+            .to_string()
+    })
+    .collect();
     assert_eq!(
         refused,
         [
             "`block_indices[1]` holds 2 indices; the structure's voxels need 1",
-            "`block_indices[0]` has palette index 5 at voxel 0, past the palette's 2 entries",
-            "`.mcstructure` `format_version` 2 is not one this reader reads (1)",
+            "`block_indices[0]` has palette index 5 at voxel 0, past the palette's end; an index \
+             is -1, a structure void, or 0 to 1, one of the palette's 2 entries",
+            "`block_indices[1]` has palette index -2 at voxel 0, below -1; an index is -1, a \
+             structure void, or 0 to 1, one of the palette's 2 entries",
+            "`block_indices[0]` has palette index 1 at voxel 0, past the palette's end; an index \
+             is -1, a structure void, or 0, the palette's one entry",
+            "`block_indices[0]` has palette index 1 at voxel 0, past the palette's end; the \
+             palette is empty, so an index is -1, a structure void",
+            "`.mcstructure` `format_version` 2 is newer than this reader reads (1); a newer \
+             `cairn` may read it",
+            "`.mcstructure` `format_version` 0 is not one this reader reads (1)",
             "the structure holds 27000000 voxels, past the 16777216 a block array may hold",
         ]
     );
@@ -211,30 +264,37 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         .entries
         .shift_remove("palette");
     let mut one_layer = one_stone();
-    if let Some(Tag::List(layers)) = structure_mut(&mut one_layer)
-        .entries
-        .get_mut("block_indices")
-    {
-        layers.items.pop();
-    }
+    layers_mut(&mut one_layer).items.pop();
     let mut nameless = one_stone();
-    if let Some(Tag::Compound(palette)) = structure_mut(&mut nameless).entries.get_mut("palette")
-        && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-    {
-        let mut entry = Compound::new();
-        entry.insert("states", Tag::Compound(Compound::new()));
-        default.insert("block_palette", Tag::List(List::of_compounds(vec![entry])));
-    }
-    let mut stray = one_stone();
-    if let Some(Tag::Compound(palette)) = structure_mut(&mut stray).entries.get_mut("palette")
-        && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-    {
+    let mut entry = Compound::new();
+    entry.insert("states", Tag::Compound(Compound::new()));
+    default_mut(&mut nameless).insert("block_palette", Tag::List(List::of_compounds(vec![entry])));
+    let with_position_data = |data: Tag| {
+        let mut root = one_stone();
+        default_mut(&mut root).insert("block_position_data", data);
+        root
+    };
+    let one_entry = |key: &str, entry: Tag| {
         let mut data = Compound::new();
-        data.insert("7", Tag::Compound(Compound::new()));
-        default.insert("block_position_data", Tag::Compound(data));
-    }
+        data.insert(key, entry);
+        with_position_data(Tag::Compound(data))
+    };
+    let stray = one_entry("7", Tag::Compound(Compound::new()));
+    let listed = with_position_data(Tag::List(List::of_compounds(vec![Compound::new()])));
+    let valued = with_position_data(Tag::Int(0));
+    let listed_entry = one_entry("0", Tag::List(List::of_ints([1, 2])));
+    let valued_entry = one_entry("0", Tag::Byte(1));
     let refused: Vec<(String, &str)> = [
-        no_version, short_size, no_palette, one_layer, nameless, stray,
+        no_version,
+        short_size,
+        no_palette,
+        one_layer,
+        nameless,
+        stray,
+        listed,
+        valued,
+        listed_entry,
+        valued_entry,
     ]
     .iter()
     .map(|root| match read_mcstructure(bytes(root).as_slice()) {
@@ -259,6 +319,22 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
             (
                 "structure.palette.default.block_position_data.7".to_owned(),
                 "keyed by a voxel's index, in decimal as the game writes it"
+            ),
+            (
+                "structure.palette.default.block_position_data".to_owned(),
+                "a compound"
+            ),
+            (
+                "structure.palette.default.block_position_data".to_owned(),
+                "a compound"
+            ),
+            (
+                "structure.palette.default.block_position_data.0".to_owned(),
+                "a compound"
+            ),
+            (
+                "structure.palette.default.block_position_data.0".to_owned(),
+                "a compound"
             ),
         ]
     );
@@ -304,14 +380,100 @@ fn input_past_the_root_is_refused() {
 /// [`one_stone`] with `block_position_data` holding `entry` under `key`.
 fn one_stone_with_position_data(key: &str, entry: Compound) -> Compound {
     let mut root = one_stone();
-    if let Some(Tag::Compound(palette)) = structure_mut(&mut root).entries.get_mut("palette")
-        && let Some(Tag::Compound(default)) = palette.entries.get_mut("default")
-    {
-        let mut data = Compound::new();
-        data.insert(key, Tag::Compound(entry));
-        default.insert("block_position_data", Tag::Compound(data));
-    }
+    let mut data = Compound::new();
+    data.insert(key, Tag::Compound(entry));
+    default_mut(&mut root).insert("block_position_data", Tag::Compound(data));
     root
+}
+
+/// The bytes of [`one_stone`] with `block_position_data` holding `entries` in order, a key given
+/// twice stored twice.
+fn one_stone_storing_position_data(entries: &[(&str, Tag)]) -> Vec<u8> {
+    let stone = one_stone();
+    let with_entries = |default: &Compound, stream: &mut CompoundStream<'_, Vec<u8>>| {
+        for (name, tag) in &default.entries {
+            stream.tag(name, tag)?;
+        }
+        stream.compound("block_position_data", |data| {
+            entries
+                .iter()
+                .try_for_each(|(key, entry)| data.tag(key, entry))
+        })
+    };
+    let mut bytes = Vec::new();
+    stream_bedrock_uncompressed(&mut bytes, "", |root| {
+        for (name, tag) in &stone.entries {
+            let Tag::Compound(structure) = tag else {
+                root.tag(name, tag)?;
+                continue;
+            };
+            root.compound(name, |root| {
+                for (name, tag) in &structure.entries {
+                    let Tag::Compound(palettes) = tag else {
+                        root.tag(name, tag)?;
+                        continue;
+                    };
+                    root.compound(name, |root| {
+                        palettes.entries.iter().try_for_each(|(name, tag)| {
+                            let Tag::Compound(default) = tag else {
+                                return root.tag(name, tag);
+                            };
+                            root.compound(name, |root| with_entries(default, root))
+                        })
+                    })?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })
+    .expect("the root writes");
+    bytes
+}
+
+#[test]
+fn a_position_key_stored_twice_is_refused() {
+    let mut chest = Compound::new();
+    chest.insert("id", Tag::String("Chest".to_owned()));
+    let mut entry = Compound::new();
+    entry.insert("block_entity_data", Tag::Compound(chest));
+    let entry = Tag::Compound(entry);
+    let mut ticks = Compound::new();
+    ticks.insert("tick_queue_data", Tag::List(List::of_compounds(Vec::new())));
+    let ticks = Tag::Compound(ticks);
+    let once =
+        read_mcstructure(one_stone_storing_position_data(&[("0", entry.clone())]).as_slice())
+            .expect("the file reads");
+    assert_eq!(
+        once.volume.block_entities(),
+        [StoredBlockEntity {
+            pos: (0, 0, 0),
+            id: "Chest".to_owned(),
+            data: Compound::new(),
+        }]
+    );
+    // Only block entities, only ticks, and a second entry that is no compound.
+    for stored in [
+        [("0", entry.clone()), ("0", entry)],
+        [("0", ticks.clone()), ("0", ticks.clone())],
+        [("0", ticks), ("0", Tag::Byte(0))],
+    ] {
+        let err = read_mcstructure(one_stone_storing_position_data(&stored).as_slice())
+            .expect_err("the key is stored twice");
+        assert!(
+            matches!(
+                &err,
+                McStructureReadError::StoredTwice { path }
+                    if path == "structure.palette.default.block_position_data.0"
+            ),
+            "for {stored:?}, got {err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "`structure.palette.default.block_position_data.0` is stored twice, where a compound \
+             holds each name once"
+        );
+    }
 }
 
 #[test]

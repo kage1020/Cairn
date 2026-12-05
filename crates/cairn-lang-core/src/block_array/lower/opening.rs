@@ -7,8 +7,8 @@ use crate::intent::{Member, MemberRole};
 
 use crate::block_array::BlockState;
 use crate::block_array::args::{
-    NonNegRead, UnreadArgument, diag_deferred_member_noted, diag_deferred_member_reason,
-    diag_invalid_member, ident_or_ignore, nonneg_int_or_refuse, read_or_ignore,
+    NonNegRead, UnreadArgument, diag_deferred_member_noted, diag_invalid_member, ident_or_ignore,
+    nonneg_int_or_refuse, read_or_ignore,
 };
 use crate::block_array::openings::{
     DOOR_HEIGHT, WallSide, WindowArgs, door_base_row, door_column, read_window_args, wall_length,
@@ -541,18 +541,23 @@ fn series_mirror_deferral(
     match sym {
         Some(false) => None,
         Some(true) => Some((
-            diag_deferred_member_reason(
+            diag_deferred_member_noted(
                 member,
                 "window with both `repeat=` and `sym=true` is not yet supported",
+                "mirroring a `repeat=` series is reserved for a later extension; write \
+                 `sym=false` to cut the series unmirrored, or one `window` line with `sym=true` \
+                 for each window of it",
             ),
             WindowPlan::Refused,
         )),
         None => Some((
-            diag_deferred_member_reason(
+            diag_deferred_member_noted(
                 member,
                 "window with `repeat=` greater than 1 is not cut while its `sym=` is unreadable: \
                  `sym=true` with such a `repeat=` is not yet supported, and `sym=false` is not \
                  what was written",
+                "write `sym=false` to cut the series unmirrored; mirroring a `repeat=` series is \
+                 reserved for a later extension",
             ),
             WindowPlan::RefusedForUnreadSym,
         )),

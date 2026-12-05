@@ -294,7 +294,7 @@ fn a_guard_elsewhere_leaves_an_unguarded_lines_unpinned_verdict_as_it_was() {
             "t",
             (
                 "E_UNRESOLVED_SLOT",
-                "`mat_slot=nope` is not declared in theme `t_java`",
+                "`mat_slot=nope` is not declared in any variant of theme `t`",
             ),
         ),
     ];
