@@ -57,9 +57,7 @@ pub(super) fn edit_ripples(
         let touching: Vec<&EditIr> = edits
             .iter()
             .filter(|edit| {
-                body.is_some_and(|lines| {
-                    edit.changed.iter().any(|span| lines.contains(&span.start))
-                })
+                body.is_some_and(|lines| edit.set_on.iter().any(|span| lines.contains(&span.start)))
             })
             .collect();
         let empty = BTreeMap::new();
@@ -195,7 +193,7 @@ fn ripple(
     }];
     notes.extend(touching.iter().map(|edit| DiagnosticNote {
         span: Some(edit.span.clone()),
-        message: "this edit changes a member of the same body".to_owned(),
+        message: "this edit sets a key of a member of the same body".to_owned(),
     }));
     notes.push(DiagnosticNote {
         span: None,

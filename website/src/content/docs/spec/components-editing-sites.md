@@ -243,9 +243,9 @@ a `use=` that names no def or a block id the target does not have. It points at 
 edit's line, and is reported once however many members the edit selects. A finding that refuses a
 member, such as the `E_INVALID_MEMBER` of a value the member does not take or of a member the edit
 leaves unbuildable, judges the member as the edits leave it: an `offset=` that fits one wall can run
-past another. It is reported on the line of each member it refuses, with a note at each edit
-that set a key of that member. An edit none of whose keys is applied sets none, and draws no such
-note.
+past another. It is reported on the line of each member it refuses. Any finding on the line of a
+member carries a note at each edit that set a key of that member; an edit none of whose keys is
+applied sets none, and draws no such note.
 
 **What an edit may set.** An edit sets the keys a line of its keyword takes, and the keys a `theme`
 selector of that keyword matches on ([Lint §11.3](/spec/lint/#113-error-vs-warning)), apart from
@@ -260,9 +260,9 @@ member's `id=` is written on its own line.
 finding lists the addresses the members of its keyword carry. An edit that names a keyword that is
 not a member keyword, as its selector's or at any step of its address, is `E_UNKNOWN_KEYWORD` alone.
 A line refused for standing under an `@edition` guard (`E_SEMANTIC_IN_EDITION_GUARD`) is no member,
-since no build reads it. An edit that selects no member, but would select that line or one that goes
-with it were the line written outside the guard, is not `E_EDIT_UNMATCHED`: the repair is on the
-refused line, and its finding carries a note at the edit.
+since no build reads it. An edit that selects no member, but would select that line or one indented
+under it were every guard's lines written outside it, is not `E_EDIT_UNMATCHED`: the repair is on
+the refused line, and its finding carries a note at the edit.
 
 **Edit stability.** Editing at the level of a concept, such as "make only the second-floor windows
 arched", must be possible without breaking the whole. An edit's AST diff looks only at what a line
@@ -281,7 +281,7 @@ compares the cells of every member no edit selected, matched by its line. A memb
 selects counts as selected, since it moves with that member, as the windows of a `level` do when an
 edit sets the level's `y=`. Such a member is reported once per structure when one of its cells holds
 another state with the edits than without them, or when it holds a cell in one build and not in the
-other. The finding names the first such cell in block-array order and the edits that changed a
+other. The finding names the first such cell in block-array order and the edits that set a key of a
 member of that body. A cell a selected member holds in either build is left out, since what stands
 there is the edit's own doing. An edit that changes the box a body builds into moves every other
 member's cells with it, as a roof's `overhang=` widens the box on each side alike, so the written

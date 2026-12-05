@@ -351,7 +351,7 @@ fn a_finding_of_check_on_an_edited_member_line_notes_the_edit() {
             "`walls` has no `mat_slot=`, so it paints nothing",
             &[
                 "add `mat_slot=NAME` to the `walls`, naming a slot the applied theme declares",
-                "this edit changes this member",
+                "this edit sets a key of this member",
             ],
         )],
     );
@@ -376,7 +376,7 @@ fn an_edit_that_sets_no_key_of_a_member_is_not_noted_on_its_line() {
                 "`walls` has no `mat_slot=`, so it paints nothing",
                 &[
                     "add `mat_slot=NAME` to the `walls`, naming a slot the applied theme declares",
-                    "this edit changes this member",
+                    "this edit sets a key of this member",
                 ],
             ),
             finding(
@@ -394,6 +394,40 @@ fn an_edit_that_sets_no_key_of_a_member_is_not_noted_on_its_line() {
     assert_eq!(
         edit.map(|span| &src[span]),
         Some("edit walls[0] set height=4")
+    );
+}
+
+#[test]
+fn an_edit_that_sets_one_of_its_keys_on_a_member_is_noted_on_its_line() {
+    let src = source("edit walls[0] set height=4 id=w\n").replace("walls mat_slot=wall", "walls");
+    let found = diagnose(&src);
+    assert_eq!(
+        self::found(&src),
+        [
+            finding(
+                "E_MISSING_MATERIAL",
+                "walls height=3",
+                "`walls` has no `mat_slot=`, so it paints nothing",
+                &[
+                    "add `mat_slot=NAME` to the `walls`, naming a slot the applied theme declares",
+                    "this edit sets a key of this member",
+                ],
+            ),
+            finding(
+                "E_EDIT_UNKNOWN_KEY",
+                "w",
+                "an edit does not set `id=`",
+                &[
+                    "an `id=` is what edits and references name a member by, so it is written on \
+                   the member's own line: move it there"
+                ],
+            ),
+        ],
+    );
+    let edit = found[0].notes.last().and_then(|note| note.span.clone());
+    assert_eq!(
+        edit.map(|span| &src[span]),
+        Some("edit walls[0] set height=4 id=w")
     );
 }
 

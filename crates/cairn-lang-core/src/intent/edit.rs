@@ -29,11 +29,11 @@ pub struct EditIr {
     pub selected: Vec<Span>,
     /// The lines of the selected members it set at least one key on.
     #[serde(skip)]
-    pub(crate) changed: Vec<Span>,
+    pub(crate) set_on: Vec<Span>,
     /// When it selects no member, each line refused under an `@edition` guard that takes along a
-    /// member it would select outside the guard.
+    /// member it would select were every guard's lines written outside it.
     #[serde(skip)]
-    pub(crate) refused: Vec<Span>,
+    pub(crate) refused_lines: Vec<Span>,
     /// Byte range of the whole line.
     #[serde(skip)]
     pub span: Span,
@@ -50,30 +50,30 @@ pub(super) fn apply_edits(module: &mut IntentModule, edits: &[Edit]) {
         let selected = select(&as_written, &edit.target);
         let set = args_to_map(&edit.set);
         let lines: HashSet<usize> = selected.iter().map(|span| span.start).collect();
-        let mut changed = Vec::new();
+        let mut set_on = Vec::new();
         for members in module
             .structs
             .iter_mut()
             .map(|s| &mut s.members)
             .chain(module.defs.iter_mut().map(|d| &mut d.members))
         {
-            apply_to(members, &lines, &set, &widened, &mut changed);
+            apply_to(members, &lines, &set, &widened, &mut set_on);
         }
         module.edits.push(EditIr {
             target: edit.target.clone(),
             set,
             selected,
-            changed,
-            refused: Vec::new(),
+            set_on,
+            refused_lines: Vec::new(),
             span: edit.span.clone(),
         });
     }
     module.as_written = Some(Box::new(as_written));
 }
 
-/// Give each edit of `module` that selects no member the refused lines that go with a member it
+/// Give each edit of `module` that selects no member the refused lines that take along a member it
 /// selects in `unguarded`, the items with every guard's lines in the guard's place; `refusals`
-/// maps a member's line start to the refused line it goes with.
+/// maps a member's line start to the refused line that takes it along.
 pub(super) fn select_refused(
     module: &mut IntentModule,
     unguarded: &IntentModule,
@@ -86,9 +86,9 @@ pub(super) fn select_refused(
     {
         for line in select(unguarded, &edit.target) {
             if let Some(refusal) = refusals.get(&line.start)
-                && !edit.refused.contains(refusal)
+                && !edit.refused_lines.contains(refusal)
             {
-                edit.refused.push(refusal.clone());
+                edit.refused_lines.push(refusal.clone());
             }
         }
     }
@@ -162,14 +162,14 @@ fn select_in(members: &[Member], levels: &[&str], matcher: &Matcher<'_>, out: &m
     }
 }
 
-/// Set each key of `set` an edit may set on each of `members` whose line is one of `lines`, adding
-/// to `changed` the line of each member it sets one on.
+/// Set each key of `set` an edit may set on each of `members` whose line is one of `lines`, and on
+/// each member under them, adding to `set_on` the line of each member it sets one on.
 fn apply_to(
     members: &mut [Member],
     lines: &HashSet<usize>,
     set: &IndexMap<String, ValueWithSpan>,
     widened: &SelectorKeys<'_>,
-    changed: &mut Vec<Span>,
+    set_on: &mut Vec<Span>,
 ) {
     for member in members {
         if lines.contains(&member.span.start) {
@@ -181,10 +181,10 @@ fn apply_to(
                 }
             }
             if applied {
-                changed.push(member.span.clone());
+                set_on.push(member.span.clone());
             }
         }
-        apply_to(&mut member.children.members, lines, set, widened, changed);
+        apply_to(&mut member.children.members, lines, set, widened, set_on);
     }
 }
 

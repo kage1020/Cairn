@@ -271,7 +271,7 @@ fn push_statement(stmt: &Statement, out: &mut MemberBody) {
             bound: *bound,
             span: span.clone(),
         }),
-        // The guard's lines join the body it stands in, but `check` alone reads a refused one.
+        // The guard's lines join the body it stands in, except a refused one, which no build reads.
         Statement::EditionGuard {
             edition, children, ..
         } => {

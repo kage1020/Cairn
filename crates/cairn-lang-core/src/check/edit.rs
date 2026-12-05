@@ -24,7 +24,7 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
         }
         let role = role_of(edit.target.keyword());
         // A line refused under a guard draws its own finding, which notes the edit.
-        if edit.selected.is_empty() && edit.refused.is_empty() {
+        if edit.selected.is_empty() && edit.refused_lines.is_empty() {
             sink.push(unmatched(ir, edit, &role));
         }
         let refused: Vec<&String> = edit

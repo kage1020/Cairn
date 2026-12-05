@@ -44,7 +44,7 @@ pub(crate) fn windows_device_name_note(subject: &str, noun: &str, name: &str) ->
     )
 }
 
-/// Render a `KEYWORD[attrs]` selector as the source spells it, attributes in source order.
+/// Render a `KEYWORD[attrs]` selector from its attributes, one value per key, in source order.
 pub(crate) fn selector_text(keyword: &str, attrs: &IndexMap<String, ValueWithSpan>) -> String {
     bracketed(
         keyword,

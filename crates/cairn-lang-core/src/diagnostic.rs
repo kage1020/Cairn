@@ -687,7 +687,7 @@ pub(crate) fn note_edits(diagnostics: &mut [Diagnostic], edited: &[(Span, Span)]
             if *line == d.span {
                 d.notes.push(DiagnosticNote {
                     span: Some(edit.clone()),
-                    message: "this edit changes this member".to_owned(),
+                    message: "this edit sets a key of this member".to_owned(),
                 });
             }
         }

@@ -23,7 +23,7 @@ use crate::error::Span;
 
 pub use self::edit::EditIr;
 pub(crate) use self::edit::{edit_may_set, names_an_unknown_keyword};
-pub(crate) use self::guard::{guarded_lines, is_escape_hatch_line, refused_under_guard};
+pub(crate) use self::guard::{RefusedLine, guarded_lines, refused_lines, refused_under_guard};
 pub use self::keyword_table::{
     Actuator, BindingKey, MemberRole, SENSOR_HOSTS, SelectorArm, SelectorAxis, SelectorValue,
     UNIVERSAL_ARGUMENTS, Unread, UnreadArgument, known_keywords, role_of,
@@ -108,7 +108,7 @@ impl IntentModule {
         self.edits
             .iter()
             .flat_map(|edit| {
-                edit.changed
+                edit.set_on
                     .iter()
                     .map(|line| (line.clone(), edit.span.clone()))
             })

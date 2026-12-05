@@ -5,10 +5,8 @@
 
 use crate::ast::{Item, Module, Statement, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
-use crate::edition::Edition;
-use crate::error::Span;
 use crate::intent::{
-    BodyKind, EditIr, IntentModule, Member, MemberRole, is_escape_hatch_line, role_of,
+    BodyKind, EditIr, IntentModule, Member, MemberRole, RefusedLine, refused_lines,
 };
 
 use super::DiagnosticSink;
@@ -17,7 +15,9 @@ pub(super) fn run(module: &Module, ir: &IntentModule, sink: &mut DiagnosticSink)
     for item in &module.items {
         match item {
             Item::Struct { body, .. } | Item::Def { body, .. } | Item::Site { body, .. } => {
-                walk(body, &ir.edits, sink);
+                for refused in refused_lines(body) {
+                    sink.push(refusal(&refused, &ir.edits));
+                }
             }
             Item::Theme { .. } => {}
         }
@@ -75,79 +75,20 @@ fn unguarded_nbt(
     }
 }
 
-fn walk(body: &[Statement], edits: &[EditIr], sink: &mut DiagnosticSink) {
-    for statement in body {
-        match statement {
-            Statement::EditionGuard {
-                edition,
-                children,
-                span,
-            } => {
-                for line in children {
-                    check_guarded(line, *edition, span, edits, sink);
-                }
-            }
-            Statement::Generic { children, .. } => walk(children, edits, sink),
-            Statement::Logic { .. }
-            | Statement::UnboundLogic { .. }
-            | Statement::AssertTruth { .. }
-            | Statement::AssertAlways { .. }
-            | Statement::AssertLatency { .. } => {}
-        }
-    }
-}
-
-/// One finding per refused line, whatever is indented under it, noting each of `edits` that
-/// selects nothing else and would select what goes with the line outside the guard.
-fn check_guarded(
-    line: &Statement,
-    edition: Edition,
-    guard: &Span,
-    edits: &[EditIr],
-    sink: &mut DiagnosticSink,
-) {
-    let what = match line {
-        Statement::Generic {
-            keyword,
-            args,
-            children,
-            ..
-        } => match role_of(keyword) {
-            // `keyword_allowlist` reports an unknown keyword, offering the ones a guard holds.
-            MemberRole::Other(_) => return,
-            role if is_escape_hatch_line(&role, args) => {
-                // `nesting` judges a member under one; a nested guard's lines answer to that guard.
-                for child in children {
-                    match child {
-                        Statement::Generic { .. } => {}
-                        Statement::EditionGuard {
-                            edition,
-                            children,
-                            span,
-                        } => {
-                            for line in children {
-                                check_guarded(line, *edition, span, edits, sink);
-                            }
-                        }
-                        logic_or_assert => {
-                            check_guarded(logic_or_assert, edition, guard, edits, sink);
-                        }
-                    }
-                }
-                return;
-            }
-            _ => format!("a `{keyword}`"),
-        },
+/// The finding on `refused`, noting each of `edits` that selects no member and would select the
+/// line, or one indented under it, were every guard's lines written outside it.
+fn refusal(refused: &RefusedLine<'_>, edits: &[EditIr]) -> Diagnostic {
+    let what = match refused.line {
+        Statement::Generic { keyword, .. } => format!("a `{keyword}`"),
         Statement::Logic { .. } | Statement::UnboundLogic { .. } => "a `logic` line".to_owned(),
         Statement::AssertTruth { .. }
         | Statement::AssertAlways { .. }
         | Statement::AssertLatency { .. } => "an `assert` line".to_owned(),
-        // The parser refuses a guard directly under a guard.
-        Statement::EditionGuard { .. } => return,
+        Statement::EditionGuard { .. } => unreachable!("a guard never stands directly in a guard"),
     };
     let mut notes = vec![
         DiagnosticNote {
-            span: Some(guard.clone()),
+            span: Some(refused.guard.clone()),
             message: "the guard opens here".into(),
         },
         DiagnosticNote {
@@ -163,22 +104,24 @@ fn check_guarded(
     notes.extend(
         edits
             .iter()
-            .filter(|edit| edit.refused.contains(line.span()))
+            .filter(|edit| edit.refused_lines.contains(refused.line.span()))
             .map(|edit| DiagnosticNote {
                 span: Some(edit.span.clone()),
-                message: "this edit selects this line, or one that goes with it, and changes \
-                          nothing while the line stands under the guard"
+                message: "this edit would select this line, or one indented under it, were every \
+                          guard's lines written outside it, so it changes nothing while the line \
+                          stands under the guard"
                     .into(),
             }),
     );
-    sink.push(Diagnostic {
+    Diagnostic {
         code: DiagnosticCode::SemanticInEditionGuard,
-        span: line.span().clone(),
+        span: refused.line.span().clone(),
         primary: format!(
-            "{what} stands under an `@edition {edition}` guard, which holds only the escape-hatch \
-             layer: the semantic layer is edition-neutral"
+            "{what} stands under an `@edition {}` guard, which holds only the escape-hatch \
+             layer: the semantic layer is edition-neutral",
+            refused.edition
         ),
         notes,
         data: None,
-    });
+    }
 }
