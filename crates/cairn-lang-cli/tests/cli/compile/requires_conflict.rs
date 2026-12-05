@@ -1,4 +1,4 @@
-//! `cairn compile` against a floor above the last target that declares a block the build paints:
+//! `cairn compile` against a floor above the last target that writes a block the build paints:
 //! `E_REQUIRES_CONFLICT`, per `spec/versioning-editions` "A floor is weighed against the registry".
 
 use crate::common::{Fixture, Run, STONEBRICK_UNDER_THREE_FLOORS, assert_stream, compile_as};
@@ -55,10 +55,11 @@ fn an_unshipped_target_is_refused_after_the_conflict() {
         run.stderr,
         format!(
             "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
-             but no bedrock target it admits declares `minecraft:stonebrick`, which this build \
-             paints.\n  note: {path}:3:16: `minecraft:stonebrick` is last declared at bedrock \
-             1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n\
+             but no bedrock target it admits writes `minecraft:stonebrick`, which this build \
+             paints.\n  note: {path}:3:16: the last bedrock target that writes \
+             `minecraft:stonebrick` is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or \
+             below, or replace `minecraft:stonebrick` with a block a bedrock target at or above \
+             1.21.40 writes\n\
              error: unsupported bedrock target `9.9`. supported targets: 1.21.0, 1.21.40, \
              1.21.60, 1.26.60, latest\n",
         ),

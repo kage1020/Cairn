@@ -245,14 +245,13 @@ fn stonebrick_conflict() -> RenderedRunLevelMessage {
         line: Some(1),
         col: Some(1),
         primary: "this file requires bedrock version>=1.21.40, but no bedrock target it admits \
-        writes `minecraft:stonebrick`, which this build paints."
+                  writes `minecraft:stonebrick`, which this build paints."
             .to_owned(),
         notes: vec![
             RenderedNote {
                 line: Some(3),
                 col: Some(16),
-                message: "the last bedrock target that writes `minecraft:stonebrick` is \
-                1.21.0"
+                message: "the last bedrock target that writes `minecraft:stonebrick` is 1.21.0"
                     .to_owned(),
             },
             note(
