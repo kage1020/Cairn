@@ -340,9 +340,13 @@ the build paints clears (`E_REQUIRES_CONFLICT`, [Versioning and
 Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)), a scope the build
 drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of ([Versioning and
 Editions](/spec/versioning-editions/)), or a structure the backend refuses refuses the comparison,
-in that order. The refusal on the stamp's floor ends with a note naming the stamp, since the command
-takes no `--target`. When STRUCTURE holds block entity data or entities, a note on stderr says they
-are not compared, in either format.
+in that order. The command takes no `--target`, so the refusal on the stamp's floor offers as its
+fix lowering the floor to the stamp, or saving STRUCTURE at the oldest shipped target the floor
+admits when there is one, and ends with a note naming the stamp. When STRUCTURE holds block entity
+data or entities, a note on stderr says they are not compared, in either format. A note there also
+gives, for each Bedrock block its state map has no canonical state for
+([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the block is
+compared as the import writes it, by its id alone.
 
 The text report prints on stdout:
 

@@ -418,32 +418,78 @@ fn a_dropped_scope_refuses_the_run_ahead_of_a_floor_past_the_stamp() {
     }
 }
 
+/// The note a refusal on the floor of `s.nbt`'s stamp, java 1.21.4, ends with.
+const STAMP_NOTE: &str = "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, \
+                          java 1.21.4, so its floors must admit that target";
+
 #[test]
-fn a_floor_past_the_stamp_refuses_the_run_with_a_note_naming_the_stamp() {
-    let source = format!("@requires version>=26.3\n{STONE}");
-    let run = diff_blocks(&source, &java_structure(STONE));
-    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
-        panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
-    };
-    assert_eq!(
+fn a_floor_past_the_stamp_refuses_the_run_with_a_fix_it_takes_and_a_note_naming_the_stamp() {
+    let shipped = "1.20.4, 1.21, 1.21.4, 26.3, latest";
+    for (floor, admitted, fix) in [
         (
-            refusal.kind,
-            reported(refusal, &source),
-            json(&run, &source)
+            "26.3",
+            "valid java targets: 26.3".to_owned(),
+            "lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
         ),
         (
-            RunLevelKind::FloorRefusal(DiagnosticCode::VersionCap),
+            "26.3.1",
+            format!("no supported java target satisfies it: {shipped}"),
+            "lower this floor to 1.21.4 or below",
+        ),
+    ] {
+        let source = format!("@requires version>={floor}\n{STONE}");
+        let run = diff_blocks(&source, &java_structure(STONE));
+        let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+            panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
+        };
+        assert_eq!(
+            (
+                refusal.kind,
+                reported(refusal, &source),
+                json(&run, &source)
+            ),
+            (
+                RunLevelKind::FloorRefusal(DiagnosticCode::VersionCap),
+                vec![
+                    format!(
+                        "error[E_VERSION_CAP]: s.crn:1:1: this file requires version>={floor} \
+                         (target 1.21.4)."
+                    ),
+                    format!("  {admitted}"),
+                    format!("  fix: {fix}"),
+                    STAMP_NOTE.to_owned(),
+                ],
+                serde_json::json!({ "diagnostics": [] }),
+            ),
+            "{floor}"
+        );
+    }
+}
+
+#[test]
+fn a_floor_that_names_no_release_keeps_its_own_fix_ahead_of_the_note_naming_the_stamp() {
+    let source = format!("@requires version>=1.21.99\n{STONE}");
+    let run = diff_blocks(&source, &java_structure(STONE));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!(
+            "a floor naming no release refuses the run: {:?}",
+            run.outcome
+        );
+    };
+    assert_eq!(
+        (refusal.kind, reported(refusal, &source)),
+        (
+            RunLevelKind::FloorRefusal(DiagnosticCode::RequiresUnorderable),
             vec![
-                "error[E_VERSION_CAP]: s.crn:1:1: this file requires version>=26.3 (target \
-                 1.21.4)."
+                "error[E_REQUIRES_UNORDERABLE]: s.crn:1:1: this file requires \
+                 version>=1.21.99, which names no java release."
                     .to_owned(),
-                "  valid java targets: 26.3".to_owned(),
-                "  fix: --target 26.3, or lower the `@requires` floor".to_owned(),
-                "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, java \
-                 1.21.4, so its `@requires` must admit that target"
+                "  java ships 1.21.11 and then 26.1, and nothing between them; Cairn orders \
+                 versions by DataVersion and a label that names no release has none"
                     .to_owned(),
+                "  fix: name a java release".to_owned(),
+                STAMP_NOTE.to_owned(),
             ],
-            serde_json::json!({ "diagnostics": [] }),
         ),
     );
 }
