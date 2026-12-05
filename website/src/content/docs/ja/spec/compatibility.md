@@ -22,7 +22,7 @@ Stable な面:
 - 仕様が規範として定める `.crn` の構文 (キーワード、ヘッダ、ブロックの種類、ブロックステートのプリミティブ、テーマとマテリアルのプリミティブ、エディションガード)。ただし、節が[変更の余地あり](#変更の余地あり)と示したものは除きます。
 - [14 章](/ja/spec/redstone/) のレッドストーンの DSL (`logic`・`circuit`・`assert` の行、組み込みの論理ライブラリ、信号バインディングとそれが結ぶセンサーやアクチュエーター、Tier 0 の部品)。ただし、節が[変更の余地あり](#変更の余地あり)と示したものは除きます。
 - ロックファイル (`<source>.lock`) の形式 (フィールド、ハッシュの入力、[§10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック) が定める `verified` の意味)。
-- `cairn compile`、`cairn check`、`cairn info` のフラグ名、引数の形、JSON 出力のスキーマ、終了コード。ただし、追加から最初の 3 か月分の月次マイナーリリースにあるフラグとフラグの値は除きます。
+- `cairn compile`、`cairn check`、`cairn info` のフラグ名、引数の形、JSON 出力のスキーマ ([Lint §11.2](/ja/spec/lint/#112-機械可読ペイロード)、`cairn info` のレポートは [§10.5](/ja/spec/versioning-editions/#105-どのバージョン向けかの答えは-3-つある))、終了コード ([コンパイルモデル §4.9](/ja/spec/compilation/#49-終了コード))。ただし、追加から最初の 3 か月分の月次マイナーリリースにあるフラグとフラグの値は除きます。
 - `cairn.info` のような言語サーバーのコマンドの名前と引数の形。ただし、追加から最初の 3 か月分の月次マイナーリリースにあるコマンドは除きます。コマンドが返すものは、それが運ぶ CLI の出力のティアに従います。
 - tier-1 のトークン。組み込みの `materials` カタログが宣言する抽象トークンで、[§7.2](/ja/spec/materials-themes/#tier-1-のトークン) に挙げています。トークンを足すことは破壊的変更ではありません。
 - [Lint §11.1](/ja/spec/lint/#111-診断コード) が挙げるエラーと警告のコード (`E_*`、`W_*`) のうち、Evolving なサブコマンドだけが出すもの以外と、仕様が予約済みのコードに定めている意味 ([§C.3](#c3-破壊的変更の告知方法))。
@@ -33,12 +33,13 @@ Stable な面:
 
 - 利用者は、マイナーバージョンを上げる前に CHANGELOG を読むべきです (SHOULD)。
 - パッチリリースに Evolving な面の破壊的変更を含めてはいけません (MUST NOT)。許されるのは月次マイナーリリースだけです。
-- ある面を Evolving から Stable に昇格させるときは、この文書での移動と CHANGELOG の両方で示します。Stable から Evolving への降格は禁止で、行うには仕様の改訂が必要です。
+- ある面は、この文書の中で移したうえで CHANGELOG に載せることで、Evolving から Stable に昇格させてもかまいません (MAY)。Stable から Evolving への降格は禁止で、行うには仕様の改訂が必要です。
 
 Evolving な面:
 
 - ドラフトと明記された仕様の章や節 ([未決事項](/ja/spec/open-issues/))。また、節が[変更の余地あり](#変更の余地あり)と示した構文。
-- 新しく追加された `cairn` サブコマンドと、`cairn compile`・`cairn check`・`cairn info` に新しく追加されたフラグとフラグの値と、`cairn.info` ([§10.5](/ja/spec/versioning-editions/#エディタでのレポート)) や `cairn.diffBlocks` ([§12.2.5](/ja/spec/ecosystem-interop/#1225-エディタでのレポート)) のような言語サーバーの新しいコマンドの、最初の 3 か月分の月次マイナーリリース。サブコマンドにはそのフラグ、出力、終了コードと、[Lint §11.1](/ja/spec/lint/#111-診断コード) が挙げるコードのうちそのサブコマンドだけが出すものも含みます。言語サーバーのコマンドが返すのは、それが実行するサブコマンドの JSON 文書で、その文書のティアに従います。`cairn diff-blocks` もそのようなサブコマンドの 1 つです。`cairn.diffBlocks` が返すその JSON 文書は、この文書が Stable な面に移すまで Evolving のままです。
+- `cairn compile`・`cairn check`・`cairn info` に新しく追加されたフラグとフラグの値と、`cairn.info` ([§10.5](/ja/spec/versioning-editions/#エディタでのレポート)) や `cairn.diffBlocks` ([§12.2.5](/ja/spec/ecosystem-interop/#1225-エディタでのレポート)) のような言語サーバーの新しいコマンドの、最初の 3 か月分の月次マイナーリリース。言語サーバーのコマンドが返すのは、それが実行するサブコマンドの JSON 文書で、その文書のティアに従います。
+- Stable な 3 つと、Internal な `cairn synth` を除く、すべての `cairn` サブコマンド。`parse`、`lower`、`import`、`diff-blocks`、`install`、`docs` と、これから追加するサブコマンドです。サブコマンドのフラグ、出力、終了コードもサブコマンドと同じく Evolving で (Internal のティアが挙げるものは除きます)、[Lint §11.1](/ja/spec/lint/#111-診断コード) が挙げるコードのうちそのようなサブコマンドだけが出すものも Evolving です。サブコマンドは、最初の 3 か月分の月次マイナーリリースを過ぎても、この文書が Stable な面に移すまで Evolving のままです。そのため、`cairn.diffBlocks` が返す `cairn diff-blocks` の JSON 文書も Evolving です。
 - レジストリパックと制約カタログのファイル構成 (それらの *ハッシュ* は Stable なロックの意味に含まれますが、*内部構造* は Evolving です)、そして組み込みのカタログが挙げるブロック。そのため、あるリリースが、以前のリリースが通したソースに制約の検査や `semantic-sensitive` の項目を出すことがあります ([Lint §11.4](/ja/spec/lint/#114-制約カタログ))。
 - tier-2 のブロック。各 tier-1 のトークンが、ターゲットごとに解決するブロックです ([§7.2](/ja/spec/materials-themes/#tier-1-のトークン))。
 - 家具ライブラリのテーマが各スロットを束縛するブロック ([§9.1.2](/ja/spec/components-editing-sites/#912-家具ライブラリ))。その `def`、サイズ、読むスロットは `.crn` の構文で、その行のティアに従います。
@@ -59,7 +60,7 @@ Internal な面:
 
 - ライブラリを持つワークスペースのクレートすべての Rust API。`cairn-lang-core`、`cairn-lang-nbt`、`cairn-lang-formats`、`cairn-lang-redstone`、`cairn-lang-lsp`、`cairn-lang-wasm`、`cairn-lang-tree-sitter`、`cairn-lang-docs` がそれにあたります。`cairn-lang-cli` はライブラリを持たず、`cairn` のバイナリだけを含みます。これらのクレートは、含まれる最初の月次マイナーリリースから crates.io に公開します。公開する各クレートは、docs.rs が最初に表示するクレートレベルの `//!` ドキュメントと、crates.io が表示する README を、同じ 1 文で始めます。この 1 文で、そのクレートの Rust API が Internal ティアに属し、互換性の約束がないことを伝え、この定義へリンクします。
 - `cairn synth` と、それが出力する JSON。このコマンドは `--experimental-logic-synth` を付けたときにしか動きません。
-- コンパイラの中間表現 (Intent IR、Semantic IR、block-array ピボットのレイアウト)。
+- コンパイラの中間表現 (AST、Intent IR、Semantic IR、block-array ピボットのレイアウト) と、`cairn parse` と `cairn lower` がどの `--format` でも出力するその中身、つまり AST と block-array IR。
 - 増分ビルドキャッシュのディスク上の形式 (プロジェクト内の `target/` に相当するもの)。
 - 言語サーバーの内部プロトコル (VS Code などとの間の LSP の通信仕様は Stable ですが、`cairn-lang-lsp` の内部の分け方は Stable ではありません)。
 
@@ -71,7 +72,8 @@ Internal な面:
 |---|---|---|---|---|---|
 | `.crn` の構文 (5〜9 章、§10.7) | Evolving | Evolving | **Stable** | Stable | Stable |
 | ロックファイルの形式 | Evolving | **Stable** | Stable | Stable | Stable |
-| `cairn compile/check/info` のフラグ | Evolving | Evolving | **Stable** | Stable | Stable |
+| `cairn compile/check/info` のフラグ、JSON、終了コード | Evolving | Evolving | **Stable** | Stable | Stable |
+| ほかの `cairn` サブコマンド (`parse`、`lower`、`import`、`diff-blocks`、`install`、`docs`) | Evolving | Evolving | Evolving | Evolving | Evolving |
 | 言語サーバーのコマンド (`cairn.info`、`cairn.diffBlocks`) | Evolving | Evolving | **Stable** | Stable | Stable |
 | 診断コード (`E_*`、`W_*`) | Evolving | Evolving | **Stable** | Stable | Stable |
 | tier-1 のトークン | Evolving | Evolving | **Stable** | Stable | Stable |
@@ -86,18 +88,18 @@ Rust API の行は、計画中のロードマップの範囲では昇格しま�
 
 ## C.3 破壊的変更の告知方法
 
-ティアにかかわらず、破壊的変更は CHANGELOG の `Breaking changes` 節に必ず載せます (MUST)。Stable な面の場合、これは 2 回目の告知です。1 回目は前のリリースの `Deprecations` 節です。
+ティアにかかわらず、破壊的変更は CHANGELOG の `Breaking changes` 節に必ず載せます (MUST)。Stable な面の場合、これは 2 回目の告知です。1 回目は前のリリースの `Deprecations` 節です。下の例は 2 つの節の形を示すものです。バージョン、日付、項目はどれも仮のもので、実際のリリースのものではありません。
 
 ```text
-## 2026.11.0 — 2026-11-01
+## YYYY.M.0 — YYYY-MM-DD
 
 ### Breaking changes
-- `cairn compile --java-target` を削除 (2026.10.0 で非推奨)。
+- `cairn compile --java-target` を削除 (以前のリリースで非推奨)。
   `--target` と `--edition java` を使ってください。
 
 ### Deprecations
 - 矢印のない形の `slot` キーワードを非推奨にしました。`W_DEPRECATED` を出します。
-  早くても 2026.12.0 までは削除しません。
+  削除するのは早くても次のリリースです。
 ```
 
 破壊的変更は、すべてのファイルに同時に及びます。Cairn には、Rust のエディションのような、言語の改訂をファイルごとにオプトインする仕組みはありません。`@cairn` はファイルを書いたときの言語のバージョンを記録するだけで、規則を選びません ([§5.3](/ja/spec/syntax/#53-ヘッダ))。また、「エディション」は Java / Bedrock を指します ([用語集](/ja/spec/glossary/#エディションとバージョン))。リリースが壊してよい範囲は、オプトインではなくその面のティアで決まります。Stable な面を壊すときは `W_DEPRECATED` の猶予期間を置くので、ファイルは少なくとも 1 リリースのあいだに移行できます。

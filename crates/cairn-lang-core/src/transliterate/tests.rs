@@ -377,7 +377,7 @@ fn a_grid_of_only_air_is_refused() {
 fn a_block_whose_id_or_state_no_mat_spells_is_refused() {
     let cases = [
         ("create:andesite-casing", UnspellablePart::Id),
-        ("minecraft:true", UnspellablePart::Id),
+        ("minecraft:2x2", UnspellablePart::Id),
         ("stone", UnspellablePart::Id),
         (
             "minecraft:stone[note-id=1]",
@@ -469,6 +469,27 @@ fn a_grid_with_no_cell_is_refused_as_holding_nothing() {
     );
 }
 
+/// The written line parses, so the compile, not the spelling, is what refuses the block.
+#[test]
+fn a_block_id_whose_path_is_a_boolean_word_is_written() {
+    let error = refused(&[unit(
+        "odd",
+        grid(
+            Dims { x: 1, y: 1, z: 1 },
+            "t",
+            &[('t', GridEntry::exact(state("minecraft:true")))],
+        ),
+    )]);
+    let TransliterateError::Refused { source, errors, .. } = &error else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    let found: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|e| (e.code.as_str(), &source[e.span.clone()]))
+        .collect();
+    assert_eq!(found, [("E_UNKNOWN_ID", "minecraft:true")]);
+}
+
 #[test]
 fn a_block_the_target_does_not_declare_is_refused_with_the_compile_errors() {
     let error = refused(&[unit(
@@ -541,6 +562,54 @@ fn a_unit_name_never_takes_a_chunk_name_of_a_unit_past_the_footprint() {
     assert_eq!(
         unit_names([("edge", edge), ("edge_x0_z0", one)]),
         ["edge", "edge_x0_z0"]
+    );
+}
+
+#[test]
+fn a_unit_name_is_cut_so_it_and_its_chunks_names_fit_an_artifacts_file_name() {
+    let one = Dims { x: 1, y: 1, z: 1 };
+    let wide = Dims {
+        x: 100,
+        y: 1,
+        z: 100,
+    };
+    let long = "a".repeat(300);
+    let split = format!("{}-{}", "b".repeat(238), "c".repeat(10));
+    assert_eq!(
+        unit_names([
+            (long.as_str(), one),
+            (long.as_str(), one),
+            (split.as_str(), one),
+            (long.as_str(), wide),
+        ]),
+        [
+            "a".repeat(239),
+            format!("{}_2", "a".repeat(237)),
+            "b".repeat(238),
+            "a".repeat(233),
+        ]
+    );
+}
+
+/// The written source is checked as it is written, so it compiles only if every name fits.
+#[test]
+fn a_unit_named_past_what_a_file_name_holds_writes_a_source_whose_artifacts_fit() {
+    let dims = Dims { x: 49, y: 2, z: 49 };
+    let cells = format!("{}{}", "s".repeat(49 * 49), ".".repeat(49 * 49));
+    let name = unit_names([("a".repeat(300).as_str(), dims)]).remove(0);
+    assert_eq!(name, "a".repeat(233));
+
+    let out = written(&[unit(&name, grid(dims, &cells, &[stone()]))]);
+
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: name.clone(),
+            chunks: ["x0_z0", "x0_z1", "x1_z0", "x1_z1"]
+                .map(|chunk| format!("{name}_{chunk}"))
+                .to_vec(),
+            lines: 8,
+        }]
     );
 }
 
