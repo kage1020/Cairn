@@ -686,7 +686,7 @@ fn diag_entity_clipping(
     let into = if count == 1 {
         what
     } else {
-        format!("{count} places it must stay clear of: the first, {what},")
+        format!("{count} places it must stay clear of: the first is {what}")
     };
     Diagnostic {
         code: DiagnosticCode::EntityClipping,

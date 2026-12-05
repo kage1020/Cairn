@@ -15,6 +15,14 @@ pub fn default_lock_path(source: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// The directory a lock at `lock` is written into, `.` for a bare file name.
+#[must_use]
+pub fn lock_dir(lock: &Path) -> &Path {
+    lock.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
 /// Why `cairn compile` refuses a `--lock` path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockPathRefusal {

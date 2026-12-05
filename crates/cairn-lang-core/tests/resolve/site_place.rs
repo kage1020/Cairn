@@ -1,13 +1,11 @@
 //! A site's `place` rows name a def, a theme and the row each is placed beside, and each finding
 //! about one points at its value (`spec/lint` "Sites and placements").
 
+use cairn_lang_core::Edition;
 use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::resolve::resolve;
-use cairn_lang_core::{Edition, IntentModule, lower, parse};
 
-fn ir(source: &str) -> IntentModule {
-    lower(&parse(source).expect("parse"))
-}
+use crate::common::ir;
 
 /// A note as the text it points at, when it points at any, and its message.
 type Note<'a> = (Option<&'a str>, String);

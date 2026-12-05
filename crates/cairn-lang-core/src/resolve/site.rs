@@ -122,7 +122,7 @@ pub(super) fn resolve_site_placements(
         let Some((theme_name, theme_span)) = theme_target else {
             continue;
         };
-        let Some((bound_theme, siblings)) = bind_place_theme(
+        let Some((bound_theme, softened)) = bind_place_theme(
             theme_name,
             theme_span,
             edition,
@@ -134,8 +134,12 @@ pub(super) fn resolve_site_placements(
             continue;
         };
 
-        let resolution =
-            resolve_struct_or_def(&def.members, Some(bound_theme.as_str()), &siblings, ctx);
+        let resolution = resolve_struct_or_def(
+            &def.members,
+            Some(bound_theme.as_str()),
+            softened.as_ref(),
+            ctx,
+        );
         scopes
             .entry(place_scope_key(&site.name, place_id))
             .or_insert(resolution);

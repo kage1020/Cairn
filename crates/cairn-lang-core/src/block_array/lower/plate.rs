@@ -4,12 +4,14 @@ use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 
 use crate::block_array::BlockState;
-use crate::block_array::args::diag_deferred_member_reason;
+use crate::block_array::args::diag_deferred_member_noted;
 use crate::block_array::geometry::Declared;
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::fixture::{Fixture, Refusal, fixture_cell, note_unbuilt_binding, outside_the_array};
-use super::geometry_material::{Family, GeometryMemberDescription, incompatible_material};
+use super::geometry_material::{
+    Family, GeometryMemberDescription, bare_binding, incompatible_material, softened_fallback,
+};
 use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state};
 
 /// Catalog token a `pressure_plate`'s default material comes from; the pack spells it per edition.
@@ -64,15 +66,15 @@ fn place_plate(
     if canvas.try_paint(cell, || palette.intern(BlockState::bare(base_id))) {
         Ok(true)
     } else {
-        Err(Box::new(outside_the_array(PLATE, member)))
+        Err(Box::new(outside_the_array(PLATE, member, ctx)))
     }
 }
 
 /// The block id a `pressure_plate` paints: its `mat_slot=` when that binds a pressure plate, else
 /// the pack's default; `None` for a binding whose state literal the target refused.
 ///
-/// A pressure plate's taken state literal defers and paints nothing; an unresolved binding, already
-/// reported, falls back with no further finding.
+/// A pressure plate's taken state literal defers and paints nothing; an unbound one falls back,
+/// with a finding of its own only where no other says why.
 fn plate_id_for_member(
     member: &Member,
     ctx: &StructCtx<'_>,
@@ -109,15 +111,25 @@ fn plate_id_for_member(
             if state.properties.is_empty() {
                 return Ok(Some(state.id));
             }
-            Err(Box::new(diag_deferred_member_reason(
+            Err(Box::new(diag_deferred_member_noted(
                 member,
                 &format!(
                     "pressure_plate does not honour bracketed state literals; the `mat_slot=` binding to `{}[...]` was not applied",
                     state.id,
                 ),
+                &bare_binding(&state.id),
             )))
         }
-        MemberState::Unbound => fallback().map(Some),
+        MemberState::Unbound => {
+            let fallback = fallback()?;
+            diagnostics.extend(softened_fallback(
+                member,
+                ctx.scope,
+                PLATE.keyword,
+                &fallback,
+            ));
+            Ok(Some(fallback))
+        }
         MemberState::Refused => Ok(None),
     }
 }

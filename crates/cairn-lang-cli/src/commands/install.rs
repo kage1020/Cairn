@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::suggest::{candidate_list, did_you_mean, nearest_match};
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use cairn_lang_formats::world::{
     CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
@@ -17,6 +18,7 @@ use cairn_lang_formats::world::{
 use cairn_lang_formats::write_path::scratch_paths;
 
 use crate::cli::InstallArgs;
+use crate::folders::{make_folders, remove_folders};
 use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
@@ -157,8 +159,8 @@ fn check_structure(
             "error[E_STRUCTURE_UNREADABLE]: `{}` cannot be read: {err}",
             path.display(),
         );
-        eprintln!("  fix: name a structure file `cairn compile --edition java` wrote");
-        if err.kind() == io::ErrorKind::NotFound {
+        eprintln!("  fix: {}", unreadable_fix(path));
+        if is_absent(&err) {
             NOT_LOCATED
         } else {
             REFUSED
@@ -182,6 +184,24 @@ fn check_structure(
             replacing,
         }),
         _ => Err(REFUSED),
+    }
+}
+
+/// How to name a structure file in place of `path`, which could not be read.
+fn unreadable_fix(path: &Path) -> String {
+    let ends_in_separator = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|&byte| std::path::is_separator(char::from(byte)));
+    let file = path.components().as_path();
+    if ends_in_separator && file.is_file() {
+        format!(
+            "name it `{}`: a path ending in a separator asks for a directory",
+            file.display()
+        )
+    } else {
+        "name a structure file `cairn compile --edition java` wrote".to_owned()
     }
 }
 
@@ -244,12 +264,7 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             return None;
         }
         Ok(_) => true,
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
+        Err(err) if is_absent(&err) => {
             if let Some(blocked) = file_on_the_way(target) {
                 eprintln!(
                     "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and \
@@ -450,13 +465,13 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             .parent()
             .map(|folder| make_folders(folder, &mut made))
         {
-            Some(Err((folder, err))) => Some(format!("creating `{}`: {err}", folder.display())),
+            Some(Err(failure)) => Some(failure.to_string()),
             _ => staged
                 .stage(&plan.target, Kind::Structure, |file| {
                     file.write_all(&plan.bytes)
                 })
                 .err()
-                .map(|err| format!("writing `{}`: {err}", plan.target.display())),
+                .map(|failure| failure.to_string()),
         };
         if let Some(failure) = failure {
             staged.discard();
@@ -484,31 +499,6 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             report_unwritable_fix(world);
             ExitCode::from(REFUSED)
         }
-    }
-}
-
-/// Makes `folder` and the folders above it that are missing, adding each made to `made`, the
-/// outermost first.
-///
-/// # Errors
-///
-/// The folder that could not be made, with why.
-fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> Result<(), (PathBuf, io::Error)> {
-    let missing: Vec<&Path> = folder
-        .ancestors()
-        .take_while(|ancestor| fs::symlink_metadata(ancestor).is_err())
-        .collect();
-    for folder in missing.into_iter().rev() {
-        fs::create_dir(folder).map_err(|err| (folder.to_path_buf(), err))?;
-        made.push(folder.to_path_buf());
-    }
-    Ok(())
-}
-
-/// Removes the folders a failed run made, innermost first, leaving any that is not empty.
-fn remove_folders(made: &[PathBuf]) {
-    for folder in made.iter().rev() {
-        let _ = fs::remove_dir(folder);
     }
 }
 

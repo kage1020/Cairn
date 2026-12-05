@@ -70,3 +70,22 @@ fn only_a_folding_directory_keys_two_spellings_alike() {
         ("Hut.NBT".into(), "hut.nbt".into())
     );
 }
+
+#[test]
+fn a_folding_directory_keys_names_past_ascii_as_the_build_compares_them() {
+    for (one, other) in [
+        ("\u{3c3}x.nbt", "\u{3c2}x.nbt"),
+        ("caf\u{e9}.nbt", "CAFE\u{301}.nbt"),
+    ] {
+        assert_eq!(
+            NameCase::Insensitive.key(OsStr::new(one)),
+            NameCase::Insensitive.key(OsStr::new(other)),
+            "{one:?} and {other:?}"
+        );
+        assert_ne!(
+            NameCase::Sensitive.key(OsStr::new(one)),
+            NameCase::Sensitive.key(OsStr::new(other)),
+            "{one:?} and {other:?}"
+        );
+    }
+}
