@@ -33,8 +33,8 @@ fn the_patch_sets_back_the_numbers_a_lift_got_wrong() {
             None,
             None,
             Some("edit walls[0] set height=4"),
-            None,
             Some("edit window@front[0] set offset=2"),
+            None,
             None,
         ]
     );
@@ -241,4 +241,48 @@ fn a_number_at_the_top_of_its_range_is_tried_without_overflowing() {
         ]
     );
     assert_eq!(report.patch, None);
+}
+
+/// [`THEME`] and an 11x7 struct `s` of a floor, 4-high walls and a front row of four windows.
+fn windowed() -> String {
+    format!(
+        "{THEME}struct s size=11x7\n  floor mat_slot=floor\n  walls mat_slot=wall height=4\n  \
+         window id=w side=front mat_slot=glass repeat=4 y=1 size=1x2 step=2\n"
+    )
+}
+
+#[test]
+fn a_window_row_short_of_the_structures_is_patched_where_the_walls_fill_its_cells() {
+    let structure = windowed();
+    let lift = structure.replace("repeat=4", "repeat=3");
+    let report = report(&units(&structure), &lift);
+    assert_eq!(
+        region_lines(&report),
+        [
+            "replaced s (6,1,6)..(6,2,6): 2 cells of minecraft:glass_pane built as \
+             minecraft:cobblestone → likely `window[id=w]` `repeat=3` too small"
+        ]
+    );
+    assert_eq!(
+        report.patch.expect("a patch").edits,
+        ["edit window[id=w] set repeat=4"]
+    );
+}
+
+#[test]
+fn a_window_row_is_patched_after_the_walls_its_region_names() {
+    let structure = windowed();
+    let lift = structure
+        .replace("repeat=4", "repeat=3")
+        .replace("height=4", "height=3");
+    let report = report(&units(&structure), &lift);
+    let patch = report.patch.expect("a patch");
+    assert_eq!(
+        patch.edits,
+        [
+            "edit walls[0] set height=4",
+            "edit window[id=w] set repeat=4"
+        ]
+    );
+    assert_eq!(patch.counts.differing(), 0);
 }

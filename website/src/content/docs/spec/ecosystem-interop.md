@@ -182,14 +182,14 @@ and the loop runs until the lift converges:
 
 ```text
 house.litematic against house.lifted.crn at java 1.21.4, the shipped target the file was saved at
-block IoU       0.962  converges at >= 0.985
+block IoU       0.982  converges at >= 0.985
 state_accuracy  1.000  converges at >= 0.995
 residual raw    0%     converges at <= 5%
 1 region differs:
-  missing house (12,4,3)..(18,6,3): 12 cells of minecraft:glass_pane → likely `window[id=front_windows]` `repeat=3` too small
+  replaced house (9,1,6)..(10,2,6): 4 cells of minecraft:glass_pane built as minecraft:oak_planks → likely `window[id=front_windows]` `repeat=3` too small
 suggested patch, reaching block IoU 1.000, state_accuracy 1.000, residual raw 0%:
   edit window[id=front_windows] set repeat=4
-error[E_DECOMPILE_DIFF]: block IoU = 0.962 < threshold 0.985
+error[E_DECOMPILE_DIFF]: block IoU = 0.982 < threshold 0.985
 ```
 
 A lift converges at block IoU ≥ 0.985, `state_accuracy` ≥ 0.995, and residual raw ≤ 5%. An exact
@@ -304,13 +304,18 @@ The patch is up to three `edit` lines ([§9.2](/spec/components-editing-sites/#9
 that bring the build nearer STRUCTURE when appended to FILE. Each is found by building with it, not
 by inference alone:
 
-1. The regions are taken in the order they are listed. A region whose cause names a member of FILE
-   that no earlier region named is tried, and any other region is passed over.
-2. The member's candidates are tried in this order: for a raw member's replaced or state region,
-   its `mat=` set to the block most of the region's cells hold in STRUCTURE; for a state region,
-   each state argument its keyword takes set to STRUCTURE's value; for a replaced region, its
-   `mat_slot=` set to each other slot whose members build the region's block; each whole number
-   its line writes, one more, one less, two more and two less, none below 0; `repeat=2` and
+1. The regions are taken in the order they are listed. A region is tried with the member of FILE
+   its cause names, unless an earlier region's cause named it, and, for a missing or replaced
+   region, with the member nearest it of those that build its block, at any distance and the one
+   written first of those as near, unless its cause names that member or an earlier region was
+   tried with it as its nearest. A region tried with neither is passed over. So a row of windows
+   one short, whose cells the walls build and its cause names, is tried with the windows too.
+2. The named member's candidates are tried first, then the nearest member's, as for a missing
+   region. A member's candidates are tried in this order: for a raw member's replaced or state
+   region, its `mat=` set to the block most of the region's cells hold in STRUCTURE; for a state
+   region, each state argument its keyword takes set to STRUCTURE's value; for a replaced region,
+   its `mat_slot=` set to each other slot whose members build the region's block; each whole
+   number its line writes, one more, one less, two more and two less, none below 0; `repeat=2` and
    `repeat=3` when its keyword takes `repeat=` and its line leaves it out; and its `from=` and `to=`
    grown over a missing region beside it, or cut back from an extra one that spans the box on two
    axes and lies at one end of the third.
