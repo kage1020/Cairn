@@ -154,7 +154,7 @@ fn an_unshipped_target_is_refused_beside_the_findings_with_the_ir_kept() {
 }
 
 #[test]
-fn an_unshipped_target_is_refused_beside_an_error_finding_that_answers_no_ir() {
+fn an_unshipped_target_is_refused_beside_an_error_finding_and_answers_no_ir() {
     let source =
         "theme t:\n  slot floor -> @oak_planks\nstruct s size=2x2\n  floor mat_slot=nope\n";
     let compiled = compile(source, Edition::Java, "1.2");
@@ -232,11 +232,14 @@ fn a_scope_that_lowers_to_nothing_refuses_the_partial_build() {
     assert_eq!(compiled.artifacts, []);
 }
 
-#[test]
-fn a_floor_no_target_declaring_a_painted_block_clears_refuses_the_build_at_every_target() {
-    let source = "@requires bedrock version>=1.21.40\ntheme t:\n  slot wall -> @stonebrick\n\n\
-                  struct s size=2x2\n  floor mat_slot=wall\n";
-    let conflict = RenderedRunLevelMessage {
+/// Paints `@stonebrick`, which Bedrock declares last at 1.21.0, under a floor above it.
+const STONEBRICK_OVER_ITS_LAST_TARGET: &str = "@requires bedrock version>=1.21.40\ntheme t:\n  slot \
+                                               wall -> @stonebrick\n\nstruct s size=2x2\n  floor \
+                                               mat_slot=wall\n";
+
+/// The `E_REQUIRES_CONFLICT` [`STONEBRICK_OVER_ITS_LAST_TARGET`] raises at every target.
+fn stonebrick_conflict() -> RenderedRunLevelMessage {
+    RenderedRunLevelMessage {
         code: Some("E_REQUIRES_CONFLICT"),
         severity: Severity::Error,
         line: Some(1),
@@ -255,7 +258,13 @@ fn a_floor_no_target_declaring_a_painted_block_clears_refuses_the_build_at_every
                  `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares",
             ),
         ],
-    };
+    }
+}
+
+#[test]
+fn a_floor_no_target_declaring_a_painted_block_clears_refuses_the_build_at_every_target() {
+    let source = STONEBRICK_OVER_ITS_LAST_TARGET;
+    let conflict = stonebrick_conflict();
     // Below the floor, the conflict is the refusal, ahead of an `E_VERSION_CAP` it would contradict.
     let below = compile(source, Edition::Bedrock, "1.21.0");
     assert!(!below.ok);
@@ -267,6 +276,31 @@ fn a_floor_no_target_declaring_a_painted_block_clears_refuses_the_build_at_every
     assert_eq!(codes(&at_floor.diagnostics), [("E_UNKNOWN_ID", 3, 16)]);
     assert_eq!(at_floor.run_level, [conflict]);
     assert!(at_floor.ir.is_none());
+}
+
+#[test]
+fn an_unshipped_target_is_refused_after_a_conflict_with_the_ir_kept() {
+    let compiled = compile(STONEBRICK_OVER_ITS_LAST_TARGET, Edition::Bedrock, "9.9");
+    assert!(!compiled.ok);
+    assert_eq!(codes(&compiled.diagnostics), []);
+    assert_eq!(
+        compiled.run_level,
+        [
+            stonebrick_conflict(),
+            RenderedRunLevelMessage {
+                code: None,
+                severity: Severity::Error,
+                line: None,
+                col: None,
+                primary: "unsupported bedrock target `9.9`. supported targets: 1.21.0, 1.21.40, \
+                          1.21.60, 1.26.60, latest"
+                    .to_owned(),
+                notes: Vec::new(),
+            },
+        ],
+    );
+    assert!(compiled.ir.is_some());
+    assert_eq!(compiled.artifacts, []);
 }
 
 #[test]

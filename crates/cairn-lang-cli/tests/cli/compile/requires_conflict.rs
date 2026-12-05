@@ -45,6 +45,27 @@ fn a_floor_above_the_last_target_declaring_a_painted_id_is_refused_whatever_the_
 }
 
 #[test]
+fn an_unshipped_target_is_refused_after_the_conflict() {
+    let source = format!("@requires bedrock version>=1.21.40\n{STONEBRICK}");
+    let (fixture, run) = compiled(&source, "bedrock", "9.9");
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    let path = fixture.source().display().to_string();
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
+             but no bedrock target it admits declares `minecraft:stonebrick`, which this build \
+             paints.\n  note: {path}:3:16: `minecraft:stonebrick` is last declared at bedrock \
+             1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
+             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n\
+             error: unsupported bedrock target `9.9`. supported targets: 1.21.0, 1.21.40, \
+             1.21.60, 1.26.60, latest\n",
+        ),
+    );
+    assert_eq!(fixture.artifacts(), Vec::<String>::new());
+}
+
+#[test]
 fn a_floor_a_part_declares_names_the_part_and_its_own_line() {
     let source = "theme t:\n  requires version>=1.21.40\n  slot wall -> @stonebrick\n\nstruct s \
                   size=2x2\n  floor mat_slot=wall\n";

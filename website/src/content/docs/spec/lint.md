@@ -568,8 +568,8 @@ and the end of every port can end up there. The other four edges, the end of a p
 of a port, sit next to a `.` whichever way the row is written and cannot merge; they are refused
 too, so the rule stays one sentence: no place or port id starts or ends with `_`. The site is exempt
 from the edge rule, since `::` separates it from both neighbours. The row is dropped and the finding
-names the segment to rename. The walkway it asked for is lost, so `cairn compile` refuses the build
-with `E_PARTIAL_BUILD`, as it does for every row that lays nothing.
+names the segment to rename. The walkway it asked for is lost, so at a shipped target `cairn
+compile` refuses the build with `E_PARTIAL_BUILD`, as it does for every row that lays nothing.
 
 `W_DEFERRED_CONNECT` follows whatever refused the `place`: an incomplete row, a mistyped key, an id
 refused with `E_INVALID_PLACE_ID` (the note then points at that row), a failed origin selector, an
@@ -669,8 +669,9 @@ lowers to air alone did not build either, whatever left it empty: every member d
 refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
 once for the run, naming how many of the requested scopes were lost, by `cairn compile` and by a
 `cairn check --edition E --target V` that runs the same lowering pass. A `--target` the edition does
-not ship pins no version, so there is no build at a target to count: both commands then refuse the
-run on the target alone, after the file's findings, whatever those findings are.
+not ship pins no version, so there is no build at a target to count: neither command raises
+`E_PARTIAL_BUILD` there, and both refuse the run for the target after the file's findings and, in
+`compile`, any `E_REQUIRES_CONFLICT`, even when one of them is an error.
 
 `W_PHASE_CONFLICT` is last-wins reported rather than refused. [Compilation
 Model](/spec/compilation/) grants last-wins to local overrides within one phase, which is what an

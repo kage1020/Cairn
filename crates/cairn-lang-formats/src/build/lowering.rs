@@ -23,10 +23,11 @@ pub struct CheckLowering {
     /// The block-array pass's findings; without a target, those every target reading their line
     /// raises.
     pub diagnostics: Vec<Diagnostic>,
-    /// Scopes that produced no voxels at the pinned target, empty without one.
+    /// Scopes that produced no voxels at the pinned target, or unpinned when the target does not
+    /// resolve; empty without `--target`.
     pub dropped_scopes: Vec<String>,
-    /// How many scopes lowered at the pinned target, so the refusal can say "1 of 2"; 0 without
-    /// one.
+    /// How many scopes lowered at the pinned target, or unpinned when the target does not resolve,
+    /// so the refusal can say "1 of 2"; 0 without `--target`.
     pub built_scopes: usize,
     /// Why a `--target` did not resolve.
     pub unsupported: Option<UnsupportedTarget>,
@@ -169,8 +170,7 @@ impl Lowered {
     ///
     /// The first of those refusals that holds.
     pub fn verdict(&self) -> Result<&ResolvedTarget, BuildRefusal<'_>> {
-        // The command line's fault holds whatever the source says, and pins no version for a lost
-        // scope to be counted at.
+        // An unresolved target refuses the run whatever the source holds.
         let target = self
             .target
             .as_ref()

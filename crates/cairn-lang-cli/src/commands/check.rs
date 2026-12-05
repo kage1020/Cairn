@@ -98,8 +98,8 @@ pub(crate) fn run_check(
     }
 
     // Run-level refusals: stderr in both formats, after the file's own findings, as in `compile`.
-    // An unshipped target comes first: it pins no version, and `E_PARTIAL_BUILD` counts what a
-    // build at a target loses.
+    // An unshipped target is the run's only refusal: it pins no version, and `E_PARTIAL_BUILD`
+    // counts what a build at a target loses.
     if let Some(err) = unsupported {
         report_run_level(file, &source, &lines, &unsupported_target(&err));
         return ExitCode::from(1);
