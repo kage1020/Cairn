@@ -19,6 +19,7 @@ import type {
   Pin,
   ServerEvent,
   ShowInfo,
+  Typing,
 } from "./server-event";
 
 const EXTENSION_ROOT = resolve(__dirname, "..", "..");
@@ -107,6 +108,8 @@ interface Run {
   readonly diffBlocks?: DiffBlocks;
   /** The JSON-RPC `result` or `error` member a stand-in answers a command with. */
   readonly commandAnswer?: object;
+  /** What is typed into new `cairn` documents once the extension is active. */
+  readonly typing?: Typing;
 }
 
 /**
@@ -203,6 +206,7 @@ class Fixture {
         CAIRN_TEST_DIFF_BLOCKS: run.diffBlocks && JSON.stringify(run.diffBlocks),
         CAIRN_TEST_COMMAND_ANSWER:
           run.commandAnswer && JSON.stringify(run.commandAnswer),
+        CAIRN_TEST_TYPING: run.typing && JSON.stringify(run.typing),
       },
     });
   }
@@ -678,5 +682,51 @@ test(
         dialog,
       );
     }
+  },
+);
+
+test(
+  "Enter indents two spaces under a line that opens a body, and a truth table's } outdents",
+  POSIX_ONLY,
+  async (t) => {
+    const fixture = new Fixture(t);
+    const server = fixture.pathServer;
+    const to = join(fixture.root, "typed.json");
+    // Each document, what is typed at its end, and the last line that leaves.
+    const typed: [string, string, string][] = [
+      ["struct s size=2x2", "\n", "  "],
+      ["struct s size=2x2   # tiny", "\n", "  "],
+      ["theme t:   # walls", "\n", "  "],
+      ["theme t", "\n", "  "],
+      ["def d size=3x3:", "\n", "  "],
+      ["site v:", "\n", "  "],
+      ["struct s size=4x4\n  level y=2", "\n", "    "],
+      ["struct s size=4x4\n  raw_repeat count=2 step=1,0,0", "\n", "    "],
+      ["struct s size=4x4\n  @edition java", "\n", "    "],
+      ["struct s size=4x4\n  floor mat_slot=f", "\n", "  "],
+      ["struct s size=4x4\n  level y=2\n    floor mat_slot=f", "\n", "    "],
+      ["struct s size=4x4\n  assert truth(sig.a -> sig.b) {", "\n", "    "],
+      [
+        "struct s size=4x4\n  assert truth(sig.a -> sig.b) {   # a table",
+        "\n",
+        "    ",
+      ],
+      [
+        "struct s size=4x4\n  assert truth(sig.a -> sig.b) {\n    0 -> 1",
+        "\n}",
+        "  }",
+      ],
+      ["edit window[0] set y=2", "\n", ""],
+    ];
+    const documents = typed.map(([content, keys]) => [content, keys] as const);
+    await fixture.expectLaunches({ user: {}, typing: { to, documents } }, [
+      probe(server),
+      probe(server),
+      session(server, [UNPINNED]),
+    ]);
+    assert.deepEqual(
+      JSON.parse(readFileSync(to, "utf8")),
+      typed.map(([, , line]) => line),
+    );
   },
 );
