@@ -791,7 +791,7 @@ pub struct DroppedState {
 pub enum StateRefusal {
     /// The version's map has no form for the entry's states; `reason` says why.
     Unmapped {
-        /// Why, as a clause.
+        /// Why, as a clause, which may name the other versions whose map writes the states.
         reason: String,
     },
     /// The entry carries a property its Java block does not have.
@@ -940,8 +940,7 @@ impl VersionStates<'_> {
     ///
     /// # Errors
     ///
-    /// [`StateRefusal`] when the map has no form for the states, or they are not the block's; an
-    /// [`StateRefusal::Unmapped`] may name the other versions whose map writes them.
+    /// [`StateRefusal`] when the map has no form for the states, or they are not the block's.
     pub fn resolve(&self, state: &BlockState) -> Result<BedrockForm, StateRefusal> {
         self.resolve_here(state)
             .map_err(|unresolved| match unresolved {
