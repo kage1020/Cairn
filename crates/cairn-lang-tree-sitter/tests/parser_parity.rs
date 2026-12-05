@@ -339,10 +339,53 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "edit window[0] set y=2\n@cairn 2026.06\n",
         Reject,
     ),
-    // Under a body the word is a member keyword, which `check` refuses as unknown.
+    // An `edit` line is a top-level line, so no body reads one, whatever follows the word.
     (
         "edit_indented",
         "struct s size=3x3\n  edit window side=front\n",
+        Reject,
+    ),
+    (
+        "edit_indented_selector",
+        "struct s size=3x3\n  edit floor[class=a] set mat_slot=g\n",
+        Reject,
+    ),
+    (
+        "edit_indented_address",
+        "def d size=3x3\n  edit window@front[0] set y=2\n",
+        Reject,
+    ),
+    (
+        "edit_under_a_guard",
+        "struct s size=3x3\n  @edition java\n    edit raw_block[0] set at=1,1,1\n",
+        Reject,
+    ),
+    ("edit_bare_in_a_body", "struct s size=3x3\n  edit\n", Reject),
+    (
+        "edit_as_a_member_keyword",
+        "struct s size=3x3\n  edit[class=a] mat_slot=g\n",
+        Reject,
+    ),
+    ("edit_in_a_site_body", "site s\n  edit x=1\n", Reject),
+    (
+        "edit_as_a_theme_row_keyword",
+        "theme t:\n  edit[class=a] -> mat_slot=g\n",
+        Reject,
+    ),
+    // Only the whole word is reserved.
+    (
+        "editor_as_a_member_keyword",
+        "struct s size=3x3\n  editor x=1\n",
+        Accept,
+    ),
+    (
+        "editor_as_a_theme_row_keyword",
+        "theme t:\n  editor[class=a] -> mat_slot=g\n",
+        Accept,
+    ),
+    (
+        "edit_as_a_name",
+        "struct s size=3x3\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n",
         Accept,
     ),
     ("edit_no_set", "edit window[0] shape=arch\n", Reject),
@@ -516,9 +559,30 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("member_leading_list", "site s:\n  place [1,2]\n", Reject),
+    // Brackets after the keyword, with a space between or none, read as one selector.
+    (
+        "member_chained_selector",
+        "struct s size=3x3\n  door[id=a][class=b] opened_by=sig.p\n",
+        Accept,
+    ),
+    (
+        "member_chained_selector_spaced",
+        "struct s size=3x3\n  door[id=a] [class=b]\n",
+        Accept,
+    ),
+    (
+        "member_chained_selector_non_attr",
+        "struct s size=3x3\n  door[id=a][1]\n",
+        Reject,
+    ),
     (
         "member_list_after_selector",
         "struct s size=3x3\n  door[side=front] [1,2]\n",
+        Reject,
+    ),
+    (
+        "member_list_after_a_selectors_argument",
+        "struct s size=3x3\n  door[side=front] at=[1,2]\n",
         Accept,
     ),
     (
