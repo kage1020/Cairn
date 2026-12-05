@@ -150,8 +150,15 @@ pub fn report(command: &str, printed: &str, target: &Target) -> String {
 struct Open<'a> {
     mark: char,
     run: usize,
+    /// The spaces before the opening fence, which each content line loses up to.
+    indent: usize,
     marked: bool,
     lines: Vec<&'a str>,
+}
+
+/// How many spaces `line` starts with.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
 }
 
 /// The fence character and its run length, when `line` opens or closes a fenced code block.
@@ -188,12 +195,13 @@ pub fn extract_program(reply: &str) -> Option<String> {
                 }));
             }
         } else if let Some(block) = &mut open {
-            block.lines.push(line);
+            block.lines.push(&line[indent(line).min(block.indent)..]);
         } else if let Some((mark, run)) = fence {
             let language = trimmed[run..].split_whitespace().next().unwrap_or_default();
             open = Some(Open {
                 mark,
                 run,
+                indent: indent(line),
                 marked: matches!(language, "cairn" | "crn"),
                 lines: Vec::new(),
             });
