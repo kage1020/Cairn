@@ -197,7 +197,7 @@ site hamlet:
 /// `spec/versioning-editions` "The hint is weighed against the floor": one version, one entry.
 #[test]
 fn a_version_the_list_names_twice_is_weighed_once() {
-    let header = "@intended_targets [\"1.20.4\",\"1.21\",\"1.20.4\",\"1.21.0\"]";
+    let header = "@intended_targets [\"1.20.4\",\"1.21.0\",\"1.20.4\",\"1.21\"]";
     let source = format!("@requires version>=1.21.4\n{header}\n{BUILD}");
     let module = parse(&source).expect("parse");
     let found = weigh_intended_targets(&module, Edition::Java, &java_order(), &java_targetable());
@@ -206,8 +206,8 @@ fn a_version_the_list_names_twice_is_weighed_once() {
         [(
             "E_INTENDED_TARGET_CAP",
             header,
-            "`@intended_targets` names no java version this file can be built for: 1.20.4, 1.21 \
-             are below a version floor the file declares",
+            "`@intended_targets` names no java version this file can be built for: 1.20.4, \
+             1.21.0 are below a version floor the file declares",
             vec![
                 (
                     Some("@requires version>=1.21.4"),
@@ -215,7 +215,7 @@ fn a_version_the_list_names_twice_is_weighed_once() {
                 ),
                 (
                     Some("@requires version>=1.21.4"),
-                    "1.21 is below `version>=1.21.4`, which this file declares",
+                    "1.21.0 is below `version>=1.21.4`, which this file declares",
                 ),
                 (None, "valid java targets: 1.21.4"),
                 (
@@ -228,7 +228,7 @@ fn a_version_the_list_names_twice_is_weighed_once() {
     );
     assert_eq!(
         serde_json::to_value(&found[0].data).expect("serialises")["targets"],
-        serde_json::json!(["1.20.4", "1.21"]),
+        serde_json::json!(["1.20.4", "1.21.0"]),
     );
 }
 
@@ -542,6 +542,16 @@ fn a_source_without_the_header_reads_no_version_table() {
     );
 }
 
+/// `cairn check --edition java` on `source`: each finding's code and the text it points at.
+fn checked_for_java(source: &str) -> Vec<(&'static str, &str)> {
+    let module = parse(source).expect("parses");
+    let ir = lower(&module);
+    check_with_intended_targets(&module, &ir, Some(Edition::Java), &[Edition::Java], &TABLES)
+        .iter()
+        .map(|d| (d.code.as_str(), slice(source, d)))
+        .collect()
+}
+
 /// `spec/lint` "Duplicates": the first `@intended_targets` is the one read.
 #[test]
 fn a_repeated_header_earns_the_duplicate_finding_alone() {
@@ -549,19 +559,24 @@ fn a_repeated_header_earns_the_duplicate_finding_alone() {
         "@requires version>=1.21\n@intended_targets [\"1.21.4\"]\n\
          @intended_targets [\"1.20.4\"]\n@intended_targets [\"1.19\"]\n{BUILD}"
     );
-    let module = parse(&source).expect("parses");
-    let ir = lower(&module);
-    let found: Vec<(&str, &str)> =
-        check_with_intended_targets(&module, &ir, Some(Edition::Java), &[Edition::Java], &TABLES)
-            .iter()
-            .map(|d| (d.code.as_str(), slice(&source, d)))
-            .collect();
     assert_eq!(
-        found,
+        checked_for_java(&source),
         [
             ("E_DUPLICATE_HEADER", "@intended_targets [\"1.20.4\"]"),
             ("E_DUPLICATE_HEADER", "@intended_targets [\"1.19\"]"),
         ],
+    );
+}
+
+/// `spec/lint` "Duplicates": an empty first `@intended_targets` is still the one read.
+#[test]
+fn an_empty_first_header_is_the_one_read() {
+    let source = format!(
+        "@requires version>=1.21.4\n@intended_targets []\n@intended_targets [\"1.20.4\"]\n{BUILD}"
+    );
+    assert_eq!(
+        checked_for_java(&source),
+        [("E_DUPLICATE_HEADER", "@intended_targets [\"1.20.4\"]")],
     );
 }
 
@@ -571,15 +586,8 @@ fn the_findings_are_merged_into_check_s_by_span() {
                   @intended_targets [\"1.20.4\"]\n\
                   theme t:\n  slot wall -> @oak_planks\n\n\
                   struct hut size=5x5 size=5x5\n  walls mat_slot=wall height=3\n";
-    let module = parse(source).expect("parses");
-    let ir = lower(&module);
-    let found: Vec<(&str, &str)> =
-        check_with_intended_targets(&module, &ir, Some(Edition::Java), &[Edition::Java], &TABLES)
-            .iter()
-            .map(|d| (d.code.as_str(), slice(source, d)))
-            .collect();
     assert_eq!(
-        found,
+        checked_for_java(source),
         [
             ("E_DUPLICATE_HEADER", "@cairn 2026.7"),
             ("E_INTENDED_TARGET_CAP", "@intended_targets [\"1.20.4\"]"),

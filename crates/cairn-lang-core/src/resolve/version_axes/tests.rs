@@ -69,6 +69,16 @@ fn the_intended_targets_row_is_the_first_header_verbatim() {
     assert_eq!(axes.intended_targets, ["1.21", "1.21.0"]);
 }
 
+/// `spec/lint` "Duplicates": an empty first `@intended_targets` is still the one read.
+#[test]
+fn an_empty_first_header_leaves_the_intended_targets_row_empty() {
+    let src = "@intended_targets []\n@intended_targets [\"1.20.4\"]\n\n\
+               struct s size=4x4\n  walls mat_slot=wall height=3\n";
+    let m = parse(src).expect("parse");
+    let axes = compute_axes(&m, synthetic_portability(&[(Edition::Java, 0)]));
+    assert_eq!(axes.intended_targets, Vec::<String>::new());
+}
+
 #[test]
 fn edition_portability_is_forwarded_verbatim_from_caller() {
     let src = "struct s size=4x4\n  walls height=3\n  floor\n  roof kind=gable\n";

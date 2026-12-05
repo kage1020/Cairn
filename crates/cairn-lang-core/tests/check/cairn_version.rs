@@ -160,6 +160,8 @@ fn a_value_that_is_not_a_version_has_no_version_to_compare() {
     assert!(!found.contains(&"W_FUTURE_CAIRN_VERSION"), "{found:?}");
 }
 
+// -- a repeated header ---------------------------------------------------
+
 /// `spec/lint` "Duplicates": the first `@cairn` is the one read.
 #[test]
 fn a_repeated_header_earns_the_duplicate_finding_alone() {

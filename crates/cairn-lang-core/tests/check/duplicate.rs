@@ -600,44 +600,37 @@ site x:\n  place id=a use=x theme=x at=origin\n";
 
     #[test]
     fn each_repeated_single_valued_header_is_reported() {
-        let cases = [
-            (
-                "@cairn",
-                "@cairn 2026.06
-@cairn 2026.07
-",
-            ),
+        for (directive, first, repeat) in [
+            ("@cairn", "@cairn 2026.06", "@cairn 2026.07"),
             (
                 "@intended_targets",
-                "@intended_targets [\"1.20.4\"]
-@intended_targets [\"1.21.4\"]
-",
+                "@intended_targets [\"1.20.4\"]",
+                "@intended_targets [\"1.21.4\"]",
             ),
-        ];
-        for (directive, headers) in cases {
-            let src = format!(
-                "{headers}
-{THEME}struct s size=3x3
-  floor
-"
-            );
+        ] {
+            let src = format!("{first}\n{repeat}\n\n{THEME}struct s size=3x3\n  floor\n");
             let found = of_code(&src, DiagnosticCode::DuplicateHeader);
-            assert_eq!(found.len(), 1, "{directive}: got {found:#?}");
-            let d = &found[0];
+            let [d] = found.as_slice() else {
+                panic!("{directive}: got {found:#?}");
+            };
             assert_eq!(d.severity(), Severity::Error);
+            assert_eq!(slice(&src, d), repeat);
+            assert_eq!(d.primary, format!("`{directive}` is declared more than once"));
             assert_eq!(
-                d.span.start,
-                nth(&src, directive, 1),
-                "{directive}: span should start at the repeat",
-            );
-            assert!(
-                d.primary.contains(directive),
-                "{directive}: message should name the directive, got: {}",
-                d.primary,
-            );
-            assert!(
-                d.notes.iter().any(|n| n.span.is_some()),
-                "{directive}: a note should point at the first declaration",
+                d.notes
+                    .iter()
+                    .map(|n| (n.span.clone().map(|span| &src[span]), n.message.clone()))
+                    .collect::<Vec<_>>(),
+                [
+                    (Some(first), "first declaration here".to_owned()),
+                    (
+                        None,
+                        format!(
+                            "`{directive}` is single-valued and only its first line is read: \
+                             keep the line that states what you mean first and delete the others"
+                        ),
+                    ),
+                ],
             );
         }
     }

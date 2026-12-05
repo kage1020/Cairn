@@ -9,7 +9,7 @@ use crate::error::Span;
 
 use super::DiagnosticSink;
 
-/// Weighs the first `@cairn` alone: a repeat is `E_DUPLICATE_HEADER`, and nothing reads it.
+/// Weighs the first `@cairn` only, as `spec/lint` "Duplicates" reads no repeat.
 pub(super) fn run(module: &Module, sink: &mut DiagnosticSink) {
     let Some((version, span)) = module.headers.iter().find_map(|header| match header {
         Header::Cairn { version, span } => Some((version, span)),
