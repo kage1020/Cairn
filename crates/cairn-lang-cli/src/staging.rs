@@ -355,7 +355,7 @@ pub fn remove_scratch(tmp_path: &Path) -> bool {
 }
 
 /// [`remove_scratch`] for a staged file, which refuses the next run while it is left there.
-fn remove_staged(tmp_path: &Path) {
+pub fn remove_staged(tmp_path: &Path) {
     if remove_scratch(tmp_path) {
         fix_left_behind(tmp_path);
     }

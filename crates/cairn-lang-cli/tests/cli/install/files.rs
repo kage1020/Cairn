@@ -225,61 +225,94 @@ fn a_file_where_a_folder_goes_is_refused_by_a_dry_run_too() {
     }
 }
 
+/// Assert that installing `structure` into `world`, dry or not, is refused because the world
+/// does not let the install make `entry`, the first entry on the cottage's way, with `reason`.
 #[cfg(target_os = "linux")]
-#[test]
-fn a_write_the_world_refuses_names_the_folder_and_its_fix() {
-    let (saves, structure, world) = world_and_cottage();
-    let generated = saves.path().join(&world).join("generated");
-    std::os::unix::fs::symlink("/proc", &generated).expect("symlink");
-    let reason = fs::create_dir(generated.join("minecraft")).expect_err("refused");
-    let run = saves.install(&[&structure, "--world", &world]);
-    assert_eq!(run.code, Some(1));
-    assert_eq!(run.stdout, "");
-    assert_eq!(
-        run.stderr,
-        format!(
-            "error[E_WORLD_UNWRITABLE]: creating `{}`: {reason}\n  fix: make `{world}` writable, \
-             with room for the files, then install again\n",
-            Path::new(&world)
-                .join("generated")
-                .join("minecraft")
-                .display(),
-        )
-    );
+fn assert_refused_by_a_dry_run_too(
+    saves: &Saves,
+    structure: &str,
+    world: &str,
+    entry: &Path,
+    reason: &std::io::Error,
+) {
+    for dry_run in [true, false] {
+        let mut args = vec![structure, "--world", world];
+        args.extend(dry_run.then_some("--dry-run"));
+        let run = saves.install(&args);
+        assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""), "{dry_run}");
+        assert_eq!(
+            run.stderr,
+            format!(
+                "error[E_WORLD_UNWRITABLE]: `1.20.4/cottage.nbt` would install as \
+                 `minecraft:cottage`, at `{}`, and `{}`, the first entry the install makes, \
+                 cannot be made: {reason}\n  fix: make `{}` writable, then install again\n",
+                structure_at(world, "structures", "minecraft", &["cottage.nbt"]).display(),
+                entry.display(),
+                entry.parent().expect("in a folder").display(),
+            ),
+            "{dry_run}"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_scratch_file_the_world_refuses_is_named_with_the_file_it_is_for() {
+fn a_folder_the_world_will_not_make_is_refused_by_a_dry_run_too() {
+    // `/proc` takes no new entry, from root either.
     let (saves, structure, world) = world_and_cottage();
-    let namespace = saves
-        .path()
-        .join(&world)
-        .join("generated")
-        .join("minecraft");
-    fs::create_dir_all(&namespace).expect("make the namespace folder");
-    std::os::unix::fs::symlink("/proc", namespace.join("structures")).expect("symlink");
+    let generated = Path::new(&world).join("generated");
+    std::os::unix::fs::symlink("/proc", saves.path().join(&generated)).expect("symlink");
+    let entry = generated.join("minecraft");
+    let reason = fs::create_dir(saves.path().join(&entry)).expect_err("refused");
+    assert_refused_by_a_dry_run_too(&saves, &structure, &world, &entry, &reason);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_that_will_not_take_the_file_is_refused_by_a_dry_run_too() {
+    let (saves, structure, world) = world_and_cottage();
     let target = structure_at(&world, "structures", "minecraft", &["cottage.nbt"]);
-    let scratch = structure_at(&world, "structures", "minecraft", &["cottage.nbt.tmp"]);
+    let folder = target.parent().expect("in a folder");
+    fs::create_dir_all(saves.path().join(folder.parent().expect("namespace"))).expect("mkdir");
+    std::os::unix::fs::symlink("/proc", saves.path().join(folder)).expect("symlink");
+    let entry = folder.join("cottage.nbt.tmp");
     let reason = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(saves.path().join(&scratch))
+        .open(saves.path().join(&entry))
         .expect_err("refused");
-    let run = saves.install(&[&structure, "--world", &world]);
+    assert_refused_by_a_dry_run_too(&saves, &structure, &world, &entry, &reason);
+}
+
+#[test]
+fn a_dry_run_into_a_folder_that_is_there_leaves_it_as_it_was() {
+    let (saves, structure, world) = world_and_cottage();
+    let target = structure_at(&world, "structures", "minecraft", &["cottage.nbt"]);
+    let folder = saves.path().join(target.parent().expect("in a folder"));
+    fs::create_dir_all(&folder).expect("mkdir");
+    let run = saves.install(&[&structure, "--world", &world, "--dry-run"]);
     assert_eq!(
-        (run.code, run.stdout.as_str(), run.stderr),
+        (run.code, run.stderr.as_str(), run.stdout),
         (
-            Some(1),
+            Some(0),
             "",
-            format!(
-                "error[E_WORLD_UNWRITABLE]: creating scratch file `{}` for structure file `{}`: \
-                 {reason}\n  fix: make `{world}` writable, with room for the files, then install \
-                 again\n",
-                scratch.display(),
-                target.display(),
-            )
-        )
+            format!("would install minecraft:cottage at {}\n", target.display())
+        ),
+    );
+    let left: Vec<String> = fs::read_dir(&folder)
+        .expect("read folder")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(
+        left,
+        Vec::<String>::new(),
+        "the dry run left an entry behind"
     );
 }
 
