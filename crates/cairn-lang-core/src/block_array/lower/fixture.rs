@@ -7,9 +7,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{Member, SENSOR_HOSTS};
 use crate::suggest::{did_you_mean, nearest_match};
 
-use crate::block_array::args::{
-    diag_deferred_member_noted, diag_deferred_member_reason, diag_invalid_member,
-};
+use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 use crate::block_array::joins::Face;
 use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
 
@@ -492,7 +490,7 @@ pub(super) fn fixture_cell(
             fixture.keyword,
             side_name(side),
         );
-        return Err(Box::new(outside_the_array(fixture, member)));
+        return Err(Box::new(outside_the_array(fixture, member, ctx)));
     };
     let (sx, sz) = match anchor {
         Anchor::Outside(_) => shift_outward(side, wx, wz),
@@ -529,13 +527,18 @@ fn displaced(
 }
 
 /// The finding on a fixture whose cell lies outside the struct's block array.
-pub(super) fn outside_the_array(fixture: Fixture, member: &Member) -> Diagnostic {
-    diag_deferred_member_reason(
+pub(super) fn outside_the_array(
+    fixture: Fixture,
+    member: &Member,
+    ctx: &StructCtx<'_>,
+) -> Diagnostic {
+    diag_deferred_member_noted(
         member,
         &format!(
             "{} resolved to a voxel outside the struct's block array",
             fixture.keyword
         ),
+        &ctx.array_note(fixture.noun),
     )
 }
 
