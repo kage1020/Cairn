@@ -193,8 +193,8 @@ fn lockfile_yaml_rejects_a_dotted_string_walkway_endpoint() {
     let msg = err.to_string();
     assert!(
         msg.starts_with(
-            "walkways[0].from: invalid type: string \"home1.entry\", expected struct \
-             WalkwayEndpoint"
+            "walkways[0].from: invalid type: string \"home1.entry\", expected a mapping with \
+             `place` and `port`"
         ),
         "expected the field, the string and the shape it should have been, got: {msg}",
     );
@@ -603,6 +603,73 @@ fn a_document_the_schema_refuses_reads_as_unreadable_with_the_cause() {
              `edition`, `mc_version`, `data_version` at line 8 column 3"
         ),
     );
+}
+
+/// `body` with the node at `path` replaced by the string `x`; a numeric step indexes a sequence.
+fn string_at(body: &str, path: &[&str]) -> String {
+    let mut doc: serde_norway::Value = serde_norway::from_str(body).expect("fixture parses");
+    let mut cursor = &mut doc;
+    for step in path {
+        cursor = match step.parse::<usize>() {
+            Ok(index) => cursor
+                .as_sequence_mut()
+                .and_then(|seq| seq.get_mut(index))
+                .unwrap_or_else(|| panic!("no sequence entry at {step}")),
+            Err(_) => cursor
+                .as_mapping_mut()
+                .and_then(|map| map.get_mut(step))
+                .unwrap_or_else(|| panic!("no mapping key {step}")),
+        };
+    }
+    *cursor = serde_norway::Value::String("x".to_owned());
+    serde_norway::to_string(&doc).expect("re-encode")
+}
+
+#[test]
+fn a_string_where_a_mapping_goes_is_refused_naming_the_keys_it_should_have() {
+    let body = body(&lock_for_source());
+    for (path, refusal) in [
+        (
+            &[][..],
+            "invalid type: string \"x\", expected a lockfile document",
+        ),
+        (
+            &["target"],
+            "target: invalid type: string \"x\", expected a mapping with `edition`, \
+             `mc_version` and `data_version` at line 4 column 9",
+        ),
+        (
+            &["inputs"],
+            "inputs: invalid type: string \"x\", expected a mapping with `registry_pack_hash` \
+             and `constraint_catalog_hash` at line 8 column 9",
+        ),
+        (
+            &["member_version_sensitivity", "0"],
+            "member_version_sensitivity[0]: invalid type: string \"x\", expected a mapping with \
+             `id` and `reason` at line 14 column 3",
+        ),
+        (
+            &["placements", "0"],
+            "placements[0]: invalid type: string \"x\", expected a mapping with `site`, `id`, \
+             `def`, `theme`, `origin` and `dims` at line 17 column 3",
+        ),
+        (
+            &["walkways", "0"],
+            "walkways[0]: invalid type: string \"x\", expected a mapping with `site`, `from`, \
+             `to`, `path_material`, `origin` and `dims` at line 30 column 3",
+        ),
+        (
+            &["walkways", "0", "from"],
+            "walkways[0].from: invalid type: string \"x\", expected a mapping with `place` and \
+             `port` at line 31 column 9",
+        ),
+    ] {
+        assert_eq!(
+            LockReading::from_body(&string_at(&body, path), SOURCE),
+            invalid(&format!("lockfile YAML: {refusal}")),
+            "{path:?}",
+        );
+    }
 }
 
 #[test]

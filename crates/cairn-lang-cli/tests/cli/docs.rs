@@ -157,6 +157,12 @@ fn what_names_nothing_is_refused_with_the_nearest_candidate() {
                 .to_owned(),
         ),
         (
+            &["spec/glossary", "intent_stat"],
+            "error: `spec/glossary` has no heading, term or title \"intent_stat\" (did you mean \
+             \"`intent_state`\"?); `cairn docs spec/glossary --toc` lists its headings\n"
+                .to_owned(),
+        ),
+        (
             &[with_typo.as_str()],
             format!(
                 "error: `spec/syntax` has no heading whose anchor is `#{typo}` (did you mean \
@@ -189,6 +195,27 @@ fn what_names_nothing_is_refused_with_the_nearest_candidate() {
             (Some(2), "", stderr.as_str()),
             "`cairn docs {}`",
             args.join(" "),
+        );
+    }
+}
+
+#[test]
+fn a_title_typed_without_its_backticks_prints_the_part_it_names() {
+    for (path, typed, cited) in [
+        (
+            "spec/versioning-editions",
+            "The verified target row",
+            "The `verified target` row",
+        ),
+        ("spec/glossary", "intent_state", "`intent_state`"),
+    ] {
+        let expected = docs(&[path, cited]);
+        assert_eq!(expected.code, Some(0), "stderr={}", expected.stderr);
+        let run = docs(&[path, typed]);
+        assert_eq!(
+            (run.code, run.stderr.as_str(), run.stdout.as_str()),
+            (Some(0), "", expected.stdout.as_str()),
+            "`cairn docs {path} {typed:?}`",
         );
     }
 }
