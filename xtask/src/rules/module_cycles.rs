@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use syn::visit::Visit;
 
 use super::{Finding, Rule};
@@ -95,9 +96,67 @@ fn item_name(item: &syn::Item) -> Option<String> {
     Some(ident.to_string())
 }
 
-/// The `crate::`, `super::` and `self::` paths outside `use` items.
+/// The keywords a path to a module of the same crate opens with.
+const ROOTS: [&str; 3] = ["crate", "super", "self"];
+
+/// The `crate::`, `super::` and `self::` paths an item writes, inside macro calls too.
 #[derive(Default)]
 struct Paths(Vec<Reference>);
+
+fn is_path_root(tree: &TokenTree) -> bool {
+    matches!(tree, TokenTree::Ident(ident) if ROOTS.iter().any(|root| ident == root))
+}
+
+fn is_path_separator(trees: &[TokenTree]) -> bool {
+    matches!(
+        trees,
+        [TokenTree::Punct(first), TokenTree::Punct(second), ..]
+            if first.as_char() == ':' && first.spacing() == Spacing::Joint && second.as_char() == ':'
+    )
+}
+
+/// Where the path that opens at `start` ends: past its last ident, or past a `{..}` or `*` that
+/// closes it as in a `use`.
+fn path_end(trees: &[TokenTree], start: usize) -> usize {
+    let mut end = start + 1;
+    while is_path_separator(&trees[end..]) {
+        match trees.get(end + 2) {
+            Some(TokenTree::Ident(_)) => end += 3,
+            Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Brace => {
+                return end + 3;
+            }
+            Some(TokenTree::Punct(punct)) if punct.as_char() == '*' => return end + 3,
+            _ => break,
+        }
+    }
+    end
+}
+
+impl Paths {
+    /// Records each path a macro's tokens write, since `syn` leaves a macro's body unparsed.
+    fn visit_tokens(&mut self, tokens: TokenStream) {
+        let trees: Vec<TokenTree> = tokens.into_iter().collect();
+        let mut index = 0;
+        while index < trees.len() {
+            if let TokenTree::Group(group) = &trees[index] {
+                self.visit_tokens(group.stream());
+            } else if is_path_root(&trees[index]) {
+                let end = path_end(&trees, index);
+                let path: TokenStream = trees[index..end].iter().cloned().collect();
+                if end > index + 1
+                    && let Ok(tree) = syn::parse2::<syn::UseTree>(path)
+                {
+                    let mut module = Module::default();
+                    module.add_use(&tree, &mut Vec::new());
+                    self.0.extend(module.references);
+                    index = end;
+                    continue;
+                }
+            }
+            index += 1;
+        }
+    }
+}
 
 impl<'ast> Visit<'ast> for Paths {
     fn visit_path(&mut self, path: &'ast syn::Path) {
@@ -106,7 +165,7 @@ impl<'ast> Visit<'ast> for Paths {
             && path
                 .segments
                 .first()
-                .is_some_and(|first| ["crate", "super", "self"].iter().any(|k| first.ident == k))
+                .is_some_and(|first| ROOTS.iter().any(|root| first.ident == root))
         {
             self.0.push(Reference {
                 segments: path.segments.iter().map(|s| s.ident.to_string()).collect(),
@@ -123,6 +182,11 @@ impl<'ast> Visit<'ast> for Paths {
         let mut module = Module::default();
         module.add_use(&item.tree, &mut Vec::new());
         self.0.extend(module.references);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        syn::visit::visit_macro(self, mac);
+        self.visit_tokens(mac.tokens.clone());
     }
 }
 

@@ -26,7 +26,8 @@ impl FileIdentity {
     ///
     /// # Errors
     ///
-    /// The I/O failure asking the file system, `NotFound` when `path` reaches nothing.
+    /// The I/O failure asking the file system, one [`is_absent`] accepts when `path` reaches
+    /// nothing.
     pub fn of(path: &Path) -> io::Result<Self> {
         key(path).map(Self)
     }
@@ -118,8 +119,19 @@ impl NamedFile {
     }
 }
 
-/// What `path` reaches, or `None` when it is empty or a missing component, or one that is not a
-/// directory, means it reaches nothing.
+/// Whether `err`, from looking at or opening a path, says that nothing is there: a component is
+/// missing, or is a file where the path asks for a directory, as `hut.crn/x` and `hut.crn/` do.
+#[must_use]
+pub fn is_absent(err: &io::Error) -> bool {
+    // Unix answers a file where a directory should be with `NotADirectory`. Windows does for
+    // `hut.crn/`, but answers `NotFound` for `hut.crn/x`.
+    matches!(
+        err.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
+/// What `path` reaches, or `None` when it is empty or [`is_absent`] says it reaches nothing.
 fn identity_if_any(path: &Path) -> Result<Option<FileIdentity>, Unidentified> {
     // A browser, which has no file system, answers even an empty path with `Unsupported`.
     if path.as_os_str().is_empty() {
@@ -127,14 +139,7 @@ fn identity_if_any(path: &Path) -> Result<Option<FileIdentity>, Unidentified> {
     }
     match FileIdentity::of(path) {
         Ok(file) => Ok(Some(file)),
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
-            Ok(None)
-        }
+        Err(err) if is_absent(&err) => Ok(None),
         Err(error) => Err(Unidentified {
             path: path.to_path_buf(),
             error,

@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::blocks::BlocksIndex;
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `aliases.schema_version` this build reads.
 pub const SUPPORTED_ALIASES_SCHEMA: u32 = 1;

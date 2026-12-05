@@ -13,10 +13,11 @@ from the latest release onward, date-based. Cairn does not compare version strin
 Vmin/Vmax, `@requires`, and `semantic_sensitivity` boundaries working across the semver → date-based
 transition.
 
-The backend holds a "version string ↔ DataVersion" table, so `--target` accepts either spelling of
-the same version. Bedrock has no DataVersion, so its table keys each release by the release's own
-numbers, packed into one monotonic integer. The block-state version a Bedrock structure carries is
-not that key, since releases can share one, as `1.21.60` and `1.26.60` do.
+The backend holds a "version string ↔ DataVersion" table that orders the labels. `--target` takes a
+label, not the integer the table keys it by, and every spelling of one version names the same row.
+Bedrock has no DataVersion, so its table keys each release by the release's own numbers, packed into
+one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
+releases can share one, as `1.21.60` and `1.26.60` do.
 Two labels are the same version when they differ only in ways that carry no information: a missing
 trailing component is zero, and a leading zero in a numeric component is padding rather than a
 digit. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is
@@ -794,12 +795,19 @@ and newest Bedrock versions that do, since no Bedrock boundary lies between them
 declaration rather than an answer. It sits beside `buildable targets` because that is the row it can
 contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates the comparison for the half
 that is decidable, and the reader makes it for the rest. A file declaring none gets `(none
-declared)` rather than a missing row.
+declared)` rather than a missing row. `--format json` carries the row as `intended_targets`, the
+versions the line names, verbatim and in source order, or an empty list.
 
-The eight lines go to stdout; what each figure is made of goes to stderr as `note:` lines. A
-pipeline reading the rows sees the same eight lines every time `cairn info` runs to completion. A
-run that does not complete is a different case: a finding refuses the command before any row is
-computed, so stdout is empty rather than short a line.
+The rows go to stdout, one line each; what each figure is made of goes to stderr as `note:` lines.
+A pipeline reading the rows sees the same rows in the same order every time `cairn info` runs to
+completion. A run that does not complete is a different case: a finding refuses the command before
+any row is computed, so stdout is empty rather than short a line.
+
+`--format json` writes the report as one object with a key for each row: `registry_compat`,
+`inferred_range`, `edition_portability`, `respelled`, `semantic_sensitive`, `buildable_targets`,
+`intended_targets`, `recommended_test_targets` and `verified_target`. Each row's section gives the
+shape of its key. A run a finding refuses writes the `{"diagnostics": [ ... ]}` document in its
+place ([Lint §11.2](/spec/lint/#112-machine-readable-payload)).
 
 ### The `registry compatibility` row
 
@@ -825,6 +833,9 @@ apart. The note on stderr can.
 `Vmax` is the literal `latest`. An upper edge is the half of a *derived* range and this row carries
 the declaration, so the edge the packs' `since` / `until` imply is the `inferred range` row's
 rather than this one's.
+
+`--format json` carries the row as `registry_compat`, an object whose `min` and `max` are the edges
+as the text row spells them: `Vmin`'s label, or `0.0`, and `latest`.
 
 **The row is a declaration, not an answer about which versions build.** Those are easy to read as
 one thing, and a source can make them look identical. This one declares a floor every supported
@@ -1108,6 +1119,11 @@ supported version can build, because the build is the command that refuses it. E
 version's own findings are printed under that version, so an `E_UNKNOWN_ID` never stands without the
 target that raised it.
 
+`--format json` carries the row as `buildable_targets`, one object per requested edition in the
+`--editions` order: `edition`; `considered`, every version the edition's pack carries, in release
+order; `buildable`, those of them whose pinned lowering raises no error, in the same order; and
+`reason` beside an empty `buildable` ([below](#why-the-list-is-empty)).
+
 #### Why the list is empty
 
 An empty `buildable` has five causes, and they are not all repaired by the same edit: the
@@ -1384,6 +1400,15 @@ Windows drops from a file name, is the same usage error, exit 2 before the sourc
 file it names or none: a lock is never a source, and `other.crn` is most likely `other.crn.lock`
 that a shell completed only as far as the source's name. Its note gives that path with the trailing
 dots and spaces dropped and `.lock` added.
+
+A compile makes the `--out` directory when it is missing, with each missing directory above it,
+before it works out where its files go. A compile refused or failed at any later step removes the
+directories it made, so it leaves no empty directory behind. An `--out` that is a file, or lies
+under one, is refused with exit 1 before any directory is made. A compile makes no other directory,
+so a lock whose directory does not exist once `--out` is made, or is a file, refuses the compile
+with exit 1 before any file is written. Where that directory is a file or lies under one, the note
+says to give `--lock` a path in a directory; otherwise it says to create the directory, or to give
+`--lock` a path in one that exists.
 
 `resolved_ir_hash` is the core of reproducibility: it fixes the IR after macro expansion, default
 filling, and address assignment. The `members` record of each member that built a cell or placed an
@@ -1693,8 +1718,9 @@ semantic layer is meant to carry.
 
 With no `--edition` pin, nothing re-picks a variant the author named. A declared name binds
 verbatim. A name written *without* a suffix resolves through the same unpinned order the
-module-level pick uses. A name written *with* a suffix the module does not declare is
-`E_UNRESOLVED_THEME_REF`.
+module-level pick uses ([Materials and Themes
+§7.1](/spec/materials-themes/#71-slots-as-dependency-injection)). A name written *with* a suffix
+the module does not declare is `E_UNRESOLVED_THEME_REF`.
 
 ### Cross-version application
 
