@@ -161,18 +161,19 @@ fn a_conflict_a_theme_declares_says_who_inherits_the_floor() {
             "line": 2,
             "col": 3,
             "primary": "`theme t` requires version>=1.21.40, but no bedrock target it admits \
-                        declares `minecraft:stonebrick`, which this build paints.",
+             writes `minecraft:stonebrick`, which this build paints.",
             "notes": [
                 { "message": "`theme t` declares it, and every scope that binds the theme inherits it" },
                 {
                     "line": 3,
                     "col": 16,
-                    "message": "`minecraft:stonebrick` is last declared at bedrock 1.21.0",
+                    "message": "the last bedrock target that writes `minecraft:stonebrick` is \
+                     1.21.0",
                 },
                 {
                     "message": "fix: lower the `requires` floor to 1.21.0 or below, or replace \
-                                `minecraft:stonebrick` with a block a bedrock target at or above \
-                                1.21.40 declares",
+                     `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 \
+                     writes",
                 },
             ],
         })],
@@ -199,22 +200,24 @@ fn a_conflict_over_two_ids_names_both_in_source_order() {
             "line": 1,
             "col": 1,
             "primary": "this file requires bedrock version>=1.21.40, but no bedrock target it \
-                        admits declares `minecraft:monster_egg`, which this build paints.",
+             admits writes `minecraft:monster_egg`, which this build paints.",
             "notes": [
                 {
                     "line": 4,
                     "col": 16,
-                    "message": "`minecraft:monster_egg` is last declared at bedrock 1.21.0",
+                    "message": "the last bedrock target that writes `minecraft:monster_egg` is \
+                     1.21.0",
                 },
                 {
                     "line": 5,
                     "col": 17,
-                    "message": "`minecraft:stonebrick` is last declared at bedrock 1.21.0",
+                    "message": "the last bedrock target that writes `minecraft:stonebrick` is \
+                     1.21.0",
                 },
                 {
                     "message": "fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-                                `minecraft:monster_egg`, `minecraft:stonebrick` with blocks a \
-                                bedrock target at or above 1.21.40 declares",
+                     `minecraft:monster_egg`, `minecraft:stonebrick` with blocks a bedrock target \
+                     at or above 1.21.40 writes",
                 },
             ],
         })],

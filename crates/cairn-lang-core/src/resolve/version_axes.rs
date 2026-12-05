@@ -208,16 +208,16 @@ pub struct PaintedId {
 pub struct RequiresConflict {
     /// The floor.
     pub floor: DeclaredFloor,
-    /// The ids last declared below it, the earliest `last_declared` first; never empty.
+    /// The ids last written below it, the earliest `last_declared` first; never empty.
     pub ids: Vec<LastDeclaredId>,
 }
 
-/// A painted id with the last version of its edition that declares it.
+/// A painted id with the last version of its edition that writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LastDeclaredId {
     /// The fully namespaced id.
     pub id: String,
-    /// The last version that declares it.
+    /// The last version that writes it.
     pub last_declared: String,
     /// Where the source first names it.
     #[serde(flatten)]
