@@ -113,3 +113,33 @@ struct s size=3x3
   edit window@front[0] set y=2
 
 ---
+
+==================
+A bare edit opening a body line is rejected
+:error
+==================
+
+struct s size=3x3
+  edit
+
+---
+
+==================
+An edit with a selector opening a body line is rejected
+:error
+==================
+
+struct s size=3x3
+  edit[class=a] mat_slot=g
+
+---
+
+==================
+An edit opening a theme row is rejected
+:error
+==================
+
+theme t:
+  edit[class=a] -> mat_slot=g
+
+---

@@ -168,9 +168,9 @@ fn a_malformed_edit_is_refused_where_it_goes_wrong() {
 
 #[test]
 fn an_edit_line_in_a_body_is_refused_at_its_edit_whatever_its_target() {
-    let refused = "an `edit` line is a top-level line, never one in a body: it selects among the \
-                   members of every `struct` and `def` body, so write it at the start of a line, \
-                   before or after the bodies it changes";
+    let refused = "an `edit` line is a top-level line, not a line of a body: it selects among \
+                   the members of every `struct` and `def` body, so remove its indent and write it \
+                   among the items, before or after the bodies it changes";
     for (source, at) in [
         ("struct s size=5x5\n  edit floor set mat_slot=g\n", "2:3"),
         (
@@ -189,27 +189,47 @@ fn an_edit_line_in_a_body_is_refused_at_its_edit_whatever_its_target() {
             "struct s size=5x5\n  @edition java\n    edit raw_block[0] set at=1,1,1\n",
             "3:5",
         ),
+        ("struct s size=5x5\n  edit\n", "2:3"),
+        ("struct s size=5x5\n  edit[class=a] mat_slot=g\n", "2:3"),
         ("theme t:\n  edit window[class=a] set y=1\n", "2:3"),
+        ("theme t:\n  edit[class=a] -> mat_slot=g\n", "2:3"),
     ] {
         assert_eq!(refusal(source), format!("{at}: {refused}"), "{source:?}");
     }
 }
 
 #[test]
-fn edit_is_still_a_name_inside_a_body() {
+fn edit_is_a_name_inside_a_body() {
     let source = "struct s size=5x5\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n";
     let module = parse(source).expect("parses");
     let Item::Struct { body, .. } = &module.items[0] else {
         panic!("expected a struct, got {:?}", module.items[0]);
     };
-    let keywords: Vec<&str> = body
+    let lines: Vec<(&str, Vec<(&str, &str)>, Option<&str>)> = body
         .iter()
         .map(|line| match line {
-            Statement::Generic { keyword, .. } => keyword.as_str(),
+            Statement::Generic {
+                keyword,
+                args,
+                binding,
+                ..
+            } => (
+                keyword.as_str(),
+                args.iter()
+                    .map(|arg| (arg.key.as_str(), text(source, &arg.value.span)))
+                    .collect(),
+                binding.as_ref().map(|binding| text(source, &binding.span)),
+            ),
             other => panic!("expected a member line, got {other:?}"),
         })
         .collect();
-    assert_eq!(keywords, ["floor", "lever"]);
+    assert_eq!(
+        lines,
+        [
+            ("floor", vec![("mat_slot", "edit"), ("class", "edit")], None),
+            ("lever", vec![("id", "l")], Some("sig.edit")),
+        ]
+    );
 }
 
 #[test]

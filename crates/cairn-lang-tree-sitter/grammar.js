@@ -75,7 +75,7 @@ module.exports = grammar({
   reserved: {
     global: _ => ['true', 'false'],
     operand: _ => ['true', 'false', 'and', 'or', 'xor', 'nand', 'nor'],
-    // An `edit` line is a top-level line, so the word opens no line of a body.
+    // An `edit` line is a top-level line, so the word opens no line of a body or row of a theme.
     member: _ => ['true', 'false', 'edit'],
   },
 
@@ -288,7 +288,8 @@ module.exports = grammar({
     _member_stmt_head: $ => seq(
       field('keyword', alias(reserved('member', $.identifier), $.member_keyword)),
       choice(
-        // Every `[` after the keyword or a `]` is the selector's, so no argument opens with one.
+        // A `[` after the keyword or a selector's `]` opens a selector bracket, so no argument
+        // opens with one.
         seq(
           repeat1(field('selector', alias($.selector_filter, $.selector))),
           optional(field('args', alias($._command_arg_list_no_leading_list, $.command_arg_list))),
@@ -356,9 +357,14 @@ module.exports = grammar({
     ),
 
     selector_rule: $ => seq(
-      field('selector', $.selector),
+      field('selector', alias($._row_selector, $.selector)),
       '->',
       optional(field('bindings', $.attribute_list)),
+    ),
+
+    _row_selector: $ => seq(
+      field('keyword', reserved('member', $.identifier)),
+      repeat1(field('filter', $.selector_filter)),
     ),
 
     // Several brackets read as one holding all their attributes.

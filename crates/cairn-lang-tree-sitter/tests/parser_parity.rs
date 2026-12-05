@@ -360,6 +360,29 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  @edition java\n    edit raw_block[0] set at=1,1,1\n",
         Reject,
     ),
+    ("edit_bare_in_a_body", "struct s size=3x3\n  edit\n", Reject),
+    (
+        "edit_as_a_member_keyword",
+        "struct s size=3x3\n  edit[class=a] mat_slot=g\n",
+        Reject,
+    ),
+    ("edit_in_a_site_body", "site s\n  edit x=1\n", Reject),
+    (
+        "edit_as_a_theme_row_keyword",
+        "theme t:\n  edit[class=a] -> mat_slot=g\n",
+        Reject,
+    ),
+    // Only the whole word is reserved.
+    (
+        "editor_as_a_member_keyword",
+        "struct s size=3x3\n  editor x=1\n",
+        Accept,
+    ),
+    (
+        "editor_as_a_theme_row_keyword",
+        "theme t:\n  editor[class=a] -> mat_slot=g\n",
+        Accept,
+    ),
     (
         "edit_as_a_name",
         "struct s size=3x3\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n",

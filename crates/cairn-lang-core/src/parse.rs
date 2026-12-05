@@ -602,15 +602,16 @@ impl<'a> Parser<'a> {
                 span,
             });
         }
-        // Selector form: KEYWORD ('[' attrs ']')+ '->' key=value (key=value)*
+        if kw == edit::EDIT {
+            return Err(ParseError::Syntax {
+                position,
+                message: edit::EDIT_IN_A_BODY.into(),
+            });
+        }
         if !self.peek_is(&TokenKind::LBracket) {
             return Err(ParseError::Syntax {
                 position,
-                message: if kw == edit::EDIT {
-                    edit::EDIT_IN_A_BODY.into()
-                } else {
-                    format!("expected `slot` or `<keyword>[..]`, got `{kw}`")
-                },
+                message: format!("expected `slot` or `<keyword>[..]`, got `{kw}`"),
             });
         }
         let attrs = self.parse_selector_brackets()?;
@@ -1677,6 +1678,17 @@ impl<'a> Parser<'a> {
         let mut attrs = Vec::new();
         while self.peek_is(&TokenKind::LBracket) {
             self.advance();
+            if self.at_value_start()
+                && let Some(token) = self
+                    .peek()
+                    .filter(|token| !matches!(token.kind, TokenKind::Ident(_)))
+            {
+                return Err(self.syntax_here(&format!(
+                    "a selector's brackets hold `key=value` attributes only, got {}: put the \
+                     value after a key, as in `door[id=a] at=[1,2]`, or delete it",
+                    token.kind
+                )));
+            }
             attrs.extend(self.parse_arg_list_until(&TokenKind::RBracket)?);
             self.expect(&TokenKind::RBracket)?;
         }

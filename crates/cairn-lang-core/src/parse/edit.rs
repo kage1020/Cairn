@@ -15,9 +15,9 @@ pub const EDIT: &str = "edit";
 pub const SET: &str = "set";
 
 /// The refusal for an `edit` line written in a body.
-pub(super) const EDIT_IN_A_BODY: &str = "an `edit` line is a top-level line, never one in a body: \
-     it selects among the members of every `struct` and `def` body, so write it at the start of a \
-     line, before or after the bodies it changes";
+pub(super) const EDIT_IN_A_BODY: &str = "an `edit` line is a top-level line, not a line of a \
+     body: it selects among the members of every `struct` and `def` body, so remove its indent and \
+     write it among the items, before or after the bodies it changes";
 
 impl Parser<'_> {
     /// The rest of an `edit` line, its keyword consumed from `start_byte`.

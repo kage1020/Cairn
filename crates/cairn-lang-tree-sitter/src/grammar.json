@@ -2383,8 +2383,13 @@
           "type": "FIELD",
           "name": "selector",
           "content": {
-            "type": "SYMBOL",
-            "name": "selector"
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_row_selector"
+            },
+            "named": true,
+            "value": "selector"
           }
         },
         {
@@ -2406,6 +2411,34 @@
               "type": "BLANK"
             }
           ]
+        }
+      ]
+    },
+    "_row_selector": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "keyword",
+          "content": {
+            "type": "RESERVED",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            },
+            "context_name": "member"
+          }
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "FIELD",
+            "name": "filter",
+            "content": {
+              "type": "SYMBOL",
+              "name": "selector_filter"
+            }
+          }
         }
       ]
     },
