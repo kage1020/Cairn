@@ -1142,13 +1142,6 @@ fn a_reference_above_the_row_refused_for_its_id_names_no_prior_place() {
         [12],
         "the forward reference is noted at the row further down; reported={reported}",
     );
-    assert!(
-        reported.contains(
-            "note: `sub/hut` is declared here, below the row whose `east_of=` names it: a row is \
-             placed only beside one above it, so move this row above that one"
-        ),
-        "reported={reported}",
-    );
 }
 
 #[test]

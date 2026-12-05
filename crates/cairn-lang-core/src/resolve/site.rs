@@ -60,8 +60,11 @@ pub(super) fn resolve_site_placements(
         }
 
         // Recorded before any refusal of the row, so its `def` does not also earn `W_UNUSED_DEF`.
-        let use_target = member.used_def();
-        let use_def = use_target.and_then(|name| defs.iter().find(|d| d.name == name));
+        let use_target = member
+            .arguments
+            .get("use")
+            .and_then(|written| Some((written.value.as_label_str()?, &written.span)));
+        let use_def = use_target.and_then(|(name, _)| defs.iter().find(|d| d.name == name));
         if let Some(def) = use_def {
             used_defs.insert(def.name.clone());
         }
@@ -96,17 +99,14 @@ pub(super) fn resolve_site_placements(
             .and_then(|written| Some((written.value.as_label_str()?, &written.span)));
 
         // Already reported, by `incomplete_place_diag` or `check::type_mismatch`.
-        let Some(use_name) = use_target else {
+        let Some((use_name, use_span)) = use_target else {
             continue;
         };
         let Some(def) = use_def else {
             ctx.diagnostics.push(unresolved_ref_diag(
                 DiagnosticCode::UnresolvedPlaceRef,
                 &format!("`use={use_name}` references an unknown def"),
-                member
-                    .written("use")
-                    .map_or(&member.span, |written| &written.span)
-                    .clone(),
+                use_span.clone(),
                 use_name,
                 def_names.iter().copied(),
             ));
@@ -142,16 +142,49 @@ pub(super) fn resolve_site_placements(
     }
 }
 
-/// The `id=` each `place` row of a site writes, with its row, in source order.
-type DeclaredRows<'a> = [(&'a str, &'a Span)];
+/// Each `id=` the `place` rows of a site write, with the first row to write it.
+type DeclaredRows<'a> = IndexMap<&'a str, &'a Member>;
 
 /// The [`DeclaredRows`] of `site`.
-fn declared_rows(site: &SiteIr) -> Vec<(&str, &Span)> {
-    site.placements
-        .iter()
-        .filter(|member| matches!(member.role, MemberRole::Place))
-        .filter_map(|member| Some((member.id.as_deref()?, &member.span)))
-        .collect()
+fn declared_rows(site: &SiteIr) -> DeclaredRows<'_> {
+    let mut declared = DeclaredRows::new();
+    for member in &site.placements {
+        if let (MemberRole::Place, Some(id)) = (&member.role, member.id.as_deref()) {
+            declared.entry(id).or_insert(member);
+        }
+    }
+    declared
+}
+
+/// The row further down the site that declares the `target` `member` names, unless following each
+/// row's `east_of=` / `north_of=` from it comes back to `member`, a cycle no order of rows places.
+fn declared_below<'a>(
+    declared: &DeclaredRows<'a>,
+    member: &Member,
+    target: &str,
+) -> Option<&'a Member> {
+    let row = *declared.get(target)?;
+    let mut step = row;
+    // A chain that has not come back within as many steps as there are rows loops elsewhere.
+    for _ in 0..declared.len() {
+        if step.span == member.span {
+            return None;
+        }
+        let Some(&next) = placed_beside(step).and_then(|id| declared.get(id)) else {
+            break;
+        };
+        step = next;
+    }
+    Some(row)
+}
+
+/// The id a row's `east_of=` or `north_of=` names.
+fn placed_beside(member: &Member) -> Option<&str> {
+    member
+        .arguments
+        .get("east_of")
+        .or_else(|| member.arguments.get("north_of"))
+        .and_then(|written| written.value.as_label_str())
 }
 
 /// Whether the row's origin selector is usable; on `false` at least one finding was pushed.
@@ -237,13 +270,10 @@ fn validate_place_origin(
                 target,
                 prior.iter().copied(),
             );
-            let below = declared
-                .iter()
-                .find(|(id, row)| *id == target && row.start > member.span.start)
-                .filter(|_| Some(target) != place_id);
-            // Spelled as that row writes it, so no prior id is the one meant.
-            if let Some((_, row)) = below {
-                diag.notes = vec![declared_below_note(key, target, row)];
+            // Replaces the nearest-match note: the id is spelled as that row writes it, so no
+            // prior id is meant.
+            if let Some(row) = declared_below(declared, member, target) {
+                diag.notes = vec![declared_below_note(key, target, &row.span)];
             }
             diagnostics.push(diag);
             origin_is_usable = false;
@@ -279,12 +309,12 @@ pub(super) fn check_unused_defs(
     }
 }
 
-/// The note at `row`, further down the site, that declares the `target` a `key=` names.
+/// The note at `row`, the row further down the site that declares the `target` a `key=` names.
 fn declared_below_note(key: &str, target: &str, row: &Span) -> DiagnosticNote {
     DiagnosticNote {
         span: Some(row.clone()),
         message: format!(
-            "`{target}` is declared here, below the row whose `{key}=` names it: a row is placed \
+            "`{target}` is declared here, below the row with `{key}={target}`: a row is placed \
              only beside one above it, so move this row above that one"
         ),
     }
