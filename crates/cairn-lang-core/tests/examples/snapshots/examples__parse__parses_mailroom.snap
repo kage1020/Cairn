@@ -1,0 +1,265 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Theme
+    name: post
+    body:
+      - kind: Slot
+        slot: floor
+        value:
+          kind: Token
+          value: spruce_planks
+      - kind: Slot
+        slot: wall
+        value:
+          kind: Token
+          value: polished_andesite
+      - kind: Slot
+        slot: roof
+        value:
+          kind: Token
+          value: spruce_stairs
+      - kind: Slot
+        slot: relay
+        value:
+          kind: Token
+          value: smooth_stone
+  - kind: Struct
+    name: mailroom
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 9
+            h: 7
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: floor
+      - kind: Generic
+        keyword: walls
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: wall
+          - key: height
+            value:
+              kind: Int
+              value: 3
+      - kind: Generic
+        keyword: door
+        args:
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: at
+            value:
+              kind: Ident
+              value: center
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: kind
+            value:
+              kind: Ident
+              value: gable
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: roof
+          - key: overhang
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: chest
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: letters
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: comparator
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 1
+                z: 2
+          - key: facing
+            value:
+              kind: Ident
+              value: east
+          - key: mode
+            value:
+              kind: Ident
+              value: compare
+      - kind: Generic
+        keyword: repeater
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 1
+                z: 2
+          - key: facing
+            value:
+              kind: Ident
+              value: east
+          - key: delay
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: redstone_dust
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 2
+      - kind: Generic
+        keyword: redstone_dust
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 1
+                z: 2
+      - kind: Generic
+        keyword: redstone_dust
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 2
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: mail
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 4
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: redstone_dust
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 1
+                z: 3
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: relay
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: relay
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 1
+                z: 4
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 1
+                z: 4
+      - kind: Generic
+        keyword: redstone_torch
+        args:
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 4
+          - key: facing
+            value:
+              kind: Ident
+              value: east
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: empty
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 1

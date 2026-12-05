@@ -1,0 +1,36 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A museum room with an exhibit on each plinth and a cat by the door.
+# Demonstrates: block_display drawing the block its slot binds, scaled down;
+# item_display drawing an item; spawn placing an entity no keyword structures;
+# and the @edition guard each stands under (spec/versioning-editions
+# "An `@edition` guard holds the escape hatch").
+#
+# Bedrock has no display entity. Each display writes Java's fields in nbt=,
+# which puts it under Java's guard, so the Bedrock build leaves the displays
+# out and keeps the room and its plinths. Each edition's guard spawns its own
+# cat, Java's with the variant its fields name.
+
+theme museum:
+  slot floor  -> @polished_andesite
+  slot wall   -> @calcite
+  slot roof   -> @dark_oak_stairs
+  slot plinth -> @chiseled_deepslate
+  slot model  -> @bell
+
+struct gallery size=9x7
+  floor  mat_slot=floor
+  walls  mat_slot=wall height=4
+  door   side=front at=center
+  roof   kind=gable mat_slot=roof overhang=1
+  # Three plinths along the back of the room.
+  column id=plinths at=2,1,2 height=1 repeat=3 step=2,0,0 mat_slot=plinth
+  # Each exhibit is lit as if it stood in daylight, so the roof does not darken it.
+  @edition java
+    block_display id=model  at=2,2,2 mat_slot=model scale=0.5 nbt={brightness:{block:15,sky:15}}
+    item_display  id=sword  at=4,2,2 item=diamond_sword nbt={brightness:{block:15,sky:15}}
+    item_display  id=shield at=6,2,2 item=shield scale=0.75 nbt={brightness:{block:15,sky:15}}
+    spawn id=cat type=cat at=6,1,5 facing=west nbt={variant:"minecraft:black"}
+  @edition bedrock
+    spawn id=cat type=cat at=6,1,5 facing=west

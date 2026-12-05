@@ -1,0 +1,33 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A two-storey townhouse, and a follow-up request written as edits under it:
+# arch the upper windows, glaze the lower ones green, and hang the door on its
+# other side (spec/components-editing-sites "Editing model").
+# Demonstrates: edit selecting members by a selector, with level= among its
+# attributes, by an address, and by an id=, and setting each key where the
+# member's own line would have put it.
+
+theme brick:
+  slot floor -> @oak_planks
+  slot wall  -> @mud_bricks
+  slot roof  -> @dark_oak_stairs
+  slot glass -> @glass_pane
+  slot green -> @green_stained_glass_pane
+
+struct townhouse size=9x7
+  floor mat_slot=floor
+  walls mat_slot=wall height=8
+  roof  kind=gable mat_slot=roof overhang=1
+  door  id=entry side=front at=center
+  level id=ground y=0
+    window class=sash side=front offset=1 y=2 size=2x2 sym=true mat_slot=glass
+  level id=upper y=4
+    window class=sash side=front offset=1 y=1 size=3x3 sym=true mat_slot=glass
+    window class=sash side=back  offset=3 y=1 size=3x3 mat_slot=glass
+
+# Every sash window under the upper level, on both walls.
+edit window[class=sash][level=upper] set shape=arch
+# The first window on the front wall of the first level, and its mirror.
+edit level[0].window@front[0]         set mat_slot=green
+edit door[id=entry]                   set hinge=right

@@ -1,0 +1,40 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A tavern furnished from the compiler's furniture library
+# (spec/components-editing-sites "The furniture library").
+# Demonstrates: place building the library's defs inside the struct, by a wall with
+# offset= and y= and at a coordinate triple with facing=, every piece turned to look
+# away from its wall or the way its facing= names, and the file's theme binding two
+# of the library's slots to build those pieces its own way.
+
+theme inn:
+  slot floor            -> @spruce_planks
+  slot wall             -> @cobblestone
+  slot roof             -> @spruce_stairs
+  slot tie              -> @stripped_spruce_log[axis=x]
+  # Every table is laid with a cloth, and the hearth is built of mud brick.
+  slot table_top        -> @white_carpet
+  slot fireplace_hearth -> @mud_bricks
+
+struct tavern size=11x9
+  floor mat_slot=floor
+  walls mat_slot=wall height=4
+  door  side=front at=center
+  roof  kind=gable mat_slot=roof overhang=1
+  # A tie beam across the room, for the lantern to hang from.
+  fill  id=tie mat_slot=tie from=1,4,4 to=9,4,4
+  # The hearth against the back wall, a bookcase on each side of it.
+  place use=bookcase  at=inside.back offset=2 y=1
+  place use=fireplace at=inside.back offset=4 y=1
+  place use=bookcase  at=inside.back offset=8 y=1
+  # A table for two in the middle of the room, under the lantern.
+  place use=table   at=5,1,4
+  place use=chair   at=4,1,4 facing=east
+  place use=chair   at=6,1,4 facing=west
+  place use=lantern at=5,3,4
+  # A kitchen along the left wall and a reading stand by the right.
+  place use=crafting_table at=inside.left offset=2 y=1
+  place use=furnace        at=inside.left offset=3 y=1
+  place use=barrel         at=inside.left offset=4 y=1
+  place use=lectern        at=inside.right offset=5 y=1
