@@ -158,3 +158,25 @@ fn a_malformed_coordinate_is_refused_where_it_goes_wrong() {
         assert_eq!(member_refusal(member), (message, col), "{member:?}");
     }
 }
+
+#[test]
+fn a_run_of_integers_that_is_no_coordinate_triple_keeps_the_plain_refusal() {
+    for (member, col) in [
+        ("fill 1,2", 9),
+        ("fill 1,2,3,4", 9),
+        ("fill 1,2,3,", 9),
+        ("fill 1,2,3.5", 9),
+        ("fill 1,-1,1", 9),
+        ("fill a,1,1", 9),
+        ("fill 1.5,1,1", 11),
+        ("fill 1 ,1,1", 10),
+        ("fill 1, 1, 1", 9),
+        ("fill 1,2 ,3", 9),
+    ] {
+        assert_eq!(
+            member_refusal(member),
+            ("unexpected `,` in value position".to_owned(), col),
+            "{member:?}"
+        );
+    }
+}

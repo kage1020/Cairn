@@ -15,10 +15,7 @@ fn refusal(source: &str) -> String {
 
 /// The refusal of a `-` before `number`, which no value starts with.
 fn negative(number: &str) -> String {
-    format!(
-        "a value is never negative, so `-{number}` does not parse: offsets, positions, distances \
-         and scales all count up from 0; write a number of 0 or more"
-    )
+    format!("no value starts with `-`; write `{number}`")
 }
 
 #[test]
@@ -43,17 +40,44 @@ fn a_negative_number_is_refused_at_its_sign_wherever_a_value_starts() {
         ("floor mat_slot=f -2", format!("2:20: {}", negative("2"))),
         ("floor tags=[1, -2]", format!("2:18: {}", negative("2"))),
         ("lever -> -1", format!("2:12: {}", negative("1"))),
-        (
-            "door side=front offset=- 1",
-            "2:26: no value starts with `-`; delete it".to_owned(),
-        ),
-        (
-            "floor mat_slot=-f",
-            "2:18: no value starts with `-`; delete it".to_owned(),
-        ),
     ] {
         let source = format!("struct s size=5x5\n  {member}\n");
         assert_eq!(refusal(&source), expected, "{member:?}");
+    }
+    assert_eq!(
+        refusal("@intended_targets [-1]\n"),
+        format!("1:20: {}", negative("1"))
+    );
+}
+
+#[test]
+fn a_sign_before_no_number_is_told_to_delete_it() {
+    for (member, column) in [
+        ("door side=front offset=- 1", 26),
+        ("floor mat_slot=-f", 18),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(
+            refusal(&source),
+            format!("2:{column}: no value starts with `-`; delete it"),
+            "{member:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hyphen_a_name_or_number_runs_into_is_no_sign() {
+    for (member, column) in [
+        ("door side=front id=door-2", 26),
+        ("window side=front id=north-door", 29),
+        ("lever -> sig-a", 15),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(
+            refusal(&source),
+            format!("2:{column}: unexpected `-` in value position"),
+            "{member:?}"
+        );
     }
 }
 

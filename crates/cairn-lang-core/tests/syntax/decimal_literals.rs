@@ -86,12 +86,6 @@ fn a_literal_that_is_not_digits_a_dot_and_digits_is_refused_at_the_literal() {
             19,
         ),
         (
-            "walls scale=-1.5",
-            "a value is never negative, so `-1.5` does not parse: offsets, positions, distances \
-             and scales all count up from 0; write a number of 0 or more",
-            15,
-        ),
-        (
             "walls size=9x7.5",
             "size literal `9x7` is followed by `.`; a size is two extents, as in `9x7`",
             14,

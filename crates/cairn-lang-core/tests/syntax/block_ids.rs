@@ -190,39 +190,86 @@ fn a_slot_row_binding_a_block_id_is_told_to_write_a_canonical_token() {
     }
 }
 
+/// The refusal of `id`, a block id written where no key reads it.
+fn not_a_key_value(id: &str) -> String {
+    format!(
+        "`{id}` is a block id, a `key=` value only the `mat=` of a raw member reads: write \
+         `mat={id}` on a `raw_block` or `raw_fill`"
+    )
+}
+
 #[test]
 fn a_block_id_outside_a_key_value_is_told_which_key_reads_one() {
-    let stone = "`minecraft:stone` is a block id, a `key=` value only the `mat=` of a raw member \
-                 reads: write `mat=minecraft:stone` on a `raw_block` or `raw_fill`, or write its \
-                 canonical token, `@stone`";
-    for (member, message, col) in [
+    for (member, id, col) in [
         (
             "raw_block mat=[minecraft:stone] at=0,0,0",
-            stone.to_owned(),
+            "minecraft:stone",
             27,
         ),
-        ("raw_block -> minecraft:stone", stone.to_owned(), 25),
-        ("raw_block minecraft:stone", stone.to_owned(), 22),
+        ("raw_block -> minecraft:stone", "minecraft:stone", 25),
+        ("raw_block minecraft:stone", "minecraft:stone", 22),
         (
-            "raw_block mat=[my_mod:copper_lamp]",
-            "`my_mod:copper_lamp` is a block id, a `key=` value only the `mat=` of a raw member \
-             reads: write `mat=my_mod:copper_lamp` on a `raw_block` or `raw_fill`, or write a \
-             canonical token, as `@stone`"
-                .to_owned(),
-            24,
+            "raw_fill mat=[my_mod:copper_lamp]",
+            "my_mod:copper_lamp",
+            23,
         ),
-        // A token or a dotted name before the `:` is no namespace.
+        ("walls minecraft:stone", "minecraft:stone", 18),
         (
-            "floor mat_slot=@minecraft:stone",
-            "unexpected `:` in value position".to_owned(),
-            28,
-        ),
-        (
-            "lever -> sig.a:b",
-            "unexpected `:` in value position".to_owned(),
-            17,
+            "raw_block mat=[minecraft:oak_log[axis=x]] at=0,0,0",
+            "minecraft:oak_log[axis=x]",
+            27,
         ),
     ] {
-        assert_eq!(member_refusal(member), (message, col), "{member:?}");
+        assert_eq!(
+            member_refusal(member),
+            (not_a_key_value(id), col),
+            "{member:?}"
+        );
+    }
+}
+
+#[test]
+fn a_colon_after_a_joined_name_is_no_block_id() {
+    for (member, col) in [
+        ("floor mat_slot=@minecraft:stone", 28),
+        ("floor mat_slot=@ minecraft:stone", 29),
+        ("lever -> sig.a:b", 17),
+        ("lever -> sig. a:b", 18),
+    ] {
+        assert_eq!(
+            member_refusal(member),
+            ("unexpected `:` in value position".to_owned(), col),
+            "{member:?}"
+        );
+    }
+}
+
+#[test]
+fn a_colon_that_need_not_join_a_block_id_keeps_the_plain_refusal() {
+    for (member, col) in [
+        ("door side:front", 12),
+        ("connect a.b to c:d", 19),
+        ("floor mat_slot=f tags=[a:b]", 27),
+        ("raw_block 1:stone", 14),
+        ("raw_block minecraft :stone", 23),
+        ("raw_block minecraft:1", 22),
+        ("raw_block minecraft: stone", 22),
+    ] {
+        assert_eq!(
+            member_refusal(member),
+            ("unexpected `:` in value position".to_owned(), col),
+            "{member:?}"
+        );
+    }
+    for (header, col) in [
+        ("@intended_targets [java:latest]", 24),
+        ("@intended_targets [minecraft:stone]", 29),
+    ] {
+        let err = parse(&format!("@cairn 2026.06\n{header}\n")).expect_err("refused");
+        assert_eq!(
+            (err.user_message(), err.position().col.get()),
+            ("unexpected `:` in value position".to_owned(), col),
+            "{header:?}"
+        );
     }
 }
