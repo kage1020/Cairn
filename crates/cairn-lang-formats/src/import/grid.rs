@@ -47,13 +47,25 @@ pub(super) struct BedrockGrid {
 /// Why no canonical state is written for a `block_palette` entry.
 #[derive(Debug)]
 pub(super) enum Unwritten {
-    /// The entry holds `key` as a tag other than a byte, an int or a string.
+    /// The entry holds each of `keys` as a tag other than a byte, an int or a string.
     Untyped {
-        /// The state.
-        key: String,
+        /// The states, in the entry's order.
+        keys: Vec<String>,
     },
-    /// The state map spells none of its states.
-    Unspelled(NoCanonicalSpelling),
+    /// [`VersionStates::canonical_spelling`] finds no canonical state, for this reason.
+    NoSpelling(NoCanonicalSpelling),
+}
+
+/// How a first-layer entry, with water standing with it or not, is written.
+#[derive(Debug, Clone, Copy)]
+enum Standing {
+    /// By its canonical state, standing in water or not.
+    Spelled {
+        /// Whether the written block stands in water.
+        waterlogged: bool,
+    },
+    /// By its id alone, as the entry at this place in `unspelled`.
+    Unspelled(usize),
 }
 
 /// A grid's palette past what a block array holds.
@@ -75,9 +87,9 @@ pub(super) fn bedrock_grid(
     let mut palette = vec![GridEntry::exact(BlockState::air())];
     let mut written: HashMap<EntryKey, PaletteIndex> = HashMap::new();
     written.insert(EntryKey::of(&palette[0]), PaletteIndex::AIR);
-    // Per first-layer entry and whether water stands with it: its slot, and the water the
-    // written block stands in, or for an entry no canonical state writes its place in `unspelled`.
-    let mut slots: HashMap<(usize, bool), (PaletteIndex, Result<bool, usize>)> = HashMap::new();
+    // Per first-layer entry and whether water stands with it: its slot and how it is written.
+    // An entry's wet and dry misses share the place in `unspelled` the first one takes.
+    let mut slots: HashMap<(usize, bool), (PaletteIndex, Standing)> = HashMap::new();
     let mut unspelled: IndexMap<String, (Unwritten, usize)> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
     let (mut dried, mut void_water, mut flooded, mut void_cells) = (0, 0, 0, 0);
@@ -102,7 +114,7 @@ pub(super) fn bedrock_grid(
             let spelling = typed_states(&entry.states).and_then(|typed| {
                 states
                     .canonical_spelling(&entry.name, &typed, water, declares)
-                    .map_err(Unwritten::Unspelled)
+                    .map_err(Unwritten::NoSpelling)
             });
             let (grid_entry, wet) = match spelling {
                 Ok(spelling) => (
@@ -112,7 +124,9 @@ pub(super) fn bedrock_grid(
                         unread: spelling.unread,
                         needed: spelling.needed,
                     },
-                    Ok(spelling.waterlogged),
+                    Standing::Spelled {
+                        waterlogged: spelling.waterlogged,
+                    },
                 ),
                 Err(why) => {
                     let named = unspelled.entry(spelled(&entry.name, &entry.states));
@@ -120,7 +134,7 @@ pub(super) fn bedrock_grid(
                     named.or_insert((why, 0));
                     (
                         GridEntry::exact(BlockState::bare(entry.name.clone())),
-                        Err(place),
+                        Standing::Unspelled(place),
                     )
                 }
             };
@@ -141,10 +155,10 @@ pub(super) fn bedrock_grid(
             (slot, wet)
         };
         match wet {
-            Err(place) => unspelled[place].1 += 1,
-            Ok(false) if water => dried += 1,
-            Ok(true) if !water => flooded += 1,
-            Ok(_) => {}
+            Standing::Unspelled(place) => unspelled[place].1 += 1,
+            Standing::Spelled { waterlogged: false } if water => dried += 1,
+            Standing::Spelled { waterlogged: true } if !water => flooded += 1,
+            Standing::Spelled { .. } => {}
         }
         voxels.push(slot);
     }
@@ -206,23 +220,29 @@ impl EntryKey {
 ///
 /// # Errors
 ///
-/// [`Unwritten::Untyped`] for the first state of any other tag.
+/// [`Unwritten::Untyped`] with every state of any other tag.
 fn typed_states(states: &Compound) -> Result<Vec<(String, StateValue)>, Unwritten> {
-    states
-        .entries
-        .iter()
-        .map(|(name, tag)| {
-            let value = match tag {
-                Tag::Byte(0) => StateValue::Bool(false),
-                Tag::Byte(1) => StateValue::Bool(true),
-                Tag::Byte(n) => StateValue::Int(i64::from(*n)),
-                Tag::Int(n) => StateValue::Int(i64::from(*n)),
-                Tag::String(s) => StateValue::Str(s.clone()),
-                _ => return Err(Unwritten::Untyped { key: name.clone() }),
-            };
-            Ok((name.clone(), value))
-        })
-        .collect()
+    let mut typed = Vec::with_capacity(states.entries.len());
+    let mut keys = Vec::new();
+    for (name, tag) in &states.entries {
+        let value = match tag {
+            Tag::Byte(0) => StateValue::Bool(false),
+            Tag::Byte(1) => StateValue::Bool(true),
+            Tag::Byte(n) => StateValue::Int(i64::from(*n)),
+            Tag::Int(n) => StateValue::Int(i64::from(*n)),
+            Tag::String(s) => StateValue::Str(s.clone()),
+            _ => {
+                keys.push(name.clone());
+                continue;
+            }
+        };
+        typed.push((name.clone(), value));
+    }
+    if keys.is_empty() {
+        Ok(typed)
+    } else {
+        Err(Unwritten::Untyped { keys })
+    }
 }
 
 /// A Bedrock block as `name[state=value,...]`, a value of a type no state map reads as [`snbt`]

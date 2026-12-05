@@ -21,7 +21,7 @@ use crate::registry::states::{
 struct Entry {
     version: String,
     form: BedrockForm,
-    spelling: Option<CanonicalSpelling>,
+    spelling: Result<CanonicalSpelling, NoCanonicalSpelling>,
     /// Whether it has no spelling though the line of a whole state the map writes as it, spelled
     /// whole with an id the version declares, its Java block's or the entry's, writes it.
     unspelled_but_written: bool,
@@ -62,12 +62,11 @@ fn entries() -> &'static [Entry] {
                 }
             }
             for (form, lines) in written.into_values() {
-                let spelling = states
-                    .canonical_spelling(&form.id, &form.states, form.waterlogged, |id| {
+                let spelling =
+                    states.canonical_spelling(&form.id, &form.states, form.waterlogged, |id| {
                         ids.contains(id)
-                    })
-                    .ok();
-                let unspelled_but_written = spelling.is_none()
+                    });
+                let unspelled_but_written = spelling.is_err()
                     && lines
                         .iter()
                         .flatten()
@@ -156,7 +155,10 @@ fn every_entry_a_whole_line_writes_has_a_canonical_spelling_whose_line_writes_it
                 "{label}: no canonical spelling, though a whole line writes it"
             ));
         }
-        let Some(spelling) = &entry.spelling else {
+        if entry.spelling == Err(NoCanonicalSpelling::NoState) {
+            failures.push(format!("{label}: no state, though a whole state writes it"));
+        }
+        let Ok(spelling) = &entry.spelling else {
             continue;
         };
         spelled += 1;
@@ -178,7 +180,12 @@ fn the_needed_states_are_the_first_of_the_fewest_whose_line_writes_the_entry() {
     let mut failures = Vec::new();
     let mut needing = 0;
     for entry in entries() {
-        let Some(spelling) = entry.spelling.as_ref().filter(|s| !s.needed.is_empty()) else {
+        let Some(spelling) = entry
+            .spelling
+            .as_ref()
+            .ok()
+            .filter(|s| !s.needed.is_empty())
+        else {
             continue;
         };
         needing += 1;
@@ -248,11 +255,18 @@ fn posts(blocks: &[(&str, i64, Vec<&str>)]) -> StateMapIndex {
     post_index(families, &json!({ "kind": [0, 1] }))
 }
 
-/// A pack mapping Java `post` onto Bedrock's at 1.0, with the properties `p0` to `p<n - 1>`, each
-/// holding `a` and `b` and read alone by the Bedrock state of its number, which is 0 at `a`.
+/// A pack mapping Java `post` onto Bedrock's at 1.0 as [`wide_family`] does.
 fn wide_post(n: usize) -> StateMapIndex {
+    let states: serde_json::Map<String, serde_json::Value> =
+        (0..n).map(|i| (format!("s{i}"), json!([0, 1]))).collect();
+    post_index(vec![wide_family(n)], &serde_json::Value::Object(states))
+}
+
+/// Java `post` mapped onto Bedrock's at 1.0, with the properties `p0` to `p<n - 1>`, each holding
+/// `a` and `b` and read alone by the Bedrock state of its number, which is 0 at `a`.
+fn wide_family(n: usize) -> FamilyRow {
     let keys: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
-    let family = FamilyRow {
+    FamilyRow {
         mc_versions: vec!["1.0".to_owned()],
         ids: vec!["post".to_owned()],
         java: keys
@@ -276,10 +290,7 @@ fn wide_post(n: usize) -> StateMapIndex {
             })
             .collect(),
         dropped: Vec::new(),
-    };
-    let states: serde_json::Map<String, serde_json::Value> =
-        (0..n).map(|i| (format!("s{i}"), json!([0, 1]))).collect();
-    post_index(vec![family], &serde_json::Value::Object(states))
+    }
 }
 
 /// The map of `families` at 1.0 over a Bedrock pack whose one block, `post`, takes `states`.
@@ -426,6 +437,75 @@ fn a_state_written_as_the_entry_under_ids_the_target_does_not_declare_is_undecla
                 "minecraft:tall_post".to_owned(),
                 "minecraft:post".to_owned()
             ]
+        })
+    );
+}
+
+/// A pack mapping onto `post` at 1.0, whose states `s0` to `s16` each take 0 and 1: Java
+/// `huge_post`, too wide to search, then each block of `constant`, given as its id and properties,
+/// each holding only `a`, which writes every state at 1.
+fn crowded_post(constant: &[(&str, Vec<&str>)]) -> StateMapIndex {
+    let mut huge = wide_family(17);
+    huge.ids = vec!["post=huge_post".to_owned()];
+    let mut families = vec![huge];
+    families.extend(constant.iter().map(|(java, properties)| {
+        FamilyRow {
+            mc_versions: vec!["1.0".to_owned()],
+            ids: vec![format!("post={java}")],
+            java: properties
+                .iter()
+                .map(|p| ((*p).to_owned(), vec!["a".to_owned()]))
+                .collect(),
+            defaults: properties
+                .iter()
+                .map(|p| ((*p).to_owned(), "a".to_owned()))
+                .collect(),
+            states: (0..17)
+                .map(|i| {
+                    let one = RuleRow::Constant(ConstantRow {
+                        value: StateValue::Int(1),
+                    });
+                    (format!("s{i}"), one)
+                })
+                .collect(),
+            dropped: Vec::new(),
+        }
+    }));
+    let states: serde_json::Map<String, serde_json::Value> =
+        (0..17).map(|i| (format!("s{i}"), json!([0, 1]))).collect();
+    post_index(families, &serde_json::Value::Object(states))
+}
+
+/// `tall_post` and `tower_post` are as near their defaults, and the first in the map wins.
+#[test]
+fn the_nearest_state_found_says_why_it_is_not_written_over_a_block_not_searched() {
+    let index = crowded_post(&[("tall_post", vec![]), ("tower_post", vec!["p"])]);
+    let ones: Vec<(String, StateValue)> = (0..17)
+        .map(|i| (format!("s{i}"), StateValue::Int(1)))
+        .collect();
+    assert_eq!(
+        post_with(&index, &ones, |_| false),
+        Err(NoCanonicalSpelling::Undeclared {
+            ids: vec![
+                "minecraft:tall_post".to_owned(),
+                "minecraft:post".to_owned()
+            ]
+        })
+    );
+    let alone = crowded_post(&[("tall_post", vec![])]);
+    assert_eq!(
+        post_with(&alone, &ones, |id| id == "minecraft:post"),
+        Err(NoCanonicalSpelling::JavaUndeclared {
+            java: "minecraft:tall_post".to_owned(),
+            line: Box::new(BlockState::bare("minecraft:post")),
+            written: Box::new(Ok(BedrockForm {
+                id: "minecraft:post".to_owned(),
+                states: Vec::new(),
+                waterlogged: false,
+                dropped: Vec::new(),
+                rederived: Vec::new(),
+                in_entity: None,
+            })),
         })
     );
 }

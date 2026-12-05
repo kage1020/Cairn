@@ -1,14 +1,15 @@
-//! What the loss of a Bedrock block no canonical state writes says of why, for the causes no
-//! built-in pack reaches.
+//! What the loss of a Bedrock block no canonical state writes says of why.
+
+use cairn_lang_core::block_array::BlockState;
 
 use super::grid::Unwritten;
 use super::unspelled_loss;
-use crate::registry::{NoCanonicalSpelling, StateRefusal};
+use crate::registry::{BedrockForm, NoCanonicalSpelling, StateRefusal, StateValue};
 
 fn said(why: NoCanonicalSpelling) -> String {
     unspelled_loss(
         "minecraft:post[kind=1]",
-        &Unwritten::Unspelled(why),
+        &Unwritten::NoSpelling(why),
         2,
         "1.0",
     )
@@ -59,5 +60,70 @@ fn a_block_the_map_refuses_carries_the_maps_reason() {
         "`minecraft:post[kind=1]` (2 cells) is written by its id alone, which bedrock 1.0 does \
          not build: its palette does not declare the states GeyserMC maps `minecraft:post` to, \
          so the pack carries no form for them"
+    );
+}
+
+#[test]
+fn a_block_the_map_refuses_for_a_property_or_a_value_names_it() {
+    assert_eq!(
+        said(NoCanonicalSpelling::Refused(
+            StateRefusal::UnknownProperty {
+                key: "kind".to_owned(),
+                valid: Vec::new(),
+            }
+        )),
+        "`minecraft:post[kind=1]` (2 cells) is written by its id alone, which bedrock 1.0 does \
+         not build: its Java block has no `kind` there"
+    );
+    assert_eq!(
+        said(NoCanonicalSpelling::Refused(StateRefusal::UnknownValue {
+            key: "kind".to_owned(),
+            value: "1".to_owned(),
+            valid: vec!["0".to_owned()],
+        })),
+        "`minecraft:post[kind=1]` (2 cells) is written by its id alone, which bedrock 1.0 does \
+         not build: its Java block takes no `kind=1` there"
+    );
+}
+
+#[test]
+fn a_state_of_a_java_block_the_target_does_not_declare_says_what_the_entry_id_spells_instead() {
+    let tall = |written| NoCanonicalSpelling::JavaUndeclared {
+        java: "minecraft:tall_post".to_owned(),
+        line: Box::new(BlockState {
+            id: "minecraft:post".to_owned(),
+            properties: [("height".to_owned(), "2".to_owned())]
+                .into_iter()
+                .collect(),
+        }),
+        written: Box::new(written),
+    };
+    let short = BedrockForm {
+        id: "minecraft:post".to_owned(),
+        states: vec![
+            ("kind".to_owned(), StateValue::Int(0)),
+            ("lit".to_owned(), StateValue::Bool(true)),
+        ],
+        waterlogged: false,
+        dropped: Vec::new(),
+        rederived: Vec::new(),
+        in_entity: None,
+    };
+    assert_eq!(
+        said(tall(Ok(short))),
+        "`minecraft:post[kind=1]` (2 cells) is a state of `minecraft:tall_post`, which bedrock \
+         1.0 does not declare, and the state map writes `minecraft:post[height=2]` as \
+         `minecraft:post[kind=0,lit=1]`; so it is written by its id alone and builds that block's \
+         default states"
+    );
+    assert_eq!(
+        said(tall(Err(StateRefusal::UnknownProperty {
+            key: "height".to_owned(),
+            valid: Vec::new(),
+        }))),
+        "`minecraft:post[kind=1]` (2 cells) is a state of `minecraft:tall_post`, which bedrock \
+         1.0 does not declare, and the state map refuses `minecraft:post[height=2]`: its Java \
+         block has no `height` there; so it is written by its id alone and builds that block's \
+         default states"
     );
 }

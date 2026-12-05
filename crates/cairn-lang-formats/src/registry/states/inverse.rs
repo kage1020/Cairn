@@ -4,7 +4,9 @@
 use cairn_lang_core::block_array::BlockState;
 use indexmap::IndexMap;
 
-use super::{Family, Rule, StateRefusal, VersionStates, WATER_LAYER_STATE};
+use super::{
+    BedrockForm, Family, Rule, StateRefusal, Unresolved, VersionStates, WATER_LAYER_STATE,
+};
 use crate::registry::blocks::StateValue;
 
 /// The most combinations of the values its states read that a family is searched over.
@@ -38,8 +40,8 @@ pub struct CanonicalSpelling {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NoCanonicalSpelling {
-    /// No state of a Java block mapped onto the id is written as the entry, nor, with none mapped,
-    /// is the id alone.
+    /// No state of a Java block mapped onto the id is written as the entry by a line spelled with
+    /// an id the target declares, nor, with none mapped, is the id alone.
     NoState,
     /// The values a Java block mapped onto the id reads its Bedrock states from take more
     /// combinations than are searched, so whether one of its states is the entry is not known.
@@ -47,10 +49,22 @@ pub enum NoCanonicalSpelling {
         /// The Java block.
         java: String,
     },
-    /// A state is written as the entry, but the target declares none of the ids that spell it.
+    /// The target declares none of the ids that would spell the entry: those of a Java block mapped
+    /// onto the id with a state whose Bedrock states are the entry's, or, with none mapped, the id.
     Undeclared {
-        /// The ids, its Java block's first.
+        /// One or two ids, a mapped Java block's before the entry's own.
         ids: Vec<String>,
+    },
+    /// A state of `java`, a Java block mapped onto the id, has the entry's Bedrock states, but the
+    /// target does not declare `java`, and `line`, that state spelled with the entry's id, is not
+    /// written as the entry.
+    JavaUndeclared {
+        /// The Java block.
+        java: String,
+        /// The state, with every property of `java`, spelled with the entry's id.
+        line: Box<BlockState>,
+        /// The entry `line` is written as instead, or why the map refuses it.
+        written: Box<Result<BedrockForm, StateRefusal>>,
     },
     /// The map refuses the id alone, which no Java block is mapped onto.
     Refused(StateRefusal),
@@ -71,7 +85,9 @@ impl VersionStates<'_> {
         water: bool,
         declares: impl Fn(&str) -> bool,
     ) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
-        let forms = self.map.onto.get(id).map_or(&[][..], Vec::as_slice);
+        let Some(forms) = self.map.onto.get(id) else {
+            return self.spelled_alone(id, states, declares);
+        };
         let mut found: Vec<(usize, &str, &Family, IndexMap<String, String>)> = Vec::new();
         let mut unsearched = None;
         for (java, at) in forms {
@@ -85,7 +101,8 @@ impl VersionStates<'_> {
             }
         }
         found.sort_by_key(|(off, ..)| *off);
-        let mut undeclared = None;
+        // Why the nearest state found is not written, which outweighs a family not searched.
+        let mut declined = None;
         // With the water layer it is written with, when `line` is written as the entry.
         let written_as = |line: &BlockState| {
             let form = self.resolve_here(line).ok()?;
@@ -106,7 +123,9 @@ impl VersionStates<'_> {
                 .filter(|spelled| declares(spelled))
                 .collect();
             if ids.is_empty() {
-                undeclared.get_or_insert_with(|| spelling.iter().map(|&s| s.to_owned()).collect());
+                declined.get_or_insert_with(|| NoCanonicalSpelling::Undeclared {
+                    ids: spelling.iter().map(|&s| s.to_owned()).collect(),
+                });
                 continue;
             }
             let unread = unread(family);
@@ -141,14 +160,30 @@ impl VersionStates<'_> {
                     });
                 }
             }
+            if java != id && !ids.contains(&java) {
+                let respelled = line(id, full);
+                let written = Box::new(self.resolve_here(&respelled).map_err(Unresolved::here));
+                declined.get_or_insert(NoCanonicalSpelling::JavaUndeclared {
+                    java: java.to_owned(),
+                    line: Box::new(respelled),
+                    written,
+                });
+            }
         }
-        if !forms.is_empty() {
-            return Err(match (undeclared, unsearched) {
-                (Some(ids), _) => NoCanonicalSpelling::Undeclared { ids },
-                (None, Some(java)) => NoCanonicalSpelling::Unsearched { java },
-                (None, None) => NoCanonicalSpelling::NoState,
-            });
-        }
+        Err(declined.unwrap_or_else(|| match unsearched {
+            Some(java) => NoCanonicalSpelling::Unsearched { java },
+            None => NoCanonicalSpelling::NoState,
+        }))
+    }
+
+    /// The canonical state of the Bedrock block `id` with `states`, which no Java block is mapped
+    /// onto: `id` alone, where `declares` takes it and the map writes it as the entry.
+    fn spelled_alone(
+        &self,
+        id: &str,
+        states: &[(String, StateValue)],
+        declares: impl Fn(&str) -> bool,
+    ) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
         if !declares(id) {
             return Err(NoCanonicalSpelling::Undeclared {
                 ids: vec![id.to_owned()],
