@@ -615,7 +615,10 @@ site x:\n  place id=a use=x theme=x at=origin\n";
             };
             assert_eq!(d.severity(), Severity::Error);
             assert_eq!(slice(&src, d), repeat);
-            assert_eq!(d.primary, format!("`{directive}` is declared more than once"));
+            assert_eq!(
+                d.primary,
+                format!("`{directive}` is declared more than once")
+            );
             assert_eq!(
                 d.notes
                     .iter()
