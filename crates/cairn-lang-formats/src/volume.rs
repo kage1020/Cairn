@@ -5,6 +5,8 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 use thiserror::Error;
 
+use crate::block_id::namespaced;
+
 /// The most memory, by the readers' estimate, that the NBT a reader holds whole of one file may
 /// take: its entities, its block entities' data, its palettes and its metadata
 /// (`spec/ecosystem-interop` "Import stamping and pitfalls").
@@ -148,7 +150,8 @@ pub(crate) struct NotABlockState {
     pub(crate) expected: &'static str,
 }
 
-/// A palette entry's block state, under either key pair the game has used.
+/// A palette entry's block state, under either key pair the game has used, its id read with
+/// `minecraft` for a namespace it leaves out.
 pub(crate) fn block_state_from_nbt(entry: &Compound) -> Result<BlockState, NotABlockState> {
     let (id_key, properties_key) = if entry.entries.contains_key("id") {
         ("id", "properties")
@@ -173,7 +176,7 @@ pub(crate) fn block_state_from_nbt(entry: &Compound) -> Result<BlockState, NotAB
         Some(_) => return Err(refuse(properties_key.to_owned(), "a compound of strings")),
     }
     Ok(BlockState {
-        id: id.clone(),
+        id: namespaced("minecraft", id),
         properties,
     })
 }

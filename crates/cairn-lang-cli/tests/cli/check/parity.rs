@@ -285,6 +285,17 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
              \x20\x20connect a.entry to a.entry path=@gravel\n",
         ),
     ),
+    (
+        // 240 bytes: one past what a 255-byte file name leaves before `.mcstructure.tmp`.
+        "E_OUTPUT_NAME_TOO_LONG",
+        Source::WithPrologue(concat!(
+            "struct ",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            " size=3x3\n  floor mat_slot=floor\n",
+        )),
+    ),
 ];
 
 /// Every fixture, each a source `check` refuses with the one code it names.
