@@ -305,14 +305,14 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
         }
     }
     if let Err((entry, err)) = try_first_entry(target) {
-        eprintln!(
+        errln!(
             "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and `{}`, \
              the first entry the install makes, cannot be made: {err}",
             target.display(),
             entry.display(),
         );
         if let Some(folder) = entry.parent() {
-            eprintln!(
+            errln!(
                 "  fix: make `{}` writable, then install again",
                 folder.display()
             );
