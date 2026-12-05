@@ -37,8 +37,10 @@ Stable surfaces:
 - The lockfile format (`<source>.lock`: fields, hash inputs, the `verified` semantics defined in
   [§10.6](/spec/versioning-editions/#106-provenance-and-lock)).
 - `cairn compile`, `cairn check`, and `cairn info`: their flag names, argument shapes, JSON
-  output schemas, and process exit codes, apart from a flag or flag value in its first three
-  monthly minors.
+  output schemas ([Lint §11.2](/spec/lint/#112-machine-readable-payload), and for `cairn info`'s
+  report [§10.5](/spec/versioning-editions/#105-which-version-is-it-for-has-three-answers)), and
+  process exit codes ([Compilation Model §4.9](/spec/compilation/#49-exit-codes)), apart from a
+  flag or flag value in its first three monthly minors.
 - The language server's commands, such as `cairn.info`: their names and argument shapes, apart
   from a command in its first three monthly minors. What one returns takes the tier of the CLI
   output it carries.
@@ -62,16 +64,19 @@ Evolving surfaces:
 
 - Spec chapters or sections explicitly marked as draft (the [Open Issues](/spec/open-issues/)
   list), and the syntax a section flags [subject to change](#subject-to-change).
-- New `cairn` subcommands, new flags and flag values of `cairn compile`, `cairn check` and
-  `cairn info`, and new language server commands such as `cairn.info`
+- New flags and flag values of `cairn compile`, `cairn check` and `cairn info`, and new language
+  server commands such as `cairn.info`
   ([§10.5](/spec/versioning-editions/#the-report-in-an-editor)) and `cairn.diffBlocks`
   ([§12.2.5](/spec/ecosystem-interop/#1225-the-report-in-an-editor)), during their first three
-  monthly minors after introduction. A new subcommand's flags, output and exit codes are Evolving
-  with it, and so are the codes [Lint §11.1](/spec/lint/#111-diagnostic-codes) lists that only such
-  a subcommand raises. What a language server command returns is the JSON document of the
-  subcommand it runs, at that document's tier. `cairn diff-blocks` is one such subcommand: its JSON
-  document, which `cairn.diffBlocks` returns, stays Evolving until this document moves it among the
-  Stable surfaces.
+  monthly minors after introduction. What a language server command returns is the JSON document
+  of the subcommand it runs, at that document's tier.
+- Every `cairn` subcommand but the three Stable ones and `cairn synth`, which is Internal: `parse`,
+  `lower`, `import`, `diff-blocks`, `install` and `docs`, and each one added later. A subcommand's
+  flags, output and exit codes are Evolving with it, but for what the Internal tier lists, and so
+  are the codes [Lint §11.1](/spec/lint/#111-diagnostic-codes) lists that only such a subcommand
+  raises. A subcommand stays Evolving after its first three monthly minors, until this document
+  moves it among the Stable surfaces, so the JSON document of `cairn diff-blocks`, which
+  `cairn.diffBlocks` returns, is Evolving as well.
 - The registry pack and constraint catalog file layout (their *hashes* feed Stable lock semantics,
   but the *internal structure* is Evolving), and which blocks the built-in catalog lists, so a
   release may raise a constraint check or a `semantic-sensitive` entry on a source an earlier one
@@ -121,8 +126,9 @@ Internal surfaces:
   which crates.io shows, with the same sentence: that its Rust API is in the Internal tier and
   carries no promise, linked to this definition.
 - `cairn synth`, which runs only behind `--experimental-logic-synth`, and the JSON it prints.
-- The compiler's intermediate representation (Intent IR, Semantic IR, block-array pivot
-  layouts).
+- The compiler's intermediate representation (the AST, Intent IR, Semantic IR, block-array pivot
+  layouts), and what `cairn parse` and `cairn lower` print of it, in every `--format`: the AST and
+  the block-array IR.
 - The on-disk shape of incremental build caches (`target/`-equivalents inside the project
   workspace).
 - The internal protocol of the language server (its on-wire LSP protocol with VS Code etc. is
@@ -137,7 +143,8 @@ project matures along the [roadmap](/roadmap/). The table is the canonical recor
 |---|---|---|---|---|---|
 | `.crn` syntax (chapters 5-9, §10.7) | Evolving | Evolving | **Stable** | Stable | Stable |
 | Lockfile format | Evolving | **Stable** | Stable | Stable | Stable |
-| `cairn compile/check/info` flags | Evolving | Evolving | **Stable** | Stable | Stable |
+| `cairn compile/check/info` flags, JSON and exit codes | Evolving | Evolving | **Stable** | Stable | Stable |
+| Other `cairn` subcommands (`parse`, `lower`, `import`, `diff-blocks`, `install`, `docs`) | Evolving | Evolving | Evolving | Evolving | Evolving |
 | Language server commands (`cairn.info`, `cairn.diffBlocks`) | Evolving | Evolving | **Stable** | Stable | Stable |
 | Diagnostic codes (`E_*`, `W_*`) | Evolving | Evolving | **Stable** | Stable | Stable |
 | Tier-1 material vocabulary | Evolving | Evolving | **Stable** | Stable | Stable |
@@ -161,18 +168,19 @@ embedding API, the project will treat that as a new, separately tracked surface.
 
 Regardless of tier, every breaking change MUST appear in the CHANGELOG in a section named
 `Breaking changes`. For Stable surfaces this is the second appearance, the first being the
-preceding release's `Deprecations` section.
+preceding release's `Deprecations` section. The sketch below shows the two sections; its version,
+date and entries are placeholders, not a release's.
 
 ```text
-## 2026.11.0 — 2026-11-01
+## YYYY.M.0 — YYYY-MM-DD
 
 ### Breaking changes
-- `cairn compile --java-target` removed (deprecated in 2026.10.0). Use `--target` with
+- `cairn compile --java-target` removed (deprecated in an earlier release). Use `--target` with
   `--edition java`.
 
 ### Deprecations
 - `slot` keyword without an arrow form is now deprecated; emits `W_DEPRECATED`.
-  Will be removed no earlier than 2026.12.0.
+  Will be removed no earlier than the next release.
 ```
 
 A break reaches every file at once. Cairn has no per-file opt-in to a revision of the language,

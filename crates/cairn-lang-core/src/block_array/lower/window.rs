@@ -3,7 +3,7 @@
 use crate::diagnostic::Diagnostic;
 use crate::intent::{BindingKey, Member};
 
-use crate::block_array::args::diag_deferred_member_reason;
+use crate::block_array::args::diag_deferred_member_noted;
 use crate::block_array::geometry::{Declared, outer_face};
 use crate::block_array::openings::{WallSide, wall_local_to_grid};
 use crate::block_array::{Bbox, PaletteIndex};
@@ -70,9 +70,10 @@ fn cut_window(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Vec<Cut>> {
     let Some(declared) = window_declared(ctx, &cut) else {
-        diagnostics.push(diag_deferred_member_reason(
+        diagnostics.push(diag_deferred_member_noted(
             member,
             "window resolved to cells outside the struct's block array",
+            &ctx.array_note("window"),
         ));
         return None;
     };

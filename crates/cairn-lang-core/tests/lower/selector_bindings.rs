@@ -670,7 +670,10 @@ fn a_binding_that_is_no_material_token_is_the_resolvers_to_report() {
             "spruce_wood",
             "`frame=` on `window[class=small]` in theme `t` does not bind to a canonical or \
              abstract material token",
-            vec!["expected a `@canonical_block` or `@abstract.material` value"],
+            vec![
+                "did you mean `@spruce_wood`?",
+                "expected a `@canonical_block` or `@abstract.material` value",
+            ],
         )],
     );
     assert_eq!(front_row(only_structure(&out), 2), "##g##");

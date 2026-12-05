@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::blocks::{BlockStates, BlocksIndex, StateValue};
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `states.schema_version` this build reads.
 pub const SUPPORTED_STATES_SCHEMA: u32 = 1;

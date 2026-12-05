@@ -110,7 +110,7 @@ pub(crate) fn run_lower(
 fn report_left_out(ir: &IntentModule) {
     let guarded = ir.guarded_members().len();
     if guarded > 0 {
-        eprintln!(
+        errln!(
             "note: no edition is pinned here, so the {guarded} {} under `@edition` guards {} \
              left out; `cairn lower --edition E` lowers the ones E's guards hold",
             if guarded == 1 { "member" } else { "members" },
@@ -119,7 +119,7 @@ fn report_left_out(ir: &IntentModule) {
     }
     let circuits = circuit_lines(ir).iter().filter(|line| line.is_ok()).count();
     if circuits > 0 {
-        eprintln!(
+        errln!(
             "note: no edition is pinned here, so the {} left out; `cairn lower --edition E` lays \
              the ones E builds",
             if circuits == 1 {

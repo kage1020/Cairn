@@ -10,9 +10,7 @@ use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
-use crate::block_array::args::{
-    diag_deferred_member_noted, diag_deferred_member_reason, diag_invalid_member, ident_or_ignore,
-};
+use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member, ident_or_ignore};
 use crate::block_array::geometry::{Declared, outer_face};
 use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
 use crate::block_array::{Bbox, BlockState};
@@ -109,9 +107,10 @@ fn lay_beam(
         })
         .collect();
     if cells.len() != run.columns.len() {
-        return Err(Box::new(diag_deferred_member_reason(
+        return Err(Box::new(diag_deferred_member_noted(
             member,
             "beam resolved to a voxel outside the struct's block array",
+            &ctx.array_note("beam"),
         )));
     }
     let mut properties = IndexMap::new();

@@ -92,7 +92,7 @@ fn the_corpus_reaches_every_note_an_unreadable_value_carries() {
         ("W_DEFERRED_MEMBER", "this placement's body reaches"),
         (
             "W_DEFERRED_MEMBER",
-            "; shrink the body with its `def`'s `size=` or a roof's `overhang=`, or shorten the \
+            "shrink the body with its `def`'s `size=` or a roof's `overhang=`, or shorten the \
              `gap=` on this row or on a row it is placed relative to",
         ),
     ] {

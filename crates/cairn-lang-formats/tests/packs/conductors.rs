@@ -3,7 +3,7 @@
 
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 use cairn_lang_core::{Edition, lower, parse};
-use cairn_lang_formats::build::circuits::check_circuits;
+use cairn_lang_formats::build::circuits::{CircuitStage, check_circuits};
 use cairn_lang_formats::registry::builtin_pack;
 
 /// `minecraft:{id}` with `properties`.
@@ -228,7 +228,7 @@ type Finding = (&'static str, usize, String, Vec<(Option<usize>, String)>);
 fn checked(source: &str, edition: Option<Edition>, target: Option<&str>) -> Vec<Finding> {
     let ir = lower(&parse(source).expect("the source parses"));
     let line = |offset: usize| source[..offset].matches('\n').count() + 1;
-    check_circuits(&ir, edition, target)
+    check_circuits(&ir, edition, target, CircuitStage::Laid)
         .into_iter()
         .map(|d| {
             let notes = d

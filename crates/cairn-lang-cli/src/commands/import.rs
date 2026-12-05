@@ -11,6 +11,7 @@ use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
 use cairn_lang_formats::write_path::WritePath;
 
+use crate::folders::{make_folders, remove_folders};
 use crate::report::report_diagnostics;
 use crate::staging::{Kind, StagedSet, blocked_scratch};
 use crate::structure_file::{file_name, open_structure, refuse_extension};
@@ -40,23 +41,24 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     let import = match import_raw(reader, format, &name) {
         Ok(import) => import,
         Err(err) => {
-            eprintln!("error: cannot import `{}`: {err}", file.display());
+            errln!("error: cannot import `{}`: {err}", file.display());
             return ExitCode::from(1);
         }
     };
     let source = &import.transliteration.source;
     if let Err(err) = write(&out, source) {
-        eprintln!("error: {err}");
+        errln!("error: {err}");
         return ExitCode::from(1);
     }
+    crate::output::committed();
     for loss in &import.decoded.losses {
-        eprintln!("warning[W_SEMANTIC_LOSS]: {loss}");
+        errln!("warning[W_SEMANTIC_LOSS]: {loss}");
     }
     let lines = LineStarts::new(source);
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
     let (edition, version) = (stamp.edition(), stamp.mc_version());
-    eprintln!(
+    errln!(
         "note: stamped {edition} {version}: {}; `cairn compile {} --edition {edition} --target \
          {version}` builds it",
         stamp.reason(),
@@ -84,8 +86,8 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
         None => format!("source `{}`", out.display()),
     };
     match reached.path {
-        WritePath::Final => eprintln!("error: {shown} names the file being imported"),
-        WritePath::Scratch(scratch) => eprintln!(
+        WritePath::Final => errln!("error: {shown} names the file being imported"),
+        WritePath::Scratch(scratch) => errln!(
             "error: {shown} would put its scratch file `{}` over the file being imported",
             scratch.of(out).display(),
         ),
@@ -102,20 +104,20 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
     } else {
         ""
     };
-    eprintln!("  note: {fix}{leave_out}");
+    errln!("  note: {fix}{leave_out}");
     Err(ExitCode::from(2))
 }
 
 /// Say that the file system cannot tell `unidentified`'s path, one the source at `out` is written
 /// through, from `file`, the structure file being imported.
 fn report_unidentified(file: &Path, out: &Path, unidentified: &Unidentified) -> ExitCode {
-    eprintln!(
+    errln!(
         "error: cannot tell whether source `{}` would be written over `{}`, the file being \
          imported: {unidentified}",
         out.display(),
         file.display(),
     );
-    eprintln!(
+    errln!(
         "  note: check that `{}` can be read, or give `--out` a `.crn` path elsewhere",
         unidentified.path.display(),
     );
@@ -130,20 +132,28 @@ fn default_out(file: &Path) -> PathBuf {
     file.with_file_name(format!("{stem}.raw.crn"))
 }
 
-/// Write `source` to `out` whole or not at all, creating the directory it is in.
+/// Write `source` to `out` whole or not at all, making the directories it is in, which a failed
+/// write removes.
 fn write(out: &Path, source: &str) -> Result<(), String> {
-    let failed = |err: std::io::Error| format!("writing source `{}`: {err}", out.display());
-    if let Some(parent) = out.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(failed)?;
+    let mut made = Vec::new();
+    let written = (|| {
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            make_folders(parent, &mut made)
+                .map_err(|failure| format!("writing source `{}`: {failure}", out.display()))?;
+        }
+        let mut staged = StagedSet::default();
+        staged
+            .stage(out, Kind::Source, |file| file.write_all(source.as_bytes()))
+            .map_err(|failure| failure.to_string())?;
+        staged
+            .commit()
+            .map(drop)
+            .map_err(|failure| failure.to_string())
+    })();
+    if written.is_err() {
+        remove_folders(&made);
     }
-    let mut staged = StagedSet::default();
-    staged
-        .stage(out, Kind::Source, |file| file.write_all(source.as_bytes()))
-        .map_err(failed)?;
-    staged
-        .commit()
-        .map(drop)
-        .map_err(|failure| failure.to_string())
+    written
 }

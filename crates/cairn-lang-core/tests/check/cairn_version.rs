@@ -259,21 +259,15 @@ fn a_header_this_build_can_read_adds_nothing() {
     }
 }
 
-/// `W_INVALID_CAIRN_VERSION` is a check pass's, which does not run on a source that fails to parse.
 #[test]
-fn a_header_that_names_no_version_says_it_cannot_judge_the_gap() {
-    let source = "@cairn banana\n@materials \"x\"\n";
-    let diagnostic = parse_failure(source);
-    assert!(!notes_the_version_gap(source), "no gap is being claimed");
-    let note = diagnostic.notes.first().expect("the note");
-    assert!(
-        note.message
-            .contains("`@cairn banana` does not name a language version"),
-        "{}",
-        note.message,
-    );
-    let span = note.span.clone().expect("a span");
-    assert_eq!(&source[span], "@cairn banana");
+fn a_header_that_names_no_version_adds_nothing() {
+    for source in [
+        "@cairn banana\n@materials \"x\"\n",
+        "@cairn 2026.13\nstruct s size=3x3\n  floor mat_slot=f\n  ]]]\n",
+        "@cairn 2026.x\nstruct s size=3x3\n  floor a=%\n",
+    ] {
+        assert_eq!(parse_failure(source).notes, [], "{source:?}");
+    }
 }
 
 /// A lone `\r` is a line break Cairn accepts.

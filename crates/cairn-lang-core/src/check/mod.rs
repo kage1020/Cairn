@@ -34,7 +34,7 @@ pub use sink::DiagnosticSink;
 pub use target_floors::weigh_target;
 
 use crate::ast::Module;
-use crate::diagnostic::{EditionFindings, agreed, drop_repeats_within, note_edits};
+use crate::diagnostic::{drop_repeats_within, note_edits};
 use crate::edition::Edition;
 use crate::intent::IntentModule;
 use crate::version::VersionOrder;
@@ -71,32 +71,13 @@ pub fn check(module: &Module, ir: &IntentModule, edition: Option<Edition>) -> Ve
     device_name::run(module, &mut sink);
     truth::run(ir, &mut sink);
     type_mismatch::run(module, &mut sink);
-    for d in resolver_findings(ir, edition) {
+    for d in crate::resolve::resolver_findings(ir, edition) {
         sink.push(d);
     }
     let mut found = sink.into_sorted();
     drop_repeats_within(&mut found, &ir.edit_lines());
     note_edits(&mut found, &ir.edited_members());
     found
-}
-
-/// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
-/// `@edition` guard, those [`agreed`] keeps of each edition's branch resolved with no variant pinned
-/// (`spec/lint` "Error vs warning").
-fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
-    if edition.is_some() || !ir.has_edition_guards() {
-        return crate::resolve::resolve(ir, edition).diagnostics;
-    }
-    agreed(
-        [Edition::Java, Edition::Bedrock]
-            .into_iter()
-            .map(|edition| EditionFindings {
-                found: crate::resolve::findings_on_branch(ir, edition),
-                own_lines: ir.lines_read_only_by(edition),
-                themes: Vec::new(),
-            })
-            .collect(),
-    )
 }
 
 #[cfg(test)]
@@ -159,6 +140,7 @@ mod tests {
             | C::UnresolvedThemeRef
             | C::DuplicatePlaceId
             | C::OutputNameCollision
+            | C::OutputNameTooLong
             | C::InvalidPlaceOrigin
             | C::UnusedDef
             | C::UnresolvedPort
