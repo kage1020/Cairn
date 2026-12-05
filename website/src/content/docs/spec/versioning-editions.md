@@ -172,9 +172,9 @@ its own Java block unless the entry carries a state that block does not take: Be
 `redstone_wall_torch` as `redstone_torch` too, so there `redstone_torch[facing=north,lit=true]` is
 the wall torch and `redstone_torch[lit=true]` the standing one. The states such an ID takes are
 those of every block it reads as, though the map need not write every combination of them under
-it: Bedrock writes the unlit wall torch as `unlit_redstone_torch`, so
-`redstone_torch[facing=north,lit=false]` has no form there, and it is `E_STATE_UNMAPPED`, whose
-reason names that ID. A Java ID that is no Bedrock spelling at the version, such as
+it. Bedrock writes the unlit wall torch as `unlit_redstone_torch`, so
+`redstone_torch[facing=north,lit=false]` has no form there: it is `E_STATE_UNMAPPED`, whose reason
+names `unlit_redstone_torch`. A Java ID that is no Bedrock spelling at the version, such as
 `oak_sign`, reads as its own Java block's family too: that is how a canonical token Bedrock writes
 as a block of its own reaches the palette ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)).

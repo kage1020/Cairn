@@ -30,7 +30,8 @@ fn blocks() -> BlocksIndex {
             "birch_double_slab": { "minecraft:vertical_half": ["bottom", "top"] },
             "torch": { "torch_facing_direction": ["top", "east"] },
             "redstone_torch": { "torch_facing_direction": ["top", "north"] },
-            "unlit_redstone_torch": { "torch_facing_direction": ["top", "north"] }
+            "unlit_redstone_torch": { "torch_facing_direction": ["top", "north"] },
+            "lamp": { "lit_bit": [false, true], "facing_direction": [0, 2] }
         } },
         "diffs": [{
             "mc_version": "1.1",
@@ -201,6 +202,18 @@ fn edge_families() -> Vec<Value> {
         redstone_torch("unlit_redstone_torch=redstone_torch", false),
         redstone_wall_torch("redstone_torch=redstone_wall_torch", true),
         redstone_wall_torch("unlit_redstone_torch=redstone_wall_torch", false),
+        json!({
+            "mc_versions": both(), "ids": ["lamp"],
+            "java": { "lit": ["false"], "powered": ["false"] },
+            "defaults": { "lit": "false", "powered": "false" },
+            "states": { "lit_bit": { "value": false }, "facing_direction": { "value": 0 } }
+        }),
+        json!({
+            "mc_versions": both(), "ids": ["lamp=wall_lamp"],
+            "java": { "facing": ["north"], "lit": ["true"] },
+            "defaults": { "facing": "north", "lit": "true" },
+            "states": { "lit_bit": { "value": true }, "facing_direction": { "value": 2 } }
+        }),
     ]
 }
 
@@ -1203,5 +1216,87 @@ fn another_versions_map_is_named_only_where_it_has_a_form_for_the_whole_state() 
             valid: names(&["axis"]),
         }),
         "1.1 holds `waterlogged` but not `waterlogged=maybe`",
+    );
+}
+
+#[test]
+fn a_value_only_another_block_written_under_the_id_holds_is_unmapped() {
+    assert_eq!(
+        resolve("1.0", "minecraft:lamp", &[("lit", "true")]),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `lit=true`: only another Java block written as `minecraft:lamp` holds it"
+        )),
+    );
+}
+
+#[test]
+fn a_value_outside_the_blocks_states_is_refused_as_one_wherever_it_stands() {
+    for pairs in [
+        [("lit", "true"), ("powered", "true")],
+        [("powered", "true"), ("lit", "true")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "powered".to_owned(),
+                value: "true".to_owned(),
+                valid: names(&["false"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+    for pairs in [
+        [("lit", "false"), ("facing", "south")],
+        [("facing", "south"), ("lit", "false")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:redstone_torch", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "facing".to_owned(),
+                value: "south".to_owned(),
+                valid: names(&["north"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+}
+
+#[test]
+fn a_version_writing_the_state_is_not_named_where_this_one_holds_the_pair_under_another_id() {
+    let mut catalog = states();
+    let families = catalog["families"]
+        .as_array_mut()
+        .expect("the fixture lists families");
+    for family in families.iter_mut().filter(|family| {
+        family["ids"][0]
+            .as_str()
+            .is_some_and(|ids| ids.ends_with("=redstone_wall_torch"))
+    }) {
+        family["mc_versions"] = json!(["1.0"]);
+    }
+    families.push(json!({
+        "mc_versions": ["1.1"], "ids": ["redstone_torch=redstone_wall_torch"],
+        "java": { "facing": ["north"], "lit": ["false"] },
+        "defaults": { "facing": "north", "lit": "false" },
+        "states": { "torch_facing_direction":
+            { "reads": ["facing"], "map": { "north": "north" } } }
+    }));
+    let index = load(catalog, sensitivity()).expect("the catalog loads");
+    let unlit_wall = [("facing", "north"), ("lit", "false")];
+    assert_eq!(
+        resolve_in(&index, "1.1", "minecraft:redstone_torch", &unlit_wall),
+        Ok(form(
+            "minecraft:redstone_torch",
+            &[("torch_facing_direction", s("north"))],
+        )),
+    );
+    assert_eq!(
+        resolve_in(&index, "1.0", "minecraft:redstone_torch", &unlit_wall),
+        Err(unmapped(
+            "its state map there writes `minecraft:redstone_wall_torch` with these states as \
+             `minecraft:unlit_redstone_torch`"
+        )),
+        "1.0 holds `lit=false` on both blocks, so 1.1 is not named",
     );
 }

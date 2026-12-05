@@ -940,7 +940,8 @@ impl VersionStates<'_> {
     ///
     /// # Errors
     ///
-    /// [`StateRefusal`] when the map has no form for the states, or they are not the block's.
+    /// [`StateRefusal`] when the map has no form for the states, or they are not the block's; an
+    /// [`StateRefusal::Unmapped`] may name the other versions whose map writes them.
     pub fn resolve(&self, state: &BlockState) -> Result<BedrockForm, StateRefusal> {
         self.resolve_here(state)
             .map_err(|unresolved| match unresolved {
@@ -958,7 +959,7 @@ impl VersionStates<'_> {
             })
     }
 
-    /// [`Self::resolve`] with this version's map alone, which asks no other version's.
+    /// [`Self::resolve`] with this version's map alone.
     fn resolve_here(&self, state: &BlockState) -> Result<BedrockForm, Unresolved> {
         let id = state.id.as_str();
         if self.reads_as_own(id, &state.properties) {
@@ -1133,13 +1134,37 @@ impl VersionStates<'_> {
             }
             values
         };
-        let outside = full.iter().find(|(key, value)| !held(key).contains(*value));
-        Err(match outside {
+        let outside: Vec<(&String, &String)> = full
+            .iter()
+            .filter(|(key, value)| !held(key).contains(*value))
+            .collect();
+        if let Some((key, value)) = outside
+            .iter()
+            .find(|(key, value)| !self.domain_holds(id, key, value))
+        {
+            return Err(Unresolved::outside(
+                vec![id.to_owned()],
+                key,
+                Some(value),
+                StateRefusal::UnknownValue {
+                    key: (*key).clone(),
+                    value: (*value).clone(),
+                    valid: held(key),
+                },
+            ));
+        }
+        Err(match outside.first() {
             Some((key, value)) => Unresolved::outside(
                 vec![id.to_owned()],
                 key,
                 Some(value),
-                self.refusal_outside(state, key, value, held(key)),
+                StateRefusal::Unmapped {
+                    reason: format!(
+                        "its state map there reads these states as the Java block `{id}`, which \
+                         has no `{key}={value}`: only another Java block written as `{id}` \
+                         holds it"
+                    ),
+                },
             ),
             // Each value is some family's, but no family holds them together.
             None => StateRefusal::Unmapped {
@@ -1149,9 +1174,9 @@ impl VersionStates<'_> {
         })
     }
 
-    /// The refusal for `key`, at `value` when one is given, which no family of the Java blocks
-    /// `java` holds here, naming the other versions whose map holds it on one of them and has a
-    /// form for `state`; `None` when none does.
+    /// The refusal naming the other versions whose map writes `state` and holds `key`, at `value`
+    /// when one is given, on a block of `java` whose families here lack it; `None` when every
+    /// block of `java` holds it here or no such version exists.
     fn elsewhere(
         &self,
         state: &BlockState,
@@ -1195,35 +1220,14 @@ impl VersionStates<'_> {
         })
     }
 
-    /// The refusal for `key=value`, which none of the families `state` reads as holds, those
-    /// holding `valid`: a value outside the block's states when [`Self::canonical_domain`] lacks it
-    /// too, else no form, since `E_STATE_DOMAIN` passes a pair that domain holds.
-    fn refusal_outside(
-        &self,
-        state: &BlockState,
-        key: &str,
-        value: &str,
-        valid: Vec<String>,
-    ) -> StateRefusal {
-        let in_domain = self.canonical_domain(&state.id).is_some_and(|domain| {
+    /// Whether [`Self::canonical_domain`] holds `key=value` on `id`, so `E_STATE_DOMAIN` passes
+    /// the pair and a refusal of it is no form, not a value outside the block's states.
+    fn domain_holds(&self, id: &str, key: &str, value: &str) -> bool {
+        self.canonical_domain(id).is_some_and(|domain| {
             domain
                 .get(key)
                 .is_some_and(|held| held.iter().any(|h| h == value))
-        });
-        if !in_domain {
-            return StateRefusal::UnknownValue {
-                key: key.to_owned(),
-                value: value.to_owned(),
-                valid,
-            };
-        }
-        let reason = match self.spelled_apart(state) {
-            Some((java, bedrock)) if bedrock != state.id => {
-                format!("its state map there writes `{java}` with these states as `{bedrock}`")
-            }
-            _ => held_apart(&state.id),
-        };
-        StateRefusal::Unmapped { reason }
+        })
     }
 
     fn resolve_onto(&self, state: &BlockState) -> Result<BedrockForm, Unresolved> {
@@ -1283,6 +1287,7 @@ impl VersionStates<'_> {
                 java.push(name.clone());
             }
         }
+        let mut unwritten = None;
         for (key, value) in given {
             let mut valid: Vec<String> = Vec::new();
             for family in families() {
@@ -1312,9 +1317,27 @@ impl VersionStates<'_> {
                 );
             }
             if !valid.contains(value) {
-                let refusal = self.refusal_outside(state, key, value, valid);
+                if self.domain_holds(id, key, value) {
+                    unwritten.get_or_insert((key, value));
+                    continue;
+                }
+                let refusal = StateRefusal::UnknownValue {
+                    key: key.clone(),
+                    value: value.clone(),
+                    valid,
+                };
                 return Unresolved::outside(java, key, Some(value), refusal);
             }
+        }
+        // `E_STATE_DOMAIN` passes every pair, so the refusal is that the map has no form.
+        if let Some((key, value)) = unwritten {
+            let reason = match self.spelled_apart(state) {
+                Some((java, bedrock)) => {
+                    format!("its state map there writes `{java}` with these states as `{bedrock}`")
+                }
+                None => held_apart(id),
+            };
+            return Unresolved::outside(java, key, Some(value), StateRefusal::Unmapped { reason });
         }
         let all: Vec<&(String, usize)> = forms.iter().collect();
         StateRefusal::Unmapped {
@@ -1378,12 +1401,13 @@ impl VersionStates<'_> {
 enum Unresolved {
     /// A refusal this version's map gives alone.
     Refused(StateRefusal),
-    /// A pair this version's map holds on none of the blocks the entry reads as.
+    /// A property, at a value when one is given, that none of the families the entry reads as
+    /// holds here.
     Outside(Box<Outside>),
 }
 
-/// A property, at a value when one is given, that no family of the Java blocks `java` holds here,
-/// which another version's map may write; `refusal` when none does.
+/// The property of an [`Unresolved::Outside`], on the Java blocks `java`, which another version's
+/// map may write; `refusal` when none does.
 struct Outside {
     java: Vec<String>,
     key: String,
@@ -1409,7 +1433,8 @@ impl From<StateRefusal> for Unresolved {
     }
 }
 
-/// Why `id` has no form for states its families each hold a value of but none holds together.
+/// Why `id` has no form for states each of whose values a block `id` may read as holds, but no
+/// family holds together.
 fn held_apart(id: &str) -> String {
     format!(
         "no family of `{id}` there holds these states together, so the pack carries no form for \

@@ -83,18 +83,15 @@ fn raw_unlit_wall_torch(id: &str) -> String {
 #[test]
 fn a_raw_block_whose_states_bedrock_writes_under_another_id_is_refused_naming_that_id() {
     let pack = builtin_pack(Edition::Bedrock);
+    let source = raw_unlit_wall_torch("redstone_torch");
     for version in supported_versions(pack) {
-        let refused = lower_source(
-            &raw_unlit_wall_torch("redstone_torch"),
-            Edition::Bedrock,
-            Some(version),
-        );
-        let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = refused
+        let refused = lower_source(&source, Edition::Bedrock, Some(version));
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = refused
             .diagnostics
             .iter()
             .map(|d| {
                 let notes = d.notes.iter().map(|n| n.message.as_str()).collect();
-                (d.code, d.primary.as_str(), notes)
+                (d.code, &source[d.span.clone()], d.primary.as_str(), notes)
             })
             .collect();
         let primary = format!(
@@ -109,6 +106,8 @@ fn a_raw_block_whose_states_bedrock_writes_under_another_id_is_refused_naming_th
             found,
             [(
                 DiagnosticCode::StateUnmapped,
+                "raw_block mat=minecraft:redstone_torch[facing=north,lit=false] at=0,1,1 \
+                 origin=imported",
                 primary.as_str(),
                 vec![note.as_str()]
             )],
