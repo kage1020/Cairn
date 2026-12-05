@@ -43,7 +43,7 @@ pub use ids::{
 };
 pub use intent::{
     CircuitRegion, CircuitRegionDefect, IntentModule, Member, MemberRole, RejectedCircuitRegion,
-    ScopeKind, SemanticLevel, circuit_lines, circuit_regions, lower,
+    ScopeKind, SemanticLevel, VoidDefect, circuit_lines, circuit_regions, lower,
 };
 pub use lex::{MAX_NBT_DEPTH, Token, TokenKind, lex};
 pub use parse::{MAX_EXPR_DEPTH, MAX_NESTING_DEPTH, diagnose_parse_failure, parse};

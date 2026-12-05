@@ -169,7 +169,7 @@ circuit region=floor void=3       # 床下に 3 層を確保し、そこに回�
 
 この行は、本体自身のメンバーの間に置きます。確保はどのメンバーも立たない基準面の下にあり、どの `level` の `y=` も取らないので、配置配線は `level` の下の `circuit` 行を読みません。そうした行は `E_DUPLICATE_CIRCUIT` ではなく、その行の `E_MISPLACED_MEMBER` になります。
 
-ロジックに組み立てるセルか駆動するアクチュエーターが 1 つでもあれば、スコープにはこの行が要ります。行のないスコープは、最初のセルで、セルがなければ最初のアクチュエーターのバインディングで `E_NO_CIRCUIT_REGION` になります。`size=WxH` のないスコープは確保する足場を持たないので、その行が `E_NO_CIRCUIT_REGION` になります。`region=` のラベルがない行と、`void=` が 1 から 4294967295 までの整数でない行は何も確保せず、その行の `E_INVALID_MEMBER` になります ([Lint](/ja/spec/lint/#lowering))。`void=` に何を書いても、書き漏らしても、メッセージはこの範囲を示し、修正案は確保に要る最少の層数として `void=3` を、ロジックが `counter` を含むなら `void=4` を挙げます。`site` は確保する基準面を持たないので、`site` にあるそうしたロジックも `E_NO_CIRCUIT_REGION` です。
+ロジックに組み立てるセルか駆動するアクチュエーターが 1 つでもあれば、スコープにはこの行が要ります。行のないスコープは、最初のセルで、セルがなければ最初のアクチュエーターのバインディングで `E_NO_CIRCUIT_REGION` になります。`size=WxH` のないスコープは確保する足場を持たないので、その行が `E_NO_CIRCUIT_REGION` になります。`region=` のラベルがない行と、`void=` が 1 から 4294967295 までの整数でない行は何も確保せず、その行の `E_INVALID_MEMBER` になります ([Lint](/ja/spec/lint/#lowering))。`region=` が正しい行で `void=` を誤って書くか書き漏らすと、メッセージはこの範囲を示し、修正案は確保に要る最少の層数として、`void=3` か、ロジックが `counter` を含むなら `void=4` を挙げます。`site` は確保する基準面を持たないので、`site` にあるそうしたロジックも `E_NO_CIRCUIT_REGION` です。
 
 **確保。** `void=N` は、struct を組み上げる足元の全体、屋根の `overhang=` が足す外周も含めて、基準面の下に `N` 層を確保します。組み上げた struct は `N` 層高くなり、どのメンバーも地面の上に立っていたとおりに確保の上に立ちます。`site` に置いた `def` は原点が `N` 下がるので、その基準面は `site` が決めた位置のままです。1 つの構造物が持てるブロック数の上限、つまり `W_STRUCTURE_TOO_LARGE` が守る体積 ([Lint](/ja/spec/lint/#lowering)) を struct が超えてしまう `void=` は、`circuit` 行の `E_ROUTE_CONGESTION` です。
 

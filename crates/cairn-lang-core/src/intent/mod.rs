@@ -468,27 +468,78 @@ pub enum CircuitRegionDefect {
     /// `region=` is an empty string.
     #[non_exhaustive]
     RegionEmpty,
+    /// `void=` reserves no layer.
+    #[non_exhaustive]
+    Void {
+        /// Why it reserves none.
+        defect: VoidDefect,
+    },
+}
+
+/// Why a `circuit` line's `void=` reserves no layer under the base plane. Its `Display` is the
+/// reason clause, and [`VoidDefect::fix`] the repair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VoidDefect {
     /// No `void=` key.
     #[non_exhaustive]
-    VoidMissing,
-    /// `void=` holds a value that is not an integer.
+    Missing,
+    /// `void=` holds a value that is not a whole number from 1 to [`u32::MAX`].
     #[non_exhaustive]
-    VoidNotInteger {
-        /// The value kind, as [`crate::ast::Value::kind_name`] names it.
-        found: &'static str,
+    NotReserving {
+        /// The value, as [`crate::ast::Value::describe`] words it.
+        found: String,
     },
-    /// `void=` is an integer below 1, which reserves no layer.
-    #[non_exhaustive]
-    VoidBelowOne {
-        /// The integer written.
-        value: i64,
-    },
-    /// `void=` is an integer above [`u32::MAX`].
-    #[non_exhaustive]
-    VoidTooLarge {
-        /// The integer written.
-        value: i64,
-    },
+}
+
+impl VoidDefect {
+    /// The `Fix:` footer, offering the fewest layers a reservation needs.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        let verb = match self {
+            Self::Missing => "add",
+            Self::NotReserving { .. } => "set",
+        };
+        format!(
+            "Fix: {verb} `void={MIN_VOID}`, or `void={MIN_COUNTER_VOID}` when the logic holds a \
+             `counter`"
+        )
+    }
+}
+
+impl fmt::Display for VoidDefect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const RESERVES: &str = "the layers it reserves under the base plane";
+        match self {
+            Self::Missing => write!(
+                f,
+                "it has no `void=<N>`, {RESERVES}, a whole number from 1 to {}",
+                u32::MAX,
+            ),
+            Self::NotReserving { found } => write!(
+                f,
+                "its `void=` must be a whole number from 1 to {}, {RESERVES}, not {found}",
+                u32::MAX,
+            ),
+        }
+    }
+}
+
+/// The layers a `circuit` line's `void=` reserves under the base plane (`spec/redstone`
+/// "Place-and-route").
+///
+/// # Errors
+/// [`VoidDefect`] when the line has no `void=`, or one that is not a whole number from 1 to
+/// [`u32::MAX`].
+pub fn reserved_layers(circuit: &Member) -> Result<u32, VoidDefect> {
+    let raw = circuit.arguments.get("void").ok_or(VoidDefect::Missing)?;
+    match raw.value.kind {
+        ValueKind::Int(layers) if layers >= 1 => u32::try_from(layers).ok(),
+        _ => None,
+    }
+    .ok_or_else(|| VoidDefect::NotReserving {
+        found: raw.value.describe(),
+    })
 }
 
 impl fmt::Display for CircuitRegionDefect {
@@ -507,21 +558,7 @@ impl fmt::Display for CircuitRegionDefect {
                 "its `region=` must be an identifier or string label, got {found}",
             ),
             Self::RegionEmpty => f.write_str("its `region=` is an empty label"),
-            Self::VoidMissing => f.write_str("it has no `void=`"),
-            Self::VoidNotInteger { found } => {
-                write!(f, "its `void=` must be an integer, got {found}")
-            }
-            Self::VoidBelowOne { value } => {
-                write!(
-                    f,
-                    "its `void={value}` reserves no layer under the base plane"
-                )
-            }
-            Self::VoidTooLarge { value } => write!(
-                f,
-                "its `void={value}` is over the limit of {limit}",
-                limit = u32::MAX,
-            ),
+            Self::Void { defect } => defect.fmt(f),
         }
     }
 }
@@ -607,21 +644,6 @@ fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), Circui
     if label.is_empty() {
         return Err(CircuitRegionDefect::RegionEmpty);
     }
-    let raw_void = member
-        .arguments
-        .get("void")
-        .ok_or(CircuitRegionDefect::VoidMissing)?;
-    let void = match &raw_void.value.kind {
-        ValueKind::Int(value) if *value < 1 => {
-            return Err(CircuitRegionDefect::VoidBelowOne { value: *value });
-        }
-        ValueKind::Int(value) => u32::try_from(*value)
-            .map_err(|_| CircuitRegionDefect::VoidTooLarge { value: *value })?,
-        _ => {
-            return Err(CircuitRegionDefect::VoidNotInteger {
-                found: raw_void.value.kind_name(),
-            });
-        }
-    };
+    let void = reserved_layers(member).map_err(|defect| CircuitRegionDefect::Void { defect })?;
     Ok((label.to_owned(), void))
 }

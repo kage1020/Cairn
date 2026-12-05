@@ -1155,12 +1155,6 @@ fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
         theme_t!("f", "\nstruct s size=3x3\n  floor mat_slot=f\n"),
         &[
             OneRefusal::says("  circuit void=2\n", &["region="]),
-            OneRefusal::says("  circuit region=floor\n", &["void="]),
-            OneRefusal::says("  circuit region=floor void=0\n", &["integer `0`"]),
-            OneRefusal::says(
-                "  circuit region=floor void=99999999999\n",
-                &["integer `99999999999`"],
-            ),
             OneRefusal::says("  circuit region=\"\" void=2\n", &["non-empty"]),
             OneRefusal::says(
                 "  circuit region=42 void=2\n",

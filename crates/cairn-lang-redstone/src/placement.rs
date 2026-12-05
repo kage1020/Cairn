@@ -24,7 +24,11 @@ use crate::placement_ir::{
 use crate::saturating_index;
 use crate::tile::{self, MAX_COUNTER_STAGES, MAX_PULSE_STAGES, Template, TilePort};
 
-pub use cairn_lang_core::intent::{MIN_COUNTER_VOID, MIN_VOID};
+/// The fewest layers a reservation needs, re-exported from core.
+pub use cairn_lang_core::intent::MIN_VOID;
+
+/// The fewest layers a reservation holding a `counter` needs, re-exported from core.
+pub use cairn_lang_core::intent::MIN_COUNTER_VOID;
 
 /// The clear columns between the parts of a cell's tile and another tile's, widest first, that
 /// placement tries.
@@ -274,23 +278,7 @@ fn refusal(
             ));
         }
     }
-    let counter = ir.cells.iter().any(|cell| {
-        matches!(
-            cell.cell,
-            EditionCell::JavaRepeaterCounter { .. } | EditionCell::BedrockRepeaterCounter { .. }
-        )
-    });
-    let (needed, why) = if counter {
-        (
-            MIN_COUNTER_VOID,
-            "a `counter` crosses its feedback over its own wire a layer up, so its circuit needs the bottom layer, two layers of cells and the layer under the floor",
-        )
-    } else {
-        (
-            MIN_VOID,
-            "a circuit needs the bottom layer, a layer of cells and the layer under the floor that reaches its sensors and actuators",
-        )
-    };
+    let (needed, why) = needed_void(ir);
     (region.void < needed).then(|| {
         error_with_footer(
             DiagnosticCode::RouteCongestion,
@@ -864,6 +852,27 @@ fn congestion(scope: &str, layout: &CircuitLayout) -> Diagnostic {
     )
 }
 
+/// The fewest layers the scope's circuit needs under its base plane, and why.
+fn needed_void(ir: &EditionNetlistIr) -> (u32, &'static str) {
+    let counter = ir.cells.iter().any(|cell| {
+        matches!(
+            cell.cell,
+            EditionCell::JavaRepeaterCounter { .. } | EditionCell::BedrockRepeaterCounter { .. }
+        )
+    });
+    if counter {
+        (
+            MIN_COUNTER_VOID,
+            "a `counter` crosses its feedback over its own wire a layer up, so its circuit needs the bottom layer, two layers of cells and the layer under the floor",
+        )
+    } else {
+        (
+            MIN_VOID,
+            "a circuit needs the bottom layer, a layer of cells and the layer under the floor that reaches its sensors and actuators",
+        )
+    }
+}
+
 /// `E_NO_CIRCUIT_REGION` for a scope with something to place and no `circuit` line the walk found.
 fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diagnostic {
     let span = source
@@ -873,13 +882,23 @@ fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diag
         .or_else(|| source.outputs.first().map(|o| o.span.clone()))
         .unwrap_or_default();
     let (primary, fix) = match kind {
-        ScopeKind::Struct | ScopeKind::Def => (
-            "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them",
-            "Fix: add a `circuit region=<label> void=<N>` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`) and an integer `void=` >= 3. It reserves the layers under the scope's base plane",
-        ),
+        ScopeKind::Struct | ScopeKind::Def => {
+            let (needed, _) = needed_void(source);
+            let circuit = if needed == MIN_COUNTER_VOID {
+                "a circuit holding a `counter`"
+            } else {
+                "a circuit"
+            };
+            (
+                "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them",
+                format!(
+                    "Fix: add a `circuit region=<label> void={needed}` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and {circuit} needs {needed}"
+                ),
+            )
+        }
         ScopeKind::Site => (
             "this `site` has redstone cells or actuators to build, and a `site` has no base plane of its own to reserve room under",
-            "Fix: move the redstone into a `struct` or `def` with a `size=WxH` header and a `circuit region=<label> void=<N>` line at its top level",
+            "Fix: move the redstone into a `struct` or `def` with a `size=WxH` header and a `circuit region=<label> void=<N>` line at its top level".to_owned(),
         ),
     };
     error_with_footer(
@@ -907,16 +926,8 @@ fn rejected_region_diagnostic(rejected: &intent::RejectedCircuitRegion) -> Diagn
         Defect::RegionEmpty { .. } => {
             "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)".to_owned()
         }
-        Defect::VoidMissing { .. } => {
-            "Fix: add `void=<N>`, the layers under the base plane, an integer >= 3".to_owned()
-        }
-        Defect::VoidNotInteger { .. } => "Fix: write `void=` as an integer >= 3".to_owned(),
-        Defect::VoidBelowOne { .. } => "Fix: set `void=` to an integer >= 3".to_owned(),
-        Defect::VoidTooLarge { .. } => format!(
-            "Fix: set `void=` to an integer from 3 to {limit}",
-            limit = u32::MAX,
-        ),
-        _ => "Fix: write the line as `circuit region=<label> void=<N>` at the top level of a `struct` or `def` with a `size=WxH` header, with a non-empty label and an integer `void=` >= 3".to_owned(),
+        Defect::Void { defect, .. } => defect.fix(),
+        _ => format!("Fix: write the line as `circuit region=<label> void=<N>` at the top level of a `struct` or `def` with a `size=WxH` header, with a non-empty label and `void={MIN_VOID}`, or `void={MIN_COUNTER_VOID}` when the logic holds a `counter`"),
     };
     error_with_footer(
         DiagnosticCode::NoCircuitRegion,
