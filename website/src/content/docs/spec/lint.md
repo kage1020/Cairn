@@ -618,10 +618,17 @@ the author to a line that is correct.
 `W_STRUCT_NO_SIZE` and `W_DEF_NO_SIZE` are one rule split by what carries it, so a filter matching
 on `code` can tell a struct that will not build from a template that will not instantiate.
 
-`W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=` and
-`level y=` are each range-checked on their own, and this is the product of them being out of reach.
-It is a warning rather than an error, matching the two above: the scope is skipped and the rest of
-the build is unaffected.
+`W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=`,
+`level y=` and the row an `origin=imported` raw member names are each range-checked on their own,
+and this is the product of them being out of reach ([Compilation Model
+§4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). The finding gives the extent
+exactly, however far past `u32` an axis reaches, or only the footprint when the base row alone holds
+more voxels than the maximum. Its notes name what sets each axis: `size=` and the roof with the
+largest `overhang=` for X and Z, and for Y the walls whose top row is highest, with their `level y=`
+and the roof that rises most over them, the roof alone when no walls stand, or the imported raw
+member that names the highest row, with the last of its `raw_repeat` copies when they step up. It is
+a warning rather than an error, matching the two above: the scope is skipped and the rest of the
+build is unaffected.
 
 `W_PALETTE_TOO_LARGE` is the same kind of limit on what a scope paints rather than where. Every
 state a member writes counts, including one a later member covers, so the limit is on the states
