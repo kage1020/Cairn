@@ -88,7 +88,7 @@ impl VersionStates<'_> {
         let mut undeclared = None;
         // With the water layer it is written with, when `line` is written as the entry.
         let written_as = |line: &BlockState| {
-            let form = self.resolve(line).ok()?;
+            let form = self.resolve_here(line).ok()?;
             (form.id == id && same(&form.states, states)).then_some(form.waterlogged)
         };
         let line = |spelled: &str, properties: IndexMap<String, String>| BlockState {
@@ -155,7 +155,9 @@ impl VersionStates<'_> {
             });
         }
         let bare = BlockState::bare(id);
-        let form = self.resolve(&bare).map_err(NoCanonicalSpelling::Refused)?;
+        let form = self
+            .resolve_here(&bare)
+            .map_err(|unresolved| NoCanonicalSpelling::Refused(unresolved.here()))?;
         if form.id != id || !same(&form.states, states) {
             return Err(NoCanonicalSpelling::NoState);
         }

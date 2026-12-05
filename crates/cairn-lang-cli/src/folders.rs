@@ -73,7 +73,7 @@ pub(crate) fn remove_folders(made: &[PathBuf]) {
                     err.kind(),
                     io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
                 ) => {}
-            Err(err) => eprintln!(
+            Err(err) => errln!(
                 "warning: `{}`, made for this run, was left behind: {err}",
                 folder.display(),
             ),

@@ -437,7 +437,10 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   file's stem, or the region's name, as an identifier: lower case, each run of characters other than
   ASCII letters and digits one `_`, none at either end. A name left empty is `structure`, one that
   would start with a digit takes a `structure_` prefix, one that is a top-level keyword or a name
-  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`.
+  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`. A
+  name is cut at its end before such a number is added, with no `_` left at the cut, so that it and
+  the names of its chunks take at most the 239 bytes in UTF-8 an artifact's name may ([Lint
+  §11.1](/spec/lint/#sites-and-placements), `E_OUTPUT_NAME_TOO_LONG`).
 - **Header.** The source opens with three comment lines: the file and the version it was saved at,
   the target it is stamped with and why ([§12.4](#124-import-stamping-and-pitfalls)), and that what
   follows is blocks and their regularity rather than intent. `@cairn`,

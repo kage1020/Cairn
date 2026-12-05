@@ -76,6 +76,21 @@ treats a coordinate triple (below): a label or size key refuses it as a type mis
 such as `height=` or `offset=` refuses its member as `E_INVALID_MEMBER`, and a key that falls back
 to its default, such as `sym=` or `overhang=`, says so with `W_IGNORED_ARGUMENT`.
 
+An **identifier** is an ASCII letter or `_` followed by any run of ASCII letters, digits and `_`,
+such as `front_door` or `_2`. Every keyword and key is one, and so is the name a `struct`, `def`,
+`theme`, `site` or `slot` line gives and each part of a token or a dotted name, as in
+`@oak_planks`, `@floor.wood` or `sig.a`. `true` and `false` are booleans rather than identifiers,
+so `struct true size=3x3` is `E_PARSE`. Outside a string or a comment, a letter outside ASCII, such
+as the `é` of `struct café`, is a stray character, `E_PARSE` where it stands.
+
+A **string** is `"`, then any characters but `"` and a line break, then `"`, as in
+`text="Welcome home"`. It holds no escapes: a `\` is kept as written and a `#` starts no comment,
+and since nothing stands for `"`, no string holds one. `text="a\"b"` is the string `a\`, the
+identifier `b` and a string left open, so it is `E_PARSE`, as is any string whose line ends before
+its closing `"`. Only `"` quotes a string, so `text='ab'` is `E_PARSE` at its `'`. A string inside
+an NBT compound is the one that differs: it may be quoted with `'` too, and it escapes `\` and its
+own quote (below).
+
 An **NBT compound** is raw NBT written as SNBT in braces, as in `nbt={variant:"black"}`. It is what
 a key reads when a `{` follows its `=`, with a space between them or none. Anywhere else a `{` keeps
 its own meaning, so a bare `{a:1}` and a compound in a value list are `E_PARSE`. A compound closes
@@ -672,7 +687,7 @@ language server shows the entry's own line on hover.
   - **`facing=`.** Which way the stairs face: `out` from the wall or `in` toward it.
   - **`shape=`.** The stairs' shape: `straight`, `inner_left`, `inner_right`, `outer_left` or
     `outer_right`.
-  - **`y=`.** The row the band is on.
+  - **`y=`.** The row the band is on, counted from the base plane: `0`, the base plane, without one.
   - **`waterlogged=`.** `true` or `false` written into the stairs' state, or `auto` to let a water
     `fill` decide. See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
 - **`beam`.** A run of pillar blocks laid along a wall's top row or over an opening. See
