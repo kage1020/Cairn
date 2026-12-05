@@ -3,7 +3,7 @@
 
 use cairn_lang_redstone::ScopeKind;
 
-use crate::common::{codes, gate_source, synth_source};
+use crate::common::{codes, findings, gate_source, synth_source};
 
 /// A `logic`-derived `sig.x`: the unused audit walks only `logic` names, so a sensor's own signal
 /// would let every suppression test pass whether it works or not.
@@ -130,21 +130,46 @@ fn a_candidate_list_never_offers_a_signal_the_pass_has_refused() {
         "  door[id=front] opened_by=sig.nope\n",
     ));
     let out = synth_source(&source);
-    let actuator = out
-        .diagnostics
-        .iter()
-        .find(|d| d.primary.contains("`sig.nope`"))
-        .expect("the actuator's unbound finding");
-    let footer = actuator
-        .notes
-        .iter()
-        .find_map(|n| n.message.strip_prefix("Valid signals in scope: "))
-        .expect("the unbound finding lists the signals in scope");
-    assert!(
-        !footer.contains("sig.x"),
-        "`sig.x` failed to lower, so it is not a signal to rename to: {footer}",
+    let renames = |name: &str| {
+        format!(
+            "Valid signals in scope: sig.a. Fix: rename to a defined signal, or drive `{name}` from \
+             a sensor / `logic` line."
+        )
+    };
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [
+            (
+                "W_LOGIC_UNUSED_SIGNAL",
+                "sig.a",
+                "struct=gate: this sensor emits `sig.a`, which is never consumed by an actuator, \
+                 downstream logic, or an `assert`"
+                    .to_owned(),
+                vec![(
+                    None,
+                    "Fix: wire an actuator to this signal, reference it from a `logic` binding or \
+                     an `assert`, or remove the sensor's `-> sig.<name>` tail."
+                        .to_owned(),
+                )],
+            ),
+            (
+                "E_LOGIC_UNBOUND_SIGNAL",
+                "logic sig.x = not sig.undef",
+                "struct=gate: `logic` binding references `sig.undef`, but no sensor emits it and \
+                 no `logic` line defines it in this scope"
+                    .to_owned(),
+                vec![(None, renames("sig.undef"))],
+            ),
+            (
+                "E_LOGIC_UNBOUND_SIGNAL",
+                "sig.nope",
+                "struct=gate: actuator argument references `sig.nope`, but no sensor emits it and \
+                 no `logic` line defines it in this scope"
+                    .to_owned(),
+                vec![(None, renames("sig.nope"))],
+            ),
+        ],
     );
-    assert!(footer.contains("sig.a"), "{footer}");
 }
 
 #[test]
@@ -213,7 +238,7 @@ fn a_def_scope_carries_its_own_label_through_synth() {
 
 #[test]
 fn a_site_scope_carries_its_own_label_through_synth() {
-    let out = synth_source(concat!(
+    let source = concat!(
         "@cairn 2026.06\n",
         "\n",
         "theme t:\n",
@@ -225,7 +250,8 @@ fn a_site_scope_carries_its_own_label_through_synth() {
         "site plaza:\n",
         "  place id=one use=hut theme=t at=origin\n",
         "  logic sig.s = sig.q and sig.q\n",
-    ));
+    );
+    let out = synth_source(source);
     let entries: Vec<(ScopeKind, &str)> = out
         .scoped
         .scopes
@@ -234,15 +260,20 @@ fn a_site_scope_carries_its_own_label_through_synth() {
         .collect();
     assert!(entries.is_empty(), "the scope has an error: {entries:?}");
     assert_eq!(
-        codes(&out),
-        ["E_LOGIC_UNBOUND_SIGNAL"],
-        "{:#?}",
-        out.diagnostics
-    );
-    assert!(
-        out.diagnostics[0].primary.starts_with("site=plaza:"),
-        "{}",
-        out.diagnostics[0].primary,
+        findings(source, &out.diagnostics),
+        [(
+            "E_LOGIC_UNBOUND_SIGNAL",
+            "logic sig.s = sig.q and sig.q",
+            "site=plaza: `logic` binding references `sig.q`, but no sensor emits it and no `logic` \
+             line defines it in this scope"
+                .to_owned(),
+            vec![(
+                None,
+                "Fix: add a sensor row such as `pressure_plate ... -> sig.<name>` or a `logic \
+                 sig.<name> = ...` binding in this scope."
+                    .to_owned(),
+            )],
+        )],
     );
 }
 

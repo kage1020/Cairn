@@ -958,7 +958,7 @@ fn check_assert_refs(
                 span.clone(),
                 ir,
                 bindings_by_lhs,
-                failed_lhs,
+                |name| failed_lhs.contains(name),
                 "an `assert`",
             ));
         }
@@ -1068,6 +1068,8 @@ fn lower_all_bindings<'a>(
         in_progress: HashSet::new(),
         chain: Vec::new(),
         failed_lhs: HashSet::new(),
+        cycle_reported: HashSet::new(),
+        readers: None,
         cse: HashMap::new(),
         depth: 0,
         depth_reported: HashSet::new(),
@@ -1114,7 +1116,7 @@ fn resolve_actuators(
                 act.span.clone(),
                 ir,
                 bindings_by_lhs,
-                failed_lhs,
+                |name| failed_lhs.contains(name),
                 "actuator argument",
             )),
         }
@@ -1208,6 +1210,10 @@ struct LoweringCtx<'a> {
     chain: Vec<usize>,
     /// Signals whose resolution already failed, so the root cause is reported once.
     failed_lhs: HashSet<DottedRef>,
+    /// The lines that already carry an `E_LOGIC_CYCLE`, as indices into [`Self::bindings`].
+    cycle_reported: HashSet<usize>,
+    /// The [`reader_graph`] of [`Self::bindings`], once a finding has needed it.
+    readers: Option<ReaderGraph<'a>>,
     /// Common-subexpression cache; symmetric gates are canonicalised first.
     cse: HashMap<GateKind, u32>,
     /// Open [`lower_expr`] frames, bounded by [`MAX_LOWERING_DEPTH`].
@@ -1278,7 +1284,7 @@ fn lower_expr<'a>(
     result
 }
 
-/// How many bindings after the first `E_LOGIC_NESTING_TOO_DEEP` notes by line.
+/// How many lines after the one it stands on `E_LOGIC_NESTING_TOO_DEEP` or `E_LOGIC_CYCLE` notes.
 const CHAIN_NOTES: usize = 3;
 
 /// `E_LOGIC_NESTING_TOO_DEEP` for `ctx`'s chain, anchored on its outermost binding, or `None` when
@@ -1724,7 +1730,7 @@ fn resolve_ref<'a>(
 
     // Still being lowered: a cycle.
     if ctx.in_progress.contains(dr) {
-        diagnostics.push(logic_cycle(ctx, dr));
+        diagnostics.extend(logic_cycle(ctx, dr));
         ctx.failed_lhs.insert(dr.clone());
         return Err(LoweringFailed);
     }
@@ -1748,85 +1754,107 @@ fn resolve_ref<'a>(
     let Some(&line) = ctx.chain.last() else {
         unreachable!("a reference is resolved only inside `lower_binding`, which opens the chain")
     };
-    // Renamed to the line's own signal, or to one that reads it, the line would read itself back.
-    let mut unusable = readers_of(ctx.bindings[line].lhs, ctx.bindings, ctx.bindings_by_lhs);
-    unusable.extend(ctx.failed_lhs.iter().cloned());
+    // A rename to the line's own signal, or to one that reads it, would make the line read itself
+    // back.
+    let own = ctx.bindings[line].lhs;
+    let (bindings, bindings_by_lhs) = (ctx.bindings, ctx.bindings_by_lhs);
+    let graph = ctx
+        .readers
+        .get_or_insert_with(|| reader_graph(bindings, bindings_by_lhs));
+    let readers = readers_of(own, graph);
+    let failed = &ctx.failed_lhs;
     diagnostics.push(unbound_signal_diagnostic(
         ctx.scope,
         dr,
         binding_span.clone(),
         ir,
         ctx.bindings_by_lhs,
-        &unusable,
+        |name| readers.contains(name) || failed.contains(name),
         "`logic` binding",
     ));
     ctx.failed_lhs.insert(dr.clone());
     Err(LoweringFailed)
 }
 
-/// `E_LOGIC_CYCLE` for the loop that `ctx`'s chain closes on `dr`, anchored on `dr`'s line, with
-/// a note at each other line on the loop.
-fn logic_cycle(ctx: &LoweringCtx<'_>, dr: &DottedRef) -> Diagnostic {
+/// `E_LOGIC_CYCLE` for the loop `ctx`'s chain closes on `dr`, on the loop's first line in source
+/// order and noting the lines after it, or `None` when that line already carries one.
+fn logic_cycle(ctx: &mut LoweringCtx<'_>, dr: &DottedRef) -> Option<Diagnostic> {
     let start = ctx
         .chain
         .iter()
         .position(|&index| ctx.bindings[index].lhs == dr)
         .expect("a signal being lowered has its binding on the chain");
-    let lines: Vec<&PendingBinding<'_>> = ctx.chain[start..]
-        .iter()
-        .map(|&index| &ctx.bindings[index])
-        .collect();
+    let mut indices = ctx.chain[start..].to_vec();
+    let first = (0..indices.len())
+        .min_by_key(|&position| ctx.bindings[indices[position]].span.start)
+        .unwrap_or_default();
+    indices.rotate_left(first);
+    if !ctx.cycle_reported.insert(indices[0]) {
+        return None;
+    }
+    let lines: Vec<&PendingBinding<'_>> =
+        indices.iter().map(|&index| &ctx.bindings[index]).collect();
+    let own = lines[0].lhs;
+    let noted = (lines.len() - 1).min(CHAIN_NOTES);
     let path = if lines.len() == 1 {
-        format!("`{dr}` reads itself")
+        format!("`{own}` reads itself")
     } else {
-        let reads: Vec<String> = lines[1..]
+        let named: Vec<String> = lines[1..=noted]
             .iter()
-            .map(|line| line.lhs)
-            .chain([dr])
-            .map(|name| format!("`{name}`"))
+            .map(|line| format!("`{}`", line.lhs))
             .collect();
-        format!("`{dr}` reads {}", reads.join(", which reads "))
+        let back = match lines.len() - 1 - noted {
+            0 => format!("which reads `{own}`"),
+            1 => format!("which leads back to `{own}` through 1 more line"),
+            more => format!("which leads back to `{own}` through {more} more lines"),
+        };
+        format!("`{own}` reads {}, {back}", named.join(", which reads "))
     };
     let label = ctx.scope.label();
     let mut diagnostic = Diagnostic::new(
         DiagnosticCode::LogicCycle,
         lines[0].span.clone(),
-        format!("{label} `logic {dr} = ...` depends on itself through the signal graph: {path}"),
+        format!("{label} `logic {own} = ...` depends on itself through the signal graph: {path}"),
     );
-    for (position, line) in lines.iter().enumerate().skip(1) {
-        let read = lines.get(position + 1).map_or(dr, |next| next.lhs);
+    for (position, line) in lines.iter().enumerate().skip(1).take(CHAIN_NOTES) {
+        let read = lines.get(position + 1).map_or(own, |next| next.lhs);
         diagnostic = diagnostic.with_note(
             line.span.clone(),
             format!("`{}` reads `{read}` here", line.lhs),
         );
     }
-    diagnostic.with_footer(
+    Some(diagnostic.with_footer(
         "Fix: break the cycle by driving one of the signals from a sensor. A `latch` or `counter` holds its state inside its own cell, so it stands in for a loop of `logic` lines, and one that reads its own output back closes the loop again.",
-    )
+    ))
 }
 
-/// `own` and every signal whose owning `logic` line reads it, directly or through other lines.
-fn readers_of<'a>(
-    own: &'a DottedRef,
+/// Each signal with the signals of the owning `logic` lines that read it.
+type ReaderGraph<'a> = HashMap<&'a DottedRef, Vec<&'a DottedRef>>;
+
+/// The [`ReaderGraph`] of `bindings`.
+fn reader_graph<'a>(
     bindings: &'a [PendingBinding<'a>],
     bindings_by_lhs: &HashMap<DottedRef, usize>,
-) -> HashSet<DottedRef> {
-    let mut readers: HashMap<DottedRef, Vec<&'a DottedRef>> = HashMap::new();
+) -> ReaderGraph<'a> {
+    let mut readers = ReaderGraph::new();
     for (index, binding) in bindings.iter().enumerate() {
         if bindings_by_lhs.get(binding.lhs).copied() != Some(index) {
             continue;
         }
-        let mut read = HashSet::new();
-        collect_refs(binding.rhs, &mut read);
-        for name in read {
-            readers.entry(name).or_default().push(binding.lhs);
-        }
+        for_each_ref(binding.rhs, &mut |read| {
+            readers.entry(read).or_default().push(binding.lhs);
+        });
     }
-    let mut found = HashSet::from([own.clone()]);
+    readers
+}
+
+/// `own` and every signal whose owning `logic` line reads it, directly or through other lines.
+fn readers_of<'a>(own: &'a DottedRef, graph: &ReaderGraph<'a>) -> HashSet<&'a DottedRef> {
+    let mut found = HashSet::from([own]);
     let mut frontier = vec![own];
     while let Some(name) = frontier.pop() {
-        for &reader in readers.get(name).into_iter().flatten() {
-            if found.insert(reader.clone()) {
+        for &reader in graph.get(name).into_iter().flatten() {
+            if found.insert(reader) {
                 frontier.push(reader);
             }
         }
@@ -1866,15 +1894,15 @@ fn signal_rank(s: SignalRef) -> (u8, u32) {
     }
 }
 
-/// `E_LOGIC_UNBOUND_SIGNAL` for `dr`, offering as renames the signals in scope but the `logic`
-/// lines' names in `unusable`, such as that of a line that failed to lower.
+/// `E_LOGIC_UNBOUND_SIGNAL` for `dr`, offering as renames the signals in scope except the `logic`
+/// lines' names `unusable` holds.
 fn unbound_signal_diagnostic(
     scope: ScopeRef<'_>,
     dr: &DottedRef,
     span: Span,
     ir: &LogicIr,
     bindings_by_lhs: &HashMap<DottedRef, usize>,
-    unusable: &HashSet<DottedRef>,
+    unusable: impl Fn(&DottedRef) -> bool,
     source_label: &str,
 ) -> Diagnostic {
     let mut candidates: Vec<String> = ir
@@ -1884,7 +1912,7 @@ fn unbound_signal_diagnostic(
         .chain(
             bindings_by_lhs
                 .keys()
-                .filter(|lhs| !unusable.contains(*lhs))
+                .filter(|lhs| !unusable(lhs))
                 .map(std::string::ToString::to_string),
         )
         .collect();
@@ -1919,18 +1947,23 @@ fn unbound_signal_diagnostic(
 
 /// Adds every signal an expression references to `out`.
 fn collect_refs(expr: &Expr, out: &mut HashSet<DottedRef>) {
+    for_each_ref(expr, &mut |dr| {
+        out.insert(dr.clone());
+    });
+}
+
+/// Calls `visit` with each signal an expression references, in the order it is written.
+fn for_each_ref<'e>(expr: &'e Expr, visit: &mut impl FnMut(&'e DottedRef)) {
     match expr {
-        Expr::Ref(dr) => {
-            out.insert(dr.clone());
-        }
+        Expr::Ref(dr) => visit(dr),
         Expr::Infix { lhs, rhs, .. } => {
-            collect_refs(lhs, out);
-            collect_refs(rhs, out);
+            for_each_ref(lhs, visit);
+            for_each_ref(rhs, visit);
         }
-        Expr::Prefix { operand, .. } | Expr::Apply { operand, .. } => collect_refs(operand, out),
+        Expr::Prefix { operand, .. } | Expr::Apply { operand, .. } => for_each_ref(operand, visit),
         Expr::Call { operands, .. } => {
             for operand in operands {
-                collect_refs(&operand.value, out);
+                for_each_ref(&operand.value, visit);
             }
         }
         _ => {}

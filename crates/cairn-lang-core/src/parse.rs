@@ -1243,9 +1243,9 @@ impl<'a> Parser<'a> {
             self.expect_operand_end(&[TokenKind::RParen])?;
             return Ok(inner);
         }
-        // An infix primitive is never a signal name, so a missing operand is reported here.
         let found = match self.peek().map(|token| &token.kind) {
             Some(TokenKind::Ident(word)) => match LogicPrimitive::from_name(word) {
+                // Never a signal name, so it marks a missing operand too.
                 Some(primitive) if primitive.infix_rank().is_some() => {
                     format!("the infix primitive `{word}`")
                 }
