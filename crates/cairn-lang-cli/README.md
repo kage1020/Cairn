@@ -40,6 +40,8 @@ Per [compilation "Target axes"](https://cairn.kage1020.com/spec/compilation/):
 
 ## Exit codes
 
+[compilation "Exit codes"](https://cairn.kage1020.com/spec/compilation/) defines the codes of `compile`, `check` and `info`, and every other subcommand gives the three the same meanings:
+
 | Code | Meaning |
 |---|---|
 | `0` | Success. Warnings do not change it. |
