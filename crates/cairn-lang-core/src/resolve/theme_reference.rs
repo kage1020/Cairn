@@ -250,7 +250,7 @@ fn theme_variant_rebound_diag(
 pub(super) struct Softening {
     /// The logical theme the bound variant is one of.
     pub(super) logical: String,
-    /// Every declared variant of the logical theme, the bound one included, in declaration order.
+    /// The variant each edition's pinned build binds, Java's first.
     pub(super) variants: Vec<String>,
     /// The slots the variants other than the bound one declare, which count as known.
     pub(super) slots: HashSet<String>,
@@ -263,19 +263,25 @@ pub(super) fn softening(
     logical: &str,
     picked: &str,
 ) -> Option<Softening> {
-    let variants = declared_variants(themes, logical);
-    if variants.len() < 2 {
+    let declared = declared_variants(themes, logical);
+    if declared.len() < 2 {
         return None;
     }
-    let slots = variants
+    let slots = declared
         .iter()
         .filter(|name| **name != picked)
         .filter_map(|name| themes.get(*name))
         .flat_map(|binding| binding.slots.keys().cloned())
         .collect();
+    let mut variants: Vec<String> = Edition::weighed(None)
+        .into_iter()
+        .filter_map(|edition| pick_variant(themes, logical, Some(edition)))
+        .map(str::to_owned)
+        .collect();
+    variants.dedup();
     Some(Softening {
         logical: logical.to_owned(),
-        variants: variants.into_iter().map(str::to_owned).collect(),
+        variants,
         slots,
     })
 }

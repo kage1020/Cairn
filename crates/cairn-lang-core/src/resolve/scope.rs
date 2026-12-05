@@ -1,6 +1,7 @@
 //! The per-scope walk behind [`resolve`](super::resolve()), one struct, def or place at a time.
 
 use std::collections::HashSet;
+use std::collections::hash_map::{Entry, HashMap};
 
 use indexmap::IndexMap;
 
@@ -26,9 +27,16 @@ pub(super) struct ResolveCtx<'a> {
     pub(super) diagnostics: &'a mut Vec<Diagnostic>,
     /// Logical themes already reported as unbindable under the pin, so each is said once.
     pub(super) reported_missing: &'a mut HashSet<String>,
-    /// `(member position, slot, theme)` triples already reported as `E_UNRESOLVED_SLOT`. Written
-    /// only where one is pushed: another walk of the same body may judge the slot differently.
-    pub(super) diagnosed: &'a mut HashSet<(usize, String, String)>,
+    /// `(member position, slot, theme)` triples already reported as `E_UNRESOLVED_SLOT`, each with
+    /// where its finding is; another walk of the same body may judge the slot differently.
+    pub(super) diagnosed: &'a mut HashMap<(usize, String, String), Said>,
+}
+
+/// Where in [`ResolveCtx::diagnostics`] an `E_UNRESOLVED_SLOT` is, and whether softening shaped it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Said {
+    at: usize,
+    softened: bool,
 }
 
 /// One struct, def or place scope resolved under `picked_theme_name`, a variant's own name.
@@ -170,14 +178,28 @@ fn resolve_members(
                     }
                 }
                 None if softening.is_some_and(|softening| softening.slots.contains(slot_name)) => {}
-                // INVARIANT(already-reported): an identical triple is already in `ctx.diagnostics`.
                 None => {
                     binding.refused = true;
-                    let said = (member.span.start, slot_name.to_owned(), tname.to_owned());
-                    if ctx.diagnosed.insert(said) {
-                        ctx.diagnostics.push(unresolved_slot_diag(
-                            slot_name, tname, member, slots, softening,
-                        ));
+                    let triple = (member.span.start, slot_name.to_owned(), tname.to_owned());
+                    let finding =
+                        || unresolved_slot_diag(slot_name, tname, member, slots, softening);
+                    match ctx.diagnosed.entry(triple) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(Said {
+                                at: ctx.diagnostics.len(),
+                                softened: softening.is_some(),
+                            });
+                            ctx.diagnostics.push(finding());
+                        }
+                        // The softened fix names each edition's variant, the strict one's too.
+                        Entry::Occupied(mut entry)
+                            if softening.is_some() && !entry.get().softened =>
+                        {
+                            let said = entry.get_mut();
+                            ctx.diagnostics[said.at] = finding();
+                            said.softened = true;
+                        }
+                        Entry::Occupied(_) => {}
                     }
                 }
             }

@@ -1,7 +1,7 @@
 //! [`resolve`]: with one logical theme every scope picks it; with several, a `struct` or `def`
 //! picks none and waits for a `place ... theme=X`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
@@ -66,7 +66,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     let mut scopes: IndexMap<String, ScopeResolution> = IndexMap::new();
     let mut applied_themes: HashSet<String> = HashSet::new();
     let mut reported_missing: HashSet<String> = HashSet::new();
-    let mut diagnosed: HashSet<(usize, String, String)> = HashSet::new();
+    let mut diagnosed = HashMap::new();
 
     let (auto_picked, auto_softening) = match single_logical.as_deref() {
         Some(logical) => {

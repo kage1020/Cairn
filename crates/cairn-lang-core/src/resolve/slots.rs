@@ -147,9 +147,9 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
     }
 }
 
-/// What a bare word written where a material token belongs most likely meant: the nearest of
-/// `forms`, the member forms the place takes, else the word written as a token; `None` for a
-/// value of another kind.
+/// What a bare word or dotted name written where a material token belongs most likely meant: the
+/// nearest of `forms`, the member forms that value may take, else the value written as a token;
+/// `None` for a value of another kind.
 fn meant_value<'a>(value: &Value, forms: impl IntoIterator<Item = &'a str>) -> Option<String> {
     let word = match &value.kind {
         ValueKind::Ident(word) => word.clone(),

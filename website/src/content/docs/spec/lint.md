@@ -319,8 +319,9 @@ name no material.
 resolved once as its own scope and once again for every `place` that instantiates it, and each of
 those resolutions binds a theme; a repeat against a theme already reported for that member is
 dropped. Two placements naming two themes are two findings: each names the theme it is about and
-each is a separate edit. Which resolution a surviving finding came from is not specified, because
-two of them can bind the same theme and still judge the slot differently.
+each is a separate edit. Two resolutions can also bind the same theme and judge the slot
+differently, as the softening below makes them; the finding of the softened one is then the one
+kept, since the fix it names covers the other's.
 
 The difference is edition-variant softening. Without an `--edition` pin, a slot that any sibling
 variant of the picked theme declares counts as known and is not reported: the concrete binding is
@@ -331,9 +332,9 @@ variant asks about that variant's slots alone. Two placements can therefore bind
 disagree about one slot. The softening does not let through a source every edition refuses: when no
 other error is reported but every edition raises one, as when each variant lacks a slot the source
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
-them ([§11.3](#113-error-vs-warning)). A softened slot that no variant declares is reported against
-the logical theme, and its fix names every variant, since each edition's build binds its own and
-adding the slot to one leaves the other edition refusing it.
+them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
+against the logical theme, and its fix names the variant each edition's build binds, since adding
+the slot to only one of them leaves the other edition's build refusing it.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -909,11 +910,11 @@ edit to its namespace counts against the cap as one to its path does; of two ids
 one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
 `axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
-version of the edition declares the ID, that version. `E_UNKNOWN_SLOT_TARGET` on a bare word names
-the member form within the cap of it, for a slot, and otherwise the word written as a token:
-`text_dispaly` is answered with `text_display`, and `oak_planks` with `@oak_planks`. The nearest
-keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
-`data.suggestion` too
+version of the edition declares the ID, that version. On a bare word or dotted name,
+`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
+one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
+and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
+pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
 ([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
 there alone, since the source has no literal to correct.
 
