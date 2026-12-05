@@ -308,20 +308,86 @@ fn a_ring_one_cell_inside_is_named_as_one_column_and_one_row() {
 }
 
 #[test]
-fn a_struct_with_no_interior_names_no_columns_for_a_def_by_its_wall() {
+fn a_struct_with_no_interior_names_its_thin_axis_for_a_def_by_either_wall() {
+    let thin_w = [
+        "the struct's size.w is 2, so it has no interior; an interior needs a size of at least 3 \
+         on both axes",
+        "grow `size.w` to at least 3",
+    ];
+    for side in ["back", "left"] {
+        let line = format!("place use=table at=inside.{side} offset=1 y=1");
+        let src = format!("{THEME}struct s size=2x7\n  walls mat_slot=wall height=3\n  {line}\n");
+        assert_eq!(
+            found(&src),
+            invalid(
+                &line,
+                &format!(
+                    "def `table` is 1 wide and 1 deep, so by the {side} wall at `offset=1` it \
+                     takes column 1 and 1 row in"
+                ),
+                &thin_w,
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_def_by_a_wall_stands_at_the_innermost_columns_and_rows_of_the_ring() {
+    let table = |x: u32| {
+        [
+            at((x, 1, 1), "minecraft:oak_fence"),
+            at((x, 2, 1), "minecraft:oak_pressure_plate"),
+        ]
+    };
+    assert_eq!(
+        stood("place use=table at=inside.back offset=1 y=1"),
+        table(5)
+    );
+    assert_eq!(
+        stood("place use=table at=inside.back offset=5 y=1"),
+        table(1)
+    );
+    let hearth = "minecraft:bricks";
+    assert_eq!(
+        stood("place use=fireplace at=inside.back offset=3 y=1"),
+        [
+            at((1, 1, 1), hearth),
+            at((1, 2, 1), hearth),
+            at((1, 3, 1), hearth),
+            at((2, 1, 1), "minecraft:campfire[facing=south]"),
+            at((2, 3, 1), hearth),
+            at((3, 1, 1), hearth),
+            at((3, 2, 1), hearth),
+            at((3, 3, 1), hearth),
+        ],
+    );
+    let deep = "def deep size=1x3:\n  fill mat_slot=a from=0,0,0 to=0,0,0\n  \
+                fill mat_slot=b from=0,0,2 to=0,0,2";
+    assert_eq!(
+        four_placed(deep, "place use=deep at=inside.back offset=2 y=1"),
+        [
+            at((4, 1, 1), "minecraft:oak_planks"),
+            at((4, 1, 3), "minecraft:spruce_planks"),
+        ],
+    );
+}
+
+#[test]
+fn a_def_a_row_deeper_than_the_ring_is_refused() {
+    let line = "place use=deep at=inside.back offset=2 y=1";
     let src = format!(
-        "{THEME}struct s size=2x7\n  walls mat_slot=wall height=3\n  \
-         place use=table at=inside.back offset=1 y=1\n"
+        "{FOUR}def deep size=1x4:\n  fill mat_slot=a from=0,0,0 to=0,0,0\n\n{}",
+        hall_under("", line)
     );
     assert_eq!(
         found(&src),
         invalid(
-            "place use=table at=inside.back offset=1 y=1",
-            "def `table` is 1 wide and 1 deep, so by the back wall at `offset=1` it takes \
-             column 1 and 1 row in",
+            line,
+            "def `deep` is 1 wide and 4 deep, so by the back wall at `offset=2` it takes column 2 \
+             and 4 rows in",
             &[
-                "a def by a wall stands strictly inside the wall ring",
-                "an interior needs a size of at least 3 on both axes",
+                "a def by a wall stands strictly inside the wall ring: along the back wall, \
+               columns 1 to 5, and at most 3 rows into the struct"
             ],
         ),
     );

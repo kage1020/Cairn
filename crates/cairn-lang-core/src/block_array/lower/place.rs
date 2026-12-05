@@ -16,7 +16,10 @@ use crate::block_array::roof::inward_compass;
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::cell_box::{Cell, CellBox};
-use super::fixture::{Anchor, AnchorForms, Fixture, Refusal, anchor_in, coordinate};
+use super::fixture::{
+    Anchor, AnchorForms, Fixture, INTERIOR_NEEDS, Refusal, anchor_in, coordinate, thin_axes,
+    thin_growth, thin_sizes,
+};
 use super::members::{MemberState, RowFit, StructCtx, resolve_member_state, side_name};
 use super::turn::Turn;
 
@@ -338,18 +341,22 @@ impl<'a> Placing<'a> {
         let last = u64::from(offset) + u64::from(w) - 1;
         if offset == 0 || last + 2 > u64::from(length) || d.saturating_add(2) > across {
             let wall = side_name(side);
-            let notes = if length < 3 || across < 3 {
-                vec![
-                    "a def by a wall stands strictly inside the wall ring".to_owned(),
-                    "an interior needs a size of at least 3 on both axes".to_owned(),
-                ]
-            } else {
+            let thin = thin_axes(ctx);
+            let notes = if thin.is_empty() {
                 vec![format!(
                     "a def by a wall stands strictly inside the wall ring: along the {wall} wall, \
                      {}, and at most {} into the struct",
                     columns(1, u64::from(length - 2)),
                     rows(across - 2),
                 )]
+            } else {
+                vec![
+                    format!(
+                        "the struct's {}, so it has no interior; {INTERIOR_NEEDS}",
+                        thin_sizes(&thin),
+                    ),
+                    format!("grow {}", thin_growth(&thin)),
+                ]
             };
             return Err(Box::new(diag_invalid_member(
                 member,
