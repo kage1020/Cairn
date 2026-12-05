@@ -327,6 +327,45 @@ impl ItemKind {
     }
 }
 
+/// The word opening a body line that is a statement rather than a member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatementKeyword {
+    /// `logic sig.NAME = …`, which drives a signal (`spec/redstone` "The logic layer is a
+    /// dependency DAG").
+    Logic,
+    /// `assert …`, a property the circuit is checked against (`spec/redstone` "Verification").
+    Assert,
+    /// `requires version>=X`, a floor on the part that declares it (`spec/versioning-editions`
+    /// "A part may declare its own floor").
+    Requires,
+}
+
+impl StatementKeyword {
+    /// Every statement keyword, in the order `keyword` lists them.
+    pub const ALL: [Self; 3] = [Self::Logic, Self::Assert, Self::Requires];
+
+    /// The word the line opens with.
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::Logic => "logic",
+            Self::Assert => "assert",
+            Self::Requires => "requires",
+        }
+    }
+
+    /// Whether the line belongs in a body of `kind`, at its own level or, when `nested`, under
+    /// one of its members.
+    #[must_use]
+    pub const fn stands_in(self, kind: ItemKind, nested: bool) -> bool {
+        match self {
+            // A `site` reads them, but has no base plane to lay a circuit under.
+            Self::Logic | Self::Assert => matches!(kind, ItemKind::Struct | ItemKind::Def),
+            Self::Requires => !nested && matches!(kind, ItemKind::Def | ItemKind::Theme),
+        }
+    }
+}
+
 impl Item {
     /// Byte range covered by this item in the original source.
     #[must_use]

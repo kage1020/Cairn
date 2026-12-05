@@ -28,6 +28,7 @@ mod raw_directive_values;
 mod raw_repeat;
 mod span_propagation;
 mod state_literals;
+mod statement_keywords;
 
 /// The position `line:col`, both 1-based.
 fn pos(line: u32, col: u32) -> Position {

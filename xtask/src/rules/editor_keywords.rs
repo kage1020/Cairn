@@ -1,4 +1,4 @@
-//! The VS Code grammar highlights exactly the keywords core's parser reads: nothing compiles its
+//! The VS Code grammar highlights exactly the words core's parser reads: nothing compiles its
 //! regexes against the parser.
 
 use std::collections::BTreeSet;
@@ -7,43 +7,65 @@ use std::path::Path;
 use syn::visit::Visit;
 
 use super::{Finding, Rule};
+use crate::logic_library::{LIBRARY, Written, primitives};
 use crate::repo::Repo;
 
 pub const RULE: Rule = Rule {
     name: "editor-keywords",
-    summary: "the VS Code grammar highlights exactly core's top-level, `edit` and member keywords",
+    summary: "the VS Code grammar highlights exactly core's top-level, `edit`, member and \
+              statement keywords, `assert` words and logic primitives",
     check,
 };
 
 const GRAMMAR: &str = "editors/vscode/syntaxes/cairn.tmLanguage.json";
 
-/// Each grammar pattern, the core source defining its keywords, and which literals there count.
-const PAIRS: [(&str, &str, Source); 3] = [
+/// Each grammar pattern, the core source defining its words, and which of them count.
+const PAIRS: [(&str, &str, Source); 7] = [
     (
         "top-level",
         "crates/cairn-lang-core/src/ast.rs",
-        Source::ItemKind,
+        Source::KeywordFn("ItemKind"),
     ),
     (
         "edit-line",
         "crates/cairn-lang-core/src/parse/edit.rs",
-        Source::EditLine,
+        Source::Consts(&["EDIT", "SET"]),
     ),
     (
         "member-keyword",
         "crates/cairn-lang-core/src/intent/keyword_table.rs",
-        Source::KnownKeywords,
+        Source::Consts(&["KNOWN_KEYWORDS"]),
+    ),
+    (
+        "statement-line",
+        "crates/cairn-lang-core/src/ast.rs",
+        Source::KeywordFn("StatementKeyword"),
+    ),
+    (
+        "assert-word",
+        "crates/cairn-lang-core/src/parse.rs",
+        Source::Consts(&["TRUTH", "ALWAYS", "LATENCY", "EVENTUALLY", "WITHIN"]),
+    ),
+    (
+        "logic-operator",
+        LIBRARY,
+        Source::Primitives(Written::Operator),
+    ),
+    (
+        "logic-builtin",
+        LIBRARY,
+        Source::Primitives(Written::Callee),
     ),
 ];
 
 #[derive(Clone, Copy)]
 enum Source {
-    /// The literals `impl ItemKind { fn keyword }` returns.
-    ItemKind,
-    /// The literals of `const KNOWN_KEYWORDS`.
-    KnownKeywords,
-    /// The literals of `const EDIT` and `const SET`.
-    EditLine,
+    /// The literals `fn keyword` returns in an `impl` of the named type.
+    KeywordFn(&'static str),
+    /// The literals of the named consts.
+    Consts(&'static [&'static str]),
+    /// The words of the logic library's primitives written so.
+    Primitives(Written),
 }
 
 struct Literals {
@@ -54,9 +76,12 @@ struct Literals {
 
 impl<'ast> Visit<'ast> for Literals {
     fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
-        let is_item_kind = matches!(&*item.self_ty, syn::Type::Path(path)
-            if path.path.segments.last().is_some_and(|last| last.ident == "ItemKind"));
-        if !matches!(self.source, Source::ItemKind) || !is_item_kind {
+        let Source::KeywordFn(name) = self.source else {
+            return;
+        };
+        let is_named = matches!(&*item.self_ty, syn::Type::Path(path)
+            if path.path.segments.last().is_some_and(|last| last.ident == name));
+        if !is_named {
             return;
         }
         for impl_item in &item.items {
@@ -71,12 +96,10 @@ impl<'ast> Visit<'ast> for Literals {
     }
 
     fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
-        let counted = match self.source {
-            Source::KnownKeywords => item.ident == "KNOWN_KEYWORDS",
-            Source::EditLine => item.ident == "EDIT" || item.ident == "SET",
-            Source::ItemKind => false,
+        let Source::Consts(names) = self.source else {
+            return;
         };
-        if counted {
+        if names.iter().any(|name| item.ident == name) {
             self.inside = true;
             self.visit_expr(&item.expr);
             self.inside = false;
@@ -91,6 +114,13 @@ impl<'ast> Visit<'ast> for Literals {
 }
 
 fn core_keywords(source: &str, kind: Source) -> Result<BTreeSet<String>, String> {
+    if let Source::Primitives(written) = kind {
+        return Ok(primitives(source)?
+            .into_iter()
+            .filter(|(_, how)| *how == written)
+            .map(|(word, _)| word)
+            .collect());
+    }
     let file = syn::parse_file(source).map_err(|error| error.to_string())?;
     let mut literals = Literals {
         source: kind,
@@ -217,7 +247,7 @@ impl ItemKind {
 impl Other { pub fn keyword(self) -> &'static str { "nor_this" } }
 const KNOWN_KEYWORDS: &[&str] = &["floor"];
 "#;
-        let found: Vec<_> = core_keywords(source, Source::ItemKind)
+        let found: Vec<_> = core_keywords(source, Source::KeywordFn("ItemKind"))
             .unwrap()
             .into_iter()
             .collect();
@@ -231,7 +261,7 @@ const KNOWN_KEYWORDS: &[&str] = &["floor", "walls"];
 const OTHER: &[&str] = &["nope"];
 impl ItemKind { pub fn keyword(self) -> &'static str { "theme" } }
 "#;
-        let found: Vec<_> = core_keywords(source, Source::KnownKeywords)
+        let found: Vec<_> = core_keywords(source, Source::Consts(&["KNOWN_KEYWORDS"]))
             .unwrap()
             .into_iter()
             .collect();
@@ -245,11 +275,54 @@ pub(super) const EDIT: &str = "edit";
 const SET: &str = "set";
 const OTHER: &str = "nope";
 "#;
-        let found: Vec<_> = core_keywords(source, Source::EditLine)
+        let found: Vec<_> = core_keywords(source, Source::Consts(&["EDIT", "SET"]))
             .unwrap()
             .into_iter()
             .collect();
         assert_eq!(found, ["edit", "set"]);
+    }
+
+    #[test]
+    fn statement_keywords_come_from_their_own_impl() {
+        let source = r#"
+impl ItemKind { pub fn keyword(self) -> &'static str { "theme" } }
+impl StatementKeyword {
+    pub const fn keyword(self) -> &'static str {
+        match self { Self::Logic => "logic", Self::Requires => "requires" }
+    }
+}
+"#;
+        let found: Vec<_> = core_keywords(source, Source::KeywordFn("StatementKeyword"))
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert_eq!(found, ["logic", "requires"]);
+    }
+
+    #[test]
+    fn the_logic_library_splits_into_operators_and_callees() {
+        let source = r#"
+impl LogicPrimitive {
+    pub const fn name(self) -> &'static str {
+        match self { Self::And => "and", Self::Not => "not", Self::Mux => "mux", Self::Delay => "delay" }
+    }
+    pub const fn notation(self) -> Notation {
+        match self {
+            Self::And => Notation::Infix { rank: 2 },
+            Self::Not => Notation::Prefix,
+            Self::Mux => Notation::Call(CallSignature { callee: self.name(), operands: &["a"] }),
+            Self::Delay => Notation::Apply { counted: true },
+        }
+    }
+}
+"#;
+        let split = [Written::Operator, Written::Callee].map(|written| {
+            core_keywords(source, Source::Primitives(written))
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(split, [["and", "not"], ["delay", "mux"]]);
     }
 
     #[test]
