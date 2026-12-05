@@ -74,18 +74,6 @@ fn a_themeless_scope_is_told_how_each_role_degrades() {
                 "window side=back y=1 offset=1 size=1x1 mat_slot=g",
                 WINDOW_HAS_NO_WALL,
             ),
-            (
-                DiagnosticCode::DeferredMember,
-                "roof kind=gable mat_slot=r overhang=1",
-                "`gable` roof's `mat_slot=` did not resolve to a block id; it falls back to \
-                 `minecraft:spruce_stairs`",
-            ),
-            (
-                DiagnosticCode::DeferredMember,
-                "stair kind=stairs side=left y=0 mat_slot=e",
-                "eave `stair`'s `mat_slot=` did not resolve to a block id; it falls back to \
-                 `minecraft:spruce_stairs`",
-            ),
         ],
     );
     assert_eq!(
@@ -169,12 +157,6 @@ fn a_themeless_scope_refuses_an_eave_only_its_walls_would_have_reached() {
             ),
             (
                 DiagnosticCode::DeferredMember,
-                "roof kind=gable mat_slot=r overhang=1",
-                "`gable` roof's `mat_slot=` did not resolve to a block id; it falls back to \
-                 `minecraft:spruce_stairs`",
-            ),
-            (
-                DiagnosticCode::DeferredMember,
                 "stair kind=stairs side=front y=6 mat_slot=e",
                 "stair y=6 does not fit in the struct (dims.y=5)",
             ),
@@ -186,7 +168,7 @@ fn a_themeless_scope_refuses_an_eave_only_its_walls_would_have_reached() {
         ],
     );
     assert_eq!(
-        notes(&out.diagnostics[3]),
+        notes(&out.diagnostics[2]),
         [
             "a `walls` member that would reach this row paints nothing; the plate fits once that \
           member's material resolves to a block"
@@ -213,13 +195,7 @@ fn every_roof_kind_is_built_from_its_default_block_with_no_theme() {
         let src = format!("struct s size=5x5\n  roof kind={kind} mat_slot=r\n");
         let out = lowered(&src);
         let name = kind.split(' ').next().unwrap_or(kind);
-        assert_eq!(
-            defers(&out),
-            [format!(
-                "`{name}` roof's `mat_slot=` did not resolve to a block id; it falls back to \
-                 `{default}`"
-            )],
-        );
+        assert_eq!(defers(&out), [] as [String; 0], "{name}");
         assert_eq!(
             painted_ids(only_structure(&out)),
             BTreeSet::from(["minecraft:air", default]),
@@ -260,18 +236,6 @@ fn a_theme_whose_slots_bind_no_material_builds_what_no_theme_builds() {
             "window side=back y=1 offset=1 size=1x1 mat_slot=g",
             WINDOW_HAS_NO_WALL,
         ),
-        (
-            DiagnosticCode::DeferredMember,
-            "roof kind=gable mat_slot=r overhang=1",
-            "`gable` roof's `mat_slot=` did not resolve to a block id under theme `t`; it falls \
-             back to `minecraft:spruce_stairs`",
-        ),
-        (
-            DiagnosticCode::DeferredMember,
-            "stair kind=stairs side=left y=0 mat_slot=e",
-            "eave `stair`'s `mat_slot=` did not resolve to a block id under theme `t`; it falls \
-             back to `minecraft:spruce_stairs`",
-        ),
     ]);
     assert_eq!(findings(&src, &out), expected);
     assert_eq!(only_structure(&out), only_structure(&lowered(BODY)));
@@ -306,21 +270,7 @@ fn a_themeless_column_or_arch_that_fits_is_built_from_its_default_block() {
     let out = lowered(src);
     assert_eq!(
         findings(src, &out),
-        [
-            (DiagnosticCode::NoThemeBound, src.trim_end(), S_HAS_NO_THEME),
-            (
-                DiagnosticCode::DeferredMember,
-                "column at=1,0,1 height=1 mat_slot=c",
-                "column's `mat_slot=` did not resolve to a block id; it falls back to \
-                 `minecraft:stone_bricks`",
-            ),
-            (
-                DiagnosticCode::DeferredMember,
-                "arch from=2,0,1 to=3,0,1 mat_slot=a",
-                "arch's `mat_slot=` did not resolve to a block id; it falls back to \
-                 `minecraft:stone_brick_stairs`",
-            ),
-        ],
+        [(DiagnosticCode::NoThemeBound, src.trim_end(), S_HAS_NO_THEME)],
     );
     assert_eq!(
         blocks_where(only_structure(&out), |id| id != "minecraft:air"),

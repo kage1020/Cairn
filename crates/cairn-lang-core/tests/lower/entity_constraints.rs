@@ -108,7 +108,7 @@ fn one_report_counts_everything_a_box_reaches_into_and_names_the_first() {
             DiagnosticCode::EntityClipping,
             "villager at=2,1,2",
             "`villager` places `minecraft:villager` at 2,1,2, and its box reaches into 2 places \
-             it must stay clear of: the first, the full block `minecraft:cobblestone` at 2,1,2,",
+             it must stay clear of: the first is the full block `minecraft:cobblestone` at 2,1,2",
             vec![CLEAR, OUT_OF_BLOCKS],
         )],
     );
@@ -134,8 +134,8 @@ fn an_entity_in_a_door_s_cell_is_reported_with_the_door() {
             DiagnosticCode::EntityClipping,
             "armor_stand at=3,1,4",
             "`armor_stand` places `minecraft:armor_stand` at 3,1,4, and its box reaches into 2 \
-             places it must stay clear of: the first, the door at 3,1,4, whose swing passes \
-             through it,",
+             places it must stay clear of: the first is the door at 3,1,4, whose swing passes \
+             through it",
             vec![CLEAR, "move the member out of the door's cells"],
         )],
     );

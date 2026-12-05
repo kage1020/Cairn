@@ -5,11 +5,56 @@ use cairn_lang_core::block_array::{BlockArrayIr, TargetRegistry, lower_to_block_
 use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::IntentModule;
 use cairn_lang_core::resolve::resolve;
-use cairn_lang_core::{Edition, Severity};
-use cairn_lang_redstone::{Diagnostic as CircuitDiagnostic, build_circuits};
+use cairn_lang_core::{Diagnostic, Edition, Severity};
+use cairn_lang_redstone::{Diagnostic as CircuitDiagnostic, build_circuits, synthesize};
 
 use crate::data_version::{ResolvedTarget, resolve_target};
 use crate::registry::builtin_pack;
+
+/// How far a run builds each struct's circuit for its findings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CircuitStage {
+    /// Synthesis alone, which reads the `logic` lines and bindings, takes no edition and lays
+    /// nothing.
+    Synthesized,
+    /// Every pass, each circuit laid under its struct.
+    Laid,
+}
+
+impl CircuitStage {
+    /// The findings of building each struct's circuit in `built` as far as the stage goes, for
+    /// `edition` with its ids read from `registry`, none when `built` holds an error.
+    fn build(
+        self,
+        ir: &IntentModule,
+        built: &mut BlockArrayIr,
+        edition: Edition,
+        registry: &dyn TargetRegistry,
+    ) -> Vec<CircuitDiagnostic> {
+        match self {
+            Self::Synthesized => {
+                synthesized(ir, built.diagnostics.iter().map(Diagnostic::severity))
+            }
+            Self::Laid => lay_circuits(ir, built, edition, registry),
+        }
+    }
+}
+
+/// What synthesizing each scope's `logic` lines and bindings finds, or nothing when `found`
+/// holds an error, as [`lay_circuits`] lays nothing then.
+#[must_use]
+pub fn synthesized(
+    ir: &IntentModule,
+    found: impl IntoIterator<Item = Severity>,
+) -> Vec<CircuitDiagnostic> {
+    if found
+        .into_iter()
+        .any(|severity| severity == Severity::Error)
+    {
+        return Vec::new();
+    }
+    synthesize(ir).diagnostics
+}
 
 /// Lay each struct's circuit under it for `edition`, its ids read from `registry`, unless
 /// `built` already holds an error: a member that failed to lower is not there to wire.
@@ -29,14 +74,16 @@ pub fn lay_circuits(
     build_circuits(ir, built, edition, Some(registry))
 }
 
-/// The circuit findings `cairn check` reports: the pinned edition's, at the pinned version when
-/// `target` names one it ships, or without a pin those each edition raises at the same span and
-/// each edition's own, which touch a line only its build reads (`spec/lint` "Error vs warning").
+/// The circuit findings `cairn check` reports, each circuit built as far as `stage` goes: the
+/// pinned edition's, at the pinned version when `target` names one it ships, or without a pin those
+/// each edition raises at the same span and each edition's own, which touch a line only its build
+/// reads (`spec/lint` "Error vs warning").
 #[must_use]
 pub fn check_circuits(
     ir: &IntentModule,
     edition: Option<Edition>,
     target: Option<&str>,
+    stage: CircuitStage,
 ) -> Vec<CircuitDiagnostic> {
     let resolved = edition
         .zip(target)
@@ -48,7 +95,7 @@ pub fn check_circuits(
         .map(|&edition| {
             let registry = builtin_pack(edition).view(pinned);
             let mut built = lower_to_block_array(ir, &resolve(ir, Some(edition)), Some(&registry));
-            lay_circuits(ir, &mut built, edition, &registry)
+            stage.build(ir, &mut built, edition, &registry)
         })
         .collect();
     let own_lines: Vec<Vec<&Span>> = editions

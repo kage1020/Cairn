@@ -150,6 +150,15 @@ read.
 `raw` is the one mode, since L1 is the compiler's ceiling
 ([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
 
+The four readers read blocks and block entities alike wherever their formats agree. Each Java
+reader, of `.nbt`, `.litematic` or `.schem`, reads a block id stored without a namespace, or with
+an empty one, as the game does, `stone` and `:stone` as `minecraft:stone`. Each reader refuses, by
+its path, an entry at a voxel an earlier one takes, which the game would load as one: a `.nbt`
+`blocks` entry at an earlier one's `pos`, whether or not it holds a block entity; a `.litematic`
+`TileEntities` entry at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier
+one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key
+stored twice, whatever its entries hold.
+
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so
 `cairn compile` at that target builds the blocks the file holds; the note `cairn import` prints last
@@ -432,7 +441,10 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   file's stem, or the region's name, as an identifier: lower case, each run of characters other than
   ASCII letters and digits one `_`, none at either end. A name left empty is `structure`, one that
   would start with a digit takes a `structure_` prefix, one that is a top-level keyword or a name
-  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`.
+  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`. A
+  name is cut at its end before such a number is added, with no `_` left at the cut, so that it and
+  the names of its chunks take at most the 239 bytes in UTF-8 an artifact's name may ([Lint
+  §11.1](/spec/lint/#sites-and-placements), `E_OUTPUT_NAME_TOO_LONG`).
 - **Header.** The source opens with three comment lines: the file and the version it was saved at,
   the target it is stamped with and why ([§12.4](#124-import-stamping-and-pitfalls)), and that what
   follows is blocks and their regularity rather than intent. `@cairn`,

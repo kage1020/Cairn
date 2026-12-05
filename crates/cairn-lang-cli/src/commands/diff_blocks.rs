@@ -2,13 +2,13 @@
 //! stamped target, the voxel diff that closes the lift loop (`spec/ecosystem-interop` "Diffing a
 //! lift").
 
-use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::voxel_diff::{DiffReport, Metrics, Thresholds, floor3, percent};
 use cairn_lang_formats::diff_blocks::{DiffBlocksRefusal, DiffBlocksRun, diff_blocks};
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::import::{
     DecodeFileError, DecodedStructure, LossKind, decode_structure_file,
 };
@@ -34,11 +34,9 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
             return ExitCode::from(2);
         }
         Err(err) => {
-            eprintln!("error: {err}");
+            errln!("error: {err}");
             return match err {
-                DecodeFileError::Io { source, .. } if source.kind() == ErrorKind::NotFound => {
-                    ExitCode::from(2)
-                }
+                DecodeFileError::Io { source, .. } if is_absent(&source) => ExitCode::from(2),
                 DecodeFileError::Io { .. } => ExitCode::from(1),
                 _ => undecoded(format),
             };
@@ -103,11 +101,11 @@ fn report_run(file: &Path, source: &str, format: DiffFormat, run: &DiffBlocksRun
 fn report_uncompared(structure: &Path, decoded: &DecodedStructure) {
     let structure = structure.display();
     if let Some(unread) = uncompared(decoded) {
-        eprintln!("note: only blocks are compared, not the {unread} `{structure}` holds");
+        errln!("note: only blocks are compared, not the {unread} `{structure}` holds");
     }
     for loss in &decoded.losses {
         if loss.kind == LossKind::Unspelled {
-            eprintln!(
+            errln!(
                 "note: `{structure}` is compared as `cairn import` writes it: {}",
                 loss.what
             );
@@ -211,11 +209,11 @@ fn print_text(structure: &Path, file: &Path, decoded: &DecodedStructure, verdict
 /// `E_DECOMPILE_DIFF` on stderr, with what would converge and how to get there.
 fn report_unconverged(file: &Path, verdict: &DiffReport) {
     let at = &verdict.thresholds;
-    eprintln!(
+    errln!(
         "error[E_DECOMPILE_DIFF]: {}",
         verdict.metrics.shortfalls(at).join(", ")
     );
-    eprintln!(
+    errln!(
         "  note: a lift converges at block IoU >= {}, state_accuracy >= {} and residual raw <= {}",
         at.block_iou,
         at.state_accuracy,
@@ -223,18 +221,16 @@ fn report_unconverged(file: &Path, verdict: &DiffReport) {
     );
     let file = file.display();
     if verdict.patch.is_some() {
-        eprintln!(
+        errln!(
             "  note: append the suggested patch to `{file}`, or edit what the regions name, and \
              run `cairn diff-blocks` again"
         );
     } else if verdict.regions.is_empty() {
-        eprintln!(
+        errln!(
             "  note: every cell matches; name what the `raw_block`, `raw_fill` and `raw_repeat` \
              lines of `{file}` build as the members they are, and run `cairn diff-blocks` again"
         );
     } else {
-        eprintln!(
-            "  note: edit what the regions name in `{file}`, and run `cairn diff-blocks` again"
-        );
+        errln!("  note: edit what the regions name in `{file}`, and run `cairn diff-blocks` again");
     }
 }
