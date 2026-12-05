@@ -1,16 +1,15 @@
-//! A failed `cairn compile` leaves the previous build exactly as it was, and a refused one writes
-//! nothing. Each failure is forced by a directory planted where a file or its scratch path goes.
+//! A failed `cairn compile` leaves the previous build exactly as it was, a refused one writes
+//! nothing, and neither leaves a directory it made for `--out`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use tempfile::TempDir;
 
 use crate::check::parity::all_fixtures;
 use crate::common::{
-    Fixture, assert_stream, cargo_bin, compile, compile_as, examples_dir, folds_case, nbt_body,
-    snapshot, stderr_of,
+    Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries, examples_dir, folds_case,
+    nbt_body, snapshot, stderr_of,
 };
 
 struct Build {
@@ -242,26 +241,36 @@ fn a_failed_build_says_which_file_stopped_it() {
 }
 
 #[test]
-fn a_lock_that_cannot_be_staged_throws_away_the_artifacts_staged_before_it() {
+fn a_lock_in_a_missing_directory_is_refused_before_anything_is_written() {
     let build = first_successful_build();
     let before = snapshot(&build.out_dir);
     let before_lock = fs::read(&build.lock).expect("read lockfile");
     change_the_source(&build.source);
-    let lock = build.lock_dir().join("missing").join("village.crn.lock");
+    let missing = build.lock_dir().join("missing");
+    let lock = missing.join("village.crn.lock");
 
     let run = compile(&build.source, "java", "latest", &build.out_dir, Some(&lock));
     let stderr = stderr_of(&run);
     assert_eq!(
         (
             run.status.code(),
-            String::from_utf8_lossy(&run.stdout).as_ref()
+            String::from_utf8_lossy(&run.stdout).as_ref(),
+            stderr.as_str()
         ),
-        (Some(1), ""),
-        "stderr={stderr}"
-    );
-    assert!(
-        stderr.starts_with(&format!("error: writing lockfile `{}`: ", lock.display())),
-        "the write fails with the platform's own words: {stderr}",
+        (
+            Some(1),
+            "",
+            format!(
+                "error: lockfile `{}` would be written in `{}`, which does not exist\n  note: a \
+                 compile makes its `--out` directory and no other; create `{}`, or give \
+                 `--lock` a path in a directory that exists, or leave it out to write `{}`\n",
+                lock.display(),
+                missing.display(),
+                missing.display(),
+                build.lock.display(),
+            )
+            .as_str()
+        ),
     );
     assert_eq!(
         snapshot(&build.out_dir),
@@ -270,6 +279,127 @@ fn a_lock_that_cannot_be_staged_throws_away_the_artifacts_staged_before_it() {
     );
     assert_eq!(fs::read(&build.lock).ok(), Some(before_lock));
     assert_eq!(build.scratch(), Vec::<String>::new(), "stderr={stderr}");
+}
+
+/// A source of no struct, which builds no artifact and writes only its lockfile.
+const THEME_ONLY: &str = "theme t:\n  slot w -> @stone\n";
+
+#[test]
+fn an_out_that_is_a_file_or_lies_under_one_is_refused_before_anything_is_written() {
+    for out in ["notes.txt", "notes.txt/b/c"] {
+        let tmp = TempDir::new().expect("tempdir");
+        fs::write(tmp.path().join("th.crn"), THEME_ONLY).expect("write source");
+        fs::write(tmp.path().join("notes.txt"), "mine").expect("write the file");
+
+        let run = cairn_in(
+            tmp.path(),
+            &["compile", "th.crn", "--edition", "java", "--out", out],
+        );
+
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error: cannot create output directory `{}`: `notes.txt` is not a \
+                     directory\n  note: give `--out` a directory, or a path where one can be \
+                     created\n",
+                    Path::new(out).display(),
+                )
+            ),
+        );
+        assert_eq!(entries(tmp.path()), ["notes.txt", "th.crn"], "{out}");
+    }
+}
+
+#[test]
+fn an_out_that_cannot_be_made_partway_removes_the_directories_made_before_it() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
+    // Past the longest file name every host takes.
+    let long = "x".repeat(300);
+    let out = Path::new("a").join("b").join(&long);
+
+    let run = cairn_in(
+        tmp.path(),
+        &[
+            "compile",
+            "hut.crn",
+            "--edition",
+            "java",
+            "--out",
+            out.to_str().expect("a UTF-8 path"),
+        ],
+    );
+
+    assert_eq!(entries(tmp.path()), ["hut.crn"], "stderr={}", run.stderr);
+    fs::create_dir_all(tmp.path().join("a").join("b")).expect("make the directories again");
+    let reason = fs::create_dir(tmp.path().join(&out)).expect_err("the long name is refused");
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error: cannot create output directory `{shown}`: creating `{shown}`: {reason}\n  \
+                 note: give `--out` a directory, or a path where one can be created\n",
+                shown = out.display(),
+            )
+        ),
+    );
+}
+
+#[test]
+fn a_lock_in_the_out_directory_the_compile_makes_is_written_there() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
+    let lock = Path::new("o").join("x.lock");
+
+    let run = cairn_in(
+        tmp.path(),
+        &[
+            "compile",
+            "hut.crn",
+            "--edition",
+            "java",
+            "--out",
+            "o",
+            "--lock",
+            lock.to_str().expect("a UTF-8 path"),
+        ],
+    );
+
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
+    assert_eq!(entries(&tmp.path().join("o")), ["hut.nbt", "x.lock"]);
+    let written = fs::read_to_string(tmp.path().join(&lock)).expect("read the lockfile");
+    assert!(written.starts_with("lock_schema_version: "), "{written}");
+}
+
+#[test]
+fn a_compile_that_fails_after_staging_removes_the_directories_it_made_for_out() {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
+    // The lockfile is committed last, after the artifact, and cannot replace a directory.
+    fs::create_dir(tmp.path().join("hut.crn.lock")).expect("plant the obstruction");
+
+    let run = cairn_in(
+        tmp.path(),
+        &["compile", "hut.crn", "--edition", "java", "--out", "a/b"],
+    );
+
+    assert_eq!(run.code, Some(1), "stderr={}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("error: writing lockfile `hut.crn.lock`: "),
+        "the commit fails: {}",
+        run.stderr,
+    );
+    assert_eq!(entries(tmp.path()), ["hut.crn", "hut.crn.lock"]);
+    assert_eq!(
+        entries(&tmp.path().join("hut.crn.lock")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -351,17 +481,13 @@ fn a_lock_path_that_collides_with_an_artifact_is_refused() {
 
 /// `compile` run from `cwd`, with `--out` and `--lock` passed exactly as spelled.
 fn compile_in(cwd: &Path, out_dir: Option<&str>, lock: &str) -> (Option<i32>, String) {
-    let mut cmd = Command::new(cargo_bin());
-    cmd.current_dir(cwd)
-        .args(["compile", "village.crn", "--edition", "java"]);
+    let mut argv = vec!["compile", "village.crn", "--edition", "java"];
     if let Some(out_dir) = out_dir {
-        cmd.args(["--out", out_dir]);
+        argv.extend(["--out", out_dir]);
     }
-    let out = cmd.args(["--lock", lock]).output().expect("run cairn");
-    (
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
+    argv.extend(["--lock", lock]);
+    let run = cairn_in(cwd, &argv);
+    (run.code, run.stderr)
 }
 
 /// Rebuild from `dir` and assert the collision guard refuses it, naming `artifact` as the build
@@ -523,7 +649,7 @@ fn a_lock_sharing_only_the_artifacts_name_still_builds() {
 fn a_lock_reached_through_a_junction_is_refused() {
     // The Windows counterpart of the symlink case: a junction needs no elevation.
     let junction = |dir: &Path| {
-        let status = Command::new("cmd")
+        let status = std::process::Command::new("cmd")
             .current_dir(dir)
             .args(["/C", "mklink", "/J", "link", "out"])
             .status()

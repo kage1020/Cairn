@@ -14,6 +14,10 @@ const BUILD: &str =
 const LOST: &str = "theme t:\n  slot floor -> @oak_planks\nstruct s size=2x2\n  floor mat_slot=floor\n\
                     struct bad\n  floor mat_slot=floor\n";
 
+/// [`BUILD`] with its floor naming a slot no theme declares.
+const UNSLOTTED: &str =
+    "theme t:\n  slot floor -> @oak_planks\nstruct s size=2x2\n  floor mat_slot=nope\n";
+
 /// Paints `@stonebrick`, which Bedrock declares last at 1.21.0, under a floor above it.
 const STONEBRICK: &str = "@requires bedrock version>=1.21.40\ntheme t:\n  slot wall -> @stonebrick\n\n\
                           struct s size=2x2\n  floor mat_slot=wall\n";
@@ -50,7 +54,7 @@ fn codes(diagnostics: &[Diagnostic]) -> Vec<&'static str> {
 #[test]
 fn the_verdict_is_the_first_refusal_that_holds() {
     let floor = |source: &str| format!("@requires version>=1.21.4\n{source}");
-    let rows: [(&str, String, Edition, &str, Verdict); 7] = [
+    let rows: [(&str, String, Edition, &str, Verdict); 9] = [
         (
             "a clean build",
             BUILD.to_owned(),
@@ -59,11 +63,25 @@ fn the_verdict_is_the_first_refusal_that_holds() {
             Verdict::Writes("1.21.4".to_owned()),
         ),
         (
-            "a lost scope, ahead of an unshipped target",
+            "an unshipped target, ahead of a lost scope",
             LOST.to_owned(),
             Edition::Java,
             "9.9",
-            Verdict::RunLevel(RunLevelKind::PartialBuild),
+            Verdict::RunLevel(RunLevelKind::UnsupportedTarget),
+        ),
+        (
+            "an unshipped target, ahead of an error finding",
+            UNSLOTTED.to_owned(),
+            Edition::Java,
+            "9.9",
+            Verdict::RunLevel(RunLevelKind::UnsupportedTarget),
+        ),
+        (
+            "an unshipped target, ahead of a conflict",
+            STONEBRICK.to_owned(),
+            Edition::Bedrock,
+            "9.9",
+            Verdict::RunLevel(RunLevelKind::UnsupportedTarget),
         ),
         (
             "a lost scope, ahead of the floor",

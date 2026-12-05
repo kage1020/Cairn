@@ -484,3 +484,27 @@ fn a_schem_palette_key_nbt_cannot_hold_is_sent_to_a_format_that_stores_propertie
         )
     );
 }
+
+#[test]
+fn a_lock_that_cannot_be_staged_throws_away_the_artifacts_staged_before_it() {
+    let block_ir = lowered_probe(Edition::Java);
+    let target = latest_java();
+    let out = tempfile::tempdir().expect("temp dir");
+    let prepared = prepare_artifacts(
+        &block_ir,
+        Backend::PerArray(&target),
+        out.path(),
+        NameCase::Sensitive,
+    )
+    .unwrap_or_else(|refusal| panic!("the probe prepares, got {refusal:?}"));
+    let lock = out.path().join("missing").join("probe.crn.lock");
+
+    let code = write_artifacts_and_lock(&prepared, "", &block_ir, Edition::Java, &target, &lock);
+
+    assert_eq!(code, ExitCode::from(1));
+    let left: Vec<_> = std::fs::read_dir(out.path())
+        .expect("list `--out`")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert!(left.is_empty(), "left {left:?}");
+}

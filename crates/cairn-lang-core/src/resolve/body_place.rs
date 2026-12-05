@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::furniture::{self, Placed};
-use crate::intent::{DefIr, IntentModule, Member, MemberRole};
+use crate::intent::{DefIr, IntentModule, Member, MemberRole, ValueWithSpan};
 
 use super::unresolved_ref::unresolved_ref_diag;
 
@@ -38,7 +38,7 @@ fn walk(
             continue;
         }
         // A missing or mistyped `use=` is the painter's or `check::type_mismatch`'s to report.
-        let Some(name) = member.used_def() else {
+        let (Some(name), Some(written)) = (member.used_def(), member.arguments.get("use")) else {
             continue;
         };
         match furniture::placed(name, &ir.defs) {
@@ -46,14 +46,14 @@ fn walk(
                 used.insert(name.to_owned());
             }
             Some(Placed::Library(_)) => {}
-            None => diagnostics.push(unresolved(member, name, &ir.defs)),
+            None => diagnostics.push(unresolved(written, name, &ir.defs)),
         }
     }
 }
 
-/// The `E_UNRESOLVED_PLACE_REF` on `member`, whose `use=` names `name`, a def neither of `defs` nor
-/// of the furniture library.
-fn unresolved(member: &Member, name: &str, defs: &[DefIr]) -> Diagnostic {
+/// The `E_UNRESOLVED_PLACE_REF` at `written`, a `use=` value that names `name`, a def neither of
+/// `defs` nor of the furniture library.
+fn unresolved(written: &ValueWithSpan, name: &str, defs: &[DefIr]) -> Diagnostic {
     let candidates = defs
         .iter()
         .chain(furniture::defs())
@@ -61,7 +61,7 @@ fn unresolved(member: &Member, name: &str, defs: &[DefIr]) -> Diagnostic {
     let mut finding = unresolved_ref_diag(
         DiagnosticCode::UnresolvedPlaceRef,
         &format!("`use={name}` names no def of this file and none of the furniture library"),
-        member.span.clone(),
+        written.span.clone(),
         name,
         candidates,
     );
