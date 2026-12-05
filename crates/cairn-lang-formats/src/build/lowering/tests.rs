@@ -124,6 +124,30 @@ fn a_target_the_floors_refuse_is_lowered_unpinned() {
     );
 }
 
+/// Bedrock is offered by the floors a Bedrock build is held to, whatever a Java build's are.
+#[test]
+fn a_java_build_no_target_meets_offers_bedrock_only_where_a_bedrock_target_meets_its_floors() {
+    let fix = |source: &str| {
+        let refusal = lowered(source, Edition::Java, "26.3")
+            .floor_refusal
+            .expect("no Java target meets 99.0");
+        refusal.notes.last().expect("a fix note").message.clone()
+    };
+    let variants = "theme t_java:\n  requires version>=99.0\n  slot floor -> @oak_planks\n\
+                    theme t_bedrock:\n  slot floor -> @oak_planks\n\
+                    struct s size=2x2\n  floor mat_slot=floor\n";
+    assert_eq!(
+        fix(variants),
+        "fix: lower the `requires` floor, or build against bedrock",
+    );
+    assert_eq!(
+        fix(&format!(
+            "@requires java version>=99.0\n@requires bedrock version>=99.0\n{BUILD}"
+        )),
+        "fix: lower the `@requires` floor",
+    );
+}
+
 #[test]
 fn a_conflict_a_theme_declares_says_who_inherits_the_floor() {
     let source = "theme t:\n  requires version>=1.21.40\n  slot wall -> @stonebrick\n\nstruct s \

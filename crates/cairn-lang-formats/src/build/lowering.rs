@@ -97,7 +97,10 @@ pub fn lower_for_target(
 ) -> Lowered {
     let floors = declared_version_floors(module, edition);
     let resolved = target.as_ref().ok();
-    let refusal = resolved.and_then(|target| floor_refusal(&floors, edition, target));
+    let refusal = resolved.and_then(|target| {
+        let other_floors = declared_version_floors(module, edition.other());
+        floor_refusal(&floors, &other_floors, edition, target)
+    });
     let mc_version = resolved
         .filter(|_| refusal.is_none())
         .map(ResolvedTarget::mc_version);

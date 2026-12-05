@@ -10,7 +10,8 @@ use super::VersionTables;
 
 /// The finding that refuses `target` for `floors`, or `None` when every floor admits it.
 ///
-/// `pin_target` words how the front end's user pins a version, as `--target 1.21.4`.
+/// `floors` and `other_floors` are the floors builds of `edition` and of the other edition are
+/// held to, and `pin_target` words how the front end's user pins a version, as `--target 1.21.4`.
 ///
 /// # Panics
 ///
@@ -18,6 +19,7 @@ use super::VersionTables;
 #[must_use]
 pub fn weigh_target(
     floors: &[VersionFloor],
+    other_floors: &[VersionFloor],
     edition: Edition,
     target: &str,
     tables: &VersionTables<'_>,
@@ -48,7 +50,7 @@ pub fn weigh_target(
     let targetable = (tables.targetable_of)(edition);
     let valid = versions_satisfying(&order, floors, &targetable);
     let offer = if valid.is_empty() {
-        other_edition_meeting(floors, edition, tables)
+        edition_meeting(other_floors, edition.other(), tables)
     } else {
         None
     };
@@ -63,31 +65,30 @@ pub fn weigh_target(
     ))
 }
 
-/// The other edition, when one of its targets meets every floor of `floors` that names no
-/// edition, the ones a build of it is held to as well.
-fn other_edition_meeting(
+/// `edition`, when one of its targets meets every floor of `floors`, the floors its build is held
+/// to.
+fn edition_meeting(
     floors: &[VersionFloor],
     edition: Edition,
     tables: &VersionTables<'_>,
 ) -> Option<Edition> {
-    let other = edition.other();
-    let order = (tables.order_of)(other);
+    let order = (tables.order_of)(edition);
     let meets = |label: &String| {
         order.key_of(label).is_some_and(|key| {
             floors
                 .iter()
-                .filter(|floor| floor.edition.is_none())
                 .all(|floor| order.verdict(&floor.version, key) == FloorVerdict::Satisfied)
         })
     };
-    (tables.targetable_of)(other)
+    (tables.targetable_of)(edition)
         .iter()
         .any(meets)
-        .then_some(other)
+        .then_some(edition)
 }
 
 /// `E_VERSION_CAP`: `target` is below `floor`, `valid` holds the targets every floor admits, and
-/// `offer` is the other edition when `valid` is empty and that edition has a target to offer.
+/// `offer` is the other edition when `valid` is empty and a target of it meets every floor its
+/// build is held to.
 fn version_cap(
     floor: &VersionFloor,
     edition: Edition,

@@ -71,6 +71,7 @@ fn findings(module: &Module, pin: &Pin) -> Vec<CoreDiagnostic> {
     let edition = target.edition();
     let refusal = weigh_target(
         &declared_version_floors(module, edition),
+        &declared_version_floors(module, edition.other()),
         edition,
         target.version(),
         &tables,

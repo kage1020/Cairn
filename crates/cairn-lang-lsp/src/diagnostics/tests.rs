@@ -488,6 +488,25 @@ fn a_target_a_floor_refuses_is_refused_at_the_floor_and_pins_no_version() {
     );
 }
 
+/// Bedrock is offered by the floors a Bedrock build is held to, whatever a Java build's are.
+#[test]
+fn a_java_pin_no_target_meets_offers_bedrock_only_where_a_bedrock_target_meets_its_floors() {
+    let variant_floor = VARIANTS.replace("t_java:\n", "t_java:\n  requires version>=99.0\n");
+    let both_floored =
+        format!("@requires java version>=99.0\n@requires bedrock version>=99.0\n{VARIANTS}");
+    assert_eq!(
+        last_lines(&compute_diagnostics(&uri(), &variant_floor, &java("26.3"))),
+        [(
+            "E_VERSION_CAP",
+            "note: fix: lower the `requires` floor, or build against bedrock"
+        )],
+    );
+    assert_eq!(
+        last_lines(&compute_diagnostics(&uri(), &both_floored, &java("26.3"))),
+        [("E_VERSION_CAP", "note: fix: lower the `@requires` floor")],
+    );
+}
+
 #[test]
 fn a_target_no_floor_refuses_is_checked_for_the_ids_it_declares() {
     let source = PALE_OAK.replace("@requires version>=1.21.4\n", "");
