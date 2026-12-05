@@ -502,7 +502,9 @@ path search over staircases and multi-level walkways is out of scope by design. 
 different rows, such as a door under `level y=4` and a door in a `def` body, share no Y, so the
 row lays nothing and is reported as `W_DEFERRED_MEMBER`. Two ports on one row in two placements are
 joined by a strip on that row: two under `level`s of one `y=`, or a member of the body and one under
-`level y=0`. Above the ground row, that strip is a bridge between upper floors.
+`level y=0`. Above the ground row, that strip is a bridge between upper floors. It stands only on
+what its site builds under it, so at a pinned target a bridge of a block that falls, such as
+`@gravel`, over air is `W_UNSUPPORTED_BLOCK` ([Lint](/spec/lint/#constraint-checks)).
 
 The strip's row is its plane, and every cell a placement of its site takes up on that plane is in
 the way. On a row from its ground row to its top, a placement takes up every cell of its `size=`

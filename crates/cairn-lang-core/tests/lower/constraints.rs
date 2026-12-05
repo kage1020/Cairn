@@ -1,6 +1,6 @@
 //! A block the pinned target's constraint catalog says the game drops or lets fall, and water
-//! that flows out of the build, are reported at the member that built them (`spec/lint`
-//! "Constraint checks").
+//! that flows out of the build, are reported at the member or `connect` row that built them
+//! (`spec/lint` "Constraint checks").
 
 use cairn_lang_core::block_array::{
     BlockArrayIr, BlockIdSet, BlockState, Constraint, Face, StateDomain, Support, TargetRegistry,
@@ -553,5 +553,102 @@ fn a_frame_bedrock_refuses_keeps_the_body_from_the_constraint_checks() {
     assert_eq!(
         bedrock(&floored(torch)),
         [(DiagnosticCode::UnsupportedBlock, torch.to_owned())],
+    );
+}
+
+/// Two 5x5 `def`s with a door on the ground row and one under `level y=4`, `east` in its right
+/// wall and `west` in its left, and `sites` after them.
+fn site(sites: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         def east size=5x5:\n  walls mat_slot=wall height=8\n  \
+         door id=low side=right at=center\n  level y=4\n    door id=up side=right at=center\n\n\
+         def west size=5x5:\n  walls mat_slot=wall height=8\n  \
+         door id=low side=left at=center\n  level y=4\n    door id=up side=left at=center\n\n\
+         {sites}"
+    )
+}
+
+#[test]
+fn a_strip_above_the_ground_row_falls_over_air_and_one_on_it_stands_on_the_world() {
+    let source = site(
+        "site s:\n  place id=a use=east theme=t at=origin\n  \
+         place id=b use=west theme=t east_of=a gap=4\n  \
+         connect a.up to b.up path=@sand\n  \
+         connect a.low to b.low path=@sand\n",
+    );
+    let out = lowered_with(&source, &Catalog);
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::UnsupportedBlock,
+            "connect a.up to b.up path=@sand",
+            "`connect` builds 4 blocks that fall: the first, `minecraft:sand` at 5,4,2, stands \
+             on air",
+            vec![FALLS_VALID, FALLS_FIX],
+        )],
+        "the strip on the ground row stands on the world, which is not judged",
+    );
+}
+
+#[test]
+fn a_bridge_over_a_lower_placement_stands_on_its_blocks_and_falls_over_its_room() {
+    let source = site(
+        "def shed size=5x5:\n  walls mat_slot=wall height=3\n\n\
+         site s:\n  place id=a use=east theme=t at=origin\n  \
+         place id=c use=shed theme=t east_of=a gap=0\n  \
+         place id=b use=west theme=t east_of=c gap=0\n  \
+         connect a.up to b.up path=@sand\n",
+    );
+    let out = lowered_with(&source, &Catalog);
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::UnsupportedBlock,
+            "connect a.up to b.up path=@sand",
+            "`connect` builds 3 blocks that fall: the first, `minecraft:sand` at 6,4,2, stands \
+             on air",
+            vec![FALLS_VALID, FALLS_FIX],
+        )],
+        "the sand on the shed's two walls stays",
+    );
+}
+
+#[test]
+fn a_strip_of_a_site_with_a_placement_left_unjudged_is_not_judged() {
+    let bridge = |site: &str, west: &str| {
+        format!(
+            "site {site}:\n  place id={site}a use=east theme=t at=origin\n  \
+             place id={site}b use={west} theme=t east_of={site}a gap=4\n  \
+             connect {site}a.up to {site}b.up path=@sand\n"
+        )
+    };
+    let source = site(&format!(
+        "def lump size=5x5:\n  walls mat_slot=wall height=8\n  \
+         fill mat_slot=nope from=1,0,1 to=1,0,1\n  \
+         level y=4\n    door id=up side=left at=center\n\n{}\n{}",
+        bridge("s", "lump"),
+        bridge("r", "west"),
+    ));
+    let out = judged(&source, &Catalog);
+    let found: Vec<(DiagnosticCode, usize)> = out
+        .diagnostics
+        .iter()
+        .map(|d| (d.code, d.span.start))
+        .collect();
+    let row = |site: &str| {
+        let at = source.find(&format!("site {site}:")).expect("the site");
+        at + source[at..].find("connect").expect("its row")
+    };
+    assert_eq!(
+        found,
+        [
+            (
+                DiagnosticCode::UnresolvedSlot,
+                source.find("fill mat_slot=nope").expect("the row"),
+            ),
+            (DiagnosticCode::UnsupportedBlock, row("r")),
+        ],
+        "a strip leaning on a body the checks refused is not judged against the air it leaves",
     );
 }

@@ -48,6 +48,7 @@ mod sizing;
 mod stair;
 mod stand;
 mod standing;
+mod strip;
 mod token_diag;
 mod trapdoor;
 mod turn;
@@ -79,6 +80,7 @@ use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
 use overlap::report_placement_overlaps;
 use site_floor::PlacedBody;
+use strip::strip_findings;
 
 pub use without_target::{findings_under_guards, findings_without_target};
 
@@ -157,6 +159,10 @@ fn lower_to_block_array_within(
         &mut walkways,
         &mut diagnostics,
     );
+    if let Some(registry) = registry {
+        let strips = strip_findings(&walkways, &placed, &structures, &diagnostics, registry);
+        diagnostics.extend(strips);
+    }
 
     // Report in source order; the sort is stable, so findings on one span keep pass order.
     sort_by_position(&mut diagnostics);
@@ -319,6 +325,7 @@ fn lower_site<'a>(
                 walls: lowered.walls,
                 cut: lowered.cut,
                 footprint: Footprint::of_size(def_size),
+                judged: lowered.judged,
                 placement: Placement {
                     site: placement_site,
                     place_id: placement_id,
