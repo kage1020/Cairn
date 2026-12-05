@@ -286,8 +286,8 @@ fn body_dims(interior_w: u32, interior_h: u32, overhang: u32, height: u32) -> Di
 
 /// A `W_PHASE_CONFLICT` for each pair of members, and each pair of frames, of one phase on
 /// `canvas` where the later took cells from the earlier, but where the pack decides whether
-/// `stand_in` differs from the block it met; `split_doors` are the doors left with one of their
-/// two cells.
+/// `stand_in` differs from the block it met, and for each door or bed a later phase split;
+/// `split_doors` are the doors left with one of their two cells.
 fn report_phase_conflicts(
     flattened: &[(u32, &Member)],
     canvas: &Canvas,
@@ -325,6 +325,37 @@ fn report_phase_conflicts(
             contested.values().sum(),
         ));
     }
+    for &split in split_doors.iter().chain(&split_beds) {
+        if let Some(across) = split_across_phases(split, canvas) {
+            diagnostics.push(diag_split_across_phases(
+                flattened[split as usize].1,
+                flattened[across.taker as usize].1,
+                across,
+            ));
+        }
+    }
+}
+
+/// A door or bed that a member of a later phase took one of the two cells of.
+#[derive(Debug, Clone, Copy)]
+struct SplitAcross {
+    /// The taker's index in the flattened paint list.
+    taker: u32,
+    /// The phase that built the door or bed.
+    built: Phase,
+    /// The taker's phase.
+    took: Phase,
+}
+
+/// How a member of a phase after `split`'s took the cell of its two that `split` no longer holds
+/// on `canvas`, or `None` where its own phase or `raw` took it.
+fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
+    let bbox = canvas.declared(split)?.bbox;
+    let taker = [bbox.min(), bbox.max()]
+        .into_iter()
+        .find_map(|cell| canvas.owner_at(cell).filter(|&owner| owner != split))?;
+    let (built, took) = (canvas.phase_of(split)?, canvas.phase_of(taker)?);
+    (took != built && took != Phase::Raw).then_some(SplitAcross { taker, built, took })
 }
 
 /// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
@@ -702,6 +733,44 @@ fn diag_phase_conflict(
             MemberRole::keyword(&overridden.role),
         ),
         notes,
+        data: None,
+    }
+}
+
+/// A member of a later phase took one of the two cells of a door or bed `split`, which the game
+/// then removes (`spec/compilation` "Within-phase conflicts and the palette"); anchored at the
+/// taker.
+fn diag_split_across_phases(split: &Member, taker: &Member, across: SplitAcross) -> Diagnostic {
+    let split_keyword = MemberRole::keyword(&split.role);
+    let taker_keyword = MemberRole::keyword(&taker.role);
+    let (built, took) = (across.built.name(), across.took.name());
+    Diagnostic {
+        code: DiagnosticCode::PhaseConflict,
+        span: taker.span.clone(),
+        primary: format!(
+            "`{taker_keyword}` takes one of the two cells of a `{split_keyword}` the `{built}` \
+             phase built, which leaves the `{split_keyword}` with one of its two blocks"
+        ),
+        notes: vec![
+            DiagnosticNote {
+                span: Some(split.span.clone()),
+                message: "overwritten member declared here".to_owned(),
+            },
+            DiagnosticNote {
+                span: None,
+                message: format!(
+                    "the game removes a {split_keyword} block whose other half is missing"
+                ),
+            },
+            DiagnosticNote {
+                span: None,
+                message: format!(
+                    "the `{took}` phase runs after the `{built}` phase whichever line comes \
+                     first, so move one of the two members until the `{taker_keyword}` takes \
+                     neither of the `{split_keyword}`'s cells"
+                ),
+            },
+        ],
         data: None,
     }
 }

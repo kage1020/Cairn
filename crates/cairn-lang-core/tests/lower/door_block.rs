@@ -174,6 +174,52 @@ fn a_window_over_half_a_door_leaves_the_other_half_and_says_so() {
 }
 
 #[test]
+fn a_later_phase_over_half_a_door_says_so_unless_it_is_raw() {
+    let door = "door side=front at=center";
+    let sign = "sign at=4,2,6";
+    for members in [format!("{door}\n  {sign}"), format!("{sign}\n  {door}")] {
+        let src = hut(&members);
+        let out = lowered(&src);
+        assert_eq!(
+            findings(&src, &out),
+            [(
+                DiagnosticCode::PhaseConflict,
+                sign,
+                "`sign` takes one of the two cells of a `door` the `openings` phase built, which \
+                 leaves the `door` with one of its two blocks",
+                vec![
+                    "overwritten member declared here",
+                    "the game removes a door block whose other half is missing",
+                    "the `fixtures` phase runs after the `openings` phase whichever line comes \
+                     first, so move one of the two members until the `sign` takes neither of the \
+                     `door`'s cells",
+                ],
+            )],
+            "{members}",
+        );
+        assert_eq!(
+            front_door(&out, 4),
+            [
+                oak_door("north", "left")[0].clone(),
+                "minecraft:oak_sign[rotation=0]".to_owned(),
+            ],
+            "{members}",
+        );
+    }
+    let raw = lowered(&hut(&format!(
+        "{door}\n  raw_block mat=minecraft:stone at=4,2,6"
+    )));
+    assert_eq!(raw.diagnostics, []);
+    assert_eq!(
+        front_door(&raw, 4),
+        [
+            oak_door("north", "left")[0].clone(),
+            "minecraft:stone[]".to_owned(),
+        ],
+    );
+}
+
+#[test]
 fn a_door_faces_into_the_struct_from_every_side() {
     // `size=9x7` puts the back wall at z=0, the left at x=0 and the right at x=8.
     for (side, (x, z), facing) in [
