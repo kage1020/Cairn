@@ -1100,6 +1100,56 @@ fn a_display_the_target_s_edition_lacks_is_refused_with_what_to_write() {
 }
 
 #[test]
+fn a_spawn_of_an_entity_the_target_s_edition_lacks_is_refused_with_the_guard_that_holds_it() {
+    let src = room(
+        "spawn type=text_display at=3,2,2\n  \
+         spawn type=minecraft:item_display at=4,1,2\n  \
+         spawn type=cat at=2,1,2",
+    );
+    let out = lowered_with(&src, &Paintings { bedrock: true });
+    let refused = |line, id| {
+        (
+            DiagnosticCode::ParityUnsupported,
+            line,
+            format!("`{id}` is an entity only Java has, so `bedrock 1.21.60` cannot build it"),
+            vec![
+                "Bedrock has no display entity",
+                "the semantic layer is edition-neutral: write floating text as a `hologram` whose \
+                 slot a `theme NAME_java` binds to `text_display` and a `theme NAME_bedrock` to \
+                 `sign`, or place a block or an `item_frame`, which both editions have",
+                "or, since a `spawn` is the escape hatch, hold the line under `@edition java`, so \
+                 that only Java's build places it",
+            ],
+        )
+    };
+    let found: Vec<_> = findings(&src, &out)
+        .into_iter()
+        .map(|(code, at, message, notes)| (code, at, message.to_owned(), notes))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            refused("spawn type=text_display at=3,2,2", "minecraft:text_display"),
+            refused(
+                "spawn type=minecraft:item_display at=4,1,2",
+                "minecraft:item_display",
+            ),
+        ],
+    );
+    assert_eq!(
+        placed(&out),
+        [entity(
+            "minecraft:cat",
+            (2.5, 1.0, 2.5),
+            (2, 1, 2),
+            EntityData::Spawn {
+                facing: Compass::South
+            },
+        )],
+    );
+}
+
+#[test]
 fn a_spawn_under_its_edition_s_guard_places_its_type_with_its_nbt_as_written() {
     let src = room("@edition java\n    spawn type=cat at=2,1,2 nbt={variant:\"minecraft:black\"}");
     let out = lowered_for(&src, Edition::Java);

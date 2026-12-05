@@ -16,6 +16,13 @@ const TRADE_USES: i32 = 12;
 /// How much a trade's price moves with demand.
 const TRADE_PRICE_MULTIPLIER: f32 = 0.05;
 
+/// The ids of the display entities, which Bedrock has none of, whatever line placed one.
+const DISPLAYS: [&str; 3] = [
+    "minecraft:text_display",
+    "minecraft:block_display",
+    "minecraft:item_display",
+];
+
 /// Each enchantment by its Java id, without the namespace, with the number Bedrock saves it as.
 const ENCHANTMENTS: [(&str, i16); 41] = [
     ("protection", 0),
@@ -183,16 +190,20 @@ fn entity_nbt(
     facing: Compass,
     index: usize,
 ) -> Result<Compound, BedrockStructureError> {
+    let display = matches!(
+        entity.data,
+        EntityData::TextDisplay { .. }
+            | EntityData::BlockDisplay { .. }
+            | EntityData::ItemDisplay { .. }
+    ) || DISPLAYS.contains(&entity.id.as_str());
+    if display {
+        return Err(BedrockStructureError::UnmappedEntity {
+            id: entity.id.clone(),
+            pos: entity.block_pos,
+        });
+    }
     let identifier = match &entity.data {
         EntityData::Villager { .. } => "minecraft:villager_v2",
-        EntityData::TextDisplay { .. }
-        | EntityData::BlockDisplay { .. }
-        | EntityData::ItemDisplay { .. } => {
-            return Err(BedrockStructureError::UnmappedEntity {
-                id: entity.id.clone(),
-                pos: entity.block_pos,
-            });
-        }
         _ => entity.id.as_str(),
     };
     let mut definitions = vec![Tag::String(format!("+{identifier}"))];

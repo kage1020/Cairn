@@ -558,6 +558,27 @@ fn a_bedrock_writer_refuses_a_display_it_has_no_entity_for() {
 }
 
 #[test]
+fn a_bedrock_writer_refuses_a_spawned_entity_whose_id_is_a_display() {
+    let mut array = lowered(
+        &format!("{ROOM}  spawn type=cat at=3,2,2\n"),
+        Edition::Bedrock,
+        "1.21.60",
+    );
+    for entity in &mut array.entities {
+        if entity.id == "minecraft:cat" {
+            entity.id = "minecraft:item_display".to_owned();
+        }
+    }
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    match build_mcstructure_tag(&array, &target, &states_for(&target)) {
+        Err(BedrockStructureError::UnmappedEntity { id, pos }) => {
+            assert_eq!((id.as_str(), pos), ("minecraft:item_display", (3, 2, 2)));
+        }
+        other => panic!("expected UnmappedEntity, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_painting_no_table_spells_is_namespaced_by_java_and_refused_by_bedrock() {
     let unspell = |mut array: BlockArray| {
         for entity in &mut array.entities {

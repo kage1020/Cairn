@@ -1529,7 +1529,9 @@ no counterpart for, in the same rows: Bedrock's lists the display entities. A me
 one is `E_PARITY_UNSUPPORTED` at its line in a build of that edition, pinned or not, with the
 pack's reason, and the notes ask for the next step down the hierarchy below: a `hologram` for
 floating text, or a block or an `item_frame`, which both editions have ([Entities
-§8.1](/spec/entities/#displays)).
+§8.1](/spec/entities/#displays)). A `spawn` whose `type=` names one is such a member. It is already
+the escape hatch, the last step of that hierarchy, so a further note asks for the `@edition` guard
+of the edition that has the entity ([below](#an-edition-guard-holds-the-escape-hatch)).
 
 A semantic member whose `mat_slot=` resolves to such a block, a key a `theme` selector row binds to
 one, and a `connect … path=` that does, is `E_PARITY_UNSUPPORTED` ([Lint](/spec/lint/)) at the
