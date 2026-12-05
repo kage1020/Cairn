@@ -65,7 +65,7 @@ use crate::ids::{PlaceId, SiteName, WalkwayScopeKey};
 use crate::intent::{DefIr, IntentModule, MemberRole, SiteIr, StructIr};
 use crate::resolve::{Resolution, ScopeResolution, place_scope_key, resolve};
 
-use super::args::diag_deferred_member_reason;
+use super::args::diag_deferred_member_noted;
 use super::material::TargetRegistry;
 use super::roof::{FLAT_BASE_ID, STAIR_BASE_ID};
 use super::{
@@ -73,7 +73,7 @@ use super::{
     Walkway,
 };
 
-use anchor::{GapOutcome, report_unread_gap, resolve_place_anchor};
+use anchor::{GapOutcome, prior_not_lowered, report_unread_gap, resolve_place_anchor};
 use body::{BodyDescriptor, BodyInputs, LoweredBody, lower_body_to_block_array};
 use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
@@ -291,10 +291,7 @@ fn lower_site<'a>(
             diagnostics,
         );
         let Some(anchor) = anchor else {
-            diagnostics.push(diag_deferred_member_reason(
-                member,
-                "the prior place referenced by `east_of=`/`north_of=` did not lower, so this placement's origin cannot be resolved",
-            ));
+            diagnostics.push(prior_not_lowered(member, site));
             report_unread_gap(gap_unread, GapOutcome::NotPlaced, diagnostics);
             continue;
         };
@@ -308,7 +305,8 @@ fn lower_site<'a>(
         let origin = match anchor.origin(dims) {
             Ok(origin) => origin,
             Err(refusal) => {
-                diagnostics.push(diag_deferred_member_reason(member, &refusal.deferral()));
+                let (primary, repair) = refusal.deferral();
+                diagnostics.push(diag_deferred_member_noted(member, &primary, repair));
                 report_unread_gap(gap_unread, GapOutcome::NotPlaced, diagnostics);
                 continue;
             }
