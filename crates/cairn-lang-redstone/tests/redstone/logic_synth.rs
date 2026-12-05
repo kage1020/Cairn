@@ -10,7 +10,7 @@ use cairn_lang_core::logic_library::LogicPrimitive;
 use cairn_lang_core::{lower, parse};
 use cairn_lang_redstone::{DiagnosticCode, GateKind, ScopeKind, SignalRef, synthesize};
 
-use crate::common::{codes, line_of, load_example, only, synth_source};
+use crate::common::{codes, findings, gate_source, line_of, load_example, only, synth_source};
 
 fn count_code(out: &cairn_lang_redstone::SynthOutput, code: DiagnosticCode) -> usize {
     out.diagnostics.iter().filter(|d| d.code == code).count()
@@ -143,15 +143,355 @@ struct s size=1x1
   door[id=front] opened_by=sig.a
 ";
     let out = synth_source(source);
-    let cycles: Vec<_> = out
+    assert_eq!(
+        findings(source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.a = sig.b",
+            "struct=s: `logic sig.a = ...` depends on itself through the signal graph: `sig.a` \
+             reads `sig.b`, which reads `sig.a`"
+                .to_owned(),
+            vec![
+                (
+                    Some("logic sig.b = sig.a"),
+                    "`sig.b` reads `sig.a` here".to_owned()
+                ),
+                (None, CYCLE_FIX.to_owned()),
+            ],
+        )],
+    );
+}
+
+const CYCLE_FIX: &str = "Fix: break the cycle by driving one of the signals from a sensor. A \
+                         `latch` or `counter` holds its state inside its own cell, so it stands \
+                         in for a loop of `logic` lines, and one that reads its own output back \
+                         closes the loop again.";
+
+#[test]
+fn a_cycle_names_each_signal_on_its_loop_and_notes_each_other_line() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.o = sig.q\n",
+        "  logic sig.q = sig.p and sig.a\n",
+        "  logic sig.p = delay(sig.r, 1)\n",
+        "  logic sig.r = not sig.q\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.q = sig.p and sig.a",
+            "struct=gate: `logic sig.q = ...` depends on itself through the signal graph: \
+             `sig.q` reads `sig.p`, which reads `sig.r`, which reads `sig.q`"
+                .to_owned(),
+            vec![
+                (
+                    Some("logic sig.p = delay(sig.r, 1)"),
+                    "`sig.p` reads `sig.r` here".to_owned(),
+                ),
+                (
+                    Some("logic sig.r = not sig.q"),
+                    "`sig.r` reads `sig.q` here".to_owned(),
+                ),
+                (None, CYCLE_FIX.to_owned()),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_signal_whose_line_reads_it_is_named_alone_on_its_loop() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.q = sig.q and sig.a\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.q\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.q = sig.q and sig.a",
+            "struct=gate: `logic sig.q = ...` depends on itself through the signal graph: \
+             `sig.q` reads itself"
+                .to_owned(),
+            vec![(None, CYCLE_FIX.to_owned())],
+        )],
+    );
+}
+
+#[test]
+fn a_cycle_stands_on_its_first_line_whichever_line_lowering_enters_it_by() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.o = sig.p\n",
+        "  logic sig.q = sig.p and sig.a\n",
+        "  logic sig.p = delay(sig.q, 1)\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.q = sig.p and sig.a",
+            "struct=gate: `logic sig.q = ...` depends on itself through the signal graph: \
+             `sig.q` reads `sig.p`, which reads `sig.q`"
+                .to_owned(),
+            vec![
+                (
+                    Some("logic sig.p = delay(sig.q, 1)"),
+                    "`sig.p` reads `sig.q` here".to_owned(),
+                ),
+                (None, CYCLE_FIX.to_owned()),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_line_several_cycles_run_through_carries_one_finding() {
+    let source = gate_source(concat!(
+        "  logic sig.x = sig.y1 and sig.y2 and sig.y3\n",
+        "  logic sig.y1 = not sig.x\n",
+        "  logic sig.y2 = not sig.x\n",
+        "  logic sig.y3 = not sig.x\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.x\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.x = sig.y1 and sig.y2 and sig.y3",
+            "struct=gate: `logic sig.x = ...` depends on itself through the signal graph: \
+             `sig.x` reads `sig.y1`, which reads `sig.x`"
+                .to_owned(),
+            vec![
+                (
+                    Some("logic sig.y1 = not sig.x"),
+                    "`sig.y1` reads `sig.x` here".to_owned(),
+                ),
+                (None, CYCLE_FIX.to_owned()),
+            ],
+        )],
+    );
+}
+
+/// A cycle of `count` lines, `sig.c1` reading `sig.c2` and so on back to `sig.c1`.
+fn ring(count: usize) -> String {
+    let mut body = String::new();
+    for line in 1..=count {
+        let next = line % count + 1;
+        writeln!(body, "  logic sig.c{line} = not sig.c{next}").expect("writing to a String");
+    }
+    body.push_str("  door id=front side=front at=center\n  door[id=front] opened_by=sig.c1\n");
+    gate_source(&body)
+}
+
+#[test]
+fn a_long_cycle_notes_three_lines_and_counts_the_rest() {
+    let source = ring(6);
+    let out = synth_source(&source);
+    let lines: Vec<String> = (1..=6)
+        .map(|line| format!("logic sig.c{line} = not sig.c{}", line % 6 + 1))
+        .collect();
+    let noted = |line: usize| {
+        (
+            Some(lines[line - 1].as_str()),
+            format!("`sig.c{line}` reads `sig.c{}` here", line + 1),
+        )
+    };
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.c1 = not sig.c2",
+            "struct=gate: `logic sig.c1 = ...` depends on itself through the signal graph: \
+             `sig.c1` reads `sig.c2`, which reads `sig.c3`, which reads `sig.c4`, which leads \
+             back to `sig.c1` through 2 more lines"
+                .to_owned(),
+            vec![noted(2), noted(3), noted(4), (None, CYCLE_FIX.to_owned())],
+        )],
+    );
+    let path = |count| {
+        only(&synth_source(&ring(count)), DiagnosticCode::LogicCycle)
+            .primary
+            .clone()
+    };
+    assert_eq!(
+        path(4),
+        "struct=gate: `logic sig.c1 = ...` depends on itself through the signal graph: `sig.c1` \
+         reads `sig.c2`, which reads `sig.c3`, which reads `sig.c4`, which reads `sig.c1`",
+    );
+    assert_eq!(
+        path(5),
+        "struct=gate: `logic sig.c1 = ...` depends on itself through the signal graph: `sig.c1` \
+         reads `sig.c2`, which reads `sig.c3`, which reads `sig.c4`, which leads back to `sig.c1` \
+         through 1 more line",
+    );
+}
+
+#[test]
+fn an_unbound_signal_with_no_rename_left_asks_for_a_driver() {
+    let source = gate_source(concat!(
+        "  logic sig.x = not sig.zz\n",
+        "  logic sig.o = sig.x\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_UNBOUND_SIGNAL",
+            "logic sig.x = not sig.zz",
+            "struct=gate: `logic` binding references `sig.zz`, but no sensor emits it and no \
+             `logic` line defines it in this scope"
+                .to_owned(),
+            vec![(
+                None,
+                "Fix: add a sensor row such as `pressure_plate ... -> sig.<name>` or a `logic \
+                 sig.<name> = ...` binding in this scope."
+                    .to_owned(),
+            )],
+        )],
+    );
+}
+
+#[test]
+fn an_unbound_signal_is_offered_no_line_that_already_failed() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.x = not sig.u1\n",
+        "  logic sig.y = not sig.u2\n",
+        "  logic sig.o = sig.a and sig.y or sig.x\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    let footers: Vec<(&str, &str)> = out
         .diagnostics
         .iter()
-        .filter(|d| d.code == DiagnosticCode::LogicCycle)
+        .map(|d| (&source[d.span.clone()], d.notes[0].message.as_str()))
         .collect();
-    assert!(
-        !cycles.is_empty(),
-        "expected at least one E_LOGIC_CYCLE, got: {:?}",
-        out.diagnostics,
+    assert_eq!(
+        footers,
+        [
+            (
+                "logic sig.x = not sig.u1",
+                "Valid signals in scope: sig.a, sig.y. Fix: rename to a defined signal, or drive \
+                 `sig.u1` from a sensor / `logic` line.",
+            ),
+            (
+                "logic sig.y = not sig.u2",
+                "Valid signals in scope: sig.a. Fix: rename to a defined signal, or drive \
+                 `sig.u2` from a sensor / `logic` line.",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_line_that_loses_to_another_driver_reads_nothing_for_the_rename_list() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.k = not sig.a\n",
+        "  logic sig.k = sig.p\n",
+        "  logic sig.p = not sig.zz\n",
+        "  logic sig.o = sig.k or sig.p\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    let unbound = only(&out, DiagnosticCode::LogicUnboundSignal);
+    assert_eq!(
+        unbound.notes[0].message,
+        "Valid signals in scope: sig.a, sig.k. Fix: rename to a defined signal, or drive `sig.zz` \
+         from a sensor / `logic` line.",
+    );
+}
+
+#[test]
+fn an_unbound_line_upstream_of_a_cycle_is_offered_nothing_on_or_past_it() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=s at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.p = not sig.zz\n",
+        "  logic sig.q = sig.p and sig.r\n",
+        "  logic sig.r = not sig.q\n",
+        "  logic sig.o = sig.q or sig.a\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [
+            (
+                "E_LOGIC_UNBOUND_SIGNAL",
+                "logic sig.p = not sig.zz",
+                "struct=gate: `logic` binding references `sig.zz`, but no sensor emits it and no \
+                 `logic` line defines it in this scope"
+                    .to_owned(),
+                vec![(
+                    None,
+                    "Valid signals in scope: sig.a. Fix: rename to a defined signal, or drive \
+                     `sig.zz` from a sensor / `logic` line."
+                        .to_owned(),
+                )],
+            ),
+            (
+                "E_LOGIC_CYCLE",
+                "logic sig.q = sig.p and sig.r",
+                "struct=gate: `logic sig.q = ...` depends on itself through the signal graph: \
+                 `sig.q` reads `sig.r`, which reads `sig.q`"
+                    .to_owned(),
+                vec![
+                    (
+                        Some("logic sig.r = not sig.q"),
+                        "`sig.r` reads `sig.q` here".to_owned(),
+                    ),
+                    (None, CYCLE_FIX.to_owned()),
+                ],
+            ),
+        ],
+    );
+}
+
+/// `sig.k` reads only the sensor, so it stays on the list beside it.
+#[test]
+fn an_unbound_signal_is_offered_no_rename_that_would_read_its_line_back() {
+    let source = gate_source(concat!(
+        "  pressure_plate id=p at=front.outside offset=0 y=0 -> sig.a\n",
+        "  logic sig.k = not sig.a\n",
+        "  logic sig.q = sig.p and sig.a\n",
+        "  logic sig.p = not sig.zz\n",
+        "  logic sig.o = sig.q or sig.k\n",
+        "  door id=front side=front at=center\n",
+        "  door[id=front] opened_by=sig.o\n",
+    ));
+    let out = synth_source(&source);
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_LOGIC_UNBOUND_SIGNAL",
+            "logic sig.p = not sig.zz",
+            "struct=gate: `logic` binding references `sig.zz`, but no sensor emits it and no \
+             `logic` line defines it in this scope"
+                .to_owned(),
+            vec![(
+                None,
+                "Valid signals in scope: sig.a, sig.k. Fix: rename to a defined signal, or drive \
+                 `sig.zz` from a sensor / `logic` line."
+                    .to_owned(),
+            )],
+        )],
     );
 }
 
@@ -489,10 +829,16 @@ struct s size=1x1
   door[id=front] opened_by=sig.a
 ";
     let out = synth_source(source);
-    assert!(
-        count_code(&out, DiagnosticCode::LogicCycle) >= 1,
-        "self-reference should be flagged as E_LOGIC_CYCLE, got: {:?}",
-        out.diagnostics,
+    assert_eq!(
+        findings(source, &out.diagnostics),
+        [(
+            "E_LOGIC_CYCLE",
+            "logic sig.a = sig.a",
+            "struct=s: `logic sig.a = ...` depends on itself through the signal graph: `sig.a` \
+             reads itself"
+                .to_owned(),
+            vec![(None, CYCLE_FIX.to_owned())],
+        )],
     );
 }
 
