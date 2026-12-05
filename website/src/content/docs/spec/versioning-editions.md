@@ -1632,7 +1632,8 @@ word, takes anything after its edition, holds its lines in braces or has nothing
 is `E_PARSE` too. A guard does not nest: the one around it already picks the edition, so a guard
 directly under a guard is `E_PARSE`. Deeper down, a line is judged by the line it stands under, as
 it would be outside the guard: a member under a line of the escape-hatch layer, guarded again or
-not, is `E_UNSUPPORTED_NESTING`, and anything under a refused line goes with that line.
+not, is `E_UNSUPPORTED_NESTING`, and anything under a refused line goes with that line. A guard
+further down, under a line that is not refused, judges its own lines as any guard does.
 
 A guard opens no scope. Its lines are read as if written where the guard stands, so one under a
 `level` takes the level's `y=`, and a line of the escape-hatch layer gets every check under a guard
@@ -1649,8 +1650,12 @@ member, and a `logic` or `assert` line, is `E_SEMANTIC_IN_EDITION_GUARD` ([Lint]
 at the outermost such line, taking anything indented under it along. So is a `logic` or `assert`
 line under a guarded line of that layer, which outside a guard would still reach redstone synthesis.
 No build and no other check reads a refused line or what goes with it, so it draws that finding
-alone. A line of that layer in a `site` body is `E_MISPLACED_MEMBER`, with a guard around it or not,
-so a guard there holds nothing that builds.
+alone. An edit that selects no member, and would select such a line or one indented under it were
+every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a
+note at the edit ([Components, Editing, and
+Multi-building §9.2](/spec/components-editing-sites/#92-editing-model)). A line of that layer in a
+`site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there holds nothing
+that builds.
 
 A pinned build keeps the lines under its own edition's guards and drops the other edition's, with
 the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)),

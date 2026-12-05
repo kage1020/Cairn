@@ -97,11 +97,13 @@ draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under
 to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
-escape hatch. Reported once at the outermost refused line, with a note at the guard, and anything
-indented under that line goes with it. No other check reads the refused line or what goes with it,
-so it draws no other finding. An unknown keyword under a guard is `E_UNKNOWN_KEYWORD` instead,
-offered the keywords a guard may hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the Tier 0
-parts and the entities that read `nbt=`, or nothing in a `site` body, where none of them builds.
+escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
+edit that would select the line, or one indented under it, were every guard's lines written outside
+it; anything indented under that line goes with it. No other check reads the refused line or what
+goes with it, so it draws no other finding. An unknown keyword under a guard is `E_UNKNOWN_KEYWORD`
+instead, offered the keywords a guard may hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the
+Tier 0 parts and the entities that read `nbt=`, or nothing in a `site` body, where none of them
+builds.
 
 `E_NBT_OUTSIDE_EDITION_GUARD`: a compound spells one edition's field names, so it stands under that
 edition's guard, as a raw id does ([Entities §8.1](/spec/entities/#81-two-tiers)). Reported at the
@@ -425,16 +427,22 @@ selects among the members as their lines write them, so an edit is never unmatch
 earlier edit changed the attribute it selects on, and never matches a member only another edit gave
 that attribute. An edit that names a keyword not in the known-keyword table, as its selector's or at
 any step of its address, is `E_UNKNOWN_KEYWORD` alone at that keyword, with the keywords of a
-`struct` or `def` body as its candidates. The rest of an edit is checked as a line is: a key it
-writes twice is `E_DUPLICATE_ARG` and a value of the wrong type is a type mismatch, and a finding
-about a value an edit wrote is reported once at that value, however many members the edit selects.
+`struct` or `def` body as its candidates. An edit that would select only lines refused under an
+`@edition` guard, were every guard's lines written outside it, is not `E_EDIT_UNMATCHED`: the
+refused line's `E_SEMANTIC_IN_EDITION_GUARD` notes the edit. The rest of an edit is checked as a
+line is: a key it writes twice is `E_DUPLICATE_ARG` and a value of the wrong type is a type
+mismatch. A finding about a value an edit wrote, its type or a name in it that names nothing, is
+reported once at that value, however many members the edit selects. A finding that refuses a member,
+such as `E_INVALID_MEMBER`, is reported on the line of each member it refuses, and any finding on a
+member's line carries a note at each edit that set a key of that member
+([§9.2](/spec/components-editing-sites/#92-editing-model)).
 
 `W_EDIT_RIPPLE` is raised by block-array lowering, which builds each body with its edits and as
 written and compares them member by member. It leaves out the members an edit selects and those
 under them, which move with them, and every cell one of them holds in either build
 ([§9.2](/spec/components-editing-sites/#92-editing-model)). One finding names one member of one
-structure, the first cell where it changed, and the edits that changed a member of that body. Which
-ripples a command reports follows what its lowering derives. `cairn compile`, `cairn lower`,
+structure, the first cell where it changed, and the edits that set a key of a member of that body.
+Which ripples a command reports follows what its lowering derives. `cairn compile`, `cairn lower`,
 `cairn info`, `cairn synth` from its `edition` stage on, and `cairn check --edition E --target V`
 read the blocks beside a member from a registry pack, so a chest's pairing or a pane's sides count.
 A `cairn check` with no `--target`, and the language server, derive no connection, so they report a
@@ -598,8 +606,8 @@ and the end of every port can end up there. The other four edges, the end of a p
 of a port, sit next to a `.` whichever way the row is written and cannot merge; they are refused
 too, so the rule stays one sentence: no place or port id starts or ends with `_`. The site is exempt
 from the edge rule, since `::` separates it from both neighbours. The row is dropped and the finding
-names the segment to rename. The walkway it asked for is lost, so `cairn compile` refuses the build
-with `E_PARTIAL_BUILD`, as it does for every row that lays nothing.
+names the segment to rename. The walkway it asked for is lost, so at a shipped target `cairn
+compile` refuses the build with `E_PARTIAL_BUILD`, as it does for every row that lays nothing.
 
 `W_DEFERRED_CONNECT` follows whatever refused the `place`: an incomplete row, a mistyped key, an id
 refused with `E_INVALID_PLACE_ID` (the note then points at that row), a failed origin selector, an
@@ -712,7 +720,10 @@ something, and this says a scope the command was asked for did not build at all.
 lowers to air alone did not build either, whatever left it empty: every member deferred or
 refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
 once for the run, naming how many of the requested scopes were lost, by `cairn compile` and by a
-`cairn check --edition E --target V` that runs the same lowering pass.
+`cairn check --edition E --target V` that runs the same lowering pass. A `--target` the edition does
+not ship pins no version, so there is no build at a target to count: neither command raises
+`E_PARTIAL_BUILD` there, and both refuse the run for the target after the file's findings and, in
+`compile`, any `E_REQUIRES_CONFLICT`, even when one of them is an error.
 
 `W_PHASE_CONFLICT` is last-wins reported rather than refused. [Compilation
 Model](/spec/compilation/) grants last-wins to local overrides within one phase, which is what an
