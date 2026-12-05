@@ -1,7 +1,11 @@
+use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::Face;
 
 use super::*;
+use crate::fixtures::{self, EXAMPLES, example};
+use crate::legalize::{Built, built};
 use crate::part::RepeaterDelay;
+use crate::placement_ir::TileKind;
 
 fn v(x: i32, y: i32, z: i32) -> Voxel {
     Voxel::new(x, y, z)
@@ -233,4 +237,171 @@ fn a_torch_that_powers_its_own_block_never_rests() {
     let mut sim = Sim::new(parts, [], Order::Forward);
     let ticks = sim.rest_ticks();
     assert!(!sim.settle(ticks));
+}
+
+/// Runs `sim`'s next tick the exhaustive way: each component checked for a tick due now, and after
+/// each part due, every dust repowered if the part changed and every component offered a tick.
+fn step_exhaustively(sim: &mut Sim) {
+    sim.now += 1;
+    sim.agenda.remove(&sim.now);
+    let board = Arc::clone(&sim.board);
+    let mut due: Vec<usize> = board
+        .components
+        .iter()
+        .copied()
+        .filter(|&i| sim.pending[i] == Some(sim.now))
+        .collect();
+    if sim.order == Order::Reverse {
+        due.reverse();
+    }
+    for i in due {
+        sim.pending[i] = None;
+        if sim.tick(i) {
+            repower_everywhere(sim);
+        }
+        offer_every_component(sim);
+    }
+}
+
+/// Sets the source at `voxel` to `level` the exhaustive way.
+fn set_input_exhaustively(sim: &mut Sim, voxel: Voxel, level: u8) {
+    if level == 0 {
+        sim.inputs.remove(&voxel);
+    } else {
+        sim.inputs.insert(voxel, level.min(15));
+    }
+    repower_everywhere(sim);
+    offer_every_component(sim);
+}
+
+/// Sets every dust's power from every source in the world at once, whatever wire it is on.
+fn repower_everywhere(sim: &mut Sim) {
+    let board = Arc::clone(&sim.board);
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); 16];
+    for i in 0..board.parts.len() {
+        if board.parts[i] != Part::Dust {
+            continue;
+        }
+        let level = sim.dust_source(board.voxels[i]);
+        sim.power[i] = level;
+        if level > 0 {
+            buckets[usize::from(level)].push(i);
+        }
+    }
+    for level in (2..=15u8).rev() {
+        while let Some(i) = buckets[usize::from(level)].pop() {
+            if sim.power[i] != level {
+                continue;
+            }
+            for &next in &board.links[i] {
+                if sim.power[next] < level - 1 {
+                    sim.power[next] = level - 1;
+                    buckets[usize::from(level - 1)].push(next);
+                }
+            }
+        }
+    }
+}
+
+fn offer_every_component(sim: &mut Sim) {
+    let board = Arc::clone(&sim.board);
+    for &i in &board.components {
+        sim.schedule(i);
+    }
+}
+
+/// A part's power, light and output, and the tick it has pending.
+type PartState = (u8, bool, u8, Option<u32>);
+
+/// Each part whose state in `sim` is not its state in `reference`, with the two.
+fn parted(sim: &Sim, reference: &Sim) -> Vec<(Voxel, Part, PartState, PartState)> {
+    let of = |sim: &Sim, i: usize| (sim.power[i], sim.on[i], sim.output[i], sim.pending[i]);
+    (0..sim.board.parts.len())
+        .filter(|&i| of(sim, i) != of(reference, i))
+        .map(|i| {
+            let board = &sim.board;
+            (
+                board.voxels[i],
+                board.parts[i],
+                of(sim, i),
+                of(reference, i),
+            )
+        })
+        .collect()
+}
+
+/// The components due on each tick, as `sim.pending` has them.
+fn agenda_of_pending(sim: &Sim) -> BTreeMap<u32, Vec<usize>> {
+    let mut agenda: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (i, due) in sim.pending.iter().enumerate() {
+        if let Some(due) = due {
+            agenda.entry(*due).or_default().push(i);
+        }
+    }
+    agenda
+}
+
+/// Ticks `sim`, and `reference` the exhaustive way, until `sim` rests, failing on the first tick
+/// they part on.
+fn tick_alongside(sim: &mut Sim, reference: &mut Sim, run: &str) {
+    for _ in 0..=sim.rest_ticks() {
+        let mut agenda = sim.agenda.clone();
+        for due in agenda.values_mut() {
+            due.sort_unstable();
+        }
+        assert_eq!(agenda, agenda_of_pending(sim), "{run}, tick {}", sim.now);
+        assert_eq!(parted(sim, reference), [], "{run}, tick {}", sim.now);
+        if sim.is_settled() {
+            return;
+        }
+        sim.step();
+        step_exhaustively(reference);
+    }
+    panic!("{run} comes to rest");
+}
+
+/// Each example's circuit, from rest through every combination of its pads switched on and back
+/// off, runs tick for tick as it does with every dust repowered and every component offered a tick
+/// after each change, in either order.
+#[test]
+fn each_example_runs_as_it_does_with_every_part_reread_after_each_change() {
+    for name in EXAMPLES {
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let legalized = fixtures::legalized(&example(name), edition);
+            for entry in &legalized.scopes {
+                let Built { parts, seeds } = built(&entry.ir).expect("the example's circuit lays");
+                let pads: Vec<Voxel> = entry
+                    .ir
+                    .tiles
+                    .iter()
+                    .filter(|tile| matches!(tile.kind, TileKind::Pad { .. }))
+                    .map(|tile| tile.origin.up())
+                    .collect();
+                for order in [Order::Forward, Order::Reverse] {
+                    let mut rest = Sim::new(parts.clone(), seeds.clone(), order);
+                    let mut reference = rest.clone();
+                    let run = format!("{name} on {edition:?} in {order:?}");
+                    tick_alongside(&mut rest, &mut reference, &format!("{run}, from rest"));
+                    for row in 1..1u32 << pads.len() {
+                        let (mut sim, mut reference) = (rest.clone(), reference.clone());
+                        let on: Vec<Voxel> = (0..pads.len())
+                            .filter(|bit| row >> bit & 1 == 1)
+                            .map(|bit| pads[bit])
+                            .collect();
+                        for &pad in &on {
+                            sim.set_input(pad, 15);
+                            set_input_exhaustively(&mut reference, pad, 15);
+                        }
+                        let run = format!("{run} with {on:?}");
+                        tick_alongside(&mut sim, &mut reference, &format!("{run} switched on"));
+                        for &pad in &on {
+                            sim.set_input(pad, 0);
+                            set_input_exhaustively(&mut reference, pad, 0);
+                        }
+                        tick_alongside(&mut sim, &mut reference, &format!("{run} switched off"));
+                    }
+                }
+            }
+        }
+    }
 }
