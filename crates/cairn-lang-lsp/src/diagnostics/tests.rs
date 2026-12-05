@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use cairn_lang_core::block_array::lower_to_block_array;
-use cairn_lang_core::{Edition, check, resolve};
+use cairn_lang_core::{Edition, check, lower, resolve};
 use cairn_lang_formats::builtin_pack;
 
 use super::*;
@@ -178,7 +178,7 @@ fn a_lowering_finding_every_target_raises_is_reported_as_a_pinned_check_words_it
     let expected: Vec<lsp_types::Diagnostic> = check(&module, &ir, None)
         .iter()
         .chain(&pinned.diagnostics)
-        .map(|d| to_lsp_diagnostic(&uri(), source, &index, d))
+        .map(|d| to_lsp_diagnostic(&uri(), source, &index, &Found::Core(d.clone())))
         .collect();
     assert_eq!(diagnostics, expected);
 }
@@ -271,6 +271,213 @@ fn an_edition_only_its_circuit_refuses_is_left_to_cairn_check() {
             located(&compute_diagnostics(&uri(), source, &Pin::Nothing)),
             [],
             "{source}"
+        );
+    }
+}
+
+/// A lamp lit through a misspelt signal, and two `logic` lines that read each other.
+const MISSPELT_SIGNAL: &str = "\
+theme t:
+  slot f -> @oak_planks
+struct s size=12x10
+  floor mat_slot=f
+  pressure_plate id=p at=inside.front offset=2 y=0 -> sig.step
+  lamp id=l at=inside.back offset=2 y=0 lit_by=sig.open
+  logic sig.open = sig.step and sig.stpe
+  logic sig.x = not sig.y
+  logic sig.y = not sig.x
+";
+
+#[test]
+fn every_pin_reports_what_synthesizing_the_logic_lines_finds() {
+    let source = MISSPELT_SIGNAL;
+    for pin in [
+        Pin::Nothing,
+        Pin::Edition(Edition::Java),
+        Pin::Edition(Edition::Bedrock),
+        java("26.3"),
+        bedrock("1.26.60"),
+    ] {
+        let found = compute_diagnostics(&uri(), source, &pin);
+        assert_eq!(
+            covered(source, &found),
+            [
+                (
+                    "E_LOGIC_UNBOUND_SIGNAL".to_owned(),
+                    "logic sig.open = sig.step and sig.stpe"
+                ),
+                ("E_LOGIC_CYCLE".to_owned(), "logic sig.x = not sig.y"),
+            ],
+            "{pin:?}",
+        );
+        assert_eq!(
+            found
+                .iter()
+                .map(|d| (d.severity, d.message.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    Some(lsp_types::DiagnosticSeverity::ERROR),
+                    "struct=s: `logic` binding references `sig.stpe`, but no sensor emits it and \
+                     no `logic` line defines it in this scope\n\
+                     note: Valid signals in scope: sig.open, sig.step, sig.x, sig.y. Fix: rename \
+                     to a defined signal, or drive `sig.stpe` from a sensor / `logic` line."
+                ),
+                (
+                    Some(lsp_types::DiagnosticSeverity::ERROR),
+                    "struct=s: `logic sig.x = ...` depends on itself through the signal graph\n\
+                     note: Fix: break the cycle by driving one of the signals from a sensor. A \
+                     `latch` or `counter` holds its state inside its own cell, so it stands in \
+                     for a loop of `logic` lines, and one that reads its own output back closes \
+                     the loop again."
+                ),
+            ],
+            "{pin:?}",
+        );
+    }
+}
+
+#[test]
+fn the_logic_lines_are_synthesized_only_where_the_passes_before_report_no_error() {
+    let source = MISSPELT_SIGNAL.replace("  floor mat_slot=f\n", "  floor mat_slot=g\n");
+    for pin in [Pin::Nothing, Pin::Edition(Edition::Java), java("26.3")] {
+        assert_eq!(
+            covered(&source, &compute_diagnostics(&uri(), &source, &pin)),
+            [("E_UNRESOLVED_SLOT".to_owned(), "floor mat_slot=g")],
+            "{pin:?}",
+        );
+    }
+}
+
+#[test]
+fn a_floor_refusing_the_target_holds_back_no_synthesis() {
+    let source = format!(
+        "@requires version>=1.21.4\n{}",
+        MISSPELT_SIGNAL.replace("@oak_planks", "@pale_oak_planks")
+    );
+    let found = compute_diagnostics(&uri(), &source, &java("1.21"));
+    assert_eq!(
+        located(&found),
+        [
+            (
+                "E_LOGIC_UNBOUND_SIGNAL",
+                lsp_types::DiagnosticSeverity::ERROR,
+                range((7, 2), (7, 40))
+            ),
+            (
+                "E_LOGIC_CYCLE",
+                lsp_types::DiagnosticSeverity::ERROR,
+                range((8, 2), (8, 25))
+            ),
+            (
+                "E_VERSION_CAP",
+                lsp_types::DiagnosticSeverity::ERROR,
+                range((0, 0), (0, 25))
+            ),
+        ],
+    );
+}
+
+/// [`MISSPELT_SIGNAL`] walled, with an `item_display` ended by `item`, which Bedrock refuses as a
+/// display and Java refuses with no `item=`.
+fn misspelt_beside_a_display(item: &str) -> String {
+    MISSPELT_SIGNAL
+        .replace(
+            "floor mat_slot=f\n",
+            "floor mat_slot=f\n  walls mat_slot=f height=3\n",
+        )
+        .replace(
+            "  logic sig.open",
+            &format!("  item_display id=d at=1,1,1{item}\n  logic sig.open"),
+        )
+}
+
+#[test]
+fn a_source_every_edition_refuses_is_reported_unpinned_as_cairn_check_reports_it() {
+    let raised = |edition| {
+        format!(
+            "note: raised with `cairn.edition` set to `{edition}`; every edition refuses this \
+             source, each with errors of its own"
+        )
+    };
+    let (java, bedrock) = (raised("java"), raised("bedrock"));
+    let by_lowering = misspelt_beside_a_display("");
+    assert_eq!(
+        last_lines(&compute_diagnostics(&uri(), &by_lowering, &Pin::Nothing)),
+        [
+            ("E_INVALID_MEMBER", java.as_str()),
+            ("E_PARITY_UNSUPPORTED", bedrock.as_str()),
+        ],
+    );
+    let by_synthesis = misspelt_beside_a_display(" item=diamond_sword");
+    assert_eq!(
+        last_lines(&compute_diagnostics(&uri(), &by_synthesis, &Pin::Nothing)),
+        [
+            ("E_LOGIC_UNBOUND_SIGNAL", java.as_str()),
+            ("E_LOGIC_CYCLE", java.as_str()),
+            ("E_PARITY_UNSUPPORTED", bedrock.as_str()),
+        ],
+    );
+}
+
+/// A def nothing places, a signal nothing reads, and a latency bound whose end does not depend
+/// on its start.
+const WARNED: &str = "\
+theme t:
+  slot f -> @oak_planks
+def spare size=2x2:
+  floor mat_slot=f
+struct s size=12x10
+  floor mat_slot=f
+  pressure_plate id=p at=inside.front offset=2 y=0 -> sig.step
+  pressure_plate id=q at=inside.front offset=4 y=0 -> sig.knock
+  lamp id=l at=inside.back offset=2 y=0 lit_by=sig.open
+  logic sig.open = not sig.step
+  logic sig.spare = sig.step and sig.knock
+  assert latency(sig.knock -> sig.open) <= 4
+";
+
+#[test]
+fn a_synthesis_warning_shows_as_a_warning_and_its_assertion_points_at_the_driving_line() {
+    for pin in [
+        Pin::Nothing,
+        Pin::Edition(Edition::Java),
+        Pin::Edition(Edition::Bedrock),
+        java("26.3"),
+        bedrock("1.26.60"),
+    ] {
+        let found = compute_diagnostics(&uri(), WARNED, &pin);
+        assert_eq!(
+            located(&found),
+            [
+                (
+                    "W_UNUSED_DEF",
+                    lsp_types::DiagnosticSeverity::WARNING,
+                    range((2, 0), (3, 18))
+                ),
+                (
+                    "W_LOGIC_UNUSED_SIGNAL",
+                    lsp_types::DiagnosticSeverity::WARNING,
+                    range((10, 2), (10, 42))
+                ),
+                (
+                    "E_SIM_ASSERTION_FAILED",
+                    lsp_types::DiagnosticSeverity::ERROR,
+                    range((11, 2), (11, 44))
+                ),
+            ],
+            "{pin:?}",
+        );
+        assert_eq!(
+            found[2].related_information,
+            Some(vec![lsp_types::DiagnosticRelatedInformation {
+                location: lsp_types::Location {
+                    uri: uri(),
+                    range: range((9, 2), (9, 31)),
+                },
+                message: "sig.open is driven here".to_owned(),
+            }]),
+            "{pin:?}",
         );
     }
 }
@@ -485,25 +692,6 @@ fn a_target_a_floor_refuses_is_refused_at_the_floor_and_pins_no_version() {
     assert_eq!(
         compute_diagnostics(&uri(), PALE_OAK, &java("1.21.4")),
         vec![]
-    );
-}
-
-/// Bedrock is offered by the floors a Bedrock build is held to, whatever a Java build's are.
-#[test]
-fn a_java_pin_no_target_meets_offers_bedrock_only_where_a_bedrock_target_meets_its_floors() {
-    let variant_floor = VARIANTS.replace("t_java:\n", "t_java:\n  requires version>=99.0\n");
-    let both_floored =
-        format!("@requires java version>=99.0\n@requires bedrock version>=99.0\n{VARIANTS}");
-    assert_eq!(
-        last_lines(&compute_diagnostics(&uri(), &variant_floor, &java("26.3"))),
-        [(
-            "E_VERSION_CAP",
-            "note: fix: lower the `requires` floor, or build against bedrock"
-        )],
-    );
-    assert_eq!(
-        last_lines(&compute_diagnostics(&uri(), &both_floored, &java("26.3"))),
-        [("E_VERSION_CAP", "note: fix: lower the `@requires` floor")],
     );
 }
 

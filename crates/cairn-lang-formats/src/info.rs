@@ -20,7 +20,7 @@ use crate::build::gate::build_diagnostics;
 use crate::build::run_level::RunLevelMessage;
 use crate::file_identity::{Reach, Unidentified};
 use crate::lock_path::{
-    LockPathRefusal, default_lock_path, default_lock_refusal, lock_path_refusal,
+    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_path_refusal,
     suggested_lock_path,
 };
 use crate::registry::builtin_pack;
@@ -307,10 +307,7 @@ fn verified_target_notes(
     };
     let mut notes = match reading {
         LockReading::Missing => {
-            let dir = lock
-                .parent()
-                .filter(|dir| !dir.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
+            let dir = lock_dir(lock);
             let remedy = match &compile {
                 None => String::new(),
                 Some(compile) if dir.is_dir() => format!("; {compile} writes one"),

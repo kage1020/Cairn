@@ -1,8 +1,10 @@
 //! `cairn diff-blocks`' library half: the document a lift compared at its structure's stamp
 //! gives, and which refusal ends a run that compares nothing.
 
+use cairn_lang_core::block_array::{BlockState, Dims};
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
+use cairn_lang_formats::bedrock_structure::frames_as_blocks;
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::render_findings;
 use cairn_lang_formats::build::run_level::{RunLevelKind, RunLevelMessage};
@@ -13,7 +15,10 @@ use cairn_lang_formats::import::{
 };
 use cairn_lang_formats::registry::builtin_pack;
 
-use crate::common::{admitted_versions, compile_source, examples, examples_dir, lower_source};
+use crate::common::{
+    admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
+    far_corner, ir_of, item_frame_at, lower_source,
+};
 
 /// A struct of stone, which every Java target declares.
 const STONE: &str = "theme t:\n  slot wall -> @stone\n\nstruct s size=2x2\n  floor mat_slot=wall\n  walls \
@@ -265,6 +270,30 @@ fn a_bedrock_item_frame_is_compared_as_the_block_it_is_saved_as() {
 }
 
 #[test]
+fn frames_as_blocks_leaves_an_array_whose_grid_disagrees_with_its_dims_as_it_is() {
+    let mut framed = array_of("framed", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    framed.entities.push(item_frame_at((0, 0, 0)));
+    let mut tried = Vec::new();
+    for (label, mut array) in disagreeing_grids() {
+        let (x, y, z) = far_corner(array.dims);
+        // A frame at a cell its dims do not locate is never collected, guard or no guard.
+        if array.dims.index(x, y, z).is_none() {
+            continue;
+        }
+        tried.push(label);
+        array.entities.push(item_frame_at((x, y, z)));
+        let mut ir = ir_of(array);
+        ir.structures
+            .insert(framed.source_scope.clone(), framed.clone());
+        let mut expected = ir.clone();
+        let saved = &mut expected.structures[&framed.source_scope];
+        saved.voxels[0] = saved.palette.intern(BlockState::bare("minecraft:frame"));
+        assert_eq!(frames_as_blocks(&ir), expected, "{label} grid");
+    }
+    assert_eq!(tried, ["short", "long"]);
+}
+
+#[test]
 fn a_source_a_pass_refuses_lists_every_finding_in_the_document() {
     let source = "struct s size=2x2 size=3x3\n  floor\n";
     let run = diff_blocks(source, &java_structure(STONE));
@@ -300,11 +329,13 @@ const CONFLICT: &str = "@requires bedrock version>=1.21.40\ntheme t:\n  slot wal
 fn conflict_lines() -> Vec<String> {
     vec![
         "error[E_REQUIRES_CONFLICT]: s.crn:1:1: this file requires bedrock version>=1.21.40, but \
-         no bedrock target it admits declares `minecraft:stonebrick`, which this build paints."
+         no bedrock target it admits writes `minecraft:stonebrick`, which this build paints."
             .to_owned(),
-        "  note: s.crn:3:16: `minecraft:stonebrick` is last declared at bedrock 1.21.0".to_owned(),
+        "  note: s.crn:3:16: the last bedrock target that writes `minecraft:stonebrick` is \
+         1.21.0"
+            .to_owned(),
         "  fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` \
-         with a block a bedrock target at or above 1.21.40 declares"
+         with a block a bedrock target at or above 1.21.40 writes"
             .to_owned(),
     ]
 }

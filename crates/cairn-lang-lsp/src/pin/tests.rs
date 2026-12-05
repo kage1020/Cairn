@@ -41,7 +41,7 @@ fn an_edition_alone_pins_the_edition() {
 /// The edition and version `pin` pins, when it pins a target.
 fn target(pin: &Pin) -> Option<(Edition, &str)> {
     match pin {
-        Pin::Target(target) => Some((target.edition(), target.version())),
+        Pin::Target(target) => Some((target.edition(), target.resolved().mc_version())),
         Pin::Nothing | Pin::Edition(_) => None,
     }
 }

@@ -156,7 +156,7 @@ fn place_chest(
     if canvas.try_paint(cell, || palette.intern(state)) {
         Ok(true)
     } else {
-        Err(Box::new(outside_the_array(CHEST, member)))
+        Err(Box::new(outside_the_array(CHEST, member, ctx)))
     }
 }
 
