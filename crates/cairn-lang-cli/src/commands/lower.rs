@@ -212,7 +212,7 @@ fn ascii_glyphs(entries: usize) -> Vec<String> {
 
 fn print_y_slice(array: &BlockArray, y: u32, glyphs: &[String]) {
     for z in 0..array.dims.z {
-        let mut row = String::new();
+        let mut row = String::with_capacity(array.dims.x as usize * glyphs[0].len());
         for x in 0..array.dims.x {
             let i = array.dims.index(x, y, z).expect("in-range coordinate");
             row.push_str(&glyphs[usize::from(array.voxels[i].0)]);
@@ -220,3 +220,6 @@ fn print_y_slice(array: &BlockArray, y: u32, glyphs: &[String]) {
         outln!("    {row}");
     }
 }
+
+#[cfg(test)]
+mod tests;

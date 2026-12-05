@@ -305,8 +305,8 @@ fn slice_read_back(blocks: &[String]) -> (usize, Vec<String>) {
         .skip(1)
         .take_while(|line| line.starts_with("    ["))
         .map(|line| {
-            let (glyph, id) = line[10..].split_once("  ").expect("glyph and id");
-            (glyph, id)
+            let (_, entry) = line.split_once("] ").expect("an index column");
+            entry.split_once("  ").expect("glyph and id")
         })
         .collect();
     assert_eq!(glyphs.len(), blocks.len() + 1, "{}", run.stdout);
@@ -348,7 +348,7 @@ fn the_ascii_slice_draws_each_of_92_blocks_with_a_character_of_its_own() {
 
 #[test]
 fn past_92_blocks_the_ascii_slice_widens_every_cell_to_keep_each_glyph_its_own() {
-    let blocks = dyed_blocks(100);
+    let blocks = dyed_blocks(93);
     let mut expected = blocks.clone();
     expected.push("minecraft:air".to_owned());
     assert_eq!(slice_read_back(&blocks), (2, expected));
