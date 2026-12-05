@@ -958,7 +958,7 @@ edit to its namespace counts against the cap as one to its path does; of two ids
 one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
 `axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
-version of the edition declares the ID, that version. On a bare word or dotted name,
+target of the edition writes the ID, that target. On a bare word or dotted name,
 `E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
 one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
 and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
@@ -1093,10 +1093,11 @@ more is a block the target split, and picking one of them is the author's choice
 prints the first few and counts the rest; the payload is where the whole set lives. See [Versioning
 and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
-`since` and `until` are the targets of the edition nearest the pinned one that do declare the ID,
-as bare version labels: `since` the first after it and `until` the last before it. They are the
-versions the pack carries a table for, so `since` bounds the release that added an ID rather than
-naming it. Each is absent when no such target is carried, so an ID no version declares has neither
+`since` and `until` are the targets of the edition nearest the pinned one that write the ID, as bare
+version labels: `since` the first after it and `until` the last before it. A target writes an ID
+when its table declares it and, on Bedrock, its state map has a form for the block. They are the
+versions the pack carries a table for, so `since` bounds the first release that writes an ID rather
+than naming it. Each is absent when no such target is carried, so an ID no target writes has neither
 ([Versioning and Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
 
 `declared_by` is the other edition, present when the target's pack lists the ID as a block only that

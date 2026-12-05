@@ -103,13 +103,12 @@ the IDs it removes (Java `1.20.4` → `1.21` → `1.21.4` → `26.3`, Bedrock `1
   "removed": ["chain"] }
 ```
 
-An ID's `since` and `until`, the first and last carried version that declares it, follow from that
-chain rather than being written beside it: `pale_oak_planks` is Java's from 1.21.4 on, and `chain`
-Java's until 1.21.4. A version between the two may still lack the ID, when one diff removes it and
-a later one adds it back. Java values are strings, as the game's reports give them; Bedrock's are
-booleans, integers and strings, as its block palette types them. A `materials` entry maps a token to
-one block ID, and its `overrides` name the versions that spell it differently, as Bedrock's does for
-1.21.0:
+The first and last carried version that declares an ID follow from that chain rather than being
+written beside it: `pale_oak_planks` is Java's from 1.21.4 on, and `chain` Java's until 1.21.4. A
+version between the two may still lack the ID, when one diff removes it and a later one adds it
+back. Java values are strings, as the game's reports give them; Bedrock's are booleans, integers and
+strings, as its block palette types them. A `materials` entry maps a token to one block ID, and its
+`overrides` name the versions that spell it differently, as Bedrock's does for 1.21.0:
 
 ```json
 { "token": "floor.stone.smooth", "block": "stone_bricks",
@@ -315,7 +314,7 @@ candidates rather than to its memory.
 
 ```text
 E_UNKNOWN_ID line 4: "minecraft:pale_oak_planks" not in java 1.21 registry.
-  First target that declares it: 1.21.4. Fix: --target 1.21.4, or @requires java version>=1.21.4
+  First target that writes it: 1.21.4. Fix: --target 1.21.4, or @requires java version>=1.21.4
 
 E_VERSION_CAP line 2: this file requires version>=1.21.4 (target 1.21).
   Valid java targets: 1.21.4. Fix: --target 1.21.4, or lower the @requires floor
@@ -406,7 +405,7 @@ a typo. Java spells Bedrock's `light_block_5` as `light`, eight edits away, and 
 keeps the typo finder honest will ever connect the two. A rename the target's tables follow is
 written rather than refused; the rest, such as another edition's spelling or a split no one spelling
 succeeds, are answered from the registry pack's `aliases` component instead, and only where the pack
-has a row; where it does not, and no other version of the edition declares the ID, the message says
+has a row; where it does not, and no other target of the edition writes the ID, the message says
 it has no candidate rather than offering the nearest unrelated block.
 
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
@@ -425,20 +424,29 @@ it: `@stonebrick` on Bedrock 1.21.60 is answered with the four blocks 1.21.40 sp
 choosing one would be the silent substitution this section forbids.
 
 The third kind is a real block at the wrong version: one a later release adds, or one a later
-release drops. The block tables answer it, so the error names the targets of the edition nearest the
-pinned one on either side that declare the ID: the first after it and the last before it. They are
-the versions the pack carries a table for, not the releases that changed the block: the built-in
-Java tables carry 1.20.4, 1.21, 1.21.4 and 26.3, so `@leaf_litter`, which 1.21.5 added, is first
-declared at 26.3 as far as they say. The fix offered is a `--target` among them. For an ID the
-author named that no earlier target declares, it also offers an `@requires <edition> version>=`
-floor at the release that added it, with the first target as that release's upper bound, so a target
-without the block is refused at the floor instead; an ID the pack chose is the pack's to fix and
-gets no floor. `cairn check --target` is not held to the floors, so it keeps reporting the ID at an
-older target once the floor is declared, where `cairn compile` refuses the target at the floor. Such
-an ID is no typo, so no distance search runs for it: `@pale_oak_planks` on Java 1.21 is answered
-with 1.21.4, not with `dark_oak_planks`. An alias answer still stands beside it, and comes first,
-since both are true: `@skeleton_skull` on Bedrock 1.21.0 is answered with both `skull`, the spelling
-1.21.0 declares, and 1.21.40, the first target that declares `skeleton_skull`.
+release drops. A version **writes** an ID when its table declares the ID and, on Bedrock, its state
+map also has a form for the block. A Bedrock version whose palette declares the ID while its map has
+none refuses the block as `E_STATE_UNMAPPED`
+([§10.4](#a-state-is-checked-against-its-blocks-states-at-the-target)), so it does not write the ID.
+The block tables and state maps answer this kind, so the error names the targets of the edition
+nearest the pinned one on either side that write the ID: the first after it and the last before it.
+They are the versions the pack carries a table for, not the releases that changed the block: the
+built-in Java tables carry 1.20.4, 1.21, 1.21.4 and 26.3, so `@leaf_litter`, which 1.21.5 added, is
+first written at 26.3 as far as they say. The fix offered is a `--target` among them. For an ID the
+author named that no earlier target writes, it also offers an `@requires <edition> version>=` floor
+at the first release that writes it, with the first target as that release's upper bound, so a
+target that does not write the block is refused at the floor instead; an ID the pack chose is the
+pack's to fix and gets no floor. `cairn check --target` is not held to the floors, so it keeps
+reporting the ID at an older target once the floor is declared, where `cairn compile` refuses the
+target at the floor. Such an ID is no typo, so no distance search runs for it: `@pale_oak_planks` on
+Java 1.21 is answered with 1.21.4, not with `dark_oak_planks`. An alias answer still stands beside
+it, and comes first, since both are true: `@skeleton_skull` on Bedrock 1.21.0 is answered with both
+`skull`, the spelling 1.21.0 declares, and 1.21.60, the first target that writes `skeleton_skull`.
+The palette of 1.21.40 lists the block too, but its state map has no form for it.
+
+An ID no target of the edition writes, even one some version's palette lists, is answered as an ID
+no version declares: no target is named, and the distance search runs, since no `--target` would
+build the block.
 
 The fourth is a block only the other edition has, which the pinned edition's pack lists as
 `absent` ([§10.7](#a-block-only-the-other-edition-has)). It is not a typo, a rename or a version,
@@ -453,14 +461,15 @@ The same per-version scoping applies to a pack's own material mappings. An entry
 `overrides` naming the versions that spell it differently, which is what lets one
 `@floor.stone.smooth` resolve across a range containing a rename.
 
-The first target that declares an ID is where the build's **inferred range** starts, unless another
-ID it paints starts later ([§10.5](#the-inferred-range-row)). That lower edge is the minimum version
+The first target that writes an ID is where the build's **inferred range** starts, unless another ID
+it paints starts later ([§10.5](#the-inferred-range-row)). That lower edge is the minimum version
 the title of [§10.4](#104-fail-loud-and-minimum-version-inference) promises, and it is reported
-rather than enforced: no target is refused for lying below it, other than by the `E_UNKNOWN_ID` that
-target raises, which names the first target itself. No floor is inferred from it either, so the
-`E_VERSION_CAP` example above is an `@requires` floor the file declares rather than one the registry
-inferred. What the registry's answer does decide is whether a declared floor can hold at all
-([below](#a-floor-is-weighed-against-the-registry)).
+rather than enforced: no target is refused for lying below it, other than by the finding that target
+raises for the ID: `E_UNKNOWN_ID`, which names the first target itself, or, on Bedrock where the
+target's palette declares the ID and its state map has no form for it, `E_STATE_UNMAPPED`. No floor
+is inferred from it either, so the `E_VERSION_CAP` example above is an `@requires` floor the file
+declares rather than one the registry inferred. What the registry's answer does decide is whether a
+declared floor can hold at all ([below](#a-floor-is-weighed-against-the-registry)).
 
 ### A part may declare its own floor
 
@@ -601,11 +610,11 @@ refused by the other's answer.
 ### A floor is weighed against the registry
 
 A floor says which versions the file admits, and the inferred range
-([§10.5](#the-inferred-range-row)) runs from the latest version that first declares a block the
-build paints to the earliest that last declares one. A floor above the range's upper edge admits
-only versions that lack one of those blocks. `@requires bedrock version>=1.21.40` on a build that
-paints `@stonebrick`, which Bedrock's table declares last at 1.21.0 before 1.21.40 split it four
-ways, is a file no Bedrock target can build, and no `--target` repairs it. That is
+([§10.5](#the-inferred-range-row)) runs from the latest version that first writes a block the build
+paints to the earliest that last writes one. A floor above the range's upper edge admits only
+versions that do not write one of those blocks. `@requires bedrock version>=1.21.40` on a build that
+paints `@stonebrick`, which Bedrock writes last at 1.21.0 before 1.21.40 split it four ways, is a
+file no Bedrock target can build, and no `--target` repairs it. That is
 `E_REQUIRES_CONFLICT`:
 
 ```text
@@ -619,32 +628,35 @@ struct shed size=3x3
   walls mat_slot=wall height=2
 
 $ cairn compile shed.crn --edition bedrock --target 1.21.0
-error[E_REQUIRES_CONFLICT]: shed.crn:1:1: this file requires bedrock version>=1.21.40, but no bedrock target it admits declares `minecraft:stonebrick`, which this build paints.
-  note: shed.crn:4:16: `minecraft:stonebrick` is last declared at bedrock 1.21.0
-  fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares
+error[E_REQUIRES_CONFLICT]: shed.crn:1:1: this file requires bedrock version>=1.21.40, but no bedrock target it admits writes `minecraft:stonebrick`, which this build paints.
+  note: shed.crn:4:16: the last bedrock target that writes `minecraft:stonebrick` is 1.21.0
+  fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 writes
 ```
 
 It is weighed per edition, in that edition's table, against every floor a build of the edition is
 held to: the composite fold [§10.4](#a-part-may-declare-its-own-floor) defines, so a floor a placed
 `def` or a bound `theme` declares conflicts on its own line and the finding names the part. One
-finding per floor names, in the primary, the ID that bounds the range: of the IDs last declared
-below the floor, the one last declared earliest. A note per ID follows, earliest first, naming the
-last target that declares it and where the source first names it, and the fix is the floor lowered
-to the earliest of those targets or a block that a target the floor admits declares.
+finding per floor names, in the primary, the ID that bounds the range: of the IDs last written below
+the floor, the one last written earliest. A note per ID follows, earliest first, naming the last
+target that writes it and where the source first names it, and the fix is the floor lowered to the
+earliest of those targets or a block that a target the floor admits writes.
 
 Only the upper edge is weighed. A floor below the lower edge, such as `@requires version>=1.20.4` on
 a build that paints `@pale_moss_block`, is weaker than the registry rather than contrary to it. The
 build is held to the floor alone, and a target between the floor and the lower edge is refused by
-its own `E_UNKNOWN_ID`, which names the first target that declares the block. Floors compose by
-taking the strictest, so two `@requires` lines never conflict either: their intersection is never
-empty. A constraint needing an upper bound, such as `version<1.20`, is not a shape the language
-accepts; that is `E_INVALID_REQUIRES`. An ID no target of the edition declares bounds no edge, so it
-conflicts with no floor, and `E_UNKNOWN_ID` refuses it at every target, as `E_PARITY_UNSUPPORTED`
-does a semantic member's block only the other edition has. A floor the edition's table cannot place
-is `E_REQUIRES_UNORDERABLE`'s and is not weighed. Nor is a floor above every version the edition's
-pack carries: no target meets it, whatever the build paints, so it is `E_VERSION_CAP`'s
-([§10.4](#the-declared-floor-is-enforced)), and replacing a block would not repair it. A floor
-scoped to the other edition is inert here as everywhere.
+its own finding on the block: `E_UNKNOWN_ID`, which names the first target that writes it, or, on
+Bedrock where the target's palette declares it and its state map has no form for it,
+`E_STATE_UNMAPPED`. `@requires bedrock version>=1.21.40` on a build that paints `@skeleton_skull` is
+such a floor: 1.21.40 lies between it and the lower edge, 1.21.60, and refuses the block as
+`E_STATE_UNMAPPED`. Floors compose by taking the strictest, so two `@requires` lines never conflict
+either: their intersection is never empty. A constraint needing an upper bound, such as
+`version<1.20`, is not a shape the language accepts; that is `E_INVALID_REQUIRES`. An ID no target
+of the edition writes bounds no edge, so it conflicts with no floor, and every target refuses it, as
+`E_PARITY_UNSUPPORTED` does a semantic member's block only the other edition has. A floor the
+edition's table cannot place is `E_REQUIRES_UNORDERABLE`'s and is not weighed. Nor is a floor above
+every version the edition's pack carries: no target meets it, whatever the build paints, so it is
+`E_VERSION_CAP`'s ([§10.4](#the-declared-floor-is-enforced)), and replacing a block would not repair
+it. A floor scoped to the other edition is inert here as everywhere.
 
 `cairn compile --target` raises the conflict whatever the target, since no target repairs it. It is
 reported with the lowering's findings, ahead of the refusal on the floor
@@ -894,9 +906,10 @@ an output meet: a declared floor above the inferred range's upper edge.
 ### The `inferred range` row
 
 Per requested edition, the row gives an interval of the versions the edition's pack carries: from
-the latest that first declares an ID the build paints to the earliest that last declares one. The
-hut above paints `@pale_moss_block`, which Java first declares at 1.21.4 and Bedrock at 1.21.60, so
-with `--editions java,bedrock` the row reads:
+the latest that first writes an ID the build paints to the earliest that last writes one
+([§10.4](#which-registry-an-unknown-id-is-unknown-to)). The hut above paints `@pale_moss_block`,
+which Java first writes at 1.21.4 and Bedrock at 1.21.60, so with `--editions java,bedrock` the row
+reads:
 
 ```text
 inferred range:            Java: 1.21.4 .. latest   Bedrock: 1.21.60 .. latest
@@ -904,8 +917,8 @@ inferred range:            Java: 1.21.4 .. latest   Bedrock: 1.21.60 .. latest
 
 It is read off two lowerings, pinned to the oldest and the newest version the pack carries, the same
 pass `cairn compile --target` runs at each. An ID the oldest version lacks starts the range at the
-first version that declares it, and an ID the newest lacks ends it at the last version that declares
-it. Those are the `since` and `until` the `E_UNKNOWN_ID` at that pin carries
+first version that writes it, and an ID the newest lacks ends it at the last version that writes it.
+Those are the `since` and `until` the `E_UNKNOWN_ID` at that pin carries
 ([§10.4](#which-registry-an-unknown-id-is-unknown-to)). The range is their intersection: the latest
 start and the earliest end. The IDs counted are the ones the pinned lowering checks against the
 version's table, as that pin spells them: a member's block, a raw block and a walkway's `path=`,
@@ -920,11 +933,12 @@ two editions can paint different IDs for one slot.
 An edge no ID sets is open: `0.0` below, as the `registry compatibility` row writes it, and `latest`
 above. The tables say nothing about a release before the first version the pack carries or after
 the last, so an open edge is the absence of a bound rather than a claim about those releases. The
-range is `none` when no version can lie in it: an ID no carried version declares, or one ID's start
+range is `none` when no version can lie in it: an ID no carried version writes, or one ID's start
 above another's end.
 
-The range is reported, not enforced. No target is refused for lying outside it: one that lacks an ID
-raises its own `E_UNKNOWN_ID`, which names the nearest targets that declare it. The interval does
+The range is reported, not enforced. No target is refused for lying outside it: one that does not
+write an ID raises its own finding on it, `E_UNKNOWN_ID`, which names the nearest targets that write
+it, or `E_STATE_UNMAPPED` ([§10.4](#which-registry-an-unknown-id-is-unknown-to)). The interval does
 not say that every version inside it builds, for the reasons
 [above](#the-registry-compatibility-row); `buildable targets` does. What the range decides is
 whether a declared floor can hold, `E_REQUIRES_CONFLICT`, which `cairn info` prints on stderr for
@@ -937,12 +951,12 @@ Each ID that sets an edge is named on stderr, at the first place the source name
 however often it is painted:
 
 ```text
-note: hut.crn:5:17: java's inferred range starts at 1.21.4, the first java target that declares `minecraft:pale_moss_block`
+note: hut.crn:5:17: java's inferred range starts at 1.21.4, the first java target that writes `minecraft:pale_moss_block`
 ```
 
 An ID that sets the upper edge is named the same way, as `ends at V, the last java target that
-declares` it, and an ID no carried version declares as `java has no inferred range: no java target
-declares` it. Edges that cross add a note with no position, `java has no inferred range: it would
+writes` it, and an ID no carried version writes as `java has no inferred range: no java target
+writes` it. Edges that cross add a note with no position, `java has no inferred range: it would
 start at X and end at Y`, after the two that set them.
 
 `--format json` carries the row as `inferred_range`, one object per requested edition in the
@@ -954,7 +968,7 @@ start at X and end at Y`, after the two that set them.
 | `min`, `max` | The edges as the text row spells them: a version label, or `0.0` and `latest` when open. |
 | `empty` | Whether no version can lie in the range, which the text row prints as `none`. The edges are given either way. |
 | `min_ids`, `max_ids` | The IDs that set each edge, as `{id, line, col}` at the first place the source names each. Omitted for an open edge. |
-| `undeclared` | The IDs no carried version declares, in the same shape. Omitted when there are none. |
+| `undeclared` | The IDs no carried version writes, in the same shape. Omitted when there are none. |
 | `conflicts` | One `{floor, ids}` per floor the build is held to that lies above `max` and at or below the newest version the pack carries, in source order: `floor` as [the `buildable targets` row](#why-the-list-is-empty) shapes one, and `ids` as `{id, last_declared, line, col}`, the earliest `last_declared` first. Omitted when there are none. |
 
 ### The `edition portability` row

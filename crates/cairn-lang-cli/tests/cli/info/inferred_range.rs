@@ -76,15 +76,13 @@ fn stonebrick_refusals(at: &str) -> String {
     for version in ["1.21.40", "1.21.60", "1.26.60"] {
         write!(
             refusals,
-            "note: bedrock {version} refuses this source\n\
-             s.crn:{at}: error[E_UNKNOWN_ID]: `minecraft:stonebrick` is not a block in \
-             `bedrock {version}`\n  \
-             note: `bedrock {version}` spells this block `minecraft:stone_bricks`, \
+            "note: bedrock {version} refuses this source\ns.crn:{at}: error[E_UNKNOWN_ID]: \
+             `minecraft:stonebrick` is not a block in `bedrock {version}`\n  note: `bedrock \
+             {version}` spells this block `minecraft:stone_bricks`, \
              `minecraft:chiseled_stone_bricks`, `minecraft:cracked_stone_bricks`, \
-             `minecraft:mossy_stone_bricks`, per the registry pack's alias table\n  \
-             note: the last target that declares `minecraft:stonebrick` is bedrock 1.21.0: \
-             build with `--target 1.21.0` or another target that declares it, or pick a block \
-             `bedrock {version}` has\n"
+             `minecraft:mossy_stone_bricks`, per the registry pack's alias table\n  note: the last \
+             target that writes `minecraft:stonebrick` is bedrock 1.21.0: build with `--target \
+             1.21.0` or another target that writes it, or pick a block `bedrock {version}` has\n"
         )
         .expect("writing to a String cannot fail");
     }
@@ -96,14 +94,13 @@ fn stonebrick_refusals(at: &str) -> String {
 fn stonebrick_conflict(at: &str) -> String {
     format!(
         "note: s.crn:1:1: bedrock 1.21.0 is below the `bedrock version>=1.21.40` this file \
-         declares\n\
-         note: s.crn:{at}: bedrock's inferred range ends at 1.21.0, the last bedrock target that \
-         declares `minecraft:stonebrick`\n\
-         error[E_REQUIRES_CONFLICT]: s.crn:1:1: this file requires bedrock version>=1.21.40, but \
-         no bedrock target it admits declares `minecraft:stonebrick`, which this build paints.\n  \
-         note: s.crn:{at}: `minecraft:stonebrick` is last declared at bedrock 1.21.0\n  \
-         fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` \
-         with a block a bedrock target at or above 1.21.40 declares\n"
+         declares\nnote: s.crn:{at}: bedrock's inferred range ends at 1.21.0, the last bedrock \
+         target that writes `minecraft:stonebrick`\nerror[E_REQUIRES_CONFLICT]: s.crn:1:1: this \
+         file requires bedrock version>=1.21.40, but no bedrock target it admits writes \
+         `minecraft:stonebrick`, which this build paints.\n  note: s.crn:{at}: the last bedrock \
+         target that writes `minecraft:stonebrick` is 1.21.0\n  fix: lower the `@requires` floor \
+         to 1.21.0 or below, or replace `minecraft:stonebrick` with a block a bedrock target at or \
+         above 1.21.40 writes\n"
     )
 }
 
@@ -131,10 +128,26 @@ fn an_id_a_later_version_adds_starts_the_range_there() {
     assert_eq!(
         range_notes(&fixture, &run),
         [
-            "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target \
-             that declares `minecraft:pale_moss_block`",
+            "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target that \
+             writes `minecraft:pale_moss_block`",
             "note: s.crn:2:17: bedrock's inferred range starts at 1.21.60, the first bedrock \
-             target that declares `minecraft:pale_moss_block`",
+             target that writes `minecraft:pale_moss_block`",
+        ],
+    );
+}
+
+/// Bedrock 1.21.40's palette lists `skeleton_skull`, but its state map has no form for it there.
+#[test]
+fn a_bedrock_id_its_state_map_has_no_form_for_starts_the_range_where_it_has_one() {
+    let fixture = Fixture::new(&painting("skeleton_skull", "cobblestone"));
+    let run = info(&fixture, "bedrock", &[]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(inferred_row(&run), "Bedrock: 1.21.60 .. latest");
+    assert_eq!(
+        range_notes(&fixture, &run),
+        [
+            "note: s.crn:2:17: bedrock's inferred range starts at 1.21.60, the first bedrock \
+             target that writes `minecraft:skeleton_skull`"
         ],
     );
 }
@@ -150,7 +163,7 @@ fn an_id_a_later_version_drops_ends_the_range_there() {
         range_notes(&fixture, &run),
         [
             "note: s.crn:3:16: bedrock's inferred range ends at 1.21.0, the last bedrock target \
-             that declares `minecraft:stonebrick`"
+             that writes `minecraft:stonebrick`"
         ],
     );
 }
@@ -179,7 +192,7 @@ fn the_latest_start_bounds_the_range() {
         range_notes(&fixture, &run),
         [
             "note: s.crn:3:16: java's inferred range starts at 26.3, the first java target that \
-          declares `minecraft:leaf_litter`"
+             writes `minecraft:leaf_litter`"
         ],
     );
 }
@@ -194,9 +207,9 @@ fn edges_that_cross_leave_no_range() {
         range_notes(&fixture, &run),
         [
             "note: s.crn:2:17: bedrock's inferred range starts at 1.21.60, the first bedrock \
-             target that declares `minecraft:pale_moss_block`",
+             target that writes `minecraft:pale_moss_block`",
             "note: s.crn:3:16: bedrock's inferred range ends at 1.21.0, the last bedrock target \
-             that declares `minecraft:stonebrick`",
+             that writes `minecraft:stonebrick`",
             "note: bedrock has no inferred range: it would start at 1.21.60 and end at 1.21.0",
         ],
     );
@@ -211,8 +224,8 @@ fn an_id_no_carried_version_declares_leaves_no_range() {
     assert_eq!(
         range_notes(&fixture, &run),
         [
-            "note: s.crn:3:16: java has no inferred range: no java target declares \
-          `minecraft:no_such_block`"
+            "note: s.crn:3:16: java has no inferred range: no java target writes \
+             `minecraft:no_such_block`"
         ],
     );
 }
@@ -235,7 +248,7 @@ fn a_block_only_the_other_edition_has_leaves_no_range() {
     assert_eq!(
         range_notes(&fixture, &run),
         [
-            "note: s.crn:3:16: bedrock has no inferred range: no bedrock target declares \
+            "note: s.crn:3:16: bedrock has no inferred range: no bedrock target writes \
              `minecraft:test_block`"
         ],
     );
@@ -260,14 +273,14 @@ fn two_ids_that_set_one_edge_are_each_named() {
     assert_eq!(
         range_notes(&fixture, &run),
         [
-            "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target \
-             that declares `minecraft:pale_moss_block`",
-            "note: s.crn:3:16: java's inferred range starts at 1.21.4, the first java target \
-             that declares `minecraft:pale_oak_planks`",
+            "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target that \
+             writes `minecraft:pale_moss_block`",
+            "note: s.crn:3:16: java's inferred range starts at 1.21.4, the first java target that \
+             writes `minecraft:pale_oak_planks`",
             "note: s.crn:2:17: bedrock's inferred range starts at 1.21.60, the first bedrock \
-             target that declares `minecraft:pale_moss_block`",
+             target that writes `minecraft:pale_moss_block`",
             "note: s.crn:3:16: bedrock's inferred range starts at 1.21.60, the first bedrock \
-             target that declares `minecraft:pale_oak_planks`",
+             target that writes `minecraft:pale_oak_planks`",
         ],
     );
 }
@@ -287,8 +300,8 @@ fn each_edition_counts_the_ids_its_own_theme_variant_paints() {
     assert_eq!(
         range_notes(&fixture, &run),
         [
-            "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target \
-             that declares `minecraft:pale_moss_block`"
+            "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target that \
+             writes `minecraft:pale_moss_block`"
         ],
     );
 }
@@ -303,7 +316,7 @@ fn an_id_painted_twice_is_named_once_where_the_source_first_names_it() {
         range_notes(&fixture, &run),
         [
             "note: s.crn:2:17: java's inferred range starts at 1.21.4, the first java target that \
-          declares `minecraft:pale_moss_block`"
+             writes `minecraft:pale_moss_block`"
         ],
     );
 }
