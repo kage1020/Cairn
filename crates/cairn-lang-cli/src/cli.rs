@@ -709,8 +709,9 @@ pub(crate) enum DiffFormat {
 
 #[derive(Copy, Clone, ValueEnum)]
 pub(crate) enum LowerFormat {
-    /// Per-structure ASCII Y-slice plus a palette listing and the address of each member that
-    /// built a cell (default; easiest way to eyeball whether the walls came out right).
+    /// Per-structure ASCII Y-slice, each palette entry drawn with a glyph of its own, plus a
+    /// palette listing and the address of each member that built a cell (default; easiest way
+    /// to eyeball whether the walls came out right).
     Ascii,
     /// Pretty JSON serialisation of `BlockArrayIr`, for tools.
     Json,
