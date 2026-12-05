@@ -378,7 +378,7 @@ fn a_ripple_in_the_ring_of_a_roof_overhang_names_a_negative_coordinate() {
         vec![
             "first at -1,4,-1 of `struct::s`, which holds `minecraft:cobblestone` as written and \
              none of its blocks with the edits",
-            "this edit changes a member of the same body",
+            "this edit sets a key of a member of the same body",
             &advice,
         ],
     )];
