@@ -29,8 +29,9 @@ impl Stream {
     }
 }
 
-/// Whether the command has put the files it writes in place.
-static COMMITTED: AtomicBool = AtomicBool::new(false);
+/// Whether the command put its files in place while stdout still took its lines, so a stdout
+/// that fails after that keeps the exit code.
+static STDOUT_EXEMPT: AtomicBool = AtomicBool::new(false);
 
 /// The body of [`outln!`] and [`errln!`].
 pub(crate) fn line(stream: Stream, line: fmt::Arguments<'_>) {
@@ -53,40 +54,59 @@ pub(crate) fn line(stream: Stream, line: fmt::Arguments<'_>) {
 ///
 /// Any other error the write meets.
 fn write_line(out: &mut impl io::Write, line: fmt::Arguments<'_>) -> io::Result<()> {
-    match writeln!(out, "{line}") {
+    past_gone_reader(writeln!(out, "{line}"))
+}
+
+/// `written`, with a write to a reader that had gone taken as done.
+fn past_gone_reader(written: io::Result<()>) -> io::Result<()> {
+    match written {
         Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         written => written,
     }
 }
 
-/// Record that the command's files are in place, so a stream that fails afterwards loses only the
-/// report of them.
-pub(crate) fn committed() {
-    COMMITTED.store(true, Ordering::Relaxed);
+/// Print clap's help, version or usage message `err` on the stream clap picks, returning the exit
+/// code clap gives it.
+pub(crate) fn parse_message(err: &clap::Error) -> ExitCode {
+    let stream = if err.use_stderr() {
+        Stream::Stderr
+    } else {
+        Stream::Stdout
+    };
+    if let Err(failed) = past_gone_reader(err.print()) {
+        let _ = stream.failure().set(failed);
+    }
+    ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(2))
 }
 
-/// The exit code `code` becomes once every line is out: 1 in place of 0 when a stream failed and
-/// the command put no files in place, with the failure reported while stderr takes it.
-pub(crate) fn finish(code: ExitCode) -> ExitCode {
-    match io::stdout().lock().flush() {
-        Err(err) if err.kind() != io::ErrorKind::BrokenPipe => {
-            let _ = Stream::Stdout.failure().set(err);
-        }
-        _ => {}
+/// Record that the command's files are in place, after which a stdout that fails keeps the exit
+/// code, unless it had already failed.
+pub(crate) fn committed() {
+    if Stream::Stdout.failure().get().is_none() {
+        STDOUT_EXEMPT.store(true, Ordering::Relaxed);
     }
-    let committed = COMMITTED.load(Ordering::Relaxed);
-    if let Some(err) = Stream::Stdout.failure().get() {
-        if committed {
+}
+
+/// The exit code `code` becomes once every line is out: 1 in place of 0 when stderr failed, or
+/// stdout did before the command put its files in place, with the failure reported while stderr
+/// takes it.
+pub(crate) fn finish(code: ExitCode) -> ExitCode {
+    if let Err(err) = past_gone_reader(io::stdout().lock().flush()) {
+        let _ = Stream::Stdout.failure().set(err);
+    }
+    let exempt = STDOUT_EXEMPT.load(Ordering::Relaxed);
+    let stdout = Stream::Stdout.failure().get();
+    if let Some(err) = stdout {
+        if exempt {
             errln!("warning: writing to stdout failed: {err}");
             errln!("  note: the files were written; only the lines naming them were lost");
         } else {
             errln!("error: writing to stdout failed: {err}");
+            errln!("  fix: send stdout somewhere that takes writes, and run again");
         }
     }
-    let failed = [Stream::Stdout, Stream::Stderr]
-        .iter()
-        .any(|stream| stream.failure().get().is_some());
-    if failed && !committed && code == ExitCode::SUCCESS {
+    let failed = Stream::Stderr.failure().get().is_some() || (stdout.is_some() && !exempt);
+    if failed && code == ExitCode::SUCCESS {
         ExitCode::from(1)
     } else {
         code

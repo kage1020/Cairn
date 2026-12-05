@@ -47,7 +47,11 @@ use commands::parse::run_parse;
 use commands::synth::run_synth;
 
 fn main() -> ExitCode {
-    output::finish(run(Cli::parse()))
+    let code = match Cli::try_parse() {
+        Ok(cli) => run(cli),
+        Err(err) => output::parse_message(&err),
+    };
+    output::finish(code)
 }
 
 /// The exit code of the command `cli` names, before its output is flushed.
