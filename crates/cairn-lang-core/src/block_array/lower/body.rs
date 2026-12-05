@@ -184,15 +184,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         array: &array,
         overhang,
     };
-    target_findings(
-        &built,
-        &flattened,
-        &placed,
-        scope,
-        registry,
-        raised,
-        diagnostics,
-    );
+    target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
 
     Some(LoweredBody {
         array,
@@ -220,25 +212,25 @@ fn kept_entities(
     placed
 }
 
-/// The findings a pinned target's `registry` gives on `built` and on the entities `placed` of the
-/// members `flattened`, none with no target: the constraint checks only when `scope` refuses none
-/// of those members and nothing raised since `raised` is an error.
+/// The findings the pinned target of `ctx` gives on `built` and on the entities `placed` of the
+/// members `flattened`, none with no target: the constraint checks only when the scope of `ctx`
+/// refuses none of those members and nothing raised since `raised` is an error.
 fn target_findings(
     built: &Built<'_>,
     flattened: &[(u32, &Member)],
     placed: &[(u32, Entity)],
-    scope: Option<&ScopeResolution>,
-    registry: Option<&dyn TargetRegistry>,
+    ctx: &StructCtx<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let Some(registry) = registry else {
+    let Some(registry) = ctx.registry else {
         return;
     };
     diagnostics.extend(state_findings(built.members, registry));
-    let refused = flattened
-        .iter()
-        .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
+    let refused = flattened.iter().any(|(_, member)| {
+        ctx.scope
+            .is_some_and(|scope| scope.refuses(member.span.start))
+    });
     // A member an error refuses may paint nothing, and no block of the body is judged against the
     // air it leaves.
     if !refused
