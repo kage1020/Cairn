@@ -335,6 +335,46 @@ fn a_version_without_a_data_version_is_refused() {
         matches!(err, SchemReadError::UnsupportedVersion { version: 1 }),
         "got {err:?}"
     );
+    assert_eq!(
+        err.to_string(),
+        "Sponge Schematic `Version` 1 is not one this reader reads (2 or 3); version 1 has no \
+         `DataVersion`"
+    );
+}
+
+#[test]
+fn a_version_below_any_sponge_version_is_refused_with_no_reason_of_another() {
+    let refused: Vec<String> = [0, -1]
+        .into_iter()
+        .map(|version| {
+            let mut schematic = air_v3();
+            schematic.insert("Version", Tag::Int(version));
+            read_error(&v3_bytes(schematic)).to_string()
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            "Sponge Schematic `Version` 0 is not one this reader reads (2 or 3)",
+            "Sponge Schematic `Version` -1 is not one this reader reads (2 or 3)",
+        ]
+    );
+}
+
+#[test]
+fn a_version_newer_than_the_reader_says_a_newer_cairn_may_read_it() {
+    let mut schematic = air_v3();
+    schematic.insert("Version", Tag::Int(4));
+    let err = read_error(&v3_bytes(schematic));
+    assert!(
+        matches!(err, SchemReadError::UnsupportedVersion { version: 4 }),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "Sponge Schematic `Version` 4 is newer than this reader reads (2 or 3); a newer `cairn` \
+         may read it"
+    );
 }
 
 #[test]

@@ -41,13 +41,24 @@ fn default_mut(root: &mut Compound) -> &mut Compound {
     }
 }
 
-fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
+fn block_palette_mut(root: &mut Compound) -> &mut List {
+    match default_mut(root).entries.get_mut("block_palette") {
+        Some(Tag::List(entries)) => entries,
+        other => panic!("`block_palette` is not a list: {other:?}"),
+    }
+}
+
+fn layers_mut(root: &mut Compound) -> &mut List {
     match structure_mut(root).entries.get_mut("block_indices") {
-        Some(Tag::List(layers)) => match &mut layers.items[layer] {
-            Tag::List(items) => &mut items.items,
-            other => panic!("a layer is not a list: {other:?}"),
-        },
+        Some(Tag::List(layers)) => layers,
         other => panic!("`block_indices` is not a list: {other:?}"),
+    }
+}
+
+fn layer_mut(root: &mut Compound, layer: usize) -> &mut Vec<Tag> {
+    match &mut layers_mut(root).items[layer] {
+        Tag::List(items) => &mut items.items,
+        other => panic!("a layer is not a list: {other:?}"),
     }
 }
 
@@ -187,24 +198,56 @@ fn a_layer_or_index_the_structure_cannot_hold_is_refused() {
     layer_mut(&mut short, 1).push(Tag::Int(-1));
     let mut past = one_stone();
     layer_mut(&mut past, 0)[0] = Tag::Int(5);
-    let mut version = one_stone();
-    version.insert("format_version", Tag::Int(2));
+    let mut below = one_stone();
+    layer_mut(&mut below, 1)[0] = Tag::Int(-2);
+    let palette_of = |len: usize| {
+        let mut root = one_stone();
+        let entries = block_palette_mut(&mut root);
+        entries.items.truncate(len);
+        if entries.items.is_empty() {
+            *entries = List::empty();
+        }
+        root
+    };
+    let format_version = |version: i32| {
+        let mut root = one_stone();
+        root.insert("format_version", Tag::Int(version));
+        root
+    };
     let mut huge = one_stone();
     huge.insert("size", Tag::List(List::of_ints([300, 300, 300])));
-    let refused: Vec<String> = [short, past, version, huge]
-        .iter()
-        .map(|root| {
-            read_mcstructure(bytes(root).as_slice())
-                .expect_err("refused")
-                .to_string()
-        })
-        .collect();
+    let refused: Vec<String> = [
+        short,
+        past,
+        below,
+        palette_of(1),
+        palette_of(0),
+        format_version(2),
+        format_version(0),
+        huge,
+    ]
+    .iter()
+    .map(|root| {
+        read_mcstructure(bytes(root).as_slice())
+            .expect_err("refused")
+            .to_string()
+    })
+    .collect();
     assert_eq!(
         refused,
         [
             "`block_indices[1]` holds 2 indices; the structure's voxels need 1",
-            "`block_indices[0]` has palette index 5 at voxel 0, past the palette's 2 entries",
-            "`.mcstructure` `format_version` 2 is not one this reader reads (1)",
+            "`block_indices[0]` has palette index 5 at voxel 0, past the palette's end; an index \
+             is -1, a structure void, or 0 to 1, one of the palette's 2 entries",
+            "`block_indices[1]` has palette index -2 at voxel 0, below -1; an index is -1, a \
+             structure void, or 0 to 1, one of the palette's 2 entries",
+            "`block_indices[0]` has palette index 1 at voxel 0, past the palette's end; an index \
+             is -1, a structure void, or 0, the palette's one entry",
+            "`block_indices[0]` has palette index 1 at voxel 0, past the palette's end; the \
+             palette is empty, so an index is -1, a structure void",
+            "`.mcstructure` `format_version` 2 is newer than this reader reads (1); a newer \
+             `cairn` may read it",
+            "`.mcstructure` `format_version` 0 is not one this reader reads (1)",
             "the structure holds 27000000 voxels, past the 16777216 a block array may hold",
         ]
     );
@@ -221,12 +264,7 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         .entries
         .shift_remove("palette");
     let mut one_layer = one_stone();
-    if let Some(Tag::List(layers)) = structure_mut(&mut one_layer)
-        .entries
-        .get_mut("block_indices")
-    {
-        layers.items.pop();
-    }
+    layers_mut(&mut one_layer).items.pop();
     let mut nameless = one_stone();
     let mut entry = Compound::new();
     entry.insert("states", Tag::Compound(Compound::new()));
