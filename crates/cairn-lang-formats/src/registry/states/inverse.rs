@@ -4,11 +4,13 @@
 use cairn_lang_core::block_array::BlockState;
 use indexmap::IndexMap;
 
-use super::{Family, Rule, VersionStates, WATER_LAYER_STATE};
+use super::{
+    BedrockForm, Family, Rule, StateRefusal, Unresolved, VersionStates, WATER_LAYER_STATE,
+};
 use crate::registry::blocks::StateValue;
 
 /// The most combinations of the values its states read that a family is searched over.
-const MOST_COMBINATIONS: usize = 1 << 16;
+pub(crate) const MOST_COMBINATIONS: usize = 1 << 16;
 
 /// The most properties a line leaves out whose every set is tried as the needed ones; past it, the
 /// first `1 << MOST_SEARCHED` sets are, then all of them (`spec/ecosystem-interop` "What an import
@@ -34,29 +36,73 @@ pub struct CanonicalSpelling {
     pub waterlogged: bool,
 }
 
+/// Why [`VersionStates::canonical_spelling`] finds no canonical state for a Bedrock entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NoCanonicalSpelling {
+    /// No state of a Java block mapped onto the id is written as the entry by a line spelled with
+    /// an id the target declares, nor, with none mapped, is the id alone.
+    NoState,
+    /// The values a Java block mapped onto the id reads its Bedrock states from take more
+    /// combinations than are searched, so whether one of its states is the entry is not known.
+    Unsearched {
+        /// The Java block.
+        java: String,
+    },
+    /// The target declares none of the ids that would spell the entry: those of a Java block mapped
+    /// onto the id with a state whose Bedrock states are the entry's, or, with none mapped, the id.
+    Undeclared {
+        /// One or two ids, a mapped Java block's before the entry's own.
+        ids: Vec<String>,
+    },
+    /// A state of `java`, a Java block mapped onto the id, has the entry's Bedrock states, but the
+    /// target does not declare `java`, and `line`, that state spelled with the entry's id, is not
+    /// written as the entry.
+    JavaUndeclared {
+        /// The Java block.
+        java: String,
+        /// The state, with every property of `java`, spelled with the entry's id.
+        line: Box<BlockState>,
+        /// The entry `line` is written as instead, or why the map refuses it.
+        written: Box<Result<BedrockForm, StateRefusal>>,
+    },
+    /// The map refuses the id alone, which no Java block is mapped onto.
+    Refused(StateRefusal),
+}
+
 impl VersionStates<'_> {
     /// The canonical state that writes the Bedrock block `id` with `states` here, its
     /// `waterlogged` set by `water` where its block has one, spelled with an id `declares` takes:
     /// of the states the map writes so, the one with the fewest properties off their default.
-    /// `None` when no state is written as the entry.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// [`NoCanonicalSpelling`] when there is none, with why.
     pub fn canonical_spelling(
         &self,
         id: &str,
         states: &[(String, StateValue)],
         water: bool,
         declares: impl Fn(&str) -> bool,
-    ) -> Option<CanonicalSpelling> {
-        let forms = self.map.onto.get(id).map_or(&[][..], Vec::as_slice);
-        let mut found: Vec<(usize, &str, &Family, IndexMap<String, String>)> = forms
-            .iter()
-            .filter_map(|(java, at)| {
-                let family = self.family(*at);
-                let (off, full) = closest(family, states, water)?;
-                Some((off, java.as_str(), family, full))
-            })
-            .collect();
+    ) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
+        let Some(forms) = self.map.onto.get(id) else {
+            return self.spelled_alone(id, states, declares);
+        };
+        let mut found: Vec<(usize, &str, &Family, IndexMap<String, String>)> = Vec::new();
+        let mut unsearched = None;
+        for (java, at) in forms {
+            let family = self.family(*at);
+            match closest(family, states, water) {
+                Nearest::Found(off, full) => found.push((off, java.as_str(), family, full)),
+                Nearest::Unsearched => {
+                    unsearched.get_or_insert_with(|| java.clone());
+                }
+                Nearest::NoState => {}
+            }
+        }
         found.sort_by_key(|(off, ..)| *off);
+        // Why the nearest state found is not written, which outweighs a family not searched.
+        let mut declined = None;
         // With the water layer it is written with, when `line` is written as the entry.
         let written_as = |line: &BlockState| {
             let form = self.resolve_here(line).ok()?;
@@ -67,12 +113,19 @@ impl VersionStates<'_> {
             properties,
         };
         for (_, java, family, full) in found {
-            let ids: Vec<&str> = [java, id]
+            let spelling: Vec<&str> = [java, id]
                 .into_iter()
                 .take(if java == id { 1 } else { 2 })
+                .collect();
+            let ids: Vec<&str> = spelling
+                .iter()
+                .copied()
                 .filter(|spelled| declares(spelled))
                 .collect();
             if ids.is_empty() {
+                declined.get_or_insert_with(|| NoCanonicalSpelling::Undeclared {
+                    ids: spelling.iter().map(|&s| s.to_owned()).collect(),
+                });
                 continue;
             }
             let unread = unread(family);
@@ -98,7 +151,7 @@ impl VersionStates<'_> {
                     let Some(waterlogged) = written_as(&line(spelled, properties.clone())) else {
                         continue;
                     };
-                    return Some(CanonicalSpelling {
+                    return Ok(CanonicalSpelling {
                         state: line(spelled, full),
                         defaults: family.defaults.clone(),
                         unread,
@@ -107,13 +160,43 @@ impl VersionStates<'_> {
                     });
                 }
             }
+            if java != id && !ids.contains(&java) {
+                let respelled = line(id, full);
+                let written = Box::new(self.resolve_here(&respelled).map_err(Unresolved::here));
+                declined.get_or_insert(NoCanonicalSpelling::JavaUndeclared {
+                    java: java.to_owned(),
+                    line: Box::new(respelled),
+                    written,
+                });
+            }
         }
-        if !forms.is_empty() || !declares(id) {
-            return None;
+        Err(declined.unwrap_or_else(|| match unsearched {
+            Some(java) => NoCanonicalSpelling::Unsearched { java },
+            None => NoCanonicalSpelling::NoState,
+        }))
+    }
+
+    /// The canonical state of the Bedrock block `id` with `states`, which no Java block is mapped
+    /// onto: `id` alone, where `declares` takes it and the map writes it as the entry.
+    fn spelled_alone(
+        &self,
+        id: &str,
+        states: &[(String, StateValue)],
+        declares: impl Fn(&str) -> bool,
+    ) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
+        if !declares(id) {
+            return Err(NoCanonicalSpelling::Undeclared {
+                ids: vec![id.to_owned()],
+            });
         }
         let bare = BlockState::bare(id);
-        let form = self.resolve_here(&bare).ok()?;
-        (form.id == id && same(&form.states, states)).then(|| CanonicalSpelling {
+        let form = self
+            .resolve_here(&bare)
+            .map_err(|unresolved| NoCanonicalSpelling::Refused(unresolved.here()))?;
+        if form.id != id || !same(&form.states, states) {
+            return Err(NoCanonicalSpelling::NoState);
+        }
+        Ok(CanonicalSpelling {
             state: bare,
             defaults: IndexMap::new(),
             unread: Vec::new(),
@@ -123,13 +206,19 @@ impl VersionStates<'_> {
     }
 }
 
+/// What [`closest`] finds of a family.
+enum Nearest {
+    /// The whole state nearest its defaults, with how many properties are off them.
+    Found(usize, IndexMap<String, String>),
+    /// No whole state.
+    NoState,
+    /// Not searched, its values taking more than [`MOST_COMBINATIONS`] combinations.
+    Unsearched,
+}
+
 /// Of `family`'s whole states whose Bedrock states are `states`, the one with the fewest
 /// properties off their default, with that count.
-fn closest(
-    family: &Family,
-    states: &[(String, StateValue)],
-    water: bool,
-) -> Option<(usize, IndexMap<String, String>)> {
+fn closest(family: &Family, states: &[(String, StateValue)], water: bool) -> Nearest {
     // A property the family holds only off its block's default, as an unlit torch's `lit`, is
     // one of the values it holds.
     let mut base: IndexMap<String, String> = family
@@ -152,15 +241,15 @@ fn closest(
         }
     }
     let read = read_keys(family);
-    read.iter()
-        .try_fold(1_usize, |n, key| n.checked_mul(family.java[*key].len()))
-        .filter(|&n| n <= MOST_COMBINATIONS)?;
     let mut checks: Vec<Vec<Check<'_>>> = vec![Vec::new(); read.len()];
     for (name, rule) in &family.states {
-        let wanted = states
+        let Some(wanted) = states
             .iter()
             .find(|(state, _)| state == name)
-            .map(|(_, v)| v)?;
+            .map(|(_, v)| v)
+        else {
+            return Nearest::NoState;
+        };
         let first = match rule {
             Rule::Lookup { reads, .. } => {
                 read.iter().position(|key| reads.iter().any(|r| r == key))
@@ -170,11 +259,17 @@ fn closest(
         match first {
             Some(first) => checks[first].push(Check { rule, wanted }),
             None if rule.value(&base) == Some(wanted) => {}
-            None => return None,
+            None => return Nearest::NoState,
         }
     }
     if family.states.len() != states.len() {
-        return None;
+        return Nearest::NoState;
+    }
+    let combinations = read
+        .iter()
+        .try_fold(1_usize, |n, key| n.checked_mul(family.java[*key].len()));
+    if combinations.is_none_or(|n| n > MOST_COMBINATIONS) {
+        return Nearest::Unsearched;
     }
     let mut search = Search {
         family,
@@ -184,7 +279,9 @@ fn closest(
         best: None,
     };
     search.set(read.len(), 0);
-    search.best
+    search
+        .best
+        .map_or(Nearest::NoState, |(off, full)| Nearest::Found(off, full))
 }
 
 /// A search for a family's whole state nearest its defaults whose Bedrock states are given; among
