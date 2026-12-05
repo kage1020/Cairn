@@ -441,12 +441,13 @@ member's line carries a note at each edit that set a key of that member
 written and compares them member by member. It leaves out the members an edit selects and those
 under them, which move with them, and every cell one of them holds in either build
 ([§9.2](/spec/components-editing-sites/#92-editing-model)). One finding names one member of one
-structure, the first cell where it changed, and the edits that set a key of a member of that body.
-Which ripples a command reports follows what its lowering derives. `cairn compile`, `cairn lower`,
-`cairn info`, `cairn synth` from its `edition` stage on, and `cairn check --edition E --target V`
-read the blocks beside a member from a registry pack, so a chest's pairing or a pane's sides count.
-A `cairn check` with no `--target`, and the language server, derive no connection, so they report a
-ripple only in where a member's blocks stand, such as the roof that taller walls lift.
+structure, the first cell where it changed ([Naming a cell](#naming-a-cell)), and the edits that
+set a key of a member of that body. Which ripples a command reports follows what its lowering
+derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from its `edition` stage on,
+and `cairn check --edition E --target V` read the blocks beside a member from a registry pack, so a
+chest's pairing or a pane's sides count. A `cairn check` with no `--target`, and the language
+server, derive no connection, so they report a ripple only in where a member's blocks stand, such
+as the roof that taller walls lift.
 
 ### Sites and placements
 
@@ -785,9 +786,8 @@ judged as they would be alone.
 Each check reports a member once, at its line, however many of its blocks fail it. The message
 names the block and its cell, and the neighbour it fails against, air or a block; for a member with
 more than one, it gives their count and names the first its `resolved_state` records. A cell is
-written as the member's `at=` would write it, counted from the corner of the struct's interior, so
-one in an overhang's ring has a negative coordinate. `W_WATER_SPILL` counts the cells of air the
-water reaches, each once, and names the first.
+written as a member's `at=` would write it ([Naming a cell](#naming-a-cell)). `W_WATER_SPILL`
+counts the cells of air the water reaches, each once, and names the first.
 
 ### Truth tables
 
@@ -969,6 +969,17 @@ there alone, since the source has no literal to correct.
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
 reference, a token and a block id print no such list.
+
+### Naming a cell
+
+A finding of block-array lowering that names a cell of the array a `struct` or `place` body lowers
+to writes it as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted
+from the low corner of the `size=` footprint and `y` up from the base plane
+([§5.1.1](/spec/syntax/#511-literals-and-separators)). The largest `overhang=` of the body's roofs
+widens the array by that many cells past each side of the footprint along x and z, and the array
+counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
+outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
+and `W_EDIT_RIPPLE` both name cells this way.
 
 ## 11.2 Machine-readable payload
 
