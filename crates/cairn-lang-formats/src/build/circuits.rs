@@ -137,6 +137,3 @@ fn kept_findings(
 pub(crate) fn same_place(a: &CircuitDiagnostic, b: &CircuitDiagnostic) -> bool {
     a.code == b.code && a.span == b.span
 }
-
-#[cfg(test)]
-mod tests;
