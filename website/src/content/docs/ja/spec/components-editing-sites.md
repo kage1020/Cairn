@@ -267,7 +267,7 @@ N + y … N + y + size.h - 1 のすべての段が 1 つの層の中にある  #
 - 直線の L 字のすべてのセルが配置と重なり、帯が空気だけになる。
 - 2 つのポートの段が違う。
 
-このとき `cairn compile` は、スコープを失ったときと同じく `E_PARTIAL_BUILD` でビルドを拒否し、`cairn check --edition E --target V` も同じく拒否します ([Lint](/ja/spec/lint/))。`--target` を付けない `cairn check` は、失った原因となる指摘のうちターゲットを必要としないものは報告しますが、失ったこと自体は報告しません ([Lint §11.3](/ja/spec/lint/#113-エラーと警告の区分))。失った通路は、`site::SITE::FROM ↔ TO` という名前と、行に書いたとおりのポートで示します。
+このとき出荷済みのターゲットでは、`cairn compile` は、スコープを失ったときと同じく `E_PARTIAL_BUILD` でビルドを拒否し、`cairn check --edition E --target V` も同じく拒否します ([Lint](/ja/spec/lint/))。`--target` を付けない `cairn check` は、失った原因となる指摘のうちターゲットを必要としないものは報告しますが、失ったこと自体は報告しません ([Lint §11.3](/ja/spec/lint/#113-エラーと警告の区分))。失った通路は、`site::SITE::FROM ↔ TO` という名前と、行に書いたとおりのポートで示します。
 
 端点の `place` の行がそもそも解決できなかった場合 (`E_INCOMPLETE_PLACE`、`E_INVALID_PLACE_ID`、`E_INVALID_PLACE_ORIGIN`、`W_DEFERRED_PLACE` など) は、ここでいう損失には数えません。`connect` の行は `W_DEFERRED_CONNECT` とともに捨て ([Lint](/ja/spec/lint/))、ビルドは `place` を拒否したエラーによって拒否されます。
 

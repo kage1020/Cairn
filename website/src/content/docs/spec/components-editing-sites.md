@@ -552,10 +552,10 @@ A row that lays no block has lost a walkway the source asked for. That happens f
 - a straight L whose every cell overlaps a placement, which leaves the strip all air;
 - two ports on different rows.
 
-`cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for a lost scope, and
-`cairn check --edition E --target V` refuses with it too ([Lint](/spec/lint/)). A `cairn check`
-without `--target` reports the findings behind the loss that need no target, but not the loss
-itself ([Lint §11.3](/spec/lint/#113-error-vs-warning)). The loss is named
+At a shipped target, `cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for
+a lost scope, and `cairn check --edition E --target V` refuses with it too ([Lint](/spec/lint/)). A
+`cairn check` without `--target` reports the findings behind the loss that need no target, but not
+the loss itself ([Lint §11.3](/spec/lint/#113-error-vs-warning)). The loss is named
 `site::SITE::FROM ↔ TO`, with the ports as the row wrote them.
 
 An endpoint whose `place` row did not resolve at all (such as `E_INCOMPLETE_PLACE`,
