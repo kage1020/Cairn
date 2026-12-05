@@ -240,8 +240,8 @@ impl TargetRegistry for PackView<'_> {
             .position(|version| *version == pinned)?;
         let bare = BlockState::bare(id);
         // A version whose palette lists the id but whose map has no form for it refuses the block
-        // as `E_STATE_UNMAPPED`, so it is no target to offer.
-        let declares = |version: &&&str| {
+        // as `E_STATE_UNMAPPED`, so it does not write the id and is no target to offer.
+        let writes = |version: &&&str| {
             self.blocks
                 .ids_for(version)
                 .is_some_and(|ids| contains(ids, id))
@@ -252,8 +252,8 @@ impl TargetRegistry for PackView<'_> {
                         !matches!(map.resolve(&bare), Err(StateRefusal::Unmapped { .. }))
                     })
         };
-        let until = self.targetable[..at].iter().rev().find(declares);
-        let since = self.targetable[at + 1..].iter().find(declares);
+        let until = self.targetable[..at].iter().rev().find(writes);
+        let since = self.targetable[at + 1..].iter().find(writes);
         DeclaredElsewhere::new(
             self.edition,
             until.map(|version| (*version).to_owned()),

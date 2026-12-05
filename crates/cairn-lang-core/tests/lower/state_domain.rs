@@ -899,7 +899,7 @@ fn a_raw_blocks_id_and_states_are_checked_as_any_blocks_are() {
                 "`minecraft:stonee` is not a block in `test 2.0`",
                 vec![
                     "no block in `test 2.0` is near enough to suggest; compile against a target \
-                     that declares `minecraft:stonee`, or pick a block this one has",
+                     that writes `minecraft:stonee`, or pick a block this one has",
                 ],
             ),
         ],
@@ -953,7 +953,7 @@ fn a_raw_member_whose_cells_wait_is_still_checked_against_the_pinned_target() {
                 "`minecraft:stonee` is not a block in `test 2.0`",
                 vec![
                     "no block in `test 2.0` is near enough to suggest; compile against a target \
-                     that declares `minecraft:stonee`, or pick a block this one has",
+                     that writes `minecraft:stonee`, or pick a block this one has",
                 ],
             ),
         ],

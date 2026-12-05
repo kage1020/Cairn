@@ -1149,23 +1149,28 @@ fn block_tables_resolved_newest_first_are_refused() {
     );
 }
 
+/// A Bedrock manifest naming the data versions, materials and blocks, then `files`.
+fn bedrock_manifest(files: &str) -> String {
+    format!(
+        r#"{{
+        "schema_version": 1,
+        "edition": "bedrock",
+        "name": "test",
+        "description": "test",
+        "files": {{
+            "data_versions": "data_versions.json",
+            "materials": "materials.json",
+            "blocks": "blocks.json"{files}
+        }}
+    }}"#
+    )
+}
+
 /// A pack whose `blocks` declares an `oak_log` with a pillar axis at both versions.
 fn write_pack_with_states(tmp: &Path, files: &str, states_json: &str, sensitivity_json: &str) {
     write_full_pack(
         tmp,
-        &format!(
-            r#"{{
-            "schema_version": 1,
-            "edition": "bedrock",
-            "name": "test",
-            "description": "test",
-            "files": {{
-                "data_versions": "data_versions.json",
-                "materials": "materials.json",
-                "blocks": "blocks.json"{files}
-            }}
-        }}"#
-        ),
+        &bedrock_manifest(files),
         r#"{
         "schema_version": 3,
         "latest": "1.21.60",
@@ -1387,6 +1392,81 @@ fn an_untargetable_version_is_never_offered_for_an_id_it_declares() {
         pack.view(None).declared_elsewhere("minecraft:gone_block"),
         None
     );
+}
+
+#[test]
+fn a_bedrock_version_whose_map_refuses_an_id_its_palette_lists_does_not_write_it() {
+    let pack = bedrock_dir(|dir| {
+        write_full_pack(
+            dir,
+            &bedrock_manifest(BOTH_STATE_FILES),
+            r#"{
+            "schema_version": 3,
+            "latest": "1.21.60",
+            "versions": [
+                { "mc_version": "1.21.40", "data_version": 18163712, "block_version": 18163712 },
+                { "mc_version": "1.21.50", "data_version": 18166272, "block_version": 18166272 },
+                { "mc_version": "1.21.60", "data_version": 18168832, "block_version": 18168832 }
+            ]
+        }"#,
+            &one_material(r#"{ "token": "a.b", "block": "oak_planks" }"#),
+            r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.21.40", "blocks": { "oak_planks": {}, "x_block": {} } },
+            "diffs": [
+                {
+                    "mc_version": "1.21.50", "inherits": "1.21.40",
+                    "added": { "w_block": {}, "y_block": {}, "z_block": {} }
+                },
+                {
+                    "mc_version": "1.21.60", "inherits": "1.21.50",
+                    "removed": ["w_block", "x_block"]
+                }
+            ]
+        }"#,
+        );
+        let states = r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "refused": { "1.21.50": ["w_block", "x_block", "y_block"] },
+            "families": [
+                {
+                    "mc_versions": ["1.21.40"], "ids": ["x_block"],
+                    "java": {}, "defaults": {}, "states": {}
+                },
+                {
+                    "mc_versions": ["1.21.60"], "ids": ["y_block"],
+                    "java": {}, "defaults": {}, "states": {}
+                }
+            ]
+        }"#;
+        std::fs::write(dir.join("states.json"), states).expect("write states");
+        std::fs::write(dir.join("sensitivity.json"), NO_SENSITIVITY).expect("write sensitivity");
+    })
+    .expect("pack");
+    let oldest = pack.view(Some("1.21.40"));
+    let newest = pack.view(Some("1.21.60"));
+    let bedrock = |until: Option<&str>, since: Option<&str>| {
+        DeclaredElsewhere::new(
+            Edition::Bedrock,
+            until.map(str::to_owned),
+            since.map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        newest.declared_elsewhere("minecraft:x_block"),
+        bedrock(Some("1.21.40"), None),
+    );
+    assert_eq!(
+        oldest.declared_elsewhere("minecraft:y_block"),
+        bedrock(None, Some("1.21.60")),
+    );
+    assert_eq!(
+        oldest.declared_elsewhere("minecraft:z_block"),
+        bedrock(None, Some("1.21.50")),
+    );
+    assert_eq!(oldest.declared_elsewhere("minecraft:w_block"), None);
 }
 
 #[test]

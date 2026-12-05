@@ -80,7 +80,7 @@ pub struct Lowered {
     pub dropped_scopes: Vec<String>,
     /// The finding by which the source's floors refuse the target, which then pins no version.
     pub floor_refusal: Option<Diagnostic>,
-    /// `E_REQUIRES_CONFLICT` for each floor above the last version that declares some id the
+    /// `E_REQUIRES_CONFLICT` for each floor above the last version that writes some id the
     /// build paints, which refuses the build at every target.
     pub conflicts: Vec<RunLevelMessage>,
 }

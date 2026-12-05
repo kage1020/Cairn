@@ -218,17 +218,19 @@ fn a_floor_no_target_declaring_a_painted_block_clears_refuses_the_build_at_every
         line: Some(1),
         col: Some(1),
         primary: "this file requires bedrock version>=1.21.40, but no bedrock target it admits \
-                  declares `minecraft:stonebrick`, which this build paints."
+        writes `minecraft:stonebrick`, which this build paints."
             .to_owned(),
         notes: vec![
             RenderedNote {
                 line: Some(3),
                 col: Some(16),
-                message: "`minecraft:stonebrick` is last declared at bedrock 1.21.0".to_owned(),
+                message: "the last bedrock target that writes `minecraft:stonebrick` is \
+                1.21.0"
+                    .to_owned(),
             },
             note(
                 "fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-                 `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares",
+                 `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 writes",
             ),
         ],
     };

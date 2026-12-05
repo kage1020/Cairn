@@ -9,7 +9,7 @@ use crate::common::{assert_stream, cairn, compile, crn_examples, examples_dir};
 const UNKNOWN_ID: &str =
     "theme t:\n  slot floor -> @totally_not_a_block\nstruct s size=2x2\n  floor mat_slot=floor\n";
 
-/// A slot bound to an id Bedrock spells only from 1.21.40: 1.21.0 writes every head as `skull`.
+/// A slot bound to an id Bedrock writes only from 1.21.60: 1.21.0 writes every head as `skull`.
 const RENAMED_ID: &str =
     "theme t:\n  slot floor -> @skeleton_skull\nstruct s size=2x2\n  floor mat_slot=floor\n";
 

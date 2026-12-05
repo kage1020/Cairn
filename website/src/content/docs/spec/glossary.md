@@ -122,6 +122,10 @@ implementations and authors SHOULD use these exact spellings. The vocabulary is 
   roofs, walkways, and materials become a palette and an index array. `cairn compile`, `cairn lower`,
   `cairn info`, and `cairn check` all run it. See
   [architecture §3.1](/spec/architecture/#31-the-block-array-ir-is-the-universal-pivot).
+- **Writes (a version writes an ID).** Its block table declares the ID and, on Bedrock, its state
+  map has a form for the block. The versions that write an ID are the ones `E_UNKNOWN_ID` offers as
+  `--target` and the ones that bound the inferred range. See [versioning-editions
+  §10.4](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to).
 - **DataVersion.** Mojang's monotonically increasing integer key for a Java version. Cairn uses it
   as the canonical ordering key so the semver→date-based version transition does not break
   `since/until` or `@requires`. See
@@ -132,8 +136,8 @@ implementations and authors SHOULD use these exact spellings. The vocabulary is 
 - **`@cairn`.** Header declaring the **Cairn language version** the file was written against
   (CalVer `YYYY.M[.PATCH]`). Provenance only; optional.
 - **`@requires`.** A capability floor on the Minecraft target (e.g. `version>=1.20`). Hard error
-  on conflict with the inferred range: a floor above the last version that declares a block the
-  build paints, and at or below the newest version the pack carries, is `E_REQUIRES_CONFLICT`. A
+  on conflict with the inferred range: a floor above the last version that writes a block the build
+  paints, and at or below the newest version the pack carries, is `E_REQUIRES_CONFLICT`. A
   `cairn compile --target` below the floor is `E_VERSION_CAP`. See
   [versioning-editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 - **`@intended_targets`.** A hint about which Minecraft versions the file was designed for. Not a

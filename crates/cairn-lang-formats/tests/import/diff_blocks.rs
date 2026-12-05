@@ -300,11 +300,13 @@ const CONFLICT: &str = "@requires bedrock version>=1.21.40\ntheme t:\n  slot wal
 fn conflict_lines() -> Vec<String> {
     vec![
         "error[E_REQUIRES_CONFLICT]: s.crn:1:1: this file requires bedrock version>=1.21.40, but \
-         no bedrock target it admits declares `minecraft:stonebrick`, which this build paints."
+         no bedrock target it admits writes `minecraft:stonebrick`, which this build paints."
             .to_owned(),
-        "  note: s.crn:3:16: `minecraft:stonebrick` is last declared at bedrock 1.21.0".to_owned(),
+        "  note: s.crn:3:16: the last bedrock target that writes `minecraft:stonebrick` is \
+         1.21.0"
+            .to_owned(),
         "  fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` \
-         with a block a bedrock target at or above 1.21.40 declares"
+         with a block a bedrock target at or above 1.21.40 writes"
             .to_owned(),
     ]
 }
