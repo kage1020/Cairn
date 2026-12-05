@@ -111,6 +111,26 @@ fn an_input_no_repeater_lifts_far_enough_is_refused_at_the_tile_that_reads_it() 
     assert_eq!(out.scoped, ScopedCircuitLayout::default());
 }
 
+#[test]
+fn an_input_refused_in_five_layers_is_not_offered_a_deeper_void() {
+    let mut routed = routed(&LONG_WIRE.replace("void=3", "void=5"));
+    strand_beside(&mut routed, 0, |_| true);
+    let layout = &routed.scopes[0].ir;
+    let sink = layout.nets[0].sinks[0];
+    assert_eq!(
+        compile_delay(&routed).diagnostics,
+        [refused(
+            layout,
+            sink,
+            "struct=pass: the riser under this actuator reads `sig.a` at 0 and needs 2: the signal \
+             leaves its sensor's pad at 15 and runs over 23 blocks of dust, more than the 15 a \
+             signal runs, and no block of that dust is a spot where a buffer repeater fits",
+            "Fix: move the sensor that drives `sig.a` nearer this input or line it up with it, or \
+             widen the struct's `size=WxH`, so the wire has room for a buffer repeater",
+        )]
+    );
+}
+
 /// With the strand only near the riser, the buffer goes just past it, so the riser reads what is
 /// left of 15 over the blocks from the one the buffer drives.
 #[test]
