@@ -1,8 +1,10 @@
 //! `cairn diff-blocks`' library half: the document a lift compared at its structure's stamp
 //! gives, and which refusal ends a run that compares nothing.
 
+use cairn_lang_core::block_array::{BlockState, Dims};
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
+use cairn_lang_formats::bedrock_structure::frames_as_blocks;
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::render_findings;
 use cairn_lang_formats::build::run_level::{RunLevelKind, RunLevelMessage};
@@ -13,7 +15,10 @@ use cairn_lang_formats::import::{
 };
 use cairn_lang_formats::registry::builtin_pack;
 
-use crate::common::{admitted_versions, compile_source, examples, examples_dir, lower_source};
+use crate::common::{
+    admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
+    far_corner, ir_of, item_frame_at, litematic_bytes, lower_source,
+};
 
 /// A struct of stone, which every Java target declares.
 const STONE: &str = "theme t:\n  slot wall -> @stone\n\nstruct s size=2x2\n  floor mat_slot=wall\n  walls \
@@ -124,6 +129,95 @@ fn a_lift_is_compared_with_its_structure_at_the_stamp() {
     assert_eq!(
         document,
         serde_json::to_value(&compared.document).expect("serialises")
+    );
+}
+
+#[test]
+fn a_region_of_only_air_is_no_body_so_its_corner_does_not_move_the_regions_laid_as_one() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let stone = array_of(
+        "stone",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:stone"],
+        &[1],
+    );
+    let dirt = array_of("dirt", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"], &[1]);
+    let bytes = litematic_bytes(&[
+        ("Hollow", (0, 0, 0), &air),
+        ("Stone", (3, 0, 0), &stone),
+        ("Dirt", (5, 0, 0), &dirt),
+    ]);
+    let structure = decode_structure(bytes.as_slice(), ImportFormat::Litematic, "trio.litematic")
+        .expect("the file decodes");
+    let lift = "struct lift size=3x1\n  raw_block mat=minecraft:stone at=0,0,0\n  \
+                raw_block mat=minecraft:dirt at=2,0,0\n";
+    let run = diff_blocks(lift, &structure);
+    let document = json(&run, lift);
+    assert_eq!(
+        (
+            found(&run, lift),
+            &document["block_iou"],
+            &document["state_accuracy"]
+        ),
+        (Vec::new(), &serde_json::json!(1.0), &serde_json::json!(1.0))
+    );
+}
+
+#[test]
+fn a_lift_is_paired_with_a_structure_of_only_air_as_its_whole() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let bytes = litematic_bytes(&[("Hollow", (0, 0, 0), &air)]);
+    let structure = decode_structure(
+        bytes.as_slice(),
+        ImportFormat::Litematic,
+        "hollow.litematic",
+    )
+    .expect("the file decodes");
+    let lift = "struct lift size=1x1\n  raw_block mat=minecraft:stone at=0,0,0\n";
+    let run = diff_blocks(lift, &structure);
+    let counts = serde_json::json!({
+        "both_blocks": 0,
+        "built_blocks": 1,
+        "matched": 0,
+        "residual": 1,
+        "states_matched": 0,
+        "structure_blocks": 0,
+    });
+    assert_eq!(found(&run, lift), Vec::new());
+    assert_eq!(
+        json(&run, lift),
+        serde_json::json!({
+            "code": "E_DECOMPILE_DIFF",
+            "structure": "hollow.litematic",
+            "target": { "edition": "java", "version": "1.21.4" },
+            "saved": "DataVersion 4189 (1.21.4)",
+            "converged": false,
+            "block_iou": 0.0,
+            "state_accuracy": 1.0,
+            "residual_ratio": 1.0,
+            "counts": counts,
+            "thresholds": { "block_iou": 0.985, "state_accuracy": 0.995, "residual_ratio": 0.05 },
+            "bodies": [{
+                "structure": "hollow",
+                "source": "lift",
+                "block_iou": 0.0,
+                "state_accuracy": 1.0,
+                "residual_ratio": 1.0,
+                "counts": counts,
+            }],
+            "regions": [{
+                "body": "lift",
+                "kind": "extra",
+                "mat": "minecraft:stone",
+                "from": [0, 0, 0],
+                "to": [0, 0, 0],
+                "cells": 1,
+                "cause": {
+                    "kind": "built_by",
+                    "member": { "address": "raw_block[0]", "keyword": "raw_block", "line": 2 },
+                },
+            }],
+        })
     );
 }
 
@@ -265,6 +359,30 @@ fn a_bedrock_item_frame_is_compared_as_the_block_it_is_saved_as() {
 }
 
 #[test]
+fn frames_as_blocks_leaves_an_array_whose_grid_disagrees_with_its_dims_as_it_is() {
+    let mut framed = array_of("framed", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    framed.entities.push(item_frame_at((0, 0, 0)));
+    let mut tried = Vec::new();
+    for (label, mut array) in disagreeing_grids() {
+        let (x, y, z) = far_corner(array.dims);
+        // A frame at a cell its dims do not locate is never collected, guard or no guard.
+        if array.dims.index(x, y, z).is_none() {
+            continue;
+        }
+        tried.push(label);
+        array.entities.push(item_frame_at((x, y, z)));
+        let mut ir = ir_of(array);
+        ir.structures
+            .insert(framed.source_scope.clone(), framed.clone());
+        let mut expected = ir.clone();
+        let saved = &mut expected.structures[&framed.source_scope];
+        saved.voxels[0] = saved.palette.intern(BlockState::bare("minecraft:frame"));
+        assert_eq!(frames_as_blocks(&ir), expected, "{label} grid");
+    }
+    assert_eq!(tried, ["short", "long"]);
+}
+
+#[test]
 fn a_source_a_pass_refuses_lists_every_finding_in_the_document() {
     let source = "struct s size=2x2 size=3x3\n  floor\n";
     let run = diff_blocks(source, &java_structure(STONE));
@@ -300,11 +418,13 @@ const CONFLICT: &str = "@requires bedrock version>=1.21.40\ntheme t:\n  slot wal
 fn conflict_lines() -> Vec<String> {
     vec![
         "error[E_REQUIRES_CONFLICT]: s.crn:1:1: this file requires bedrock version>=1.21.40, but \
-         no bedrock target it admits declares `minecraft:stonebrick`, which this build paints."
+         no bedrock target it admits writes `minecraft:stonebrick`, which this build paints."
             .to_owned(),
-        "  note: s.crn:3:16: `minecraft:stonebrick` is last declared at bedrock 1.21.0".to_owned(),
+        "  note: s.crn:3:16: the last bedrock target that writes `minecraft:stonebrick` is \
+         1.21.0"
+            .to_owned(),
         "  fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` \
-         with a block a bedrock target at or above 1.21.40 declares"
+         with a block a bedrock target at or above 1.21.40 writes"
             .to_owned(),
     ]
 }

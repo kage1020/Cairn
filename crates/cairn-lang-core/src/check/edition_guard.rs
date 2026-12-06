@@ -5,9 +5,9 @@
 
 use crate::ast::{Item, Module, Statement, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
-use crate::edition::Edition;
-use crate::error::Span;
-use crate::intent::{BodyKind, IntentModule, Member, MemberRole, is_escape_hatch_line, role_of};
+use crate::intent::{
+    BodyKind, EditIr, IntentModule, Member, MemberRole, RefusedLine, refused_lines,
+};
 
 use super::DiagnosticSink;
 
@@ -15,7 +15,9 @@ pub(super) fn run(module: &Module, ir: &IntentModule, sink: &mut DiagnosticSink)
     for item in &module.items {
         match item {
             Item::Struct { body, .. } | Item::Def { body, .. } | Item::Site { body, .. } => {
-                walk(body, sink);
+                for refused in refused_lines(body) {
+                    sink.push(refusal(&refused, &ir.edits));
+                }
             }
             Item::Theme { .. } => {}
         }
@@ -73,89 +75,53 @@ fn unguarded_nbt(
     }
 }
 
-fn walk(body: &[Statement], sink: &mut DiagnosticSink) {
-    for statement in body {
-        match statement {
-            Statement::EditionGuard {
-                edition,
-                children,
-                span,
-            } => {
-                for line in children {
-                    check_guarded(line, *edition, span, sink);
-                }
-            }
-            Statement::Generic { children, .. } => walk(children, sink),
-            Statement::Logic { .. }
-            | Statement::UnboundLogic { .. }
-            | Statement::AssertTruth { .. }
-            | Statement::AssertAlways { .. }
-            | Statement::AssertLatency { .. } => {}
-        }
-    }
-}
-
-/// One finding per refused line, whatever is indented under it.
-fn check_guarded(line: &Statement, edition: Edition, guard: &Span, sink: &mut DiagnosticSink) {
-    let what = match line {
-        Statement::Generic {
-            keyword,
-            args,
-            children,
-            ..
-        } => match role_of(keyword) {
-            // `keyword_allowlist` reports an unknown keyword, offering the ones a guard holds.
-            MemberRole::Other(_) => return,
-            role if is_escape_hatch_line(&role, args) => {
-                // `nesting` judges a member under one; a nested guard's lines answer to that guard.
-                for child in children {
-                    match child {
-                        Statement::Generic { .. } => {}
-                        Statement::EditionGuard {
-                            edition,
-                            children,
-                            span,
-                        } => {
-                            for line in children {
-                                check_guarded(line, *edition, span, sink);
-                            }
-                        }
-                        logic_or_assert => check_guarded(logic_or_assert, edition, guard, sink),
-                    }
-                }
-                return;
-            }
-            _ => format!("a `{keyword}`"),
-        },
+/// The finding on `refused`, noting each of `edits` that selects no member and would select the
+/// line, or one indented under it, were every guard's lines written outside it.
+fn refusal(refused: &RefusedLine<'_>, edits: &[EditIr]) -> Diagnostic {
+    let what = match refused.line {
+        Statement::Generic { keyword, .. } => format!("a `{keyword}`"),
         Statement::Logic { .. } | Statement::UnboundLogic { .. } => "a `logic` line".to_owned(),
         Statement::AssertTruth { .. }
         | Statement::AssertAlways { .. }
         | Statement::AssertLatency { .. } => "an `assert` line".to_owned(),
-        // The parser refuses a guard directly under a guard.
-        Statement::EditionGuard { .. } => return,
+        Statement::EditionGuard { .. } => unreachable!("a guard never stands directly in a guard"),
     };
-    sink.push(Diagnostic {
-        code: DiagnosticCode::SemanticInEditionGuard,
-        span: line.span().clone(),
-        primary: format!(
-            "{what} stands under an `@edition {edition}` guard, which holds only the escape-hatch \
-             layer: the semantic layer is edition-neutral"
-        ),
-        notes: vec![
-            DiagnosticNote {
-                span: Some(guard.clone()),
-                message: "the guard opens here".into(),
-            },
-            DiagnosticNote {
-                span: None,
-                message: "dedent the line out of the guard so that every edition builds it, and \
-                          bind what differs per edition from a `theme NAME_java` and a `theme \
-                          NAME_bedrock`; the guard is for `raw_block`, `raw_fill`, `raw_repeat`, \
-                          `spawn`, the Tier 0 parts `repeater`, `comparator`, `redstone_torch` \
-                          and `redstone_dust`, and an entity's line that writes `nbt={...}`"
+    let mut notes = vec![
+        DiagnosticNote {
+            span: Some(refused.guard.clone()),
+            message: "the guard opens here".into(),
+        },
+        DiagnosticNote {
+            span: None,
+            message: "dedent the line out of the guard so that every edition builds it, and \
+                      bind what differs per edition from a `theme NAME_java` and a `theme \
+                      NAME_bedrock`; the guard is for `raw_block`, `raw_fill`, `raw_repeat`, \
+                      `spawn`, the Tier 0 parts `repeater`, `comparator`, `redstone_torch` and \
+                      `redstone_dust`, and an entity's line that writes `nbt={...}`"
+                .into(),
+        },
+    ];
+    notes.extend(
+        edits
+            .iter()
+            .filter(|edit| edit.refused_lines.contains(refused.line.span()))
+            .map(|edit| DiagnosticNote {
+                span: Some(edit.span.clone()),
+                message: "this edit would select this line, or one indented under it, were every \
+                          guard's lines written outside it, so it changes nothing while the line \
+                          stands under the guard"
                     .into(),
-            },
-        ],
+            }),
+    );
+    Diagnostic {
+        code: DiagnosticCode::SemanticInEditionGuard,
+        span: refused.line.span().clone(),
+        primary: format!(
+            "{what} stands under an `@edition {}` guard, which holds only the escape-hatch \
+             layer: the semantic layer is edition-neutral",
+            refused.edition
+        ),
+        notes,
         data: None,
-    });
+    }
 }

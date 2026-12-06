@@ -1,22 +1,19 @@
 //! Source text → LSP diagnostics, from the pipeline `cairn check` runs, or `cairn compile` for a
-//! pinned target.
+//! pinned target, with each struct's circuit synthesized and not laid.
 
-use cairn_lang_core::block_array::{findings_without_target, lower_to_block_array};
-use cairn_lang_core::check::{LineStarts, check_with_intended_targets, weigh_target};
-use cairn_lang_core::resolve::declared_version_floors;
-use cairn_lang_core::{
-    Diagnostic as CoreDiagnostic, Edition, Module, Severity, diagnose_parse_failure, lower, parse,
-    resolve,
-};
-use cairn_lang_formats::build::every_edition::refused_by_every_edition;
-use cairn_lang_formats::build::finding::Found;
-use cairn_lang_formats::{BuiltinEditions, builtin_version_tables, builtin_view};
+use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::{Module, Severity, diagnose_parse_failure, parse};
+use cairn_lang_formats::build::check::check_source;
+use cairn_lang_formats::build::circuits::{CircuitStage, synthesized};
+use cairn_lang_formats::build::finding::{Finding, Found};
+use cairn_lang_formats::build::lowering::{Gated, gate_for_target};
 
 use crate::line_index::LineIndex;
-use crate::pin::Pin;
+use crate::pin::{Pin, PinnedTarget};
 
-/// The findings of `parse → lower → check` on `source`, and of block-array lowering against what
-/// `pin` pins, as diagnostics in the document at `uri`.
+/// The findings of `parse → lower → check` on `source`, of block-array lowering against what
+/// `pin` pins, and of synthesizing its `logic` lines and bindings, as diagnostics in the document
+/// at `uri`.
 #[must_use]
 pub fn compute_diagnostics(
     uri: &lsp_types::Uri,
@@ -28,7 +25,7 @@ pub fn compute_diagnostics(
         Ok(module) => module,
         Err(err) => {
             let lines = LineStarts::new(source);
-            let diagnostic = diagnose_parse_failure(source, &lines, &err);
+            let diagnostic = Found::Core(diagnose_parse_failure(source, &lines, &err));
             return vec![to_lsp_diagnostic(uri, source, &index, &diagnostic)];
         }
     };
@@ -39,68 +36,62 @@ pub fn compute_diagnostics(
 }
 
 /// What `cairn check` reports on `module` with `pin`'s edition, or, for a target, what
-/// `cairn compile` refuses on before it writes anything, circuits aside.
-fn findings(module: &Module, pin: &Pin) -> Vec<CoreDiagnostic> {
-    let tables = builtin_version_tables();
-    let ir = lower(module);
+/// `cairn compile` refuses on before it writes anything, circuits synthesized and not laid.
+fn findings(module: &Module, pin: &Pin) -> Vec<Found> {
     let edition = match pin {
-        Pin::Edition(edition) => Some(*edition),
-        Pin::Target(target) => Some(target.edition()),
         Pin::Nothing => None,
+        Pin::Edition(edition) => Some(*edition),
+        Pin::Target(target) => return findings_at_target(module, target),
     };
-    let mut found =
-        check_with_intended_targets(module, &ir, edition, &Edition::weighed(edition), &tables);
-    let Pin::Target(target) = pin else {
-        found.extend(findings_without_target(&ir, edition, &BuiltinEditions));
-        if edition.is_none() {
-            let refused = refused_by_every_edition(
-                module,
-                &ir,
-                found.iter().map(CoreDiagnostic::severity),
-                false,
-                &|edition| format!("raised with `cairn.edition` set to `{edition}`"),
-            );
-            // Without circuits each edition's errors are its core findings alone.
-            found.extend(refused.into_iter().filter_map(|d| match d {
-                Found::Core(d) => Some(d),
-                Found::Circuit(_) => None,
-            }));
-        }
-        return found;
-    };
-    let edition = target.edition();
-    let refusal = weigh_target(
-        &declared_version_floors(module, edition),
+    check_source(
+        module,
         edition,
-        target.version(),
-        &tables,
+        None,
+        CircuitStage::Synthesized,
+        &|edition| format!("raised with `cairn.edition` set to `{edition}`"),
+    )
+    .findings
+}
+
+/// What `cairn compile` refuses on at `target` before it writes anything, its circuits synthesized
+/// and not laid.
+fn findings_at_target(module: &Module, target: &PinnedTarget) -> Vec<Found> {
+    let Gated {
+        ir,
+        block_ir,
+        floor_refusal,
+        ..
+    } = gate_for_target(
+        module,
+        target.edition(),
+        Some(target.resolved()),
         &|version| format!("set `cairn.target` to {version}"),
     );
-    // A target a floor refuses pins no version (`spec/versioning-editions` "The declared floor is
-    // enforced").
-    let pinned = refusal.is_none().then_some(target.version());
-    let resolution = resolve(&ir, Some(edition));
-    found.extend(
-        lower_to_block_array(&ir, &resolution, Some(&builtin_view(edition, pinned))).diagnostics,
-    );
-    found.extend(refusal);
+    let mut found: Vec<Found> = block_ir.diagnostics.into_iter().map(Found::Core).collect();
+    let circuits = synthesized(&ir, found.iter().map(Found::severity));
+    found.extend(circuits.into_iter().map(Found::Circuit));
+    found.extend(floor_refusal.map(Found::Core));
     found
 }
 
-/// Map one core [`CoreDiagnostic`] into the LSP shape.
+/// Map one finding into the LSP shape.
 fn to_lsp_diagnostic(
     uri: &lsp_types::Uri,
     source: &str,
     index: &LineIndex,
-    diagnostic: &CoreDiagnostic,
+    finding: &Found,
 ) -> lsp_types::Diagnostic {
-    let severity = match diagnostic.severity() {
+    let data = match finding {
+        Found::Core(d) => d.data.as_ref(),
+        Found::Circuit(_) => None,
+    };
+    let severity = match finding.severity() {
         Severity::Error => lsp_types::DiagnosticSeverity::ERROR,
         Severity::Warning => lsp_types::DiagnosticSeverity::WARNING,
     };
-    let mut message = diagnostic.primary.clone();
+    let mut message = finding.primary().to_owned();
     let mut related = Vec::new();
-    for note in &diagnostic.notes {
+    for note in finding.notes() {
         if let Some(span) = &note.span {
             related.push(lsp_types::DiagnosticRelatedInformation {
                 location: lsp_types::Location {
@@ -115,15 +106,15 @@ fn to_lsp_diagnostic(
         }
     }
     lsp_types::Diagnostic {
-        range: index.range(source, &diagnostic.span),
+        range: index.range(source, finding.span()),
         severity: Some(severity),
         code: Some(lsp_types::NumberOrString::String(
-            diagnostic.code.as_str().to_owned(),
+            finding.code_str().to_owned(),
         )),
         source: Some("cairn".to_owned()),
         message,
         related_information: (!related.is_empty()).then_some(related),
-        data: diagnostic.data.as_ref().and_then(|data| {
+        data: data.and_then(|data| {
             // Logged rather than dropped silently, since a quick-fix reads this payload.
             match serde_json::to_value(data) {
                 Ok(value) => Some(value),

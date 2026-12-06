@@ -9,6 +9,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote, Severity};
 use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::{DefIr, Member, MemberRole, Size, patched_actuator, role_of};
+use crate::prose::and_list;
 use crate::resolve::ScopeResolution;
 
 use crate::block_array::geometry::Declared;
@@ -34,8 +35,8 @@ use super::members::{MemberDisposition, StructCtx, flatten_members, member_dispo
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
 use super::place::reads_a_slot;
-use super::repeat::{imported_rows, is_imported};
-use super::sizing::{max_roof_extra_height, max_roof_overhang, max_wall_top, painting_walls};
+use super::repeat::is_imported;
+use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{Written, written_members};
 
@@ -73,6 +74,9 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
+    /// How many cells the array reaches past each side of the `size=` footprint along x and z, the
+    /// largest roof `overhang=`.
+    pub(super) overhang: u32,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
@@ -106,18 +110,18 @@ pub(super) fn lower_body_to_block_array<'a>(
             body.header_span,
         ));
     }
-    let overhang = max_roof_overhang(&flattened, diagnostics);
+    let raisers = Raisers::of(&flattened, &repeats, (interior_w, interior_h), diagnostics);
+    let (overhang, roof_extra, imported) = (raisers.overhang(), raisers.rise(), raisers.imported());
     // One walk over the walls, read twice, so the volume and the carve see one list.
     let painting_walls: Vec<(u32, u32)> =
         painting_walls(&flattened, scope, registry, theme_missing).collect();
     let max_wall_top = max_wall_top(&painting_walls);
     let wall_column = WallColumn::from_walls(painting_walls.iter().copied());
-    let roof_extra = max_roof_extra_height(&flattened, interior_w, interior_h, overhang);
-    let imported = imported_rows(&flattened, &repeats);
     let height = 1u32.saturating_add(max_wall_top).saturating_add(roof_extra);
     let dims = body_dims(interior_w, interior_h, overhang, height.max(imported));
     if !dims.fits_volume_budget() {
-        diagnostics.push(diag_structure_too_large(&body, dims));
+        let walls = tallest_walls(&flattened, scope, registry, theme_missing);
+        diagnostics.push(diag_structure_too_large(&body, &raisers, walls));
         return None;
     }
     let mut palette = ScopePalette::with_capacity(palette_capacity);
@@ -175,24 +179,19 @@ pub(super) fn lower_body_to_block_array<'a>(
     let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
-    if let Some(registry) = registry {
-        let built = Built {
-            members: &members,
-            array: &array,
-            overhang,
-        };
-        let entities = placed_entities(&flattened, &placed);
-        let refused = flattened
-            .iter()
-            .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
-        target_findings(&built, &entities, registry, refused, raised, diagnostics);
-    }
+    let built = Built {
+        members: &members,
+        array: &array,
+        overhang,
+    };
+    target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
 
     Some(LoweredBody {
         array,
         members,
         walls: ctx.wall_column,
         cut,
+        overhang,
     })
 }
 
@@ -213,17 +212,25 @@ fn kept_entities(
     placed
 }
 
-/// The findings `registry`, a pinned target's, gives on `built` and its `entities`: the constraint
-/// checks only when no member is `refused` and nothing raised since `raised` is an error.
+/// The findings the pinned target of `ctx` gives on `built` and on the entities `placed` of the
+/// members `flattened`, none with no target: the constraint checks only when the scope of `ctx`
+/// refuses none of those members and nothing raised since `raised` is an error.
 fn target_findings(
     built: &Built<'_>,
-    entities: &[PlacedEntity<'_>],
-    registry: &dyn TargetRegistry,
-    refused: bool,
+    flattened: &[(u32, &Member)],
+    placed: &[(u32, Entity)],
+    ctx: &StructCtx<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let Some(registry) = ctx.registry else {
+        return;
+    };
     diagnostics.extend(state_findings(built.members, registry));
+    let refused = flattened.iter().any(|(_, member)| {
+        ctx.scope
+            .is_some_and(|scope| scope.refuses(member.span.start))
+    });
     // A member an error refuses may paint nothing, and no block of the body is judged against the
     // air it leaves.
     if !refused
@@ -232,7 +239,8 @@ fn target_findings(
             .all(|d| d.severity() != Severity::Error)
     {
         diagnostics.extend(constraint_findings(built, registry));
-        diagnostics.extend(entity_findings(built, entities, registry));
+        let entities = placed_entities(flattened, placed);
+        diagnostics.extend(entity_findings(built, &entities, registry));
     }
 }
 
@@ -767,22 +775,130 @@ fn diag_palette_too_large(
     }
 }
 
-/// The scope asked for more voxels than [`MAX_STRUCTURE_VOLUME`] allows.
-fn diag_structure_too_large(body: &BodyDescriptor<'_>, dims: Dims) -> Diagnostic {
+/// The finding that the scope derives more voxels than [`MAX_STRUCTURE_VOLUME`] allows, naming
+/// what sets each axis it gives.
+fn diag_structure_too_large(
+    body: &BodyDescriptor<'_>,
+    raisers: &Raisers<'_>,
+    walls: Option<(&Member, u32, u32)>,
+) -> Diagnostic {
+    let past_the_maximum = |voxels: Option<u128>| {
+        voxels
+            .and_then(|voxels| usize::try_from(voxels).ok())
+            .is_none_or(|voxels| voxels > MAX_STRUCTURE_VOLUME)
+    };
+    let size = format!("`size={}x{}`", body.size.w, body.size.h);
+    let widest = raisers.widest;
+    let widened =
+        |side: u32| u128::from(side) + 2 * u128::from(widest.map_or(0, |(_, overhang)| overhang));
+    let (x, z) = (widened(body.size.w.get()), widened(body.size.h.get()));
+    let mut notes = vec![match widest {
+        Some((roof, overhang)) => DiagnosticNote {
+            span: Some(roof.span.clone()),
+            message: format!("X and Z are {size} and twice this roof's `overhang={overhang}`"),
+        },
+        None => DiagnosticNote {
+            span: None,
+            message: format!("X and Z are {size}"),
+        },
+    }];
+    let (extent, fix) = if past_the_maximum(x.checked_mul(z)) {
+        let fix = if widest.is_some() {
+            "shrink `size=` or the roof's `overhang=`"
+        } else {
+            "shrink `size=`"
+        };
+        (
+            format!("a footprint of {x}x{z} voxels, whose base row alone is"),
+            fix,
+        )
+    } else {
+        let (y, raised_by) = height_of(raisers, walls);
+        notes.extend(raised_by);
+        (
+            format!("an extent of {x}x{y}x{z} voxels,"),
+            "reduce whichever of these is out of scale",
+        )
+    };
+    notes.push(DiagnosticNote {
+        span: None,
+        message: fix.to_owned(),
+    });
     Diagnostic {
         code: DiagnosticCode::StructureTooLarge,
         span: body.header_span.clone(),
         primary: format!(
-            "`{}` derives a {}x{}x{} voxel extent, past the \
-             {MAX_STRUCTURE_VOLUME}-voxel maximum; block-array lowering skipped it",
-            body.scope_label, dims.x, dims.y, dims.z,
+            "`{}` derives {extent} past the {MAX_STRUCTURE_VOLUME}-voxel maximum; block-array \
+             lowering skipped it",
+            body.scope_label,
         ),
-        notes: vec![DiagnosticNote {
-            span: None,
-            message: "the extent is derived from `size=` plus the tallest `height=` \
-                      and the largest `overhang=`; reduce whichever of those is out of scale"
-                .to_owned(),
-        }],
+        notes,
         data: None,
     }
+}
+
+/// The exact `y` extent `raisers` and the tallest `walls` give, with a note at each member that
+/// sets it, none when only the base row does.
+fn height_of(
+    raisers: &Raisers<'_>,
+    walls: Option<(&Member, u32, u32)>,
+) -> (u128, Vec<DiagnosticNote>) {
+    let at = |member: &Member, message: String| DiagnosticNote {
+        span: Some(member.span.clone()),
+        message,
+    };
+    let rows = |count: u32| match count {
+        1 => "1 row".to_owned(),
+        _ => format!("{count} rows"),
+    };
+    let wall_top = walls.map_or(0, |(_, y_offset, h)| u128::from(y_offset) + u128::from(h));
+    let rise = raisers.tallest;
+    let built = 1 + wall_top + rise.map_or(0, |(_, rise)| u128::from(rise));
+    if let Some(raw) = raisers.highest.filter(|raw| raw.rows > built) {
+        let row = raw.rows - 1;
+        let names = if raw.repeat.reach().1 > 0 {
+            format!(
+                "the last of this imported raw member's {} lands on row {row}",
+                raw.repeat.copies(),
+            )
+        } else {
+            format!("this imported raw member names row {row}")
+        };
+        let level = match raw.y_offset {
+            0 => String::new(),
+            y => format!(", counting `level y={y}`"),
+        };
+        let note = at(raw.member, format!("Y is {}, as {names}{level}", raw.rows));
+        return (raw.rows, vec![note]);
+    }
+    let notes = match (walls, rise) {
+        (Some((walls, y_offset, h)), rise) => {
+            let mut parts = vec!["the base row".to_owned()];
+            if y_offset > 0 {
+                parts.push(format!("`level y={y_offset}`"));
+            }
+            parts.push(format!("these walls' `height={h}`"));
+            if let Some((_, rise)) = rise {
+                parts.push(format!("the {} the roof over them rises", rows(rise)));
+            }
+            let parts = and_list(&parts).expect("the base row and the walls are listed");
+            let mut notes = vec![at(walls, format!("Y is {built}: {parts}"))];
+            if let Some((roof, rise)) = rise {
+                notes.push(at(
+                    roof,
+                    format!("this roof rises {} over the walls", rows(rise)),
+                ));
+            }
+            notes
+        }
+        (None, Some((roof, rise))) => vec![at(
+            roof,
+            format!(
+                "Y is {built}: the base row and the {} this roof rises",
+                rows(rise)
+            ),
+        )],
+        (None, None) => Vec::new(),
+    };
+    (built, notes)
 }

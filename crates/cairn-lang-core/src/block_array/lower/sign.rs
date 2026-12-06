@@ -198,7 +198,7 @@ fn place_sign(
     };
     // Interned only once the cell exists, so a refusal leaves no palette entry.
     if !canvas.try_paint_with_entity(cell, || palette.intern(state), entity) {
-        return Err(Box::new(outside_the_array(SIGN, member)));
+        return Err(Box::new(outside_the_array(SIGN, member, ctx)));
     }
     Ok(Some(stand))
 }
