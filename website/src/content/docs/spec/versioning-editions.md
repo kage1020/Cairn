@@ -1032,6 +1032,11 @@ so a reader is not choosing between repairs. What is identical is "which of the 
 reports `degraded: 4`, and the only other place that is answered is the build, as
 `W_INTENT_DEGRADED`, which is the run this command exists to be read *before*.
 
+The figure weighs each entry alone, so it leaves out the one loss the build reports that turns on
+the blocks beside a cell rather than on the entry: a chest half that stands single on Bedrock, its
+other half not beside it ([Entities §8.1](/spec/entities/#block-entities)). One entry can stand
+paired in one cell and single in another, so only the build, which writes each cell, can say.
+
 Each counted entry is named on stderr and carried in `--format json` as
 `edition_portability[].degraded_entries`, one element per unit of the count, in palette order. An
 entry is `{id, states, dropped}`:
