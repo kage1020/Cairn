@@ -6,7 +6,7 @@
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `defaults.schema_version` this build reads.
 pub const SUPPORTED_DEFAULTS_SCHEMA: u32 = 1;
