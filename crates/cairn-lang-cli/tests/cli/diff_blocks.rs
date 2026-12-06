@@ -118,13 +118,23 @@ fn an_item_frame_on_bedrock_compares_as_the_block_it_is_saved_as() {
         src.display(),
         metric_lines("1.000", "1.000", "0%"),
     );
-    let note = format!(
-        "note: only blocks are compared, not the block entity data `{}` holds\n",
-        artifact.display()
+    let structure = artifact.display();
+    let by_id = |frame: &str| {
+        format!(
+            "note: `{structure}` is compared as `cairn import` writes it: \
+             `minecraft:{frame}[facing_direction=1,item_frame_map_bit=0,item_frame_photo_bit=0]` \
+             (1 cell) has no canonical state at bedrock 1.21.60, so it is written by its id alone \
+             and builds that block's default states\n"
+        )
+    };
+    let notes = format!(
+        "note: only blocks are compared, not the block entity data `{structure}` holds\n{}{}",
+        by_id("glow_frame"),
+        by_id("frame"),
     );
     assert_eq!(
         (run.code, run.stdout.as_str(), run.stderr.as_str()),
-        (Some(0), expected.as_str(), note.as_str())
+        (Some(0), expected.as_str(), notes.as_str())
     );
 }
 
@@ -404,9 +414,9 @@ fn a_source_that_does_not_build_at_the_stamp_is_refused_before_comparing() {
     let stderr = format!(
         "error[E_VERSION_CAP]: {}:2:1: this file requires version>=26.3 (target 1.21.4).\n  \
          valid java targets: 26.3\n  \
-         fix: --target 26.3, or lower the `@requires` floor\n  \
+         fix: lower this floor to 1.21.4 or below, or save `cottage.nbt` at java 26.3\n  \
          note: `cairn diff-blocks` builds the source at the stamp of `cottage.nbt`, java 1.21.4, \
-         so its `@requires` must admit that target\n",
+         so its floors must admit that target\n",
         later.display(),
     );
     assert_eq!(
@@ -648,4 +658,37 @@ fn a_structure_holding_block_entity_data_says_only_blocks_are_compared() {
         artifact.display()
     );
     assert_eq!((run.code, run.stderr.as_str()), (Some(0), stderr.as_str()));
+}
+
+#[test]
+fn a_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "log.crn",
+        "struct log size=1x1\n  raw_block mat=minecraft:oak_log[axis=x] at=0,0,0\n",
+    );
+    let artifact = compiled(tmp.path(), &src, "bedrock", "1.21.60", "log.mcstructure");
+    let mut bytes = fs::read(&artifact).expect("the structure reads");
+    // The little-endian string tag `pillar_axis` holding `x`, set to a value no state map reads.
+    let axis = b"\x08\x0b\x00pillar_axis\x01\x00x";
+    let at = bytes
+        .windows(axis.len())
+        .position(|window| window == axis)
+        .expect("the log's axis is written");
+    bytes[at + axis.len() - 1] = b'w';
+    fs::write(&artifact, bytes).expect("the structure writes");
+    let note = format!(
+        "note: `{}` is compared as `cairn import` writes it: `minecraft:oak_log[pillar_axis=w]` \
+         (1 cell) has no canonical state at bedrock 1.21.60, so it is written by its id alone and \
+         builds that block's default states\n",
+        artifact.display()
+    );
+    let run = diff_blocks(&[&artifact, &src]);
+    assert_eq!(
+        (run.code, run.stderr.split("error[").next()),
+        (Some(1), Some(note.as_str()))
+    );
+    let json = diff_blocks(&[&artifact, &src, Path::new("--format"), Path::new("json")]);
+    assert_eq!((json.code, json.stderr.as_str()), (Some(1), note.as_str()));
 }
