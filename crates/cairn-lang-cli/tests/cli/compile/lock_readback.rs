@@ -376,10 +376,16 @@ fn a_lockfile_that_does_not_parse_is_reported_rather_than_discarded() {
 
     let run = Run::from(compile(&src, "java", "1.21.4", out_dir.path(), Some(&lock)));
     assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
-    assert!(
-        run.stderr.contains("existing lockfile"),
-        "stderr should say the old lockfile could not be read: {}",
-        run.stderr,
+    assert_eq!(
+        warning_lines(&run.stderr),
+        [format!(
+            "warning: {}: the existing lockfile could not be read (lockfile YAML: unknown field \
+             `this`, expected one of `lock_schema_version`, `source_hash`, `cairn_version`, \
+             `target`, `inputs`, `resolved_ir_hash`, `verified`, `member_version_sensitivity`, \
+             `placements`, `walkways`), so its target is not compared with this build's; \
+             replacing it",
+            lock.display(),
+        )],
     );
     let replaced = fs::read_to_string(&lock).expect("read lock");
     assert!(

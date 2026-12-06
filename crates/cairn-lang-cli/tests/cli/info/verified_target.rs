@@ -518,8 +518,8 @@ fn a_lock_value_that_would_break_its_row_adds_no_row_to_the_report() {
             "path": display(&fixture.lock()),
             "kind": "invalid",
             "error": "lockfile YAML: target: invalid value: string \"1.21.4\\nfake: row\", \
-                      expected an `mc_version` without control characters or line breaks at line \
-                      5 column 3",
+                      expected an `mc_version` of printable ASCII characters, such as `1.21.4` \
+                      at line 5 column 3",
         }),
     );
 }

@@ -75,11 +75,10 @@ pub(crate) fn report_previous_target(
             "warning: {path}: the existing lockfile is schema version {found} and this build reads \
              {supported}; it was written by a newer Cairn and is being replaced",
         ),
-        LockfileRead::Invalid(err) => {
-            errln!(
-                "warning: {path}: the existing lockfile could not be read ({err}); replacing it"
-            );
-        }
+        LockfileRead::Invalid(err) => errln!(
+            "warning: {path}: the existing lockfile could not be read ({err}), so its target is \
+             not compared with this build's; replacing it",
+        ),
     }
 }
 
