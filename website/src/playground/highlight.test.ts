@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { loadHighlighter } from "./highlight";
 
-const STATEMENT = "keyword.other.statement.cairn";
+const NON_MEMBER = "keyword.other.non-member.cairn";
 const ASSERTION = "keyword.operator.assertion.cairn";
 const LOGICAL = "keyword.operator.logical.cairn";
 const BUILTIN = "support.function.builtin.cairn";
@@ -11,19 +11,25 @@ const ATTRIBUTE = "variable.parameter.attribute.cairn";
 const ASSIGNMENT = "keyword.operator.assignment.cairn";
 const ARROW = "keyword.operator.arrow.cairn";
 const NUMBER = "constant.numeric.cairn";
+const COMPARISON = "keyword.operator.comparison.cairn";
 
-/** Each grammar token of `line` that a pattern names, as its text and its innermost scope. */
-async function highlighted(line: string): Promise<[string, string][]> {
+/** Each line of `source`, as the grammar tokens on it a pattern names, with innermost scopes. */
+async function highlighted(source: string): Promise<[string, string][][]> {
   const highlighter = await loadHighlighter();
-  const [tokens] = highlighter.codeToTokensBase(line, {
+  const lines = highlighter.codeToTokensBase(source, {
     lang: "cairn",
     theme: "github-light",
     includeExplanation: true,
   });
-  return tokens
-    .flatMap((token) => token.explanation ?? [])
-    .map(({ content, scopes }): [string, string] => [content, scopes[scopes.length - 1].scopeName])
-    .filter(([, scope]) => !scope.startsWith("meta.") && scope !== "source.cairn");
+  return lines.map((tokens) =>
+    tokens
+      .flatMap((token) => token.explanation ?? [])
+      .map(({ content, scopes }): [string, string] => [
+        content,
+        scopes[scopes.length - 1].scopeName,
+      ])
+      .filter(([, scope]) => !scope.startsWith("meta.") && scope !== "source.cairn"),
+  );
 }
 
 describe("the playground's highlighter", () => {
@@ -32,7 +38,7 @@ describe("the playground's highlighter", () => {
       "a logic line's keyword and its infix and prefix primitives",
       "  logic sig.lamps = sig.power and not sig.day",
       [
-        ["logic", STATEMENT],
+        ["logic", NON_MEMBER],
         ["and", LOGICAL],
         ["not", LOGICAL],
       ],
@@ -41,7 +47,7 @@ describe("the playground's highlighter", () => {
       "a called primitive and the operands it names",
       "  logic sig.mem = latch(set=sig.a, reset=sig.b)",
       [
-        ["logic", STATEMENT],
+        ["logic", NON_MEMBER],
         ["latch", BUILTIN],
         ["set", OPERAND],
         ["=", ASSIGNMENT],
@@ -53,7 +59,7 @@ describe("the playground's highlighter", () => {
       "an applied primitive, not a signal of the same name",
       "  logic sig.pulse = pulse(sig.ring, 4)   # monostable",
       [
-        ["logic", STATEMENT],
+        ["logic", NON_MEMBER],
         ["pulse", BUILTIN],
         ["4", NUMBER],
         ["# monostable", "comment.line.number-sign.cairn"],
@@ -63,7 +69,7 @@ describe("the playground's highlighter", () => {
       "a truth table and its rows",
       "  assert truth(sig.a, sig.b -> sig.out) { 00->0; 11->1 }",
       [
-        ["assert", STATEMENT],
+        ["assert", NON_MEMBER],
         ["truth", ASSERTION],
         ["->", ARROW],
         ["00", NUMBER],
@@ -78,10 +84,10 @@ describe("the playground's highlighter", () => {
       "a latency bound",
       "  assert latency(sig.in -> sig.out) <= 4",
       [
-        ["assert", STATEMENT],
+        ["assert", NON_MEMBER],
         ["latency", ASSERTION],
         ["->", ARROW],
-        ["<=", "keyword.operator.comparison.cairn"],
+        ["<=", COMPARISON],
         ["4", NUMBER],
       ],
     ],
@@ -89,7 +95,7 @@ describe("the playground's highlighter", () => {
       "a bounded-eventually property",
       "  assert always(sig.button -> eventually sig.door_open within 8)",
       [
-        ["assert", STATEMENT],
+        ["assert", NON_MEMBER],
         ["always", ASSERTION],
         ["->", ARROW],
         ["eventually", ASSERTION],
@@ -101,9 +107,11 @@ describe("the playground's highlighter", () => {
       "a part's requires line",
       "  requires java version>=1.21.4",
       [
-        ["requires", STATEMENT],
-        ["1.21", NUMBER],
-        ["4", NUMBER],
+        ["requires", NON_MEMBER],
+        ["java", "constant.language.edition.cairn"],
+        ["version", "variable.language.version.cairn"],
+        [">=", COMPARISON],
+        ["1.21.4", "constant.numeric.version.cairn"],
       ],
     ],
     [
@@ -139,6 +147,25 @@ describe("the playground's highlighter", () => {
       ],
     ],
   ])("highlights %s", async (_, line, expected) => {
-    expect(await highlighted(line)).toEqual(expected);
+    expect(await highlighted(line)).toEqual([expected]);
+  });
+
+  it("highlights a truth table's rows on lines of their own, then the next member", async () => {
+    expect(
+      await highlighted("  assert truth(sig.a -> sig.b) {\n    0 -> 1\n  }\n  floor"),
+    ).toEqual([
+      [
+        ["assert", NON_MEMBER],
+        ["truth", ASSERTION],
+        ["->", ARROW],
+      ],
+      [
+        ["0", NUMBER],
+        ["->", ARROW],
+        ["1", NUMBER],
+      ],
+      [],
+      [["floor", "keyword.other.member.cairn"]],
+    ]);
   });
 });

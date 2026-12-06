@@ -9,7 +9,7 @@
     { "include": "#top-level" },
     { "include": "#edit-line" },
     { "include": "#slot-binding" },
-    { "include": "#statement-line" },
+    { "include": "#non-member-line" },
     { "include": "#member-keyword" },
     { "include": "#string" },
     { "include": "#material-token" },
@@ -78,11 +78,11 @@
         "2": { "name": "variable.other.slot-name.cairn" }
       }
     },
-    "statement-line": {
-      "name": "meta.statement.cairn",
+    "non-member-line": {
+      "name": "meta.non-member-line.cairn",
       "begin": "^\\s*(logic|assert|requires)\\b",
       "beginCaptures": {
-        "1": { "name": "keyword.other.statement.cairn" }
+        "1": { "name": "keyword.other.non-member.cairn" }
       },
       "end": "$",
       "patterns": [
@@ -92,6 +92,7 @@
         { "include": "#logic-builtin" },
         { "include": "#operand-name" },
         { "include": "#arrow" },
+        { "include": "#version-floor" },
         { "include": "#comparison" },
         { "include": "#number" }
       ]
@@ -115,9 +116,18 @@
         "2": { "name": "keyword.operator.assignment.cairn" }
       }
     },
+    "version-floor": {
+      "match": "(?<![\\w.])(?:(java|bedrock)\\s+)?(version)\\s*(>=)\\s*(\\d+(?:\\.\\d+)*)",
+      "captures": {
+        "1": { "name": "constant.language.edition.cairn" },
+        "2": { "name": "variable.language.version.cairn" },
+        "3": { "name": "keyword.operator.comparison.cairn" },
+        "4": { "name": "constant.numeric.version.cairn" }
+      }
+    },
     "comparison": {
       "name": "keyword.operator.comparison.cairn",
-      "match": "<="
+      "match": "<=|>="
     },
     "member-keyword": {
       "match": "^\\s*(floor|walls|fill|door|window|roof|stair|beam|column|arch|level|pressure_plate|lever|button|daylight|observer|lamp|piston|dispenser|chest|trapdoor|note_block|sign|bed|painting|item_frame|armor_stand|villager|trade|text_display|block_display|item_display|hologram|spawn|repeater|comparator|redstone_torch|redstone_dust|circuit|raw_block|raw_fill|raw_repeat|place|connect)\\b",

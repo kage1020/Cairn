@@ -166,7 +166,7 @@ fn nested_block_body_offers_the_enclosing_items_keywords() {
 }
 
 #[test]
-fn a_body_line_offers_after_its_members_each_statement_whose_line_stands_there() {
+fn a_body_line_offers_after_its_members_each_other_keyword_whose_line_stands_there() {
     let members = |keywords: Vec<&'static str>, detail: &'static str| {
         keywords
             .into_iter()
@@ -184,7 +184,7 @@ fn a_body_line_offers_after_its_members_each_statement_whose_line_stands_there()
     let logic = ("logic", "logic binding");
     let assert = ("assert", "assertion");
     let requires = ("requires", "version floor");
-    for (source, needle, offered, statements) in [
+    for (source, needle, offered, others) in [
         (
             "struct s size=2x2\n  floor mat_slot=f\n  ",
             "=f\n  ",
@@ -210,6 +210,12 @@ fn a_body_line_offers_after_its_members_each_statement_whose_line_stands_there()
             vec![logic, assert],
         ),
         (
+            "struct s size=3x3\n  @edition java\n    raw_block at=1,0,1\n      ",
+            "=1,0,1\n      ",
+            &geometry,
+            vec![],
+        ),
+        (
             "theme t:\n  slot f -> @oak_planks\n  ",
             "planks\n  ",
             &theme,
@@ -223,7 +229,7 @@ fn a_body_line_offers_after_its_members_each_statement_whose_line_stands_there()
         ),
     ] {
         let items = complete(source, needle);
-        let expected: Vec<_> = offered.iter().copied().chain(statements).collect();
+        let expected: Vec<_> = offered.iter().copied().chain(others).collect();
         assert_eq!(
             items
                 .iter()

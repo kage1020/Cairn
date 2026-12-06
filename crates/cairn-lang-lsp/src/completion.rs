@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::Span;
-use cairn_lang_core::ast::{ItemKind, StatementKeyword};
+use cairn_lang_core::ast::{BodyLevel, ItemKind, NonMemberKeyword};
 use cairn_lang_core::intent::{BindingKey, BodyKind, MemberRole, role_of};
 use cairn_lang_core::lex::scan_line;
 use cairn_lang_core::parse::{EDIT, SET};
@@ -25,21 +25,18 @@ enum Context {
     TopLevelKeyword { replace: Span },
     /// The word after an `edit` line's target: `set`.
     EditSet { replace: Span },
-    /// First word of an indented line in an item body: a member keyword that body reads, or a
-    /// statement keyword whose line belongs there.
+    /// The word after `edit`: the member keyword of the line the patch edits.
+    EditTarget { replace: Span },
+    /// First word of an indented line in the body of an item of `kind`, standing at `level`: a
+    /// member keyword that body reads (in a `theme`, `slot` or a selector's), or another keyword
+    /// whose line stands there.
     MemberKeyword {
         replace: Span,
-        body: BodyKind,
-        statements: Vec<StatementKeyword>,
+        kind: ItemKind,
+        level: BodyLevel,
     },
     /// First word of an indented line under a header that does not resolve: any member keyword.
     UnscopedMemberKeyword { replace: Span },
-    /// First word of an indented line in a `theme` body: `slot`, a selector's member keyword, or
-    /// a statement keyword whose line belongs there.
-    ThemeBodyKeyword {
-        replace: Span,
-        statements: Vec<StatementKeyword>,
-    },
     /// A key position right of a `theme` selector row's arrow: a key that row's keyword binds and
     /// the row does not bind yet.
     BindingKey {
@@ -101,18 +98,23 @@ pub fn completions(
             &replace,
             std::iter::once((SET, "keys the edit sets")),
         )),
+        Some(Context::EditTarget { replace }) => whole(keyword_items(
+            &index,
+            source,
+            &replace,
+            member_commands(BodyKind::Geometry),
+        )),
         Some(Context::MemberKeyword {
             replace,
-            body,
-            statements,
+            kind,
+            level,
         }) => whole(keyword_items(
             &index,
             source,
             &replace,
-            body.allowed_keywords()
+            body_keywords(kind)
                 .into_iter()
-                .map(|kw| (kw, "member command"))
-                .chain(statement_candidates(statements)),
+                .chain(non_member_keywords(kind, level)),
         )),
         Some(Context::UnscopedMemberKeyword { replace }) => whole(keyword_items(
             &index,
@@ -121,21 +123,6 @@ pub fn completions(
             cairn_lang_core::intent::known_keywords()
                 .iter()
                 .map(|kw| (*kw, "member command")),
-        )),
-        Some(Context::ThemeBodyKeyword {
-            replace,
-            statements,
-        }) => whole(keyword_items(
-            &index,
-            source,
-            &replace,
-            std::iter::once(("slot", "slot binding"))
-                .chain(
-                    cairn_lang_core::intent::known_keywords()
-                        .iter()
-                        .map(|kw| (*kw, "theme selector")),
-                )
-                .chain(statement_candidates(statements)),
         )),
         Some(Context::BindingKey { replace, keys }) => {
             whole(binding_key_items(&index, source, &replace, keys))
@@ -173,18 +160,50 @@ pub fn completions(
     })
 }
 
-/// Each of `statements`' keywords, with its completion detail.
-fn statement_candidates(
-    statements: Vec<StatementKeyword>,
+/// Each member keyword a `body` reads, with its completion detail.
+fn member_commands(body: BodyKind) -> impl Iterator<Item = (&'static str, &'static str)> {
+    body.allowed_keywords()
+        .into_iter()
+        .map(|kw| (kw, "member command"))
+}
+
+/// Each member keyword the body of an item of `kind` reads, with its completion detail.
+fn body_keywords(kind: ItemKind) -> Vec<(&'static str, &'static str)> {
+    match kind {
+        ItemKind::Theme => std::iter::once(("slot", "slot binding"))
+            .chain(
+                cairn_lang_core::intent::known_keywords()
+                    .iter()
+                    .map(|kw| (*kw, "theme selector")),
+            )
+            .collect(),
+        ItemKind::Site => member_commands(BodyKind::Site).collect(),
+        ItemKind::Struct | ItemKind::Def => member_commands(BodyKind::Geometry).collect(),
+    }
+}
+
+/// Each keyword other than a member's whose line stands in the body of an item of `kind` at
+/// `level`, with its completion detail.
+fn non_member_keywords(
+    kind: ItemKind,
+    level: BodyLevel,
 ) -> impl Iterator<Item = (&'static str, &'static str)> {
-    statements.into_iter().map(|statement| {
-        let detail = match statement {
-            StatementKeyword::Logic => "logic binding",
-            StatementKeyword::Assert => "assertion",
-            StatementKeyword::Requires => "version floor",
-        };
-        (statement.keyword(), detail)
-    })
+    NonMemberKeyword::ALL
+        .into_iter()
+        .filter(move |keyword| keyword.stands_in(kind, level))
+        // A `site` reads these lines, but has no base plane to lay a circuit under.
+        .filter(move |keyword| {
+            kind != ItemKind::Site
+                || !matches!(keyword, NonMemberKeyword::Logic | NonMemberKeyword::Assert)
+        })
+        .map(|keyword| {
+            let detail = match keyword {
+                NonMemberKeyword::Logic => "logic binding",
+                NonMemberKeyword::Assert => "assertion",
+                NonMemberKeyword::Requires => "version floor",
+            };
+            (keyword.keyword(), detail)
+        })
 }
 
 /// Each keyword whose line an `@edition` guard may hold, with its completion detail.
@@ -310,27 +329,25 @@ fn body_line_context(lines: &[&str], indent: usize, replace: Span) -> Option<Con
     else {
         return Some(Context::UnscopedMemberKeyword { replace });
     };
-    let nested = parent.is_some_and(|(parent_indent, _)| parent_indent > 0);
-    let statements = StatementKeyword::ALL
-        .into_iter()
-        .filter(|statement| statement.stands_in(kind, nested))
-        .collect();
-    Some(match kind {
-        ItemKind::Theme => Context::ThemeBodyKeyword {
-            replace,
-            statements,
-        },
-        ItemKind::Site => Context::MemberKeyword {
-            replace,
-            body: BodyKind::Site,
-            statements,
-        },
-        ItemKind::Struct | ItemKind::Def => Context::MemberKeyword {
-            replace,
-            body: BodyKind::Geometry,
-            statements,
-        },
+    Some(Context::MemberKeyword {
+        replace,
+        kind,
+        level: body_level(lines, indent),
     })
+}
+
+/// Where a line indented `indent` after `lines` stands in its item's body.
+fn body_level(lines: &[&str], indent: usize) -> BodyLevel {
+    let mut level = BodyLevel::Own;
+    let mut below = indent;
+    while let Some((own, line)) = parent_line(lines, below).filter(|(own, _)| *own > 0) {
+        if opens_a_guard(line) {
+            return BodyLevel::UnderGuard;
+        }
+        level = BodyLevel::UnderMember;
+        below = own;
+    }
+    level
 }
 
 /// The keys a theme selector row's keyword binds that the row does not, when `before` is the row
@@ -380,11 +397,7 @@ fn edit_line_context(rest: &str, replace: Span) -> Option<Context> {
         return None;
     }
     match words_outside_brackets(rest)?.as_slice() {
-        [] => Some(Context::MemberKeyword {
-            replace,
-            body: BodyKind::Geometry,
-            statements: Vec::new(),
-        }),
+        [] => Some(Context::EditTarget { replace }),
         [_target] => Some(Context::EditSet { replace }),
         _ => None,
     }

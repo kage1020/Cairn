@@ -20,6 +20,7 @@ mod line_positions;
 mod member_forms;
 mod nbt_literals;
 mod nesting_depth;
+mod non_member_keywords;
 mod parse_commands;
 mod parse_diagnostic;
 mod parse_refusal_positions;
@@ -28,7 +29,6 @@ mod raw_directive_values;
 mod raw_repeat;
 mod span_propagation;
 mod state_literals;
-mod statement_keywords;
 
 /// The position `line:col`, both 1-based.
 fn pos(line: u32, col: u32) -> Position {
