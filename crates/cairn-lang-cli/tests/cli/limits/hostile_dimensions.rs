@@ -513,7 +513,7 @@ fn a_body_past_i32_fails_the_build_it_is_part_of() {
 #[test]
 fn a_detour_searched_along_the_edge_of_i32_answers_rather_than_panics() {
     // `a` must stand below the walk plane, or its cells stretch the search past the router's
-    // area cap. The strip is a bridge over air, so it is of a block that does not fall.
+    // area cap. The strip bridges air, so its block must not fall, or the pinned `check` warns.
     let detour = |gap: &str| {
         source(&format!(
             "def pad size=3x3:\n\

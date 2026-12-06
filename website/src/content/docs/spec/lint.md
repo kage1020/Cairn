@@ -739,9 +739,9 @@ it happened at.
 
 | Code | Meaning |
 |---|---|
-| `W_NO_ATTACHMENT_FACE` | A member built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
-| `W_UNSUPPORTED_BLOCK` | A member built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
-| `W_WATER_SPILL` | A member built water, from a water `fill` or a block with `waterlogged=true`, that flows into air inside the structure. |
+| `W_NO_ATTACHMENT_FACE` | A member or a `connect` row built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
+| `W_UNSUPPORTED_BLOCK` | A member or a `connect` row built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
+| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a block with `waterlogged=true` or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
 | `W_ENTITY_CLIPPING` | A member placed an entity whose box reaches into a full block, a door's cells or the box of an entity an earlier line places ([§11.4](#entity-aabb)). |
 
 The four are the checks of the constraint catalog ([§11.4](#114-constraint-catalog)). Attachment,
@@ -786,22 +786,31 @@ not declare (`E_UNRESOLVED_SLOT`) or binds to no material (`E_UNKNOWN_SLOT_TARGE
 member may paint nothing, and the cells it would have filled read as air. The other bodies are
 judged as they would be alone.
 
-The strip a `connect` row lays ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)) is
-judged the same way, once every walkway is laid, against the layout of its site. From the ground row
-of the site's placements up, a cell holds the strip's own block where it lays one, else the block
-another strip of the site lays there, else what the file of a placement of the site writes there,
-and else air. A cell below that row is the world's: a strip on the ground row is not judged for what
-stands under it, while a bridge between upper floors stands only on what the site builds below it,
-so a `path=@gravel` over air falls. A strip is not judged when its row raises an error, or when a
-placement of its site is not judged. Each check reports the strip once, at its `connect` row, and
-names the first of the cells that fail it by lowest `z`, then lowest `x`, written as a world cell,
-the frame the lockfile records a walkway's origin in.
-
 Each check reports a member once, at its line, however many of its blocks fail it. The message
 names the block and its cell, and the neighbour it fails against, air or a block; for a member with
 more than one, it gives their count and names the first its `resolved_state` records. A cell is
 written as a member's `at=` would write it ([Naming a cell](#naming-a-cell)). `W_WATER_SPILL`
 counts the cells of air the water reaches, each once, and names the first.
+
+The strip a `connect` row lays ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)) is
+judged the same way, once every walkway is laid, against the layout of its site. From the ground row
+of the site's placements up, a cell holds the first of these that applies:
+
+- the strip's own block, where it lays one;
+- the block another strip of the site lays there;
+- what the file of a placement of the site writes there;
+- air.
+
+A cell below that row is the world's: a strip on the ground row is not judged for what stands under
+it, while a bridge between upper floors stands only on what the site builds below it, so a
+`path=@gravel` laid over air falls. A cell beside a strip is the site's on every row, so a
+`path=@water` on the ground row spills into the air beside it. A strip is not judged when a
+placement of its site is not judged, or when lowering or the resolver raises an error on a row of
+its site, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`) or a `path=` whose block
+the target lacks (`E_UNKNOWN_ID`): a refused row may build or lay nothing, and the cells it would
+have filled read as air. Each check reports the strip as it reports a member, at its `connect` row,
+taking its blocks by lowest `z`, then lowest `x`, and writes a cell as a world cell, the frame the
+lockfile records a walkway's origin in.
 
 ### Truth tables
 

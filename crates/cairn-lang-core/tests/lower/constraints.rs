@@ -616,39 +616,280 @@ fn a_bridge_over_a_lower_placement_stands_on_its_blocks_and_falls_over_its_room(
 
 #[test]
 fn a_strip_of_a_site_with_a_placement_left_unjudged_is_not_judged() {
-    let bridge = |site: &str, west: &str| {
+    let bridge = |site: &str, beside: &str| {
         format!(
             "site {site}:\n  place id={site}a use=east theme=t at=origin\n  \
-             place id={site}b use={west} theme=t east_of={site}a gap=4\n  \
+             place id={site}b use=west theme=t east_of={site}a gap=4\n  \
+             place id={site}c use={beside} theme=t north_of={site}a gap=2\n  \
              connect {site}a.up to {site}b.up path=@sand\n"
         )
     };
     let source = site(&format!(
         "def lump size=5x5:\n  walls mat_slot=wall height=8\n  \
-         fill mat_slot=nope from=1,0,1 to=1,0,1\n  \
-         level y=4\n    door id=up side=left at=center\n\n{}\n{}",
+         fill mat_slot=nope from=1,0,1 to=1,0,1\n\n\
+         def hut size=5x5:\n  walls mat_slot=wall height=8\n\n{}\n{}",
         bridge("s", "lump"),
-        bridge("r", "west"),
+        bridge("r", "hut"),
     ));
     let out = judged(&source, &Catalog);
-    let found: Vec<(DiagnosticCode, usize)> = out
-        .diagnostics
-        .iter()
-        .map(|d| (d.code, d.span.start))
-        .collect();
-    let row = |site: &str| {
-        let at = source.find(&format!("site {site}:")).expect("the site");
-        at + source[at..].find("connect").expect("its row")
-    };
+    let row = |site: &str| format!("connect {site}a.up to {site}b.up path=@sand");
     assert_eq!(
-        found,
+        underlined(&source, &out),
         [
             (
                 DiagnosticCode::UnresolvedSlot,
-                source.find("fill mat_slot=nope").expect("the row"),
+                "fill mat_slot=nope from=1,0,1 to=1,0,1"
             ),
-            (DiagnosticCode::UnsupportedBlock, row("r")),
+            (DiagnosticCode::UnsupportedBlock, row("r").as_str()),
         ],
-        "a strip leaning on a body the checks refused is not judged against the air it leaves",
+        "a strip of a site with a body the checks refused, off its path, is not judged",
+    );
+}
+
+/// Each finding of `out` over `source`, as its code and the text it underlines.
+fn underlined<'a>(source: &'a str, out: &'a BlockArrayIr) -> Vec<(DiagnosticCode, &'a str)> {
+    out.diagnostics
+        .iter()
+        .map(|d| (d.code, &source[d.span.clone()]))
+        .collect()
+}
+
+/// `east` and `west` with a window port under `level y=3` below their door under `level y=4`, and
+/// `rows` in a site placing `a` and `b` 4 cells apart.
+fn stacked(rows: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot glass -> @glass_pane\n\n\
+         def east size=5x5:\n  walls mat_slot=wall height=8\n  \
+         level y=3\n    window id=mid side=right offset=2 y=0 size=1x1 mat_slot=glass\n  \
+         level y=4\n    door id=up side=right at=center\n\n\
+         def west size=5x5:\n  walls mat_slot=wall height=8\n  \
+         level y=3\n    window id=mid side=left offset=2 y=0 size=1x1 mat_slot=glass\n  \
+         level y=4\n    door id=up side=left at=center\n\n\
+         site s:\n  place id=a use=east theme=t at=origin\n  \
+         place id=b use=west theme=t east_of=a gap=4\n{rows}"
+    )
+}
+
+const BRIDGE: &str = "connect a.up to b.up path=@sand";
+
+#[test]
+fn a_bridge_stands_on_the_strip_a_later_row_lays_under_it() {
+    let alone = stacked(&format!("  {BRIDGE}\n"));
+    assert_eq!(
+        underlined(&alone, &lowered_with(&alone, &Catalog)),
+        [(DiagnosticCode::UnsupportedBlock, BRIDGE)],
+    );
+    let held = stacked(&format!(
+        "  {BRIDGE}\n  connect a.mid to b.mid path=@cobblestone\n"
+    ));
+    assert_eq!(underlined(&held, &lowered_with(&held, &Catalog)), []);
+}
+
+#[test]
+fn a_strip_whose_own_row_raises_an_error_is_not_judged() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
+         def tower size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=5\n  \
+         level y=3\n    door id=e side=front at=center\n\n\
+         def eaved size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=5\n  \
+         roof kind=flat mat_slot=wall overhang=1\n\n\
+         site s:\n  place id=a use=tower theme=t at=origin\n  \
+         place id=c use=eaved theme=t east_of=a\n  \
+         place id=b use=tower theme=t east_of=c\n  \
+         connect a.e to b.e path=@sand\n";
+    assert_eq!(
+        underlined(source, &lowered_with(source, &Catalog)),
+        [(
+            DiagnosticCode::PlacementOverlap,
+            "connect a.e to b.e path=@sand"
+        )],
+        "the sand under the eaves would fall, but the row that lays it is refused",
+    );
+}
+
+#[test]
+fn a_strip_of_a_site_a_place_row_of_which_raises_an_error_is_not_judged() {
+    const SHED: &str = "def shed size=5x5:\n  walls mat_slot=wall height=3\n\n";
+    for (def, third, raised) in [
+        (
+            SHED,
+            "place id=c use=shed theme=t east_of=a gap=0",
+            vec![(DiagnosticCode::UnsupportedBlock, BRIDGE)],
+        ),
+        (
+            SHED,
+            "place id=c use=shed theme=nosuch east_of=a gap=0",
+            vec![(
+                DiagnosticCode::UnresolvedThemeRef,
+                "place id=c use=shed theme=nosuch east_of=a gap=0",
+            )],
+        ),
+        (
+            "",
+            "place id=c use=nosuch theme=t east_of=a gap=0",
+            vec![(
+                DiagnosticCode::UnresolvedPlaceRef,
+                "place id=c use=nosuch theme=t east_of=a gap=0",
+            )],
+        ),
+        (
+            SHED,
+            "place id=c use=shed theme=t east_of=zz gap=0",
+            vec![(DiagnosticCode::UnresolvedPlaceRef, "zz")],
+        ),
+        (
+            SHED,
+            "place use=shed theme=t east_of=a gap=0",
+            vec![(
+                DiagnosticCode::IncompletePlace,
+                "place use=shed theme=t east_of=a gap=0",
+            )],
+        ),
+        // A warning drops the placement from the build, so the strip is judged without it.
+        (
+            "def shed:\n  walls mat_slot=wall height=3\n\n",
+            "place id=c use=shed theme=t east_of=a gap=0",
+            vec![
+                (
+                    DiagnosticCode::DefNoSize,
+                    "def shed:\n  walls mat_slot=wall height=3",
+                ),
+                (DiagnosticCode::UnsupportedBlock, BRIDGE),
+            ],
+        ),
+    ] {
+        let source = site(&format!(
+            "{def}site s:\n  place id=a use=east theme=t at=origin\n  \
+             place id=b use=west theme=t east_of=a gap=5\n  {third}\n  {BRIDGE}\n"
+        ));
+        let out = judged(&source, &Catalog);
+        assert_eq!(underlined(&source, &out), raised, "{third}");
+    }
+}
+
+#[test]
+fn a_strip_of_a_site_a_connect_row_of_which_raises_an_error_is_not_judged() {
+    let target = Refusing(
+        ["cobblestone", "glass_pane", "oak_door", "sand"]
+            .map(|id| format!("minecraft:{id}"))
+            .to_vec(),
+    );
+    for (sibling, raised) in [
+        (
+            "connect a.mid to b.nosuch path=@cobblestone",
+            (DiagnosticCode::UnresolvedPort, "b.nosuch"),
+        ),
+        (
+            "connect a.mid to b.mid path=@gravel",
+            (DiagnosticCode::UnknownId, "@gravel"),
+        ),
+    ] {
+        let source = stacked(&format!("  {BRIDGE}\n  {sibling}\n"));
+        let out = judged(&source, &target);
+        assert_eq!(underlined(&source, &out), [raised], "{sibling}");
+    }
+}
+
+#[test]
+fn a_strip_names_its_first_failing_block_by_lowest_z_then_x_as_a_world_cell() {
+    let source = site(
+        "site s:\n  place id=a use=east theme=t at=origin\n  \
+         place id=b use=west theme=t east_of=a gap=4\n  \
+         place id=c use=west theme=t north_of=b gap=2\n  \
+         connect a.up to c.up path=@sand\n",
+    );
+    assert_eq!(
+        findings(&source, &lowered_with(&source, &Catalog)),
+        [(
+            DiagnosticCode::UnsupportedBlock,
+            "connect a.up to c.up path=@sand",
+            "`connect` builds 11 blocks that fall: the first, `minecraft:sand` at 8,4,-5, \
+             stands on air",
+            vec![FALLS_VALID, FALLS_FIX],
+        )],
+        "the strip runs east from `a`, then north to `c`",
+    );
+}
+
+#[test]
+fn a_strip_spills_water_into_the_air_beside_it_on_every_row() {
+    let source = site(
+        "site s:\n  place id=a use=east theme=t at=origin\n  \
+         place id=b use=west theme=t east_of=a gap=4\n  \
+         connect a.up to b.up path=@oak_slab[type=bottom, waterlogged=true]\n  \
+         connect a.low to b.low path=@water\n",
+    );
+    assert_eq!(
+        findings(&source, &lowered_with(&source, &Catalog)),
+        [
+            (
+                DiagnosticCode::WaterSpill,
+                "connect a.up to b.up path=@oak_slab[type=bottom, waterlogged=true]",
+                "`connect` holds water that flows into 8 cells of air: the first, at 5,4,1, \
+                 from `minecraft:oak_slab[type=bottom,waterlogged=true]` at 5,4,2",
+                vec![SPILL_VALID, SPILL_FIX],
+            ),
+            (
+                DiagnosticCode::WaterSpill,
+                "connect a.low to b.low path=@water",
+                "`connect` holds water that flows into 10 cells of air: the first, at 5,0,1, \
+                 from `minecraft:water` at 5,0,2",
+                vec![SPILL_VALID, SPILL_FIX],
+            ),
+        ],
+        "a strip's water flows sideways on the ground row too, and never into the world below",
+    );
+}
+
+#[test]
+fn a_strip_at_the_edge_of_i32_is_judged_in_world_cells_past_it() {
+    let at = |gap: &str, path: &str| {
+        format!(
+            "theme t:\n  slot floor -> @cobblestone\n  slot wall -> @cobblestone\n\n\
+             def pad size=3x3:\n  floor id=floor mat_slot=floor\n\n\
+             def floored_hut size=3x3:\n  floor id=floor mat_slot=floor\n  \
+             walls id=walls mat_slot=wall height=4\n  level y=1\n    \
+             door id=east side=right at=center\n    door id=west side=left  at=center\n\n\
+             site s:\n  place id=a use=pad theme=t at=origin\n  \
+             place id=b use=floored_hut theme=t east_of=a gap={gap}\n  \
+             place id=c use=floored_hut theme=t north_of=b gap=2\n  \
+             connect b.east to c.west path={path}\n"
+        )
+    };
+    let detour = at("2147483640", "@sand");
+    assert_eq!(
+        findings(&detour, &lowered_with(&detour, &Catalog)),
+        [(
+            DiagnosticCode::UnsupportedBlock,
+            "connect b.east to c.west path=@sand",
+            "`connect` builds 10 blocks that fall: the first, `minecraft:sand` at \
+             2147483642,1,-4, stands on air",
+            vec![FALLS_VALID, FALLS_FIX],
+        )],
+    );
+    let slab = "@oak_slab[type=bottom, waterlogged=true]";
+    let edge = at("2147483641", slab);
+    let row = format!("connect b.east to c.west path={slab}");
+    assert_eq!(
+        findings(&edge, &lowered_with(&edge, &Catalog)),
+        [
+            (
+                DiagnosticCode::WalkwayBlocked,
+                row.as_str(),
+                "walkway `b.east ↔ c.west` skipped 3 cells that overlapped an existing structure",
+                vec![
+                    "the walkway endpoints sit at the edge of the representable coordinate \
+                     space; move the site closer to the origin",
+                ],
+            ),
+            (
+                DiagnosticCode::WaterSpill,
+                row.as_str(),
+                "`connect` holds water that flows into 13 cells of air: the first, at \
+                 2147483643,1,-5, from `minecraft:oak_slab[type=bottom,waterlogged=true]` at \
+                 2147483643,1,-4",
+                vec![SPILL_VALID, SPILL_FIX],
+            ),
+        ],
+        "the strip's cell at x=2147483647 spills east into the cell past `i32`",
     );
 }

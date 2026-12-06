@@ -80,7 +80,7 @@ use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
 use overlap::report_placement_overlaps;
 use site_floor::PlacedBody;
-use strip::strip_findings;
+use strip::{sites_raising_errors, strip_findings};
 
 pub use without_target::{findings_under_guards, findings_without_target};
 
@@ -163,7 +163,9 @@ fn lower_to_block_array_within(
         &mut diagnostics,
     );
     if let Some(registry) = registry {
-        let strips = strip_findings(&walkways, &placed, &structures, &diagnostics, registry);
+        let raised = resolution.diagnostics.iter().chain(&diagnostics);
+        let in_error = sites_raising_errors(&intent.sites, raised);
+        let strips = strip_findings(&walkways, &placed, &structures, &in_error, registry);
         diagnostics.extend(strips);
     }
 

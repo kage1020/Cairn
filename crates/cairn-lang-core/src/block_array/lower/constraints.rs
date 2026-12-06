@@ -1,7 +1,7 @@
-//! The constraint catalog's checks on the lines of one lowered body or one walkway strip: a block
-//! the game drops for want of a face to hang on or of support, a block that falls, water that
-//! flows out of the build, an entity whose box something clips, and one that hangs on nothing
-//! (`spec/lint` "Constraint checks", "Entity AABB").
+//! The constraint catalog's checks on the blocks of the lines of one lowered body or one walkway
+//! strip, a block the game drops for want of a face to hang on or of support, a block that falls
+//! and water that flows out of the build, and on a body's entities, one whose box something clips
+//! and one that hangs on nothing (`spec/lint` "Constraint checks", "Entity AABB").
 
 use std::collections::HashSet;
 
@@ -16,8 +16,8 @@ use crate::error::Span;
 
 use super::waterlogged::WATERLOGGED;
 
-/// A cell of the array, `(x, y, z)`.
-type Cell = (u32, u32, u32);
+/// A cell of the frame the checks read, `(x, y, z)`: a body's array, or the site around a strip.
+pub(super) type Cell = (u32, u32, u32);
 
 /// The ways water flows out of the cell holding it.
 const FLOWS: [Face; 5] = [Face::Down, Face::North, Face::East, Face::South, Face::West];
@@ -68,30 +68,30 @@ pub(super) trait Surroundings {
 
     /// `cell` as a finding names it.
     fn named(&self, cell: Cell) -> String;
+}
 
-    /// The cell `face` leads to from `cell`, with its state and what `registry` says it holds;
-    /// `None` where this or the registry cannot say.
-    fn beside(
-        &self,
-        registry: &dyn TargetRegistry,
-        cell: Cell,
-        face: Face,
-    ) -> Option<(Cell, &BlockState, Contents)> {
-        let (dx, dy, dz) = face.step();
-        let next = (
-            cell.0.checked_add_signed(dx)?,
-            cell.1.checked_add_signed(dy)?,
-            cell.2.checked_add_signed(dz)?,
-        );
-        let state = self.state_at(next)?;
-        // No pack need say what `air` is, which slot `0` of every palette holds.
-        let contents = if state.id == BlockState::AIR_ID {
-            Contents::Air
-        } else {
-            registry.contents(state)?
-        };
-        Some((next, state, contents))
-    }
+/// The cell `face` leads to from `cell` in `around`, with its state and what `registry` says it
+/// holds; `None` where `around` or the registry cannot say.
+fn neighbour<'a>(
+    around: &'a dyn Surroundings,
+    registry: &dyn TargetRegistry,
+    cell: Cell,
+    face: Face,
+) -> Option<(Cell, &'a BlockState, Contents)> {
+    let (dx, dy, dz) = face.step();
+    let next = (
+        cell.0.checked_add_signed(dx)?,
+        cell.1.checked_add_signed(dy)?,
+        cell.2.checked_add_signed(dz)?,
+    );
+    let state = around.state_at(next)?;
+    // No pack need say what `air` is.
+    let contents = if state.id == BlockState::AIR_ID {
+        Contents::Air
+    } else {
+        registry.contents(state)?
+    };
+    Some((next, state, contents))
 }
 
 /// A lowered array, and where its interior starts.
@@ -134,7 +134,7 @@ struct Failed<'a> {
     air: bool,
 }
 
-/// The first block of a member one check fails on, and how many it fails on.
+/// The first block of a line one check fails on, and how many it fails on.
 struct Tally<T> {
     first: T,
     count: usize,
@@ -234,7 +234,7 @@ fn unheld<'a>(
     cell: Cell,
     host: Face,
 ) -> Option<Failed<'a>> {
-    let (beside_cell, beside, contents) = around.beside(registry, cell, host)?;
+    let (beside_cell, beside, contents) = neighbour(around, registry, cell, host)?;
     let air = contents == Contents::Air;
     let holds = !air && registry.holds(state, beside)?;
     (!holds).then_some(Failed {
@@ -254,7 +254,7 @@ fn falling<'a>(
     state: &'a BlockState,
     cell: Cell,
 ) -> Option<Failed<'a>> {
-    let (beside_cell, beside, contents) = around.beside(registry, cell, Face::Down)?;
+    let (beside_cell, beside, contents) = neighbour(around, registry, cell, Face::Down)?;
     (contents != Contents::Block).then_some(Failed {
         state,
         cell,
@@ -274,7 +274,7 @@ fn spilling<'a>(
     cell: Cell,
 ) -> impl Iterator<Item = Failed<'a>> {
     FLOWS.into_iter().filter_map(move |face| {
-        let (beside_cell, beside, contents) = around.beside(registry, cell, face)?;
+        let (beside_cell, beside, contents) = neighbour(around, registry, cell, face)?;
         if contents != Contents::Air {
             return None;
         }
@@ -637,7 +637,7 @@ pub(super) fn entity_findings(
                 .into_iter()
                 .filter_map(|cell| {
                     let (behind, state, contents) =
-                        grid.beside(registry, cell, placed.entity.facing().opposite())?;
+                        neighbour(&grid, registry, cell, placed.entity.facing().opposite())?;
                     (contents != Contents::Block).then_some((behind, state))
                 })
                 .collect();
