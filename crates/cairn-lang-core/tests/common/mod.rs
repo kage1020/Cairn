@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use cairn_lang_core::ast::ValueKind;
 use cairn_lang_core::block_array::{
-    AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables, IdStanding,
-    PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
+    AbsentConcept, AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables,
+    IdStanding, PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
 };
 use cairn_lang_core::{
     Diagnostic, DiagnosticCode, Edition, IntentModule, check, lower, parse, resolve,
@@ -262,6 +262,19 @@ pub fn lowered(source: &str) -> BlockArrayIr {
 pub fn lowered_with(source: &str, registry: &dyn TargetRegistry) -> BlockArrayIr {
     let ir = ir(source);
     lower_to_block_array(&ir, &resolve(&ir, None), Some(registry))
+}
+
+/// Why a Java target lacks Bedrock's border block, as a test registry says it.
+pub const BORDER_REASON: &str =
+    "the border block, which Bedrock uses to wall players in; Java has no such block";
+
+/// What a Java target that lacks Bedrock's border block says of `id`, as
+/// [`TargetRegistry::absent_concept`] does.
+pub fn border_block_absent(id: &str) -> Option<AbsentConcept> {
+    (id == "minecraft:border_block").then(|| AbsentConcept {
+        declared_by: Edition::Bedrock,
+        reason: BORDER_REASON.to_owned(),
+    })
 }
 
 /// Each edition's answers to a lowering with no target, as a test gives them.

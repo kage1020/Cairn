@@ -132,6 +132,19 @@ fn a_site_row_naming_a_def_of_the_file_named_like_a_library_def_places_the_file_
                def table size=1x1:\n  fill mat_slot=post from=0,0,0 to=0,0,0\n\n\
                site v:\n  place id=a use=table theme=t at=origin\n";
     assert_eq!(found(src), []);
+    let resolution = resolve(&ir(src), None);
+    let bound: Vec<&str> = resolution.scopes["site::v::a"]
+        .members
+        .values()
+        .map(|binding| {
+            let value = binding
+                .slot_value
+                .as_ref()
+                .expect("the file's `table` binds");
+            &src[value.span.clone()]
+        })
+        .collect();
+    assert_eq!(bound, ["@spruce_log"]);
 }
 
 #[test]

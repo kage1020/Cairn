@@ -372,7 +372,9 @@ its box, and a `roof`, eave `stair`, `beam`, `column`, `arch`, `door`, `pressure
 `chest`, `trapdoor`, `sign` or `bed` is built from its default block. A `walls` is not built and
 takes up no rows, so a `door` or `window` cut into it, or a `beam` laid on it, is deferred. A
 `window` is not cut, so its wall stays, and a port on it is refused with it
-([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). A furniture library def builds
+no block from a slot it reads ([Components, Editing, and Multi-building
+§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)).
 
 `W_NO_THEME_BOUND` is the same shape one level up: a `mat_slot=` that resolves against no theme at
 all has no slot map to read, so the member degrades the same way. With no theme no `walls` is built

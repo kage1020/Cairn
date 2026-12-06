@@ -134,6 +134,22 @@ pub struct ResolvedMemberBinding {
     /// (`E_UNRESOLVED_SLOT`) or binds it to no material token (`E_UNKNOWN_SLOT_TARGET`).
     #[serde(skip)]
     pub refused: bool,
+    /// The row that binds the slot of a furniture library def's line, `None` on a line of the
+    /// file.
+    #[serde(skip)]
+    pub(crate) library_row: Option<LibraryRow>,
+}
+
+/// The row that binds a slot a furniture library def reads, which decides what a finding on the
+/// binding can offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LibraryRow {
+    /// A row of the body's theme that no line of the file in the body reads.
+    Own,
+    /// A row of the body's theme that a line of the file in the body reads too.
+    Shared,
+    /// None: the library's own theme binds the slot.
+    Absent,
 }
 
 pub(super) fn struct_key(s: &StructIr) -> String {

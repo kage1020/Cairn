@@ -24,6 +24,7 @@ pub use crate::version::{
 pub use binding::{
     MEMBER_FORMS, SelectorMatch, ThemeBinding, TokenKind, classify_token, form_word, member_form,
 };
+pub(crate) use resolution::LibraryRow;
 pub use resolution::{
     PortRef, Resolution, ResolvedMemberBinding, ScopeResolution, ValidatedConnect, place_scope_key,
 };

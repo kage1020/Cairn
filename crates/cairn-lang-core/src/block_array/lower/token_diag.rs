@@ -102,7 +102,7 @@ pub(super) enum TokenSite {
     WalkwayPath,
     /// A member's `mat_slot=` binding, with what becomes of the member without it.
     MemberSlot(MemberFallback),
-    /// A theme's binding of a slot a furniture library def reads, whose lines are none of the
+    /// The binding of a slot that a furniture library def reads, none of whose lines is the
     /// file's.
     LibrarySlot,
     /// A theme selector row's binding, naming the block of a part of the member.

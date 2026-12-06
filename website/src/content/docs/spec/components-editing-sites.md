@@ -108,7 +108,7 @@ The compiler ships a library of `def`s for furnishing a room. A body's `place us
 no `def` of the file names the library's, so a file that declares a `def` of the same name builds
 its own. A `site`'s `use=` names the file's defs alone: one that names a def of the library and
 none of the file is `E_UNRESOLVED_PLACE_REF`, with a note that only a body's `place` builds the
-library's defs, and the nearest name among the file's defs when one is near enough ([did you
+library's defs, ahead of the nearest name among the file's defs when one is near enough ([did you
 mean](/spec/lint/#did-you-mean)).
 
 The library is the source below. Its theme binds every slot its defs read, so a body whose theme
@@ -116,12 +116,18 @@ binds none of them still builds each piece. Each slot is named for its def and t
 body whose theme binds one of those slots builds that piece from it instead, so `slot chair_seat ->
 @spruce_stairs[facing=north]` makes every chair spruce. A binding the piece cannot be built from is
 reported at the slot's row, as for a member of the file: a member form, which only a `hologram` is
-built as, is `E_INVALID_MEMBER`, and a token, block or state the target cannot build draws the
-finding it draws on any member's slot. Since none of the def's lines is in the file, each of those
-findings closes with a note that names the library's def as reading the slot and offers dropping the
-row, so that the library's theme binds it. For the same reason, `E_PARITY_UNSUPPORTED` offers no
-`raw_block` under an `@edition` guard. The library's theme is not one of the file's: `theme=` cannot
-name it, and a file may declare a theme of the same name.
+built as, is `E_INVALID_MEMBER`, and a token, block or state literal the target lacks, or an
+abstract token with no pack to map it, draws the finding it draws on any member's slot. Since none
+of the def's lines is in the file, `E_PARITY_UNSUPPORTED` offers no `raw_block` under an `@edition`
+guard. When no line of the file in the body reads the slot, each of those findings closes with a
+note that names the library's def as reading it and offers dropping the row, so that the library's
+theme binds it. When one does, dropping the row would leave that line unbound, so the note is left
+out, and a finding the line draws too is said once. A slot the body's theme leaves unbound takes
+the library theme's binding, and a finding on that stands on the `place` line, with a note that
+names the slot for the body's theme to bind. `E_UNKNOWN_SLOT_TARGET` judges the row whatever reads
+it, and `E_STATE_UNMAPPED` judges the state the def builds once turned, on the `place` line as on
+any member's own line, so neither carries a note. The library's theme is not one of the file's:
+`theme=` cannot name it, and a file may declare a theme of the same name.
 
 ```
 theme furniture:
@@ -387,7 +393,7 @@ structure file is written under ([§9.3.4](#934-output-naming)).
 
 | Code | Cause |
 |---|---|
-| `E_UNRESOLVED_PLACE_REF` | `use=NAME` does not name a top-level `def`. Carries a nearest-match suggestion. When `NAME` is a def of the furniture library, a note ahead of it says that only a body's `place` builds it ([§9.1.2](#912-the-furniture-library)). |
+| `E_UNRESOLVED_PLACE_REF` | `use=NAME` does not name a top-level `def`. Carries a nearest-match suggestion. When `NAME` is a def of the furniture library, a note ahead of the suggestion says that only a body's `place` builds that def ([§9.1.2](#912-the-furniture-library)). |
 | `E_UNRESOLVED_THEME_REF` | `theme=NAME` does not name a `theme` in the same file. Carries a nearest-match suggestion. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. The diagnostic points back to the first declaration. |
 | `W_UNUSED_DEF` | A `def` no `place use=NAME` references. Advisory, so a typo on the `use=` side does not silently produce an empty build. |

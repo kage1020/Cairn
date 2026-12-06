@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
-use crate::resolve::{ScopeResolution, form_word, member_form};
+use crate::resolve::{LibraryRow, ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{
     diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
@@ -480,18 +480,27 @@ impl SlotReader<'_> {
         }
     }
 
-    /// The note each finding on a binding the reader cannot build from closes with, when the
-    /// reader is no line of the file.
-    fn note(self) -> Option<DiagnosticNote> {
+    /// The note, if any, that closes each finding on the binding of `slot`, which `row` binds,
+    /// when the reader cannot build from it.
+    fn note(self, slot: &str, row: Option<LibraryRow>) -> Option<DiagnosticNote> {
         let Self::Library(def) = self else {
             return None;
         };
-        Some(DiagnosticNote {
-            span: None,
-            message: format!(
+        let message = match row? {
+            LibraryRow::Own => format!(
                 "the furniture library's `{def}` reads this slot; drop the row so the library's \
                  own theme binds it"
             ),
+            // A line of the file reads the row too, which dropping it would leave unbound.
+            LibraryRow::Shared => return None,
+            LibraryRow::Absent => format!(
+                "the furniture library's `{def}` reads slot `{slot}`, which the library's own theme \
+                 binds; bind `{slot}` in the body's theme to build that part from another block"
+            ),
+        };
+        Some(DiagnosticNote {
+            span: None,
+            message,
         })
     }
 }
@@ -537,7 +546,8 @@ pub(super) fn resolve_slot_state(
     };
     let raised = diagnostics.len();
     let state = bound_slot(member, reader, slot_value, registry, diagnostics);
-    if let (MemberState::Unbound | MemberState::Refused, Some(note)) = (&state, reader.note()) {
+    let note = || reader.note(member.read_slot()?, binding.library_row);
+    if let (MemberState::Unbound | MemberState::Refused, Some(note)) = (&state, note()) {
         for finding in &mut diagnostics[raised..] {
             finding.notes.push(note.clone());
         }
@@ -545,8 +555,8 @@ pub(super) fn resolve_slot_state(
     state
 }
 
-/// The [`MemberState`] `slot_value`, the binding of the slot `member` reads, resolves to, with each
-/// finding on it.
+/// What `slot_value`, the binding of the slot `member` reads, resolves to, with each finding
+/// pushed to `diagnostics`.
 fn bound_slot(
     member: &Member,
     reader: SlotReader<'_>,

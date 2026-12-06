@@ -10,7 +10,7 @@ use crate::furniture::{self, Placed};
 use crate::intent::{DefIr, Member, MemberBody, MemberRole, ValueWithSpan, levels_under};
 
 use super::binding::{ThemeBinding, TokenKind, classify_token, member_form};
-use super::resolution::{ResolvedMemberBinding, ScopeResolution};
+use super::resolution::{LibraryRow, ResolvedMemberBinding, ScopeResolution};
 use super::selector::selector_matches;
 use super::slots::unresolved_slot_diag;
 use super::theme_reference::Softening;
@@ -73,8 +73,32 @@ pub(super) fn resolve_struct_or_def(
     };
     let bound = bound.as_ref().map(|(name, slots)| (name.as_str(), slots));
     resolve_members(members, &[], bound, softening, &mut resolution, ctx);
-    resolve_placed_defs(members, bound, softening, &mut resolution, ctx);
+    let mut read = HashSet::new();
+    slots_the_file_reads(members, ctx.defs, true, &mut read);
+    resolve_placed_defs(members, bound, &read, softening, &mut resolution, ctx);
     resolution
+}
+
+/// Add each slot a line among `members` reads to `read`, with, when `placed` holds, the slots of
+/// each def of the file a `place` among them builds.
+fn slots_the_file_reads<'a>(
+    members: &'a [Member],
+    defs: &'a [DefIr],
+    placed: bool,
+    read: &mut HashSet<&'a str>,
+) {
+    for member in members {
+        read.extend(member.read_slot());
+        if placed
+            && matches!(member.role, MemberRole::Place)
+            && let Some(Placed::File(def)) = member
+                .used_def()
+                .and_then(|name| furniture::placed(name, defs))
+        {
+            slots_the_file_reads(&def.members, defs, false, read);
+        }
+        slots_the_file_reads(&member.children.members, defs, placed, read);
+    }
 }
 
 /// The name a library def's members are resolved under, which no theme of a file can have.
@@ -86,12 +110,13 @@ const LIBRARY_THEME: &str = "the furniture library's theme";
 fn resolve_placed_defs(
     members: &[Member],
     bound: Option<(&str, &IndexMap<String, ValueWithSpan>)>,
+    read: &HashSet<&str>,
     softening: Option<&Softening>,
     out: &mut ScopeResolution,
     ctx: &mut ResolveCtx<'_>,
 ) {
     for member in members {
-        resolve_placed_defs(&member.children.members, bound, softening, out, ctx);
+        resolve_placed_defs(&member.children.members, bound, read, softening, out, ctx);
         if !matches!(member.role, MemberRole::Place) {
             continue;
         }
@@ -111,7 +136,8 @@ fn resolve_placed_defs(
                 resolve_members(&def.members, &[], bound, softening, &mut placed, ctx);
             }
             Placed::Library(def) => {
-                let slots = library_slots(member, bound.map(|(_, slots)| slots));
+                let theme = bound.map(|(_, slots)| slots);
+                let slots = library_slots(member, theme);
                 resolve_members(
                     &def.members,
                     &[],
@@ -120,6 +146,20 @@ fn resolve_placed_defs(
                     &mut placed,
                     ctx,
                 );
+                for line in &def.members {
+                    let (Some(slot), Some(binding)) =
+                        (line.read_slot(), placed.members.get_mut(&line.span.start))
+                    else {
+                        continue;
+                    };
+                    binding.library_row = Some(if !theme.is_some_and(|t| t.contains_key(slot)) {
+                        LibraryRow::Absent
+                    } else if read.contains(slot) {
+                        LibraryRow::Shared
+                    } else {
+                        LibraryRow::Own
+                    });
+                }
             }
         }
         out.placed.insert(member.span.start, placed);

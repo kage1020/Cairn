@@ -2,12 +2,16 @@
 //! `facing=` names, from the file's defs or the furniture library (`spec/components-editing-sites`
 //! "A `def` placed in a body").
 
+use cairn_lang_core::DiagnosticCode;
 use cairn_lang_core::block_array::{
-    AbsentConcept, BlockIdSet, BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
+    AbsentConcept, BlockArrayIr, BlockIdSet, BlockState, DomainFault, OutOfDomain, StateDomain,
+    TargetRegistry, UnmappedState,
 };
-use cairn_lang_core::{DiagnosticCode, Edition};
 
-use crate::common::{Finding, blocks_where, findings, lowered, lowered_with, only_structure};
+use crate::common::{
+    BORDER_REASON, Finding, blocks_where, border_block_absent, findings, lowered, lowered_with,
+    lowered_with_resolver_diagnostics, only_structure,
+};
 
 const THEME: &str = "theme t:\n  slot wall -> @cobblestone\n  slot post -> @spruce_log\n\n";
 
@@ -22,13 +26,18 @@ fn hall_under(theme: &str, members: &str) -> String {
 /// A block as `id[properties]`, or its bare id, with its cell.
 type Placed = ((u32, u32, u32), String);
 
+/// The blocks other than cobblestone and air that `out` builds.
+fn built(out: &BlockArrayIr) -> Vec<Placed> {
+    blocks_where(only_structure(out), |id| {
+        !matches!(id, "minecraft:cobblestone" | "minecraft:air")
+    })
+}
+
 /// The blocks other than cobblestone and air that `src` builds, with no finding.
 fn stood_in(src: &str) -> Vec<Placed> {
     let out = lowered(src);
     assert_eq!(findings(src, &out), Vec::<Finding<'_>>::new(), "{src}");
-    blocks_where(only_structure(&out), |id| {
-        !matches!(id, "minecraft:cobblestone" | "minecraft:air")
-    })
+    built(&out)
 }
 
 /// [`stood_in`] the hall under [`THEME`].
@@ -62,10 +71,7 @@ fn found(src: &str) -> Vec<Owned> {
 /// The findings `members` raises in the hall under `theme`, which builds nothing else.
 fn refused_under(theme: &str, members: &str) -> Vec<Owned> {
     let src = hall_under(theme, members);
-    let placed = blocks_where(only_structure(&lowered(&src)), |id| {
-        !matches!(id, "minecraft:cobblestone" | "minecraft:air")
-    });
-    assert_eq!(placed, [], "{members}");
+    assert_eq!(built(&lowered(&src)), [], "{members}");
     found(&src)
 }
 
@@ -195,19 +201,30 @@ fn a_def_of_the_file_shadows_the_library_def_of_its_name() {
     assert_eq!(stood_in(&src), [at((3, 1, 2), "minecraft:spruce_log")]);
 }
 
-const BORDER_REASON: &str =
-    "the border block, which Bedrock uses to wall players in; Java has no such block";
-
-/// A pinned `java 2.0` that declares the hall's cobblestone and the chair's stairs, takes only a
-/// compass `facing=` on a block, and lacks Bedrock's border block.
+/// A pinned `java 2.0` that declares the hall's cobblestone, the chair's stairs and an oak log,
+/// and lacks Bedrock's border block. Its tables, when they record states, refuse a `facing=` that
+/// is no compass direction or a `half=` other than top or bottom and check no other property;
+/// its state map has no form for a log lying along `x`.
 struct Pinned {
     ids: Vec<String>,
+    recorded: bool,
 }
 
 impl Pinned {
     fn new() -> Self {
-        let ids = ["minecraft:cobblestone", "minecraft:oak_stairs"].map(str::to_owned);
-        Self { ids: ids.to_vec() }
+        let ids = ["cobblestone", "oak_log", "oak_stairs"].map(|id| format!("minecraft:{id}"));
+        Self {
+            ids: ids.to_vec(),
+            recorded: true,
+        }
+    }
+
+    /// [`Pinned::new`], with tables that record no block's states.
+    fn unrecorded() -> Self {
+        Self {
+            recorded: false,
+            ..Self::new()
+        }
     }
 }
 
@@ -225,55 +242,74 @@ impl TargetRegistry for Pinned {
     }
 
     fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
-        (id == "minecraft:border_block").then(|| AbsentConcept {
-            declared_by: Edition::Bedrock,
-            reason: BORDER_REASON.to_owned(),
-        })
+        border_block_absent(id)
     }
 
     fn state_domain(&self, state: &BlockState) -> StateDomain {
+        if !self.recorded {
+            return StateDomain::Unrecorded;
+        }
         let compass = ["north", "south", "west", "east"].map(str::to_owned);
+        let halves = ["top", "bottom"].map(str::to_owned);
         StateDomain::Checked(
             state
                 .properties
                 .iter()
-                .filter(|(key, value)| *key == "facing" && !compass.contains(value))
-                .map(|(key, value)| OutOfDomain {
-                    key: key.clone(),
-                    value: value.clone(),
-                    fault: DomainFault::ValueOutside {
-                        values: compass.to_vec(),
-                    },
-                    valid_at: Vec::new(),
+                .filter_map(|(key, value)| {
+                    let values = match key.as_str() {
+                        "facing" => &compass[..],
+                        "half" => &halves[..],
+                        _ => return None,
+                    };
+                    (!values.contains(value)).then(|| OutOfDomain {
+                        key: key.clone(),
+                        value: value.clone(),
+                        fault: DomainFault::ValueOutside {
+                            values: values.to_vec(),
+                        },
+                        valid_at: Vec::new(),
+                    })
                 })
                 .collect(),
         )
+    }
+
+    fn unmapped_state(&self, state: &BlockState) -> Option<UnmappedState> {
+        let sideways = state.properties.get("axis").is_some_and(|axis| axis == "x");
+        (state.id == "minecraft:oak_log" && sideways).then(|| UnmappedState {
+            registry: "java 2.0".to_owned(),
+            reason: "its map has no sideways log".to_owned(),
+            mapped_at: Vec::new(),
+        })
     }
 }
 
 /// A `def chair` of the file, which shadows the library's and reads the same slot.
 const FILE_CHAIR: &str = "def chair size=1x1:\n  fill mat_slot=chair_seat from=0,0,0 to=0,0,0\n\n";
 
-/// The note that closes each refusal of a binding of the slot the library's `chair` reads.
+/// The note that closes each finding on a binding of the slot the library's `chair` reads, when
+/// the body's theme binds it and no line of the file reads it.
 const CHAIR_READS: &str = "the furniture library's `chair` reads this slot; drop the row so the \
                            library's own theme binds it";
 
-/// The findings a `place use=chair` raises in the hall, after `def`, when the body's theme binds
-/// `chair_seat` to `binding`, lowered against [`Pinned`] or with no target; the chair is not built.
-fn seat_refused(def: &str, binding: &str, pinned: bool) -> Vec<Owned> {
+/// The findings `members` raise in the hall, after `def`, when the body's theme binds
+/// `chair_seat` to `binding`, lowered against [`Pinned`] or with no target; none is built.
+fn seat_refused_in(def: &str, members: &str, binding: &str, pinned: bool) -> Vec<Owned> {
     let theme =
         format!("theme t:\n  slot wall -> @cobblestone\n  slot chair_seat -> {binding}\n\n");
-    let src = format!("{def}{}", hall_under(&theme, "place use=chair at=3,1,2"));
+    let src = format!("{def}{}", hall_under(&theme, members));
     let out = if pinned {
         lowered_with(&src, &Pinned::new())
     } else {
         lowered(&src)
     };
-    let placed = blocks_where(only_structure(&out), |id| {
-        !matches!(id, "minecraft:cobblestone" | "minecraft:air")
-    });
-    assert_eq!(placed, [], "{binding}");
+    assert_eq!(built(&out), [], "{binding}");
     owned(findings(&src, &out))
+}
+
+/// [`seat_refused_in`] for a lone `place use=chair`.
+fn seat_refused(def: &str, binding: &str, pinned: bool) -> Vec<Owned> {
+    seat_refused_in(def, "place use=chair at=3,1,2", binding, pinned)
 }
 
 /// One finding of `code` on `at`, with `primary` and `notes`.
@@ -402,15 +438,175 @@ fn the_other_edition_s_block_on_a_library_slot_is_offered_no_guard() {
     );
 }
 
+/// The note an `E_STATE_DOMAIN` on a state literal's `key=` closes with at [`Pinned`].
+fn correct(key: &str) -> String {
+    format!(
+        "correct the state literal to a value java 2.0 takes, or leave `{key}` out for the \
+         block's default"
+    )
+}
+
+/// The `E_STATE_DOMAIN` on a chair's `facing=up` at [`Pinned`].
+const FACING_UP: &str = "`minecraft:oak_stairs` takes no `facing=up` at java 2.0; `facing` takes \
+                         north, south, west, east";
+
+#[test]
+fn each_finding_on_a_library_slot_s_binding_closes_with_the_library_note() {
+    let binding = "@oak_stairs[facing=up,half=middle]";
+    let code = DiagnosticCode::StateDomain;
+    let half =
+        "`minecraft:oak_stairs` takes no `half=middle` at java 2.0; `half` takes top, bottom";
+    let mut found = one(code, binding, FACING_UP, &[&correct("facing"), CHAIR_READS]);
+    found.extend(one(code, binding, half, &[&correct("half"), CHAIR_READS]));
+    assert_eq!(seat_refused("", binding, true), found);
+}
+
+#[test]
+fn a_binding_a_line_of_the_file_reads_too_is_refused_with_no_library_note() {
+    let stool = "def stool size=1x1:\n  fill mat_slot=chair_seat from=0,0,0 to=0,0,0\n\n";
+    let deferred = "abstract token `@wall.stone` cannot be lowered without the registry pack;";
+    let canonical =
+        "use a canonical block token (e.g. `@oak_planks`) until the registry pack ships";
+    for (def, line) in [
+        ("", "fill mat_slot=chair_seat from=1,1,1 to=1,1,1"),
+        (stool, "place use=stool at=1,1,1"),
+    ] {
+        let members = format!("{line}\n  place use=chair at=3,1,2");
+        let refused = |binding: &str, pinned: bool| seat_refused_in(def, &members, binding, pinned);
+        assert_eq!(
+            refused("@oak_stairs[facing=up]", true),
+            one(
+                DiagnosticCode::StateDomain,
+                "@oak_stairs[facing=up]",
+                FACING_UP,
+                &[&correct("facing")],
+            ),
+            "{line}",
+        );
+        assert_eq!(
+            refused("@not_a_block", true),
+            one(
+                DiagnosticCode::UnknownId,
+                "@not_a_block",
+                "`minecraft:not_a_block` is not a block in `java 2.0`",
+                &["no block in `java 2.0` is near enough to suggest; pick a block this target has"],
+            ),
+            "{line}",
+        );
+        // Each reader degrades its own way, so each says how.
+        let mut found = one(
+            DiagnosticCode::AbstractTokenDeferred,
+            "@wall.stone",
+            &format!("{deferred} the fill paints none of its box"),
+            &[canonical],
+        );
+        found.extend(one(
+            DiagnosticCode::AbstractTokenDeferred,
+            "@wall.stone",
+            &format!("{deferred} the library's def builds no block from it"),
+            &[canonical],
+        ));
+        assert_eq!(refused("@wall.stone", false), found, "{line}");
+    }
+}
+
+#[test]
+fn a_target_s_refusal_of_the_library_theme_s_own_binding_stands_on_the_place_and_names_the_slot() {
+    let src = hall_under(THEME, "place use=table at=3,1,2");
+    let out = lowered_with(&src, &Pinned::new());
+    assert_eq!(built(&out), []);
+    let refused = |id: &str, slot: &str| {
+        one(
+            DiagnosticCode::UnknownId,
+            "place use=table at=3,1,2",
+            &format!("`minecraft:{id}` is not a block in `java 2.0`"),
+            &[
+                "no block in `java 2.0` is near enough to suggest; pick a block this target has",
+                &format!(
+                    "the furniture library's `table` reads slot `{slot}`, which the library's own \
+                     theme binds; bind `{slot}` in the body's theme to build that part from \
+                     another block"
+                ),
+            ],
+        )
+    };
+    let mut found = refused("oak_fence", "table_leg");
+    found.extend(refused("oak_pressure_plate", "table_top"));
+    assert_eq!(owned(findings(&src, &out)), found);
+}
+
+#[test]
+fn an_unchecked_state_literal_on_a_library_slot_builds_with_no_library_note() {
+    let theme =
+        "theme t:\n  slot wall -> @cobblestone\n  slot chair_seat -> @oak_stairs[facing=north]\n\n";
+    let src = hall_under(theme, "place use=chair at=3,1,2");
+    let out = lowered_with(&src, &Pinned::unrecorded());
+    assert_eq!(
+        built(&out),
+        [at((3, 1, 2), "minecraft:oak_stairs[facing=north]")]
+    );
+    assert_eq!(
+        owned(findings(&src, &out)),
+        one(
+            DiagnosticCode::StateLiteralUnchecked,
+            "@oak_stairs[facing=north]",
+            "`minecraft:oak_stairs` is written with `facing=north` unchecked: java 2.0's registry \
+             pack records no states for the block",
+            &[
+                "a property the block does not have, or a value outside its domain, reaches the \
+               structure file unchanged; check each one against the block's states in the target \
+               edition and version"
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_library_slot_bound_to_no_token_is_refused_by_the_theme_row_alone() {
+    let theme = "theme t:\n  slot wall -> @cobblestone\n  slot chair_seat -> text_dsplay\n\n";
+    let src = hall_under(theme, "place use=chair at=3,1,2");
+    let out = lowered_with_resolver_diagnostics(&src);
+    assert_eq!(built(&out), []);
+    assert_eq!(
+        owned(findings(&src, &out)),
+        one(
+            DiagnosticCode::UnknownSlotTarget,
+            "text_dsplay",
+            "slot `chair_seat` in theme `t` does not bind to a canonical or abstract material token",
+            &[
+                "did you mean `text_display`?",
+                "expected a `@canonical_block` or `@abstract.material` value, or the member form \
+                 `text_display` or `sign`, which a `hologram` is built as",
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_turned_library_state_the_target_has_no_form_for_stands_on_the_place() {
+    let theme =
+        "theme t:\n  slot wall -> @cobblestone\n  slot bookcase_shelves -> @oak_log[axis=z]\n\n";
+    let src = hall_under(theme, "place use=bookcase at=3,1,2 facing=east");
+    assert_eq!(
+        owned(findings(&src, &lowered_with(&src, &Pinned::new()))),
+        one(
+            DiagnosticCode::StateUnmapped,
+            "place use=bookcase at=3,1,2 facing=east",
+            "`minecraft:oak_log[axis=x]` has no form at java 2.0: its map has no sideways log",
+            &[
+                "bind the material to a block java 2.0 has a form for, or build for the other edition"
+            ],
+        ),
+    );
+}
+
 #[test]
 fn a_slot_three_lines_of_a_library_def_read_is_refused_once_and_the_others_build() {
     let theme =
         "theme t:\n  slot wall -> @cobblestone\n  slot fireplace_hearth -> text_display\n\n";
     let src = hall_under(theme, "place use=fireplace at=inside.back offset=2 y=1");
     assert_eq!(
-        blocks_where(only_structure(&lowered(&src)), |id| {
-            !matches!(id, "minecraft:cobblestone" | "minecraft:air")
-        }),
+        built(&lowered(&src)),
         [at((3, 1, 1), "minecraft:campfire[facing=south]")],
     );
     assert_eq!(
