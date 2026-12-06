@@ -5,5 +5,6 @@ pub mod common;
 
 mod clean;
 mod furniture;
+mod keywords;
 mod parse;
 mod walkways;

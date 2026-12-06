@@ -28,6 +28,6 @@ struct townhouse size=9x7
 
 # Every sash window under the upper level, on both walls.
 edit window[class=sash][level=upper] set shape=arch
-# The first window on the front wall of the first level, and its mirror.
+# The ground floor's front window, its sym= mirror with it.
 edit level[0].window@front[0]         set mat_slot=green
 edit door[id=entry]                   set hinge=right

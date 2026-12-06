@@ -51,13 +51,13 @@ The [Tutorial](/tutorial/) walks through the four in the first group.
 | File | Shows |
 |---|---|
 | [`trading-post.crn`](https://github.com/kage1020/Cairn/blob/main/examples/trading-post.crn) | A librarian villager by the back wall with the two trades it sells, a painting and an item frame hung on the side walls, an armor stand at a coordinate triple, and a `hologram` over the door that each edition's theme builds its own way: a text display on Java and a glowing sign on Bedrock. |
-| [`gallery.crn`](https://github.com/kage1020/Cairn/blob/main/examples/gallery.crn) | A `block_display` and two `item_display`s on plinths, and a cat placed by `spawn`, each under the `@edition` guard its `nbt=` asks for. Bedrock has no display entity, so its build keeps the room, the plinths and a cat of its own. |
+| [`gallery.crn`](https://github.com/kage1020/Cairn/blob/main/examples/gallery.crn) | A `block_display` and two `item_display`s on plinths, and a cat placed by `spawn`: the displays and Java's cat stand under Java's guard, which their `nbt=` asks for, and Bedrock's cat under its own. Bedrock has no display entity, so its build keeps the room, the plinths and its cat. |
 
 ## Components and edits
 
 | File | Shows |
 |---|---|
-| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | `place` building each def of the furniture library inside the struct: a hearth between two bookcases, a table and two chairs under a lantern, a kitchen along one wall and a lectern by the other, with the file's theme laying a cloth on the table and building the hearth of mud brick. |
+| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | `place` building every def of the furniture library but the wall torch inside the struct: a hearth between two bookcases, a table and two chairs under a lantern, a kitchen along one wall and a lectern by the other, with the file's theme laying a cloth on the table and building the hearth of mud brick. |
 | [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | `edit` lines after the build: a selector with `level=` arching the upper windows, an address glazing the lower ones green, and an `id=` selector hanging the door on its other side. |
 
 ## Edge cases

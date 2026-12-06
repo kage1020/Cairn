@@ -41,20 +41,20 @@ description: 実際の .crn ファイル集。言語の書き方だけに集中�
 | [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | 壁のそばに置いたすべてのセンサーとアクチュエーター。壁から離れる向きに掛けたレバーとボタン、日照センサー、上を向けたオブザーバーと粘着ピストン、ランプ、外を向いたディスペンサー、パッチで結び付けたピストン。 |
 | [`mailroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/mailroom.crn) | 手で置く Tier 0 の部品。背後の手紙のチェストを読む `comparator`、その信号を強める `repeater`、それをランプまで運ぶ `redstone_dust`、ブロックに掛けて信号を反転し、もう 1 つのランプを点ける `redstone_torch`。 |
 | [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`。マテリアルで砂の床を塗り、水槽に置いたものの周りに水を注ぐ。仕切りの板ガラスと 1 つのチェストは水を含み、`waterlogged=false` のもう 1 つは乾いたまま残る。 |
-| [`cloister.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cloister.crn) | `column`、`arch`、アーチ形の `window`。正面の壁を貫き、逆さの階段から立ち上がる 3 つのアーチ、広間に並ぶシラカバの柱、それぞれのアーチの向かいのアーチ形の窓、そして各アーチにランタンを吊るす `raw_repeat`。 |
+| [`cloister.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cloister.crn) | `column`、`arch`、アーチ形の `window`。正面の壁を貫き、逆さの階段から立ち上がる 3 つのアーチ、広間に並ぶシラカバの柱、各アーチの向かいに開けたアーチ形の窓、そして各アーチにランタンを吊るす `raw_repeat`。 |
 
 ## エンティティ
 
 | ファイル | 内容 |
 |---|---|
 | [`trading-post.crn`](https://github.com/kage1020/Cairn/blob/main/examples/trading-post.crn) | 奥の壁のそばに立ち、2 つの取引を持つ司書の村人、左右の壁に掛けた絵画と額縁、座標の 3 つ組の位置に立てた防具立て、ドアの上の `hologram`。hologram は、エディションごとのテーマがそれぞれのやり方で組み上げ、Java ではテキストの display、Bedrock では光る看板になる。 |
-| [`gallery.crn`](https://github.com/kage1020/Cairn/blob/main/examples/gallery.crn) | 台座に載せた `block_display` と 2 つの `item_display`、`spawn` で置く猫。どれも `nbt=` が求める `@edition` ガードの下に立つ。Bedrock には display エンティティがないので、Bedrock のビルドには部屋と台座と、Bedrock の猫が残る。 |
+| [`gallery.crn`](https://github.com/kage1020/Cairn/blob/main/examples/gallery.crn) | 台座に載せた `block_display` と 2 つの `item_display`、`spawn` で置く猫。display と Java の猫は `nbt=` に合わせて Java の `@edition` ガードの下に、Bedrock の猫は Bedrock のガードの下に置く。Bedrock には display エンティティがないので、Bedrock のビルドには部屋と台座と、Bedrock の猫が残る。 |
 
 ## コンポーネントと編集
 
 | ファイル | 内容 |
 |---|---|
-| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | 家具ライブラリのそれぞれの `def` を struct の中に組み立てる `place`。2 つの本棚に挟まれた暖炉、ランタンの下のテーブルと 2 脚の椅子、片側の壁沿いの台所と、反対側の壁のそばの書見台。ファイルのテーマが、テーブルにクロスを掛け、暖炉を泥レンガで組む。 |
+| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | 壁の松明を除いて、家具ライブラリの `def` をすべて struct の中に組み立てる `place`。2 つの本棚に挟まれた暖炉、ランタンの下のテーブルと 2 脚の椅子、片側の壁沿いの台所と、反対側の壁のそばの書見台。ファイルのテーマで、テーブルにクロスを掛け、暖炉を泥レンガで組む。 |
 | [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | ビルドの後に書く `edit` の行。`level=` を含むセレクタで上の階の窓をアーチにし、アドレスで下の階の窓を緑のガラスにし、`id=` のセレクタでドアの蝶番を反対側に付け替える。 |
 
 ## 境界のケース
