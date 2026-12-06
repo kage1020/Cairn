@@ -32,7 +32,10 @@ fn schema_revision<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D:
 /// A `cairn_version`, which is a release as `cairn --version` prints it.
 fn release_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let version = String::deserialize(deserializer)?;
-    if parse_language_version(&version).is_err() {
+    // `parse_language_version` accepts trailing whitespace, which the report would print.
+    if !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        || parse_language_version(&version).is_err()
+    {
         return Err(D::Error::invalid_value(
             Unexpected::Str(&version),
             &"a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`",
