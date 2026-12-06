@@ -76,7 +76,7 @@ fn a_spawn_each_edition_refuses_with_its_own_code_reports_each_editions_error() 
         "spawn at=1,1,1 type=text_display facing=sideways",
     );
     assert_eq!(
-        refused(&source, true),
+        refused(&source, CircuitStage::Laid),
         [
             ("E_INVALID_MEMBER", 8, raised_for("java")),
             ("E_PARITY_UNSUPPORTED", 8, raised_for("bedrock")),
