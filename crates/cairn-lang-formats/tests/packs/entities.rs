@@ -204,3 +204,13 @@ fn a_spawn_of_a_display_is_refused_where_its_pack_lacks_the_entity_pinned_or_not
     assert_eq!(checked(&source, Some(Edition::Java)), []);
     assert_eq!(checked(&source, None), []);
 }
+
+#[test]
+fn a_spawn_of_a_display_under_an_edition_java_guard_is_refused_by_no_check() {
+    let source = room_with("@edition java\n    spawn id=f at=4,1,3 type=text_display");
+    assert_eq!(checked_at(&source, Edition::Bedrock, "1.26.60"), []);
+    assert_eq!(checked(&source, Some(Edition::Bedrock)), []);
+    assert_eq!(checked_at(&source, Edition::Java, "26.3"), []);
+    assert_eq!(checked(&source, Some(Edition::Java)), []);
+    assert_eq!(checked(&source, None), []);
+}

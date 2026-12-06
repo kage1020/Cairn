@@ -2,12 +2,14 @@
 //! as the frame block Bedrock has for one, with its block entity, and every other entity in the
 //! structure's `entities`, each with its point in the structure's coordinates.
 
+use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{Compass, Entity, EntityData, Face, Item, Profession, Trade};
 use cairn_lang_nbt::check_bedrock_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
 use super::BedrockStructureError;
 use crate::nbt_text::{compound_of, first_unencodable, put_over};
+use crate::registry::builtin_pack;
 use crate::villager::saved_experience;
 
 /// How many times a trade sells before its villager restocks.
@@ -15,13 +17,6 @@ const TRADE_USES: i32 = 12;
 
 /// How much a trade's price moves with demand.
 const TRADE_PRICE_MULTIPLIER: f32 = 0.05;
-
-/// The ids of the display entities, which Bedrock has none of, whatever line placed one.
-const DISPLAYS: [&str; 3] = [
-    "minecraft:text_display",
-    "minecraft:block_display",
-    "minecraft:item_display",
-];
 
 /// Each enchantment by its Java id, without the namespace, with the number Bedrock saves it as.
 const ENCHANTMENTS: [(&str, i16); 41] = [
@@ -190,13 +185,11 @@ fn entity_nbt(
     facing: Compass,
     index: usize,
 ) -> Result<Compound, BedrockStructureError> {
-    let display = matches!(
-        entity.data,
-        EntityData::TextDisplay { .. }
-            | EntityData::BlockDisplay { .. }
-            | EntityData::ItemDisplay { .. }
-    ) || DISPLAYS.contains(&entity.id.as_str());
-    if display {
+    if builtin_pack(Edition::Bedrock)
+        .absent()
+        .entity_reason_for(&entity.id)
+        .is_some()
+    {
         return Err(BedrockStructureError::UnmappedEntity {
             id: entity.id.clone(),
             pos: entity.block_pos,

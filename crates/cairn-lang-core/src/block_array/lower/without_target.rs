@@ -26,7 +26,8 @@ pub fn findings_without_target(
     tables: &dyn EditionTables,
 ) -> Vec<Diagnostic> {
     let editions = edition.map_or_else(|| vec![Edition::Java, Edition::Bedrock], |e| vec![e]);
-    // An edition answers a painting or a display from its own tables, as it reads its own guards.
+    // An edition answers a painting, a display or a spawned entity from its own tables, as it reads
+    // its own guards.
     let apart = intent.has_edition_guards() || intent.any_member(&reads_entity_tables);
     let mut shared: Vec<(Vec<Edition>, Resolution)> = Vec::new();
     for edition in editions {

@@ -145,13 +145,19 @@ pub(super) fn fill_spawn(
 /// edition lacks.
 fn diag_absent_spawn(member: &Member, id: &str, absent: &AbsentEntity) -> Diagnostic {
     let has = absent.declared_by;
+    let guard = format!("`@edition {}`", has.as_str());
+    let hold = match member.edition_guard {
+        Some(lacks) => format!(
+            "move the line from under `@edition {}` to under {guard}",
+            lacks.as_str()
+        ),
+        None => format!("hold the line under {guard}"),
+    };
     let mut finding = diag_absent_entity(member, id, absent, DISPLAY_INSTEAD.to_owned());
     finding.notes.push(DiagnosticNote {
         span: None,
         message: format!(
-            "or, since a `spawn` is the escape hatch, hold the line under `@edition {}`, so that \
-             only {}'s build places it",
-            has.as_str(),
+            "or, since a `spawn` is the escape hatch, {hold}, so that only {}'s build places it",
             has.title(),
         ),
     });

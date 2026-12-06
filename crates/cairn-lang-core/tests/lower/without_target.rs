@@ -978,6 +978,7 @@ fn a_spawn_of_an_entity_one_edition_lacks_is_weighed_by_each_edition_apart() {
         worded(&source, &bedrock),
         [("E_PARITY_UNSUPPORTED", line, parity, refused.to_vec())],
     );
-    // Lowered with Java's tables for both, the spawn would stand and its `facing=` be shared.
+    // Java's `E_INVALID_MEMBER` and Bedrock's `E_PARITY_UNSUPPORTED` fall on one line, so the
+    // editions share no finding.
     assert_eq!(findings_without_target(&ir, None, &tables), []);
 }

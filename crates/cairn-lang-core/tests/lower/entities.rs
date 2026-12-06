@@ -1149,6 +1149,60 @@ fn a_spawn_of_an_entity_the_target_s_edition_lacks_is_refused_with_the_guard_tha
     );
 }
 
+/// `src` lowered for `edition`, with [`Paintings`] answering as that edition's pack.
+fn lowered_as(src: &str, edition: Edition) -> BlockArrayIr {
+    let ir = lower(&parse(src).expect("parses"));
+    let registry = Paintings {
+        bedrock: edition == Edition::Bedrock,
+    };
+    lower_to_block_array(&ir, &resolve(&ir, Some(edition)), Some(&registry))
+}
+
+#[test]
+fn a_spawn_of_a_display_under_the_guard_its_note_asks_for_is_built_by_that_edition_alone() {
+    let src = room("@edition java\n    spawn type=text_display at=3,2,2");
+    let bedrock = lowered_as(&src, Edition::Bedrock);
+    assert_eq!(findings(&src, &bedrock), Vec::<Finding<'_>>::new());
+    assert_eq!(placed(&bedrock), []);
+    let java = lowered_as(&src, Edition::Java);
+    assert_eq!(findings(&src, &java), Vec::<Finding<'_>>::new());
+    assert_eq!(
+        placed(&java),
+        [entity(
+            "minecraft:text_display",
+            (3.5, 2.0, 2.5),
+            (3, 2, 2),
+            EntityData::Spawn {
+                facing: Compass::South
+            },
+        )],
+    );
+}
+
+#[test]
+fn a_spawn_of_a_display_under_the_lacking_edition_s_guard_is_asked_to_move_to_the_other() {
+    let src = room("@edition bedrock\n    spawn type=text_display at=3,2,2");
+    let out = lowered_as(&src, Edition::Bedrock);
+    assert_eq!(
+        findings(&src, &out),
+        [(
+            DiagnosticCode::ParityUnsupported,
+            "spawn type=text_display at=3,2,2",
+            "`minecraft:text_display` is an entity only Java has, so `bedrock 1.21.60` cannot \
+             build it",
+            vec![
+                "Bedrock has no display entity",
+                "the semantic layer is edition-neutral: write floating text as a `hologram` whose \
+                 slot a `theme NAME_java` binds to `text_display` and a `theme NAME_bedrock` to \
+                 `sign`, or place a block or an `item_frame`, which both editions have",
+                "or, since a `spawn` is the escape hatch, move the line from under `@edition \
+                 bedrock` to under `@edition java`, so that only Java's build places it",
+            ],
+        )],
+    );
+    assert_eq!(placed(&out), []);
+}
+
 #[test]
 fn a_spawn_under_its_edition_s_guard_places_its_type_with_its_nbt_as_written() {
     let src = room("@edition java\n    spawn type=cat at=2,1,2 nbt={variant:\"minecraft:black\"}");
