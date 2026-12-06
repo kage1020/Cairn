@@ -131,6 +131,14 @@ class CheckTest(Case):
     def test_an_html_entity_is_not_a_number(self) -> None:
         self.assertPasses(self.check_one("thing.fixed.md", "- *(core)* it&#8217;s fixed\n"))
 
+    def test_a_number_after_a_word_or_as_gh_is_refused(self) -> None:
+        for reference in ["PR#612", "issue#612", "kage1020/Cairn#612", "GH-612"]:
+            with self.subTest(reference=reference):
+                result = self.check_one("x.fixed.md", f"- *(core)* fixed in {reference}\n")
+                self.assertEqual((result.returncode, result.stdout + result.stderr), (1, (
+                    "changelog.d/x.fixed.md:1: no issue or PR number or link in the tree: say "
+                    "what changed, so a reader need not open GitHub to learn it\n")))
+
     def test_a_translated_readme_is_not_a_fragment(self) -> None:
         self.assertPasses(self.check_one("README.ja.md", "# 説明\n"))
 

@@ -193,7 +193,9 @@ edit door[id=entry]                   set side=front at=center
 
 **The line.** An edit is a top-level line, `edit TARGET set key=value …`, with at least one
 `key=value` after `set`. It may stand anywhere among the items, before or after the bodies it
-changes. Its target takes one of two forms:
+changes. No body reads one, so an `edit` that opens a line of a `struct`, `def` or `site` body, at
+any depth, or a row of a `theme`, is `E_PARSE` at its `edit`, whatever follows it. Its target takes
+one of two forms:
 
 - A **selector**: a member keyword and its attributes in brackets, in the grammar of a `theme`'s
   selector rows ([Materials and Themes
@@ -237,10 +239,15 @@ every other key into the member's arguments. An edit never writes `resolved_stat
 it again from the edited members. Every later pass reads the edited members, so a key an edit sets
 is checked as the line's own would be. A value of the wrong type is a type mismatch, a key written
 twice in one edit's selector or after its `set` is `E_DUPLICATE_ARG`, and a key no pass reads yet is
-`W_IGNORED_ARGUMENT`. A finding on the line of a member an edit changed, such as the refusal of a
-member the edit leaves unbuildable, carries a note at each edit that changed it. A finding about a
-value an edit wrote points at that value on the edit's line, and is reported once however many
-members the edit selects.
+`W_IGNORED_ARGUMENT`. A finding about a value an edit wrote judges the value itself, as a type
+mismatch does, or a name in it that names nothing, such as a `mat_slot=` its theme does not declare,
+a `use=` that names no def or a block id the target does not have. It points at that value on the
+edit's line, and is reported once however many members the edit selects. A finding that refuses a
+member, such as the `E_INVALID_MEMBER` of a value the member does not take or of a member the edit
+leaves unbuildable, judges the member as the edits leave it: an `offset=` that fits one wall can run
+past another. It is reported on the line of each member it refuses. Any finding on the line of a
+member carries a note at each edit that set a key of that member; an edit none of whose keys is
+applied sets none, and draws no such note.
 
 **What an edit may set.** An edit sets the keys a line of its keyword takes, and the keys a `theme`
 selector of that keyword matches on ([Lint §11.3](/spec/lint/#113-error-vs-warning)), apart from
@@ -254,6 +261,10 @@ member's `id=` is written on its own line.
 `E_EDIT_UNMATCHED`, an error ([Lint §11.3](/spec/lint/#113-error-vs-warning)). For an address, the
 finding lists the addresses the members of its keyword carry. An edit that names a keyword that is
 not a member keyword, as its selector's or at any step of its address, is `E_UNKNOWN_KEYWORD` alone.
+A line refused for standing under an `@edition` guard (`E_SEMANTIC_IN_EDITION_GUARD`) is no member,
+since no build reads it. An edit that selects no member, but would select that line or one indented
+under it were every guard's lines written outside it, is not `E_EDIT_UNMATCHED`: the repair is on
+the refused line, and its finding carries a note at the edit.
 
 **Edit stability.** Editing at the level of a concept, such as "make only the second-floor windows
 arched", must be possible without breaking the whole. An edit's AST diff looks only at what a line
@@ -272,11 +283,12 @@ compares the cells of every member no edit selected, matched by its line. A memb
 selects counts as selected, since it moves with that member, as the windows of a `level` do when an
 edit sets the level's `y=`. Such a member is reported once per structure when one of its cells holds
 another state with the edits than without them, or when it holds a cell in one build and not in the
-other. The finding names the first such cell in block-array order and the edits that changed a
-member of that body. A cell a selected member holds in either build is left out, since what stands
-there is the edit's own doing. An edit that changes the box a body builds into moves every other
-member's cells with it, as a roof's `overhang=` widens the box on each side alike, so the written
-build's cells are shifted by half the change in width and in depth before they are compared.
+other. The finding names the first such cell in block-array order, written as a member's `at=` would
+write it ([Lint](/spec/lint/#naming-a-cell)), and the edits that set a key of a member of that body.
+A cell a selected member holds in either build is left out, since what stands there is the edit's
+own doing. An edit that changes the box a body builds into moves every other member's cells with it,
+as a roof's `overhang=` widens the box on each side alike, so the written build's cells are shifted
+by half the change in width and in depth before they are compared.
 
 `W_EDIT_RIPPLE` is a finding of block-array lowering, and each command sees the changes its lowering
 derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from its `edition` stage on,
@@ -385,18 +397,21 @@ each `E_INVALID_PLACE_ID` ([Lint](/spec/lint/)):
 The site is not part of the name. The same directory holds every `struct`, written under its own
 name (`E_INVALID_STRUCT_NAME` when that name spells such a device), and every walkway
 ([§9.3.5](#935-ports-and-connect)). Two artifacts that would share a file name, compared ignoring
-case, are `E_OUTPUT_NAME_COLLISION`: a `place` named after a `struct`, or one `id=` placed in two
-sites, is refused rather than written over the other. Nor is an artifact written over the source
-being compiled: one whose path, or a scratch path it is written through, names the source, as
-`hut.nbt` does when the source is `hut.nbt` and builds `struct hut`, refuses the compile
+case and Unicode normalization, are `E_OUTPUT_NAME_COLLISION`: a `place` named after a `struct`, or
+one `id=` placed in two sites, is refused rather than written over the other. A name longer than 239
+bytes in UTF-8 is `E_OUTPUT_NAME_TOO_LONG`, since a file name has no room left once the longest
+extension and scratch suffix a build adds, `.mcstructure.tmp`, follow it. Nor is an artifact written
+over the source being compiled: one whose path, or a scratch path it is written through, names the
+source, as `hut.nbt` does when the source is `hut.nbt` and builds `struct hut`, refuses the compile
 ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)).
 
 `cairn compile --structure-format litematic` writes a site as one `.litematic` named after the site
-instead, each placement and walkway a region in it named as its `.nbt` file would be. A `struct`
-or another site whose name matches the site's ignoring case would write the same file, and the
-compile refuses it ([§12.1.1](/spec/ecosystem-interop/#1211-litematica)). A site named after such a device is
-`E_INVALID_SITE_NAME`, whichever format the build writes. `--structure-format schem` names the
-files as `.nbt` does, each `.schem` carrying its placement's or walkway's origin as its `Offset`
+instead, each placement and walkway a region in it named as its `.nbt` file would be. A `struct` or
+another site whose name matches the site's ignoring case would write the same file, and the compile
+refuses it ([§12.1.1](/spec/ecosystem-interop/#1211-litematica)). A site named after such a device
+is `E_INVALID_SITE_NAME`, and one whose name is longer than 239 bytes `E_OUTPUT_NAME_TOO_LONG`,
+whichever format the build writes. `--structure-format schem` names the files as `.nbt` does, each
+`.schem` carrying its placement's or walkway's origin as its `Offset`
 ([§12.1.2](/spec/ecosystem-interop/#1212-sponge-schematic)).
 
 The world-space origin and the `(site, def, theme)` provenance of every placement is recorded in
@@ -542,10 +557,10 @@ A row that lays no block has lost a walkway the source asked for. That happens f
 - a straight L whose every cell overlaps a placement, which leaves the strip all air;
 - two ports on different rows.
 
-`cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for a lost scope, and
-`cairn check --edition E --target V` refuses with it too ([Lint](/spec/lint/)). A `cairn check`
-without `--target` reports the findings behind the loss that need no target, but not the loss
-itself ([Lint §11.3](/spec/lint/#113-error-vs-warning)). The loss is named
+At a shipped target, `cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for
+a lost scope, and `cairn check --edition E --target V` refuses with it too ([Lint](/spec/lint/)). A
+`cairn check` without `--target` reports the findings behind the loss that need no target, but not
+the loss itself ([Lint §11.3](/spec/lint/#113-error-vs-warning)). The loss is named
 `site::SITE::FROM ↔ TO`, with the ports as the row wrote them.
 
 An endpoint whose `place` row did not resolve at all (such as `E_INCOMPLETE_PLACE`,

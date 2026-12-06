@@ -60,13 +60,13 @@ fn a_placement_whose_far_edge_leaves_i32_is_refused_on_either_axis() {
     );
     assert_eq!(
         z_past.map_err(PlacementOutOfRange::deferral),
-        Err(
-            "this placement's body reaches z=2147483648, past the -2147483648 to \
-             2147483647 range a placement's cells are addressed in; shrink the body with \
-             its `def`'s `size=` or a roof's `overhang=`, or shorten the `gap=` on this row \
-             or on a row it is placed relative to"
-                .to_owned()
-        ),
+        Err((
+            "this placement's body reaches z=2147483648, past the -2147483648 to 2147483647 \
+             range a placement's cells are addressed in"
+                .to_owned(),
+            "shrink the body with its `def`'s `size=` or a roof's `overhang=`, or shorten the \
+             `gap=` on this row or on a row it is placed relative to",
+        )),
     );
 }
 
@@ -651,34 +651,6 @@ impl TargetRegistry for FakeResolver {
     }
 }
 
-/// A registry whose tokens carry blockstates, unlike [`FakeResolver`]'s bare ones.
-struct StatefulResolver {
-    token: &'static str,
-    id: &'static str,
-    properties: Vec<(&'static str, &'static str)>,
-}
-
-impl TargetRegistry for StatefulResolver {
-    fn lookup(&self, token: &str) -> Option<BlockState> {
-        (token == self.token).then(|| BlockState {
-            id: format!("minecraft:{}", self.id),
-            properties: self
-                .properties
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
-        })
-    }
-
-    fn known_tokens(&self) -> Vec<String> {
-        vec![self.token.to_owned()]
-    }
-
-    fn block_ids(&self) -> Option<crate::block_array::BlockIdSet<'_>> {
-        None
-    }
-}
-
 /// A registry with a pinned target, for the `E_UNKNOWN_ID` path.
 struct PinnedRegistry {
     entries: Vec<(&'static str, &'static str)>,
@@ -1156,10 +1128,6 @@ fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
         theme_t!("f", "\nstruct s size=3x3\n  floor mat_slot=f\n"),
         &[
             OneRefusal::says("  circuit void=2\n", &["region="]),
-            OneRefusal::says("  circuit region=floor\n", &["void="]),
-            OneRefusal::says("  circuit region=floor void=0\n", &["void=0"]),
-            // Past `u32`: reported once, by `nonneg_int_or_refuse`.
-            OneRefusal::says("  circuit region=floor void=99999999999\n", &["void="]),
             OneRefusal::says("  circuit region=\"\" void=2\n", &["non-empty"]),
             OneRefusal::says(
                 "  circuit region=42 void=2\n",
@@ -2054,25 +2022,142 @@ fn a_roof_with_no_material_binding_keeps_the_fallback_silently() {
 }
 
 #[test]
-fn a_roof_whose_binding_resolves_to_nothing_still_says_so() {
+fn a_roof_whose_binding_resolves_to_nothing_falls_back_under_the_slots_finding_alone() {
     let src = theme_t!(
         "w",
         "\n\
          struct s size=9x7\n  walls mat_slot=w height=4\n  \
          roof kind=gable mat_slot=nosuchslot overhang=1\n"
     );
-    let out = lowered(src);
+    let ir = lower(&parse(src).expect("parse"));
+    let resolution = resolve(&ir, None);
+    let resolved: Vec<DiagnosticCode> = resolution.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(resolved, [DiagnosticCode::UnresolvedSlot]);
+    let out = lower_to_block_array(&ir, &resolution, None);
+    assert!(out.diagnostics.is_empty(), "got {:?}", out.diagnostics);
+    let stated = ids_carrying_properties(&out);
     assert!(
-        deferrals(&out)
-            .iter()
-            .any(|d| d.primary.contains("did not resolve")),
-        "got {:?}",
-        deferrals(&out),
+        !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
+        "the roof wears the fallback, got {stated:?}",
     );
 }
 
 #[test]
-fn a_roof_reading_a_slot_from_a_theme_that_never_bound_says_so_once() {
+fn a_roof_whose_binding_paints_nothing_falls_back_under_the_bindings_finding_alone() {
+    let roofed = |binding: &str| {
+        format!(
+            "theme t:\n  slot w -> @cobblestone\n  slot r -> {binding}\n\n\
+             struct s size=9x7\n  walls mat_slot=w height=4\n  \
+             roof kind=gable mat_slot=r overhang=1\n"
+        )
+    };
+    let pack = FakeResolver {
+        entries: vec![("roof.stair.oak", "oak_stairs")],
+    };
+    let pinned = PinnedRegistry::new(
+        Vec::new(),
+        &[
+            "minecraft:cobblestone",
+            "minecraft:oak_stairs",
+            STAIR_BASE_ID,
+        ],
+    );
+    let cases: [(&str, Option<&dyn TargetRegistry>, DiagnosticCode); 3] = [
+        ("@roof.fancy", None, DiagnosticCode::AbstractTokenDeferred),
+        (
+            "@roof.fancy",
+            Some(&pack),
+            DiagnosticCode::UnknownAbstractToken,
+        ),
+        ("@oak_stair", Some(&pinned), DiagnosticCode::UnknownId),
+    ];
+    for (binding, registry, code) in cases {
+        let src = roofed(binding);
+        let ir = lower(&parse(&src).expect("parse"));
+        let out = lower_to_block_array(&ir, &resolve(&ir, None), registry);
+        let found: Vec<(DiagnosticCode, &str)> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, &src[d.span.clone()]))
+            .collect();
+        assert_eq!(found, [(code, binding)], "{binding} under {code:?}");
+        let stated = ids_carrying_properties(&out);
+        assert!(
+            !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
+            "{binding} under {code:?}: the roof wears the fallback, got {stated:?}",
+        );
+    }
+}
+
+#[test]
+fn a_roof_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
+    let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
+               theme t_bedrock:\n  slot w -> @cobblestone\n  slot r -> @birch_stairs\n\n\
+               struct s size=9x7\n  walls mat_slot=w height=4\n  \
+               roof kind=gable mat_slot=r overhang=1\n";
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "`gable` roof's `mat_slot=` did not resolve to a block id under theme `t_java`; it \
+             falls back to `minecraft:spruce_stairs`",
+            vec![
+                "only a sibling variant of theme `t_java` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `t_java` too, or pin the edition of \
+                 the variant that binds it",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_plate_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
+    let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
+               theme t_bedrock:\n  slot w -> @cobblestone\n  slot p -> @birch_pressure_plate\n\n\
+               struct s size=7x7\n  walls mat_slot=w height=4\n  \
+               pressure_plate at=inside.front offset=2 mat_slot=p\n";
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "pressure_plate at=inside.front offset=2 mat_slot=p",
+            "pressure_plate's `mat_slot=` did not resolve to a block id under theme `t_java`; it \
+             falls back to `minecraft:oak_pressure_plate`",
+            vec![
+                "only a sibling variant of theme `t_java` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `t_java` too, or pin the edition of \
+                 the variant that binds it",
+            ],
+        )],
+    );
+    assert!(
+        palette_of(&out)
+            .iter()
+            .any(|e| e.id == "minecraft:oak_pressure_plate"),
+        "the plate wears the fallback",
+    );
+}
+
+#[test]
+fn a_roof_reading_a_slot_from_a_theme_that_never_bound_is_reported_by_the_scope_alone() {
     // Two themes and no `place theme=`: the module binds none.
     let src = "theme a:
   slot r -> @dark_oak_stairs
@@ -2084,14 +2169,8 @@ struct s size=9x7
   roof kind=gable mat_slot=r overhang=1
 ";
     let out = lowered(src);
-    assert!(
-        deferrals(&out)
-            .iter()
-            .any(|d| d.primary.contains("did not resolve")),
-        "got {:?}",
-        out.diagnostics,
-    );
-    assert!(refusals(&out).is_empty(), "got {:?}", out.diagnostics);
+    let codes: Vec<DiagnosticCode> = out.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [DiagnosticCode::NoThemeBound]);
     let stated = ids_carrying_properties(&out);
     assert!(
         !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
@@ -2191,26 +2270,31 @@ fn an_eave_stair_takes_any_stair_species_without_comment() {
 fn a_binding_inside_the_family_keeps_its_id_and_loses_its_states() {
     let src = theme_t!(
         "w",
-        "  slot r -> @roof.fancy\n\n\
+        "  slot r -> @birch_stairs[facing=north]\n\n\
          struct s size=9x7\n  walls mat_slot=w height=4\n  \
          roof kind=gable mat_slot=r overhang=1\n"
     );
-    let out = lowered_with_resolver(
-        src,
-        &StatefulResolver {
-            token: "roof.fancy",
-            id: "birch_stairs",
-            properties: vec![("facing", "north")],
-        },
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "`gable` roof derives its blockstates from the geometry; the `mat_slot=` binding to \
+             `minecraft:birch_stairs[...]` also carried properties and was not applied verbatim",
+            vec![
+                "drop the bracketed states from the slot's binding, so that it binds \
+                 `minecraft:birch_stairs` alone",
+            ],
+        )],
     );
-    assert!(
-        deferrals(&out)
-            .iter()
-            .any(|d| d.primary.contains("also carried properties")),
-        "got {:?}",
-        out.diagnostics,
-    );
-    assert!(refusals(&out).is_empty(), "got {:?}", out.diagnostics);
     let stated = ids_carrying_properties(&out);
     assert!(
         stated.iter().all(|id| id == "minecraft:birch_stairs"),

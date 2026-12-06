@@ -14,7 +14,7 @@ use crate::common::{bin, findings, lowered_with};
 /// A target whose catalog constrains levers, torches, lanterns and sand, and whose cobblestone,
 /// stone and roof faces are whole, a glass pane a post, a bottom slab whole below and a bottom
 /// stair facing north whole below and behind; it cannot say what `mystery` is.
-struct Catalog;
+pub(crate) struct Catalog;
 
 impl Catalog {
     fn whole(state: &BlockState, face: Face) -> Option<bool> {
