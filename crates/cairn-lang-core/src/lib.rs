@@ -38,12 +38,13 @@ pub use check::{Diagnostic, DiagnosticCode, Severity, check};
 pub use edition::{Edition, UnknownEdition};
 pub use error::{LexError, ParseError, Position, Span};
 pub use ids::{
-    EndpointSegmentRole, IdError, KeyConstructError, KeyParseError, KeySegmentRole, PlaceId,
-    PortId, SiteName, WalkwayEndpoint, WalkwayScopeKey, walkway_artifact_stem,
+    EndpointSegmentRole, IdError, KeyConstructError, KeyParseError, KeySegmentRole,
+    MAX_ARTIFACT_STEM_BYTES, PlaceId, PortId, SiteName, WalkwayEndpoint, WalkwayScopeKey,
+    caseless_name_key, walkway_artifact_stem,
 };
 pub use intent::{
     CircuitRegion, CircuitRegionDefect, IntentModule, Member, MemberRole, RejectedCircuitRegion,
-    ScopeKind, SemanticLevel, circuit_lines, circuit_regions, lower,
+    ScopeKind, SemanticLevel, VoidDefect, circuit_lines, circuit_regions, lower,
 };
 pub use lex::{MAX_NBT_DEPTH, Token, TokenKind, lex};
 pub use parse::{MAX_EXPR_DEPTH, MAX_NESTING_DEPTH, diagnose_parse_failure, parse};

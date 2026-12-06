@@ -26,7 +26,7 @@ const DISPENSER: &str = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=
 fn refused_beside(
     source: &str,
     reported: &[Severity],
-    circuits: bool,
+    circuits: CircuitStage,
 ) -> Vec<(&'static str, usize, String)> {
     let module = parse(source).expect("the source parses");
     let raised = |edition| format!("raised for `--edition {edition}`");
@@ -47,7 +47,7 @@ fn refused_beside(
 }
 
 /// [`refused_beside`] with nothing else reported.
-fn refused(source: &str, circuits: bool) -> Vec<(&'static str, usize, String)> {
+fn refused(source: &str, circuits: CircuitStage) -> Vec<(&'static str, usize, String)> {
     refused_beside(source, &[], circuits)
 }
 
@@ -61,7 +61,7 @@ fn raised_for(edition: &str) -> String {
 #[test]
 fn a_line_each_edition_refuses_with_its_own_code_reports_each_editions_error() {
     assert_eq!(
-        refused(&trophy(""), true),
+        refused(&trophy(""), CircuitStage::Laid),
         [
             ("E_INVALID_MEMBER", 8, raised_for("java")),
             ("E_PARITY_UNSUPPORTED", 8, raised_for("bedrock")),
@@ -87,18 +87,21 @@ fn a_spawn_each_edition_refuses_with_its_own_code_reports_each_editions_error() 
 #[test]
 fn a_source_each_edition_refuses_at_its_own_line_reports_each_editions_circuit_error() {
     assert_eq!(
-        refused(DISPENSER, true),
+        refused(DISPENSER, CircuitStage::Laid),
         [
             ("E_NO_PORTABLE_IMPL", 8, raised_for("java")),
             ("E_ROUTE_UNREACHABLE_COMPONENT", 9, raised_for("bedrock")),
         ],
     );
-    assert_eq!(refused(DISPENSER, false), []);
+    assert_eq!(refused(DISPENSER, CircuitStage::Synthesized), []);
 }
 
 #[test]
 fn a_source_one_edition_builds_reports_nothing() {
-    assert_eq!(refused(&trophy(" item=diamond_sword"), true), []);
+    assert_eq!(
+        refused(&trophy(" item=diamond_sword"), CircuitStage::Laid),
+        []
+    );
 }
 
 #[test]
@@ -108,11 +111,15 @@ fn a_warning_reported_beside_them_still_lets_each_editions_errors_through() {
         ("E_PARITY_UNSUPPORTED", 8, raised_for("bedrock")),
     ];
     assert_eq!(
-        refused_beside(&trophy(""), &[Severity::Warning], true),
+        refused_beside(&trophy(""), &[Severity::Warning], CircuitStage::Laid),
         each
     );
     assert_eq!(
-        refused_beside(&trophy(""), &[Severity::Warning, Severity::Error], true),
+        refused_beside(
+            &trophy(""),
+            &[Severity::Warning, Severity::Error],
+            CircuitStage::Laid
+        ),
         []
     );
 }
@@ -123,7 +130,7 @@ fn a_source_only_the_second_edition_builds_reports_nothing() {
                   theme t_bedrock:\n  slot stone -> @cobblestone\n  slot ft -> sign glowing=true\n\n\
                   struct shop size=9x7\n  floor mat_slot=stone\n  walls mat_slot=stone height=4\n  \
                   hologram id=s at=4,1,2 text=\"W\" mat_slot=ft\n";
-    assert_eq!(refused(source, true), []);
+    assert_eq!(refused(source, CircuitStage::Laid), []);
 }
 
 #[test]
@@ -132,7 +139,7 @@ fn a_hologram_only_the_bedrock_variants_row_refuses_reports_nothing() {
                   theme t_bedrock:\n  slot stone -> @cobblestone\n  slot ft -> text_display\n\n\
                   struct shop size=9x7\n  floor mat_slot=stone\n  walls mat_slot=stone height=4\n  \
                   hologram id=s at=4,1,2 text=\"W\" mat_slot=ft\n";
-    assert_eq!(refused(source, true), []);
+    assert_eq!(refused(source, CircuitStage::Laid), []);
 }
 
 #[test]
@@ -142,13 +149,13 @@ fn an_edition_refused_only_by_its_circuit_counts_beside_one_refused_by_its_lower
         "  item_display id=d at=1,1,1 item=diamond_sword\n  logic",
     );
     assert_eq!(
-        refused(&source, true),
+        refused(&source, CircuitStage::Laid),
         [
             ("E_NO_PORTABLE_IMPL", 8, raised_for("java")),
             ("E_PARITY_UNSUPPORTED", 10, raised_for("bedrock")),
         ],
     );
-    assert_eq!(refused(&source, false), []);
+    assert_eq!(refused(&source, CircuitStage::Synthesized), []);
 }
 
 #[test]
@@ -158,7 +165,7 @@ fn a_slot_only_the_other_editions_variant_declares_refuses_each_edition_where_it
                   struct s size=5x5\n  walls mat_slot=wall height=3\n  \
                   roof kind=flat mat_slot=roofs\n";
     assert_eq!(
-        refused(source, true),
+        refused(source, CircuitStage::Laid),
         [
             ("E_UNRESOLVED_SLOT", 9, raised_for("java")),
             ("E_UNRESOLVED_SLOT", 8, raised_for("bedrock")),

@@ -140,6 +140,7 @@ mod tests {
             | C::UnresolvedThemeRef
             | C::DuplicatePlaceId
             | C::OutputNameCollision
+            | C::OutputNameTooLong
             | C::InvalidPlaceOrigin
             | C::UnusedDef
             | C::UnresolvedPort

@@ -369,7 +369,8 @@ fn a_grid_of_only_air_is_refused() {
     );
     assert_eq!(
         error.to_string(),
-        "`hollow` holds no block but air, so there is nothing to write"
+        "`hollow` holds no block other than `minecraft:air`, and a scope that lowers to air alone \
+         does not build (`E_PARTIAL_BUILD`), so there is nothing to write"
     );
 }
 
@@ -562,6 +563,69 @@ fn a_unit_name_never_takes_a_chunk_name_of_a_unit_past_the_footprint() {
     assert_eq!(
         unit_names([("edge", edge), ("edge_x0_z0", one)]),
         ["edge", "edge_x0_z0"]
+    );
+}
+
+#[test]
+fn a_unit_name_is_cut_so_it_and_its_chunks_names_fit_an_artifacts_file_name() {
+    let one = Dims { x: 1, y: 1, z: 1 };
+    let wide = Dims {
+        x: 100,
+        y: 1,
+        z: 100,
+    };
+    let long = "a".repeat(300);
+    let split = format!("{}-{}", "b".repeat(238), "c".repeat(10));
+    assert_eq!(
+        unit_names([
+            (long.as_str(), one),
+            (long.as_str(), one),
+            (split.as_str(), one),
+            (long.as_str(), wide),
+        ]),
+        [
+            "a".repeat(239),
+            format!("{}_2", "a".repeat(237)),
+            "b".repeat(238),
+            "a".repeat(233),
+        ]
+    );
+}
+
+/// The written source is checked as it is written, so it compiles only if every name fits.
+#[test]
+fn a_unit_named_past_what_a_file_name_holds_writes_a_source_whose_artifacts_fit() {
+    let dims = Dims { x: 49, y: 2, z: 49 };
+    let cells = format!("{}{}", "s".repeat(49 * 49), ".".repeat(49 * 49));
+    let name = unit_names([("a".repeat(300).as_str(), dims)]).remove(0);
+    assert_eq!(name, "a".repeat(233));
+
+    let out = written(&[unit(&name, grid(dims, &cells, &[stone()]))]);
+
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: name.clone(),
+            chunks: ["x0_z0", "x0_z1", "x1_z0", "x1_z1"]
+                .map(|chunk| format!("{name}_{chunk}"))
+                .to_vec(),
+            lines: 8,
+        }]
+    );
+}
+
+#[test]
+fn a_grid_holds_a_block_where_a_voxel_names_any_but_minecraft_air_at_whichever_slot() {
+    let dims = Dims { x: 2, y: 1, z: 1 };
+    let legend = [
+        stone(),
+        ('a', GridEntry::exact(BlockState::air())),
+        ('c', GridEntry::exact(state("minecraft:cave_air"))),
+    ];
+    let holds = |cells: &str| grid(dims, cells, &legend).holds_block();
+    assert_eq!(
+        [holds(".."), holds("a."), holds(".s"), holds("c.")],
+        [false, false, true, true]
     );
 }
 

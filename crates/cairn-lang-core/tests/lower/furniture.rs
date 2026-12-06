@@ -188,6 +188,46 @@ fn a_def_of_the_file_shadows_the_library_def_of_its_name() {
     assert_eq!(stood_in(&src), [at((3, 1, 2), "minecraft:spruce_log")]);
 }
 
+/// A theme that binds the library's `chair_seat` to a text display.
+const SEAT_DISPLAY: &str =
+    "theme t:\n  slot wall -> @cobblestone\n  slot chair_seat -> text_display\n\n";
+
+#[test]
+fn a_library_slot_bound_to_a_member_form_names_the_library_def_and_no_line() {
+    assert_eq!(
+        refused_under(SEAT_DISPLAY, "place use=chair at=3,1,2"),
+        invalid(
+            "text_display",
+            "slot `chair_seat`, which the furniture library's `chair` builds a block from, binds \
+             the member form `text_display`, which only a `hologram` is built as",
+            &[
+                "bind `chair_seat` to a block, as `slot chair_seat -> @oak_planks`, or drop the \
+               row so the library's own theme binds it"
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_slot_bound_to_a_member_form_names_the_fill_of_a_def_of_the_file() {
+    let src = format!(
+        "def chair size=1x1:\n  fill mat_slot=chair_seat from=0,0,0 to=0,0,0\n\n{}",
+        hall_under(SEAT_DISPLAY, "place use=chair at=3,1,2"),
+    );
+    assert_eq!(
+        found(&src),
+        invalid(
+            "text_display",
+            "fill `mat_slot=chair_seat` binds the member form `text_display`, which only a \
+             `hologram` is built as",
+            &[
+                "bind `chair_seat` to a block, as `slot chair_seat -> @oak_planks`, or give the \
+               fill a slot that binds one"
+            ],
+        ),
+    );
+}
+
 #[test]
 fn a_body_with_no_theme_builds_the_library_from_its_own() {
     assert_eq!(
@@ -245,7 +285,7 @@ fn a_def_by_a_wall_stands_strictly_inside_the_ring() {
             DiagnosticCode::InvalidMember,
             "place use=table at=inside.back offset=0 y=1".to_owned(),
             "def `table` is 1 wide and 1 deep, so by the back wall at `offset=0` it takes \
-             columns 0 to 0 and 1 rows in"
+             column 0 and 1 row in"
                 .to_owned(),
             vec![ring("back", 5, 3)],
         )],
@@ -256,10 +296,140 @@ fn a_def_by_a_wall_stands_strictly_inside_the_ring() {
             DiagnosticCode::InvalidMember,
             "place use=fireplace at=inside.left offset=2 y=1".to_owned(),
             "def `fireplace` is 3 wide and 1 deep, so by the left wall at `offset=2` it takes \
-             columns 2 to 4 and 1 rows in"
+             columns 2 to 4 and 1 row in"
                 .to_owned(),
             vec![ring("left", 3, 5)],
         )],
+    );
+}
+
+#[test]
+fn a_def_by_a_wall_at_the_last_offset_names_the_columns_it_takes_in_order() {
+    let ring = "a def by a wall stands strictly inside the wall ring: along the back wall, \
+                columns 1 to 5, and at most 3 rows into the struct";
+    assert_eq!(
+        refused("place use=table at=inside.back offset=4294967295 y=1"),
+        invalid(
+            "place use=table at=inside.back offset=4294967295 y=1",
+            "def `table` is 1 wide and 1 deep, so by the back wall at `offset=4294967295` it \
+             takes column 4294967295 and 1 row in",
+            &[ring],
+        ),
+    );
+    assert_eq!(
+        refused("place use=fireplace at=inside.back offset=4294967295 y=1"),
+        invalid(
+            "place use=fireplace at=inside.back offset=4294967295 y=1",
+            "def `fireplace` is 3 wide and 1 deep, so by the back wall at `offset=4294967295` \
+             it takes columns 4294967295 to 4294967297 and 1 row in",
+            &[ring],
+        ),
+    );
+}
+
+#[test]
+fn a_ring_one_cell_inside_is_named_as_one_column_and_one_row() {
+    let src = format!(
+        "{THEME}struct s size=3x3\n  walls mat_slot=wall height=3\n  \
+         place use=fireplace at=inside.back offset=1 y=1\n"
+    );
+    assert_eq!(
+        found(&src),
+        invalid(
+            "place use=fireplace at=inside.back offset=1 y=1",
+            "def `fireplace` is 3 wide and 1 deep, so by the back wall at `offset=1` it takes \
+             columns 1 to 3 and 1 row in",
+            &[
+                "a def by a wall stands strictly inside the wall ring: along the back wall, \
+               column 1, and at most 1 row into the struct"
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_struct_with_no_interior_names_its_thin_axis_for_a_def_by_either_wall() {
+    let thin_w = [
+        "the struct's size.w is 2, so it has no interior; an interior needs a size of at least 3 \
+         on both axes",
+        "grow `size.w` to at least 3",
+    ];
+    for side in ["back", "left"] {
+        let line = format!("place use=table at=inside.{side} offset=1 y=1");
+        let src = format!("{THEME}struct s size=2x7\n  walls mat_slot=wall height=3\n  {line}\n");
+        assert_eq!(
+            found(&src),
+            invalid(
+                &line,
+                &format!(
+                    "def `table` is 1 wide and 1 deep, so by the {side} wall at `offset=1` it \
+                     takes column 1 and 1 row in"
+                ),
+                &thin_w,
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_def_by_a_wall_stands_at_the_innermost_columns_and_rows_of_the_ring() {
+    let table = |x: u32| {
+        [
+            at((x, 1, 1), "minecraft:oak_fence"),
+            at((x, 2, 1), "minecraft:oak_pressure_plate"),
+        ]
+    };
+    assert_eq!(
+        stood("place use=table at=inside.back offset=1 y=1"),
+        table(5)
+    );
+    assert_eq!(
+        stood("place use=table at=inside.back offset=5 y=1"),
+        table(1)
+    );
+    let hearth = "minecraft:bricks";
+    assert_eq!(
+        stood("place use=fireplace at=inside.back offset=3 y=1"),
+        [
+            at((1, 1, 1), hearth),
+            at((1, 2, 1), hearth),
+            at((1, 3, 1), hearth),
+            at((2, 1, 1), "minecraft:campfire[facing=south]"),
+            at((2, 3, 1), hearth),
+            at((3, 1, 1), hearth),
+            at((3, 2, 1), hearth),
+            at((3, 3, 1), hearth),
+        ],
+    );
+    let deep = "def deep size=1x3:\n  fill mat_slot=a from=0,0,0 to=0,0,0\n  \
+                fill mat_slot=b from=0,0,2 to=0,0,2";
+    assert_eq!(
+        four_placed(deep, "place use=deep at=inside.back offset=2 y=1"),
+        [
+            at((4, 1, 1), "minecraft:oak_planks"),
+            at((4, 1, 3), "minecraft:spruce_planks"),
+        ],
+    );
+}
+
+#[test]
+fn a_def_a_row_deeper_than_the_ring_is_refused() {
+    let line = "place use=deep at=inside.back offset=2 y=1";
+    let src = format!(
+        "{FOUR}def deep size=1x4:\n  fill mat_slot=a from=0,0,0 to=0,0,0\n\n{}",
+        hall_under("", line)
+    );
+    assert_eq!(
+        found(&src),
+        invalid(
+            line,
+            "def `deep` is 1 wide and 4 deep, so by the back wall at `offset=2` it takes column 2 \
+             and 4 rows in",
+            &[
+                "a def by a wall stands strictly inside the wall ring: along the back wall, \
+               columns 1 to 5, and at most 3 rows into the struct"
+            ],
+        ),
     );
 }
 

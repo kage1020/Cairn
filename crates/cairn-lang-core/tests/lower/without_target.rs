@@ -468,7 +468,7 @@ fn a_slot_every_variant_refuses_is_reported_with_no_edition_beside_another_error
         [(
             "E_UNRESOLVED_SLOT",
             "floor mat_slot=nosuch",
-            "`mat_slot=nosuch` is not declared in theme `t`".to_owned(),
+            "`mat_slot=nosuch` is not declared in any variant of theme `t`".to_owned(),
         )],
     );
     let found: Vec<(&str, &str, String)> = without_target(source, None)
