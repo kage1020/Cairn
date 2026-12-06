@@ -2,6 +2,7 @@ use cairn_lang_core::block_array::Face;
 use cairn_lang_core::logic_library::StageCount;
 
 use super::*;
+use crate::fixtures;
 use crate::geometry::{Rotation, Voxel};
 use crate::sim::{Order, Sim};
 
@@ -18,34 +19,8 @@ struct Bench {
 
 impl Bench {
     fn new(template: Template, rotation: Rotation, order: Order, origin: Voxel) -> Self {
-        let place = |rel: Rel| rotation.place(origin, rel);
-        let mut parts: Vec<(Voxel, Part)> = template
-            .parts
-            .iter()
-            .map(|(rel, part)| (place(*rel), part.turned(rotation)))
-            .collect();
-        let taken: std::collections::HashSet<Voxel> = parts.iter().map(|(v, _)| *v).collect();
-        let mut supports: Vec<(Voxel, Part)> = parts
-            .iter()
-            .filter(|(v, part)| {
-                v.y >= 2
-                    && !matches!(part, Part::Block | Part::Torch { .. })
-                    && !taken.contains(&v.down())
-            })
-            .map(|(v, _)| (v.down(), Part::Block))
-            .collect();
-        parts.append(&mut supports);
-        for x in origin.x - 12..=origin.x + 12 {
-            for z in origin.z - 12..=origin.z + 12 {
-                parts.push((Voxel::new(x, 0, z), Part::Block));
-            }
-        }
-        let seeds: Vec<(Voxel, bool)> = template
-            .seeds
-            .iter()
-            .map(|(rel, on)| (place(*rel), *on))
-            .collect();
-        let mut sim = Sim::new(parts, seeds, order);
+        let laid = fixtures::bench(&template, rotation, origin);
+        let mut sim = Sim::new(laid.parts, laid.seeds, order);
         assert!(sim.settle(64), "the tile comes to rest");
         let mut bench = Self {
             sim,
