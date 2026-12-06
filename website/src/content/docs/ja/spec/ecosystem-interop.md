@@ -78,14 +78,14 @@ cairn diff-blocks house.litematic house.lifted.crn             # voxel XOR → �
 
 ```text
 house.litematic against house.lifted.crn at java 1.21.4, the shipped target the file was saved at
-block IoU       0.962  converges at >= 0.985
+block IoU       0.982  converges at >= 0.985
 state_accuracy  1.000  converges at >= 0.995
 residual raw    0%     converges at <= 5%
 1 region differs:
-  missing house (12,4,3)..(18,6,3): 12 cells of minecraft:glass_pane → likely `window[id=front_windows]` `repeat=3` too small
+  replaced house (9,1,6)..(10,2,6): 4 cells of minecraft:glass_pane built as minecraft:oak_planks → likely `window[id=front_windows]` `repeat=3` too small
 suggested patch, reaching block IoU 1.000, state_accuracy 1.000, residual raw 0%:
   edit window[id=front_windows] set repeat=4
-error[E_DECOMPILE_DIFF]: block IoU = 0.962 < threshold 0.985
+error[E_DECOMPILE_DIFF]: block IoU = 0.982 < threshold 0.985
 ```
 
 リフトは、block IoU ≥ 0.985、`state_accuracy` ≥ 0.995、残った raw ≤ 5% で収束します。完全な一致は求めません。残差は `raw_fill id=residual_* origin=imported` として明示的に残します。
@@ -136,8 +136,8 @@ error[E_DECOMPILE_DIFF]: block IoU = 0.962 < threshold 0.985
 
 修正案は、FILE の末尾に加えると組んだものを STRUCTURE に近づける、最大 3 行の `edit` です ([§9.2](/ja/spec/components-editing-sites/#92-編集モデル))。どの行も推測だけでなく、その行を加えて組むことで見つけます。
 
-1. 領域は並んだ順に扱います。原因が FILE のメンバーを示し、そのメンバーをそれより前の領域が示していなければ、その領域を試します。それ以外の領域は飛ばします。
-2. メンバーの候補は次の順に試します。raw のメンバーの replaced か state の領域では、`mat=` を、領域のセルの多くが STRUCTURE で持つブロックにします。state の領域では、キーワードが受け取るステートの引数をそれぞれ STRUCTURE の値にします。replaced の領域では、`mat_slot=` を、領域のブロックを組むメンバーが読むほかのスロットのそれぞれにします。行が書く整数のそれぞれを 1 増やし、1 減らし、2 増やし、2 減らします (0 未満にはしません)。キーワードが `repeat=` を受け取り、行がそれを省いていれば `repeat=2` と `repeat=3` を試します。`from=` と `to=` は、隣の missing の領域まで広げるか、箱を 2 つの軸にわたって覆い残りの軸の一端にある extra の領域を除いて縮めます。
+1. 領域は並んだ順に扱い、それぞれを原因が示す FILE のメンバーで試します。ただし、それより前の領域の原因がそのメンバーを示していれば、そのメンバーでは試しません。missing か replaced の領域は、そのブロックを組むメンバーのうち最も近いもの (距離は問わず、同じ近さなら先に書かれたもの) でも試します。ただし、原因がそのメンバーを示すときと、それより前の領域を最も近いメンバーとしてそのメンバーで試したときは、そのメンバーでは試しません。どちらでも試さない領域は飛ばします。窓の列が 1 つ足りないと、欠けた窓の位置のセルは壁が組むので、領域の原因は壁を示します。この領域も窓で試します。
+2. 原因が示すメンバーの候補を先に試し、その後に、最も近いメンバーの候補を、領域を missing の領域とみなして試します。メンバーの候補は次の順に試します。raw のメンバーの replaced か state の領域では、`mat=` を、領域のセルの多くが STRUCTURE で持つブロックにします。state の領域では、キーワードが受け取るステートの引数をそれぞれ STRUCTURE の値にします。replaced の領域では、`mat_slot=` を、領域のブロックを組むメンバーが読むほかのスロットのそれぞれにします。行が書く整数のそれぞれを 1 増やし、1 減らし、2 増やし、2 減らします (0 未満にはしません)。キーワードが `repeat=` を受け取り、行がそれを省いていれば `repeat=2` と `repeat=3` を試します。`from=` と `to=` は、missing の領域を覆うまで広げるか、箱を 2 つの軸にわたって覆い残りの軸の一端にある extra の領域を除いて縮めます。
 3. 候補はそれぞれ、すでに残した行の後に、1 行として FILE に加えます。その文字列を、記録されたターゲットで `cairn compile` が行うすべての段階を通して組みます。構文解析できない候補、エラーを出す候補、スコープを落とす候補、ターゲットのバックエンドが拒否する構造物を組む候補は捨て、それ以外の候補の組んだものを STRUCTURE と比べます。
 4. 食い違うセルが最も少なくなる候補を、それまでに残した行より少ないときに残します。同じ数なら先の候補です。数えるセルは、片側だけがブロックを持つセル、2 つが異なる ID を持つセル、一致したセルのうちステートが一致しないセルです。
 5. 3 行を残すか、48 の候補を組むか、食い違うセルがなくなったところで探すのをやめます。
