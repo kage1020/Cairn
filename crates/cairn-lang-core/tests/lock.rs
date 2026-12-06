@@ -605,8 +605,9 @@ fn a_document_the_schema_refuses_reads_as_unreadable_with_the_cause() {
     );
 }
 
-/// `body` with the node at `path` replaced by the string `x`; a numeric step indexes a sequence.
-fn string_at(body: &str, path: &[&str]) -> String {
+/// `body` with the node at `path` replaced by the string `x`, and the line and column of that `x`
+/// when it is not the whole document; a numeric step indexes a sequence.
+fn string_at(body: &str, path: &[&str]) -> (String, Option<(usize, usize)>) {
     let mut doc: serde_norway::Value = serde_norway::from_str(body).expect("fixture parses");
     let mut cursor = &mut doc;
     for step in path {
@@ -622,51 +623,80 @@ fn string_at(body: &str, path: &[&str]) -> String {
         };
     }
     *cursor = serde_norway::Value::String("x".to_owned());
-    serde_norway::to_string(&doc).expect("re-encode")
+    let text = serde_norway::to_string(&doc).expect("re-encode");
+    let at: Vec<(usize, usize)> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.ends_with(": x") || line.trim_start() == "- x")
+        .map(|(row, line)| (row + 1, line.len()))
+        .collect();
+    let at = match (path, at.as_slice()) {
+        ([], []) => None,
+        ([_, ..], [at]) => Some(*at),
+        _ => panic!("premise: the fixture holds no other `x`, found {at:?} in {text}"),
+    };
+    (text, at)
 }
 
 #[test]
 fn a_string_where_a_mapping_goes_is_refused_naming_the_keys_it_should_have() {
     let body = body(&lock_for_source());
-    for (path, refusal) in [
-        (
-            &[][..],
-            "invalid type: string \"x\", expected a lockfile document",
-        ),
+    for (path, field, expected) in [
+        (&[][..], "", "a lockfile document"),
         (
             &["target"],
-            "target: invalid type: string \"x\", expected a mapping with `edition`, \
-             `mc_version` and `data_version` at line 4 column 9",
+            "target: ",
+            "a mapping with `edition`, `mc_version` and `data_version`",
         ),
         (
             &["inputs"],
-            "inputs: invalid type: string \"x\", expected a mapping with `registry_pack_hash` \
-             and `constraint_catalog_hash` at line 8 column 9",
+            "inputs: ",
+            "a mapping with `registry_pack_hash` and `constraint_catalog_hash`",
         ),
         (
             &["member_version_sensitivity", "0"],
-            "member_version_sensitivity[0]: invalid type: string \"x\", expected a mapping with \
-             `id` and `reason` at line 14 column 3",
+            "member_version_sensitivity[0]: ",
+            "a mapping with `id` and `reason`",
         ),
         (
             &["placements", "0"],
-            "placements[0]: invalid type: string \"x\", expected a mapping with `site`, `id`, \
-             `def`, `theme`, `origin` and `dims` at line 17 column 3",
+            "placements[0]: ",
+            "a mapping with `site`, `id`, `def`, `theme`, `origin` and `dims`",
         ),
         (
             &["walkways", "0"],
-            "walkways[0]: invalid type: string \"x\", expected a mapping with `site`, `from`, \
-             `to`, `path_material`, `origin` and `dims` at line 30 column 3",
+            "walkways[0]: ",
+            "a mapping with `site`, `from`, `to`, `path_material`, `origin` and `dims`",
         ),
         (
             &["walkways", "0", "from"],
-            "walkways[0].from: invalid type: string \"x\", expected a mapping with `place` and \
-             `port` at line 31 column 9",
+            "walkways[0].from: ",
+            "a mapping with `place` and `port`",
         ),
     ] {
+        let (doc, at) = string_at(&body, path);
+        let at = at
+            .map(|(line, column)| format!(" at line {line} column {column}"))
+            .unwrap_or_default();
+        let refusal = format!("{field}invalid type: string \"x\", expected {expected}{at}");
+        // Each reader keeps its own copy of the words: `from_body` reports the probe's,
+        // `from_yaml` the version probe's for a document that is no mapping, and `from_str` the
+        // strict schema's.
         assert_eq!(
-            LockReading::from_body(&string_at(&body, path), SOURCE),
+            LockReading::from_body(&doc, SOURCE),
             invalid(&format!("lockfile YAML: {refusal}")),
+            "{path:?}",
+        );
+        assert_eq!(
+            Lockfile::from_yaml(&doc).expect_err("refused").to_string(),
+            format!("lockfile YAML: {refusal}"),
+            "{path:?}",
+        );
+        assert_eq!(
+            serde_norway::from_str::<Lockfile>(&doc)
+                .expect_err("refused")
+                .to_string(),
+            refusal,
             "{path:?}",
         );
     }
