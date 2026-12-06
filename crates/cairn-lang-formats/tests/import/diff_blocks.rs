@@ -591,32 +591,140 @@ fn a_dropped_scope_refuses_the_run_ahead_of_a_floor_past_the_stamp() {
     }
 }
 
+const STAMP_NOTE: &str = "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, \
+                          java 1.21.4, so its floors must admit that target";
+
 #[test]
-fn a_floor_past_the_stamp_refuses_the_run_with_a_note_naming_the_stamp() {
-    let source = format!("@requires version>=26.3\n{STONE}");
+fn a_floor_past_the_stamp_refuses_the_run_with_a_fix_it_takes_and_a_note_naming_the_stamp() {
+    let shipped = "1.20.4, 1.21, 1.21.4, 26.3, latest";
+    for (floor, admitted, fix) in [
+        (
+            "26.3",
+            "valid java targets: 26.3".to_owned(),
+            "lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
+        ),
+        (
+            "26.3.1",
+            format!(
+                "supported java targets: {shipped}; none meets every floor this build is held to"
+            ),
+            "lower this floor to 1.21.4 or below",
+        ),
+    ] {
+        let source = format!("@requires version>={floor}\n{STONE}");
+        let run = diff_blocks(&source, &java_structure(STONE));
+        let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+            panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
+        };
+        assert_eq!(
+            (
+                refusal.kind,
+                reported(refusal, &source),
+                json(&run, &source)
+            ),
+            (
+                RunLevelKind::FloorRefusal(DiagnosticCode::VersionCap),
+                vec![
+                    format!(
+                        "error[E_VERSION_CAP]: s.crn:1:1: this file requires version>={floor} \
+                         (target 1.21.4)."
+                    ),
+                    format!("  {admitted}"),
+                    format!("  fix: {fix}"),
+                    STAMP_NOTE.to_owned(),
+                ],
+                serde_json::json!({ "diagnostics": [] }),
+            ),
+            "{floor}"
+        );
+    }
+}
+
+#[test]
+fn a_theme_floor_past_the_stamp_is_refused_with_the_same_fix_after_its_own_note() {
+    let source = STONE.replace("theme t:\n", "theme t:\n  requires version>=26.3\n");
     let run = diff_blocks(&source, &java_structure(STONE));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!(
+            "a theme floor past the stamp refuses the run: {:?}",
+            run.outcome
+        );
+    };
+    assert_eq!(
+        reported(refusal, &source),
+        [
+            "error[E_VERSION_CAP]: s.crn:2:3: `theme t` requires version>=26.3 (target 1.21.4).",
+            "  `theme t` declares it, and every scope that binds the theme inherits it",
+            "  valid java targets: 26.3",
+            "  fix: lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
+            STAMP_NOTE,
+        ],
+    );
+}
+
+/// What `cairn diff-blocks` reports on stderr for `floor` over `STONE`, written at bedrock
+/// `written_at` and read back.
+fn bedrock_refusal(floor: &str, written_at: &str) -> Vec<String> {
+    let source = format!("@requires bedrock version>={floor}\n{STONE}");
+    let run = diff_blocks(&source, &written(STONE, Edition::Bedrock, written_at));
     let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
         panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
     };
+    reported(refusal, &source)
+}
+
+#[test]
+fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_the_floors_admit() {
     assert_eq!(
+        bedrock_refusal("1.21.60", "1.21.40"),
+        [
+            "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.21.60 \
+             (target 1.21.40).",
+            "  valid bedrock targets: 1.21.60, 1.26.60",
+            "  fix: lower this floor to 1.21.40 or below, or save `s.mcstructure` at bedrock \
+             1.21.60",
+            "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
+             bedrock 1.21.40, so its floors must admit that target",
+        ],
+    );
+    // 1.26.60 saves the block version of 1.21.60, which reads it back.
+    assert_eq!(
+        bedrock_refusal("1.26.60", "1.26.60"),
+        [
+            "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.26.60 \
+             (target 1.21.60).",
+            "  valid bedrock targets: 1.26.60",
+            "  fix: lower this floor to 1.21.60 or below",
+            "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
+             bedrock 1.21.60, so its floors must admit that target",
+        ],
+    );
+}
+
+#[test]
+fn a_floor_that_names_no_release_keeps_its_own_fix_ahead_of_the_note_naming_the_stamp() {
+    let source = format!("@requires version>=1.21.99\n{STONE}");
+    let run = diff_blocks(&source, &java_structure(STONE));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!(
+            "a floor naming no release refuses the run: {:?}",
+            run.outcome
+        );
+    };
+    assert_eq!(
+        (refusal.kind, reported(refusal, &source)),
         (
-            refusal.kind,
-            reported(refusal, &source),
-            json(&run, &source)
-        ),
-        (
-            RunLevelKind::FloorRefusal(DiagnosticCode::VersionCap),
+            RunLevelKind::FloorRefusal(DiagnosticCode::RequiresUnorderable),
             vec![
-                "error[E_VERSION_CAP]: s.crn:1:1: this file requires version>=26.3 (target \
-                 1.21.4)."
+                "error[E_REQUIRES_UNORDERABLE]: s.crn:1:1: this file requires \
+                 version>=1.21.99, which names no java release."
                     .to_owned(),
-                "  valid java targets: 26.3".to_owned(),
-                "  fix: --target 26.3, or lower the `@requires` floor".to_owned(),
-                "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, java \
-                 1.21.4, so its `@requires` must admit that target"
+                "  java ships 1.21.11 and then 26.1, and nothing between them; Cairn orders \
+                 versions by DataVersion and a label that names no release has none"
                     .to_owned(),
+                "  fix: name a java release".to_owned(),
+                STAMP_NOTE.to_owned(),
             ],
-            serde_json::json!({ "diagnostics": [] }),
         ),
     );
 }

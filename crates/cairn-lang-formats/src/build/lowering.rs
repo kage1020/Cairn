@@ -94,7 +94,10 @@ pub fn gate_for_target<'a>(
     set_target: &dyn Fn(&str) -> String,
 ) -> Gated<'a> {
     let floors = declared_version_floors(module, edition);
-    let refusal = target.and_then(|target| floor_refusal(&floors, edition, target, set_target));
+    let refusal = target.and_then(|target| {
+        let other_floors = declared_version_floors(module, edition.other());
+        floor_refusal(&floors, &other_floors, edition, target, set_target)
+    });
     // The floor refusal explains the failed build, not an `E_UNKNOWN_ID`.
     let mc_version = target
         .filter(|_| refusal.is_none())

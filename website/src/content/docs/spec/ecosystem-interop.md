@@ -348,11 +348,18 @@ finding of FILE. FILE is then built, each structure it builds is checked by the 
 them, `W_INTENT_DEGRADED` among them. An error, a `@requires` floor no target declaring the blocks
 the build paints clears (`E_REQUIRES_CONFLICT`, [Versioning and
 Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)), a scope the build
-drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of ([Versioning and
-Editions](/spec/versioning-editions/)), or a structure the backend refuses refuses the comparison,
-in that order. The refusal on the stamp's floor ends with a note naming the stamp, since the command
-takes no `--target`. When STRUCTURE holds block entity data or entities, a note on stderr says they
-are not compared, in either format.
+drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of or one naming no
+release ([Versioning and Editions](/spec/versioning-editions/)), or a structure the backend refuses
+refuses the comparison, in that order. The command takes no `--target`, so an `E_VERSION_CAP`
+refusal on the stamp's floor offers as its fix lowering the floor to the stamp or below, or saving
+STRUCTURE again at the oldest shipped target whose files read back stamped only with targets the
+floors admit, when there is one: a Bedrock file is stamped with one of the targets that save its
+block version ([§12.4](#124-import-stamping-and-pitfalls)), not always the one it was saved at. That
+refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note naming the stamp. When STRUCTURE
+holds block entity data or entities, a note on stderr says they are not compared, in either format.
+A note there also gives, for each Bedrock block its state map has no canonical state for
+([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the block is
+compared as the import writes it, by its id alone.
 
 The text report prints on stdout:
 
@@ -412,8 +419,9 @@ differ from a command-line run:
   `uri` need not name a file.
 - The structure file is read from disk, as `cairn diff-blocks` reads STRUCTURE.
 
-What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, and
-`E_DECOMPILE_DIFF`, which the document carries as `code`. An argument the command cannot read, a
+What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, the notes on
+what it leaves out of the comparison or compares by id alone, and `E_DECOMPILE_DIFF`, which the
+document carries as `code`. An argument the command cannot read, a
 document the editor does not have open, a `structure` that names no local file, or a file the
 command cannot read as a structure file is answered with an `InvalidParams` error that says which. A
 run refused at the run level has no finding to put in the document, and no exit code to say it was
@@ -487,7 +495,18 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   order among as few. Of a block with more than twelve states it would leave out, only the first
   4096 sets in that order are tried, and past them a line keeps every one. A cell whose connection
   states the rules would derive otherwise is written with every one of them, and the check is run
-  again until every cell agrees.
+  again until every cell agrees. A Bedrock block with no canonical state is written by its id alone,
+  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). An id the target does
+  not declare, or whose form alone the state map refuses, leaves a line the target does not build,
+  so the import is refused with the error compile raises, which says why
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any other such line
+  builds its block's default states, and the block has no canonical state because no state of a Java
+  block mapped onto its id is written as it, nor, with none mapped, is its id alone; because the
+  state written as it is of a Java block mapped onto its id that the target does not declare, and
+  that state spelled with the block's own id is not written as it; because it stores a state as a
+  tag other than a byte, an int or a string, which no state map reads; or because the values a Java
+  block mapped onto its id reads its states from take more than 65536 combinations, past which its
+  states are not searched.
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
   along `x` and `z`. The `site` places them edge to edge, each where it stood, with `east_of=`,
@@ -542,12 +561,13 @@ that the source does not carry, by the body it is in:
 - a body that holds no block other than `minecraft:air`, such as a Litematica region drawn over
   empty space, which is not written, reported in place of its structure voids and the water over
   them ([§12.3.1](#1231-what-an-import-writes));
-- on Bedrock, a block its state map has no canonical state for, written by its id alone and built
-  with its block's default states; water at a block that cannot hold it as `waterlogged`, which is
-  not written; water over a structure void, which the import writes as air; a block that always
-  stands in water where the file's second layer holds none; a second-layer block other than water,
-  which no raw member writes; and what `block_position_data` holds other than block entity data,
-  such as a tick queue, by its key and with how many cells hold it, which is not written.
+- on Bedrock, a block with no canonical state, written by its id alone and built with its block's
+  default states, and why it has none ([§12.3.1](#1231-what-an-import-writes)); water at a block
+  that cannot hold it as `waterlogged`, which is not written; water over a structure void, which the
+  import writes as air; a block that always stands in water where the file's second layer holds
+  none; a second-layer block other than water, which no raw member writes; and what
+  `block_position_data` holds other than block entity data, such as a tick queue, by its key and
+  with how many cells hold it, which is not written.
 
 Other rules:
 
