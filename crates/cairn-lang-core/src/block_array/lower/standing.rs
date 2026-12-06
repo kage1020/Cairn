@@ -7,13 +7,16 @@ use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
+use crate::block_array::material::AbsentEntity;
 use crate::block_array::{
     Compass, Enchantment, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
 };
 
 use super::canvas::MemberCanvas;
+use super::display::DISPLAY_INSTEAD;
 use super::entity::{
-    AN_ID, Hold, facing_left, id_value, place, place_one, report_unread, standing_point,
+    AN_ID, Hold, diag_absent_entity, facing_left, id_value, place, place_one, report_unread,
+    standing_point,
 };
 use super::fixture::{Fixture, Refusal};
 use super::members::StructCtx;
@@ -111,9 +114,14 @@ pub(super) fn fill_spawn(
         diagnostics,
         |member| match member.written("type").map(|raw| &raw.value.kind) {
             Some(kind) if id_value(kind).is_some() => {
-                Ok((id_value(kind).expect("checked by the guard"), |facing| {
-                    EntityData::Spawn { facing }
-                }))
+                let id = id_value(kind).expect("checked by the guard");
+                match ctx
+                    .registry
+                    .and_then(|registry| registry.absent_entity(&id))
+                {
+                    Some(absent) => Err(Box::new(diag_absent_spawn(member, &id, &absent))),
+                    None => Ok((id, |facing| EntityData::Spawn { facing })),
+                }
             }
             written => Err(Box::new(diag_invalid_member(
                 member,
@@ -131,6 +139,29 @@ pub(super) fn fill_spawn(
             ))),
         },
     );
+}
+
+/// The `E_PARITY_UNSUPPORTED` on a `spawn` whose `type=` names `id`, an entity the target's
+/// edition lacks.
+fn diag_absent_spawn(member: &Member, id: &str, absent: &AbsentEntity) -> Diagnostic {
+    let has = absent.declared_by;
+    let guard = format!("`@edition {}`", has.as_str());
+    let hold = match member.edition_guard {
+        Some(lacks) => format!(
+            "move the line from under `@edition {}` to under {guard}",
+            lacks.as_str()
+        ),
+        None => format!("hold the line under {guard}"),
+    };
+    let mut finding = diag_absent_entity(member, id, absent, DISPLAY_INSTEAD.to_owned());
+    finding.notes.push(DiagnosticNote {
+        span: None,
+        message: format!(
+            "or, since a `spawn` is the escape hatch, {hold}, so that only {}'s build places it",
+            has.title(),
+        ),
+    });
+    finding
 }
 
 /// Place a standing entity, `kind` reading its id and what it holds off its line.

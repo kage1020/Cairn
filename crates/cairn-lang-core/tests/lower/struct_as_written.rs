@@ -149,7 +149,7 @@ fn an_eave_stair_above_walls_that_paint_nothing_names_the_rows_they_would_hold()
     );
     let out = lowered(&src);
     assert_eq!(
-        findings(&src, &out)[2..],
+        findings(&src, &out)[1..],
         [
             (
                 DiagnosticCode::InvalidMember,

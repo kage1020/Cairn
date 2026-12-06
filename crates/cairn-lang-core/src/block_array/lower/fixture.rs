@@ -7,9 +7,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{Member, SENSOR_HOSTS};
 use crate::suggest::{did_you_mean, nearest_match};
 
-use crate::block_array::args::{
-    diag_deferred_member_noted, diag_deferred_member_reason, diag_invalid_member,
-};
+use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 use crate::block_array::joins::Face;
 use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
 
@@ -231,8 +229,8 @@ const ANCHORS: AnchorForms = AnchorForms {
            it, where `<side>` is front, back, left or right",
 };
 
-/// The note on an `at=inside.<side>` fixture on a struct with no interior.
-const INTERIOR_NEEDS: &str = "an interior needs a size of at least 3 on both axes";
+/// The note on an `at=inside.<side>` fixture or def by a wall of a struct with no interior.
+pub(super) const INTERIOR_NEEDS: &str = "an interior needs a size of at least 3 on both axes";
 
 /// The finding that leaves a fixture unplaced.
 pub(super) type Refusal = Box<Diagnostic>;
@@ -492,7 +490,7 @@ pub(super) fn fixture_cell(
             fixture.keyword,
             side_name(side),
         );
-        return Err(Box::new(outside_the_array(fixture, member)));
+        return Err(Box::new(outside_the_array(fixture, member, ctx)));
     };
     let (sx, sz) = match anchor {
         Anchor::Outside(_) => shift_outward(side, wx, wz),
@@ -529,13 +527,18 @@ fn displaced(
 }
 
 /// The finding on a fixture whose cell lies outside the struct's block array.
-pub(super) fn outside_the_array(fixture: Fixture, member: &Member) -> Diagnostic {
-    diag_deferred_member_reason(
+pub(super) fn outside_the_array(
+    fixture: Fixture,
+    member: &Member,
+    ctx: &StructCtx<'_>,
+) -> Diagnostic {
+    diag_deferred_member_noted(
         member,
         &format!(
             "{} resolved to a voxel outside the struct's block array",
             fixture.keyword
         ),
+        &ctx.array_note(fixture.noun),
     )
 }
 
@@ -685,7 +688,7 @@ fn past_the_wall(
 }
 
 /// The size axes of `ctx` under 3, each with its extent, `w` before `h`.
-fn thin_axes(ctx: &StructCtx<'_>) -> Vec<(&'static str, u32)> {
+pub(super) fn thin_axes(ctx: &StructCtx<'_>) -> Vec<(&'static str, u32)> {
     [("w", ctx.interior_w), ("h", ctx.interior_h)]
         .into_iter()
         .filter(|&(_, extent)| extent < 3)
@@ -693,7 +696,7 @@ fn thin_axes(ctx: &StructCtx<'_>) -> Vec<(&'static str, u32)> {
 }
 
 /// `thin` as "size.w is 2 and size.h is 1".
-fn thin_sizes(thin: &[(&str, u32)]) -> String {
+pub(super) fn thin_sizes(thin: &[(&str, u32)]) -> String {
     thin.iter()
         .map(|(axis, extent)| format!("size.{axis} is {extent}"))
         .collect::<Vec<_>>()
@@ -701,7 +704,7 @@ fn thin_sizes(thin: &[(&str, u32)]) -> String {
 }
 
 /// `thin` as the growth that gives the struct an interior, completing "grow …".
-fn thin_growth(thin: &[(&str, u32)]) -> String {
+pub(super) fn thin_growth(thin: &[(&str, u32)]) -> String {
     thin.iter()
         .map(|(axis, _)| format!("`size.{axis}` to at least 3"))
         .collect::<Vec<_>>()

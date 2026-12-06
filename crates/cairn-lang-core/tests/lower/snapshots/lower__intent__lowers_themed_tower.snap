@@ -137,6 +137,9 @@ structs:
                 side:
                   kind: Ident
                   value: front
+                offset:
+                  kind: Int
+                  value: 3
                 repeat:
                   kind: Int
                   value: 3

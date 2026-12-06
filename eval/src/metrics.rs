@@ -37,23 +37,42 @@ pub fn tokens(program: &str) -> Result<u64, LexError> {
 /// own: a body's `requires` lines, its other lines, a member's children and a truth table's rows.
 const NESTED: [&str; 4] = ["requires", "body", "children", "rows"];
 
-/// The arrays of `key=value` arguments, whose order a node does not keep.
-const ARGUMENTS: [&str; 5] = ["args", "selector", "attrs", "bindings", "set"];
+/// `snbt` without the spaces outside its quoted strings.
+fn unspaced(snbt: &str) -> String {
+    let mut out = String::with_capacity(snbt.len());
+    let (mut quote, mut escaped) = (None, false);
+    for c in snbt.chars() {
+        match quote {
+            None if c == ' ' => continue,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            Some(_) if escaped => escaped = false,
+            Some(_) if c == '\\' => escaped = true,
+            Some(open) if c == open => quote = None,
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
 
-/// `value` with every array of [`ARGUMENTS`] in it sorted by key.
-fn sort_arguments(value: &mut Value) {
+/// `value` in the form a node compares: every list of `key=value` arguments in key order, and
+/// every NBT compound without the spaces outside its quoted strings.
+fn normalize(value: &mut Value) {
     match value {
         Value::Object(map) => {
-            for (key, nested) in map.iter_mut() {
-                if let Value::Array(arguments) = nested
-                    && ARGUMENTS.contains(&key.as_str())
-                {
-                    arguments.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
-                }
-                sort_arguments(nested);
+            if map.get("kind").and_then(Value::as_str) == Some("Nbt")
+                && let Some(Value::String(snbt)) = map.get_mut("value")
+            {
+                *snbt = unspaced(snbt);
             }
+            map.values_mut().for_each(normalize);
         }
-        Value::Array(items) => items.iter_mut().for_each(sort_arguments),
+        Value::Array(items) => {
+            if items.iter().all(|item| item["key"].is_string()) {
+                items.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
+            }
+            items.iter_mut().for_each(normalize);
+        }
         _ => {}
     }
 }
@@ -69,7 +88,7 @@ fn flatten(mut value: Value, depth: usize, nodes: &mut Vec<String>) {
         // A member's address counts its siblings, so it is not what its line writes.
         map.remove("address");
     }
-    sort_arguments(&mut value);
+    normalize(&mut value);
     nodes.push(format!("{depth} {}", canonical(value)));
     for child in children {
         flatten(child, depth + 1, nodes);
@@ -77,7 +96,8 @@ fn flatten(mut value: Value, depth: usize, nodes: &mut Vec<String>) {
 }
 
 /// The AST nodes of `module`: each header, then each item and top-level `edit` line in source
-/// order, and under each the lines nested in it, at its depth, with its arguments sorted by key.
+/// order, and under each the lines nested in it, at its depth, each argument list in key order and
+/// each NBT compound without the spaces outside its quoted strings.
 ///
 /// # Panics
 ///

@@ -1,4 +1,5 @@
 //! A comment is a few lines of why. One that needs more is defending the code or retelling it.
+//! A `/* */` comment carries no marker on each line to count, so the rule refuses it.
 
 use std::path::Path;
 
@@ -7,7 +8,8 @@ use crate::repo::Repo;
 
 pub const RULE: Rule = Rule {
     name: "comment-length",
-    summary: "a comment block keeps to its budget: `//` 3 lines, `///` 4, `//!` 10",
+    summary: "a comment is written in lines, and a block keeps to its budget: `//` 3 lines, \
+              `///` 4, `//!` 10",
     check,
 };
 
@@ -32,6 +34,18 @@ impl Kind {
         }
     }
 
+    /// The kind of a trimmed line that opens a `/* */` comment, as rustdoc reads its opening.
+    fn of_block(trimmed: &str) -> Option<Self> {
+        let rest = trimmed.strip_prefix("/*")?;
+        Some(if rest.starts_with('!') {
+            Self::Module
+        } else if rest.starts_with('*') && !rest.starts_with("**") && !rest.starts_with("*/") {
+            Self::Item
+        } else {
+            Self::Line
+        })
+    }
+
     const fn budget(self) -> usize {
         match self {
             Self::Line => 3,
@@ -47,6 +61,43 @@ impl Kind {
             Self::Module => "//!",
         }
     }
+
+    const fn block_marker(self) -> &'static str {
+        match self {
+            Self::Line => "/*",
+            Self::Item => "/**",
+            Self::Module => "/*!",
+        }
+    }
+}
+
+/// What is wrong with a comment.
+#[derive(PartialEq, Eq, Debug)]
+enum Problem {
+    /// A block of one kind's lines, with this many lines of prose.
+    OverBudget(Kind, usize),
+    /// A `/* */` comment that reads as this kind's lines.
+    Block(Kind),
+}
+
+impl Problem {
+    fn message(&self) -> String {
+        match *self {
+            Self::OverBudget(kind, prose) => format!(
+                "this `{}` comment runs {prose} lines, over its budget of {}; keep the why the \
+                 code cannot say and drop the rest",
+                kind.marker(),
+                kind.budget(),
+            ),
+            Self::Block(kind) => format!(
+                "this `{}` comment escapes the budgets, which count lines; write it as `{}` lines, \
+                 within their budget of {}",
+                kind.block_marker(),
+                kind.marker(),
+                kind.budget(),
+            ),
+        }
+    }
 }
 
 /// Blank lines and rustdoc's `# Errors` style headings carry no prose.
@@ -55,31 +106,35 @@ fn is_prose(kind: Kind, text: &str) -> bool {
     !text.is_empty() && (kind == Kind::Line || !text.starts_with("# "))
 }
 
-/// Each comment block over budget: its first line (1-based), kind and prose line count.
-fn over_budget(source: &str) -> Vec<(usize, Kind, usize)> {
+/// Each problem with the comments in `source`, at the comment's first line (1-based).
+fn problems(source: &str) -> Vec<(usize, Problem)> {
     let mut found = Vec::new();
     let mut open: Option<(usize, Kind, usize)> = None;
     for (index, line) in source.lines().enumerate() {
-        let comment = Kind::of(line.trim_start());
+        let trimmed = line.trim_start();
+        let comment = Kind::of(trimmed);
         match (open, comment) {
             (Some((start, kind, prose)), Some((next, text))) if next == kind => {
                 open = Some((start, kind, prose + usize::from(is_prose(kind, text))));
             }
             _ => {
-                if let Some(block) = open.take()
-                    && block.2 > block.1.budget()
+                if let Some((start, kind, prose)) = open.take()
+                    && prose > kind.budget()
                 {
-                    found.push(block);
+                    found.push((start, Problem::OverBudget(kind, prose)));
                 }
                 open = comment
                     .map(|(kind, text)| (index + 1, kind, usize::from(is_prose(kind, text))));
+                if let Some(kind) = Kind::of_block(trimmed) {
+                    found.push((index + 1, Problem::Block(kind)));
+                }
             }
         }
     }
-    if let Some(block) = open
-        && block.2 > block.1.budget()
+    if let Some((start, kind, prose)) = open
+        && prose > kind.budget()
     {
-        found.push(block);
+        found.push((start, Problem::OverBudget(kind, prose)));
     }
     found
 }
@@ -96,17 +151,8 @@ fn check(repo: &Repo) -> Vec<Finding> {
                 continue;
             }
         };
-        for (line, kind, prose) in over_budget(&source) {
-            findings.push(Finding::new(
-                path,
-                Some(line),
-                format!(
-                    "this `{}` comment runs {prose} lines, over its budget of {}; keep the why \
-                     the code cannot say and drop the rest",
-                    kind.marker(),
-                    kind.budget(),
-                ),
-            ));
+        for (line, problem) in problems(&source) {
+            findings.push(Finding::new(path, Some(line), problem.message()));
         }
     }
     if scanned == 0 {
@@ -116,36 +162,4 @@ fn check(repo: &Repo) -> Vec<Finding> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_block_at_its_budget_passes_and_one_line_more_does_not() {
-        let source = "// a\n// b\n// c\nfn f() {}\n// a\n// b\n// c\n// d\n";
-        assert_eq!(over_budget(source), [(5, Kind::Line, 4)]);
-    }
-
-    #[test]
-    fn blank_lines_and_headings_are_not_prose() {
-        let source = "/// a\n///\n/// # Errors\n///\n/// b\n/// c\n/// d\nfn f() {}\n";
-        assert_eq!(over_budget(source), []);
-    }
-
-    #[test]
-    fn a_change_of_marker_starts_a_new_block() {
-        let source = "//! a\n//! b\n/// a\n/// b\n/// c\n/// d\n// a\n// b\n// c\n";
-        assert_eq!(over_budget(source), []);
-    }
-
-    #[test]
-    fn four_slashes_are_a_plain_comment() {
-        let source = "//// a\n//// b\n//// c\n//// d\n";
-        assert_eq!(over_budget(source), [(1, Kind::Line, 4)]);
-    }
-
-    #[test]
-    fn a_trailing_comment_is_not_a_block() {
-        let source = "let a = 1; // a\nlet b = 2; // b\nlet c = 3; // c\nlet d = 4; // d\n";
-        assert_eq!(over_budget(source), []);
-    }
-}
+mod tests;

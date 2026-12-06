@@ -39,13 +39,13 @@ Cairn source; emitted NBT/schematics are per-target build outputs.
 
 <CardGrid stagger>
   <Card title="Declare intent, not blockstate" icon="puzzle">
-    The compiler derives stair facing, half, and shape, and a door's facing and hinge, and is to
-    derive pane connections and bed head/foot the same way. You override only when the value *is*
+    The compiler derives stair facing, half, and shape, a door's facing and hinge, the connections
+    of panes, fences, and walls, and a bed's head and foot. You override only when the value *is*
     the intent.
   </Card>
   <Card title="Phase-ordered evaluation" icon="list-format">
     Write commands flat and order-free; the compiler sorts them into fixed phases: massing,
-    envelope, openings, fixtures, redstone, raw.
+    envelope, openings, fixtures, fluids, redstone, raw.
   </Card>
   <Card title="CSS-like themes" icon="seti:css">
     Structure carries material slots; a theme binds each slot to a material,

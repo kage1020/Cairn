@@ -38,7 +38,7 @@ pub(crate) fn report_previous_target(
         Ok(Some(previous)) => previous,
         Ok(None) => return,
         Err(err) => {
-            eprintln!(
+            errln!(
                 "warning: {path}: the existing lockfile could not be read ({}), so its target is \
                  not compared with this build's",
                 LockError::from(err),
@@ -48,31 +48,46 @@ pub(crate) fn report_previous_target(
     };
     match previous {
         LockfileRead::Valid(previous) => {
-            report_target_change(&previous.target, sensitive, edition, target);
+            report_target_change(
+                &previous.target,
+                previous.verified,
+                sensitive,
+                edition,
+                target,
+            );
         }
         LockfileRead::RefusedIdentifier(refused) => {
-            eprintln!(
+            errln!(
                 "warning: {path}: the existing lockfile records an identifier this build refuses \
                  ({}) but is otherwise valid, as one an earlier Cairn wrote would be; it is being \
                  replaced",
                 refused.error,
             );
-            report_target_change(&refused.target, sensitive, edition, target);
+            report_target_change(
+                &refused.target,
+                refused.verified,
+                sensitive,
+                edition,
+                target,
+            );
         }
-        LockfileRead::NewerSchema { found, supported } => eprintln!(
+        LockfileRead::NewerSchema { found, supported } => errln!(
             "warning: {path}: the existing lockfile is schema version {found} and this build reads \
              {supported}; it was written by a newer Cairn and is being replaced",
         ),
-        LockfileRead::Invalid(err) => eprintln!(
-            "warning: {path}: the existing lockfile could not be read ({err}); replacing it",
+        LockfileRead::Invalid(err) => errln!(
+            "warning: {path}: the existing lockfile could not be read ({err}), so its target is \
+             not compared with this build's; replacing it",
         ),
     }
 }
 
-/// Warn where `verified`, the previous lockfile's target, differs from this build's, naming the
-/// members of `sensitive` whose boundary lies between the two.
+/// Warn where `recorded`, the previous lockfile's target, differs from this build's, wording it as
+/// one nothing verified unless `verified`, and naming the members of `sensitive` whose boundary
+/// lies between the two.
 fn report_target_change(
-    verified: &LockTarget,
+    recorded: &LockTarget,
+    verified: bool,
     sensitive: &[Vec<SemanticSensitiveFinding>],
     edition: Edition,
     target: &ResolvedTarget,
@@ -82,19 +97,24 @@ fn report_target_change(
         mc_version: target.mc_version().to_owned(),
         data_version: target.version_int(),
     };
-    if *verified == now {
+    if *recorded == now {
         return;
     }
-    let show_edition = verified.edition != now.edition;
-    eprintln!(
-        "W_PREVIOUSLY_VERIFIED_TARGET: verified for {}, now {}.",
-        describe_verified(verified, show_edition),
+    let show_edition = recorded.edition != now.edition;
+    let (said, unverified) = if verified {
+        ("verified", "")
+    } else {
+        ("recorded", " (not verified)")
+    };
+    errln!(
+        "W_PREVIOUSLY_VERIFIED_TARGET: {said} for {}{unverified}, now {}.",
+        describe_verified(recorded, show_edition),
         describe_now(&now, show_edition),
     );
     let listed: Vec<String> = sensitive
         .iter()
         .filter_map(|findings| {
-            let crossed = crossed(findings, verified, edition, target);
+            let crossed = crossed(findings, recorded, edition, target);
             let first = crossed.first()?;
             let changes: Vec<String> = crossed.iter().map(|finding| change(finding)).collect();
             Some(format!("{} ({})", first.member, changes.join(", ")))
@@ -103,7 +123,7 @@ fn report_target_change(
     if listed.is_empty() {
         return;
     }
-    eprintln!(
+    errln!(
         "W_SEMANTIC_SENSITIVITY: {} member{} may resolve differently: {}",
         listed.len(),
         if listed.len() == 1 { "" } else { "s" },
@@ -116,20 +136,20 @@ fn change(finding: &SemanticSensitiveFinding) -> String {
     format!("{} at {}", finding.reason, finding.boundary_version)
 }
 
-/// The findings of `sensitive`, all of `edition`, whose boundary `target` and `verified` lie on
-/// different sides of; every one when `verified` is no version of the edition's table, and none
+/// The findings of `sensitive`, all of `edition`, whose boundary `target` and `recorded` lie on
+/// different sides of; every one when `recorded` is no version of the edition's table, and none
 /// when it is of the other edition.
 fn crossed<'s>(
     sensitive: &'s [SemanticSensitiveFinding],
-    verified: &LockTarget,
+    recorded: &LockTarget,
     edition: Edition,
     target: &ResolvedTarget,
 ) -> Vec<&'s SemanticSensitiveFinding> {
-    if verified.edition != edition {
+    if recorded.edition != edition {
         return Vec::new();
     }
     let order = builtin_pack(edition).version_order();
-    let before = order.key_of(&verified.mc_version);
+    let before = order.key_of(&recorded.mc_version);
     let after = order
         .key_of(target.mc_version())
         .expect("a resolved target is a row of its edition's version order");

@@ -3,16 +3,19 @@
 use std::path::PathBuf;
 
 use cairn_lang_core::block_array::{
-    BlockArray, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, Palette,
-    PaletteIndex, lower_to_block_array,
+    BlockArray, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, Entity, EntityData,
+    Face, Palette, PaletteIndex, lower_to_block_array,
 };
 use cairn_lang_core::resolve::{DroppedIntent, declared_version_floors, versions_satisfying};
 use cairn_lang_core::{Edition, Severity, lower, parse, resolve};
 use cairn_lang_formats::bedrock_structure::{BedrockVolume, ParityNote};
 use cairn_lang_formats::build::finding::Finding;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
-use cairn_lang_formats::data_version::{BedrockTarget, JavaTarget, resolve_target};
+use cairn_lang_formats::data_version::{
+    BedrockTarget, JavaTarget, resolve_java_target, resolve_target,
+};
 use cairn_lang_formats::java_structure::build_structure_tag;
+use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_litematic};
 use cairn_lang_formats::registry::{RegistryPack, VersionStates, builtin_pack};
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, Tag};
@@ -422,6 +425,60 @@ pub fn ir_of(array: BlockArray) -> BlockArrayIr {
     }
 }
 
+/// `dims` over `voxels` air voxels, under `struct::grid`.
+pub fn grid(dims: Dims, voxels: usize) -> BlockArray {
+    BlockArray {
+        dims,
+        palette: Palette::new_with_air(),
+        voxels: vec![PaletteIndex::AIR; voxels],
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: "struct::grid".to_owned(),
+        derived: Vec::new(),
+    }
+}
+
+/// Grids of air that disagree with their dims, each under its label: `short` and `long` of 2×2×2,
+/// `empty with voxels` with no layer, and `overflowing`, whose voxel count overflows a `usize`.
+pub fn disagreeing_grids() -> [(&'static str, BlockArray); 4] {
+    let small = Dims { x: 2, y: 2, z: 2 };
+    // Each axis fits an `i32`, and the product overflows `usize`.
+    let huge = Dims {
+        x: 2_000_000_000,
+        y: 2_100_000_000,
+        z: i32::MAX.cast_unsigned(),
+    };
+    [
+        ("short", grid(small, 3)),
+        ("long", grid(small, 100)),
+        ("empty with voxels", grid(Dims { x: 2, y: 0, z: 3 }, 1)),
+        ("overflowing", grid(huge, 0)),
+    ]
+}
+
+/// The cell of `dims` farthest from the origin, at 0 on an axis of no cells.
+pub fn far_corner(dims: Dims) -> (u32, u32, u32) {
+    (
+        dims.x.saturating_sub(1),
+        dims.y.saturating_sub(1),
+        dims.z.saturating_sub(1),
+    )
+}
+
+/// An empty item frame facing north at `cell`.
+pub fn item_frame_at(cell: (u32, u32, u32)) -> Entity {
+    Entity {
+        id: "minecraft:item_frame".to_owned(),
+        pos: (f64::from(cell.0), f64::from(cell.1), f64::from(cell.2)),
+        block_pos: cell,
+        data: EntityData::ItemFrame {
+            facing: Face::North,
+            item: None,
+        },
+        nbt: None,
+    }
+}
+
 /// An array of `dims` holding `ids` after air, its voxels the palette slots `slots` in `(y, z, x)`
 /// order, under `struct::<name>`.
 ///
@@ -571,4 +628,33 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(bytes).expect("the bytes compress");
     gz.finish().expect("the member closes")
+}
+
+/// A `.litematic` saved at Java 1.21.4 holding `regions` in order, each a name, the minimum corner
+/// it sits at and its array.
+///
+/// # Panics
+///
+/// When an array does not write as a region, or two regions share a name.
+pub fn litematic_bytes(regions: &[(&str, (i32, i32, i32), &BlockArray)]) -> Vec<u8> {
+    let file = LitematicFile {
+        scope: "site::regions".to_owned(),
+        stem: "regions".to_owned(),
+        regions: regions
+            .iter()
+            .map(|&(name, min_corner, block_array)| LitematicRegion {
+                scope: &block_array.source_scope,
+                name: name.to_owned(),
+                min_corner,
+                block_array,
+            })
+            .collect(),
+    };
+    let target = resolve_java_target("1.21.4").expect("a shipped target");
+    let mut bytes = Vec::new();
+    prepare_litematic(file, &target)
+        .expect("the file prepares")
+        .write_gzip(&mut bytes)
+        .expect("the file writes");
+    bytes
 }

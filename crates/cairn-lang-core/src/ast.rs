@@ -327,6 +327,91 @@ impl ItemKind {
     }
 }
 
+/// Where a line of an item's body stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BodyLevel {
+    /// At the body's own level.
+    Own,
+    /// Under one of the body's members.
+    UnderMember,
+    /// Under an `@edition` guard, directly or under a line it holds.
+    UnderGuard,
+}
+
+impl BodyLevel {
+    /// Every level, outermost first.
+    pub const ALL: [Self; 3] = [Self::Own, Self::UnderMember, Self::UnderGuard];
+}
+
+/// A word other than a member keyword that opens a body line: `logic`, `assert`, or a part's
+/// `requires`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NonMemberKeyword {
+    /// `logic sig.NAME = …`, which drives a signal (`spec/redstone` "The logic layer is a
+    /// dependency DAG").
+    Logic,
+    /// `assert …`, a property the circuit is checked against (`spec/redstone` "Verification").
+    Assert,
+    /// `requires version>=X`, a floor on the part that declares it (`spec/versioning-editions`
+    /// "A part may declare its own floor").
+    Requires,
+}
+
+impl NonMemberKeyword {
+    /// Every such keyword, in the order `keyword` lists them.
+    pub const ALL: [Self; 3] = [Self::Logic, Self::Assert, Self::Requires];
+
+    /// The word the line opens with.
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::Logic => "logic",
+            Self::Assert => "assert",
+            Self::Requires => "requires",
+        }
+    }
+
+    /// Whether the parser and the checks take the line in a body of `kind` at `level`.
+    #[must_use]
+    pub const fn stands_in(self, kind: ItemKind, level: BodyLevel) -> bool {
+        match (self, level) {
+            (Self::Logic | Self::Assert, BodyLevel::Own | BodyLevel::UnderMember) => {
+                !matches!(kind, ItemKind::Theme)
+            }
+            (Self::Requires, BodyLevel::Own) => matches!(kind, ItemKind::Def | ItemKind::Theme),
+            // `spec/versioning-editions` "An `@edition` guard holds the escape hatch".
+            (Self::Requires, BodyLevel::UnderMember) | (_, BodyLevel::UnderGuard) => false,
+        }
+    }
+}
+
+/// The word after `assert` that names the kind of property it checks (`spec/redstone`
+/// "Verification").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AssertKind {
+    /// `assert truth(…) { … }`, a truth table.
+    Truth,
+    /// `assert always(… -> eventually … within N)`, a bounded response.
+    Always,
+    /// `assert latency(… -> …) <= N`, a bound on the ticks a change takes.
+    Latency,
+}
+
+impl AssertKind {
+    /// Every kind, in the order `keyword` lists them.
+    pub const ALL: [Self; 3] = [Self::Truth, Self::Always, Self::Latency];
+
+    /// The word after `assert`.
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::Truth => "truth",
+            Self::Always => "always",
+            Self::Latency => "latency",
+        }
+    }
+}
+
 impl Item {
     /// Byte range covered by this item in the original source.
     #[must_use]
@@ -442,7 +527,7 @@ pub enum Statement {
     Generic {
         /// Leading command keyword (`floor`, `walls`, `door`, ...).
         keyword: String,
-        /// Optional bracketed selector immediately after the keyword.
+        /// The attributes of the brackets after the keyword, which read as one selector.
         #[serde(skip_serializing_if = "Option::is_none")]
         selector: Option<Vec<Arg>>,
         /// Bare values on the line in source order, wherever they sit (`size=2 x2`).

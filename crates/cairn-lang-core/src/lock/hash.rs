@@ -29,11 +29,16 @@ pub enum HashParseError {
         /// Length actually seen.
         got: usize,
     },
-    /// Hex body contained a non-hex character.
-    #[error("hash hex body has non-hex character at index {index}")]
-    NonHexChar {
+    /// Hex body contained a character that is not a lower-case hex digit.
+    #[error(
+        "hash hex body has `{}` at index {index}, which is not a lower-case hex digit",
+        .found.escape_debug()
+    )]
+    NotLowerHexDigit {
         /// Byte index within the hex body.
         index: usize,
+        /// The character at that index.
+        found: char,
     },
 }
 
@@ -61,7 +66,8 @@ impl HashHex {
         Self(Self::ZERO_STR.to_owned())
     }
 
-    /// Parse a `sha256:<hex64>` literal.
+    /// Parse a `sha256:<hex64>` literal, its digits in lower case as [`Self::from_bytes`] writes
+    /// them.
     ///
     /// # Errors
     ///
@@ -73,8 +79,12 @@ impl HashHex {
         if body.len() != HEX_LEN {
             return Err(HashParseError::WrongLength { got: body.len() });
         }
-        if let Some(index) = body.bytes().position(|b| !b.is_ascii_hexdigit()) {
-            return Err(HashParseError::NonHexChar { index });
+        // A digest has one spelling, so comparing hashes as text compares digests.
+        if let Some((index, found)) = body
+            .char_indices()
+            .find(|&(_, c)| !matches!(c, '0'..='9' | 'a'..='f'))
+        {
+            return Err(HashParseError::NotLowerHexDigit { index, found });
         }
         Ok(Self(s.to_owned()))
     }

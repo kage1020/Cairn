@@ -7,8 +7,10 @@
 use std::borrow::Borrow;
 use std::fmt;
 
+use caseless::Caseless as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
+use unicode_normalization::UnicodeNormalization as _;
 
 /// Failure modes for [`PlaceId`] / [`PortId`] / [`SiteName`] construction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -567,7 +569,7 @@ pub struct WalkwayScopeKeyParts<'a> {
 ///
 /// Denies unknown fields itself: serde does not cascade the attribute from [`crate::lock`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a mapping with `place` and `port`")]
 pub struct WalkwayEndpoint {
     /// `place id=` value.
     pub place: PlaceId,
@@ -579,6 +581,24 @@ impl fmt::Display for WalkwayEndpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}", self.place, self.port)
     }
+}
+
+/// The most bytes an artifact's file name takes before its extension: the 255 a file name holds,
+/// less the longest a build adds after it, `.mcstructure.tmp`.
+pub const MAX_ARTIFACT_STEM_BYTES: usize = 255 - ".mcstructure.tmp".len();
+
+/// `name` keyed by Unicode's canonical caseless match, so `Hut` and `hut`, `σx` and `ςx`, and `é`
+/// and `e` with a combining accent share a key.
+#[must_use]
+pub fn caseless_name_key(name: &str) -> String {
+    // Joins names NTFS keeps apart: joining too many refuses a build, too few loses a file.
+    name.nfd().default_case_fold().nfd().collect()
+}
+
+/// `name` decomposed, so its two Unicode spellings, as `é` or as `e` and an accent, are one.
+#[must_use]
+pub(crate) fn decomposed(name: &str) -> String {
+    name.nfd().collect()
 }
 
 /// The file name, without extension, a `struct::` or `site::` scope key is written to

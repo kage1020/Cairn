@@ -114,7 +114,7 @@ pub(crate) enum Command {
                 data table exactly as `cairn compile --target` is. A version may be spelled with \
                 or without trailing `.0` components: `1.21` and `1.21.0` name the same version. \
                 `latest` aliases the version that table names as its `latest` row, which is not \
-                necessarily the newest row it carries (see `DataVersionTable::latest`).\n\n\
+                necessarily the newest row it carries.\n\n\
                 Requires `--edition`, mirroring the rule in `spec/compilation` \"Target axes\" \
                 that `--target` alone is forbidden: \"1.21\" names different releases on Java and \
                 Bedrock, and an id table belongs to one `(edition, version)` pair rather than to a \
@@ -154,7 +154,8 @@ pub(crate) enum Command {
             requested edition's lowering with its circuits laid, and a range derived from a file \
             `cairn check` rejects is a confident wrong answer), or on any other I/O error reading \
             the source (permission denied, non-UTF-8 contents); 2 when the source file cannot be \
-            located, and rejects an empty `--editions` value with exit 2"
+            located, or when `--editions` is empty, has an empty entry or names anything but \
+            `java` and `bedrock`"
     )]
     Info {
         /// Path to the .crn file to inspect.
@@ -163,11 +164,11 @@ pub(crate) enum Command {
         #[arg(
             long,
             value_delimiter = ',',
-            default_values_t = vec!["java".to_owned(), "bedrock".to_owned()],
+            default_value = "java,bedrock",
             long_help = "Comma-separated editions to evaluate portability against. Each distinct \
                 edition produces one entry in the output's `inferred range`, `edition \
                 portability`, `buildable targets` and `recommended test targets` sections; a \
-                repeated name is reported once",
+                repeated name is reported once"
         )]
         editions: Vec<String>,
         /// Lockfile to report the verified target of; defaults to `<source>.lock` next to the
@@ -263,10 +264,11 @@ pub(crate) enum Command {
             scratch file each is written through (`spec/versioning-editions` \"Provenance and \
             lock\"). Exits 0 on success, 1 on parse, lowering, or I/O failure (including an \
             unsupported `--target`, a state literal outside its block's states, an artifact or a \
-            `<source>.lock` linked to the source that would be written over it, or a path the \
-            file system cannot tell from the source), and 2 when the source file cannot be \
-            located, `--structure-format` is given with `--edition bedrock`, or `--lock` ends in \
-            `.crn` or reaches the source, itself or through its `.tmp` or `.bak` scratch path"
+            `<source>.lock` linked to the source that would be written over it, a path the file \
+            system cannot tell from the source, or a lockfile whose directory does not exist or \
+            is a file), and 2 when the source file cannot be located, `--structure-format` is \
+            given with `--edition bedrock`, or `--lock` ends in `.crn` or reaches the source, \
+            itself or through its `.tmp` or `.bak` scratch path"
     )]
     Compile {
         /// Path to the .crn file to compile.
@@ -287,8 +289,7 @@ pub(crate) enum Command {
                 opaque label per `spec/versioning-editions` \"The target is a compile-time \
                 parameter\". A version may be spelled with or without trailing `.0` components: \
                 `1.21` and `1.21.0` name the same version. `latest` aliases the version that table \
-                names as its `latest` row, which is not necessarily the newest row it carries (see \
-                `DataVersionTable::latest`)"
+                names as its `latest` row, which is not necessarily the newest row it carries"
         )]
         target: String,
         /// Java structure file format; defaults to `nbt`.
@@ -310,7 +311,8 @@ pub(crate) enum Command {
             long,
             long_help = "Output directory for the generated structure files (`.nbt`, \
                 `.litematic` or `.schem` for Java, `.mcstructure` for Bedrock). Created if \
-                missing. Defaults to the source file's parent directory"
+                missing, with any missing directory above it; a compile that is refused or fails \
+                removes the directories it made. Defaults to the source file's parent directory"
         )]
         out: Option<PathBuf>,
         /// Lockfile path; defaults to `<source>.lock` next to the source.
@@ -323,7 +325,9 @@ pub(crate) enum Command {
                 symbolic link or a hard link), one whose `.tmp` or `.bak` scratch path does \
                 (`notes` for `notes.tmp`), or one whose file name ends in `.crn`, is refused with \
                 exit 2 before the source is read, and one the file system cannot tell from the \
-                source with exit 1"
+                source with exit 1. The compile makes no directory for it but `--out`: a \
+                `--lock` whose directory does not exist once `--out` is made, or is a file, is \
+                refused with exit 1 before any file is written"
         )]
         lock: Option<PathBuf>,
     },
@@ -345,16 +349,18 @@ pub(crate) enum Command {
             the stamped target does not declare is refused with the compile's errors.\n\n\
             An import recovers blocks and their regularity, not intent: every run warns with \
             `W_SEMANTIC_LOSS`, once for that and once for each thing a raw member cannot carry, \
-            such as a chest's contents, an entity or a structure void. A Litematica region is a \
-            struct of its own, and a structure wider or deeper than 48 blocks is a `site` of \
-            48 by 48 chunks.\n\n\
+            such as a chest's contents, an entity or a structure void. A Litematica region that \
+            holds a block other than `minecraft:air` is a struct of its own, a structure that \
+            holds none is not written, and a structure wider or deeper than 48 blocks is a \
+            `site` of 48 by 48 chunks.\n\n\
             Exits 0 when the source is written, warnings included; 1 when the file cannot be \
-            read as its format, is saved past every shipped target, holds blocks the stamped \
-            target refuses or that no raw member builds, or cannot be read or written for a \
-            reason other than absence, or when the file system cannot tell a path the source is \
-            written through from the file; and 2 when the file cannot be located, its \
-            extension names no format this command reads, or the source would be written over \
-            the file, its path or its `.tmp` or `.bak` scratch path reaching it"
+            read as its format, is saved past every shipped target, holds no block other than \
+            `minecraft:air`, holds blocks the stamped target refuses or that no raw member \
+            builds, or cannot be read or written for a reason other than absence, or when the \
+            file system cannot tell a path the source is written through from the file; and 2 \
+            when the file cannot be located, its extension names no format this command reads, \
+            or the source would be written over the file, its path or its `.tmp` or `.bak` \
+            scratch path reaching it"
     )]
     Import {
         /// Path to the structure file to import.
@@ -433,15 +439,17 @@ pub(crate) enum Command {
             loads. A refusal names the `--target` to recompile at where one fits. A file already \
             at an id's path is refused (`E_STRUCTURE_EXISTS`) unless `--replace` is given, and a \
             folder there, or a file at the path with `.tmp` or `.bak` added, is refused even \
-            with it. A path the world cannot take is refused (`E_WORLD_UNWRITABLE`). Every file \
-            is checked before any is written, and they are written together, so a run that \
-            refuses one installs none; `--dry-run` checks the same and writes nothing.\n\n\
+            with it. A path the world cannot take is refused (`E_WORLD_UNWRITABLE`), and the \
+            checks find a folder on it the install may not write by making the first entry the \
+            install would, and removing it again. Every file is checked before any is written, \
+            and they are written together, so a run that refuses one installs none; `--dry-run` \
+            checks the same and installs nothing.\n\n\
             Only Java worlds are installed into: a Bedrock world or a `.mcstructure` file is \
             refused (`E_INSTALL_EDITION_UNSUPPORTED`). A world open in the game keeps each \
             structure it has looked up until `/reload`.\n\n\
-            Exits 0 when every file is installed, or would be under `--dry-run`, warnings \
-            allowed; 1 when a file is refused, the world is a Bedrock one or its `level.dat` \
-            cannot be read, or a write fails; and 2 when the world's `level.dat` or a structure \
+            Exits 0 when every file is installed, or, under `--dry-run`, passes the checks, \
+            warnings allowed; 1 when a file is refused, the world is a Bedrock one or its \
+            `level.dat` cannot be read, or a write fails; and 2 when the world's `level.dat` or a structure \
             file cannot be located, `--name` is given with more than one file, or two files \
             would install under one id."
     )]
@@ -526,8 +534,9 @@ pub(crate) enum Command {
             number, a term a list item on the page defines in bold (`- **Term.**`), or the \
             page's own title. The citation `spec/lint` \"Error vs warning\" reads as \
             `cairn docs spec/lint \"Error vs warning\"`. A heading or the page's title is also \
-            taken with its number, and a title more than one part has is refused with each of \
-            them listed.\n\n\
+            taken with its number, and any title with the backticks of its code spans left out, \
+            as a reader types it (`\"The verified target row\"`). A title more than one part has \
+            is refused with each of them listed.\n\n\
             Exits 0 when the list, the page or its part is printed, and 2 when PAGE or TITLE \
             names nothing this binary carries, TITLE names more than one part, or a `#fragment` \
             comes with TITLE or `--toc`."
@@ -578,8 +587,16 @@ pub(crate) struct InstallArgs {
             than the world stays refused (`E_CROSS_VERSION_DOWNGRADE`)"
     )]
     pub(crate) allow_cross_version: bool,
-    /// Check every file and print where each would go, writing nothing.
-    #[arg(long)]
+    /// Check every file as an install does and print where each would go, installing nothing.
+    #[arg(
+        long,
+        long_help = "Check every file as an install does and print where each would go, \
+            installing nothing. The checks make the first entry the install would on each path, \
+            the outermost folder missing on it or the file it is written through, and remove it \
+            again, so a folder the install may not write is refused here as in the install. A \
+            write that fails once the checks pass, as on a full disk, is found by the install \
+            alone"
+    )]
     pub(crate) dry_run: bool,
 }
 
@@ -690,7 +707,7 @@ pub(crate) enum CheckFormat {
 pub(crate) enum InfoFormat {
     /// Multi-line human report mirroring the three-answers section of `spec/versioning-editions`.
     Text,
-    /// Pretty JSON serialisation of `VersionAxes` and the verified lock target, for tools.
+    /// Pretty JSON of the same report, one key per row, for tools.
     Json,
 }
 
@@ -705,10 +722,11 @@ pub(crate) enum DiffFormat {
 
 #[derive(Copy, Clone, ValueEnum)]
 pub(crate) enum LowerFormat {
-    /// Per-structure ASCII Y-slice plus a palette listing and the address of each member that
-    /// built a cell (default; easiest way to eyeball whether the walls came out right).
+    /// Per-structure ASCII Y-slice, each palette entry drawn with a glyph of its own, plus a
+    /// palette listing and the address of each member that built a cell (default; easiest way
+    /// to eyeball whether the walls came out right).
     Ascii,
-    /// Pretty JSON serialisation of `BlockArrayIr`, for tools.
+    /// Pretty JSON of the block-array IR, for tools.
     Json,
     /// Rust `{:#?}` debug formatting (developer-facing).
     Debug,

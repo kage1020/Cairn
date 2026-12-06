@@ -4,13 +4,14 @@
 use cairn_lang_core::CAIRN_VERSION;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
+use cairn_lang_core::transliterate::TransliterateError;
 use cairn_lang_formats::bedrock_structure::{
     build_mcstructure_tag, read_mcstructure, write_mcstructure,
 };
 use cairn_lang_formats::data_version::{BedrockTarget, resolve_bedrock_target};
 use cairn_lang_formats::import::{
     ImportError, ImportFormat, LossKind, RawImport, SavedVersion, SemanticLoss, StampFit,
-    import_raw,
+    decode_structure, import_raw,
 };
 use cairn_lang_formats::registry::builtin_pack;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
@@ -368,6 +369,181 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 }
 
 #[test]
+fn a_state_stored_as_a_tag_no_state_map_reads_is_reported_by_its_key() {
+    let mut root = root(
+        &array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+        "1.21.60",
+    );
+    let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    let mut odd = Compound::new();
+    odd.insert("dirt_type", Tag::Short(1));
+    dirt.insert("states", Tag::Compound(odd));
+    let import = imported(&root, "bed.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "bed",
+            LossKind::Unspelled,
+            "`minecraft:dirt[dirt_type=1s]` (1 cell) stores `dirt_type` as a tag other than a \
+             byte, an int or a string, which no state map reads, so it is written by its id alone \
+             and builds that block's default states"
+        )]
+    );
+}
+
+#[test]
+fn an_entry_no_canonical_state_writes_counts_its_cells_in_water_and_out_of_it_as_one() {
+    let mut root = root(
+        &array(
+            "bed",
+            Dims { x: 2, y: 1, z: 1 },
+            &["minecraft:dirt", "minecraft:dirt"],
+        ),
+        "1.21.60",
+    );
+    let palette = block_palette(&mut root);
+    let Tag::Compound(dirt) = &mut palette[1] else {
+        panic!("a compound");
+    };
+    let mut bogus = Compound::new();
+    bogus.insert("bogus", Tag::Int(1));
+    dirt.insert("states", Tag::Compound(bogus));
+    palette.push(water_entry("1.21.60"));
+    let water = i32::try_from(palette.len() - 1).expect("a small palette");
+    layer(&mut root, 1)[1] = Tag::Int(water);
+    let import = imported(&root, "bed.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "bed",
+            LossKind::Unspelled,
+            "`minecraft:dirt[bogus=1]` (2 cells) has no canonical state at bedrock 1.21.60, so it \
+             is written by its id alone and builds that block's default states"
+        )]
+    );
+}
+
+#[test]
+fn a_state_of_a_java_block_the_target_does_not_declare_says_what_the_entry_id_spells() {
+    let import = imported(
+        &root(
+            &array(
+                "well",
+                Dims { x: 1, y: 1, z: 1 },
+                &["minecraft:water_cauldron[level=1]"],
+            ),
+            "1.21.60",
+        ),
+        "well.mcstructure",
+    );
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "well",
+            LossKind::Unspelled,
+            "`minecraft:cauldron[cauldron_liquid=water,fill_level=3]` (1 cell) is a state of \
+             `minecraft:water_cauldron`, which bedrock 1.21.60 does not declare, and the state map \
+             refuses `minecraft:cauldron[level=1]`: `minecraft:cauldron` is \
+             `minecraft:powder_snow_cauldron` or `minecraft:water_cauldron` there, and these \
+             states do not say which; so it is written by its id alone and builds that block's \
+             default states"
+        )]
+    );
+}
+
+#[test]
+fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
+    let mut root = root(
+        &array("wood", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+        "1.21.40",
+    );
+    let Tag::Compound(block) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    block.insert("name", Tag::String("minecraft:cherry_wood".to_owned()));
+    block.insert("states", Tag::Compound(Compound::new()));
+    let error = import_raw(
+        bytes(&root).as_slice(),
+        ImportFormat::Mcstructure,
+        "wood.mcstructure",
+    )
+    .expect_err("the target refuses the block");
+    let ImportError::Transliterate(TransliterateError::Refused {
+        target,
+        source,
+        errors,
+    }) = &error
+    else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    let found: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|e| (e.code.as_str(), &source[e.span.clone()]))
+        .collect();
+    assert_eq!(
+        (target.as_str(), found),
+        (
+            "bedrock 1.21.40",
+            vec![(
+                "E_STATE_UNMAPPED",
+                "raw_block mat=minecraft:cherry_wood at=0,0,0 origin=imported"
+            )]
+        )
+    );
+}
+
+#[test]
+fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
+    let mut root = root(
+        &array("odd", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+        "1.21.60",
+    );
+    let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    let mut keyed = Compound::new();
+    keyed.insert("ok_key", Tag::Byte(1));
+    keyed.insert("a.b-c+d", Tag::String("a\\b".to_owned()));
+    keyed.insert("", Tag::Int(0));
+    keyed.insert("two words", Tag::String("say \"hi\"".to_owned()));
+    keyed.insert("a\\b", Tag::Short(2));
+    let mut odd = Compound::new();
+    odd.insert("float", Tag::Float(1.5));
+    odd.insert("double", Tag::Double(0.5));
+    odd.insert("huge", Tag::Float(1e20));
+    odd.insert("tiny", Tag::Double(1e-7));
+    odd.insert("nan", Tag::Float(f32::NAN));
+    odd.insert("infinite", Tag::Double(f64::INFINITY));
+    odd.insert("negative", Tag::Float(f32::NEG_INFINITY));
+    odd.insert("short", Tag::Short(3));
+    odd.insert("long", Tag::Long(-4));
+    odd.insert("list", Tag::List(List::of_ints([1, 2])));
+    odd.insert("compound", Tag::Compound(keyed));
+    odd.insert("bytes", Tag::ByteArray(vec![1, -2]));
+    odd.insert("ints", Tag::IntArray(vec![3]));
+    odd.insert("longs", Tag::LongArray(vec![5, 6]));
+    dirt.insert("states", Tag::Compound(odd));
+    let import = imported(&root, "odd.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "odd",
+            LossKind::Unspelled,
+            "`minecraft:dirt[float=1.5f,double=0.5d,huge=100000000000000000000f,tiny=0.0000001d,\
+             nan=NaNf,infinite=Infinityd,negative=-Infinityf,short=3s,long=-4L,list=[1,2],\
+             compound={ok_key:1b,a.b-c+d:\"a\\\\b\",\"\":0,\"two words\":\"say \\\"hi\\\"\",\
+             \"a\\\\b\":2s},bytes=[B;1b,-2b],ints=[I;3],longs=[L;5L,6L]]` (1 cell) stores \
+             `float`, `double`, `huge`, `tiny`, `nan`, `infinite`, `negative`, `short`, `long`, \
+             `list`, `compound`, `bytes`, `ints` and `longs` as tags other than a byte, an int or \
+             a string, which no state map reads, so it is written by its id alone and builds that \
+             block's default states"
+        )]
+    );
+}
+
+#[test]
 fn a_block_version_between_shipped_targets_is_stamped_with_the_next() {
     let mut root = root(
         &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
@@ -619,6 +795,59 @@ fn a_block_written_alike_in_water_and_out_of_it_takes_one_palette_slot() {
     assert_eq!(grid.voxels(), [PaletteIndex(1), PaletteIndex(1)]);
     let kinds: Vec<LossKind> = import.decoded.losses.iter().map(|loss| loss.kind).collect();
     assert_eq!(kinds, [LossKind::Intent, LossKind::Dried]);
+}
+
+#[test]
+fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_position_data() {
+    let mut root = root(
+        &array("still", Dims { x: 2, y: 1, z: 1 }, &[".", "."]),
+        "1.21.60",
+    );
+    let palette = block_palette(&mut root);
+    palette.push(water_entry("1.21.60"));
+    let water = i32::try_from(palette.len() - 1).expect("a small palette");
+    layer(&mut root, 0)[1] = Tag::Int(-1);
+    layer(&mut root, 1)[1] = Tag::Int(water);
+    let mut ticks = Compound::new();
+    ticks.insert("tick_queue_data", Tag::List(List::of_compounds(Vec::new())));
+    let mut data = Compound::new();
+    data.insert("0", Tag::Compound(ticks));
+    default_palette(&mut root).insert("block_position_data", Tag::Compound(data));
+    let mut cow = Compound::new();
+    cow.insert("identifier", Tag::String("minecraft:cow".to_owned()));
+    let Some(Tag::Compound(structure)) = root.entries.get_mut("structure") else {
+        panic!("a structure");
+    };
+    structure.insert("entities", Tag::List(List::of_compounds(vec![cow])));
+    let decoded = decode_structure(
+        bytes(&root).as_slice(),
+        ImportFormat::Mcstructure,
+        "still.mcstructure",
+    )
+    .expect("the file decodes");
+    assert_eq!(decoded.units, []);
+    assert_eq!(
+        decoded.losses[1..],
+        [
+            loss(
+                "still",
+                LossKind::Entities,
+                "1 entity is not written, since an import writes blocks only: 1 `minecraft:cow`"
+            ),
+            loss(
+                "still",
+                LossKind::AirOnly,
+                "the body holds no block other than `minecraft:air`, and a scope that lowers to \
+                 air alone does not build (`E_PARTIAL_BUILD`), so it is not written"
+            ),
+            loss(
+                "still",
+                LossKind::PositionData,
+                "`block_position_data` holds `tick_queue_data` at 1 cell, which no raw member \
+                 carries; it is not written"
+            ),
+        ]
+    );
 }
 
 #[test]

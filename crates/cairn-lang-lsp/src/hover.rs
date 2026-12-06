@@ -2,9 +2,13 @@
 //! `spec/syntax` "Keyword reference", the block a material token names on each edition, or a
 //! member's `intent_state` and `resolved_state`.
 
+use std::cell::OnceCell;
+use std::num::NonZeroU32;
+
 use cairn_lang_core::ast::{Arg, Item, Module, Statement, ThemeRule, Value, ValueKind};
 use cairn_lang_core::block_array::resolve_block_state;
 use cairn_lang_core::intent::{ValueWithSpan, role_of};
+use cairn_lang_core::lines::position_at;
 use cairn_lang_core::resolve::{TokenKind, classify_token};
 use cairn_lang_core::{
     BlockArray, BlockArrayIr, BlockState, Diagnostic, Edition, IntentModule, Member, MemberRole,
@@ -24,22 +28,66 @@ const REFERENCE: &str = "spec/syntax";
 /// The editions a hover answers for, in the order it lists them.
 const EDITIONS: [Edition; 2] = [Edition::Java, Edition::Bedrock];
 
-/// What hovering `position` shows, or `None` when nothing there has a description, the document
-/// does not parse, or it has no such position.
+/// What hovering `position` in `source` shows, as [`HoverDocument::hover`] answers it.
 #[must_use]
 pub fn hover(source: &str, position: lsp_types::Position) -> Option<lsp_types::Hover> {
-    let index = LineIndex::new(source);
-    let offset = index.offset_at(source, position)?;
-    let module = parse(source).ok()?;
-    let target = target_at(&module, source, offset)?;
-    let value = describe(&target, &module, source)?;
-    Some(lsp_types::Hover {
-        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
-            kind: lsp_types::MarkupKind::Markdown,
-            value,
-        }),
-        range: Some(index.range(source, target.span())),
-    })
+    HoverDocument::new(source.to_owned()).hover(position)
+}
+
+/// One text of a document as hover reads it: its parse, and the lowering a member's line reads,
+/// which is made the first time one is hovered and then kept.
+#[derive(Debug)]
+pub struct HoverDocument {
+    source: String,
+    index: LineIndex,
+    module: Option<Module>,
+    lowered: OnceCell<Lowered>,
+}
+
+impl HoverDocument {
+    /// `source`, parsed and not yet lowered.
+    #[must_use]
+    pub fn new(source: String) -> Self {
+        let index = LineIndex::new(&source);
+        let module = parse(&source).ok();
+        Self {
+            source,
+            index,
+            module,
+            lowered: OnceCell::new(),
+        }
+    }
+
+    /// The text this document was made from.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Whether a hover has lowered this document yet.
+    #[cfg(test)]
+    pub(crate) fn is_lowered(&self) -> bool {
+        self.lowered.get().is_some()
+    }
+
+    /// What hovering `position` shows, or `None` when nothing there has a description, the
+    /// document does not parse, or it has no such position.
+    #[must_use]
+    pub fn hover(&self, position: lsp_types::Position) -> Option<lsp_types::Hover> {
+        let source = self.source.as_str();
+        let offset = self.index.offset_at(source, position)?;
+        let module = self.module.as_ref()?;
+        let target = target_at(module, source, offset)?;
+        let lowered = || self.lowered.get_or_init(|| Lowered::of(module));
+        let value = describe(&target, source, lowered)?;
+        Some(lsp_types::Hover {
+            contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+                kind: lsp_types::MarkupKind::Markdown,
+                value,
+            }),
+            range: Some(self.index.range(source, target.span())),
+        })
+    }
 }
 
 /// A word the cursor can rest on, with the span it covers.
@@ -239,7 +287,11 @@ fn is_token(value: &Value) -> bool {
     classify_token(value) != TokenKind::NotAToken
 }
 
-fn describe(target: &Target<'_>, module: &Module, source: &str) -> Option<String> {
+fn describe<'l>(
+    target: &Target<'_>,
+    source: &str,
+    lowered: impl FnOnce() -> &'l Lowered,
+) -> Option<String> {
     match target {
         Target::Keyword { keyword, .. } => entry(keyword, None).map(own_text),
         Target::Argument { keyword, key, .. } => {
@@ -253,7 +305,7 @@ fn describe(target: &Target<'_>, module: &Module, source: &str) -> Option<String
         }
         Target::Member { keyword, line, .. } => {
             let own = own_text(entry(keyword, None)?);
-            let state = member_state(module, line, source);
+            let state = member_state(lowered(), line, source);
             Some(if state.is_empty() {
                 own
             } else {
@@ -305,17 +357,52 @@ fn own_text(entry: &str) -> String {
         .replace("](#", &format!("]({SITE}/{REFERENCE}/#"))
 }
 
+/// A document's Intent IR, and what lowering it to block arrays makes on each edition.
+#[derive(Debug)]
+struct Lowered {
+    ir: IntentModule,
+    editions: [EditionLowering; 2],
+}
+
+/// What lowering a document makes on one edition with no version pinned.
+#[derive(Debug)]
+struct EditionLowering {
+    edition: Edition,
+    /// The errors the checks and the lowering find, in source order.
+    errors: Vec<Diagnostic>,
+    built: BlockArrayIr,
+}
+
+impl Lowered {
+    fn of(module: &Module) -> Self {
+        let ir = lower(module);
+        let editions = EDITIONS.map(|edition| {
+            let resolution = resolve(&ir, Some(edition));
+            let registry = builtin_pack(edition).view(None);
+            let built = lower_to_block_array(&ir, &resolution, Some(&registry));
+            EditionLowering {
+                edition,
+                errors: errors(module, &ir, edition, &built),
+                built,
+            }
+        });
+        Self { ir, editions }
+    }
+}
+
+/// The member whose own line starts at `start` among `members` and their children.
+fn find(members: &[Member], start: usize) -> Option<&Member> {
+    members.iter().find_map(|member| {
+        if member.span.start == start {
+            Some(member)
+        } else {
+            find(&member.children.members, start)
+        }
+    })
+}
+
 /// The member whose own line starts at `start`, in any body.
 fn member_at(ir: &IntentModule, start: usize) -> Option<&Member> {
-    fn find(members: &[Member], start: usize) -> Option<&Member> {
-        members.iter().find_map(|member| {
-            if member.span.start == start {
-                Some(member)
-            } else {
-                find(&member.children.members, start)
-            }
-        })
-    }
     ir.structs
         .iter()
         .find_map(|s| find(&s.members, start))
@@ -325,9 +412,8 @@ fn member_at(ir: &IntentModule, start: usize) -> Option<&Member> {
 
 /// The `id=` and `intent_state` of the member whose line is `line`, and on each edition its
 /// `resolved_state` or why `cairn lower` refuses the document; empty when there is none of these.
-fn member_state(module: &Module, line: &Span, source: &str) -> String {
-    let ir = lower(module);
-    let member = member_at(&ir, line.start);
+fn member_state(lowered: &Lowered, line: &Span, source: &str) -> String {
+    let member = member_at(&lowered.ir, line.start);
     let mut lines = Vec::new();
     if let Some(member) = member {
         if let Some(id) = &member.id {
@@ -344,18 +430,16 @@ fn member_state(module: &Module, line: &Span, source: &str) -> String {
             format!("**`intent_state`**: {}", written.join(", "))
         });
     }
-    for edition in EDITIONS {
-        let resolution = resolve(&ir, Some(edition));
-        let registry = builtin_pack(edition).view(None);
-        let built = lower_to_block_array(&ir, &resolution, Some(&registry));
-        let errors = errors(module, &ir, edition, &built);
-        let edition = edition.as_str();
-        if let Some(refused) = refusal(&errors, line, source) {
+    for lowering in &lowered.editions {
+        let edition = lowering.edition.as_str();
+        if let Some(refused) = refusal(&lowering.errors, line, source) {
             lines.push(format!(
                 "**`resolved_state`** on {edition}: `cairn lower --edition {edition}` refuses \
                  this document {refused}"
             ));
-        } else if let Some(resolved) = member.and_then(|member| resolved_state(member, &built)) {
+        } else if let Some(resolved) =
+            member.and_then(|member| resolved_state(&lowered.ir, member, &lowering.built, source))
+        {
             lines.push(format!(
                 "**`resolved_state`** on {edition}, with no version pinned:{resolved}"
             ));
@@ -418,44 +502,105 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-/// What `member` holds in each structure `built` lays, a block state and its cell count to a
-/// line, or `None` for a `place`, `level` or `circuit` row.
-fn resolved_state(member: &Member, built: &BlockArrayIr) -> Option<String> {
+/// What `member` holds in each structure `built` lays, to a line: each block state with its cell
+/// count, or the line of each body `place` that builds its def there; `None` for a `site`'s
+/// `place`, a `level` or a `circuit` row.
+fn resolved_state(
+    ir: &IntentModule,
+    member: &Member,
+    built: &BlockArrayIr,
+    source: &str,
+) -> Option<String> {
+    let start = member.span.start;
     let scopes: Vec<String> = match &member.role {
-        // A `place` and a `level` paint nothing themselves, and hover lays no circuit.
-        MemberRole::Place | MemberRole::Level | MemberRole::Circuit => return None,
+        // A `level` paints nothing itself, and hover lays no circuit.
+        MemberRole::Level | MemberRole::Circuit => return None,
+        // Its def's own lines list the cells of the placement.
+        MemberRole::Place
+            if ir
+                .sites
+                .iter()
+                .any(|site| find(&site.placements, start).is_some()) =>
+        {
+            return None;
+        }
         MemberRole::Connect => built
             .walkways
             .iter()
-            .filter(|(_, walkway)| walkway.span.start == member.span.start)
+            .filter(|(_, walkway)| walkway.span.start == start)
             .filter_map(|(scope, _)| {
                 let array = built.structures.get(scope.as_str())?;
                 Some(scope_line(scope.as_str(), &held(array)))
             })
             .collect(),
-        _ => built
-            .members
-            .iter()
-            .flat_map(|(scope, members)| {
-                members
-                    .iter()
-                    .filter(|resolved| resolved.span.start == member.span.start)
-                    .map(move |resolved| {
-                        let blocks: Vec<(&BlockState, u32)> = resolved
-                            .resolved_state
-                            .iter()
-                            .map(|block| (&block.state, block.runs.iter().map(|run| run.len).sum()))
-                            .collect();
-                        scope_line(scope, &blocks)
-                    })
-            })
-            .collect(),
+        _ => member_lines(built, start, &places_building(ir, start), source),
     };
     Some(if scopes.is_empty() {
         " no cell".to_owned()
     } else {
         format!("\n{}", scopes.join("\n"))
     })
+}
+
+/// A list item for each structure `built` lays the member at `start` in: each block state with its
+/// cell count, then the line of each of `places` that builds it there.
+fn member_lines(built: &BlockArrayIr, start: usize, places: &[usize], source: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (scope, members) in &built.members {
+        for resolved in members
+            .iter()
+            .filter(|resolved| resolved.span.start == start)
+        {
+            let blocks: Vec<(&BlockState, u32)> = resolved
+                .resolved_state
+                .iter()
+                .map(|block| (&block.state, block.runs.iter().map(|run| run.len).sum()))
+                .collect();
+            lines.push(scope_line(scope, &blocks));
+        }
+        let mut building: Vec<NonZeroU32> = members
+            .iter()
+            .filter(|resolved| places.contains(&resolved.span.start))
+            .map(|resolved| position_at(source, resolved.span.start).line)
+            .collect();
+        building.sort_unstable();
+        for line in building {
+            lines.push(format!("- `{scope}`: built by the `place` on line {line}"));
+        }
+    }
+    lines
+}
+
+/// Where each `place` in a `struct` or `def` body that builds the def holding the line at `start`
+/// starts, since such a `place` builds every line of that def.
+fn places_building(ir: &IntentModule, start: usize) -> Vec<usize> {
+    let Some(def) = ir
+        .defs
+        .iter()
+        .find(|def| find(&def.members, start).is_some())
+    else {
+        return Vec::new();
+    };
+    let mut places = Vec::new();
+    let bodies = ir
+        .structs
+        .iter()
+        .map(|s| s.members.as_slice())
+        .chain(ir.defs.iter().map(|d| d.members.as_slice()));
+    for body in bodies {
+        places_of(body, &def.name, &mut places);
+    }
+    places
+}
+
+/// Adds to `places` where each `place` of `def` among `members` and their children starts.
+fn places_of(members: &[Member], def: &str, places: &mut Vec<usize>) {
+    for member in members {
+        if matches!(member.role, MemberRole::Place) && member.used_def() == Some(def) {
+            places.push(member.span.start);
+        }
+        places_of(&member.children.members, def, places);
+    }
 }
 
 /// A list item naming `scope` and each block state with how many cells hold it.
