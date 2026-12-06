@@ -40,7 +40,7 @@ fn java_compile_writes_oak_sign_and_not_wall_sign() {
     let bytes = nbt_body(&nbt);
     assert!(
         bytes_contain(&bytes, "minecraft:oak_sign"),
-        "Java palette must include oak_sign (from shop_java's floating_text slot)",
+        "Java palette must include oak_sign (from shop_java's signboard slot)",
     );
     assert!(
         !bytes_contain(&bytes, "minecraft:oak_wall_sign"),
@@ -87,7 +87,7 @@ fn bedrock_compile_writes_the_bedrock_wall_sign_and_not_the_java_one() {
         .count();
     assert!(
         bedrock_spelling_hits > 0,
-        "Bedrock palette must include wall_sign (from shop_bedrock's floating_text slot); got {bedrock_spelling_hits} hits",
+        "Bedrock palette must include wall_sign (from shop_bedrock's signboard slot); got {bedrock_spelling_hits} hits",
     );
     assert_eq!(
         java_spelling_hits, 0,
