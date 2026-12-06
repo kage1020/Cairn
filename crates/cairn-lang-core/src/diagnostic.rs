@@ -188,6 +188,8 @@ pub enum DiagnosticCode {
     InvalidWalkwayIdent,
     /// A `connect` row whose positional shape is not `FROM.PORT to TO.PORT`.
     ConnectArity,
+    /// A `connect` row whose two ends name one port, which joins nothing.
+    SelfConnect,
     /// Two members in one phase wrote one voxel to different blocks, or to one block with
     /// different block entities, or a member of a later phase other than `raw` took one of the two
     /// cells of a `door`.
@@ -297,6 +299,7 @@ impl DiagnosticCode {
             Self::DeferredPlace => "W_DEFERRED_PLACE",
             Self::InvalidWalkwayIdent => "W_INVALID_WALKWAY_IDENT",
             Self::ConnectArity => "E_CONNECT_ARITY",
+            Self::SelfConnect => "E_SELF_CONNECT",
             Self::PhaseConflict => "W_PHASE_CONFLICT",
             Self::NoAttachmentFace => "W_NO_ATTACHMENT_FACE",
             Self::UnsupportedBlock => "W_UNSUPPORTED_BLOCK",
@@ -363,6 +366,7 @@ impl DiagnosticCode {
             | Self::AmbiguousPort
             | Self::MissingPathMaterial
             | Self::ConnectArity
+            | Self::SelfConnect
             | Self::DuplicateItem
             | Self::DuplicateHeader
             | Self::UnsupportedNesting

@@ -207,6 +207,7 @@ title: "11. Lint と制約検証"
 |---|---|
 | `E_UNRESOLVED_PORT` | `connect A.PORT to B.PORT` が、参照先の def の本体のメンバーも、その直下の `level` のメンバーも持たないポート id を指している。`level` の中の `level` の下のメンバーは何も組み上げないので、id がそうしたメンバーのものであれば、診断にそのことが示される。 |
 | `E_AMBIGUOUS_PORT` | そのポート id が、参照先の def の複数のメンバーにマッチする。 |
+| `E_SELF_CONNECT` | `connect a.door to a.door` のように、`connect` が両端で同じポートを指しており、その通路は何もつながない。 |
 | `E_MISSING_PATH_MATERIAL` | `connect` 行に `path=` がない、または `path=` の値がマテリアルトークンではない (`path=@gravel` のつもりの `path=gravel` など) ので、通路を敷くマテリアルがない。 |
 | `W_DUPLICATE_WALKWAY` | 同じ site の先行する行がすでに通路を敷いた 2 つのポートを、`connect` が向きを問わずもう一度つないでいる。 |
 | `W_INVALID_WALKWAY_IDENT` | `connect` の site / place / port の識別子が `__` を含む。または place / port の識別子が `_` で始まるか終わる。 |
@@ -214,6 +215,8 @@ title: "11. Lint と制約検証"
 | `W_WALKWAY_BLOCKED` | フォールバック経路のセルが既存の構造物と重なったので、そのセルを落とした。または、直線の L 字だけでルーターの探索面積の上限 (4,000,000 セル) を超えたので、通路を敷かなかった。 |
 
 `E_UNRESOLVED_PORT` が指すのは `place.port` のうちポートの側だけです。place の側は `E_UNRESOLVED_PLACE_REF` です。`E_AMBIGUOUS_PORT` の行は、マッチしたどれかで lowering せずに捨て、通路を敷きません。直し方は、書き手の代わりにどれかを選ぶことではなく、衝突しているメンバーのどちらかを改名することだからです。
+
+`E_SELF_CONNECT` はエラーで、`W_DUPLICATE_WALKWAY` は警告です。重複した行の通路は前の行が敷くので、重複を捨てても何も失われません。両端で同じポートを指す行が求めた通路は、どの行も敷きません。2 度書かれたポートはおそらくもう一方の端の書き誤りで、コンパイラは書き手の代わりにその端を選びません。
 
 `E_MISSING_PATH_MATERIAL` は、`E_MISSING_MATERIAL` と同じくエラーです。マテリアルを名指していても解決する相手がない `W_NO_THEME_BOUND` と `W_ABSTRACT_TOKEN_DEFERRED` が警告なのとは異なります。空気で敷かれた通路は、ソース上はつながって見える 2 棟を、ワールドではつながないまま残します。しかも、レポートにはそのことが何も現れません。
 

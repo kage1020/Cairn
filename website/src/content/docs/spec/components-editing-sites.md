@@ -428,7 +428,9 @@ coordinate solver.
 ### 9.3.5 Ports and `connect`
 
 `connect FROM.PORT to TO.PORT path=@MATERIAL` lays a 1-block-wide walkway between two named ports on
-placements within the same `site`.
+placements within the same `site`. The two ends name two different ports, of one placement or of
+two. A row that names one port at both ends, as `connect a.door to a.door`, joins nothing and is
+most likely a typo for another port, so it is `E_SELF_CONNECT` and lays no walkway.
 
 **What a port is.** A port is the `(place, member_id)` pair that `PLACE.PORT` resolves to. Ports are
 exposed on `door` and `window` members declared in the body of the referenced `def` or directly
@@ -586,6 +588,7 @@ adds a note to `E_PARTIAL_BUILD` and one to the count of scopes that did not low
 | `E_CONNECT_ARITY` | The row's shape is not `FROM.PORT to TO.PORT`. Enforced before resolution, since an unreadable endpoint costs the row its walkway. |
 | `E_UNRESOLVED_PORT` | The right-of-dot port id names no member of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap, or, when the id belongs to a member under a `level` inside a `level`, says so instead, with a note at that member. |
 | `E_AMBIGUOUS_PORT` | The def exposes the same `id=` on more than one member. Rename the collision. |
+| `E_SELF_CONNECT` | Both ends name one port, which joins nothing. The note names up to three other ports the placement's def exposes, leaving out an id two members carry, or asks for a port of another placement when it exposes no other. |
 | `E_MISSING_PATH_MATERIAL` | The row omits `path=`, or gives it a value that is not a `@TOKEN` (`path=gravel`), so walkway lowering has nothing to lay. |
 | `E_UNRESOLVED_PLACE_REF` | The head place id does not name a prior place in this site (shared with [§9.3.3](#933-cross-scope-references)). |
 | `W_WALKWAY_BLOCKED` | No unobstructed route exists; the row falls back to the straight L and the rest of the strip still lays. When every cell of the straight L overlaps a placement, or the straight L alone is past the router's search-area cap, nothing is laid and the walkway is lost. |
