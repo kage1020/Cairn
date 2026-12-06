@@ -154,6 +154,23 @@ fn a_double_slab_conducts_however_its_bedrock_id_spells_it() {
 }
 
 #[test]
+fn a_bedrock_id_whose_family_leaves_a_state_open_is_read_at_each_value_held() {
+    for version in [None, Some("1.21.0"), Some("1.26.60")] {
+        let bedrock = |id| conducts(Edition::Bedrock, version, &state(id, &[]));
+        assert_eq!(
+            [
+                bedrock("water"),
+                bedrock("flowing_water"),
+                bedrock("lava"),
+                bedrock("flowing_lava"),
+            ],
+            [NO, NO, NO, NO],
+            "{version:?}",
+        );
+    }
+}
+
+#[test]
 fn a_block_no_source_settles_on_bedrock_is_not_said_to_conduct_or_not() {
     for id in [
         "mud",

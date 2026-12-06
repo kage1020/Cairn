@@ -179,6 +179,15 @@ names `unlit_redstone_torch`. A Java ID that is no Bedrock spelling at the versi
 as a block of its own reaches the palette ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)).
 
+Read as a block, an entry is the canonical state of each block it reads as: its states, with each
+state it leaves out at that block's Java default where the block's family holds it, else at the one
+value the family holds, so `oak_double_slab` is `oak_slab[type=double]` and `oak_slab` with no
+`type` a bottom slab. A state the family holds at several values, none of them its default, is read
+at each, so Bedrock's `flowing_water` is `water` at every `level` from 1 to 15. The connection rules
+([Blockstate §6.1](/spec/blockstate/#connections)), the [constraint
+checks](/spec/lint/#constraint-checks) and the conductor table below answer for an entry only what
+they answer alike for every canonical state it reads as.
+
 The same stairs at 1.21.60 have no `minecraft:corner`, so that row lists `shape` under `dropped`: a
 property the family holds at more than one value that no Bedrock state reads. `waterlogged` never
 drops, because the `.mcstructure` carries it as the water layer. A family writes every state its
@@ -272,7 +281,7 @@ A row without `conducts` conducts in every state, and a block no row names condu
 with `"unsettled": true` names blocks whose conduction no source settles: the table says neither
 that they conduct nor that they do not, as it says nothing of a Bedrock block no canonical block is
 written as, or of a state the version's tables do not give the block. A Bedrock id is read as the
-canonical state of each block it is written from, so `oak_double_slab` is `oak_slab[type=double]`.
+canonical states its entry reads as, above, so `oak_double_slab` is `oak_slab[type=double]`.
 
 The loader refuses a component with no rows, a row that names no block or no version, a block two
 rows name at one version, a lookup that reads no property, maps no value or maps no state to
@@ -1022,6 +1031,11 @@ and the repair is the same each time, a version that keeps it or a material that
 so a reader is not choosing between repairs. What is identical is "which of the N": `roof-hip`
 reports `degraded: 4`, and the only other place that is answered is the build, as
 `W_INTENT_DEGRADED`, which is the run this command exists to be read *before*.
+
+The figure weighs each entry alone, so it leaves out the one loss the build reports that turns on
+the blocks beside a cell rather than on the entry: a chest half that stands single on Bedrock, its
+other half not beside it ([Entities §8.1](/spec/entities/#block-entities)). One entry can stand
+paired in one cell and single in another, so only the build, which writes each cell, can say.
 
 Each counted entry is named on stderr and carried in `--format json` as
 `edition_portability[].degraded_entries`, one element per unit of the count, in palette order. An

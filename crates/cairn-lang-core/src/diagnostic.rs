@@ -188,7 +188,9 @@ pub enum DiagnosticCode {
     InvalidWalkwayIdent,
     /// A `connect` row whose positional shape is not `FROM.PORT to TO.PORT`.
     ConnectArity,
-    /// Two members in one phase wrote one voxel to different blocks; the later line wins.
+    /// Two members in one phase wrote one voxel to different blocks, or to one block with
+    /// different block entities, or a member of a later phase other than `raw` took one of the two
+    /// cells of a `door`.
     PhaseConflict,
     /// A member built a block that hangs on a face the cell it hangs on does not give whole, so
     /// the game drops it.
