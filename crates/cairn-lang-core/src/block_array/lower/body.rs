@@ -74,6 +74,8 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
+    /// Whether the constraint checks judged the body.
+    pub(super) judged: bool,
     /// How many cells the array reaches past each side of the `size=` footprint along x and z, the
     /// largest roof `overhang=`.
     pub(super) overhang: u32,
@@ -184,13 +186,14 @@ pub(super) fn lower_body_to_block_array<'a>(
         array: &array,
         overhang,
     };
-    target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
+    let judged = target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
 
     Some(LoweredBody {
         array,
         members,
         walls: ctx.wall_column,
         cut,
+        judged,
         overhang,
     })
 }
@@ -214,7 +217,8 @@ fn kept_entities(
 
 /// The findings the pinned target of `ctx` gives on `built` and on the entities `placed` of the
 /// members `flattened`, none with no target: the constraint checks only when the scope of `ctx`
-/// refuses none of those members and nothing raised since `raised` is an error.
+/// refuses none of those members and nothing raised since `raised` is an error. Returns whether
+/// they ran.
 fn target_findings(
     built: &Built<'_>,
     flattened: &[(u32, &Member)],
@@ -222,9 +226,9 @@ fn target_findings(
     ctx: &StructCtx<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
-) {
+) -> bool {
     let Some(registry) = ctx.registry else {
-        return;
+        return false;
     };
     diagnostics.extend(state_findings(built.members, registry));
     let refused = flattened.iter().any(|(_, member)| {
@@ -233,15 +237,16 @@ fn target_findings(
     });
     // A member an error refuses may paint nothing, and no block of the body is judged against the
     // air it leaves.
-    if !refused
+    let judged = !refused
         && diagnostics[raised..]
             .iter()
-            .all(|d| d.severity() != Severity::Error)
-    {
+            .all(|d| d.severity() != Severity::Error);
+    if judged {
         diagnostics.extend(constraint_findings(built, registry));
         let entities = placed_entities(flattened, placed);
         diagnostics.extend(entity_findings(built, &entities, registry));
     }
+    judged
 }
 
 /// Each of `placed` with the keyword and line of the member of `flattened` that placed it.
