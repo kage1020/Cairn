@@ -16,8 +16,11 @@ use crate::block_array::roof::inward_compass;
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::cell_box::{Cell, CellBox};
-use super::fixture::{Anchor, AnchorForms, Fixture, Refusal, anchor_in, coordinate};
-use super::members::{MemberState, RowFit, StructCtx, resolve_member_state, side_name};
+use super::fixture::{
+    Anchor, AnchorForms, Fixture, INTERIOR_NEEDS, Refusal, anchor_in, coordinate, thin_axes,
+    thin_growth, thin_sizes,
+};
+use super::members::{MemberState, RowFit, SlotReader, StructCtx, resolve_slot_state, side_name};
 use super::turn::Turn;
 
 /// How a `place` line's findings name it.
@@ -63,9 +66,21 @@ pub(super) fn fill_place(
         .and_then(|scope| scope.placed.get(&member.span.start));
     // The library's theme binds every slot its defs read, so a body with no theme still builds it.
     let theme_missing = ctx.theme_missing && !placing.library;
+    let reader = if placing.library {
+        SlotReader::Library(&placing.def.name)
+    } else {
+        SlotReader::Line
+    };
     for (fill, cells) in painted {
         let mut raised = Vec::new();
-        let state = resolve_member_state(fill, scope, ctx.registry, &mut raised, theme_missing);
+        let state = resolve_slot_state(
+            fill,
+            reader,
+            scope,
+            ctx.registry,
+            &mut raised,
+            theme_missing,
+        );
         if placing.library {
             // A library line is no line of the file, so its findings stand on the `place`.
             for finding in &mut raised {
@@ -335,28 +350,39 @@ impl<'a> Placing<'a> {
             ctx.interior_w,
             ctx.interior_h,
         );
-        let last = offset.saturating_add(w).saturating_sub(1);
-        if offset == 0 || last.saturating_add(2) > length || d.saturating_add(2) > across {
+        let last = u64::from(offset) + u64::from(w) - 1;
+        if offset == 0 || last + 2 > u64::from(length) || d.saturating_add(2) > across {
             let wall = side_name(side);
-            let mut notes = vec![format!(
-                "a def by a wall stands strictly inside the wall ring: along the {wall} wall, \
-                 columns 1 to {}, and at most {} rows into the struct",
-                length.saturating_sub(2),
-                across.saturating_sub(2),
-            )];
-            if length < 3 || across < 3 {
-                notes.push("an interior needs a size of at least 3 on both axes".to_owned());
-            }
+            let thin = thin_axes(ctx);
+            let notes = if thin.is_empty() {
+                vec![format!(
+                    "a def by a wall stands strictly inside the wall ring: along the {wall} wall, \
+                     {}, and at most {} into the struct",
+                    columns(1, u64::from(length - 2)),
+                    rows(across - 2),
+                )]
+            } else {
+                vec![
+                    format!(
+                        "the struct's {}, so it has no interior; {INTERIOR_NEEDS}",
+                        thin_sizes(&thin),
+                    ),
+                    format!("grow {}", thin_growth(&thin)),
+                ]
+            };
             return Err(Box::new(diag_invalid_member(
                 member,
                 format!(
                     "def `{}` is {w} wide and {d} deep, so by the {wall} wall at `offset={offset}` \
-                     it takes columns {offset} to {last} and {d} rows in",
+                     it takes {} and {} in",
                     self.def.name,
+                    columns(u64::from(offset), last),
+                    rows(d),
                 ),
                 notes,
             )));
         }
+        let last = u32::try_from(last).expect("the def's last column lies on the wall");
         let (dx, dz) = side.outward_normal();
         let mut low: Option<Cell> = None;
         for u in offset..=last {
@@ -519,5 +545,23 @@ impl<'a> Placing<'a> {
             },
         ];
         Err(Box::new(finding))
+    }
+}
+
+/// How a message names the wall columns `first` to `last`: `column 6`, or `columns 2 to 4`.
+fn columns(first: u64, last: u64) -> String {
+    if first == last {
+        format!("column {first}")
+    } else {
+        format!("columns {first} to {last}")
+    }
+}
+
+/// How a message counts `count` rows: `1 row`, or `3 rows`.
+fn rows(count: u32) -> String {
+    if count == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{count} rows")
     }
 }

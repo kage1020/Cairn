@@ -190,7 +190,7 @@ fn place_trapdoor(
     if canvas.try_paint(cell, || palette.intern(state)) {
         Ok(Some(stand))
     } else {
-        Err(Box::new(outside_the_array(TRAPDOOR, member)))
+        Err(Box::new(outside_the_array(TRAPDOOR, member, ctx)))
     }
 }
 

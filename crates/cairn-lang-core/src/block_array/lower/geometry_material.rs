@@ -7,7 +7,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNo
 use crate::intent::{Member, ValueWithSpan};
 use crate::resolve::ScopeResolution;
 
-use crate::block_array::args::{diag_deferred_member_reason, member_or_slot_span};
+use crate::block_array::args::{diag_deferred_member_noted, member_or_slot_span};
 use crate::block_array::joins::JoinKind;
 use crate::block_array::material::{StateDomain, UnknownId, is_stand_in, validated_token};
 use crate::block_array::roof::is_stair;
@@ -275,19 +275,7 @@ pub(super) fn geometry_material_id<E>(
 ) -> Result<String, E> {
     let Some(state) = resolved else {
         let fallback = fallback()?;
-        if member.mat_slot.is_some() {
-            // Names the theme, so two placements under two themes write two findings.
-            let under = scope
-                .and_then(|scope| scope.bound_theme.as_deref())
-                .map_or_else(String::new, |theme| format!(" under theme `{theme}`"));
-            diagnostics.push(diag_deferred_member_reason(
-                member,
-                &format!(
-                    "{}'s `mat_slot=` did not resolve to a block id{under}; it falls back to `{fallback}`",
-                    shape.subject,
-                ),
-            ));
-        }
+        diagnostics.extend(softened_fallback(member, scope, &shape.subject, &fallback));
         return Ok(fallback);
     };
     if let Some(refusal) = incompatible_material(member, scope, registry, state, shape) {
@@ -295,7 +283,7 @@ pub(super) fn geometry_material_id<E>(
         return fallback();
     }
     if !state.properties.is_empty() {
-        diagnostics.push(diag_deferred_member_reason(
+        diagnostics.push(diag_deferred_member_noted(
             member,
             &format!(
                 "{} derives its blockstates from {}; the `mat_slot=` binding to `{}[...]` also carried properties and was not applied verbatim",
@@ -303,9 +291,45 @@ pub(super) fn geometry_material_id<E>(
                 shape.states_from,
                 state.id,
             ),
+            &bare_binding(&state.id),
         ));
     }
     Ok(state.id.clone())
+}
+
+/// The `W_DEFERRED_MEMBER` on `member`, named `subject` and built from `fallback`, when only a
+/// sibling variant of its theme binds its slot, or `None` when another finding says why it falls
+/// back: the slot's own, or the scope's `W_NO_THEME_BOUND`.
+pub(super) fn softened_fallback(
+    member: &Member,
+    scope: Option<&ScopeResolution>,
+    subject: &str,
+    fallback: &str,
+) -> Option<Diagnostic> {
+    let scope = scope?;
+    let binding = scope.members.get(&member.span.start)?;
+    let theme = scope.bound_theme.as_deref()?;
+    let softened = member.read_slot().is_some() && binding.slot_value.is_none() && !binding.refused;
+    // Names the theme, so two placements under two themes write two findings.
+    softened.then(|| {
+        diag_deferred_member_noted(
+            member,
+            &format!(
+                "{subject}'s `mat_slot=` did not resolve to a block id under theme `{theme}`; it \
+                 falls back to `{fallback}`",
+            ),
+            &format!(
+                "only a sibling variant of theme `{theme}` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `{theme}` too, or pin the edition \
+                 of the variant that binds it",
+            ),
+        )
+    })
+}
+
+/// The note on a `mat_slot=` binding to `id` whose bracketed states are not applied.
+pub(super) fn bare_binding(id: &str) -> String {
+    format!("drop the bracketed states from the slot's binding, so that it binds `{id}` alone")
 }
 
 /// The `E_INCOMPATIBLE_MATERIAL` on `member`, bound to `state`, when `state` is outside the family

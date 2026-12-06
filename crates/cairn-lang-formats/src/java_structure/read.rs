@@ -76,7 +76,7 @@ pub enum StructureReadError {
         limit: usize,
     },
     /// A `blocks` entry whose `state` no palette entry has.
-    #[error("`blocks[{block}]` has state {index}, past the palette's {len} entries")]
+    #[error("`blocks[{block}]` has state {index}, {}", off_palette(*index, *len))]
     PaletteIndexOutOfRange {
         /// The entry's place in `blocks`.
         block: usize,
@@ -117,6 +117,23 @@ pub enum StructureReadError {
         /// Its z.
         z: i32,
     },
+}
+
+/// Which side of a palette of `len` entries `index` falls off, and the states that name an entry.
+fn off_palette(index: i32, len: usize) -> String {
+    let side = if index < 0 {
+        "below 0"
+    } else {
+        "past the palette's end"
+    };
+    match len {
+        0 => format!("{side}; the palette has no entries for a state to name"),
+        1 => format!("{side}; a state is 0, the palette's one entry"),
+        len => format!(
+            "{side}; a state is 0 to {}, one of the palette's {len} entries",
+            len - 1
+        ),
+    }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> StructureReadError {

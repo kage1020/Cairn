@@ -11,18 +11,24 @@ use crate::intent::{EditIr, IntentModule, Member};
 
 use super::super::material::is_stand_in;
 use super::super::{BlockArrayIr, BlockState, ResolvedMember};
+use super::constraints::at_text;
 
 /// A cell, `(x, y, z)`, in the edited build's coordinates.
 type Cell = (i64, i64, i64);
 
 /// One finding per structure for each member no edit selected whose cells resolve differently in
 /// `edited` than in `written`, `as_written` built without its edits, naming the first such cell
-/// in block-array order.
+/// in block-array order as an `at=` writes it, by the overhang `overhangs` holds for the body.
+///
+/// # Panics
+///
+/// When `overhangs` holds no overhang for a body `edited` holds members of.
 pub(super) fn edit_ripples(
     edits: &[EditIr],
     as_written: &IntentModule,
     edited: &BlockArrayIr,
     written: &BlockArrayIr,
+    overhangs: &IndexMap<String, u32>,
 ) -> Vec<Diagnostic> {
     let bodies = body_lines(as_written);
     let selected = selected_lines(edits, as_written);
@@ -35,6 +41,7 @@ pub(super) fn edit_ripples(
         ) else {
             continue;
         };
+        let overhang = overhangs[key];
         // An `overhang=` an edit changes widens the box on each side alike.
         let shift = (
             (i64::from(after_array.dims.x) - i64::from(before_array.dims.x)) / 2,
@@ -57,9 +64,7 @@ pub(super) fn edit_ripples(
         let touching: Vec<&EditIr> = edits
             .iter()
             .filter(|edit| {
-                body.is_some_and(|lines| {
-                    edit.selected.iter().any(|span| lines.contains(&span.start))
-                })
+                body.is_some_and(|lines| edit.set_on.iter().any(|span| lines.contains(&span.start)))
             })
             .collect();
         let empty = BTreeMap::new();
@@ -80,7 +85,12 @@ pub(super) fn edit_ripples(
                 .filter(|(_, was, is)| differs(*was, *is))
                 .collect();
             if let Some(first) = changed.first() {
-                out.push(ripple(record, key, changed.len(), *first, &touching));
+                let first = Changed {
+                    at: at_text(first.0, overhang),
+                    was: first.1,
+                    is: first.2,
+                };
+                out.push(ripple(record, key, changed.len(), &first, &touching));
             }
         }
     }
@@ -172,11 +182,18 @@ fn state_text(state: Option<&BlockState>) -> String {
     }
 }
 
+/// The first cell a ripple changed, as an `at=` names it, and what it holds in either build.
+struct Changed<'a> {
+    at: String,
+    was: Option<&'a BlockState>,
+    is: Option<&'a BlockState>,
+}
+
 fn ripple(
     record: &ResolvedMember,
     key: &str,
     count: usize,
-    (cell, was, is): (Cell, Option<&BlockState>, Option<&BlockState>),
+    first: &Changed<'_>,
     touching: &[&EditIr],
 ) -> Diagnostic {
     let name = record
@@ -184,18 +201,18 @@ fn ripple(
         .as_ref()
         .map_or_else(|| record.role.clone(), ToString::to_string);
     let cells = if count == 1 { "cell" } else { "cells" };
-    let (x, y, z) = cell;
     let mut notes = vec![DiagnosticNote {
         span: None,
         message: format!(
-            "first at ({x}, {y}, {z}) of `{key}`, which holds {} as written and {} with the edits",
-            state_text(was),
-            state_text(is),
+            "first at {} of `{key}`, which holds {} as written and {} with the edits",
+            first.at,
+            state_text(first.was),
+            state_text(first.is),
         ),
     }];
     notes.extend(touching.iter().map(|edit| DiagnosticNote {
         span: Some(edit.span.clone()),
-        message: "this edit changes a member of the same body".to_owned(),
+        message: "this edit sets a key of a member of the same body".to_owned(),
     }));
     notes.push(DiagnosticNote {
         span: None,

@@ -3,7 +3,7 @@
 
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 use cairn_lang_core::{Edition, lower, parse};
-use cairn_lang_formats::build::circuits::check_circuits;
+use cairn_lang_formats::build::circuits::{CircuitStage, check_circuits};
 use cairn_lang_formats::registry::builtin_pack;
 
 /// `minecraft:{id}` with `properties`.
@@ -154,6 +154,23 @@ fn a_double_slab_conducts_however_its_bedrock_id_spells_it() {
 }
 
 #[test]
+fn a_bedrock_id_whose_family_leaves_a_state_open_is_read_at_each_value_held() {
+    for version in [None, Some("1.21.0"), Some("1.26.60")] {
+        let bedrock = |id| conducts(Edition::Bedrock, version, &state(id, &[]));
+        assert_eq!(
+            [
+                bedrock("water"),
+                bedrock("flowing_water"),
+                bedrock("lava"),
+                bedrock("flowing_lava"),
+            ],
+            [NO, NO, NO, NO],
+            "{version:?}",
+        );
+    }
+}
+
+#[test]
 fn a_block_no_source_settles_on_bedrock_is_not_said_to_conduct_or_not() {
     for id in [
         "mud",
@@ -228,7 +245,7 @@ type Finding = (&'static str, usize, String, Vec<(Option<usize>, String)>);
 fn checked(source: &str, edition: Option<Edition>, target: Option<&str>) -> Vec<Finding> {
     let ir = lower(&parse(source).expect("the source parses"));
     let line = |offset: usize| source[..offset].matches('\n').count() + 1;
-    check_circuits(&ir, edition, target)
+    check_circuits(&ir, edition, target, CircuitStage::Laid)
         .into_iter()
         .map(|d| {
             let notes = d

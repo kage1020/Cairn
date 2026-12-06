@@ -103,10 +103,10 @@ fn an_id_a_later_version_adds_names_it_as_a_target_and_a_floor() {
             "@dark_oak_plank",
             "`minecraft:dark_oak_plank` is not a block in `java 2.0`",
             vec![
-                "the first target that declares `minecraft:dark_oak_plank` is java 3.0: build \
-                 with `--target 3.0` or another target that declares it, or declare `@requires \
-                 java version>=V`, with V the release that added it (3.0 at the latest), so a \
-                 target without it is refused at the floor",
+                "the first target that writes `minecraft:dark_oak_plank` is java 3.0: build with \
+                 `--target 3.0` or another target that writes it, or declare `@requires java \
+                 version>=V`, with V the first release that writes it (3.0 at the latest), so a \
+                 target that does not write it is refused at the floor",
             ],
         )],
         "a real block is no typo, so `dark_oak_planks` is not offered",
@@ -136,8 +136,8 @@ fn an_id_the_pack_chose_is_offered_no_floor_in_the_source() {
             vec![
                 "the registry pack maps `@trim.dark` onto it; the token is fine and the pack's \
                  mapping is not, so this is not a fix you make here",
-                "the first target that declares `minecraft:dark_oak_plank` is java 3.0: build \
-                 with `--target 3.0` or another target that declares it",
+                "the first target that writes `minecraft:dark_oak_plank` is java 3.0: build with \
+                 `--target 3.0` or another target that writes it",
             ],
         )],
     );
@@ -156,9 +156,8 @@ fn an_id_an_earlier_version_had_names_the_last_one_beside_the_rename() {
             vec![
                 "`java 2.0` spells this block `minecraft:iron_chain`, per the registry pack's \
                  alias table",
-                "the last target that declares `minecraft:chain` is java 1.0: build with \
-                 `--target 1.0` or another target that declares it, or pick a block `java 2.0` \
-                 has",
+                "the last target that writes `minecraft:chain` is java 1.0: build with `--target \
+                 1.0` or another target that writes it, or pick a block `java 2.0` has",
             ],
         )],
     );
@@ -188,10 +187,10 @@ fn an_id_a_later_version_spells_apart_names_the_spelling_then_the_version() {
             vec![
                 "`java 2.0` spells this block `minecraft:stonebrick`, per the registry pack's \
                  alias table",
-                "the first target that declares `minecraft:stone_bricks` is java 3.0: build \
-                 with `--target 3.0` or another target that declares it, or declare `@requires \
-                 java version>=V`, with V the release that added it (3.0 at the latest), so a \
-                 target without it is refused at the floor",
+                "the first target that writes `minecraft:stone_bricks` is java 3.0: build with \
+                 `--target 3.0` or another target that writes it, or declare `@requires java \
+                 version>=V`, with V the first release that writes it (3.0 at the latest), so a \
+                 target that does not write it is refused at the floor",
             ],
         )],
     );
@@ -219,8 +218,8 @@ fn an_id_declared_on_both_sides_names_both() {
             "@hollow_block",
             "`minecraft:hollow_block` is not a block in `java 2.0`",
             vec![
-                "java 1.0 declares `minecraft:hollow_block` before this target and 3.0 after \
-                 it: build with one of them as `--target`, or pick a block `java 2.0` has",
+                "java 1.0 writes `minecraft:hollow_block` before this target and 3.0 after it: \
+                 build with one of them as `--target`, or pick a block `java 2.0` has",
             ],
         )],
     );
@@ -260,4 +259,56 @@ fn an_id_no_version_declares_is_still_answered_by_distance() {
             "suggestion": "minecraft:oak_planks",
         }),
     );
+}
+
+#[test]
+fn an_id_no_version_declares_and_nothing_resembles_names_no_candidate_and_no_target() {
+    let source = "struct s size=3x3\n  raw_block mat=foo:oak_planks at=1,0,1\n";
+    let out = lowered_at(source);
+    assert_eq!(
+        findings(source, &out),
+        [(
+            DiagnosticCode::UnknownId,
+            "foo:oak_planks",
+            "`foo:oak_planks` is not a block in `java 2.0`",
+            vec!["no block in `java 2.0` is near enough to suggest; pick a block this target has"],
+        )],
+    );
+    assert_eq!(
+        payload(&out),
+        json!({
+            "kind": "unknown_id",
+            "id": "foo:oak_planks",
+            "registry": "java 2.0",
+            "origin": "authored",
+        }),
+    );
+}
+
+#[test]
+fn a_slip_in_the_namespace_is_answered_with_the_id_as_the_target_spells_it() {
+    for written in ["Minecraft:oak_planks", "minecraf:oak_plank"] {
+        let source = format!("struct s size=3x3\n  raw_block mat={written} at=1,0,1\n");
+        let primary = format!("`{written}` is not a block in `java 2.0`");
+        let out = lowered_at(&source);
+        assert_eq!(
+            findings(&source, &out),
+            [(
+                DiagnosticCode::UnknownId,
+                written,
+                primary.as_str(),
+                vec!["`java 2.0` spells the nearest block `minecraft:oak_planks`"],
+            )],
+        );
+        assert_eq!(
+            payload(&out),
+            json!({
+                "kind": "unknown_id",
+                "id": written,
+                "registry": "java 2.0",
+                "origin": "authored",
+                "suggestion": "minecraft:oak_planks",
+            }),
+        );
+    }
 }

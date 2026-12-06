@@ -68,6 +68,24 @@ body is resolved against that body's theme, and one of the furniture library fal
 library's own theme for a slot that theme does not bind ([Components, Editing, and Multi-building
 §9.1.2](/spec/components-editing-sites/#912-the-furniture-library)).
 
+**Which theme a scope binds.** A theme's logical name is its name less a `_java` or `_bedrock`
+suffix, and a suffix makes the theme that edition's variant of the logical theme ([Versioning and
+Editions](/spec/versioning-editions/#the-build-picks-the-variant-not-the-source)). A `site`'s
+`place ... theme=NAME` binds the theme it names to the `def` it places. Nothing places a `struct`,
+so the module picks its theme: when every theme the file declares has one logical name, that theme
+binds to every `struct`, and every `def` is checked against it even where nothing places it. When
+the file declares themes of two or more logical names, or none, the module picks nothing. No
+`struct` binds a theme then, so one that reads a `mat_slot=` draws `W_NO_THEME_BOUND` ([Lint
+§11.3](/spec/lint/#113-error-vs-warning)), and a `def` takes a theme only from a `site`'s `place`
+that names one.
+
+**Which variant binds.** Of a logical theme's variants, the build binds one. An `--edition` pin
+binds that edition's variant, or else the unsuffixed theme, and never the other edition's
+([Versioning and Editions](/spec/versioning-editions/#the-build-picks-the-variant-not-the-source)).
+With no pin, the unsuffixed theme binds, or else the `_java` variant, or else the `_bedrock` one,
+whatever order the file declares them in. The module's pick takes its variant this way, and so does
+a `place`'s `theme=` written without a suffix.
+
 ### Selector bindings
 
 A selector row binds the block of a **part** of each member it selects: cells the member builds, or
@@ -213,7 +231,7 @@ A canonical token absorbs five patterns. The resolution table's structure is in
 | Rename 1:1 | `@chain` (Java 26.3's `iron_chain`) | Auto-resolve per target. |
 | Split 1:N | `@cauldron[fluid=water]` → `water_cauldron` | Separate by meaning token. |
 | Merge N:1 | `@stone_bricks` (Bedrock 1.21.0's `stonebrick[stone_brick_type=default]`) | Resolve per target. |
-| New | `@pale_oak_planks` | Refused below the first target that declares it. |
+| New | `@pale_oak_planks` | Refused below the first target that writes it. |
 | Deleted | Absent in the target version | Hard error plus alternatives. |
 
 A canonical token is written as `minecraft:<token>` and checked against the pinned target
@@ -256,9 +274,9 @@ with the ID it writes ([Versioning and Editions](/spec/versioning-editions/#the-
 
 No floor is inferred for a new block: `@pale_oak_planks` with no `@requires` checks clean on Java
 1.21.4 and is `E_UNKNOWN_ID` on a target that lacks it, naming 1.21.4 as the first target that
-declares it, and `cairn info` starts Java's inferred range there ([Versioning and
+writes it, and `cairn info` starts Java's inferred range there ([Versioning and
 Editions](/spec/versioning-editions/#the-inferred-range-row)). A deleted id is `E_UNKNOWN_ID`,
-naming the last target that declares it, and ends the inferred range there, so a floor above that
+naming the last target that writes it, and ends the inferred range there, so a floor above that
 target that some target meets is `E_REQUIRES_CONFLICT`; an id no version declares names the nearest
 block the target has when one is near enough.
 
@@ -299,12 +317,12 @@ nor pair it with a chest beside it. A neighbour still joins it as it would any b
 connection states it writes and the block's defaults for the rest, so a pane that writes no side
 stands as a lone post to the wall under it
 ([Blockstate Model §6.1](/spec/blockstate/#connections)).
-A raw block over one half of a `door` replaces that half, and the game then drops the other; the
-line asks for that block, so nothing warns. Two raw members writing one cell contest it in their
-phase, and the later line wins with `W_PHASE_CONFLICT`. A raw member does not size the volume unless
-`origin=imported` marks it (below). As with a `fill`, a cell outside the footprint, or above every
-row the struct as written reaches, is `E_INVALID_MEMBER`, and a cell in a row the struct reaches but
-does not build is `W_DEFERRED_MEMBER`.
+A raw block over one half of a `door` or a `bed` replaces that half, and the game then drops the
+other; the line asks for that block, so nothing warns. Two raw members writing one cell contest it
+in their phase, and the later line wins with `W_PHASE_CONFLICT`. A raw member does not size the
+volume unless `origin=imported` marks it (below). As with a `fill`, a cell outside the footprint, or
+above every row the struct as written reaches, is `E_INVALID_MEMBER`, and a cell in a row the struct
+reaches but does not build is `W_DEFERRED_MEMBER`.
 
 A `mat=` that is missing or not a block id is `E_INVALID_MEMBER`. That includes `@stone`, a
 canonical token, which a slot binds. So is an `at=`, `from=` or `to=` that is missing or not a

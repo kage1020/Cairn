@@ -267,7 +267,7 @@ fn a_java_build_writes_the_java_variants_block_whatever_the_place_named() {
         "the Bedrock variant's material must not reach a Java artifact",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert_stream(&stderr, &[(13, 3, "warning", "W_THEME_VARIANT_REBOUND")]);
+    assert_stream(&stderr, &[(13, 31, "warning", "W_THEME_VARIANT_REBOUND")]);
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn a_misspelled_variant_is_a_diagnostic_and_not_a_crash() {
         );
         assert_stream(
             &stderr_of(&result),
-            &[(10, 3, "error", "E_UNRESOLVED_THEME_REF")],
+            &[(10, 31, "error", "E_UNRESOLVED_THEME_REF")],
         );
     }
 }

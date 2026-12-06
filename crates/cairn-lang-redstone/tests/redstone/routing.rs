@@ -208,6 +208,28 @@ fn a_signal_with_no_room_left_to_run_is_refused_on_its_driver() {
     );
 }
 
+/// The circuit lies in at most five layers, so past them a deeper `void` is no fix.
+#[test]
+fn a_signal_with_no_room_left_in_five_layers_is_not_offered_a_deeper_void() {
+    let source = load_example("crossbar.crn")
+        .replace("struct crossbar size=12x10", "struct crossbar size=8x6")
+        .replace("void=4", "void=5");
+    let out = compile_routing(&placed(&source, Edition::Java));
+    assert!(out.scoped.scopes.is_empty(), "a refused scope is left out");
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_ROUTE_CONGESTION",
+            "logic sig.f2 = sig.a or sig.b",
+            "struct=crossbar: the `RepeaterOR` cell's output finds no way to every input it feeds through the reservation (region 10x8, void=5) without running beside another signal's dust".to_owned(),
+            vec![(
+                None,
+                "Fix: widen the struct's `size=WxH`, or split the logic across several scopes, each with its own `circuit` line".to_owned(),
+            )],
+        )],
+    );
+}
+
 /// The top layer stays clear of what the struct powers, but for a pad's own dust under a cell
 /// only its sensor powers.
 #[test]

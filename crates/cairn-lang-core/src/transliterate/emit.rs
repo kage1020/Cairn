@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use crate::CAIRN_VERSION;
 use crate::block_array::{BlockArrayIr, BlockState, Dims, IMPORTED_ORIGIN, TargetRegistry};
-use crate::lex::is_ident;
+use crate::lex::{is_ident, is_word};
 use crate::resolve::place_scope_key;
 
 use super::boxes::{Cell, Folded, cut, fold};
@@ -69,7 +69,7 @@ impl<'a> UnitPlan<'a> {
                 .filter(|((_, spelling), used)| **used && spelling.is_some())
                 .map(|((entry, _), _)| entry)
         };
-        if written().next().is_none() {
+        if !grid.holds_block() {
             return Err(TransliterateError::Empty {
                 unit: unit.name.clone(),
             });
@@ -308,14 +308,14 @@ fn chunks(name: &str, dims: Dims) -> Vec<Chunk> {
 fn unspellable(state: &BlockState) -> Option<UnspellablePart> {
     let (id, properties) = state.canonical_key();
     let id = id.split_once(':');
-    if !id.is_some_and(|(namespace, path)| is_ident(namespace) && is_ident(path)) {
+    if !id.is_some_and(|(namespace, path)| is_word(namespace) && is_word(path)) {
         return Some(UnspellablePart::Id);
     }
     properties.into_iter().find_map(|(key, value)| {
         let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
         if !is_ident(key) {
             Some(UnspellablePart::Property(key.to_owned()))
-        } else if is_ident(value) || digits || matches!(value, "true" | "false") {
+        } else if is_word(value) || digits {
             None
         } else {
             Some(UnspellablePart::Value(key.to_owned()))
