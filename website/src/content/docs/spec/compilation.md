@@ -304,6 +304,14 @@ conflict when the blocks they would build differ, whichever line comes first. An
 takes one of a door's two cells, or a fixture that takes one of a bed's, leaves half a door or half
 a bed, which the game removes, and the finding says so.
 
+A member of a later phase that takes one of a door's two cells leaves the same half, though there
+the phase order rather than the line order decides it: a `sign` on a door's upper cell, or a `bed`
+whose head lies in a doorway. That is `W_PHASE_CONFLICT` too, naming both members, and its note
+says to move one of them, since reordering the lines changes nothing. A door an opening already
+split is reported for that opening alone. A member of the `raw` phase is the exception: a raw line
+names the block it writes, so the split is what the line asks for, and nothing warns
+([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)).
+
 **The palette** of an evaluated body (a `struct`, a `def`, and each `place` that instantiates one)
 is a *set with a canonical rendering*, not a log of the writes that filled it. It lists the blocks
 that body contains, and it lists them in one fixed order: air at slot `0`, then every other entry

@@ -320,12 +320,13 @@ fn every_pin_reports_what_synthesizing_the_logic_lines_finds() {
                     Some(lsp_types::DiagnosticSeverity::ERROR),
                     "struct=s: `logic` binding references `sig.stpe`, but no sensor emits it and \
                      no `logic` line defines it in this scope\n\
-                     note: Valid signals in scope: sig.open, sig.step, sig.x, sig.y. Fix: rename \
-                     to a defined signal, or drive `sig.stpe` from a sensor / `logic` line."
+                     note: Valid signals in scope: sig.step, sig.x, sig.y. Fix: rename to a \
+                     defined signal, or drive `sig.stpe` from a sensor / `logic` line."
                 ),
                 (
                     Some(lsp_types::DiagnosticSeverity::ERROR),
-                    "struct=s: `logic sig.x = ...` depends on itself through the signal graph\n\
+                    "struct=s: `logic sig.x = ...` depends on itself through the signal graph: \
+                     `sig.x` reads `sig.y`, which reads `sig.x`\n\
                      note: Fix: break the cycle by driving one of the signals from a sensor. A \
                      `latch` or `counter` holds its state inside its own cell, so it stands in \
                      for a loop of `logic` lines, and one that reads its own output back closes \

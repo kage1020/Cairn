@@ -30,6 +30,7 @@ use crate::schem::{SchemReadError, read_schem};
 use crate::volume::StoredBlockEntity;
 use cairn_lang_core::block_array::TargetRegistry as _;
 
+pub(crate) use stamp::stamps_of_a_file_written_at;
 pub use stamp::{ImportStamp, SavedVersion, StampFit, UnshippedVersion};
 
 /// A structure file format an import reads.

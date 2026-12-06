@@ -185,9 +185,9 @@ fn a_material_fill_over_the_walls_contests_them_in_their_phase() {
                 "If the override is deliberate this is the local-override rule of \
                  spec/compilation \"Phase evaluation\" and the later line wins as written. If it \
                  is not, move one of the two so their footprints do not meet.",
-                "Members in different phases may overlap freely — a `door` cut through a `walls` \
-                 is the evaluation model working — so this is only reported for two members the \
-                 same phase evaluates.",
+                "Members in different phases may overlap — a `door` cut through a `walls` is the \
+                 evaluation model working — so this overwrite is reported because the same phase \
+                 evaluates both members.",
             ],
         )],
     );
@@ -211,9 +211,9 @@ fn walls_written_after_a_material_fill_paint_over_it_and_say_so() {
                 "If the override is deliberate this is the local-override rule of \
                  spec/compilation \"Phase evaluation\" and the later line wins as written. If it \
                  is not, move one of the two so their footprints do not meet.",
-                "Members in different phases may overlap freely — a `door` cut through a `walls` \
-                 is the evaluation model working — so this is only reported for two members the \
-                 same phase evaluates.",
+                "Members in different phases may overlap — a `door` cut through a `walls` is the \
+                 evaluation model working — so this overwrite is reported because the same phase \
+                 evaluates both members.",
             ],
         )],
     );
@@ -255,9 +255,9 @@ fn a_fill_painted_over_the_wall_beside_a_door_is_no_wall_to_its_hinge() {
                 "If the override is deliberate this is the local-override rule of \
                  spec/compilation \"Phase evaluation\" and the later line wins as written. If it \
                  is not, move one of the two so their footprints do not meet.",
-                "Members in different phases may overlap freely — a `door` cut through a `walls` \
-                 is the evaluation model working — so this is only reported for two members the \
-                 same phase evaluates.",
+                "Members in different phases may overlap — a `door` cut through a `walls` is the \
+                 evaluation model working — so this overwrite is reported because the same phase \
+                 evaluates both members.",
             ],
         )],
     );

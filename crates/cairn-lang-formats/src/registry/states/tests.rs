@@ -1300,3 +1300,76 @@ fn a_version_writing_the_state_is_not_named_where_this_one_holds_the_pair_under_
         "1.0 holds `lit=false` on both blocks, so 1.1 is not named",
     );
 }
+
+/// `pairs` as a state.
+fn state_of(pairs: &[(&str, &str)]) -> IndexMap<String, String> {
+    pairs
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+/// The canonical states the fixture reads `id` with the states `pairs` as at 1.0.
+fn canonical(id: &str, pairs: &[(&str, &str)]) -> Vec<(String, IndexMap<String, String>)> {
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    at.canonical_states(id, &state_of(pairs))
+        .into_iter()
+        .map(|(java, state)| (java.to_owned(), state))
+        .collect()
+}
+
+#[test]
+fn an_id_read_as_its_own_java_block_is_read_in_the_states_given() {
+    for pairs in [&[][..], &[("type", "top")]] {
+        assert_eq!(
+            canonical("minecraft:oak_slab", pairs),
+            [("minecraft:oak_slab".to_owned(), state_of(pairs))],
+        );
+    }
+}
+
+#[test]
+fn a_bedrock_spelling_reads_a_state_it_leaves_out_at_the_java_default_or_the_one_value_held() {
+    assert_eq!(
+        canonical("minecraft:oak_double_slab", &[]),
+        [(
+            "minecraft:oak_slab".to_owned(),
+            state_of(&[("type", "double"), ("waterlogged", "false")])
+        )],
+    );
+    assert_eq!(
+        canonical("minecraft:birch_double_slab", &[]),
+        [(
+            "minecraft:birch_slab".to_owned(),
+            state_of(&[("type", "double"), ("waterlogged", "true")])
+        )],
+    );
+}
+
+#[test]
+fn a_bedrock_spelling_reads_a_state_its_family_leaves_open_at_each_value_held() {
+    let banner = |facing| {
+        (
+            "minecraft:white_wall_banner".to_owned(),
+            state_of(&[("facing", facing)]),
+        )
+    };
+    assert_eq!(
+        canonical("minecraft:wall_banner", &[]),
+        [banner("south"), banner("west")]
+    );
+    assert_eq!(
+        canonical("minecraft:wall_banner", &[("facing", "west")]),
+        [banner("west")]
+    );
+}
+
+#[test]
+fn a_bedrock_spelling_of_several_java_blocks_is_read_as_each() {
+    let sign = |java: &str| (format!("minecraft:{java}"), state_of(&[("rotation", "0")]));
+    assert_eq!(
+        canonical("minecraft:standing_sign", &[]),
+        [sign("oak_sign"), sign("spruce_sign")]
+    );
+}

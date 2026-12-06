@@ -52,12 +52,7 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
     let Ok(compared) = &run.outcome else {
         return ExitCode::from(1);
     };
-    if let Some(unread) = uncompared(&decoded) {
-        errln!(
-            "note: only blocks are compared, not the {unread} `{}` holds",
-            structure.display()
-        );
-    }
+    report_comparison_limits(structure, &decoded);
     let report = &compared.document.report;
     if format == DiffFormat::Text {
         print_text(structure, file, &decoded, report);
@@ -97,6 +92,22 @@ fn report_run(file: &Path, source: &str, format: DiffFormat, run: &DiffBlocksRun
             for message in refusal.messages() {
                 report_run_level(file, source, &lines, message);
             }
+        }
+    }
+}
+
+/// Notes on stderr naming what of `decoded` the comparison leaves out or reads by its id alone.
+fn report_comparison_limits(structure: &Path, decoded: &DecodedStructure) {
+    let structure = structure.display();
+    if let Some(unread) = uncompared(decoded) {
+        errln!("note: only blocks are compared, not the {unread} `{structure}` holds");
+    }
+    for loss in &decoded.losses {
+        if loss.kind == LossKind::Unspelled {
+            errln!(
+                "note: `{structure}` is compared as `cairn import` writes it: {}",
+                loss.what
+            );
         }
     }
 }
