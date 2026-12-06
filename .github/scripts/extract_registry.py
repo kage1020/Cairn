@@ -370,6 +370,8 @@ def java_states(report: dict) -> JavaStates:
             properties = dict(state.get("properties", {}))
             by_id[int(state["id"])] = (name, properties)
             if state.get("default"):
+                if name in defaults:
+                    raise Refused(f"the block report marks two states of `{name}` as its default")
                 defaults[name] = properties
     if sorted(by_id) != list(range(len(by_id))):
         raise Refused("the Java block states are not numbered 0 to n - 1")

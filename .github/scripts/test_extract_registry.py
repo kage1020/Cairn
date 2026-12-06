@@ -1603,6 +1603,15 @@ class DefaultStates(Case):
             "the block report marks no state of `lever` as its default",
         )
 
+    def test_a_block_whose_report_marks_two_defaults_is_refused(self) -> None:
+        marked = report({"lever": ({"powered": ["true", "false"]}, {"powered": "false"})})
+        for state in marked["minecraft:lever"]["states"]:
+            state["default"] = True
+        self.assertEqual(
+            self.refusal(registry.default_states, marked),
+            "the block report marks two states of `lever` as its default",
+        )
+
 
 LEVER = (("powered", "false"),)
 SIGN_0 = (("rotation", "0"),)

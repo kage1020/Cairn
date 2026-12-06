@@ -20,13 +20,13 @@ pub struct DefaultsCatalog {
     /// The namespace of every id the catalog names.
     pub namespace: String,
     /// The rows, each with the versions and blocks it describes.
-    pub rows: Vec<DefaultsRow>,
+    pub rows: Vec<DefaultRow>,
 }
 
 /// One row of [`DefaultsCatalog::rows`]: blocks that share one default state at some versions.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct DefaultsRow {
+pub struct DefaultRow {
     /// The versions the row describes.
     pub mc_versions: Vec<String>,
     /// The canonical ids of the blocks it describes.
@@ -63,8 +63,8 @@ pub enum DefaultsError {
         /// `"block"`, `"version"` or `"property"`.
         missing: &'static str,
     },
-    /// Two rows give one block a default state at one version.
-    #[error("registry pack `defaults` gives `{id}` two default states at `{mc_version}`")]
+    /// One version describes one block twice, in two rows or twice in one.
+    #[error("registry pack `defaults` describes `{id}` twice at `{mc_version}`")]
     DuplicateId {
         /// The version.
         mc_version: String,
@@ -94,7 +94,7 @@ impl DefaultIndex {
     /// # Errors
     ///
     /// [`DefaultsError`] when the schema is too new, the catalog has no rows, a row is empty, or
-    /// two rows give one block a default state at one version.
+    /// one version describes one block twice.
     pub fn from_catalog(catalog: DefaultsCatalog) -> Result<Self, DefaultsError> {
         if catalog.schema_version > SUPPORTED_DEFAULTS_SCHEMA {
             return Err(DefaultsError::UnsupportedSchemaVersion {
@@ -147,8 +147,8 @@ impl DefaultIndex {
         self.by_version.keys().map(String::as_str)
     }
 
-    /// Each block `mc_version`'s table gives a default state, with that state, or `None` when
-    /// there is no table for the version.
+    /// The blocks `mc_version`'s table gives a default state, each with that state, or `None`
+    /// when there is no table for it.
     pub fn states_at(
         &self,
         mc_version: &str,

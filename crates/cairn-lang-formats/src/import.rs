@@ -6,6 +6,7 @@
 mod grid;
 mod stamp;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
@@ -14,7 +15,8 @@ use std::path::{Path, PathBuf};
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockState, PALETTE_CAPACITY};
 use cairn_lang_core::transliterate::{
-    GridUnit, Stamp, TransliterateError, Transliteration, transliterate, unit_names,
+    BlockGrid, GridEntry, GridUnit, Stamp, TransliterateError, Transliteration, transliterate,
+    unit_names,
 };
 use cairn_lang_core::voxel_diff::StructureBodies;
 use thiserror::Error;
@@ -179,13 +181,53 @@ pub struct DecodedStructure {
     pub losses: Vec<SemanticLoss>,
 }
 
-impl DecodedStructure {
-    /// The grids as the import reads them, under the file's stem, in the form the voxel diff takes.
+/// A decoded structure's bodies as the voxel diff compares them, which
+/// [`DecodedStructure::compared_bodies`] gives.
+#[derive(Debug, Clone)]
+pub struct ComparedBodies<'a> {
+    stem: &'a str,
+    units: Cow<'a, [GridUnit]>,
+}
+
+impl ComparedBodies<'_> {
+    /// The bodies, as [`compare`](cairn_lang_core::voxel_diff::compare) and
+    /// [`diff`](cairn_lang_core::voxel_diff::diff) take them.
     #[must_use]
-    pub fn bodies(&self) -> StructureBodies<'_> {
+    pub fn as_bodies(&self) -> StructureBodies<'_> {
         StructureBodies {
-            stem: stem(&self.file_name),
+            stem: self.stem,
             units: &self.units,
+        }
+    }
+}
+
+impl DecodedStructure {
+    /// The grids as the voxel diff compares them, under the file's stem: on Java, each entry with
+    /// the default state the stamped target gives its block, at which the game builds a property
+    /// the file leaves out (`spec/ecosystem-interop` "Diffing a lift").
+    #[must_use]
+    pub fn compared_bodies(&self) -> ComparedBodies<'_> {
+        let stem = stem(&self.file_name);
+        if self.stamp.edition() == Edition::Bedrock {
+            return ComparedBodies {
+                stem,
+                units: Cow::Borrowed(&self.units),
+            };
+        }
+        let view = self.registry();
+        let units = self
+            .units
+            .iter()
+            .map(|unit| GridUnit {
+                name: unit.name.clone(),
+                grid: defaulted(&unit.grid, &view),
+                corner: unit.corner,
+                comment: unit.comment.clone(),
+            })
+            .collect();
+        ComparedBodies {
+            stem,
+            units: Cow::Owned(units),
         }
     }
 
@@ -417,6 +459,23 @@ fn written_unit(unit: GridUnit, losses: &mut Vec<SemanticLoss>) -> Option<GridUn
     }
     losses.push(air_only_loss(&unit.name));
     None
+}
+
+/// `grid` with each entry given the default state `view` gives its block, where it gives one.
+fn defaulted(grid: &BlockGrid, view: &PackView<'_>) -> BlockGrid {
+    let palette = grid
+        .palette()
+        .iter()
+        .map(|entry| GridEntry {
+            defaults: view
+                .default_state(&entry.state.id)
+                .cloned()
+                .unwrap_or_default(),
+            ..entry.clone()
+        })
+        .collect();
+    BlockGrid::new(grid.dims(), palette, grid.voxels().to_vec())
+        .expect("the grid's voxels fill its extents and index its palette")
 }
 
 /// `file_name` without its extension.

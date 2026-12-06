@@ -1104,6 +1104,23 @@ pub enum RegistryError {
         /// The first property `blocks` gives the block that its default state leaves out.
         property: String,
     },
+    /// A connection or conductor row gives a block a default its default state does not hold.
+    #[error(
+        "registry pack `{component}` gives `{id}` the default `{state}` at `{mc_version}`, but \
+         `defaults` gives it `{default}`"
+    )]
+    DefaultsDisagree {
+        /// `"connections"` or `"conductors"`.
+        component: &'static str,
+        /// The version.
+        mc_version: String,
+        /// The id.
+        id: String,
+        /// The row's default, `property=value`.
+        state: String,
+        /// The default state's value of the property, `property=value`.
+        default: String,
+    },
     /// `defaults` gives no default state to a block that takes a property at the version.
     #[error(
         "registry pack `defaults` gives `{id}` no default state at `{mc_version}`, though `blocks` \
@@ -1954,6 +1971,7 @@ fn load_pack(
         PaintingIndex::empty,
     )?;
     let (defaults, defaults_text) = default_states(source, &manifest, &data_versions, &blocks)?;
+    validate_row_defaults(&defaults, &connections, &conductors)?;
 
     let bytes_hash = texts_hash(
         &manifest_text,
@@ -2411,8 +2429,9 @@ fn default_states<'s>(
 }
 
 /// Refuses default states that miss a targetable version or describe one `data_versions` lacks,
-/// and, checked against `blocks`, a block the version does not declare, a property or value it
-/// does not give the block, and a property of a block, or a block that takes one, given no default.
+/// and, checked against `blocks` where the pack has them, a block the version does not declare, a
+/// property or value it does not give the block, and a property of a block, or a block that takes
+/// one, given no default.
 fn validate_defaults(
     defaults: &DefaultIndex,
     data_versions: &DataVersionTable,
@@ -2437,16 +2456,18 @@ fn validate_defaults(
             extra: extra.join(", "),
         });
     }
+    if blocks.is_empty() {
+        return Ok(());
+    }
     for version in defaults.versions() {
-        let Some(ids) = blocks.ids_for(version) else {
-            continue;
-        };
+        // A version with no block table declares no block, so any block it describes is unknown.
+        let ids = blocks.ids_for(version);
         let described = defaults
             .states_at(version)
             .expect("a version the index lists has a table");
         for (id, state) in described {
             let (mc_version, id) = (version.to_owned(), id.to_owned());
-            if !contains(ids, &id) {
+            if !ids.is_some_and(|ids| contains(ids, &id)) {
                 return Err(RegistryError::DefaultsUnknownBlock { mc_version, id });
             }
             let domain = blocks
@@ -2473,7 +2494,7 @@ fn validate_defaults(
                 });
             }
         }
-        if let Some(id) = ids.iter().find(|id| {
+        if let Some(id) = ids.into_iter().flatten().find(|id| {
             defaults.default_state(version, id).is_none()
                 && blocks
                     .states_of(version, id)
@@ -2483,6 +2504,40 @@ fn validate_defaults(
                 mc_version: version.to_owned(),
                 id: id.clone(),
             });
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a default a connection or conductor row gives a block that its default state, which
+/// `defaults` gives, does not hold.
+fn validate_row_defaults(
+    defaults: &DefaultIndex,
+    connections: &ConnectionIndex,
+    conductors: &ConductorIndex,
+) -> Result<(), RegistryError> {
+    for version in defaults.versions() {
+        let rows = (connections
+            .defaults_at(version)
+            .map(|row| ("connections", row)))
+        .chain(
+            conductors
+                .defaults_at(version)
+                .map(|row| ("conductors", row)),
+        );
+        for (component, (id, key, value)) in rows {
+            let held = defaults
+                .default_state(version, id)
+                .and_then(|state| state.get(key));
+            if let Some(held) = held.filter(|held| *held != value) {
+                return Err(RegistryError::DefaultsDisagree {
+                    component,
+                    mc_version: version.to_owned(),
+                    id: id.to_owned(),
+                    state: format!("{key}={value}"),
+                    default: format!("{key}={held}"),
+                });
+            }
         }
     }
     Ok(())

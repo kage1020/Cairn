@@ -53,14 +53,14 @@ is a guarantee: the catalog lists what it knows.
 Two sources feed the backend, and they are kept apart.
 
 **Machine-extracted** from the game's `--reports` / registry dumps. This is the truth about syntax
-and domains: block and entity IDs, blockstate properties and their domains, item and component
-schemas, DataVersion, tags. Taking the game itself as the source of truth, rather than anyone's
-memory, closes the knowledge gap about new versions at its root. Of that list the built-in packs
-carry each version's block IDs, each block's state properties with their domains, on Java each
-block's default state, and the version table. The block tables are extracted: Java's from the
-server jar's `--reports`, Bedrock's from the release's block palette, every block state the game
-accepts. Each `pack.json` names the file every table was extracted from and that file's hash, and
-rerunning the extraction against them is a check.
+and domains: block and entity IDs, blockstate properties with their domains and defaults, item and
+component schemas, DataVersion, tags. Taking the game itself as the source of truth, rather than
+anyone's memory, closes the knowledge gap about new versions at its root. Of that list the built-in
+packs carry each version's block IDs, each block's state properties with their domains, on Java each
+block's default state, and the version table. The block tables are extracted: Java's from the server
+jar's `--reports`, Bedrock's from the release's block palette, every block state the game accepts.
+Each `pack.json` names the file every table was extracted from and that file's hash, and rerunning
+the extraction against them is a check.
 
 **Hand-written constraint catalog** for what the data does not carry: attachment (a lever cannot
 hang on a glass pane), gravity and support (gravel, hanging lanterns), fluid behaviour, entity AABB,
@@ -309,11 +309,13 @@ at the same versions share a row, and a block that takes no property has none:
 A default can move between versions: a standing sign's `rotation` is `0` up to 1.21.4 and `8` at
 26.3. Bedrock's defaults are its state maps', each family's `defaults`, so a Bedrock pack names no
 `defaults` component. The loader refuses a Bedrock pack that names one, a component with no rows, a
-row that names no block, no version or no property, a block two rows name at one version, and a
+row that names no block, no version or no property, a block named twice at one version, and a
 table that misses a targetable version or names one the version table lacks. Checked against the
-block table, it also refuses a block the version does not declare, a property the block does not
-take there or a value outside its values, a default state that leaves out a property of its block,
-and a block that takes a property and has no default state at the version.
+block table, it also refuses a block the version does not declare, which every block of a version
+with no block table is, a property the block does not take there or a value outside its values, a
+default state that leaves out a property of its block, and a block that takes a property and has no
+default state at the version. A connection or conductor row whose default for a block is not the
+value the block's default state holds is refused too.
 
 Both packs carry a `paintings` component too: the paintings each targetable version has, each with
 its `width` and `height` in blocks, which a `painting`'s `variant=` names and hangs by ([Entities

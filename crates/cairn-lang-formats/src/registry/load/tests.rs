@@ -2059,22 +2059,38 @@ fn a_java_pack_without_block_tables_says_only_what_a_conductors_row_says() {
 /// `stone` takes no property, and whose `lever` is declared from 1.21.4, with `defaults` as its
 /// default states.
 fn defaults_pack(defaults: &str) -> Result<RegistryPack, RegistryError> {
+    defaults_pack_with(good_data_versions(), defaults, &[])
+}
+
+/// [`defaults_pack`] at `data_versions`, with each of `tables` a further component's name and
+/// text.
+fn defaults_pack_with(
+    data_versions: &str,
+    defaults: &str,
+    tables: &[(&str, &str)],
+) -> Result<RegistryPack, RegistryError> {
     let dir = pack_dir();
+    let names: String = tables
+        .iter()
+        .map(|(name, _)| format!(r#", "{name}": "{name}.json""#))
+        .collect();
     write_full_pack(
         dir.path(),
-        r#"{
+        &format!(
+            r#"{{
             "schema_version": 1,
             "edition": "java",
             "name": "test",
             "description": "test",
-            "files": {
+            "files": {{
                 "data_versions": "data_versions.json",
                 "materials": "materials.json",
                 "blocks": "blocks.json",
-                "defaults": "defaults.json"
-            }
-        }"#,
-        good_data_versions(),
+                "defaults": "defaults.json"{names}
+            }}
+        }}"#
+        ),
+        data_versions,
         &one_material(r#"{ "token": "a.b", "block": "oak_slab" }"#),
         r#"{
             "schema_version": 2,
@@ -2090,6 +2106,9 @@ fn defaults_pack(defaults: &str) -> Result<RegistryPack, RegistryError> {
         }"#,
     );
     std::fs::write(dir.path().join("defaults.json"), defaults).expect("write defaults");
+    for (name, text) in tables {
+        std::fs::write(dir.path().join(format!("{name}.json")), text).expect("write a table");
+    }
     load_from_dir(dir.path())
 }
 
@@ -2144,6 +2163,135 @@ fn a_defaults_table_for_each_targetable_version_and_no_other_is_required() {
         err.to_string(),
         "registry pack `defaults` and `data_versions` disagree: no table for [1.21.4], and a table \
          for unsupported [9.9]",
+    );
+}
+
+#[test]
+fn a_defaults_table_missing_a_version_or_describing_an_unsupported_one_alone_is_refused() {
+    let refusals: Vec<String> = [r#"["1.20.4"]"#, r#"["1.20.4", "1.21.4", "9.9"]"#]
+        .into_iter()
+        .map(|versions| {
+            defaults_pack(&connections(&format!(
+                r#"{{ "mc_versions": {versions}, "ids": ["oak_slab"],
+                      "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}"#
+            )))
+            .expect_err("the tables and `data_versions` disagree")
+            .to_string()
+        })
+        .collect();
+    assert_eq!(
+        refusals,
+        [
+            "registry pack `defaults` and `data_versions` disagree: no table for [1.21.4], and a \
+             table for unsupported []",
+            "registry pack `defaults` and `data_versions` disagree: no table for [], and a table \
+             for unsupported [9.9]",
+        ],
+    );
+}
+
+#[test]
+fn a_defaults_table_for_a_version_without_a_block_table_is_refused() {
+    let data_versions = r#"{
+        "schema_version": 2,
+        "latest": "1.21.4",
+        "versions": [
+            { "mc_version": "1.20.4", "data_version": 3700 },
+            { "mc_version": "1.21.1", "data_version": 3955, "targetable": false },
+            { "mc_version": "1.21.4", "data_version": 4189 }
+        ]
+    }"#;
+    let defaults = connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4", "1.21.1", "1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}{LEVER_DEFAULT}"#
+    ));
+    let err = defaults_pack_with(data_versions, &defaults, &[])
+        .expect_err("`blocks` has no table at 1.21.1");
+    assert_eq!(
+        err.to_string(),
+        "registry pack `defaults` gives `minecraft:oak_slab` a default state, but `blocks` does \
+         not declare it at `1.21.1`",
+    );
+}
+
+#[test]
+fn a_java_pack_without_block_tables_loads_its_default_states_unchecked() {
+    let dir = pack_dir();
+    write_pack_with_materials(
+        dir.path(),
+        r#"{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "files": {
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "defaults": "defaults.json"
+            }
+        }"#,
+        good_data_versions(),
+        &one_material(r#"{ "token": "a.b", "block": "stone" }"#),
+    );
+    std::fs::write(
+        dir.path().join("defaults.json"),
+        connections(
+            r#"{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["stone"],
+                 "defaults": { "axis": "y" } }"#,
+        ),
+    )
+    .expect("write defaults");
+    let pack = load_from_dir(dir.path()).expect("loads");
+    let axis: IndexMap<String, String> = [("axis".to_owned(), "y".to_owned())].into();
+    assert_eq!(
+        [
+            pack.view(Some("1.21.4")).default_state("minecraft:stone"),
+            pack.view(Some("1.21.4")).default_state("minecraft:glass"),
+        ],
+        [Some(&axis), None],
+    );
+}
+
+#[test]
+fn a_connection_or_conductor_row_default_unlike_the_block_s_default_state_is_refused() {
+    let defaults = slab_defaults(LEVER_DEFAULT);
+    let load = |component: &str, default: &str| {
+        let rule = if component == "connections" {
+            r#""sturdy": { "reads": ["type"],
+                           "map": { "bottom": ["down"], "top": ["up"], "double": [] } }"#
+        } else {
+            r#""conducts": { "reads": ["type"],
+                             "map": { "bottom": false, "double": true, "top": false } }"#
+        };
+        let table = connections(&format!(
+            r#"{{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["oak_slab"],
+                  "defaults": {{ "type": "{default}" }}, {rule} }}"#
+        ));
+        defaults_pack_with(good_data_versions(), &defaults, &[(component, &table)])
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    };
+    assert_eq!(
+        [
+            load("connections", "bottom"),
+            load("conductors", "bottom"),
+            load("connections", "top"),
+            load("conductors", "double"),
+        ],
+        [
+            Ok(()),
+            Ok(()),
+            Err(
+                "registry pack `connections` gives `minecraft:oak_slab` the default `type=top` at \
+                 `1.20.4`, but `defaults` gives it `type=bottom`"
+                    .to_owned()
+            ),
+            Err(
+                "registry pack `conductors` gives `minecraft:oak_slab` the default `type=double` \
+                 at `1.20.4`, but `defaults` gives it `type=bottom`"
+                    .to_owned()
+            ),
+        ],
     );
 }
 

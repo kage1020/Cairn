@@ -14,7 +14,8 @@ use super::{
     BodyComparison, Counts, Difference, RegionKind, StateDifference, StructureBodies, is_air,
 };
 
-/// The state lowering leaves out where no water overlaps a block, which the game then places dry.
+/// The state lowering leaves out where no water overlaps a block, read as `false` where the
+/// target gives it no default.
 const WATERLOGGED: &str = "waterlogged";
 
 /// A cell, `(x, y, z)`.
@@ -514,8 +515,8 @@ fn merged(spans: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
 
 /// Each property `built` holds otherwise than `expected`, as the target builds them: a property
 /// one side leaves out reads as the target's default where `expected` gives one and does not need
-/// it, `waterlogged` as `false`, and one the build leaves out with no default is not compared
-/// unless it is needed.
+/// it, `waterlogged` as `false` where it gives none, and one the build leaves out with no default
+/// is not compared unless it is needed.
 fn differing_states(expected: &GridEntry, built: &BlockState) -> Vec<StateDifference> {
     let mut compared = GridEntry {
         state: BlockState::bare(expected.state.id.clone()),

@@ -380,7 +380,8 @@ fn every_structure_file_an_example_writes_agrees_at_every_cell_with_its_import_a
                                 .unwrap_or_else(|codes| {
                                     panic!("{label}: the import refuses {codes:?}")
                                 });
-                        let counts = compare(import.decoded.bodies(), &lifted).counts;
+                        let counts =
+                            compare(import.decoded.compared_bodies().as_bodies(), &lifted).counts;
                         assert_eq!(
                             counts.metrics(),
                             Metrics {
@@ -397,7 +398,8 @@ fn every_structure_file_an_example_writes_agrees_at_every_cell_with_its_import_a
                         if edition == Edition::Bedrock {
                             held = frames_as_blocks(&held);
                         }
-                        let comparison = compare(import.decoded.bodies(), &held);
+                        let comparison =
+                            compare(import.decoded.compared_bodies().as_bodies(), &held);
                         let metrics = comparison.counts.metrics();
                         assert_eq!(
                             (
@@ -432,7 +434,7 @@ fn a_site_written_as_one_litematic_compares_with_the_site_as_one_body_named_afte
         4,
         "three placements and a walkway"
     );
-    let comparison = compare(import.decoded.bodies(), &ir);
+    let comparison = compare(import.decoded.compared_bodies().as_bodies(), &ir);
     let pairs: Vec<_> = comparison
         .bodies
         .iter()

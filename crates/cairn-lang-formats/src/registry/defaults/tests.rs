@@ -141,24 +141,33 @@ fn a_row_that_names_no_block_version_or_property_is_refused() {
 }
 
 #[test]
-fn a_block_two_rows_give_a_default_at_one_version_is_refused() {
-    let err = index(
-        1,
-        &serde_json::json!([
+fn a_block_one_version_describes_twice_is_refused() {
+    let refusals: Vec<(String, DefaultsError)> = [
+        serde_json::json!([
             {"mc_versions": ["1.0", "2.0"], "ids": ["lever"], "defaults": {"powered": "false"}},
             {"mc_versions": ["2.0"], "ids": ["minecraft:lever"], "defaults": {"powered": "true"}},
         ]),
-    )
-    .expect_err("two defaults for one block");
-    assert_eq!(
-        (err.to_string(), err),
+        serde_json::json!([
+            {"mc_versions": ["1.0"], "ids": ["lever", "lever"], "defaults": {"powered": "false"}},
+        ]),
+        serde_json::json!([
+            {"mc_versions": ["2.0", "2.0"], "ids": ["lever"], "defaults": {"powered": "false"}},
+        ]),
+    ]
+    .iter()
+    .map(|rows| {
+        let err = index(1, rows).expect_err("one block described twice");
+        (err.to_string(), err)
+    })
+    .collect();
+    let twice = |mc_version: &str| {
         (
-            "registry pack `defaults` gives `minecraft:lever` two default states at `2.0`"
-                .to_owned(),
+            format!("registry pack `defaults` describes `minecraft:lever` twice at `{mc_version}`"),
             DefaultsError::DuplicateId {
-                mc_version: "2.0".to_owned(),
+                mc_version: mc_version.to_owned(),
                 id: "minecraft:lever".to_owned(),
             },
-        ),
-    );
+        )
+    };
+    assert_eq!(refusals, [twice("2.0"), twice("1.0"), twice("2.0")]);
 }

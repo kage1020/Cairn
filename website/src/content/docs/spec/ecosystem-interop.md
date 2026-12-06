@@ -233,10 +233,10 @@ target builds it:
   default state the registry pack gives its block at the target ([Versioning and Editions
   §10.3](/spec/versioning-editions/#103-backend--data-tables)), at which the game places a palette
   entry that leaves the property out; on Bedrock the default its state map gives; and `waterlogged`
-  as `false` on either edition, since lowering leaves it out where no water stands. A game-saved
-  file writes every property of a block and a source writes only the ones it sets, so a lift whose
-  `minecraft:oak_stairs` leaves `facing` out builds stairs facing north, and differs from a file
-  whose stairs face south.
+  as `false` where no such default gives it a value, which is on Bedrock, since lowering leaves it
+  out where no water stands. A source writes only the properties it sets, so a lift whose
+  `minecraft:oak_stairs` leaves `facing` out builds stairs facing north, the default, and differs
+  from a game-saved file whose stairs face south.
 - A property STRUCTURE writes and the build leaves out, with no such default, is not compared. On
   Java that is only a property the block does not take at the target, since the pack gives every
   block that takes one a default state.

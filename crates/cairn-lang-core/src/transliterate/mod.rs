@@ -147,8 +147,8 @@ pub struct GridEntry {
 }
 
 impl GridEntry {
-    /// An entry with no default, unread or needed property, so a line builds it by writing every
-    /// property it holds.
+    /// An entry with no default, unread or needed property, which a line builds only by writing
+    /// every property it holds.
     #[must_use]
     pub fn exact(state: BlockState) -> Self {
         Self {
