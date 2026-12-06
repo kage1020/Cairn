@@ -106,7 +106,7 @@ fn a_lever_hangs_on_a_full_block_or_glass_and_not_on_a_pane() {
 }
 
 #[test]
-fn a_bedrock_id_gives_the_faces_of_the_state_its_family_pins() {
+fn a_bedrock_id_gives_the_faces_of_the_canonical_state_it_reads_as() {
     let lever = state("lever", &[("face", "wall"), ("facing", "south")]);
     let door = state(
         "wooden_door",
@@ -128,8 +128,10 @@ fn a_bedrock_id_gives_the_faces_of_the_state_its_family_pins() {
             assert_eq!(view.holds(&lever, &host), Some(whole), "{version} {host:?}");
             assert_eq!(view.holds(&door, &host), Some(whole), "{version} {host:?}");
         }
+        let spelled = view.joins(&state("oak_slab", &[("type", "double")]));
+        assert_eq!(view.joins(&double), spelled, "{version}");
         assert_eq!(
-            view.joins(&double).map(|joins| joins.sturdy),
+            spelled.map(|joins| joins.sturdy),
             Some(Faces::ALL),
             "{version}"
         );
@@ -140,6 +142,22 @@ fn a_bedrock_id_gives_the_faces_of_the_state_its_family_pins() {
         );
         assert_eq!(view.solid(&double), Some(true), "{version}");
     }
+}
+
+#[test]
+fn a_bedrock_id_read_as_several_java_blocks_gives_the_faces_they_agree_on() {
+    let view = pinned(Edition::Bedrock, "1.21.0");
+    let double = state("double_stone_block_slab", &[]);
+    let lever = state("lever", &[("face", "wall"), ("facing", "south")]);
+    assert_eq!(
+        view.joins(&double),
+        view.joins(&state("smooth_stone_slab", &[("type", "double")]))
+    );
+    assert_eq!(
+        view.joins(&double).map(|joins| joins.sturdy),
+        Some(Faces::ALL)
+    );
+    assert_eq!(view.holds(&lever, &double), Some(true));
 }
 
 #[test]

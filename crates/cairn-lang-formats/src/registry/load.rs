@@ -282,14 +282,15 @@ impl TargetRegistry for PackView<'_> {
 
     fn holds_water(&self, state: &BlockState) -> Option<bool> {
         let (key, filled) = DOUBLE_SLAB;
-        let fills_its_cell = state
-            .properties
-            .get(key)
-            .is_some_and(|value| value == filled);
+        let fills_its_cell = self.agreed_of(state, |read| {
+            read.properties
+                .get(key)
+                .is_some_and(|value| value == filled)
+        });
         let holds_at = |version: &str| {
             let domain = self.domain_at(version, &state.id, Reading::Entry)?;
             Some(
-                !fills_its_cell
+                !fills_its_cell?
                     && domain
                         .get(WATER_LAYER_STATE)
                         .is_some_and(|values| values.iter().any(|value| value == "true")),
@@ -649,35 +650,47 @@ impl<'a> PackView<'a> {
         StateDomain::Checked(outside.collect())
     }
 
-    /// The canonical state of each block `state` is read as at the pinned version, or at any
-    /// version unpinned: `state` on Java, and on Bedrock each Java block its state map writes as
-    /// `state`, with the values that block's family pins.
+    /// The canonical states `state` is read as at the pinned version, or at any version unpinned.
     fn canonical_blocks(&self, state: &BlockState) -> Vec<BlockState> {
-        let Edition::Bedrock = self.edition else {
-            return vec![state.clone()];
+        let versions: Vec<&str> = match (self.mc_version, self.edition, self.state_maps) {
+            (Some(version), _, _) => vec![version],
+            (None, Edition::Java, _) => return vec![state.clone()],
+            (None, Edition::Bedrock, Some(maps)) => maps.versions().collect(),
+            (None, Edition::Bedrock, None) => return Vec::new(),
         };
-        let Some(maps) = self.state_maps else {
-            return Vec::new();
-        };
-        let versions: Vec<&str> = self
-            .mc_version
-            .map_or_else(|| maps.versions().collect(), |version| vec![version]);
         let mut read: Vec<BlockState> = Vec::new();
-        for states in versions.into_iter().filter_map(|version| maps.at(version)) {
-            for (id, properties) in states.pinned_states(&state.id, &state.properties) {
-                let canonical = BlockState {
-                    id: id.to_owned(),
-                    properties,
-                };
-                if !read.contains(&canonical) {
-                    read.push(canonical);
-                }
+        for canonical in versions
+            .into_iter()
+            .flat_map(|version| self.canonical_at(version, state))
+        {
+            if !read.contains(&canonical) {
+                read.push(canonical);
             }
         }
         read
     }
 
-    /// What `ask` answers of each canonical block `state` is read as, or `None` when they disagree
+    /// The canonical states `state` is read as at `version`: `state` on Java, and on Bedrock each
+    /// state [`VersionStates::canonical_states`] gives.
+    fn canonical_at(&self, version: &str, state: &BlockState) -> Vec<BlockState> {
+        let Edition::Bedrock = self.edition else {
+            return vec![state.clone()];
+        };
+        self.state_maps
+            .and_then(|maps| maps.at(version))
+            .map_or_else(Vec::new, |states| {
+                states
+                    .canonical_states(&state.id, &state.properties)
+                    .into_iter()
+                    .map(|(id, properties)| BlockState {
+                        id: id.to_owned(),
+                        properties,
+                    })
+                    .collect()
+            })
+    }
+
+    /// What `ask` answers of each canonical state `state` is read as, or `None` when they disagree
     /// or it is read as none.
     fn agreed_of<T: PartialEq>(
         &self,
@@ -707,40 +720,28 @@ impl<'a> PackView<'a> {
         said.all(|other| other == first).then_some(first)
     }
 
-    /// What `state` is to the connection rules at `version`, read as the canonical state of each
-    /// block it is written from there, or `None` when the version's tables do not declare it or
-    /// those blocks disagree.
+    /// What `state` is to the connection rules at `version`, read as its canonical states there,
+    /// or `None` when the version's tables do not declare it or those states disagree.
     fn joins_at(&self, version: &str, state: &BlockState) -> Option<Joins> {
-        let id = state.id.as_str();
-        let canonical: Vec<(&str, Cow<'_, IndexMap<String, String>>)> = match self.edition {
-            Edition::Java => {
-                let declared = self
+        let canonical = match self.edition {
+            Edition::Java
+                if self
                     .blocks
                     .ids_for(version)
-                    .is_none_or(|ids| contains(ids, id));
-                if declared {
-                    vec![(id, Cow::Borrowed(&state.properties))]
-                } else {
-                    Vec::new()
-                }
+                    .is_some_and(|ids| !contains(ids, &state.id)) =>
+            {
+                Vec::new()
             }
-            Edition::Bedrock => self
-                .state_maps?
-                .at(version)?
-                .pinned_states(id, &state.properties)
-                .into_iter()
-                .map(|(java, pinned)| (java, Cow::Owned(pinned)))
-                .collect(),
+            _ => self.canonical_at(version, state),
         };
         let mut joins = canonical
-            .into_iter()
-            .map(|(java, properties)| self.connections.joins(version, java, &properties));
+            .iter()
+            .map(|read| self.connections.joins(version, &read.id, &read.properties));
         let first = joins.next()??;
         joins.all(|other| other == Some(first)).then_some(first)
     }
 
-    /// What `version`'s tables say of whether `state` conducts, read on Bedrock as the canonical
-    /// state of each block its id is written from there.
+    /// What `version`'s tables say of whether `state` conducts, read as its canonical states there.
     fn conduction_at(&self, version: &str, state: &BlockState) -> Conduction {
         let id = state.id.as_str();
         if self.conductors.ids_at(version).is_none() {
@@ -758,18 +759,14 @@ impl<'a> PackView<'a> {
             Edition::Java if declared.is_none() && !self.conductors.describes(version, id) => {
                 Vec::new()
             }
-            Edition::Java => vec![(id, Some(state.properties.clone()))],
-            Edition::Bedrock => self
-                .state_maps
-                .and_then(|maps| maps.at(version))
-                .map(|states| states.canonical_states(id, &state.properties))
-                .unwrap_or_default(),
+            _ => self.canonical_at(version, state),
         };
         if canonical.is_empty() && declared == Some(false) {
             return Conduction::Undeclared;
         }
-        let mut answers = canonical.into_iter().map(|(java, full)| {
-            full.and_then(|full| self.conductors.conducts(version, java, &full))
+        let mut answers = canonical.iter().map(|read| {
+            self.conductors
+                .conducts(version, &read.id, &read.properties)
         });
         match answers.next().flatten() {
             Some(first) if answers.all(|other| other == Some(first)) => Conduction::Settled(first),

@@ -309,12 +309,13 @@ Editions §10.3](/spec/versioning-editions/#103-backend--data-tables)). A loweri
 pinned reads each thing the rules ask of a block, its kind, its sturdy faces, what its bottom covers
 and the faces dust joins among them, as every version of the edition that declares it agrees, and as
 nothing where they disagree, so a block they read as two kinds is nothing to the rules; without a
-pack nothing is derived. A Bedrock target reads its block as the canonical state of each block its
-state map names that takes the block's states, with the values the map pins there, so
-`oak_double_slab` is sturdy on every side, as `oak_slab[type=double]` is. Its writer maps the
-derived states as it maps every other. A block the pack cannot answer for is nothing to the rules:
-one no canonical block becomes, such as Bedrock's `border_block`, or one the canonical blocks it may
-be disagree on. Bedrock keeps a chest's pairing in its block entity rather than its states, and its
+pack nothing is derived. A Bedrock target reads each block as the canonical states its palette
+entry reads as ([Versioning and
+Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)): `oak_double_slab` is
+`oak_slab[type=double]`, sturdy on every face, and `oak_slab` with no `type` a bottom slab. Its
+writer maps the derived states as it maps every other. A block the pack cannot answer for is nothing
+to the rules: one no canonical block becomes, such as Bedrock's `border_block`, or one whose
+canonical states disagree. Bedrock keeps a chest's pairing in its block entity rather than its states, and its
 writer pairs the two halves there ([Entities §8.1](/spec/entities/#81-two-tiers)). A version whose
 state map keeps none of a block's sides, such as Bedrock's panes, fences and dust before 1.26.60,
 has the game work them out from the blocks beside it: a side the lowering derived loses nothing
