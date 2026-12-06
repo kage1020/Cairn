@@ -316,9 +316,11 @@ fn cells_leave_out_air_and_carry_properties_and_block_entities() {
                 "palette": [
                     {"id": "minecraft:air"},
                     {"id": "minecraft:oak_stairs", "properties": {"half": "bottom", "facing": "east"}},
-                    {"id": "minecraft:chest"}
+                    {"id": "minecraft:chest"},
+                    {"id": "minecraft:cave_air"},
+                    {"id": "minecraft:void_air"}
                 ],
-                "voxels": [1, 0, 0, 2],
+                "voxels": [1, 3, 4, 2],
                 "block_entities": [
                     {"pos": [1, 1, 0], "kind": "fields", "id": "minecraft:chest", "fields": {"b": 1, "a": 2}}
                 ]
