@@ -418,7 +418,6 @@ fn a_dropped_scope_refuses_the_run_ahead_of_a_floor_past_the_stamp() {
     }
 }
 
-/// The note a refusal on the floor of `s.nbt`'s stamp, java 1.21.4, ends with.
 const STAMP_NOTE: &str = "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, \
                           java 1.21.4, so its floors must admit that target";
 
@@ -464,6 +463,67 @@ fn a_floor_past_the_stamp_refuses_the_run_with_a_fix_it_takes_and_a_note_naming_
             "{floor}"
         );
     }
+}
+
+#[test]
+fn a_theme_floor_past_the_stamp_is_refused_with_the_same_fix_after_its_own_note() {
+    let source = STONE.replace("theme t:\n", "theme t:\n  requires version>=26.3\n");
+    let run = diff_blocks(&source, &java_structure(STONE));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!(
+            "a theme floor past the stamp refuses the run: {:?}",
+            run.outcome
+        );
+    };
+    assert_eq!(
+        reported(refusal, &source),
+        [
+            "error[E_VERSION_CAP]: s.crn:2:3: `theme t` requires version>=26.3 (target 1.21.4).",
+            "  `theme t` declares it, and every scope that binds the theme inherits it",
+            "  valid java targets: 26.3",
+            "  fix: lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
+            STAMP_NOTE,
+        ],
+    );
+}
+
+/// What `cairn diff-blocks` reports on stderr for `floor` over `STONE`, written at bedrock
+/// `written_at` and read back.
+fn bedrock_refusal(floor: &str, written_at: &str) -> Vec<String> {
+    let source = format!("@requires bedrock version>={floor}\n{STONE}");
+    let run = diff_blocks(&source, &written(STONE, Edition::Bedrock, written_at));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
+    };
+    reported(refusal, &source)
+}
+
+#[test]
+fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_the_floors_admit() {
+    assert_eq!(
+        bedrock_refusal("1.21.60", "1.21.40"),
+        [
+            "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.21.60 \
+             (target 1.21.40).",
+            "  valid bedrock targets: 1.21.60, 1.26.60",
+            "  fix: lower this floor to 1.21.40 or below, or save `s.mcstructure` at bedrock \
+             1.21.60",
+            "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
+             bedrock 1.21.40, so its floors must admit that target",
+        ],
+    );
+    // 1.26.60 saves the block version of 1.21.60, which reads it back.
+    assert_eq!(
+        bedrock_refusal("1.26.60", "1.26.60"),
+        [
+            "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.26.60 \
+             (target 1.21.60).",
+            "  valid bedrock targets: 1.26.60",
+            "  fix: lower this floor to 1.21.60 or below",
+            "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
+             bedrock 1.21.60, so its floors must admit that target",
+        ],
+    );
 }
 
 #[test]

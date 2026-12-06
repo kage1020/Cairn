@@ -19,7 +19,7 @@ use crate::build::run_level::{
 };
 use crate::build::scopes::built_scopes;
 use crate::data_version::{ResolvedTarget, resolve_target};
-use crate::import::DecodedStructure;
+use crate::import::{DecodedStructure, stamps_of_a_file_written_at};
 use crate::info::FailureDocument;
 
 /// The document `cairn diff-blocks --format json` prints for a lift it compares.
@@ -224,18 +224,24 @@ fn compared_target<'a>(
     }
 }
 
-/// `refusal` of the stamp of `structure` as `cairn diff-blocks` reports it: with a fix the command
-/// can take, since it takes no `--target`, and ending with a note naming the stamp.
+/// `refusal` of the stamp of `structure` as `cairn diff-blocks` reports it: an `E_VERSION_CAP` fix
+/// that edits the source or resaves the file, then a note naming the stamp.
 fn stamp_refusal(refusal: &Diagnostic, structure: &DecodedStructure) -> RunLevelMessage {
     let (file, stamp) = (&structure.file_name, &structure.stamp);
     let (edition, version) = (stamp.edition(), stamp.mc_version());
     let mut message = floor_refusal_message(refusal);
     if let Some(DiagnosticData::VersionCap { valid, .. }) = &refusal.data {
-        // `E_VERSION_CAP` ends with its fix, which pins another target.
+        // `E_VERSION_CAP`'s last note is its fix.
         message.notes.pop();
         let lower = format!("lower this floor to {version} or below");
-        message.notes.push(RunLevelNote::Fix(match valid.first() {
-            Some(lowest) => format!("{lower}, or save `{file}` at {edition} {lowest}"),
+        // A Bedrock file reads back stamped with any target that saves its block version.
+        let resave = valid.iter().find(|target| {
+            stamps_of_a_file_written_at(edition, target)
+                .iter()
+                .all(|stamped| valid.contains(stamped))
+        });
+        message.notes.push(RunLevelNote::Fix(match resave {
+            Some(target) => format!("{lower}, or save `{file}` at {edition} {target}"),
             None => lower,
         }));
     }

@@ -338,13 +338,16 @@ finding of FILE. FILE is then built, each structure it builds is checked by the 
 them, `W_INTENT_DEGRADED` among them. An error, a `@requires` floor no target declaring the blocks
 the build paints clears (`E_REQUIRES_CONFLICT`, [Versioning and
 Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)), a scope the build
-drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of ([Versioning and
-Editions](/spec/versioning-editions/)), or a structure the backend refuses refuses the comparison,
-in that order. The command takes no `--target`, so the refusal on the stamp's floor offers as its
-fix lowering the floor to the stamp, or saving STRUCTURE at the oldest shipped target the floor
-admits when there is one, and ends with a note naming the stamp. When STRUCTURE holds block entity
-data or entities, a note on stderr says they are not compared, in either format. A note there also
-gives, for each Bedrock block its state map has no canonical state for
+drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of or one naming no
+release ([Versioning and Editions](/spec/versioning-editions/)), or a structure the backend refuses
+refuses the comparison, in that order. The command takes no `--target`, so an `E_VERSION_CAP`
+refusal on the stamp's floor offers as its fix lowering the floor to the stamp or below, or saving
+STRUCTURE again at the oldest shipped target whose files read back stamped only with targets the
+floors admit, when there is one: a Bedrock file is stamped with one of the targets that save its
+block version ([§12.4](#124-import-stamping-and-pitfalls)), not always the one it was saved at. That
+refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note naming the stamp. When STRUCTURE
+holds block entity data or entities, a note on stderr says they are not compared, in either format.
+A note there also gives, for each Bedrock block its state map has no canonical state for
 ([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the block is
 compared as the import writes it, by its id alone.
 
@@ -406,8 +409,9 @@ differ from a command-line run:
   `uri` need not name a file.
 - The structure file is read from disk, as `cairn diff-blocks` reads STRUCTURE.
 
-What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, and
-`E_DECOMPILE_DIFF`, which the document carries as `code`. An argument the command cannot read, a
+What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, the notes on
+what it leaves out of the comparison or compares by id alone, and `E_DECOMPILE_DIFF`, which the
+document carries as `code`. An argument the command cannot read, a
 document the editor does not have open, a `structure` that names no local file, or a file the
 command cannot read as a structure file is answered with an `InvalidParams` error that says which. A
 run refused at the run level has no finding to put in the document, and no exit code to say it was

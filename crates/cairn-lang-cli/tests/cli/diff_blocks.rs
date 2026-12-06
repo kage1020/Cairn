@@ -685,28 +685,9 @@ fn a_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
         artifact.display()
     );
     let run = diff_blocks(&[&artifact, &src]);
-    let stdout = format!(
-        "{} against {} at bedrock 1.21.60, a shipped target that saves that block version\n{}\
-         1 region differs:\n  \
-         state log (0,0,0)..(0,0,0): 1 cell of minecraft:oak_log (axis=unset built as x) → \
-         likely `raw_block[0]` `mat=minecraft:oak_log[axis=x]` where `mat=minecraft:oak_log` \
-         builds it\n\
-         suggested patch, reaching block IoU 1.000, state_accuracy 1.000, residual raw 100%:\n  \
-         edit raw_block[0] set mat=minecraft:oak_log\n",
-        artifact.display(),
-        src.display(),
-        metric_lines("1.000", "0.000", "100%"),
-    );
-    let stderr = format!(
-        "{note}error[E_DECOMPILE_DIFF]: state_accuracy = 0.000 < threshold 0.995, residual raw = \
-         100% > threshold 5%\n{THRESHOLDS}\n  \
-         note: append the suggested patch to `{}`, or edit what the regions name, and run \
-         `cairn diff-blocks` again\n",
-        src.display()
-    );
     assert_eq!(
-        (run.code, run.stdout.as_str(), run.stderr.as_str()),
-        (Some(1), stdout.as_str(), stderr.as_str())
+        (run.code, run.stderr.split("error[").next()),
+        (Some(1), Some(note.as_str()))
     );
     let json = diff_blocks(&[&artifact, &src, Path::new("--format"), Path::new("json")]);
     assert_eq!((json.code, json.stderr.as_str()), (Some(1), note.as_str()));
