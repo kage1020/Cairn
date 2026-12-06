@@ -1,0 +1,277 @@
+//! A site's `place` rows name a def, a theme and the row each is placed beside, and each finding
+//! about one points at its value (`spec/lint` "Sites and placements").
+
+use cairn_lang_core::Edition;
+use cairn_lang_core::check::DiagnosticCode;
+use cairn_lang_core::resolve::resolve;
+
+use crate::common::ir;
+
+/// A note as the text it points at, when it points at any, and its message.
+type Note<'a> = (Option<&'a str>, String);
+
+/// Each finding of `source` resolved for `edition`, as its code, the text it points at, its
+/// primary and its notes.
+fn found(
+    source: &str,
+    edition: Option<Edition>,
+) -> Vec<(DiagnosticCode, &str, String, Vec<Note<'_>>)> {
+    resolve(&ir(source), edition)
+        .diagnostics
+        .into_iter()
+        .map(|d| {
+            let notes = d
+                .notes
+                .into_iter()
+                .map(|n| (n.span.map(|span| &source[span]), n.message))
+                .collect();
+            (d.code, &source[d.span.clone()], d.primary, notes)
+        })
+        .collect()
+}
+
+/// A module declaring theme `t` and def `d`, with site `v` holding `rows`.
+fn site(rows: &[&str]) -> String {
+    let mut source = "theme t:\n  slot f -> @stone\n\ndef d size=3x3:\n  floor mat_slot=f\n\n\
+                      site v:\n"
+        .to_owned();
+    for row in rows {
+        source.push_str("  ");
+        source.push_str(row);
+        source.push('\n');
+    }
+    source
+}
+
+/// The note a reference by `key=` to `target` carries at the row further down declaring it.
+fn declared_below(key: &str, target: &str) -> String {
+    format!(
+        "`{target}` is declared here, below the row with `{key}={target}`: a row is placed only \
+         beside one above it, so move this row above that one"
+    )
+}
+
+#[test]
+fn a_reference_to_a_row_further_down_is_noted_at_that_row_in_place_of_the_nearest_match() {
+    let later = "place id=tower use=d theme=t east_of=towers";
+    let source = site(&[
+        "place id=towers use=d theme=t at=origin",
+        "place id=shed use=d theme=t east_of=tower",
+        "place id=barn use=d theme=t north_of=tower",
+        later,
+    ]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "tower",
+                "`east_of=tower` in site `v` does not name a prior place id".to_owned(),
+                vec![(Some(later), declared_below("east_of", "tower"))],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "tower",
+                "`north_of=tower` in site `v` does not name a prior place id".to_owned(),
+                vec![(Some(later), declared_below("north_of", "tower"))],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_row_without_an_id_is_noted_at_the_row_further_down_as_well() {
+    let row = "place use=d theme=t east_of=tower";
+    let later = "place id=tower use=d theme=t at=origin";
+    let source = site(&[row, later]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::IncompletePlace,
+                row,
+                "`place` in site `v` is missing `id=`, so no placement is built for it".to_owned(),
+                vec![(
+                    None,
+                    "`id=` is the name every `east_of=` and `connect` refers to, and the name \
+                     this placement's `.nbt` is written under — the compiler has no name to \
+                     invent for it"
+                        .to_owned(),
+                )],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "tower",
+                "`east_of=tower` in site `v` does not name a prior place id".to_owned(),
+                vec![(Some(later), declared_below("east_of", "tower"))],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_reference_to_a_row_refused_for_its_id_further_down_is_noted_at_that_row() {
+    let later = "place id=\"sub/hut\" use=d theme=t east_of=anchor";
+    let source = site(&[
+        "place id=anchor use=d theme=t at=origin",
+        "place id=b use=d theme=t east_of=\"sub/hut\"",
+        later,
+    ]);
+    let found = found(&source, None);
+    let codes: Vec<(DiagnosticCode, &str)> =
+        found.iter().map(|(code, at, ..)| (*code, *at)).collect();
+    assert_eq!(
+        codes,
+        [
+            (DiagnosticCode::UnresolvedPlaceRef, "\"sub/hut\""),
+            (DiagnosticCode::InvalidPlaceId, later),
+        ],
+    );
+    assert_eq!(
+        found[0].3,
+        [(Some(later), declared_below("east_of", "sub/hut"))],
+    );
+}
+
+#[test]
+fn a_reference_no_row_further_down_declares_carries_only_the_nearest_match() {
+    let source = site(&[
+        "place id=anchor use=d theme=t at=origin",
+        "place id=shed use=d theme=t east_of=ancher",
+        "place id=barn use=d theme=t north_of=xyzxyz",
+    ]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "ancher",
+                "`east_of=ancher` in site `v` does not name a prior place id".to_owned(),
+                vec![(None, "did you mean `anchor`?".to_owned())],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "xyzxyz",
+                "`north_of=xyzxyz` in site `v` does not name a prior place id".to_owned(),
+                vec![],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_reference_closing_a_cycle_carries_only_the_nearest_match() {
+    let source = site(&[
+        "place id=anchor use=d theme=t at=origin",
+        "place id=kiln use=d theme=t east_of=well",
+        "place id=well use=d theme=t north_of=kiln",
+        "place id=gate use=d theme=t east_of=yard",
+        "place id=yard use=d theme=t east_of=pier",
+        "place id=pier use=d theme=t north_of=gate",
+        "place id=forge use=d theme=t east_of=forge",
+        "place id=forge use=d theme=t at=origin",
+    ]);
+    let unresolved = |target: &'static str| {
+        (
+            DiagnosticCode::UnresolvedPlaceRef,
+            target,
+            format!("`east_of={target}` in site `v` does not name a prior place id"),
+            Vec::new(),
+        )
+    };
+    assert_eq!(
+        found(&source, None),
+        [
+            unresolved("well"),
+            unresolved("yard"),
+            unresolved("pier"),
+            unresolved("forge"),
+            (
+                DiagnosticCode::DuplicatePlaceId,
+                "place id=forge use=d theme=t at=origin",
+                "duplicate `id=forge` in site `v`".to_owned(),
+                vec![(
+                    Some("place id=forge use=d theme=t east_of=forge"),
+                    "first declared here".to_owned(),
+                )],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_cycle_further_on_leaves_the_note_on_a_row_outside_it() {
+    let later = "place id=kiln use=d theme=t east_of=well";
+    let source = site(&[
+        "place id=anchor use=d theme=t at=origin",
+        "place id=shed use=d theme=t east_of=kiln",
+        later,
+        "place id=well use=d theme=t north_of=kiln",
+    ]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "kiln",
+                "`east_of=kiln` in site `v` does not name a prior place id".to_owned(),
+                vec![(Some(later), declared_below("east_of", "kiln"))],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "well",
+                "`east_of=well` in site `v` does not name a prior place id".to_owned(),
+                vec![],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_use_or_theme_naming_nothing_is_unresolved_at_its_value() {
+    let source = site(&[
+        "place id=a use=d at=origin theme=t",
+        "place id=b use=d east_of=a theme=zzzzzz",
+        "place id=c use=qqqqqq east_of=a theme=t",
+    ]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedThemeRef,
+                "zzzzzz",
+                "`theme=zzzzzz` is not a declared theme".to_owned(),
+                vec![],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "qqqqqq",
+                "`use=qqqqqq` references an unknown def".to_owned(),
+                vec![],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_theme_a_pin_rebinds_is_noticed_at_its_value() {
+    let source = site(&["place id=a use=d theme=t_java at=origin"]);
+    let rebound: Vec<(DiagnosticCode, &str)> = found(&source, Some(Edition::Java))
+        .into_iter()
+        .map(|(code, at, _, _)| (code, at))
+        .collect();
+    assert_eq!(rebound, [(DiagnosticCode::ThemeVariantRebound, "t_java")]);
+}
+
+#[test]
+fn a_theme_with_no_variant_for_the_pin_is_refused_at_its_value() {
+    let source = site(&["place id=a use=d theme=shop at=origin"]).replace(
+        "\ndef d",
+        "\ntheme shop_bedrock:\n  slot f -> @stone\n\ndef d",
+    );
+    let missing: Vec<(DiagnosticCode, &str)> = found(&source, Some(Edition::Java))
+        .into_iter()
+        .map(|(code, at, _, _)| (code, at))
+        .collect();
+    assert_eq!(missing, [(DiagnosticCode::ThemeVariantMissing, "shop")]);
+}

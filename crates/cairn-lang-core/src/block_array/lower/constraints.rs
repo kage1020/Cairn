@@ -79,14 +79,18 @@ impl<'a> Grid<'a> {
 
     /// `cell` as a member's `at=` names it, counted from the interior's corner.
     pub(super) fn named(&self, cell: Cell) -> String {
-        let inward = i64::from(self.overhang);
-        format!(
-            "{},{},{}",
-            i64::from(cell.0) - inward,
-            cell.1,
-            i64::from(cell.2) - inward
+        at_text(
+            (i64::from(cell.0), i64::from(cell.1), i64::from(cell.2)),
+            self.overhang,
         )
     }
+}
+
+/// The cell `(x, y, z)` of an array whose interior starts `overhang` cells in along x and z, as an
+/// `at=` on a line directly in its body writes it (`spec/lint` "Naming a cell").
+pub(super) fn at_text((x, y, z): (i64, i64, i64), overhang: u32) -> String {
+    let inward = i64::from(overhang);
+    format!("{},{y},{}", x - inward, z - inward)
 }
 
 /// One block a check fails on: its state and cell, and the state of the cell it fails against.

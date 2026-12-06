@@ -231,7 +231,7 @@ A canonical token absorbs five patterns. The resolution table's structure is in
 | Rename 1:1 | `@chain` (Java 26.3's `iron_chain`) | Auto-resolve per target. |
 | Split 1:N | `@cauldron[fluid=water]` → `water_cauldron` | Separate by meaning token. |
 | Merge N:1 | `@stone_bricks` (Bedrock 1.21.0's `stonebrick[stone_brick_type=default]`) | Resolve per target. |
-| New | `@pale_oak_planks` | Refused below the first target that declares it. |
+| New | `@pale_oak_planks` | Refused below the first target that writes it. |
 | Deleted | Absent in the target version | Hard error plus alternatives. |
 
 A canonical token is written as `minecraft:<token>` and checked against the pinned target
@@ -274,9 +274,9 @@ with the ID it writes ([Versioning and Editions](/spec/versioning-editions/#the-
 
 No floor is inferred for a new block: `@pale_oak_planks` with no `@requires` checks clean on Java
 1.21.4 and is `E_UNKNOWN_ID` on a target that lacks it, naming 1.21.4 as the first target that
-declares it, and `cairn info` starts Java's inferred range there ([Versioning and
+writes it, and `cairn info` starts Java's inferred range there ([Versioning and
 Editions](/spec/versioning-editions/#the-inferred-range-row)). A deleted id is `E_UNKNOWN_ID`,
-naming the last target that declares it, and ends the inferred range there, so a floor above that
+naming the last target that writes it, and ends the inferred range there, so a floor above that
 target that some target meets is `E_REQUIRES_CONFLICT`; an id no version declares names the nearest
 block the target has when one is near enough.
 

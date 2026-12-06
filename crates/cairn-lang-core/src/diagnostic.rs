@@ -481,17 +481,17 @@ pub enum DiagnosticData {
         #[serde(skip_serializing_if = "Option::is_none")]
         token: Option<String>,
         /// Nearest id the target does declare, when one is within the suggestion cap, no other
-        /// version of the edition declares the id, and the id is not a block only the other
-        /// edition has.
+        /// version of the edition writes the id, and the id is not a block only the other edition
+        /// has.
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion: Option<String>,
         /// Ids the pack's alias table declares for the same block: facts, unlike `suggestion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
-        /// The first version of the edition after the target that declares the id.
+        /// The first version of the edition after the target that writes the id.
         #[serde(skip_serializing_if = "Option::is_none")]
         since: Option<String>,
-        /// The last version of the edition before the target that declares the id.
+        /// The last version of the edition before the target that writes the id.
         #[serde(skip_serializing_if = "Option::is_none")]
         until: Option<String>,
         /// The other edition, when the id is a block only it has, as
@@ -533,7 +533,8 @@ pub enum DiagnosticData {
         reason: String,
         /// The block's properties, or the property's values, at the target.
         valid: Vec<String>,
-        /// `literal` for a state literal, `derived` for a state lowering wrote.
+        /// `literal` for a state literal, `argument` for a state a member's own `key=` wrote, such
+        /// as a `note_block`'s `instrument=`, or `derived` for a state lowering wrote.
         origin: String,
         /// The nearest of `valid`, when one is within the suggestion cap.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -678,16 +679,16 @@ pub(crate) fn drop_repeats_within(diagnostics: &mut Vec<Diagnostic>, lines: &[Sp
     });
 }
 
-/// Point each finding on a member line an `edit` selected at the edits that changed the member,
-/// since what the finding quotes may be an edit's and not the line's; `edited` pairs each such
-/// line with its edit's.
+/// Point each finding on a member line an `edit` set a key on at the edits that set one, since
+/// what the finding quotes may be an edit's and not the line's; `edited` pairs each such line with
+/// its edit's.
 pub(crate) fn note_edits(diagnostics: &mut [Diagnostic], edited: &[(Span, Span)]) {
     for d in diagnostics {
         for (line, edit) in edited {
             if *line == d.span {
                 d.notes.push(DiagnosticNote {
                     span: Some(edit.clone()),
-                    message: "this edit changes this member".to_owned(),
+                    message: "this edit sets a key of this member".to_owned(),
                 });
             }
         }
