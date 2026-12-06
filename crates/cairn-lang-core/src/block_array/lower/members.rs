@@ -7,7 +7,7 @@ use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
 use crate::resolve::{ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{
-    diag_deferred_member_reason, diag_invalid_member, member_or_slot_span,
+    diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
 };
 use crate::block_array::material::{
     IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_id,
@@ -68,6 +68,15 @@ impl StructCtx<'_> {
             .get(&member.span.start)
             .copied()
             .unwrap_or(Repeat::ONCE)
+    }
+
+    /// The note on a `noun` some cell of which lies outside the block array, giving its size.
+    pub(super) fn array_note(&self, noun: &str) -> String {
+        format!(
+            "the struct's block array is {}x{}x{} cells, its `size=` footprint with any overhang \
+             around it; move the {noun} so that every cell of it lies inside",
+            self.dims.x, self.dims.y, self.dims.z,
+        )
     }
 
     /// The cells over the body's `size=` footprint from row `low` to row `high`.
@@ -302,12 +311,12 @@ pub(super) fn flatten_members<'a>(
                 if matches!(child.role, MemberRole::Level) {
                     continue;
                 }
-                if let Some(reason) = level_offset_role_defer(&child.role, y_offset) {
+                if let Some((reason, note)) = level_offset_role_defer(&child.role, y_offset) {
                     // A roof's own line is read first, so the deferral hides none of its faults.
                     let refused = matches!(child.role, MemberRole::Roof)
                         && roof_line_refused(child, diagnostics);
                     if !refused {
-                        diagnostics.push(diag_deferred_member_reason(child, reason));
+                        diagnostics.push(diag_deferred_member_noted(child, reason, note));
                     }
                     continue;
                 }
@@ -361,16 +370,28 @@ fn push_painted<'a>(
     }
 }
 
-/// Why a role has no lowering at a non-zero `level y=`, or `None` when it lowers at any offset.
+/// Why a role has no lowering at a non-zero `level y=` and how to build it instead, or `None` when
+/// it lowers at any offset.
 ///
 /// Every role is spelled out, as in [`member_disposition`].
-fn level_offset_role_defer(role: &MemberRole, y_offset: u32) -> Option<&'static str> {
+fn level_offset_role_defer(
+    role: &MemberRole,
+    y_offset: u32,
+) -> Option<(&'static str, &'static str)> {
     if y_offset == 0 {
         return None;
     }
     match role {
-        MemberRole::Floor => Some("level-scoped `floor` is not yet supported"),
-        MemberRole::Roof => Some("level-scoped `roof` is not yet supported"),
+        MemberRole::Floor => Some((
+            "level-scoped `floor` is not yet supported",
+            "a `floor` under a raised `level` is reserved for a later extension; lay it with a \
+             `fill` across the `level`'s base row",
+        )),
+        MemberRole::Roof => Some((
+            "level-scoped `roof` is not yet supported",
+            "a `roof` under a raised `level` is reserved for a later extension; write the `roof` \
+             in the body, where it seats on the tallest walls, those under a `level` included",
+        )),
         // A level-scoped `circuit` region is not shifted: its recogniser takes no `y_offset`.
         MemberRole::Walls
         | MemberRole::Fill
@@ -441,9 +462,37 @@ impl MemberState {
     }
 }
 
+/// The line a slot's refusal names as reading the slot.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SlotReader<'a> {
+    /// The member's own line.
+    Line,
+    /// A `fill` of the furniture library's def of this name, which is no line of the file.
+    Library(&'a str),
+}
+
 /// Resolve a member's `mat_slot=` binding into a [`MemberState`], with each finding it raises.
 pub(super) fn resolve_member_state(
     member: &Member,
+    scope: Option<&ScopeResolution>,
+    registry: Option<&dyn TargetRegistry>,
+    diagnostics: &mut Vec<Diagnostic>,
+    theme_missing: bool,
+) -> MemberState {
+    resolve_slot_state(
+        member,
+        SlotReader::Line,
+        scope,
+        registry,
+        diagnostics,
+        theme_missing,
+    )
+}
+
+/// [`resolve_member_state`], its findings naming `reader` as the line that reads the slot.
+pub(super) fn resolve_slot_state(
+    member: &Member,
+    reader: SlotReader<'_>,
     scope: Option<&ScopeResolution>,
     registry: Option<&dyn TargetRegistry>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -455,13 +504,14 @@ pub(super) fn resolve_member_state(
     let Some(binding) = scope.and_then(|scope| scope.members.get(&member.span.start)) else {
         return MemberState::Unbound;
     };
-    // INVARIANT(upstream-diagnosed): every reason `slot_value` is `None` is reported on the same
-    // diagnostic stream; `ResolvedMemberBinding::slot_value` names who reports each.
+    // INVARIANT(upstream-diagnosed): the resolver reports every reason `slot_value` is `None` but
+    // a slot only a sibling variant binds, which `softened_fallback` reports for a member built
+    // from a default block.
     let Some(slot_value) = binding.slot_value.as_ref() else {
         return MemberState::Unbound;
     };
     if member_form(&slot_value.value).is_some() {
-        diagnostics.push(diag_member_form_bound(member, slot_value));
+        diagnostics.push(diag_member_form_bound(member, reader, slot_value));
         return MemberState::Unbound;
     }
     let unbound = match resolve_block_state(slot_value, registry) {
@@ -503,21 +553,32 @@ pub(super) fn resolve_member_state(
 }
 
 /// The `E_INVALID_MEMBER` on a member other than a `hologram` whose slot binds a member form.
-fn diag_member_form_bound(member: &Member, slot_value: &ValueWithSpan) -> Diagnostic {
+fn diag_member_form_bound(
+    member: &Member,
+    reader: SlotReader<'_>,
+    slot_value: &ValueWithSpan,
+) -> Diagnostic {
     let keyword = member.role.keyword();
     let slot = member.read_slot().unwrap_or_default();
-    let mut diagnostic = diag_invalid_member(
-        member,
-        format!(
-            "{keyword} `mat_slot={slot}` binds the member form `{}`, which only a `hologram` is \
-             built as",
-            form_word(&slot_value.value),
+    let form = form_word(&slot_value.value);
+    let bind = format!("bind `{slot}` to a block, as `slot {slot} -> @oak_planks`");
+    let (primary, note) = match reader {
+        SlotReader::Line => (
+            format!(
+                "{keyword} `mat_slot={slot}` binds the member form `{form}`, which only a \
+                 `hologram` is built as"
+            ),
+            format!("{bind}, or give the {keyword} a slot that binds one"),
         ),
-        vec![format!(
-            "bind `{slot}` to a block, as `slot {slot} -> @oak_planks`, or give the {keyword} a \
-             slot that binds one"
-        )],
-    );
+        SlotReader::Library(def) => (
+            format!(
+                "slot `{slot}`, which the furniture library's `{def}` builds a block from, binds \
+                 the member form `{form}`, which only a `hologram` is built as"
+            ),
+            format!("{bind}, or drop the row so the library's own theme binds it"),
+        ),
+    };
+    let mut diagnostic = diag_invalid_member(member, primary, vec![note]);
     diagnostic.span = member_or_slot_span(member, slot_value);
     diagnostic
 }

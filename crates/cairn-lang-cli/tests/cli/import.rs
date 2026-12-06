@@ -9,7 +9,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 
 use crate::common::{
-    Run, cairn_argv, compile, example_in_tempdir, folds_case, nbt_body, write_source,
+    Run, cairn_argv, compile, entries, example_in_tempdir, folds_case, nbt_body, write_source,
 };
 
 /// The warning every import prints first.
@@ -43,22 +43,6 @@ fn stamped(edition: &str, target: &str, reason: &str, written: &Path) -> String 
          --target {target}` builds it",
         written.display()
     )
-}
-
-/// Every entry of `dir`, sorted.
-fn entries(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .expect("the directory reads")
-        .map(|entry| {
-            entry
-                .expect("an entry reads")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names
 }
 
 #[test]
@@ -285,6 +269,38 @@ fn a_structure_file_is_named_by_its_extension_in_any_case() {
             "# imported from `COTTAGE.NBT`, a Java structure file saved at DataVersion 4189 \
              (1.21.4)"
         )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_source_that_cannot_be_staged_leaves_no_directory_made_for_it() {
+    let (tmp, artifact) = built("cottage.crn", "java", "1.21.4", "cottage.nbt");
+    let before = entries(tmp.path());
+    // A name a directory takes, whose scratch file's name, four bytes longer, is past the limit.
+    let name = format!("{}.crn", "c".repeat(251));
+    let written = tmp.path().join("lifted").join("raw").join(&name);
+
+    let run = import(&[&artifact, Path::new("--out"), &written]);
+
+    assert_eq!(entries(tmp.path()), before, "stderr={}", run.stderr);
+    let scratch = written.with_file_name(format!("{name}.tmp"));
+    let reason = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp.path().join(format!("{name}.tmp")))
+        .expect_err("the scratch file's name is too long");
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error: creating scratch file `{}` for source `{}`: {reason}\n",
+                scratch.display(),
+                written.display(),
+            )
+        ),
     );
 }
 

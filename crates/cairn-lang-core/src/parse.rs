@@ -3,27 +3,41 @@
 //! A body's `requires` lines leave the body, lifted onto the `def` or `theme` that carries them.
 
 use crate::ast::{
-    Arg, DottedRef, Expr, Header, Item, MemberRequires, Module, NamedOperand, RawRequirement,
-    RawVersion, Statement, ThemeRule, TruthRow, Value, ValueKind,
+    Arg, AssertKind, BodyLevel, DottedRef, Expr, Header, Item, ItemKind, MemberRequires, Module,
+    NamedOperand, NonMemberKeyword, RawRequirement, RawVersion, Statement, ThemeRule, TruthRow,
+    Value, ValueKind,
 };
 use crate::calver::future_version_note;
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition::Edition;
 use crate::error::{IntContext, LexError, ParseError, Position};
-use crate::lex::{Lexed, Token, TokenKind, lex, lex_deferring};
+use crate::lex::{Lexed, Token, TokenKind, is_ident, lex, lex_deferring};
 use crate::lines::LineStarts;
 use crate::logic_library::{CallSignature, LogicPrimitive, Notation, StageCount, infix_rank_above};
 use crate::prose::{and_list, or_list};
 use crate::suggest::{did_you_mean, nearest_match};
 use crate::version::parse_requirement;
 use indexmap::IndexSet;
+use std::num::NonZeroU32;
 
 mod edit;
 
 pub use edit::{EDIT, SET};
 
 /// The word that introduces a version floor, after `@` or at the start of a body line.
-const REQUIRES: &str = "requires";
+const REQUIRES: &str = NonMemberKeyword::Requires.keyword();
+
+/// The word that opens a `logic` line.
+const LOGIC: &str = NonMemberKeyword::Logic.keyword();
+
+/// The word that opens an `assert` line.
+const ASSERT: &str = NonMemberKeyword::Assert.keyword();
+
+/// The word between an `always` property's two signals.
+const EVENTUALLY: &str = "eventually";
+
+/// The word before an `always` property's bound.
+const WITHIN: &str = "within";
 
 /// The word after `@` that opens an edition guard inside a body.
 const EDITION: &str = "edition";
@@ -73,72 +87,73 @@ fn quoted(names: &[&str], suffix: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether the body being parsed may carry `requires version>=X` lines, and what to say when it
-/// may not. A refusing body refuses only a line that reads as a floor.
+/// Where the body being parsed stands, which decides whether it may carry a `requires
+/// version>=X` floor and what to say when it may not. A refusing body refuses only a line that
+/// reads as a floor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RequiresPolicy {
-    /// A `def` or `theme` body: lift the line onto the item, whatever follows the word.
-    Accepted,
-    /// A `struct` or `site` body, whose floor is the file's `@requires`.
-    NotAPart,
-    /// A member's indented children inside a `def`; the repair is one dedent.
-    MemberOfAPart,
-    /// A member's indented children inside a `struct` or `site`.
-    MemberOfTheBuild,
-    /// The lines under an `@edition` guard inside a `def`.
-    GuardOfAPart,
-    /// The lines under an `@edition` guard inside a `struct` or `site`.
-    GuardOfTheBuild,
+struct RequiresPolicy {
+    kind: ItemKind,
+    level: BodyLevel,
 }
 
 impl RequiresPolicy {
-    /// The refusal for a floor written where this policy holds, or `None` where one may stand.
-    fn refusal(self) -> Option<&'static str> {
-        match self {
-            Self::Accepted => None,
-            Self::NotAPart => Some(
-                "a `struct` or a `site` may not declare `requires version>=X`: it is the build \
-                 rather than a part of one, so the floor on it is the whole file's and is \
-                 written `@requires version>=X` at the top of the file",
-            ),
-            Self::MemberOfAPart => Some(
-                "a member may not declare `requires version>=X`: the floor belongs to the whole \
-                 part, so it goes at the `def` body's own level",
-            ),
-            Self::MemberOfTheBuild => Some(
-                "a member may not declare `requires version>=X`, and neither may the `struct` \
-                 or `site` it is in: that is the build rather than a part of one, so the floor \
-                 is the whole file's and is written `@requires version>=X` at the top of the file",
-            ),
-            Self::GuardOfAPart => Some(
-                "an `@edition` guard may not hold `requires version>=X`: the floor belongs to the \
-                 whole part on every edition, so it goes at the `def` body's own level",
-            ),
-            Self::GuardOfTheBuild => Some(
-                "an `@edition` guard may not hold `requires version>=X`, and neither may the \
-                 `struct` or `site` it is in: the floor is the whole file's and is written \
-                 `@requires version>=X` at the top of the file",
-            ),
+    /// The policy of the body of an item of `kind`, at its own level.
+    const fn of(kind: ItemKind) -> Self {
+        Self {
+            kind,
+            level: BodyLevel::Own,
         }
     }
 
-    /// The policy for the indented children of a member in this body.
-    fn for_children(self) -> Self {
-        match self {
-            Self::Accepted | Self::MemberOfAPart | Self::GuardOfAPart => Self::MemberOfAPart,
-            Self::NotAPart | Self::MemberOfTheBuild | Self::GuardOfTheBuild => {
-                Self::MemberOfTheBuild
+    /// The refusal for a floor written where this policy holds, or `None` where one may stand.
+    const fn refusal(self) -> Option<&'static str> {
+        if NonMemberKeyword::Requires.stands_in(self.kind, self.level) {
+            return None;
+        }
+        let part = matches!(self.kind, ItemKind::Def | ItemKind::Theme);
+        Some(match (self.level, part) {
+            (BodyLevel::Own, _) => {
+                "a `struct` or a `site` may not declare `requires version>=X`: it is the build \
+                 rather than a part of one, so the floor on it is the whole file's and is \
+                 written `@requires version>=X` at the top of the file"
             }
+            (BodyLevel::UnderMember, true) => {
+                "a member may not declare `requires version>=X`: the floor belongs to the whole \
+                 part, so it goes at the `def` body's own level"
+            }
+            (BodyLevel::UnderMember, false) => {
+                "a member may not declare `requires version>=X`, and neither may the `struct` \
+                 or `site` it is in: that is the build rather than a part of one, so the floor \
+                 is the whole file's and is written `@requires version>=X` at the top of the file"
+            }
+            (BodyLevel::UnderGuard, true) => {
+                "an `@edition` guard may not hold `requires version>=X`: the floor belongs to the \
+                 whole part on every edition, so it goes at the `def` body's own level"
+            }
+            (BodyLevel::UnderGuard, false) => {
+                "an `@edition` guard may not hold `requires version>=X`, and neither may the \
+                 `struct` or `site` it is in: the floor is the whole file's and is written \
+                 `@requires version>=X` at the top of the file"
+            }
+        })
+    }
+
+    /// The policy for the indented children of a member in this body.
+    const fn for_children(self) -> Self {
+        Self {
+            level: match self.level {
+                BodyLevel::UnderGuard => BodyLevel::UnderGuard,
+                BodyLevel::Own | BodyLevel::UnderMember => BodyLevel::UnderMember,
+            },
+            ..self
         }
     }
 
     /// The policy for the lines under an `@edition` guard in this body.
-    fn for_guard(self) -> Self {
-        match self {
-            Self::Accepted | Self::MemberOfAPart | Self::GuardOfAPart => Self::GuardOfAPart,
-            Self::NotAPart | Self::MemberOfTheBuild | Self::GuardOfTheBuild => {
-                Self::GuardOfTheBuild
-            }
+    const fn for_guard(self) -> Self {
+        Self {
+            level: BodyLevel::UnderGuard,
+            ..self
         }
     }
 }
@@ -148,7 +163,7 @@ const FILE_DIRECTIVES: [&str; 3] = ["cairn", REQUIRES, "intended_targets"];
 
 /// The refusal for `@name` written inside a body whose policy is `policy`.
 fn not_a_guard(name: &str, policy: RequiresPolicy) -> String {
-    if name == REQUIRES && policy == RequiresPolicy::Accepted {
+    if name == REQUIRES && policy.refusal().is_none() {
         "a `def` or `theme` body's floor is written `requires version>=X`, without the `@`: \
          inside a body, `@` opens only an `@edition` guard"
             .into()
@@ -212,17 +227,22 @@ pub fn parse(source: &str) -> Result<Module, ParseError> {
     } = lex_deferring(source);
     let mut parser = Parser::new(source, &tokens);
     let parsed = parser.parse_module();
+    let failed_on = parsed.as_ref().err().map(|err| err.position().line);
+    let raw_lines = std::cell::OnceCell::new();
     // No line past the parse failure was read, so its keyword and place say whether it is raw.
     let unread_raw_value = |token: usize| {
-        parsed.as_ref().is_err_and(|err| {
-            tokens[token].position.line > err.position().line && on_raw_value_line(&tokens, token)
-        })
+        let line = tokens[token].position.line;
+        failed_on.is_some_and(|failed| line > failed)
+            && raw_lines
+                .get_or_init(|| raw_value_lines(&tokens))
+                .binary_search(&line)
+                .is_ok()
     };
     let taken = |token: usize| {
         !source[tokens[token].span.clone()]
             .chars()
             .any(|c| c.is_whitespace() && c != ' ')
-            && (parser.raw_values.iter().any(|raw| raw.contains(&token)) || unread_raw_value(token))
+            && (parser.took_raw(token) || unread_raw_value(token))
     };
     if let Some(stray) = deferred.into_iter().find(|d| !taken(d.token)) {
         return Err(stray.error.into());
@@ -233,48 +253,60 @@ pub fn parse(source: &str) -> Result<Module, ParseError> {
     parsed
 }
 
-/// Whether the line holding `tokens[token]` is one the parser reads a raw value from: an `@cairn`
-/// or `@requires` header, or a `requires` line at the top of a `def` or `theme` body.
-fn on_raw_value_line(tokens: &[Token], token: usize) -> bool {
-    let start = tokens[..token]
-        .iter()
-        .rposition(|t| matches!(t.kind, TokenKind::Newline))
-        .map_or(0, |newline| newline + 1);
+/// The lines the parser reads a raw value from, in order: each `@cairn` or `@requires` header, and
+/// each `requires` line at a `def` or `theme` body's own level.
+fn raw_value_lines(tokens: &[Token]) -> Vec<NonZeroU32> {
+    let mut lines = Vec::new();
     let mut depth = 0_i32;
     let mut headers_only = true;
     let mut in_part = false;
     let mut opening = true;
-    let mut first = None;
-    for (index, t) in tokens[..token].iter().enumerate() {
-        match &t.kind {
+    for (index, token) in tokens.iter().enumerate() {
+        match &token.kind {
             TokenKind::Indent => depth += 1,
             TokenKind::Dedent => depth -= 1,
             TokenKind::Newline => opening = true,
             _ if !opening => {}
-            _ if index >= start => {
-                first = Some(index);
-                break;
-            }
             kind => {
                 opening = false;
+                let raw = match kind {
+                    TokenKind::At => {
+                        headers_only
+                            && depth == 0
+                            && is_ident_in(
+                                tokens.get(index + 1).map(|t| &t.kind),
+                                &["cairn", REQUIRES],
+                            )
+                    }
+                    kind => in_part && depth == 1 && is_ident_in(Some(kind), &[REQUIRES]),
+                };
+                if raw {
+                    lines.push(token.position.line);
+                }
                 headers_only &= depth == 0 && matches!(kind, TokenKind::At);
                 if depth == 0 {
-                    in_part = is_ident_in(Some(kind), &["def", "theme"]);
+                    in_part = ItemKind::ALL.into_iter().any(|item| {
+                        NonMemberKeyword::Requires.stands_in(item, BodyLevel::Own)
+                            && is_ident_in(Some(kind), &[item.keyword()])
+                    });
                 }
             }
         }
     }
-    let Some(first) = first else {
-        return false;
-    };
-    match &tokens[first].kind {
-        TokenKind::At => {
-            headers_only
-                && depth == 0
-                && is_ident_in(tokens.get(first + 1).map(|t| &t.kind), &["cairn", REQUIRES])
-        }
-        kind => in_part && depth == 1 && is_ident_in(Some(kind), &[REQUIRES]),
-    }
+    lines
+}
+
+/// Whether `kind` can be a block id's namespace or path: a name, `true` and `false` included.
+fn is_block_id_half(kind: &TokenKind) -> bool {
+    matches!(kind, TokenKind::Ident(_) | TokenKind::Bool(_))
+}
+
+/// Whether `kind` ends a line or opens or closes an indented body.
+fn is_layout(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent
+    )
 }
 
 /// Whether `kind` is an identifier spelled as one of `names`.
@@ -283,7 +315,7 @@ fn is_ident_in(kind: Option<&TokenKind>, names: &[&str]) -> bool {
 }
 
 /// Render a parse failure as an `E_PARSE` [`Diagnostic`] running to the end of its line, with a
-/// note when the `@cairn` header names a later or unreadable version.
+/// note when the `@cairn` header names a version later than this build.
 #[must_use]
 pub fn diagnose_parse_failure(source: &str, lines: &LineStarts, err: &ParseError) -> Diagnostic {
     let start = lines.offset_of(source, err.position());
@@ -328,6 +360,7 @@ struct Parser<'a> {
     /// Open value / expression levels, bounded by [`MAX_NESTING_DEPTH`].
     depth: usize,
     /// Token ranges taken whole as a raw directive value, where a [`TokenKind::Unlexed`] is text.
+    /// They stand in token order and never overlap, which [`Self::took_raw`]'s search relies on.
     raw_values: Vec<std::ops::Range<usize>>,
     /// Whether the body being parsed is an `@edition` guard's own.
     in_guard: bool,
@@ -343,6 +376,14 @@ impl<'a> Parser<'a> {
             raw_values: Vec::new(),
             in_guard: false,
         }
+    }
+
+    /// Whether `token` falls in a range of [`Self::raw_values`].
+    fn took_raw(&self, token: usize) -> bool {
+        let next = self.raw_values.partition_point(|raw| raw.end <= token);
+        self.raw_values
+            .get(next)
+            .is_some_and(|raw| raw.contains(&token))
     }
 
     /// Run `descend` one level deeper, refusing past [`MAX_NESTING_DEPTH`]. Every recursive step
@@ -519,7 +560,7 @@ impl<'a> Parser<'a> {
             self.advance();
             let mut rules = Vec::new();
             while !self.peek_is(&TokenKind::Dedent) && !self.at_eof() {
-                if let Some(line) = self.requires_line_here(RequiresPolicy::Accepted)? {
+                if let Some(line) = self.requires_line_here(RequiresPolicy::of(ItemKind::Theme))? {
                     requires.push(line);
                     continue;
                 }
@@ -532,7 +573,7 @@ impl<'a> Parser<'a> {
                         message: if name == EDITION {
                             GUARD_IN_A_THEME.into()
                         } else {
-                            not_a_guard(&name, RequiresPolicy::Accepted)
+                            not_a_guard(&name, RequiresPolicy::of(ItemKind::Theme))
                         },
                     });
                 }
@@ -586,21 +627,19 @@ impl<'a> Parser<'a> {
                 span,
             });
         }
-        // Selector form: KEYWORD ('[' attrs ']')+ '->' key=value (key=value)*
-        let attrs = if self.peek_is(&TokenKind::LBracket) {
-            let mut attrs = Vec::new();
-            while self.peek_is(&TokenKind::LBracket) {
-                self.advance();
-                attrs.extend(self.parse_arg_list_until(&TokenKind::RBracket)?);
-                self.expect(&TokenKind::RBracket)?;
-            }
-            attrs
-        } else {
+        if kw == edit::EDIT {
+            return Err(ParseError::Syntax {
+                position,
+                message: edit::EDIT_IN_A_BODY.into(),
+            });
+        }
+        if !self.peek_is(&TokenKind::LBracket) {
             return Err(ParseError::Syntax {
                 position,
                 message: format!("expected `slot` or `<keyword>[..]`, got `{kw}`"),
             });
-        };
+        }
+        let attrs = self.parse_selector_brackets()?;
         self.expect(&TokenKind::Arrow)?;
         let (bindings, positional) = self.parse_line_tail(None)?;
         let span = start_byte..self.last_byte();
@@ -619,7 +658,8 @@ impl<'a> Parser<'a> {
         let (args, positional) = self.parse_line_tail(None)?;
         self.consume_header_colon("def", &positional)?;
         self.expect_newline()?;
-        let (requires, body) = self.parse_optional_command_body(RequiresPolicy::Accepted)?;
+        let (requires, body) =
+            self.parse_optional_command_body(RequiresPolicy::of(ItemKind::Def))?;
         let span = start_byte..self.last_content_byte();
         Ok(Item::Def {
             name,
@@ -638,7 +678,7 @@ impl<'a> Parser<'a> {
             self.parse_line_tail(Some(("a `site` header", HEADER_WITHOUT_ARGUMENTS)))?;
         self.consume_header_colon("site", &positional)?;
         self.expect_newline()?;
-        let (_, body) = self.parse_optional_command_body(RequiresPolicy::NotAPart)?;
+        let (_, body) = self.parse_optional_command_body(RequiresPolicy::of(ItemKind::Site))?;
         let span = start_byte..self.last_content_byte();
         Ok(Item::Site {
             name,
@@ -654,7 +694,7 @@ impl<'a> Parser<'a> {
         let (args, positional) = self.parse_line_tail(None)?;
         self.consume_header_colon("struct", &positional)?;
         self.expect_newline()?;
-        let (_, body) = self.parse_optional_command_body(RequiresPolicy::NotAPart)?;
+        let (_, body) = self.parse_optional_command_body(RequiresPolicy::of(ItemKind::Struct))?;
         let span = start_byte..self.last_content_byte();
         Ok(Item::Struct {
             name,
@@ -779,18 +819,18 @@ impl<'a> Parser<'a> {
         if self.peek_is(&TokenKind::At) {
             return self.parse_edition_guard(policy);
         }
+        if self.peek_is_ident(edit::EDIT) {
+            return Err(self.syntax_here(edit::EDIT_IN_A_BODY));
+        }
         let start_byte = self.current_byte();
         let keyword = self.expect_ident()?;
         match keyword.as_str() {
-            "logic" => return self.parse_logic_command(start_byte),
-            "assert" => return self.parse_assert_command(start_byte),
+            LOGIC => return self.parse_logic_command(start_byte),
+            ASSERT => return self.parse_assert_command(start_byte),
             _ => {}
         }
         let selector = if self.peek_is(&TokenKind::LBracket) {
-            self.advance();
-            let attrs = self.parse_arg_list_until(&TokenKind::RBracket)?;
-            self.expect(&TokenKind::RBracket)?;
-            Some(attrs)
+            Some(self.parse_selector_brackets()?)
         } else {
             None
         };
@@ -939,14 +979,19 @@ impl<'a> Parser<'a> {
         // A misspelt form is wrong in the word after `assert`, so point there.
         let position = self.position();
         let head = self.expect_ident()?;
-        match head.as_str() {
-            "truth" => self.parse_assert_truth(start_byte),
-            "always" => self.parse_assert_always(start_byte),
-            "latency" => self.parse_assert_latency(start_byte),
-            other => Err(ParseError::Syntax {
+        match AssertKind::ALL
+            .into_iter()
+            .find(|kind| kind.keyword() == head)
+        {
+            Some(AssertKind::Truth) => self.parse_assert_truth(start_byte),
+            Some(AssertKind::Always) => self.parse_assert_always(start_byte),
+            Some(AssertKind::Latency) => self.parse_assert_latency(start_byte),
+            None => Err(ParseError::Syntax {
                 position,
                 message: format!(
-                    "expected `truth`, `always` or `latency` after `assert`, got `{other}`"
+                    "expected {} after `assert`, got `{head}`",
+                    or_list(&AssertKind::ALL.map(|kind| format!("`{}`", kind.keyword())))
+                        .unwrap_or_default()
                 ),
             }),
         }
@@ -1058,7 +1103,7 @@ impl<'a> Parser<'a> {
         let antecedent = self.parse_dotted_ref()?;
         self.expect(&TokenKind::Arrow)?;
         let eventually_pos = self.position();
-        if !self.match_keyword("eventually") {
+        if !self.match_keyword(EVENTUALLY) {
             return Err(ParseError::Syntax {
                 position: eventually_pos,
                 message: "expected `eventually` after `->` in always(...)".into(),
@@ -1066,7 +1111,7 @@ impl<'a> Parser<'a> {
         }
         let consequent = self.parse_dotted_ref()?;
         let within_pos = self.position();
-        if !self.match_keyword("within") {
+        if !self.match_keyword(WITHIN) {
             return Err(ParseError::Syntax {
                 position: within_pos,
                 message: "expected `within N` in always(...)".into(),
@@ -1227,26 +1272,26 @@ impl<'a> Parser<'a> {
             self.expect_operand_end(&[TokenKind::RParen])?;
             return Ok(inner);
         }
-        // An infix primitive is never a signal name, so a missing operand is reported here.
-        if let Some(primitive) = self.peek_primitive()
-            && primitive.infix_rank().is_some()
-        {
-            // The token before is a primitive, `=` or `(`.
-            let after = match self.pos.checked_sub(1).map(|i| &self.tokens[i].kind) {
-                Some(TokenKind::Ident(previous)) => format!("`{previous}`"),
-                Some(previous) => previous.to_string(),
-                None => "the start of the line".to_owned(),
-            };
-            return Err(ParseError::Syntax {
-                position: self.position(),
-                message: format!(
-                    "expected a signal after {after}, got the infix primitive `{}`",
-                    primitive.name(),
-                ),
-            });
-        }
-        let dotted = self.parse_dotted_ref()?;
-        Ok((Expr::Ref(dotted), 1))
+        let found = match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::Ident(word)) => match LogicPrimitive::from_name(word) {
+                // Never a signal name, so it marks a missing operand too.
+                Some(primitive) if primitive.infix_rank().is_some() => {
+                    format!("the infix primitive `{word}`")
+                }
+                _ => return Ok((Expr::Ref(self.parse_dotted_ref()?), 1)),
+            },
+            _ => self.found_here(),
+        };
+        // The token before is a primitive, `=` or `(`.
+        let after = match self.pos.checked_sub(1).map(|i| &self.tokens[i].kind) {
+            Some(TokenKind::Ident(previous)) => format!("`{previous}`"),
+            Some(previous) => previous.to_string(),
+            None => "the start of the line".to_owned(),
+        };
+        Err(ParseError::Syntax {
+            position: self.position(),
+            message: format!("expected a signal after {after}, got {found}"),
+        })
     }
 
     /// The parenthesised operands of `call`, each of its names once and in any order, returned in
@@ -1658,6 +1703,29 @@ impl<'a> Parser<'a> {
         Ok((args, positional))
     }
 
+    /// The attributes of the brackets at the parser's position, which may follow one another and
+    /// read as one selector.
+    fn parse_selector_brackets(&mut self) -> Result<Vec<Arg>, ParseError> {
+        let mut attrs = Vec::new();
+        while self.peek_is(&TokenKind::LBracket) {
+            self.advance();
+            if self.at_value_start()
+                && let Some(token) = self
+                    .peek()
+                    .filter(|token| !matches!(token.kind, TokenKind::Ident(_)))
+            {
+                return Err(self.syntax_here(&format!(
+                    "a selector's brackets hold `key=value` attributes only, got {}: put the \
+                     value after a key, as in `door[id=a] at=[1,2]`, or delete it",
+                    token.kind
+                )));
+            }
+            attrs.extend(self.parse_arg_list_until(&TokenKind::RBracket)?);
+            self.expect(&TokenKind::RBracket)?;
+        }
+        Ok(attrs)
+    }
+
     fn parse_arg_list_until(&mut self, end: &TokenKind) -> Result<Vec<Arg>, ParseError> {
         let mut args = Vec::new();
         while let Some(t) = self.peek() {
@@ -1688,8 +1756,8 @@ impl<'a> Parser<'a> {
             self.parse_block_id()?
         } else {
             let value = self.parse_value()?;
-            if let ValueKind::Ident(namespace) = &value.kind {
-                self.refuse_a_spaced_block_id(namespace)?;
+            if matches!(value.kind, ValueKind::Ident(_) | ValueKind::Bool(_)) {
+                self.refuse_a_spaced_block_id(&self.source[value.span.clone()])?;
             }
             value
         };
@@ -1699,10 +1767,14 @@ impl<'a> Parser<'a> {
 
     /// Refuse a name and a path a space parts from the `:` between them, which no value is.
     fn refuse_a_spaced_block_id(&self, namespace: &str) -> Result<(), ParseError> {
-        let kind = |offset: usize| self.tokens.get(self.pos + offset).map(|t| &t.kind);
-        let (Some(TokenKind::Colon), Some(TokenKind::Ident(path))) = (kind(0), kind(1)) else {
+        let (Some(colon), Some(path)) = (self.tokens.get(self.pos), self.tokens.get(self.pos + 1))
+        else {
             return Ok(());
         };
+        if colon.kind != TokenKind::Colon || !is_block_id_half(&path.kind) {
+            return Ok(());
+        }
+        let path = &self.source[path.span.clone()];
         Err(ParseError::Syntax {
             position: self.position(),
             message: format!(
@@ -1850,7 +1922,7 @@ impl<'a> Parser<'a> {
         else {
             return false;
         };
-        matches!(name.kind, TokenKind::Ident(_))
+        is_block_id_half(&name.kind)
             && colon.kind == TokenKind::Colon
             && colon.span.start == name.span.end
             && self.tokens.get(self.pos + 2).is_some_and(|path| {
@@ -1865,9 +1937,12 @@ impl<'a> Parser<'a> {
             Ok(id) => id,
             Err(err) => return err,
         };
+        // `@true` and `@false` lex as `@` and a boolean, so neither is a canonical token.
         let repair = match id.strip_prefix("minecraft:") {
-            Some(token) => format!("write its canonical token, `@{token}`"),
-            None => "write a canonical token, as `@stone`".to_owned(),
+            Some(token) if is_ident(token.split('[').next().unwrap_or(token)) => {
+                format!("write its canonical token, `@{token}`")
+            }
+            _ => "write a canonical token, as `@stone`".to_owned(),
         };
         ParseError::Syntax {
             position,
@@ -1888,24 +1963,24 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    /// Read a block id's text, its state literal folded in as a token's is.
+    /// Read the block id [`Self::at_block_id`] found, its state literal folded in as a token's is.
     fn read_block_id(&mut self) -> Result<String, ParseError> {
-        let mut text = self.expect_ident()?;
+        let mut text = self.source[self.tokens[self.pos].span.clone()].to_owned();
+        self.advance();
         self.expect(&TokenKind::Colon)?;
-        let position = self.position();
-        let Some(TokenKind::Ident(path)) = self.peek().map(|t| t.kind.clone()) else {
-            let got = self.next_token_text();
+        let Some(path) = self.peek().filter(|t| is_block_id_half(&t.kind)) else {
             return Err(ParseError::Syntax {
-                position,
+                position: self.position(),
                 message: format!(
-                    "a block id expected a path after `{text}:`, got {got}; a block id is \
-                     `namespace:path`, as `minecraft:stone`"
+                    "a block id expected a path after `{text}:`, got {}; a block id is \
+                     `namespace:path`, as `minecraft:stone`",
+                    self.next_token_text(),
                 ),
             });
         };
-        self.advance();
         text.push(':');
-        text.push_str(&path);
+        text.push_str(&self.source[path.span.clone()]);
+        self.advance();
         if self
             .peek()
             .is_some_and(|t| t.kind == TokenKind::LBracket && t.span.start == self.last_byte())
@@ -2110,9 +2185,139 @@ impl<'a> Parser<'a> {
             }
             other => Err(ParseError::Syntax {
                 position,
-                message: format!("unexpected {other} in value position"),
+                message: self
+                    .why_no_value_starts_here(&other)
+                    .unwrap_or_else(|| format!("unexpected {other} in value position")),
             }),
         }
+    }
+
+    /// The refusal of the next token, `found`, when it is a `-` no name or number runs into, the
+    /// first `,` of a coordinate triple with no key, or the `:` of a block id a raw member's
+    /// `mat=` could read, or `None` for any other.
+    fn why_no_value_starts_here(&self, found: &TokenKind) -> Option<String> {
+        let at = |offset: isize| {
+            self.pos
+                .checked_add_signed(offset)
+                .and_then(|i| self.tokens.get(i))
+        };
+        let touch = |before: &Token, after: &Token| before.span.end == after.span.start;
+        let here = at(0)?;
+        match found {
+            TokenKind::Minus => {
+                let joins = |t: &&Token| {
+                    matches!(
+                        t.kind,
+                        TokenKind::Ident(_)
+                            | TokenKind::Int { .. }
+                            | TokenKind::Decimal { .. }
+                            | TokenKind::Bool(_)
+                    )
+                };
+                if at(-1)
+                    .filter(joins)
+                    .is_some_and(|before| touch(before, here))
+                {
+                    return None;
+                }
+                let number = at(1).filter(|next| {
+                    touch(here, next)
+                        && matches!(next.kind, TokenKind::Int { .. } | TokenKind::Decimal { .. })
+                });
+                Some(match number {
+                    Some(number) => format!(
+                        "no value starts with `-`; write `{}`",
+                        &self.source[number.span.clone()]
+                    ),
+                    None => "no value starts with `-`; delete it".to_owned(),
+                })
+            }
+            TokenKind::Comma => {
+                let first = at(-1)?;
+                let mut run = vec![first];
+                for token in &self.tokens[self.pos..] {
+                    let last = run[run.len() - 1];
+                    if !touch(last, token) || is_layout(&token.kind) {
+                        break;
+                    }
+                    run.push(token);
+                }
+                let triple = run.len() == 5
+                    && run.iter().enumerate().all(|(i, t)| {
+                        if i % 2 == 0 {
+                            matches!(t.kind, TokenKind::Int { .. })
+                        } else {
+                            t.kind == TokenKind::Comma
+                        }
+                    });
+                if !triple {
+                    return None;
+                }
+                let written = &self.source[first.span.start..run[4].span.end];
+                Some(format!(
+                    "a bare value or a `->` binding reads one integer, and `{written}` is a \
+                     coordinate triple, which is a `key=` value: write it after the key that \
+                     reads it, as `at={written}` or `from={written}`"
+                ))
+            }
+            TokenKind::Colon => {
+                let namespace =
+                    at(-1).filter(|t| matches!(t.kind, TokenKind::Ident(_)) && touch(t, here))?;
+                // A name after an `@`, `.` or `:` belongs to a token, a dotted name or a block id.
+                if at(-2).is_some_and(|t| {
+                    matches!(t.kind, TokenKind::Colon | TokenKind::Dot | TokenKind::At)
+                }) {
+                    return None;
+                }
+                let path =
+                    at(1).filter(|t| matches!(t.kind, TokenKind::Ident(_)) && touch(here, t))?;
+                let raw_line = matches!(self.line_keyword()?, "raw_block" | "raw_fill");
+                if !raw_line && &self.source[namespace.span.clone()] != "minecraft" {
+                    return None;
+                }
+                let end = match at(2).filter(|t| t.kind == TokenKind::LBracket && touch(path, t)) {
+                    Some(_) => self.closing_bracket_end(self.pos + 2)?,
+                    None => path.span.end,
+                };
+                let id = &self.source[namespace.span.start..end];
+                Some(format!(
+                    "`{id}` is a block id, a `key=` value only the `mat=` of a raw member reads: \
+                     write `mat={id}` on a `raw_block` or `raw_fill`"
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// The keyword that opens the line the next token stands on, when a name opens it.
+    fn line_keyword(&self) -> Option<&str> {
+        let start = self.tokens[..self.pos]
+            .iter()
+            .rposition(|t| is_layout(&t.kind))
+            .map_or(0, |i| i + 1);
+        match &self.tokens.get(start)?.kind {
+            TokenKind::Ident(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The end of the `]` that closes the `[` at token `open`, when one does on its line.
+    fn closing_bracket_end(&self, open: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for token in &self.tokens[open..] {
+            match token.kind {
+                TokenKind::LBracket => depth += 1,
+                TokenKind::RBracket => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(token.span.end);
+                    }
+                }
+                ref kind if is_layout(kind) => return None,
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The decimal `lexeme`, refused when a `.` touches its end or a double cannot hold it.
@@ -2193,11 +2398,13 @@ impl<'a> Parser<'a> {
             return Ok(());
         };
         let namespace = positional.last().filter(|value| {
-            matches!(value.kind, ValueKind::Ident(_)) && value.span.end == colon.span.start
+            matches!(value.kind, ValueKind::Ident(_) | ValueKind::Bool(_))
+                && value.span.end == colon.span.start
         });
-        let path = self.tokens.get(self.pos + 1).filter(|path| {
-            matches!(path.kind, TokenKind::Ident(_)) && path.span.start == colon.span.end
-        });
+        let path = self
+            .tokens
+            .get(self.pos + 1)
+            .filter(|path| is_block_id_half(&path.kind) && path.span.start == colon.span.end);
         if let (Some(namespace), Some(path)) = (namespace, path) {
             let id = &self.source[namespace.span.start..path.span.end];
             return Err(ParseError::Syntax {

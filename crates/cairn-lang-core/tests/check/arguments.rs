@@ -945,13 +945,16 @@ fn a_selector_key_no_member_of_the_role_carries_is_refused() {
 
 #[test]
 fn the_finding_lands_on_the_selector_attribute_that_carries_it() {
-    let src = "struct s size=9x7\n  window[clas=outer] side=front offset=2 y=2 size=2x2\n";
-    let d = exactly_one(diagnose(src));
-    assert_eq!(
-        &src[d.span.clone()],
-        "outer",
-        "the span should be the value the key was written against",
-    );
+    for selector in ["[clas=outer]", "[side=front][clas=outer]"] {
+        let src =
+            format!("struct s size=9x7\n  window{selector} side=front offset=2 y=2 size=2x2\n");
+        let d = exactly_one(diagnose(&src));
+        assert_eq!(
+            &src[d.span.clone()],
+            "outer",
+            "the span should be the value the key was written against: {selector}",
+        );
+    }
 }
 
 #[test]

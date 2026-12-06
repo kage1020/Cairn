@@ -30,13 +30,13 @@ A `.litematic` is the gzip-wrapped Java NBT that Litematica saves and loads. A s
 its own, named after the struct (`cottage.litematic`), with one region at the origin. A site is one
 file named after the site (`hamlet.litematic`), with a region per placement and per walkway, each at
 the origin the solver gave it, which the lockfile records. A region is named after the `.nbt` file
-its array would be (`home1`, `hamlet_walkway_home1_entry__home2_entry`). Each region reads back as a
-struct of its own, its name and corner kept as provenance
-([§12.4](#124-import-stamping-and-pitfalls)). A site and a struct that share a name would write one
-file, and the compile refuses the pair before writing anything, as it refuses two `.nbt` files of
-one name. The names of sites and structs are compared ignoring case, as `.nbt` names are: `site s`
-and `site S`, or `site s` and `struct S`, are refused on every host, not only on a case-insensitive
-file system.
+its array would be (`home1`, `hamlet_walkway_home1_entry__home2_entry`). Each region that holds a
+block other than `minecraft:air` reads back as a struct of its own, its name and corner kept as
+provenance ([§12.4](#124-import-stamping-and-pitfalls)). A site and a struct that share a name would
+write one file, and the compile refuses the pair before writing anything, as it refuses two `.nbt`
+files of one name. The names of sites and structs are compared ignoring case, as `.nbt` names are:
+`site s` and `site S`, or `site s` and `struct S`, are refused on every host, not only on a
+case-insensitive file system.
 
 The root holds:
 
@@ -150,6 +150,15 @@ read.
 `raw` is the one mode, since L1 is the compiler's ceiling
 ([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
 
+The four readers read blocks and block entities alike wherever their formats agree. Each Java
+reader, of `.nbt`, `.litematic` or `.schem`, reads a block id stored without a namespace, or with
+an empty one, as the game does, `stone` and `:stone` as `minecraft:stone`. Each reader refuses, by
+its path, an entry at a voxel an earlier one takes, which the game would load as one: a `.nbt`
+`blocks` entry at an earlier one's `pos`, whether or not it holds a block entity; a `.litematic`
+`TileEntities` entry at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier
+one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key
+stored twice, whatever its entries hold.
+
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so
 `cairn compile` at that target builds the blocks the file holds; the note `cairn import` prints last
@@ -161,8 +170,10 @@ that saving the file in that release renames a block an older one spelled otherw
 member builds as the file holds it refuses the import rather than writing it wrong. So does a
 structure whose blocks take more palette entries than a block array holds, counting a block that
 stands in water apart from the same block dry, and so does a block whose id or state no `mat=` value
-can spell, such as an id with a `-` in it, which the refusal names. Every refusal, bytes the
-format's reader refuses included, is exit 1, and nothing is written.
+can spell, such as an id with a `-` in it, which the refusal names. A file whose every body holds no
+block other than `minecraft:air` is refused too, naming each, since an import does not write such a
+body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader refuses
+included, is exit 1, and nothing is written.
 
 The last step closes the loop. `cairn diff-blocks` builds the lift at the target the structure file
 is stamped with and compares the two cell by cell ([§12.2.1](#1221-diffing-a-lift)), names each
@@ -194,20 +205,22 @@ its extension names its format and edition, and it is stamped by the rules of
 `cairn compile` runs at it, and the blocks it builds are compared with the blocks STRUCTURE holds.
 Building at the stamp keeps the comparison within one edition and one version.
 
-Each side is a set of bodies. STRUCTURE's are the bodies an import writes: one for each Litematica
-region, at the minimum corner the schematic gives it, else one for the file, its structure voids
-read as air. FILE's are its structs and its sites, each site laid as one body: its placements and
-walkways at their positions in the site, a later array's block over an earlier one's and its air
-over nothing, moved so its lowest corner is `(0, 0, 0)`. On Bedrock, an item frame takes its cell as
-the `frame` or `glow_frame` block Bedrock builds it as ([Entities
-§8.1](/spec/entities/#hanging-entities)), by its id alone, as an import reads that block. When FILE
-builds one body, it is compared with the whole of STRUCTURE, whatever either is named: with
-STRUCTURE's one body, or with its regions laid as one body by the same rule, each at its corner, in
-the order the file stores them. So the `.litematic` a site compiles to compares with that site cell
-for cell. Laid regions are named after STRUCTURE's stem, as the body of a `.nbt` is. Otherwise a
-body pairs with the body of the other side that has its name, and a body with none is compared with
-nothing. Two paired bodies are compared cell by cell from their `(0, 0, 0)` cells, over the box that
-holds both.
+Each side is a set of bodies. STRUCTURE's are the bodies an import writes
+([§12.3.1](#1231-what-an-import-writes)): one for each Litematica region that holds a block other
+than `minecraft:air`, at the minimum corner the schematic gives it, else one for the file when it
+holds such a block, its structure voids read as air. FILE's are its structs and its sites, each site
+laid as one body: its placements and walkways at their positions in the site, a later array's block
+over an earlier one's and its air over nothing, moved so its lowest corner is `(0, 0, 0)`. On
+Bedrock, an item frame takes its cell as the `frame` or `glow_frame` block Bedrock builds it as
+([Entities §8.1](/spec/entities/#hanging-entities)), by its id alone, as an import reads that block.
+When FILE builds one body, it is compared with the whole of STRUCTURE, whatever either is named:
+with STRUCTURE's one body, or with its regions laid as one body by the same rule, each at its
+corner, in the order the file stores them, or, when STRUCTURE has no body, with a body that holds
+nothing. So the `.litematic` a site compiles to compares with that site cell for cell. Laid regions,
+and the body that holds nothing, are named after STRUCTURE's stem, as the body of a `.nbt` is.
+Otherwise a body pairs with the body of the other side that has its name, and a body with none is
+compared with nothing. Two paired bodies are compared cell by cell from their `(0, 0, 0)` cells,
+over the box that holds both.
 
 A cell holds a block unless it lies outside its body or holds `minecraft:air`, `minecraft:cave_air`
 or `minecraft:void_air`. Only blocks are compared: the block entity data and entities STRUCTURE
@@ -329,11 +342,18 @@ finding of FILE. FILE is then built, each structure it builds is checked by the 
 them, `W_INTENT_DEGRADED` among them. An error, a `@requires` floor no target declaring the blocks
 the build paints clears (`E_REQUIRES_CONFLICT`, [Versioning and
 Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)), a scope the build
-drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of ([Versioning and
-Editions](/spec/versioning-editions/)), or a structure the backend refuses refuses the comparison,
-in that order. The refusal on the stamp's floor ends with a note naming the stamp, since the command
-takes no `--target`. When STRUCTURE holds block entity data or entities, a note on stderr says they
-are not compared, in either format.
+drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of or one naming no
+release ([Versioning and Editions](/spec/versioning-editions/)), or a structure the backend refuses
+refuses the comparison, in that order. The command takes no `--target`, so an `E_VERSION_CAP`
+refusal on the stamp's floor offers as its fix lowering the floor to the stamp or below, or saving
+STRUCTURE again at the oldest shipped target whose files read back stamped only with targets the
+floors admit, when there is one: a Bedrock file is stamped with one of the targets that save its
+block version ([§12.4](#124-import-stamping-and-pitfalls)), not always the one it was saved at. That
+refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note naming the stamp. When STRUCTURE
+holds block entity data or entities, a note on stderr says they are not compared, in either format.
+A note there also gives, for each Bedrock block its state map has no canonical state for
+([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the block is
+compared as the import writes it, by its id alone.
 
 The text report prints on stdout:
 
@@ -393,8 +413,9 @@ differ from a command-line run:
   `uri` need not name a file.
 - The structure file is read from disk, as `cairn diff-blocks` reads STRUCTURE.
 
-What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, and
-`E_DECOMPILE_DIFF`, which the document carries as `code`. An argument the command cannot read, a
+What `cairn diff-blocks` writes on stderr is not sent: the findings it carries on past, the notes on
+what it leaves out of the comparison or compares by id alone, and `E_DECOMPILE_DIFF`, which the
+document carries as `code`. An argument the command cannot read, a
 document the editor does not have open, a `structure` that names no local file, or a file the
 command cannot read as a structure file is answered with an `InvalidParams` error that says which. A
 run refused at the run level has no finding to put in the document, and no exit code to say it was
@@ -428,7 +449,15 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   file's stem, or the region's name, as an identifier: lower case, each run of characters other than
   ASCII letters and digits one `_`, none at either end. A name left empty is `structure`, one that
   would start with a digit takes a `structure_` prefix, one that is a top-level keyword or a name
-  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`.
+  Windows reserves a `_structure` suffix, and a name an earlier body took ends in `_2`, then `_3`. A
+  name is cut at its end before such a number is added, with no `_` left at the cut, so that it and
+  the names of its chunks take at most the 239 bytes in UTF-8 an artifact's name may ([Lint
+  §11.1](/spec/lint/#sites-and-placements), `E_OUTPUT_NAME_TOO_LONG`). A body that holds no block
+  other than `minecraft:air` is not written, since a scope that lowers to air alone does not build
+  (`E_PARTIAL_BUILD`, [Lint §11.1](/spec/lint/#lowering)). It is reported lost
+  ([§12.4](#124-import-stamping-and-pitfalls)), and a file whose every body is such a body is
+  refused ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Such a body
+  still takes its name, so the name of a body written does not depend on what another holds.
 - **Header.** The source opens with three comment lines: the file and the version it was saved at,
   the target it is stamped with and why ([§12.4](#124-import-stamping-and-pitfalls)), and that what
   follows is blocks and their regularity rather than intent. `@cairn`,
@@ -460,7 +489,18 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   order among as few. Of a block with more than twelve states it would leave out, only the first
   4096 sets in that order are tried, and past them a line keeps every one. A cell whose connection
   states the rules would derive otherwise is written with every one of them, and the check is run
-  again until every cell agrees.
+  again until every cell agrees. A Bedrock block with no canonical state is written by its id alone,
+  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). An id the target does
+  not declare, or whose form alone the state map refuses, leaves a line the target does not build,
+  so the import is refused with the error compile raises, which says why
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any other such line
+  builds its block's default states, and the block has no canonical state because no state of a Java
+  block mapped onto its id is written as it, nor, with none mapped, is its id alone; because the
+  state written as it is of a Java block mapped onto its id that the target does not declare, and
+  that state spelled with the block's own id is not written as it; because it stores a state as a
+  tag other than a byte, an int or a string, which no state map reads; or because the values a Java
+  block mapped onto its id reads its states from take more than 65536 combinations, past which its
+  states are not searched.
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
   along `x` and `z`. The `site` places them edge to edge, each where it stood, with `east_of=`,
@@ -512,12 +552,16 @@ that the source does not carry, by the body it is in:
   first layer, which a placement leaves as the world has them, and which the import writes as air,
   which a placement clears;
 - the palettes of a `.nbt` past its first, of which a placement picks one at random;
-- on Bedrock, a block its state map has no canonical state for, written by its id alone and built
-  with its block's default states; water at a block that cannot hold it as `waterlogged`, which is
-  not written; water over a structure void, which the import writes as air; a block that always
-  stands in water where the file's second layer holds none; a second-layer block other than water,
-  which no raw member writes; and what `block_position_data` holds other than block entity data,
-  such as a tick queue, by its key and with how many cells hold it, which is not written.
+- a body that holds no block other than `minecraft:air`, such as a Litematica region drawn over
+  empty space, which is not written, reported in place of its structure voids and the water over
+  them ([§12.3.1](#1231-what-an-import-writes));
+- on Bedrock, a block with no canonical state, written by its id alone and built with its block's
+  default states, and why it has none ([§12.3.1](#1231-what-an-import-writes)); water at a block
+  that cannot hold it as `waterlogged`, which is not written; water over a structure void, which the
+  import writes as air; a block that always stands in water where the file's second layer holds
+  none; a second-layer block other than water, which no raw member writes; and what
+  `block_position_data` holds other than block entity data, such as a tick queue, by its key and
+  with how many cells hold it, which is not written.
 
 Other rules:
 
@@ -526,13 +570,13 @@ Other rules:
   it sizes the volume and takes the connection states it leaves out from the blocks beside it, as no
   hand-written raw member does. A lift keeps the mark on what it leaves raw, so the residue stays
   explicit.
-- Litematica's regions are kept as provenance rather than flattened. Each is a struct of its own,
-  named after the region, with its name and its minimum corner in the schematic in a comment above
-  it. A region does not read back as a `site` placement: a `place` row sets a body beside another,
-  not at a corner a schematic gives it ([Components, Editing, and Multi-building
-  §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and two regions may overlap.
-  `cairn diff-blocks` lays them at those corners to compare them with a lift that builds one body
-  ([§12.2.1](#1221-diffing-a-lift)).
+- Litematica's regions are kept as provenance rather than flattened. Each that holds a block other
+  than `minecraft:air` is a struct of its own, named after the region, with its name and its minimum
+  corner in the schematic in a comment above it. A region does not read back as a `site` placement:
+  a `place` row sets a body beside another, not at a corner a schematic gives it ([Components,
+  Editing, and Multi-building §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and
+  two regions may overlap. `cairn diff-blocks` lays them at those corners to compare them with a
+  lift that builds one body ([§12.2.1](#1221-diffing-a-lift)).
 - For entity-bearing schematics, do not mark success on block IoU alone. Keep a separate entity
   metric and extract only first-class entities ([Entities](/spec/entities/)).
 - Huge schematics, wider or deeper than 48 blocks or whole villages, do not fit in an LLM's context

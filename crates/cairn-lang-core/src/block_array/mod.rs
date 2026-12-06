@@ -296,14 +296,18 @@ impl Dims {
             .saturating_mul(self.z as usize)
     }
 
-    /// Linear offset of `(x, y, z)` into a `(y, z, x)`-ordered flat array, or `None` outside.
+    /// Linear offset of `(x, y, z)` into a `(y, z, x)`-ordered flat array, or `None` outside it
+    /// or past what a `usize` holds.
     #[must_use]
     pub fn index(self, x: u32, y: u32, z: u32) -> Option<usize> {
         if x >= self.x || y >= self.y || z >= self.z {
             return None;
         }
-        let row = (y as usize) * (self.z as usize) + (z as usize);
-        Some(row * (self.x as usize) + (x as usize))
+        (y as usize)
+            .checked_mul(self.z as usize)?
+            .checked_add(z as usize)?
+            .checked_mul(self.x as usize)?
+            .checked_add(x as usize)
     }
 
     /// The `(x, y, z)` cell at `index`, the inverse of [`Self::index`]; `None` past the volume.

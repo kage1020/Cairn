@@ -30,7 +30,7 @@ impl InfoSink for Stderr<'_> {
     }
 
     fn line(&mut self, line: &str) {
-        eprintln!("{line}");
+        errln!("{line}");
     }
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn report_diagnostic(
     lines: &LineStarts,
     d: &(impl Finding + ?Sized),
 ) {
-    eprintln!(
+    errln!(
         "{}:{}: {}[{}]: {}",
         file.display(),
         lines.position(source, d.span_start()),
@@ -83,7 +83,7 @@ pub(crate) fn print_json<T: serde::Serialize>(what: &str, value: &T) -> Result<(
             Ok(())
         }
         Err(err) => {
-            eprintln!("error: failed to serialise {what} as JSON: {err}");
+            errln!("error: failed to serialise {what} as JSON: {err}");
             Err(ExitCode::from(1))
         }
     }
@@ -121,7 +121,7 @@ pub(crate) fn report_run_level(
     message: &RunLevelMessage,
 ) {
     for line in message.lines(&file.display().to_string(), source, lines) {
-        eprintln!("{line}");
+        errln!("{line}");
     }
 }
 
@@ -137,9 +137,9 @@ fn report_notes(file: &Path, source: &str, lines: &LineStarts, notes: &[Note]) {
         match note.span.as_ref() {
             Some(span) => {
                 let pos = lines.position(source, span.start);
-                eprintln!("{}:{}:   note: {}", file.display(), pos, note.message);
+                errln!("{}:{}:   note: {}", file.display(), pos, note.message);
             }
-            None => eprintln!("  note: {}", note.message),
+            None => errln!("  note: {}", note.message),
         }
     }
 }

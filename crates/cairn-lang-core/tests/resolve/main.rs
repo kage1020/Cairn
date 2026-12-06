@@ -12,5 +12,8 @@ mod selector_level_attrs;
 mod selector_list_attrs;
 mod selector_number_attrs;
 mod selector_state_attrs;
+mod self_connect;
 mod silent_skip_arms;
+mod site_place;
+mod slot_targets;
 mod target_floors;

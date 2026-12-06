@@ -2,6 +2,2037 @@
 
 ## [Unreleased]
 
+## 2026.12.0 — 2026-12-02
+
+### Breaking changes
+
+- *(core)* `transliterate::GridEntry` gains `needed`, the properties a line writes even at their
+  default because a line that leaves one out is not built as the block, so a struct literal of it
+  no longer compiles. A needed property `unread` also names is compared only by whether a line
+  writes it.
+- *(formats)* `registry::CanonicalSpelling` gains `needed`, which `VersionStates::canonical_spelling`
+  fills with the fewest such properties, so a struct literal of it no longer compiles. Its `unread`
+  keeps a needed property Bedrock does not read.
+
+- *(core)* `DroppedIntent` is a struct of `key`, `value`, `mc_versions` and `reason` rather than an
+  enum with one `Shape` variant, and `UnsupportedReason::StatesUnmapped` carries `detail`, the
+  reason the newest version's state map gives, in place of `mapped`. In `cairn info --format json`
+  a `states_unmapped` entry carries `detail` instead of `mapped`.
+- *(formats)* `translate_states`, `prepare_mcstructure` and `build_mcstructure_tag` take the target
+  version's state map, a `VersionStates`, and `portability_for_bedrock` the pack's
+  `StateMapIndex`, when it has one. `degradation_detail` is removed, since the pack's `sensitivity`
+  words a dropped state. `StateTranslation` gains `id` and `waterlogged`, `BedrockStateError`'s
+  variants are `Unmapped`, `UnknownProperty` and `UnknownValue`, and `PackFiles` gains `states`
+  and `sensitivity`.
+- *(formats)* A Bedrock registry pack with block tables must name `states` and `sensitivity`, and
+  a Java pack may name neither, so a Bedrock pack `load_from_dir` read before is refused until it
+  carries a state map.
+- *(formats)* A Bedrock palette entry is written with every Bedrock state its block takes, the
+  Java default's for a property the entry leaves out, and a waterlogged one, or one that always
+  stands in water, with water in the second layer, so a `.mcstructure` built now differs from one
+  built before. The built-in Bedrock pack's hash moves with its two new components.
+
+- *(core)* `beam`, `trapdoor` and `note_block` are no longer `E_UNKNOWN_KEYWORD`.
+- *(core)* `MemberRole` gains `Beam`, `Trapdoor` and `NoteBlock`, so an exhaustive match on it no
+  longer compiles.
+- *(formats)* Both built-in packs' hashes move with the new `beam.default`, `trapdoor.default` and
+  `note_block.default` rows.
+
+- *(cli)* `cairn info` prints eight rows where it printed seven, the new `respelled` fourth, so a
+  pipeline that reads the rows by position reads one more.
+- *(cli)* A canonical token a pinned version writes under another spelling is counted as that
+  spelling, so it no longer bounds `inferred range` nor raises `E_REQUIRES_CONFLICT`, and a Java
+  block Bedrock writes as a block of its own counts as `portable` in `edition portability` where it
+  counted as `unsupported`.
+- *(core)* `resolve::EditionReport` gains `respelled`, so code that builds one sets it, and
+  `findings_without_target` and `findings_under_guards` take a closure that answers an
+  `IdStanding` where it answered a `bool`.
+- *(formats)* `RegistryPack::may_declare` becomes `RegistryPack::id_standing`, which also says
+  whether some version writes the id under another one.
+- *(formats)* `PackFiles` gains `meanings`, and both built-in packs' hashes move with the new
+  component.
+
+- *(core)* `chest` is no longer `E_UNKNOWN_KEYWORD`, and a `size=` on a `chest` line is the chest's
+  `type`: `E_TYPE_MISMATCH_SIZE` no longer reports `size=single` there, and a size such as
+  `size=2x3` is `W_IGNORED_ARGUMENT`.
+- *(core)* `MemberRole` gains `Chest` and `JoinKind` gains `Chest`, so an exhaustive match on
+  either no longer compiles.
+- *(formats)* `ConnectionKind` gains `Chest`, and both built-in packs' hashes move with the new
+  `chest.default` row and the chest rows of `connections`.
+
+- *(cli)* `cairn compile`, `check`, `info` and `lower --edition` build every struct's circuit, so a
+  source they passed before can now fail with a redstone code, each now in `spec/lint` "Diagnostic
+  codes":
+  - a struct or def with a cell to build or an actuator to drive and no `circuit` line is
+    `E_NO_CIRCUIT_REGION`, where it built its components with no circuit between them;
+  - a `void=` of 1 or 2, or of 3 with a `counter`, is `E_ROUTE_CONGESTION`;
+  - a `pulse` of more than 6 stages or a `counter` of more than 4 is `E_ATTENUATION_LIMIT`, and a
+    `delay` whose row of two repeaters a stage is longer than the struct is `E_ROUTE_CONGESTION`;
+  - a sensor or actuator the circuit under the floor cannot reach, such as a lever above the floor
+    row or a pressure plate at `y = 1` on a floor of glass, a slab that is not double or another
+    block the target's `conductors` table says passes no power, is
+    `E_ROUTE_UNREACHABLE_COMPONENT`;
+  - an `assert latency` the laid circuit misses is `E_SIM_ASSERTION_FAILED`;
+  - a target whose pack declares no block for a circuit token, such as the new `@circuit.block`, is
+    `E_UNKNOWN_ABSTRACT_TOKEN` on the `circuit` line.
+
+  Without a pinned edition, `check` and `info` report a circuit finding when every edition raises it
+  at the same place, or as an edition's own when it or one of its notes lies on a line under that
+  edition's guards, and `info` reports each edition's own under that edition.
+- *(core)* A struct with a circuit is `void` layers taller, every member standing over the circuit,
+  and a `def` placed in a `site` has its origin lowered by as many, so its structure file, its
+  `cairn lower` output and its lockfile hash differ from one built before.
+  `RenderedDiagnostic::code` is a `&'static str`, so a finding of the redstone crate renders through
+  it too.
+- *(redstone)* Place-and-route lays the circuit at full size in the layers under the floor. The
+  `plane` / `via` / `bridge` model is gone, and with it `W_ROUTE_CROSS_LAYER_CLEARANCE` and the
+  straight-line refusal of a sink past 256 steps. `cairn synth --stage crossing` is
+  `--stage legalize`, and the four layout stages print a `CircuitLayout` of tiles, nets and blocks
+  instead of placed cells with `wire_length`, `local_delay_ticks` and `buffer_coords`. In the Rust
+  API, `compile_crossing`, `CrossingOutput`, `MAX_ATTENUATION_SEGMENT`, `CELL_FOOTPRINT`,
+  `PlacementIr`, `ScopedPlacementIr`, `ScopedPlacementIrEntry`, `PlacedCellNode`,
+  `PlacedOutputNode`, `CellCoord`, `BufferCoord`, `BufferSegment`, `CircuitRegionReservation`,
+  `RouteLayer`, `PlacementPhase`, `PlacementPhaseTransitionError` and `PlacementStage` are removed,
+  `compile_placement` takes the `BlockArrayIr` the struct lowered to and the `TargetRegistry`
+  that says which floor blocks pass power, and `compile_routing` and `compile_delay` take a
+  `ScopedCircuitLayout`.
+- *(redstone)* A Bedrock `or` is a `RepeaterOR`, as on Java: one tick from each port, restoring
+  strength, where a dust merge took none and passed its strongest input on. A path into an actuator
+  also counts the two ticks of the torches that carry the signal up to it, so `assert latency`
+  bounds measure higher than before on both editions.
+- *(formats)* `PackFiles` gains `conductors`, and both built-in packs' hashes move with the new
+  component.
+- `examples/control-room.crn`, `crossbar.crn` and `redstone-door.crn` stand their sensors and
+  actuators where the circuit under the floor reaches them, reserve `void=3` or more, and bound
+  their latency by what the laid circuit takes.
+
+- *(core)* `column` and `arch` are no longer `E_UNKNOWN_KEYWORD`.
+- *(core)* A window's `shape=` is no longer `W_IGNORED_ARGUMENT` and ignored: `shape=arch` on a
+  window narrower than 3 or lower than 2, or on a `repeat=` series whose `step=` is less than the
+  window's width, and any identifier other than `rect` or `arch`, are `E_INVALID_MEMBER`, and the
+  window is not cut.
+- *(core)* `MemberRole` gains `Column` and `Arch`, so an exhaustive match on it no longer compiles.
+- *(formats)* Both built-in packs' hashes move with the new `column.default` and `arch.default`
+  rows.
+
+- *(core)* A body with glass panes, bars, fences, walls or fence gates writes them with their
+  connection states rather than bare, so its palette, its `resolved_state` and the structure file
+  differ from one built before.
+- *(formats)* `PackFiles` gains `connections`, and both built-in packs' hashes move with the new
+  component.
+
+- *(cli)* `W_SEMANTIC_SENSITIVITY` names only the members of this build whose boundary version
+  lies between the lock's verified version and the new target, where it named every member the
+  previous lock listed. It names each once with every reason and boundary it crosses
+  (`box (item format at 1.20.5)`), and a member with no `id=` by its address.
+- *(cli)* `cairn info`'s `semantic-sensitive` row is written per edition
+  (`Java: (none)   Bedrock: (none)`), and each `--format json` `semantic_sensitive` entry gains
+  `edition`.
+- *(cli)* A lockfile's `constraint_catalog_hash` is the built-in catalog's sha256, where it was
+  zeros, so a lock differs from the one an earlier release wrote for the same build.
+- *(core)* `SemanticSensitiveFinding` gains `edition`, and `EditionReport` gains
+  `semantic_sensitive`, which `compute_axes` collects into `VersionAxes::semantic_sensitive`.
+
+- *(core)* `lex` reads `1.5` as one `TokenKind::Decimal`, where it read `Int`, `Dot` and `Int`,
+  and a `{` after a key's `=` as one `TokenKind::Nbt` holding the compound, where it read the
+  braces and what they hold token by token. It returns an error for a `.` with no digit after it
+  (`1.`), a `.` with no digit before it that follows no name, `]` or `)` (`.5`), a decimal that
+  runs into a word (`1.5e3`), a size followed by `.` and a digit (`9x7.5`, `TrailingSizeSegment`,
+  where it read `Size`, `Dot` and `Int`) and a compound it refuses.
+
+- *(core)* A `door` whose wall course holds the row it opens at but not the one above is
+  `E_INVALID_MEMBER`, where it cut a one-row opening before, and a walkway anchored on it is
+  skipped for that port. A door's `mat_slot=` is read, so `W_IGNORED_ARGUMENT` no longer reports
+  it, and a slot bound to a block that is not a door, such as a wall material, is now
+  `E_INCOMPATIBLE_MATERIAL`.
+- *(core)* A structure with a door holds door blocks where it held air, so its palette and its
+  `resolved_state` differ from one built before, and both built-in packs' hashes move with the
+  new `door.default` row.
+
+- *(core)* `ast::Module` gains `edits`, and `IntentModule` gains `edits` and a private field, so a
+  struct literal of either no longer compiles.
+- *(core)* A theme selector row's `level=NAME` selects the members under the `level` of that id,
+  and no longer makes `level=` a key a member's line may write, so `window level=floor2` is
+  `E_UNKNOWN_ARGUMENT` even beside a `window[level=floor2]` row. Put the member under
+  `level id=floor2` instead.
+- *(tree-sitter)* A `selector` node holds one `filter` field per bracket, so `node-types.json`
+  marks `filter` as multiple.
+
+- *(core)* `@edition` inside a body is no longer `E_PARSE`, so a source that writes a guard
+  around a raw member now builds that member for its edition. A guard around any other member, or
+  around a `logic` or `assert` line, is `E_SEMANTIC_IN_EDITION_GUARD` at that line, where the whole
+  guard was `E_PARSE`.
+- *(core)* `Member` gains the public field `edition_guard`, an `Option<Edition>`, and
+  `Resolution` the method `edition`. Both are `#[non_exhaustive]`, so outside the crate a struct
+  literal of either no longer compiles, nor does a pattern on either written without `..`.
+
+- *(cli,lsp)* A source every edition refuses, each with errors of its own, now fails an unpinned
+  `cairn check` with exit 1 where it passed with exit 0, and the language server marks those errors
+  when nothing is pinned. So does a source whose theme variants each lack a slot it reads that only
+  the other declares, which the edition-variant softening of `E_UNRESOLVED_SLOT` let through.
+  `spec/lint` "Error vs warning" states when each edition's errors are reported.
+
+  Listed here rather than as a fix under `spec/compatibility` C.4: the spec reported only the
+  findings every edition raises at the same place, so the check did what the spec said, and the
+  spec changed.
+
+- *(formats)* `blocks.json` is schema 2: `BlocksBase::blocks` and `BlocksDiff::added` are
+  `BlockEntries`, a list of IDs or a map from each ID to its `BlockStates`, rather than
+  `Vec<String>`, and `BlocksDiff` gains `changed`. `BlocksIndex::from_catalog` takes the pack's
+  `Edition`. An external pack's `blocks.json` is refused when:
+  - its tables are not listed oldest first (`BlocksOutOfOrder`), or a diff does not inherit the
+    table listed just before it;
+  - it holds a field the schema does not name, or names an ID or a state property twice;
+  - a schema 1 table gives states or a `changed`, or a schema 2 table lists bare IDs. A schema 1
+    file still loads, with no states;
+  - a diff removes an ID twice, or removes it and also changes it;
+  - a property takes no value, values of two kinds or one value twice, or, on Java, a value that
+    is not a string.
+- *(formats)* `data_versions.json` is schema 3: a Bedrock row's `data_version` is the release's own
+  number packed as `major << 24 | minor << 16 | patch << 8`, an ordering key, and the block-state
+  version its structures carry moves to the new `DataVersionEntry::block_version`, since 1.21.60
+  and 1.26.60 carry the same one. `BedrockTarget` gains `order_key`, the key an `@requires` floor
+  is weighed against.
+- *(cli)* `--target latest` builds for Java 26.3 and Bedrock 1.26.60, so a lock written for
+  `latest` before reports `W_PREVIOUSLY_VERIFIED_TARGET` on its next build.
+
+- *(core)* `fill` is no longer `E_UNKNOWN_KEYWORD`. `waterlogged=` on a `stair` is read rather than
+  `W_IGNORED_ARGUMENT`, and on a `chest` it is no longer `E_UNKNOWN_ARGUMENT`.
+- *(core)* `MemberRole` gains `Fill`, so an exhaustive match on it no longer compiles.
+
+- *(core)* A `place` in a `struct` or `def` body is no longer `E_MISPLACED_MEMBER`.
+- *(core)* `offset=`, `y=` and `facing=` on a `site`'s `place` are `W_IGNORED_ARGUMENT` instead of
+  `E_UNKNOWN_ARGUMENT`.
+- *(core)* `ScopeResolution` gains the public field `placed`, so a struct literal of it no longer
+  compiles.
+
+- *(core)* A `struct` or `def` header takes `size=` and nothing else. A header `class=` was accepted
+  and reported as `W_IGNORED_ARGUMENT`, since no pass read it and no theme selector could reach it;
+  it is now `E_UNKNOWN_ARGUMENT`, and the build stops. Remove it from the header, or move it to the
+  member lines it was meant to group. A label key on a header, such as `class=1`, is that one
+  `E_UNKNOWN_ARGUMENT` rather than an `E_TYPE_MISMATCH_LABEL` beside it.
+
+- *(core)* The AST keeps the bare values of the lines that are not members. `Item::Theme`,
+  `Item::Def`, `Item::Site`, `Item::Struct`, `ThemeRule::Slot`, `ThemeRule::Selector`,
+  `Statement::AssertTruth`, `Statement::AssertAlways` and `Statement::AssertLatency` gain the field
+  `positional`, a `Vec<Value>`. `Item::Site`, `Item::Struct`, both `ThemeRule` variants and the
+  three assert variants are now `#[non_exhaustive]`, so outside the crate a literal of one no
+  longer compiles, nor does a pattern on one written without `..`.
+
+- *(core)* `raw_repeat` is no longer `E_UNKNOWN_KEYWORD`, and `origin=` on a `raw_block` or
+  `raw_fill` is no longer `E_UNKNOWN_ARGUMENT`.
+- *(core)* `MemberRole` gains `RawRepeat`, so an exhaustive match on it no longer compiles.
+
+- *(cli)* `cairn info` prints seven rows where it printed six, the new `inferred range` second, so a
+  pipeline that reads the rows by position finds each row after `registry compatibility` one line
+  later.
+- *(cli)* `cairn compile --target` below a floor that `E_REQUIRES_CONFLICT` refuses reports the
+  conflict in place of `E_VERSION_CAP`; the build was refused before and still is.
+- *(core)* `resolve::EditionReport` gains `inferred_range`, so code that builds one sets it.
+
+- *(cli)* `cairn info` prints six rows where it printed five, the new `verified target` last, so a
+  pipeline that counts the rows reads one more, and one that takes the last as `semantic-sensitive`
+  now gets `verified target`. A successful run also writes a `note:` to stderr when the lock is
+  missing, unreadable, of a newer schema, records a refused identifier, or was written for another
+  revision of the source.
+- *(core)* `Lockfile::refused_identifier` is removed: `lock::LockfileRead::from_body` reads a
+  lock's text as valid, refused only for an identifier, of a newer schema, or invalid, and names
+  what else is wrong with a lock before its refused identifier. `RefusedIdentifierLock` gains
+  `source_hash`, `cairn_version` and `verified`.
+
+- *(core)* `lever`, `button`, `daylight`, `observer`, `lamp`, `piston` and `dispenser` are member
+  keywords, so a line headed by one is no longer `E_UNKNOWN_KEYWORD`, and `lit_by=`, `powered_by=`
+  and `fired_by=` bind the component that reads them instead of being refused everywhere.
+- *(core)* `MemberRole` gains `Lever`, `Button`, `Daylight`, `Observer`, `Lamp`, `Piston` and
+  `Dispenser`, so an exhaustive match on it no longer compiles.
+- *(core)* `E_INCOMPATIBLE_MATERIAL`'s `required` takes the new value `button`.
+- *(formats)* Both built-in packs' hashes move with the eight new tier-1 tokens.
+- *(core)* A sensor line in the selector form, such as `pressure_plate[id=q] at=…`, is
+  `E_INVALID_MEMBER` and places nothing, where it built a second component with its brackets
+  ignored.
+- *(core, redstone)* `ACTUATOR_BINDINGS` gives way to the `Actuator` enum, whose `ALL`, `keyword()`
+  and `key()` name each actuator, its keyword and the key it reads, and `MemberRole::actuator()`
+  answers which actuator a role is.
+
+- *(core)* A `connect` port id carried both by a member of the `def` body and by a member directly
+  under one of its `level`s resolved to the body member, and is now `E_AMBIGUOUS_PORT`, since both
+  are ports. A port under a `level` inside a `level` is still `E_UNRESOLVED_PORT`, with a message
+  that names the nesting.
+- *(core)* A walkway no longer runs through a building it joins. On a row from a placement's
+  ground row to its top, every cell of its `size=` footprint is in the router's way, the room
+  inside its walls as well as the walls, so a strip that crossed the room of a building with no
+  floor, or ran in at a window, now goes round it, and its lockfile entry changes.
+
+- *(core)* A `site` named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) is
+  `E_INVALID_SITE_NAME`, since `--structure-format litematic` writes the site under its own name.
+  `check` refuses it whatever format a build writes, so a source with such a site no longer checks.
+- *(formats)* `OutputExt` gains `Litematic`, so an exhaustive match on it no longer compiles.
+- *(formats)* `prepare_structure` and `prepare_mcstructure`, and the writers built on them, refuse a
+  block array with a block entity on no voxel of its grid, which they wrote without the entity
+  before. Lowering never builds one.
+
+- *(cli)* `cairn compile --lock` refuses, with exit 2, a path whose file name ends in `.crn`, in
+  any letter case and with any trailing dots or spaces, whether or not a file is there: a lockfile
+  is never a Cairn source, and `other.crn` is most often `other.crn.lock` cut short by a shell's
+  completion. Pass the lock under another name, such as `other.crn.lock`. `cairn info` still reads
+  such a path, and its notes give that fix in place of a compile.
+
+- *(core)* `xor`, `nand`, `nor` and `mux` are library words, so a `logic` operand that is one of
+  them bare, or a dotted name that starts with one, such as `nor.x`, no longer parses. A dotted name
+  may still end in one, as in `sig.nor`.
+- *(core)* `LogicPrimitive` gains `Xor`, `Nand`, `Nor` and `Mux`, `Notation` gains `Call`, holding
+  the new `CallSignature`, and `LogicPrimitive::ALL` is a `&'static [LogicPrimitive]`, so an
+  exhaustive match on either enum, or code typed against the 3-element array, no longer compiles.
+  `and` moves from rank 1 to rank 2, and `Expr` gains `Call`, holding `NamedOperand`s, which
+  `cairn parse --format json` prints as `{"kind":"Call",…}`.
+- *(redstone)* The placeholder Edition Cells `JavaXorUnpinned`, `BedrockXorUnpinned`,
+  `JavaNandUnpinned`, `BedrockNandUnpinned`, `JavaNorUnpinned`, `BedrockNorUnpinned`,
+  `JavaMuxUnpinned` and `BedrockMuxUnpinned` are `JavaTorchXor`, `BedrockTorchXor`,
+  `JavaTorchNand`, `BedrockTorchNand`, `JavaTorchNor`, `BedrockTorchNor`, `JavaTorchMux` and
+  `BedrockTorchMux`, serialised under those names in snake case, with pinned port delays in place
+  of the placeholder 3 ticks and `regenerates` true.
+
+- *(lsp)* The `textDocument/completion` result is a `CompletionList` rather than a
+  `CompletionItem[]`. Both are valid LSP answers, but a client that reads the result as an array
+  breaks. A material-token answer holds only the tokens matching what is typed, at most 100,
+  marked `isIncomplete` when it is cut, where it used to hold every token. The canonical ids it
+  offers no longer carry the detail `canonical block id`, and an abstract token's detail names what
+  it resolves to in each edition rather than Java's default id alone.
+- *(lsp)* `cairn_lang_lsp::completion::completions` returns `Option<lsp_types::CompletionList>`
+  rather than `Option<Vec<lsp_types::CompletionItem>>`, and a material-token answer is the same
+  filtered one, cut at `completion::MATERIAL_ITEM_LIMIT`, where it used to be the whole set.
+
+- *(lsp)* `cairn_lang_lsp::diagnostics::compute_diagnostics` takes the `&pin::Pin` to check
+  against as a third argument; `Pin::Nothing` returns what it returned before.
+
+- *(core)* The `members` record of each member that built a cell, a struct's `circuit` included,
+  carries the member's `address`, which `cairn lower --format json` prints and `resolved_ir_hash`
+  covers. A rebuild of a source that builds a cell therefore writes a `resolved_ir_hash` other than
+  the one an earlier release wrote for it. `ResolvedMember` gains `address`, so a struct literal of
+  it no longer compiles, and `BlockArrayIr::attach_circuit` takes the `circuit` line's address
+  after its span.
+
+- *(core)* `ResolvedMember` has a new public field, `geometry`, so a struct literal of it must
+  name one.
+- *(core)* A window whose `anchor=` names a cell other than `bottom_left` is cut where that cell
+  lands at `offset=` and `y=`; it was cut as if the key were absent, by its bottom-left cell.
+- *(core)* A window's `anchor=` that names none of its nine cells, or that puts the window's first
+  column before its wall's left end or its lowest row below the base row, and a roof's `footprint=`
+  other than `struct` or `bounds=` other than `expand`, are `E_INVALID_MEMBER`, and the member is
+  not built. Each was `W_IGNORED_ARGUMENT` with the member built as if the key were absent.
+  `MemberRole::unread_arguments` no longer lists the three keys.
+- *(cli)* The IR a lock's `resolved_ir_hash` covers now carries each member's geometry, so the next
+  build of any source that builds a member writes a different `resolved_ir_hash` than its lock
+  holds.
+
+- *(nbt)* `tag::check_string` and `NbtIoError::InvalidString` are removed. A string's limit
+  depends on the dialect it is written in, so `check_java_string` and `check_bedrock_string` take
+  its place. Each refuses only with the new `NbtIoError::StringTooLong`, which gives the bytes the
+  string takes and the encoding they are counted in. `LengthOverflow` now covers lists and arrays
+  only.
+
+- *(core)* `UnknownId` gains the public field `absent`, `DiagnosticData::UnknownId` the field
+  `declared_by`, and `UnsupportedReason` the variant `NoCounterpart`, so a struct literal of the
+  first two, or an exhaustive match on the third, no longer compiles. `TargetRegistry` gains
+  `absent_concept`, with a default that lists nothing.
+- *(formats)* `portability_for_java` and `portability_for_bedrock` take the pack's `AbsentIndex`
+  after its `AliasIndex`, and `PackFiles` gains `absent`. Both built-in packs' hashes move with the
+  new component.
+
+- *(core)* A site whose `place` rows overlap, such as a second `at=origin` or a chain of relative
+  rows that comes back onto another, and a walkway laid inside a placement it does not join, built
+  clean and are now `E_PLACEMENT_OVERLAP`, which refuses the build.
+
+- *(core)* `raw_block` and `raw_fill` are no longer `E_UNKNOWN_KEYWORD`, and `key=namespace:path`
+  parses as a block id where it was `E_PARSE`.
+- *(core)* `MemberRole` gains `RawBlock` and `RawFill`, so an exhaustive match on it no longer
+  compiles.
+
+- *(cli)* `cairn info` prints eight rows where it printed seven, the new `recommended test targets`
+  seventh, so a pipeline that reads the rows by position finds `verified target` one line later.
+  Every row's value starts two columns further right, to stay aligned under the longer label.
+
+- *(core)* `Member::intent_state` holds only the blockstate keys the member's keyword names, a
+  `stair`'s `half`, `facing`, `shape` and `waterlogged`. Every other key the line writes moves to
+  the new `Member::arguments`, an `Arguments` map, and `Member::written` and
+  `Member::written_fields` read both. `MemberRole::state_arguments` names the keys that are
+  blockstate. `IntentState` and `Arguments` keep their entries private and dereference to a map
+  only for reading, so no caller can put a key in the wrong one. `Member::resolved_state` and the
+  `ResolvedState` type are removed: lowering records what a member resolved to in
+  `BlockArrayIr::members`, as `ResolvedMember` and `ResolvedBlock`.
+- *(core)* `MemberRole::arguments` is renamed `MemberRole::own_keys`, so the role's vocabulary,
+  blockstate keys included, no longer shares a name with `Member::arguments`, which holds none.
+- *(cli)* The IR a lock's `resolved_ir_hash` covers now carries that record, so the next build of
+  any source writes a different `resolved_ir_hash` than its lock holds.
+
+- *(formats)* `OutputExt` gains `Schem` and is `#[non_exhaustive]`, so a match on it outside the
+  crate needs a wildcard arm.
+
+- *(core)* A `theme` selector row's binding is no longer `W_IGNORED_ARGUMENT`. A key its keyword
+  binds (`trim=` on `walls`, `frame=` on `door` and `window`) is built, so a source with such rows
+  builds more blocks, its palette and `resolved_ir_hash` move, and a value the target cannot build
+  refuses the build where it used to warn. Any other key is `E_UNKNOWN_ARGUMENT`, an error naming
+  the keys the keyword binds, where it used to be a warning.
+
+- *(core)* `latch`, `delay`, `pulse`, `edge_rising`, `edge_falling` and `counter` are library
+  words, so a source whose `logic` operand is a signal named by one of them, such as `latch.x`, or
+  the bare word, no longer parses. A dotted name may still end in one, as in `sig.delay`.
+- *(core)* `LogicPrimitive` gains `Latch`, `Delay`, `Pulse`, `EdgeRising`, `EdgeFalling` and
+  `Counter`, and `Notation` gains `Apply`, so an exhaustive match on either enum no longer
+  compiles. `Expr` gains `Apply`, which `cairn parse --format json` prints as
+  `{"kind":"Apply",…}`.
+
+- *(core)* `sign` and `bed` are no longer `E_UNKNOWN_KEYWORD`.
+- *(core)* `MemberRole` gains `Sign` and `Bed`, so an exhaustive match on it no longer compiles.
+- *(core)* `BlockEntity` replaces its `id` with `data`, a `BlockEntityData` that is
+  `Fields { id, fields }`, as a circuit comparator's, `Sign { front, back }` of two `SignText`, or
+  `Bed { color }` of an `Option<DyeColor>`. `cairn lower --format json` writes each block entity
+  with a `kind`, `fields`, `sign` or `bed`, beside its `pos`.
+- *(formats)* `StateTranslation` gains `entity`, an `Option<StateEntity>`; `BedrockForm` gains
+  `in_entity`, an `Option<EntityStates>`; `SensitivityKind` gains `BlockEntity`; and
+  `MaterialEntry` gains `canonical`. Each breaks a struct literal or an exhaustive match.
+- *(formats)* `BedrockStructureError::UnmappedBlockEntity` gains `pos`, the block entity's voxel.
+- *(formats)* Both built-in packs' hashes move with the Bedrock pack's `block_entity` rows and the
+  new `bed` rows.
+
+- *(cli)* `cairn compile`, `check`, `info` and `lower --edition` refuse a circuit an `assert truth`
+  or `assert always` fails on, with `E_SIM_ASSERTION_FAILED`, so a source whose truth table its
+  logic contradicts, or whose `within` bound its circuit misses, no longer builds.
+
+- *(core)* A state literal outside its block's states at the pinned target, which a Java build
+  wrote as given with `W_STATE_LITERAL_UNCHECKED`, is now `E_STATE_DOMAIN` and refuses the build.
+  `W_STATE_LITERAL_UNCHECKED` is raised only at a pinned target whose pack records no states for
+  the block, so the built-in packs never raise it, and a lowering with no version pinned, as in
+  `cairn lower`, `cairn check` without `--target` and the language server, raises neither.
+
+- *(core)* `painting`, `item_frame`, `armor_stand`, `villager`, `trade`, `text_display`,
+  `block_display`, `item_display`, `hologram` and `spawn` are no longer `E_UNKNOWN_KEYWORD`, and a
+  `slot` row bound to `text_display` or `sign` is no longer `E_UNKNOWN_SLOT_TARGET`.
+- *(core)* `MemberRole` gains a variant for each of the ten keywords, so an exhaustive match on it
+  no longer compiles.
+- *(core)* `block_array::Entity` replaces its `pos` and `id` with `id`, `pos`, `block_pos`,
+  `facing`, `data`, an `EntityData`, and `nbt`, and `BlockEntityData` gains `Nbt`.
+  `cairn lower --format json` writes the entities a struct places. `block_array` also gains
+  `EntityData`, `Item`, `Enchantment`, `Trade`, `EntityBox`, `PaintingLookup`, `PaintingVariant`
+  and `AbsentEntity`.
+- *(core)* `ThemeRule::Slot` gains `arguments`, and `ThemeBinding` and `ScopeResolution` gain
+  `slot_arguments`. Each breaks a struct literal or a pattern without `..`.
+- *(formats)* `JavaStructureError` gains `UnencodableEntity` and `MalformedNbt`.
+  `BedrockStructureError` gains `UnmappedEntity`, `FrameCellTaken`, `FrameOutsideGrid`,
+  `UnmappedEnchantment`, `UnencodableEntity` and `MalformedNbt`.
+- *(formats)* `PackFiles` gains `paintings`, `AbsentCatalog` gains `entities`, `RegistryError`
+  gains `Paintings`, and `SUPPORTED_ABSENT_SCHEMA` is 2.
+- *(formats)* Both built-in packs' hashes move with `paintings.json` and Bedrock's absent
+  entities, so a lock written before records another `registry_pack_hash`.
+
+- *(core)* `repeater`, `comparator`, `redstone_torch` and `redstone_dust` are no longer
+  `E_UNKNOWN_KEYWORD`, and an `@edition` guard holds them without `E_SEMANTIC_IN_EDITION_GUARD`.
+- *(core)* `MemberRole` gains `Repeater`, `Comparator`, `RedstoneTorch` and `RedstoneDust`, so an
+  exhaustive match on it no longer compiles. `MemberRole::is_raw` is now `is_escape_hatch`, true
+  for a Tier 0 part too, beside the new `is_tier0_part`.
+- *(core)* `JoinKind` gains `Dust` and `Joins` gains `dust`, so an exhaustive match or a struct
+  literal of either no longer compiles.
+- *(core)* `BlockArray` gains `derived`, per palette slot the state keys the lowering derived, so
+  a struct literal of it no longer compiles.
+- *(core)* A body whose members paint redstone dust writes it with its connection states rather
+  than bare, so its palette, its `resolved_state` and the structure file differ from one built
+  before.
+- *(formats)* `ConnectionRow` gains `dust` and `ConnectionKind` gains `RedstoneDust`, so a struct
+  literal or an exhaustive match of either no longer compiles. `VersionStates::java_ids` and
+  `resolve` read an id both editions spell, such as `redstone_torch`, as the Java block that takes
+  the entry's states. Both built-in packs' hashes move with the new tokens and connection rows.
+- *(formats)* `translate_states` takes the keys the lowering derived for the entry and
+  `BedrockForm` gains `rederived`, so a call or a struct literal no longer compiles. Over an array
+  whose `derived` is empty, a Bedrock build and the portability report read every `derived` state
+  an entry carries as written, and warn of it.
+- *(formats)* With no version pinned, a block is read as each thing every version declaring it
+  agrees on, its kind, its whole faces, what its bottom covers and the faces dust joins, where it
+  was read as nothing once the versions disagreed on any one. So a standing redstone torch, whose
+  bottom covers differ between versions, still joins dust, and an unpinned `cairn lower` or
+  editor may derive connection states it left out before.
+
+- *(core)* An `E_UNKNOWN_ID` on an id another version of the edition declares no longer carries the
+  nearest spelling as `suggestion`, nor prints it, since the id is no typo; the note names the
+  versions that declare it instead. `UnknownId` gains `elsewhere`, `MaterialDeferred::UnknownId`
+  holds it boxed, and `DiagnosticData::UnknownId` gains `since` and `until`.
+
+- *(core,formats)* A structure's file name comes from the lowered IR, not from its scope key:
+  - `cairn_lang_formats::output_filename(&str, OutputExt)` keeps its signature, but its first
+    argument is now the file stem rather than the scope key. A call that still passes a scope key
+    compiles without a warning and returns `struct::cottage.nbt`; pass it
+    `cairn_lang_core::block_array::BlockArrayIr::artifact_stem(scope)` instead.
+  - `cairn_lang_core::artifact_stem` is removed. A lowered scope's stem is
+    `cairn_lang_core::block_array::BlockArrayIr::artifact_stem`, one walkway's is
+    `cairn_lang_core::block_array::Walkway::artifact_stem`, and
+    `cairn_lang_core::walkway_artifact_stem(site, from, to)` builds a walkway's from its parts.
+
+### Added
+
+- *(core)* [**breaking**] refuse a site named after a Windows device
+- *(lsp)* run cairn diff-blocks from the editor through workspace/executeCommand
+- *(core,formats)* [**breaking**] write entities and check their boxes
+- *(core,cli)* compare a lift with its structure file with cairn diff-blocks
+- *(eval)* add the evaluation harness the specification calls for
+- *(cli)* pin a version with `cairn lower --target`
+- *(core,formats,cli)* [**breaking**] read structure files back as raw-member sources with cairn import
+- *(cli)* print cairn info's recommended test targets row
+- *(formats)* [**breaking**] ship the first constraint catalog
+- *(cli,formats,nbt)* add `cairn install`, which enforces cross-version application
+- *(lsp)* run cairn info from the editor through workspace/executeCommand
+- *(wasm)* export the compiler to the browser and build the docs site's live playground
+- *(core)* [**breaking**] build the corner posts and frames a theme's selector rows bind
+- *(core)* [**breaking**] resolve canonical tokens across renames, splits and merges per target
+- *(core)* [**breaking**] apply top-level `edit` patches against a selector or an address
+- *(lsp)* [**breaking**] answer textDocument/codeAction with quick-fixes from diagnostic payloads
+- *(cli)* [**breaking**] infer each edition's version range and raise E_REQUIRES_CONFLICT
+- *(formats,cli)* [**breaking**] write Sponge Schematic v3 files with cairn compile --structure-format schem
+- *(core)* [**breaking**] build beam, trapdoor and note_block members
+- *(formats,cli)* [**breaking**] write Litematica schematics with cairn compile --structure-format litematic
+- *(core)* [**breaking**] give every member of a struct or def body a meaning-based address
+- *(cli)* [**breaking**] report the verified lock target in cairn info
+- *(core)* [**breaking**] keep bare values on header, rule, logic and assert lines
+- *(redstone)* [**breaking**] check `assert truth` and `always` by running the built circuit
+- *(redstone)* [**breaking**] build each struct's circuit under its floor
+- *(redstone,cli)* refuse circuits that depend on block-update order
+- *(core,redstone)* parse `assert latency` and check it against the placed circuit
+- *(core)* [**breaking**] add the lever, button, daylight, observer, lamp, piston and dispenser components
+- *(core)* [**breaking**] refuse a block only the other edition has with `E_PARITY_UNSUPPORTED`
+- *(core)* [**breaking**] add `@edition` guards for the escape-hatch layer
+- *(core)* [**breaking**] fill a box with a material or with water
+- *(core)* [**breaking**] stand a chest against a wall and pair it with the chest beside it
+- *(core)* [**breaking**] set a door block into the opening a door cuts, with its facing and hinge derived from where it stands
+- *(core)* [**breaking**] name the version an unknown block id first appears in, or was last declared in
+- *(core)* [**breaking**] check a state literal against its block's states at the pinned target
+- *(formats)* [**breaking**] write every Bedrock block's states through per-version state maps
+- *(formats)* [**breaking**] extract the registry packs from the game with block states, and target Java 26.3 and Bedrock 1.26.60
+- *(core)* [**breaking**] build defs inside a body and ship a furniture library
+- *(core)* [**breaking**] build column, arch and window shape=arch
+- *(core)* record the connect row that laid each walkway
+- *(core)* [**breaking**] place the structured entities, spawn and hologram
+- *(core,formats)* [**breaking**] build sign and bed members and write block entities
+- *(core)* [**breaking**] drop class= from the struct and def header
+- *(core)* [**breaking**] expose connect ports on members under a level
+- *(core)* accept shape=inner_left and inner_right on an eave stair
+- *(core)* [**breaking**] report place rows and walkways that overlap another placement
+- *(core)* place a door at a numeric column with offset=N
+- *(core)* [**breaking**] parse decimal (scale=1.5) and nbt={...} values
+- *(core)* [**breaking**] record each member's anchor, bboxes and host face
+- *(core,formats)* [**breaking**] place the Tier 0 redstone parts by hand
+- *(core,redstone)* [**breaking**] add the sequential macros to the built-in logic library
+- *(core)* [**breaking**] add `xor`, `nand`, `nor` and `mux` to the built-in logic library
+- *(core)* [**breaking**] place a block id as written with raw_block and raw_fill
+- *(core)* [**breaking**] join panes, fences and walls to the blocks beside them
+- *(core)* [**breaking**] split a member's blockstate from its arguments, and record what each member resolved to
+- *(core)* [**breaking**] split a member's blockstate from its arguments, and record what each member resolved to
+- *(core,tree-sitter)* parse coordinate triples (`at=4,3,2`)
+- *(xtask)* check that Bedrock's conductor table classifies each Java conductor
+- *(docs)* give each term the term whose item it is nested under
+- *(website)* answer Accept: text/markdown, describe Cairn to agents and link previews
+- *(lsp)* answer textDocument/hover from the keyword reference and the IR
+- *(lsp)* [**breaking**] complete every canonical block id the registry packs declare
+- *(lsp)* answer pulled diagnostics with textDocument/diagnostic
+
+- *(website)* A request for a page whose `Accept` header prefers `text/markdown` over `text/html`
+  now gets the page's Markdown at the page's own URL, with `Vary: Accept`, so an agent no longer
+  needs to know the `index.md` convention. The home page answers with `/llms.txt`, and a missing
+  path with a Markdown 404 that links it. `/llms.txt` also says when Cairn is the right tool and
+  how to drive the compiler, and the home page describes Cairn as JSON-LD and gives link previews
+  an image.
+
+- *(core)* `assert latency(sig.in -> sig.out) <= N` parses, in the core parser and the tree-sitter
+  grammar. It takes `<=` and a whole number of ticks; any other comparison is `E_PARSE` naming the
+  `<=` it needs.
+- *(redstone)* Each `assert latency` is checked per edition against the legalized circuit: the
+  slowest path from the signal's driver to each actuator reading the other signal counts the ticks
+  of every cell port it enters and every buffer repeater on its routed wire. A bound it
+  exceeds is `E_SIM_ASSERTION_FAILED`, with a note per cell and wire on the path and the bound
+  that would hold; a bound whose end does not depend on its start is refused by synth with the
+  same code on every edition. `cairn synth --experimental-logic-synth --stage legalize` runs the
+  check and prints no IR when a bound fails.
+- `examples/redstone-door.crn` bounds the plate-to-door path at three ticks: the `RepeaterOR`'s one
+  and the two of the torches that carry the signal up to the door.
+
+- *(formats)* The Bedrock writer maps every block's states, not only a stair's. The built-in Bedrock
+  pack carries a state map per version, `states.json`, derived from GeyserMC's Java-to-Bedrock
+  mappings and checked against that version's palette, and a hand-written `sensitivity.json` that
+  says what dropping a state no Bedrock state reads costs. `@oak_log[axis=x]` is written as
+  `pillar_axis=x`, a double `oak_slab` as `oak_double_slab`, and a Bedrock spelling such as
+  `wooden_door` reads the states of the Java block mapped onto it, writing a door's `facing` as
+  `direction` before 1.21.60 and as `minecraft:cardinal_direction` from it. Stairs keep their corner
+  `shape` at 1.26.60, as `minecraft:corner`, and drop it with `W_INTENT_DEGRADED` only before it. A
+  property an entry leaves out takes its Java block's default. `waterlogged=true` fills the
+  `.mcstructure`'s second layer with water, and so does a block that always stands in water, such as
+  kelp or seagrass.
+- *(core)* `E_STATE_UNMAPPED` refuses, at a pinned target, a block state a member or a walkway's
+  `path=` built that the target's state map has no form for, such as `@cherry_wood[axis=x]` at
+  Bedrock 1.21.40, where the writer would otherwise fail on it. A block whose pair the version's
+  palette refuses is refused even written bare. The note names the targetable versions whose map
+  has a form for the state. `cairn check --target`, `cairn compile`
+  and the `buildable targets` row of `cairn info` raise it, and a `TargetRegistry` answers it
+  through `unmapped_state`.
+- *(cli)* Each `dropped` intent in `cairn info --format json` names the versions that lose it,
+  `mc_versions`, and the note on stderr lists them.
+
+- *(core)* `beam` is a member keyword, laying a run of pillar blocks on their side with
+  `kind=pillar`. `at=<side>.top` lays it on the top row of the walls of its own `level`, between
+  the wall's corners, and `at=<id>.top` on the row above the `door` or `window` with that `id=`,
+  one column past each side, over every opening a window's `repeat=` and `sym=true` cut. Its
+  `axis` runs along its wall, and `axis=x|y|z` replaces it. It is laid in `envelope`, so a later
+  opening cuts through it. Its `mat_slot=` names its block, which at a pinned target that records
+  the block's states must take an `axis` of `x`, `y` and `z` (`E_INCOMPATIBLE_MATERIAL` with
+  `required: "pillar"`), and a beam without one is built from `@beam.default`. A missing or
+  unknown `kind=`, an `at=` of neither form, an id no opening of the body has, a wall shorter than
+  3 and a row no `walls` member reaches are each `E_INVALID_MEMBER`; a row whose walls paint
+  nothing, and an opening its own line refuses or defers, are `W_DEFERRED_MEMBER`.
+- *(core)* `trapdoor` is a member keyword. By a wall it takes the cell a chest with the same
+  `at=`, `offset=` and `y=` would, faces away from the wall so it is hinged there and opens flat
+  against it, and `facing=in|out|left|right` turns it; at a coordinate triple its `facing=` is a
+  compass word, or the block's own when the line writes none. It is built closed in the bottom
+  half of its cell, and `open=`, `half=` and `waterlogged=` replace those. A block that is no
+  trapdoor is `E_INCOMPATIBLE_MATERIAL` with `required: "trapdoor"`, and a trapdoor without a
+  `mat_slot=` is built from `@trapdoor.default`.
+- *(core)* `note_block` is a member keyword, set at a coordinate triple. Its `note=`, 0 to 24, and
+  its `instrument=` are written into its block's state, and a state its line does not write is
+  left to the block's default. At a pinned target an `instrument=` the note block does not take
+  is `E_STATE_DOMAIN` on the value, with the new `origin` `argument`, and no note block is built.
+- *(core)* A glazed terracotta's `facing`, a snow layer's `layers` and a candle's `candles` take
+  no member: they are written as state literals on the material, which `E_STATE_DOMAIN` checks at
+  a pinned target.
+- *(formats)* Both built-in packs declare the tier-1 tokens `beam.default`, `trapdoor.default` and
+  `note_block.default`. A Bedrock build drops a note block's written `instrument` with
+  `W_INTENT_DEGRADED`, since Bedrock works the instrument out from the block below.
+- *(lsp)* Completion offers `beam`, `trapdoor` and `note_block` with the other member keywords.
+- *(vscode)* The grammar highlights the three keywords.
+
+- *(core,formats)* A canonical token is read through the target's registry pack: a meaning token
+  picks the block a split made (`@cauldron[fluid=water]` as `water_cauldron`), and a token the
+  pinned target does not declare is written as the target spells it before it is refused, a block
+  renamed across the edition under the target's spelling (`@chain` as Java 26.3's `iron_chain`)
+  and, on Bedrock, a Java block the state map writes as a block of its own as that block
+  (`@oak_sign` as `standing_sign`, `@stone_bricks` at 1.21.0 as `stonebrick`). A check without a
+  target and the language server weigh such a token as the block it is written as. Raw blocks and
+  catalog tokens are written as before.
+- *(formats)* Both built-in packs carry a hand-written `meanings` component, each canonical token
+  whose block split into several with the meaning token that picks one; `PackView::respelling`
+  says which id a pinned version writes a token under when it is not the token's own.
+- *(cli,core)* `cairn info` names, per requested edition, each canonical token a version the floors
+  admit writes under another id, as a `respelled` row and a `respelled` field of `--format json`,
+  with a `note:` per id written that names the versions and the table that maps it.
+
+- *(core)* `chest` is a member keyword. A chest stands one chest block against a wall, in the cell
+  a `pressure_plate` with the same `at=`, `offset=` and `y=` would take, refused or deferred
+  wherever the plate would be. It faces away from the wall, and `facing=in|out|left|right` turns
+  it, `left` being toward `offset=0`. Once every member is painted, a row of chests of one block
+  and facing pairs two by two from the chests' own left, an odd last chest staying `single`, and
+  `size=single` keeps a chest out of every pair. `facing` and `size` are recorded in the chest's
+  `intent_state`. An unknown identifier for either is `E_INVALID_MEMBER`, and a value that is no
+  identifier is `W_IGNORED_ARGUMENT`.
+- *(core)* A chest's `mat_slot=` names its block, and a chest without one is built from the pack's
+  `@chest.default`. A block the pack does not read as a chest, such as an ender chest, is
+  `E_INCOMPATIBLE_MATERIAL` with `required: "chest"`, and the chest is built from the default
+  beside the error. Where the pack cannot say, a block whose id is `chest` or ends in `_chest` is
+  taken as a chest.
+- *(formats)* Both built-in packs declare the tier-1 token `chest.default`, and their `connections`
+  tables give chests the kind `chest`.
+
+- *(redstone)* `build_circuits` takes each scope's `logic` through synthesis, the update-order
+  check, placement, routing, delay insertion, legalization and the latency check for one edition,
+  and lays every circuit in the layers its `circuit` line reserves under the struct:
+  - each sensor enters the circuit by a pad under it and each actuator is driven by a riser, two
+    torches carrying the signal up under it, so a component stands in the floor row `y = 0` or at
+    `y = 1` over a floor block that passes power;
+  - each cell's tile is laid at the free spot nearest the tiles its nets join, each net's dust runs
+    up and down staircases apart from every other net's, and a buffer repeater goes in wherever an
+    input would read its signal too weak;
+  - a `delay` or `pulse` runs its operand through repeaters of one tick each, so it passes every
+    change held for a stage as it came;
+  - every part is written in the state the circuit rests in with its sensors off, its block the
+    target's for `@redstone_dust.default`, `@redstone_torch.wall`, `@repeater.default`,
+    `@comparator.default` or the new `@circuit.block`.
+- *(cli)* `cairn lower --edition E` lowers the members E's guards hold and lays each struct's
+  circuit, as `cairn compile --edition E` builds it.
+- *(formats)* Both writers write a block's block entity, into its `blocks` entry's `nbt` in a `.nbt`
+  and into `block_position_data` in a `.mcstructure`, such as a Java circuit comparator's output
+  strength, as `OutputSignal`. Bedrock writes a lit or powered redstone state
+  with the block that holds it, such as `unlit_redstone_torch` and `powered_repeater`, through
+  `TargetRegistry::spelling`.
+- *(formats)* Both built-in packs carry a `conductors` component, per version: which states of
+  which blocks conduct redstone power, so that a plate's power or a riser torch's reaches the
+  other side of the floor block between them. Java's is extracted by asking the game of each block
+  state; Bedrock's is written from what its game is known to do, and a row with
+  `"unsettled": true` names the blocks, such as mud, a spawner and a command block, whose Bedrock
+  conduction no source settles. `PackView::conducts`, behind the new `TargetRegistry::conducts`,
+  answers from it at a pinned version or, unpinned, with what every version that declares the
+  block agrees on, and reads a Bedrock id as the canonical state of each block it is written from,
+  so `oak_double_slab` conducts as `oak_slab[type=double]`. It answers `None` where the table
+  cannot say: without the table, for an unsettled block, for a Bedrock block no canonical block is
+  written as, and for a state the version does not give the block. The loader refuses a component
+  that misses a targetable version, an empty row, a lookup that reads or maps nothing, maps no
+  state to `true`, gives a key the wrong number of values or leaves out a state its block takes,
+  an unsettled row with a lookup or defaults, and a block or state value the version's block table
+  or state map does not give.
+
+- *(core)* `column` is a member keyword, standing `height=` blocks of its material upright from the
+  cell its `at=x,y,z` names. `repeat=N step=dx,dy,dz` stands a series of `N` columns, each `step=`
+  past the one before. It is laid in `massing`, its blocks take the state its material writes, and
+  a column without a `mat_slot=` is built from `@column.default`. A missing `height=` or one that
+  is no positive whole number, a `repeat=` that is no positive whole number, a `repeat=` above 1
+  with no `step=` or with `step=0,0,0`, and a `step=` that is no triple are `E_INVALID_MEMBER`, and
+  a column, any copy included, is refused or deferred where a `fill`'s box over the same cells would
+  be.
+- *(core)* `arch` is a member keyword, cutting the box between its `from=` and `to=` corners to air
+  in `openings` and springing it from an upside-down stair at each end of its top row, facing out
+  of the opening. It spans the longer of its box's `x` and `z` sides, or the `axis=x|z` its line
+  writes, which a box as long on `x` as on `z` must write. `repeat=` and `step=` cut a series as
+  they stand a series of columns. A block that is no stair is `E_INCOMPATIBLE_MATERIAL`, and an
+  arch without a `mat_slot=` is built from `@arch.default`. A series whose copies share a cell, a
+  span shorter than 2 and an unknown `axis=` are `E_INVALID_MEMBER`, and an `axis=` that is no
+  identifier is `W_IGNORED_ARGUMENT`.
+- *(core)* A window's `shape=` is read, and leaves Subject to change for the `.crn` syntax row's
+  tier, Evolving. `shape=arch` leaves the two cells at the ends of the top row to the wall in every
+  rectangle a `repeat=` series or a `sym=true` mirror cuts, and a theme's `frame=` is laid round the
+  rectangle, so the two cells stay the wall's. `shape=rect`, the default, cuts the whole rectangle.
+- *(formats)* Both built-in packs declare the tier-1 tokens `column.default` and `arch.default`.
+- *(lsp)* Completion offers `column` and `arch` with the other member keywords.
+- *(vscode)* The grammar highlights the two keywords.
+
+- *(core)* Once every member of a body is painted, each glass pane, run of bars, fence, wall and
+  fence gate takes its connection states from the blocks beside it, as the game sets them when the
+  block is placed: a pane's and a fence's four sides, a wall's `none` / `low` / `tall` sides and
+  its `up` post, and a fence gate's `in_wall`. A state the block's material or line writes is
+  kept, and the derived states are recorded in the member's `resolved_state`.
+  `TargetRegistry::joins` says what a block is to these rules; a target that cannot say leaves the
+  block as painted.
+- *(formats)* Both built-in packs carry a `connections` component, per version: which blocks are
+  panes, walls, fences, wooden or not, and fence gates, which a face never joins, which raise a
+  wall's post, which faces of each state are whole, and which parts of a wall below each state's
+  bottom covers. It is extracted from the block tags of the Java release each version follows and
+  the block models of that release's client jar. `PackView::joins` answers from it, at a pinned
+  version or, unpinned, with what every version agrees on, and reads a Bedrock id as the canonical
+  blocks its state map names that take its states. The loader refuses an empty component or row, a
+  lookup that reads or maps nothing, a default no rule reads or a fence gate's unreadable one, and
+  on Java a block or state value the version's block table does not give.
+
+- *(formats)* The first constraint catalog ships beside the registry packs as
+  `registry-data/constraints.json`: one hand-written file for both editions, in canonical ids. It
+  lists the blocks that hang on a face (`attachment`), stand on or hang from one (`support`) and
+  fall (`gravity`), the faces besides whole ones and posts that hold a centre (`center_support`),
+  the boxes of entities (`entity_aabb`), and the Java versions at which a block's meaning changes
+  (`semantic_sensitivity`: wall connections at 1.16, the cauldron split at 1.17, the item format
+  at 1.20.5). It is checked against both packs as it loads, and a key it does not know, a key it
+  requires and lacks, or two rows that give one state different defaults are refused.
+  `builtin_constraints`, `load_builtin_constraints` and `parse_constraints` load it,
+  `PackView::with_constraints` hands it to a view, and `builtin_view` is the built-in pack's view
+  of an edition at a version, or at none, with it attached.
+- *(core)* A build pinned to a target warns on a block the game would drop or let fall, and on
+  water that would run out of it. `W_NO_ATTACHMENT_FACE` is a lever, button, wall torch, ladder or
+  tripwire hook whose host face is not sturdy; `W_UNSUPPORTED_BLOCK` a torch, lantern, hanging
+  sign, pressure plate, redstone dust, repeater, comparator or door without the face it needs, or
+  sand, gravel, concrete powder or an anvil over air or a fluid; `W_WATER_SPILL` water, or a block
+  with `waterlogged=true`, that flows into air inside the structure. Cave and void air read as air,
+  and Bedrock's flowing water and lava as water and lava. A body is not judged when an error
+  refuses one of its members. `TargetRegistry` gains `constraint`, `holds` and `keeps_water`,
+  which a registry with no catalog or no pinned version leaves at `None`, so it runs no check, and
+  `contents`, the `Contents` a block reads as: air, water, lava or another block.
+- *(lsp)* A document whose edition and version are both pinned raises the constraint catalog's
+  checks, as the compile does.
+- *(cli)* `cairn info`'s `semantic-sensitive` row names, per edition, each member that builds a
+  block the catalog lists, with the reason and the boundary version, by its `id=` or, where it
+  carries none, by its address (`raw_block[0]`). A lockfile records the catalog's hash as
+  `constraint_catalog_hash` and the target's sensitive members as `member_version_sensitivity`.
+
+- *(core)* A coordinate triple, `x,y,z` as in `at=4,3,2`, parses as a `key=` value and names one
+  cell of its scope, counted from the low corner of the `size=` footprint. A key that reads another
+  kind of value treats a triple as it treats any value of the wrong kind:
+  - a label or size key, such as `mat_slot=` or `size=`, is a type mismatch;
+  - a member key, such as `side=` or `height=`, refuses its member as `E_INVALID_MEMBER`;
+  - a key that falls back to its default, such as `sym=` or `overhang=`, warns with
+    `W_IGNORED_ARGUMENT` and the build goes on.
+
+  A `-` before a component, or a size where the last component should end (`1,2,3x4`), is
+  `E_PARSE` with a message that says why.
+- *(tree-sitter)* A coordinate triple reads as a `coordinate` node, highlighted as
+  `@number.special`.
+- *(vscode)* Coordinate triples are highlighted as numbers.
+
+- *(core)* A decimal, `scale=1.5`, parses where an integer is a value: after a key's `=`, in a
+  value list and as a bare value. It is kept as written, as the new `ValueKind::Decimal`, and has
+  no sign, exponent or suffix: `1.5e3`, `1.5.2`, `1.` and `.5` are `E_PARSE` at the literal, the
+  last two told to write `1.0` and `0.5`, and so is a decimal past a double's range. A number
+  compares by its value wherever two values are compared, so a theme selector's `[height=4.0]`
+  matches `height=4`, and an address spells `02.50` as `2.5`. No key reads a decimal yet, so one is
+  a value of the wrong kind wherever it lands:
+  - a label or size key, such as `mat_slot=` or `size=`, is a type mismatch;
+  - a member key, such as `height=` or `offset=`, refuses its member as `E_INVALID_MEMBER`;
+  - a key that falls back to its default, such as `sym=` or `overhang=`, warns with
+    `W_IGNORED_ARGUMENT`;
+  - a coordinate component, a size extent, a stage count, an assertion's bound and a state
+    literal's value are `E_PARSE` at the literal.
+- *(core)* A `{` after any key's `=` opens an NBT compound, `nbt={...}`, which parses as the new
+  `ValueKind::Nbt`, kept as written. It holds the part of Java's SNBT that every targeted version
+  reads alike, on the line it opens on, and the lexer refuses the rest as `E_PARSE` where it
+  starts, with what would be valid and how to write it: an unquoted string, a trailing or doubled
+  comma, a key named twice, a list of mixed types, an array element of another type, a space
+  inside an array's `[B;`, a number past its type's range, a whole number with a leading zero, a
+  `.` with no digit on one side, an exponent, an escape other than `\` and the string's own quote,
+  and nesting past 64 (`MAX_NBT_DEPTH`). No keyword reads `nbt=` yet, so on a header or a member it is
+  `E_UNKNOWN_ARGUMENT` where it was `E_PARSE`.
+- *(core)* `lex::scan_line` reads one line as the lexer does: where its comment opens, and whether
+  it ends inside a string or an NBT compound.
+- *(tree-sitter)* The grammar reads a decimal as a `decimal` node, highlighted as `@number.float`,
+  and a compound as an `nbt_compound` of `nbt_entry` nodes, whose values are `nbt_compound`,
+  `nbt_list`, `nbt_array`, `nbt_number`, `nbt_string` and `boolean` nodes.
+- *(lsp)* Completion reads a line's NBT compound as the lexer does, so the line completes past it,
+  and nothing is offered inside it.
+- *(vscode)* Decimals are highlighted as numbers, and inside an `nbt={...}` compound its keys,
+  strings, numbers, booleans and array types.
+
+- *(cli)* `cairn diff-blocks STRUCTURE FILE` builds a lift at the target the structure file is
+  stamped with and compares the two cell by cell, closing the loop `cairn import` opens. It prints
+  the block IoU, the `state_accuracy` and the share of the build raw members still build, each
+  against its threshold (≥ 0.985, ≥ 0.995, ≤ 5%); the regions of cells that are missing, extra,
+  replaced or in another state, with their block and the member that likely caused each, the first
+  ten of them; and up to three `edit` lines, each found by building the source with it appended,
+  that bring the build nearer the file. Only blocks are compared, and a note says so when the file
+  holds block entity data or entities. Short of convergence it exits 1 with `E_DECOMPILE_DIFF` on
+  stderr; `--format json` prints the whole report, every region included, as one document whose
+  `code` carries it instead. A source that does not build at the stamp, or builds what the target's
+  backend cannot write, is refused before anything is compared.
+- *(core)* `voxel_diff` compares a structure's grids with a build: `compare` counts the cells each
+  side holds a block at, the matched ones and the residual ones, `Counts` turns them into
+  `block_iou`, `state_accuracy` and `residual_ratio`, and `diff` clusters what differs into regions
+  with a likely cause and searches for the `edit` lines that close them. A site is compared as one
+  body laid from its arrays, however far apart its placements stand, and a source of one body is
+  compared with a `.litematic`'s regions laid at their corners, so the file a site compiles to
+  compares with that site. A Bedrock property either side leaves out reads as its state map's
+  default, and `waterlogged` as `false`.
+
+- *(core)* A `door` sets a door block into the opening it cuts, two rows tall, rather than leaving
+  the opening as air. The block faces into the struct, is closed, and is hinged from the wall
+  beside it once every opening is cut: on the right with a door on its left and none on its
+  right, or with more wall on its right than its left, and on the left otherwise, left and right
+  as seen from outside. `hinge=left|right` and `open=true|false` on the door's line replace what
+  is derived and are recorded in its `intent_state`, and an unknown `hinge=` is
+  `E_INVALID_MEMBER`.
+- *(core)* A door's `mat_slot=` names its door block, and a door without one is built from the
+  pack's `@door.default`, `oak_door` on Java and `wooden_door` on Bedrock. A block outside the
+  door family is `E_INCOMPATIBLE_MATERIAL` with `required: "door"`, and the door is built from the
+  default beside the error.
+- *(core)* Two doors in one opening are a `W_PHASE_CONFLICT` when the blocks they would build
+  differ, a derived hinge judged as built, and a `W_PHASE_CONFLICT` on an opening that takes one
+  of a door's two cells says the door is left half built. A door's line and its material are
+  judged together, so a refused material is reported beside a refused or deferred line, and a
+  door whose material is a refused state literal is not built.
+- *(formats)* Both built-in packs declare the tier-1 token `door.default`.
+
+- *(core)* A `door` can name its column by number, `offset=N`, counted from 0 at its wall's left
+  end as seen from outside, as a window's `offset=` is. It takes a column between the wall's
+  corners, from 1 to the wall's length less 2. A corner column, which `at=left` and `at=right`
+  name, or one of the wall's length or more, is `E_INVALID_MEMBER`, with a note naming the columns
+  `offset=` takes. A door names its column once, so `at=` beside `offset=` is refused. `at=` takes
+  an anchor and nothing else, and `at=3` is told to write `offset=3`, or `at=left` or `at=right`
+  when the number names a corner. A walkway port on such a door reads the column the door stands
+  in.
+  Every refusal of a door's column now gives its fix in a note rather than in the message, and a
+  door with neither key is told it has no `at=` or `offset=`.
+
+- *(core)* A top-level `edit TARGET set key=value …` line changes the members of `struct` and
+  `def` bodies before lowering, without rewriting their lines. The target is a selector in the
+  grammar of a theme's selector rows, `window[class=vent][level=floor2]`, or an address,
+  `window@front[0]`. Each edit selects among the members as their lines write them, the edits
+  apply in source order, and each key lands where the member's line would have put it, never in
+  `resolved_state`. An edit reaches no `site` row and no actuator patch. Every later pass reads
+  the edited members, and a finding on the line of a member an edit changed notes each edit that
+  changed it.
+- *(core)* `E_EDIT_UNMATCHED` refuses an edit that selects no member, naming the addresses its
+  keyword's members carry when the target is an address. `E_EDIT_UNKNOWN_KEY` refuses a key the
+  edited keyword does not take, and `id=`, without dropping the edit's other keys.
+- *(core)* `W_EDIT_RIPPLE` reports a member no edit selects, nor stands under one an edit
+  selects, whose `resolved_state` the edits change, such as the chest an edit parts from its pair
+  or the roof that taller walls lift, with the first cell that changed and the edits behind it.
+  Commands that lower with a registry pack, `cairn synth` among them, see connection changes too;
+  `cairn check` without `--target` and the language server see the changes in where blocks stand.
+- *(core)* A theme selector row may chain its brackets, `window[class=small][side=front]`, and
+  select by `level=NAME`, the `level` a member stands under.
+- *(cli)* `cairn parse --format json` lists each `edit` line with its target and the keys it sets.
+- *(lsp)* Completion offers `edit` at the start of a top-level line, the member keywords after it,
+  `set` after its target, and the slots of the edited keyword after `mat_slot=`.
+- *(tree-sitter)* The grammar parses `edit` lines, with `member_address` and `address_step`
+  nodes, and highlights `edit` and `set` as keywords; the VS Code grammar highlights them too.
+
+- *(core)* `@edition java` and `@edition bedrock` guards, on a line of their own in a `struct`,
+  `def` or `site` body or under a member there, with the lines they guard indented under them. A
+  guard holds the escape hatch, `raw_block` and `raw_fill`: any other member, a `logic` line or an
+  `assert` line under one is the new `E_SEMANTIC_IN_EDITION_GUARD`, since the semantic layer is
+  edition-neutral, and no build or other check reads the refused line. A guard opens no scope, so its lines are checked where it stands. A build that
+  pins an edition keeps its own guards' lines and drops the other's, and checks the ids it keeps
+  against the pinned version. Lines under guards for different editions may share an `id=`. A
+  `cairn check` that pins no edition checks each edition's branch, and reports a finding on a
+  guarded line as that edition's; its resolution pins no theme variant on either branch, so the
+  rest of the file is judged as it is with no guard.
+- *(cli)* `cairn lower`, which pins no edition, leaves out every member under a guard, and a note on
+  stderr says how many it left out. It still reports each edition's findings on those lines, and
+  exits 1 on an error there. `cairn info` counts each edition's branch in that edition's
+  rows.
+- *(lsp)* Completion offers `edition` after a line-opening `@` in a `struct`, `def` or `site`
+  body outside a guard, the two editions after `@edition` there, and the raw keywords on a line
+  under a guard in a `struct` or `def` body.
+- *(tree-sitter)* The grammar reads a guard as an `edition_guard` node, with an `edition_name`
+  highlighted as a built-in constant.
+- *(vscode)* `@edition` is highlighted as a directive, and the edition after it as a constant.
+
+- *(eval)* The evaluation harness the specification's Evaluation Framework calls for, run as
+  `cargo eval run`. It asks a model each of 50 prompts with only the English spec pages as its
+  system prompt, checks each reply with this checkout's `cairn check` and `cairn compile`, returns
+  what they print for up to 3 corrections, and writes a JSON run record holding the zero-shot
+  compile rate, fix convergence rate, token efficiency and edit stability. Generation prompts cover
+  walls, openings, roofs, levels, members, themes, `def` and `repeat`, redstone, columns and arches,
+  and interiors, and edit prompts restart from the program their base converged on. A run names its
+  model, edition and target, asks the Anthropic Messages API with `ANTHROPIC_API_KEY`, or answers
+  from recorded replies with `--replay`. `cargo eval compare` sets a baseline record beside a
+  proposal record, as the Operating rule asks a proposal to cite them.
+- *(cli)* `cairn lower --edition <edition> --target <version>` lowers against that version's id
+  table, as `cairn check` does with the same pair, and prints the IR `cairn compile` writes at that
+  target. An unshipped version is refused after the source's findings are reported, as `cairn
+  check` refuses it, and `--target` without `--edition` is a usage error.
+
+- *(formats)* The built-in registry packs are extracted from the game: Java's block tables from
+  each version's server jar `--reports`, Bedrock's from the release's block palette as GeyserMC
+  ships it, every state the game accepts. Each block now carries its state properties and the
+  values each takes, as a `BlockStates` of the new `StateValue` (Java's as strings, Bedrock's
+  typed as booleans, integers and strings). `BlocksIndex` answers `states_of`, `since` and
+  `until`, the first and last carried version that declares an ID; a version between the two may
+  lack it. `pack.json` records the file each table came from with its hash, and
+  `.github/scripts/extract_registry.py` regenerates the tables or, with `--check`, fails when a
+  committed one differs from the game and prints the start of the difference.
+- *(formats)* Java 26.3 and Bedrock 1.26.60 are targets, and `--target latest` resolves to them. A
+  26.3 `.nbt` names each palette entry's block and properties `id` and `properties`, the keys that
+  version reads, and every example loads in the 26.3 server unchanged. `chain`, which both releases
+  spell `iron_chain`, is answered with the new name.
+- *(formats)* `RegistryError` and `BlocksError` gain a variant for each new refusal of a pack.
+
+- *(core)* `fill` is a member keyword. Its `from=` and `to=` are two opposite corners of a box,
+  coordinate triples measured from the footprint's low corner and written in either order. With a
+  `mat_slot=`, the fill paints every cell of the box with that material in `massing`, where
+  overlapping another massing member is `W_PHASE_CONFLICT`. With `fluid=water`, and `kind=source`
+  or no `kind=`, it pours water in `fluids`, a phase after `fixtures`: a cell holding no block takes
+  `minecraft:water[level=0]`, a block the target says can hold water takes `waterlogged=true` and
+  stays its own member's, and any other block is left as it was painted. A corner outside the
+  struct, another fluid or kind, or both `mat_slot=` and `fluid=` is `E_INVALID_MEMBER`, and a box
+  reaching rows the struct as written reaches but does not build is `W_DEFERRED_MEMBER`.
+- *(core)* `waterlogged=auto|true|false` on a `stair` or a `chest`. `true` and `false` are written
+  into the block's state and kept wherever water overlaps it, `auto` leaves it to a water fill as
+  no `waterlogged=` does, and any other word is `E_INVALID_MEMBER`. A chest records it in its
+  `intent_state`, as a stair already did.
+- *(core)* `TargetRegistry::holds_water` says whether a block takes `waterlogged=true` at the target.
+  It defaults to `None`, under which a water fill waterlogs no block.
+- *(core)* `Member::pours_fluid` says whether a member is a `fill` that writes `fluid=`, and so pours
+  water in `fluids` instead of painting a material.
+- *(formats)* The built-in packs answer `holds_water` from each block's `waterlogged` state, a view
+  with no version pinned reading a block as every version that declares it agrees. A slab written
+  `type=double` holds none, and neither does a block whose states the pack does not carry. A
+  Bedrock build holds a waterlogged block's water in the structure's second layer.
+- `examples/aquarium.crn` paints a sand bed and pours water around a pane divider and the chests of
+  a tank.
+
+- *(core)* A `place` line in a `struct` or `def` body builds a `def` inside it as a member of the
+  body. `at=inside.<side> offset= y=` stands it against the inside of a wall, its back to the wall,
+  and `at=X,Y,Z facing=<compass>` stands it at a cell, `south` by default. Its cells turn with it by
+  quarter turns, and so do the `facing`, `axis`, `rotation`, side and rail `shape` states of its
+  blocks. It paints in `fixtures`, its slots resolved against the body's theme. Only a sized `def`
+  of slotted `fill` lines can be built so; any other, a cell outside the wall ring or the
+  footprint, and a missing `use=` or `at=` are `E_INVALID_MEMBER`, and a def above walls that
+  build nothing is `W_DEFERRED_MEMBER`. `theme=`, `east_of=`, `north_of=` and `gap=` on a body's
+  `place` are `W_IGNORED_ARGUMENT`.
+- *(core)* The compiler ships a furniture library: `table`, `chair`, `fireplace`, `bookcase`,
+  `crafting_table`, `furnace`, `barrel`, `lectern`, `wall_torch` and `lantern`, with a theme of
+  its own that builds any slot the body's theme leaves unbound. A body's `use=` names one when the
+  file declares no `def` of that name. The library's blocks are Evolving.
+- *(core)* A body's `place` that names no def of the file or the library is
+  `E_UNRESOLVED_PLACE_REF` with the nearest name and the library's names. A def it names draws no
+  `W_UNUSED_DEF`, and a body with no theme that places one of the file's defs draws
+  `W_NO_THEME_BOUND`.
+- *(lsp)* Completion offers `place` among a `struct` or `def` body's member keywords.
+- *(xtask)* `cargo xtask lint furniture-library` holds each language's spec to printing the
+  library the compiler ships.
+
+- *(core)* A key every member takes, `id=`, `class=` or `mat_slot=`, written on a `struct` or `def`
+  header is told in a note that it goes on a line in the body.
+
+- *(core)* A bare value on a `struct`, `def`, `site` or `theme` header, a `theme` rule or an
+  `assert` line is `E_UNEXPECTED_POSITIONAL` where it stands, with a note on how to fix that line,
+  and the parse goes on to report the rest of the file. So is a `logic` line written without its
+  `=`, on the whole line, and it binds nothing. Each was `E_PARSE`, which stopped at the first:
+  `struct s size 3x3` is now told to write `size=3x3`. `cairn parse` runs no check, so it now exits
+  0 on such a file and prints the bare values as the line's `positional`, and a `logic` line
+  without its `=` as a `Statement::UnboundLogic`, which leaves every `Statement::Logic` a binding.
+  A `key=value` on a line that takes none, a `site` or `theme` header, a `slot` row or an `assert`
+  line, is still `E_PARSE`, and the message now says that line takes no `key=value` argument, what
+  it holds instead, and to delete the argument. A block id among a header's bare values is refused
+  at its `:`, naming the block id. A header's `size=9x` is now read as a member line reads it,
+  `size=9` and a bare `x`, so it is `E_TYPE_MISMATCH_SIZE` and `E_UNEXPECTED_POSITIONAL` rather
+  than `E_PARSE`.
+- *(tree-sitter)* The grammar reads the bare values on a `struct` or `def` header, a `theme` rule
+  and an `assert` line, and a `logic` line without its `=`, as core does, labelling those after a
+  `slot` row or an `assert` form `positional`. A bare value on a `site` or `theme` header is still
+  a syntax error there.
+
+- *(cli)* `cairn import FILE` reads a `.nbt`, `.litematic`, `.schem` or `.mcstructure` file and
+  writes `<stem>.raw.crn` beside it, or the path `--out` names: a `.crn` of raw members that
+  compiles back to the blocks the file holds, so a structure saved by another tool becomes a source
+  to lift. The source is stamped with the shipped target the file was saved at, or the nearest after
+  it, in its header, `@requires` and `@intended_targets`, and the note printed last names the
+  `cairn compile` that builds it. Every run warns with `W_SEMANTIC_LOSS` that it recovers blocks and
+  their regularity rather than intent, then once for each kind of thing no raw member carries: block
+  entity data, entities, structure voids, a `.nbt`'s extra palettes, and on Bedrock what the second
+  layer holds and what `block_position_data` holds besides block entity data. A file saved past
+  every shipped target, one the target cannot build back cell for cell, one whose blocks take more
+  palette entries than a block array holds, and one holding a block no `mat=` can spell are refused
+  with exit 1 and nothing written; an extension no format has, a missing file and an `--out` naming
+  the file itself are exit 2.
+- *(core)* `raw_repeat count=N step=dx,dy,dz` writes the `raw_block` and `raw_fill` lines indented
+  under it again at each step, under a `level` or an `@edition` guard too. Each member is judged by
+  its last copy, overlapping copies of one member raise no `W_PHASE_CONFLICT`, any other line under
+  it is `E_UNSUPPORTED_NESTING`, and a missing or unreadable `count=` or `step=`, `step=0,0,0` over
+  more than one copy, or a repeat with no raw member under it is `E_INVALID_MEMBER`.
+- *(core)* `origin=imported` on a `raw_block` or `raw_fill` marks a line an import wrote: it sizes
+  the struct's height, and its block takes the connection states its `mat=` leaves out from the
+  blocks beside it. Any other value is `E_INVALID_MEMBER`.
+- *(core)* `transliterate` writes block grids as a `.crn` of raw members: boxes grown along `x`,
+  then `z`, then `y`, runs of equal boxes folded into `raw_repeat`, connection states left to the
+  rules, and a body wider or deeper than 48 blocks split into a `site` of 48 by 48 chunks. It checks
+  what it writes by lowering it back and comparing every cell.
+- *(formats)* `read_structure` reads a Java `.nbt` and `read_mcstructure` a Bedrock `.mcstructure`,
+  streaming as the `.litematic` and `.schem` readers do and refusing what they refuse: a list or
+  array longer than the file could need before it is read, input past the root, and on a `.nbt` a
+  gzip trailer that does not match and a field of the root stored twice. A `.nbt` is read from the
+  first of its `palettes` when it has them, as the game reads it. A `BedrockVolume`, like a
+  `BlockVolume`, is built only through `new`, which holds each voxel to its palette and each block
+  entity to its box. `import::decode_structure` turns any of the four into block grids stamped with
+  a target, each loss tagged with a `LossKind`, and `import::import_raw` writes them as the source
+  `cairn import` writes.
+- *(lsp)* Completion on a line under a `raw_repeat` offers only `raw_block` and `raw_fill`.
+
+- *(cli,core)* `cairn info` reports, per requested edition, the interval of versions from the latest
+  that first declares a block the build paints to the earliest that last declares one, as an
+  `inferred range` row beside `registry compatibility` and an `inferred_range` field of `--format
+  json`. It is read off pinned lowerings at the oldest and the newest version the pack carries, an
+  open edge prints `0.0` or `latest`, a range no version can lie in prints `none`, and a `note:`
+  names each block that sets an edge. `resolve::InferredRange`, `PaintedId`, `RequiresConflict` and
+  `LastDeclaredId` carry the row.
+- *(cli)* The reserved `E_REQUIRES_CONFLICT` is raised: an `@requires` floor above an edition's
+  inferred range that a version the pack carries meets, so that every version it admits lacks a
+  block the build paints. It names the block last declared earliest and offers that version as the
+  floor. `cairn compile` refuses it whatever the `--target`, and `cairn info` prints it without
+  changing the exit code. A floor above every version the pack carries is left to `E_VERSION_CAP`.
+
+- *(cli,core)* `cairn info` reports the target the source's lockfile records, as a
+  `verified target` row and a `verified_target` field of `--format json`: the `(edition, version,
+  data_version)` the lock records, whether the source still hashes to its `source_hash`, and the
+  `cairn_version` that wrote it. `--lock` reads another lockfile than `<source>.lock`, and the notes
+  then name `cairn compile --lock <path>`. A missing lock prints `(no lock)`, one of a newer schema
+  `(lock schema N, newer than this Cairn reads)` and any other it cannot read `(unreadable lock)`,
+  with a JSON `kind` of `io` or `invalid`, each with a `note:` naming the path and the cause, and
+  none of them changes the exit code. A lock refused only for an identifier an earlier Cairn
+  allowed still reports its target and the `verified` it records. `lock::LockReading::of` and
+  `LockReading::from_body` read a lock as the row reports it, and `lock::LockfileRead` classifies a
+  lockfile's text the way `cairn compile` and `cairn info` both do.
+
+- *(core)* An eave `stair` takes `shape=inner_left` and `shape=inner_right` beside `straight`,
+  `outer_left` and `outer_right`, so it can name any of a stair's five shapes. Java writes the
+  shape as named; a Bedrock version with no stair `shape` state drops it with `W_INTENT_DEGRADED`,
+  as it drops an outer corner, and 1.26.60 writes it as `minecraft:corner`.
+
+- *(cli)* `cairn install <file.nbt>... --world <world>` copies Java structure files
+  `cairn compile` wrote into a world folder, where `/place template` and a structure block load
+  them: `generated/<namespace>/structure/<name>.nbt`, or `structures/` in a world saved before
+  26.1 Snapshot 6. It enforces cross-version application: a file stamped with a `DataVersion`
+  newer than the one the world's `level.dat` records is `E_CROSS_VERSION_DOWNGRADE`, and one older
+  is `E_CROSS_VERSION_UPGRADE` unless `--allow-cross-version` is given, which installs it byte for
+  byte, keeping its stamp so the game's DataFixerUpper upgrades it, with
+  `W_CROSS_VERSION_UPGRADE`. Either refusal names the `--target` to recompile at where one fits.
+  `--namespace` (default `minecraft`) and `--name` set the structure id, which must be one the
+  game loads and not end in `.nbt` (`E_INVALID_STRUCTURE_ID`); a file already there is
+  `E_STRUCTURE_EXISTS` unless `--replace` is given, and so is a folder there or a file at its
+  `.tmp` or `.bak` path, with or without it; a path the world cannot take is `E_WORLD_UNWRITABLE`;
+  and `--dry-run` prints where each file would go and writes nothing. Every file is checked before
+  any is written, a run reports each refusal it finds, and one that refuses a file installs none.
+  A missing, unreadable or corrupted `level.dat` is `E_WORLD_UNREADABLE`, a file that is no Java
+  structure `E_STRUCTURE_UNREADABLE`, and a Bedrock world or `.mcstructure`
+  `E_INSTALL_EDITION_UNSUPPORTED`: a Bedrock world loads no structure from files in its folder.
+  The subcommand and its codes are Evolving for their first three monthly minors.
+- *(formats)* The `world` module reads what installing needs from a Java world:
+  `read_level_dat` gives a world's `DataVersion` and release name, `read_structure_data_version`
+  the stamp of a structure file without building its blocks, both checking the gzip checksum,
+  `Namespace` and `StructureId` check an id against the game's path rules and name the file it
+  loads from at the world's version, and `WorldVersion::cross_version` and `recompile_target` say
+  how a structure stands to a world and which target to rebuild it at.
+
+- *(core)* `lever`, `button`, `daylight` and `observer` are sensors and `lamp`, `piston` and
+  `dispenser` actuators. Each sets one block by a wall, anchored with the `at=`, `offset=` and `y=`
+  of a `pressure_plate` and placed, refused or deferred wherever the plate would be. A lever or
+  button hangs on its wall cell facing away from it. An observer, piston or dispenser faces away
+  from its wall unless `facing=up|down|in|out|left|right` turns it, and `facing` is recorded in its
+  `intent_state`; another word is `E_INVALID_MEMBER`, and a compass direction gets a note naming
+  the word that faces that way from its wall, as it now does for a `chest`. `sticky=true` builds a
+  sticky piston. Every one is built unpowered.
+- *(core)* A `button` reads `mat_slot=`, which must bind a `*_button` block, else
+  `E_INCOMPATIBLE_MATERIAL` with `required: "button"`, and is built from `@button.default` without
+  one. The other six take no material, so `mat_slot=` on them is `W_IGNORED_ARGUMENT`.
+- *(core)* `lamp[id=…] lit_by=`, `piston[id=…] powered_by=` and `dispenser[id=…] fired_by=` are
+  actuator patches, as `door[id=…] opened_by=` is. A component that is not placed says in a note
+  that its binding still reaches the netlist, wherever synthesis reads one: a sensor's `->` tail,
+  the component's own actuator key, or the key of a patch that binds it, naming a `sig.` signal.
+- *(redstone)* Each new sensor's `->` tail feeds an input pad and each actuator key reads an output
+  pad, and `E_LOGIC_UNRESOLVED_PATCH` and `E_LOGIC_DUPLICATE_BINDING` hold for every actuator.
+- *(formats)* Both built-in packs declare the tier-1 tokens `lever.default`, `button.default`,
+  `daylight.default`, `observer.default`, `lamp.default`, `piston.default`, `piston.sticky` and
+  `dispenser.default`, and a Bedrock build writes each component's states through the state map.
+- *(vscode)* The grammar highlights the seven keywords.
+- `examples/control-room.crn` sets every sensor and actuator against the walls of one room and
+  wires them through the logic layer.
+
+- *(core)* A `door` or `window` directly under a `level` is a `connect` port. It sits one block
+  outside its wall on that level's base row, so a building written with `level y=0` for its ground
+  floor can have its front door joined by a walkway. The rows its opening needs are measured from
+  the level, as the cut measures them. Two ports on one row are joined by a strip on that row,
+  routed around what the placements take up there, and two ports on different rows lay nothing
+  and are `W_DEFERRED_MEMBER`, since a walkway does not climb.
+- *(core)* `stair` and `roof` are no longer reserved as port roles: neither opens a wall for a
+  strip to enter by, so a port on one is refused for good, and the note no longer calls it
+  reserved.
+
+- *(cli)* `cairn compile --structure-format litematic` writes Java's artifacts as Litematica
+  `.litematic` schematics: a struct to a file of its own, and a site to one file named after it,
+  with a region per placement and walkway at its site origin, so Litematica loads a whole site as
+  one placement. `nbt` stays the default. The naming rule, the collision guards and the lockfile
+  are the same whichever format is written, and a site named after a struct is refused, as the one
+  file both would write. Bedrock has one structure format, so the flag with `--edition bedrock`
+  exits 2 before the file is read.
+- *(formats)* The `.litematic` writer stamps `Version` 6 for 1.20.4 and 7 from 1.20.5, the version
+  a Litematica for each release reads, writes block entities as the `.nbt` writer does, and leaves
+  out the save times and preview image, so a source always compiles to the same bytes. A
+  `.litematic` reader returns each region's voxels, palette and block entities, holding one
+  region's NBT in memory at a time.
+- *(nbt)* `NbtReader`, a pull reader for both dialects, yields a root one tag at a time, refuses
+  malformed NBT with the byte offset where the fault starts, input that ends early with where it
+  ends, and, through `finish`, input past the root, and fails every call after one that failed.
+  `CompoundStream::long_array` writes a long array from an iterator without collecting it.
+
+- *(core)* The built-in logic library holds `xor`, `nand` and `nor`, infix, and `mux`, called as
+  `mux(sel=…, a=…, b=…)` with every operand named once in any order. `and` and `nand` group first,
+  then `xor`, then `or` and `nor`, the order of the bitwise operators. A call that passes an operand
+  by position, leaves one out, names one twice or names one `mux` does not take is `E_PARSE`, and
+  the message names the operands `mux` takes, and for a positional or missing operand, the ones
+  still to name.
+- *(redstone)* Each new primitive synthesizes to its gate and its cell on both editions, built from
+  torches: `nand` two inverters onto a common line, `nor` one torch on a block both operands power,
+  `xor` and `mux` two torch NORs onto a common line. `nand` and `nor` take 1 tick from each port,
+  `xor` and `mux` 2, and every one restores strength, so the wire into each of its ports ends there.
+- *(tree-sitter)* The grammar reads the new primitives with the same ranks, and `mux` calls as
+  `call_expression` nodes holding a `named_operand` per operand, its `operand_name` highlighted as
+  a parameter.
+
+- *(lsp)* An `@` token completes from every canonical id a built-in pack's blocks table declares,
+  Java's and Bedrock's, so an id no materials catalog maps to, such as `@border_block`, is offered
+  as well. `E_UNKNOWN_ID` still checks a pinned target against its own version's table, so an id
+  offered can be unknown there. Each id's detail names the editions and versions that declare it,
+  such as `java 1.21.4, 26.3; bedrock 1.21.60, 1.26.60` for `pale_oak_planks`, and each abstract
+  token's detail names what it resolves to in each edition, overrides included. Only the tokens
+  matching what is typed before the cursor are offered: those starting with it, then those that do
+  after a `_` or `.`, then those holding its characters in order, so `@fwb` finds
+  `floor.wood.broadleaf`. The server answers the catalogs' abstract tokens first and cuts the
+  answer at 100, marking it incomplete so the editor asks again as the token grows; an editor that
+  sorts by its own match score, as VS Code does, may show them in another order.
+- *(formats)* `BlocksIndex::ids_by_version` yields each version an index describes with its ids.
+
+- *(lsp)* `textDocument/codeAction` answers quick-fixes built from each diagnostic's `data`, never
+  from its message: for an authored `E_UNKNOWN_ID`, each alias the pack declares, the first one
+  preferred, then the nearest id; for `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT`, the keyword or
+  key the note suggests; for `E_VERSION_CAP`, lowering the floor to the target and, for a client
+  that declares the `cairn.setTarget` command, also pinning the lowest target the floors admit. A
+  diagnostic whose range no longer holds what its payload names gets no fix.
+- *(lsp)* The `cairn.edition` and `cairn.target` settings, read from
+  `workspace/didChangeConfiguration`, pin what diagnostics are checked against: an edition alone as
+  `cairn check --edition` checks, both as `cairn compile --target` does, the file's `@requires` and
+  `requires` floors included, so `E_UNKNOWN_ID`, `E_STATE_DOMAIN`, `E_VERSION_CAP` and the other
+  codes that need a target reach the editor. Every pin weighs `@intended_targets` as the CLI does. A
+  setting the server cannot read is shown with `window/showMessage`, and a new pin re-reports every
+  open document.
+- *(core)* `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` carry a `data` payload with the word as
+  written and the suggestion their note offers, and `E_VERSION_CAP` one with the edition, the
+  target, the floor and the targets the floors admit. `DiagnosticData` deserializes. For every
+  front end, `check::weigh_target` holds a target to a module's floors, and
+  `check::check_with_intended_targets` merges the `@intended_targets` findings into `check`'s.
+- *(formats)* `resolve_target` resolves a `--target` in either edition's built-in table to a
+  `ResolvedTarget`, and `builtin_version_tables` hands the built-in packs' version tables to core's
+  passes.
+- *(spec)* `spec/lint` describes the language server's pin, the three payloads and the quick-fixes
+  read from them, in English and Japanese.
+
+- *(lsp)* `cairn-lsp` runs `cairn.diffBlocks` through `workspace/executeCommand`, so a lift can be
+  compared with its structure file while it is edited. Given an open document and a structure
+  file's `file:` URI, it returns the JSON `cairn diff-blocks --format json` prints for the two: the
+  report, or the `{"diagnostics": [...]}` document of a source refused by its findings. A run
+  refused as a whole is answered with a `RequestFailed` error carrying the lines that refuse it.
+  The source is the text the editor holds, saved or not.
+- *(vscode)* **Cairn: Diff Blocks** asks for a structure file, then asks the server for that report
+  on the active `.crn` file and opens it beside the editor. A run the server refuses as a whole,
+  for either report command, shows the server's message.
+- *(formats)* `diff_blocks::diff_blocks` builds a lift at its structure file's stamp, checks it
+  with that stamp's backend as `cairn compile` does, and compares the two, and
+  `import::decode_structure_file` reads a structure file from disk as its extension names, both
+  shared by the CLI and the language server.
+
+- *(lsp)* `textDocument/hover` is answered. A top-level item's or a member's keyword, and the key
+  of a `key=`, show their entry in the keyword reference with the section that specifies them. A
+  `@` token in a theme's `slot` row or a `connect`'s `path=` shows what binds it and the block it
+  names on Java and on Bedrock. A member's line shows its `id=`, the `intent_state` it writes and,
+  on each edition, the `resolved_state` each place it is built in holds, a `connect` row's walkway
+  included, or the errors `cairn lower --edition` refuses the document for.
+- *(spec)* `spec/syntax` gains "Keyword reference": every item and member keyword, and every
+  `key=` each member accepts, in one line with the section that specifies it, in English and
+  Japanese. `cairn docs spec/syntax` prints an entry by its name, such as `` "`door`" ``.
+
+- *(lsp)* `cairn-lsp` runs `cairn.info` through `workspace/executeCommand`, so an editor can show
+  a file's version range, edition portability and buildable targets without a terminal. For an
+  open `file:` document, with an optional `editions` list, it returns the JSON
+  `cairn info --format json` prints for that file: the report, or the `{"diagnostics": [...]}`
+  document of a run a finding refused. A run a palette alone refused, whose document would be
+  empty, is answered with a `RequestFailed` error that says why. The source is the text the editor
+  holds, saved or not, and the lock is the `<source>.lock` beside it. The language server's
+  commands take the tier of the `cairn` flags in `spec/compatibility`.
+- *(vscode)* **Cairn: Show Info** asks the server for that report on the active `.crn` file and
+  opens it beside the editor.
+- *(formats)* `info::info` builds the `cairn info` report, its rows, the `note:` lines behind them
+  and its JSON document, once for the CLI and the language server; its stderr side goes to an
+  `InfoSink`.
+
+- *(lsp)* `cairn-lsp` answers `textDocument/diagnostic`, so a client that pulls diagnostics, as VS
+  Code does, asks for a document's findings when it needs them, and is answered `unchanged` when the
+  report it holds is still the one for the document's text. A pull the client cancels before the
+  server reaches it is answered `RequestCancelled` and never computed. A client whose `initialize`
+  declares pulled diagnostics is no longer pushed `publishDiagnostics`; one that does not declare
+  them is pushed them as before.
+
+- *(core)* Every member of a `struct` or `def` body gets an address from where it stands and what
+  its line writes, not from the order its lines are written in: `window@front[0]`,
+  `level[1].window@front[0]`. A segment is the member's keyword, the wall its `side=` or dotted
+  `at=` names, and its place among the members of that keyword on that wall under the same parent,
+  counted along the wall (`offset=`, or the column an `at=` door anchor names), then up (`y=`), then
+  by the cell a coordinate `at=` names or the box `from=` and `to=` span, and last by what the lines
+  write other than `id=`, `class=` and a `[selector]`, compared as text. Adding an `id=`, a
+  `class=` or a `[selector]` renumbers nothing, and an actuator patch and a `site` row take no
+  address. `Member::address` holds it, and `IntentModule::addressed_members` lists every addressed
+  member as an `AddressedMember`, with the item it stands in.
+- *(cli)* `cairn parse --format json` writes each member line's `address`, and the ASCII dump of
+  `cairn lower` lists each member that built a cell by its address, with its `id=` when it has one.
+
+- *(core)* Lowering records each member's geometry beside its `resolved_state`: the cell its line
+  places it by, the box its line declares, the box around every cell it holds once its body is
+  painted, and the face of the wall or wall top it is set against. A roof declares its struct's
+  footprint and holds its overhang past it, a window declares every rectangle its line places,
+  mirror included, and a member a later phase took cells from keeps its declared box while its held
+  box shrinks. `ResolvedMember::geometry` carries the four as a `MemberGeometry`, its boxes as
+  `Bbox`, and `cairn lower --format json` prints them under each member's `geometry`.
+- *(core)* A window's `anchor=` names the cell its `offset=` and `y=` place, one of `bottom_left`,
+  `bottom_center`, `bottom_right`, `middle_left`, `center`, `middle_right`, `top_left`, `top_center`
+  and `top_right`, seen from outside the wall, so `anchor=bottom_center offset=4 size=3x3` cuts the
+  columns 3 to 5. Its mirror, its `repeat=` series and its `connect` port follow the rectangle the
+  anchor places.
+- *(core)* A roof reads `footprint=struct` and `bounds=expand`, the one geometry each names: the
+  roof covers its struct's `size=` footprint, and its `overhang=` widens the body's block array past
+  it.
+- *(core)* `BlockArrayIr::attach_circuit` refuses a circuit that reserves no layer under the base
+  plane with `AttachError::NoLayers`, leaving the structure as it was.
+
+- *(core)* `E_PARITY_UNSUPPORTED`: a semantic member's `mat_slot=`, or a `connect … path=`, that
+  resolves to a block only the other edition has is refused at a pinned target, with the registry
+  pack's reason. A member is offered a per-edition theme or a `raw_block` under the other edition's
+  `@edition` guard; a walkway's `path=` is asked for a block both editions have, or an abstract
+  token each edition's catalog maps. A `raw_block` or `raw_fill` that names such a block stays
+  `E_UNKNOWN_ID`, offers no nearest id, and gains the reason and a note naming the guard that would
+  keep it; an id a pack's mapping reached gains the reason alone. Either payload carries the other
+  edition as `declared_by`.
+- *(formats)* Registry packs gain an optional `absent` component: the other edition's blocks the
+  edition has no counterpart for under any id, each with its reason. The loader refuses an id the
+  edition declares under that or another spelling of its alias group. Java's built-in pack lists
+  Bedrock's world-building, Education Edition and chemistry blocks, its item-frame blocks and the
+  Nether reactor; Bedrock's lists Java's test-framework blocks.
+- *(cli)* `cairn info`'s `edition portability` row answers an entry the edition's `absent` lists
+  with that reason instead of a `did you mean`, and `--format json` gives it the reason
+  `no_counterpart` with the sentence as `detail`.
+
+- *(core)* Once the coordinate solver has placed every `place` row of a site, lowering compares
+  each pair of their boxes, and each walkway strip against every placement of its site but its two
+  ends. Two rows whose boxes share a cell, or a strip that lays a cell inside the box of a third
+  placement, as under that placement's eaves, are `E_PLACEMENT_OVERLAP`. A pair of rows is
+  reported with both boxes, the box they share and, for a relative row, the `gap=` that moves it
+  clear, and a strip with the placement's box and the box around the cells it lays there. Each
+  structure file writes air where its body is empty, so two that overlap decide each other's
+  shared cells by the order they are placed in. Between bodies the check holds only in part: the
+  air a walkway's file writes beyond its strip, a strip under the eaves of a placement it joins,
+  and two walkways against each other are not compared yet.
+
+- *(redstone)* `verify_portable` reads each struct as built for an edition and refuses with
+  `E_NO_PORTABLE_IMPL` the two shapes that depend on block-update order:
+  - on every edition, an `observer` with a `->` tail whose front watches a `lamp`, `piston`,
+    `dispenser` or `door` a binding drives, or the cell a driven piston's head moves into. It is
+    reported at the observer, with a note at the binding and a fix naming the order-free
+    `edge_rising(sig.x) or edge_falling(sig.x)`;
+  - on Java, a driven `piston` or `dispenser` that a sensor powers through the cell above it and
+    not directly, by giving off a signal into that cell or by powering whole a block beside it,
+    which a block passes on when the target's `conductors` table says it conducts, or where the
+    target cannot say, when it is any block but air, a sensor, a piston and a door. It is reported
+    at the actuator, with a note at the sensor.
+
+  Tier 0 parts and raw members are not checked.
+- *(cli)* `cairn synth --experimental-logic-synth` runs the check at every edition-tagged stage and
+  prints no IR when it refuses.
+
+- *(core)* `raw_block` and `raw_fill` are member keywords, the escape hatch built in a `raw` phase
+  after every other. `mat=` is a block id, `namespace:path` with an optional state literal touching
+  it, as in `mat=minecraft:light[level=15]`. A `raw_block` puts it in the one cell its `at=` names,
+  and a `raw_fill` in every cell of the box between `from=` and `to=`, measured as a `fill`'s
+  corners are. The block replaces whatever another member put in its cells, air included, and is
+  written as given: water poured before it does not waterlog it, and the connection rules neither
+  join it to its neighbours nor pair it with a chest, though a neighbour still joins it, reading
+  the connection states it writes and the block's defaults for the rest. Two raw members writing
+  one cell contest it with `W_PHASE_CONFLICT`. A raw member needs no theme, and a build that pins
+  a version checks its id and states as any block's, with `E_UNKNOWN_ID`, `E_STATE_DOMAIN` and
+  `E_STATE_UNMAPPED`. A `mat=` that is missing or no block id, or a cell outside the footprint or
+  above the struct, is `E_INVALID_MEMBER`, and a `mat_slot=` on the line is `W_IGNORED_ARGUMENT`.
+  The `mat=` is judged even where the cells wait or are refused.
+- *(core)* A block id is a `key=` value of its own, `ValueKind::BlockId`. A space on either side of
+  its `:`, a path that is no identifier, and a block id on a theme's `slot` row are each `E_PARSE`,
+  with a message naming the block id or canonical token to write instead.
+- *(tree-sitter)* The grammar reads a block id as a `block_id` node and highlights it as a type.
+
+- *(cli)* `cairn info` prints a `recommended test targets` row, the seventh of eight, before
+  `verified target`. Per edition it lists the oldest and newest buildable versions, and the pair
+  either side of each semantic-sensitivity boundary that falls between them (`Java: 1.20.4, 1.21,
+  26.3` for a chest, whose item format changes at 1.20.5). `--format json` carries the row as
+  `recommended_test_targets`, one `{edition, versions}` per edition.
+- *(core)* `VersionAxes` gains `recommended_test_targets`, which `compute_axes` fills with one
+  `RecommendedTestTargets` per edition.
+
+- *(core)* Lowering records each member's `resolved_state`: every block state the member's cells
+  hold once its body is painted, with those cells as runs along `x`. A cell belongs to the member
+  that painted it last. Its block ids are those the lowering's target resolved, and its state names
+  the canonical vocabulary's. `BlockArrayIr::members` holds the record for each struct and place
+  body, keyed like `structures`, in the order of the first cell each member owns, so reordering
+  lines that share no cell leaves it as it was. `cairn lower --format json` prints it under
+  `members`, so the states a roof, a stair or an opening resolved to can be read, and compared
+  between two builds, member by member.
+
+- *(cli)* `cairn compile --structure-format schem` writes Java's artifacts as Sponge Schematic
+  version 3 `.schem` files, which WorldEdit loads from 7.3.0: one per struct, placement and walkway,
+  named as the `.nbt` files are, each with its origin in its site as its `Offset`, so pasting a
+  site's files at one point rebuilds the site.
+- *(formats)* The `.schem` writer streams the varint block data from the grid, writes block entities
+  as the `.nbt` writer does, and leaves out the save date, so a source always compiles to the same
+  bytes. A `.schem` reader takes versions 2 and 3 and returns a `SpongeSchematic` holding a
+  `BlockVolume`. It holds a file to the layout its `Version` gives it, refusing by its path a field
+  stored elsewhere, twice or as another type, and refuses input past the root and a list or array
+  longer than a schematic could need before reading it.
+- *(nbt)* `CompoundStream::byte_array` writes a byte array from an iterator without collecting it.
+
+- *(core)* A `theme` selector row binds the block of a part of each member it selects.
+  `walls[class=outer] -> trim=@spruce_log` stands a post at each of the walls' four corners, in
+  every row the member paints. `window[class=small] -> frame=@spruce_wood`, and `frame=` on a
+  `door` row, lays a ring one cell wide round each opening the member cuts, each rectangle of a
+  `repeat=` series or `sym=true` mirror its own. A frame is laid once every opening is cut and
+  every door hung, only on cells the walls still hold, clipped to the opening's wall course and off
+  the wall's end columns, so it never closes another opening, turns a corner, covers a corner post
+  or changes a hinge. The part is its member's: laid in its phase and owned by it, and two frames
+  of different blocks on one cell are a `W_PHASE_CONFLICT` that names the two frames.
+- *(core)* A binding's value resolves as a `slot` rule's value does, against the compile's target:
+  a value that is no material token is `E_UNKNOWN_SLOT_TARGET`, and a block the target cannot build
+  earns the finding a slot's value would (`E_UNKNOWN_ID`, `E_UNKNOWN_ABSTRACT_TOKEN`,
+  `W_ABSTRACT_TOKEN_DEFERRED`, `E_PARITY_UNSUPPORTED`, `E_STATE_DOMAIN` or `E_STATE_UNMAPPED`), at
+  the binding, and its member is built without the part. `MemberRole::binding_keys` and
+  `BindingKey` name the keys each keyword binds.
+- *(lsp)* Completion right of a theme selector row's arrow offers the keys its keyword binds, less
+  any the row binds already.
+- *(lsp)* Hover on a `@` token a selector row binds shows the block it names on Java and on
+  Bedrock, as a `slot` row's does, or says it lays nothing when the row's keyword does not bind its
+  key.
+
+- *(core)* The built-in logic library holds the sequential macros. `latch` is called as
+  `latch(set=…, reset=…)`, as `mux` is. `delay`, `pulse` and `counter` are applied to one operand
+  by position and a stage count from 1 to 2^32 − 1, as in `pulse(sig.ring, 4)`, and `edge_rising`
+  and `edge_falling` to one operand alone. A named operand, a missing or extra stage count, a
+  count without its comma, of 0 or past 2^32 − 1 is `E_PARSE` where it is wrong, naming the form
+  the macro takes.
+- *(redstone)* Each macro synthesizes to one gate, carrying its stage count where it counts one,
+  and to one cell of torches and repeaters on both editions. A `latch` or `counter` keeps its
+  feedback inside its cell, so the Logic IR stays a DAG and a signal read back through a macro is
+  still `E_LOGIC_CYCLE`. A stage of `delay` or `pulse` is two ticks: `delay(x, n)` takes `2n`
+  ticks, `pulse(x, n)` `2n + 2`, `edge_rising` 4, `edge_falling` 3, a `counter` 4 and a `latch` 4
+  from `set` and 5 from `reset`, counted to the last change one change at the port makes, and
+  `assert latency` counts them on the path. Every one restores strength.
+- *(tree-sitter)* The grammar reads `latch` as a `call_expression` and the other macros as
+  `apply_expression` nodes with an `operand` field, and a `stages` field on those that count
+  stages, each macro highlighted as a builtin.
+
+- *(core)* `sign` is a member keyword. By a wall, with `at=`, `offset=` and `y=` as a `chest`
+  takes them, it hangs on the wall's face as a wall sign facing away from it; at a coordinate
+  triple it stands on the block below toward the front wall, or hangs on the block behind it when
+  `facing=` names a compass direction. `text=` writes its front and `back=` its back, each one
+  string or a list of up to four, and `glowing=true` lights both. Its `mat_slot=` names a standing
+  sign, which hangs as the wall sign of the same wood, and a sign without one is built from
+  `@sign.oak`.
+- *(core)* `bed` is a member keyword, laying a bed's head and foot as two blocks with `part` and
+  `facing`. By a wall its head takes the cell a `chest` would and lies against the wall, its foot
+  behind it, and `facing=left|right` turns it along the wall; at a coordinate triple `facing=` is
+  a compass direction and must be written. A foot in the walls or past the struct is
+  `E_INVALID_MEMBER`. A block that is no bed is `E_INCOMPATIBLE_MATERIAL` with `required: "bed"`,
+  and a bed without a `mat_slot=` is built from `@bed.default`, a red bed.
+- *(core)* A sign's text and a bed's colour ride in the block array as block entities beside their
+  cells, and a member that builds over one later takes it away. A member of the same phase that
+  builds the same block over one with another block entity, such as a sign with other text, is
+  `W_PHASE_CONFLICT`, and a fixture that takes one of a bed's two cells is told it leaves half a
+  bed. `TargetRegistry::canonical_block` tells the lowering which Java bed a Bedrock `bed` token
+  stands for.
+- *(core)* `block_array` gains `SignText`, a face of at most `SIGN_FACE_LINES` lines, and
+  `DyeColor`, the sixteen dyes in the order the game numbers them.
+- *(formats)* The `.nbt`, `.litematic` and `.schem` writers save a sign's faces as `front_text`
+  and `back_text`, its messages JSON strings before 1.21.5 and plain strings from it. The
+  `.mcstructure` writer saves a sign's faces as `FrontText` and `BackText`, a bed's colour as the
+  dye's number, each half of a chest pair with the cell of its other half, which keeps the pair
+  joined, and a note block's `note`. A chest half with no other half beside it stands single on
+  Bedrock and is reported as `W_INTENT_DEGRADED`. Every writer refuses sign text the NBT cannot
+  carry, naming the sign's cell: `JavaStructureError` and `BedrockStructureError` gain
+  `UnencodableSignText`.
+- *(formats)* Both built-in packs declare `bed.default` and a `bed.<colour>` token for each of the
+  sixteen dyes. Bedrock's resolve to its one `bed` block and name the Java bed each stands for with
+  the new `canonical` field of a `materials` entry. A pack load refuses a `canonical` the state map
+  does not map onto the entry's block, and any `canonical` in a Java pack, as `RegistryError`'s new
+  `CanonicalUnmapped`, `CanonicalWithoutStates` and `CanonicalOnJava`.
+- *(lsp)* Completion offers `sign` and `bed` with the other member keywords.
+- *(vscode)* The grammar highlights the two keywords.
+- `examples/workshop.crn` lays a brown bed against its back wall and hangs a sign by its door.
+
+- *(redstone)* `verify_truth_and_temporal` checks each `assert truth` and `assert always` by
+  running the legalized circuit for one edition, from rest, through every combination of the
+  sensors the assertion's signals depend on, each switched on at tick 0 and held, an `observer`
+  for the one tick of its pulse, each run lasting until the circuit rests again:
+  - a truth table holds when, once the circuit rests, the output reads what every row whose
+    pattern the inputs match says;
+  - `always(a -> eventually b within N)` holds when `b` reads on within `N` ticks of every tick
+    `a` does, `b` read at the torches under each actuator that reads it by that name, the slowest
+    counting, or where it is driven when no actuator reads it.
+
+  `build_circuits` and `cairn synth --stage legalize` run it after the latency check. The new
+  warning `W_SIM_ASSERTION_UNCHECKED` reports an assertion left unchecked: one in a scope that
+  lays no circuit, one on more than `MAX_ASSERTION_SENSORS` (10) sensors, one with a run still
+  changing when its ticks run out, and the rows of a met truth table no run reaches.
+
+- *(core,formats)* `E_STATE_DOMAIN` checks every property and value of a block state a member
+  resolves to against the states its block takes at the pinned target: Java's from the block
+  tables, Bedrock's from the canonical states its state map reads. `@oak_log[axis=q]` is refused at
+  the literal, naming `x`, `y` and `z` and the nearest of them, and a member or walkway that binds
+  it is not built. A pair another version of the edition takes names that version, as
+  `@creaking_heart[active=true]` at Java 26.3 names 1.21.4, and a note block's
+  `instrument=trumpet` at Bedrock 1.21.60, whose map follows a Java release without it, names
+  1.26.60. A state lowering derives, such as a stair's `shape`, is checked at its member too.
+  `cairn check --target`, `cairn compile` and the `buildable targets` row of `cairn info` raise
+  it, and a `TargetRegistry` answers it through `state_domain`.
+
+- *(core)* The structured entities are member keywords. `painting` and `item_frame` hang on a
+  wall's face, placed by `at=`, `offset=` and `y=` as a `chest` is, or at a coordinate triple on
+  the face `facing=` names; a painting runs right and up from that cell over the size its
+  `variant=` has at the target. `armor_stand`, `villager` and the displays `text_display`,
+  `block_display` and `item_display` stand by a wall facing away from it, or at a coordinate triple
+  facing south or as `facing=` names. A `villager` takes `profession=` and `level=`, and each
+  `trade` line names a villager's `id=` and adds an offer: `buy=` and `count=` for `sell=` and
+  `sell_count=`, the item sold enchanted by `enchant=` and `enchant_level=`. A `text_display`
+  shows its `text=` and takes `billboard=` and `scale=`, a `block_display` shows the block its
+  `mat_slot=` resolves to, and an `item_display` the `item=` it names.
+- *(core)* `spawn type=` places any other entity by its id. It is of the escape-hatch layer, so
+  it stands under an `@edition` guard, and so does an entity's line that writes `nbt={...}`,
+  whose top-level keys the writer puts over the fields it derives. A `raw_block` may write one for
+  its block's block entity. A compound outside a guard is the new error
+  `E_NBT_OUTSIDE_EDITION_GUARD`.
+- *(core)* A theme's `slot` row may bind a member form, `text_display` with its `billboard=` and
+  `scale=` or `sign` with its `glowing=`, and `hologram` is floating text built as the form its
+  `mat_slot=` binds: a Java theme can build it as a text display and a Bedrock theme as a glowing
+  sign. A display on Bedrock, or a hologram built as one, is `E_PARITY_UNSUPPORTED` with the
+  Bedrock pack's reason, and a member form bound to a member other than a `hologram` is
+  `E_INVALID_MEMBER`.
+- *(core)* A build pinned to a target warns with the new `W_ENTITY_CLIPPING` on an entity whose
+  box, from the constraint catalog, reaches into a full block, a door's cells or the box of an
+  entity an earlier line places, and with `W_NO_ATTACHMENT_FACE` on a painting or item frame with
+  air, water or lava behind a cell it covers. `TargetRegistry` gains `solid`, `entity_box`,
+  `painting` and `absent_entity`, each with a default that answers nothing.
+- *(formats)* The `.nbt` writer saves each entity in `entities` with its `pos`, `blockPos` and
+  `nbt`, spelling an item, a display's text and its block state as the target's `DataVersion`
+  reads them. The `.mcstructure` writer saves each in its `entities`, and builds an item frame as
+  the frame block with its block entity.
+- *(formats)* Both built-in packs carry `paintings.json`, each targetable version's paintings
+  with their sizes in blocks, read through `RegistryPack::paintings`. Bedrock's `absent.json`, at
+  schema 2, lists the display entities, and the constraint catalog's `entity_aabb` gives a box to
+  every entity a member places.
+- *(lsp)* Completion offers the ten keywords, and under an `@edition` guard `spawn` and the
+  entities whose line may write `nbt=`.
+- *(vscode)* The grammar highlights the ten keywords.
+- *(tree-sitter)* A `slot` row that binds a bare word takes `key=value` arguments after it.
+- `examples/trading-post.crn` furnishes a trading post with a villager and its trades, a painting,
+  an item frame, an armor stand and a hologram each edition builds its own way.
+
+- *(core)* `repeater`, `comparator`, `redstone_torch` and `redstone_dust` are member keywords, the
+  Tier 0 parts, each one block placed by hand in a `struct` or `def` body or under an `@edition`
+  guard. `at=x,y,z` names its cell as a `raw_block`'s does, and `at=<side>.outside` or
+  `at=inside.<side>` with `offset=` and `y=` sets it by a wall. A repeater's or comparator's
+  `facing=` is the way it drives: `in`, `out`, `left` or `right` by a wall, away from it when the
+  line writes none, and `north`, `south`, `east` or `west` at a triple, where the line must write
+  one. A torch by a wall hangs on it, and one at a triple stands, or hangs on the block behind it
+  with a compass `facing=`. `delay=` takes 1 to 4, `mode=` `compare` or `subtract`, and
+  `connect=none` or `connect=all` builds a dust as a dot or a cross. A missing or unreadable
+  `at=`, a `facing=` the anchor does not take there, an `offset=` or `y=` beside a triple and a
+  value no part takes are each `E_INVALID_MEMBER`; a value of the wrong kind and a `mat_slot=` are
+  `W_IGNORED_ARGUMENT`. A part is in no netlist, so a `->` tail on one is `E_MISPLACED_BINDING`.
+- *(core)* Once every member is painted, a redstone dust takes its `north`, `east`, `south` and
+  `west` from the blocks beside it as the game sets them: `side` toward dust, a repeater along that
+  side, an observer whose back faces it and a block that gives off a signal from any side, `up` or
+  `side` toward dust a row up on a block whose top is whole, and `side` toward dust a row down,
+  with a block over either diagonal taken to cut it. A dust joined on neither side of one axis is
+  joined on both sides of the other.
+- *(formats)* Both built-in packs declare `@repeater.default`, `@comparator.default`,
+  `@redstone_torch.default`, `@redstone_torch.wall` and `@redstone_dust.default`. Their
+  `connections` component reads `redstone_wire` as dust and records, per state, the sideways faces
+  of each block that dust beside it joins, read from the `buttons` and `pressure_plates` tags and a
+  list the extraction keeps of the game's other signal sources, which it refuses to run without.
+- *(formats)* A Bedrock id that is a Java block's own and that other Java blocks map onto, such as
+  `redstone_torch`, is read as the block whose states the entry carries, so a Java wall torch's
+  `facing` writes Bedrock's `torch_facing_direction`.
+- *(formats)* A Bedrock build warns `W_INTENT_DEGRADED` for each state a member's material or line
+  wrote that its version works out itself from the blocks around it, such as
+  `@glass_pane[north=true]` or a dust's `connect=` before 1.26.60, whose value Bedrock would not
+  keep. A state the lowering derived still drops silently, and `cairn info` counts an entry that
+  loses a written one as degraded.
+- *(lsp)* Under an `@edition` guard, completion offers the four parts beside `raw_block` and
+  `raw_fill`.
+- *(vscode)* The grammar highlights the four parts' keywords.
+
+- *(core,formats)* `E_UNKNOWN_ID` on a block the pinned version lacks but another version of the
+  edition declares names the nearest targets that declare it: the first after the pinned one,
+  offered as a `--target` and as the upper bound of an `@requires <edition> version>=` floor, and
+  the last before it, where a dropped block was last declared. `@pale_oak_planks` on Java 1.21 is
+  answered with 1.21.4, and `@chain` on Java 26.3 with 1.21.4 beside the alias table's
+  `iron_chain`. The payload carries them as `since` and `until`, and a `TargetRegistry` answers
+  them through `declared_elsewhere`.
+
+- *(wasm)* `cairn-lang-wasm` exports the compiler to JavaScript, with the built-in registry packs
+  embedded. `compile(source, edition, target)` answers what `cairn compile` would: its findings in
+  the `--format json` shape, the run-level refusals and the warnings that name no span, the
+  block-array IR, and each structure file's bytes. `info(source, editions)` answers the document
+  `cairn info --format json` prints, for a source with no lock beside it, `targets(edition)` the
+  versions an edition builds for, and `cairn_version()` the release. This JavaScript API is
+  Evolving.
+- The documentation site's playground compiles a source in the browser as it is typed. It colours
+  the source with the VS Code extension's grammar, underlines and lists each finding, draws every
+  structure layer by layer, and offers its `.nbt` or `.mcstructure` to download.
+- *(formats)* The `build` module holds what a front end runs over a source for a build: the gate
+  `cairn check` applies, the lowering at a target with each struct's circuit laid, the floors the
+  registry contradicts, the run-level refusals, and one verdict on whether a build writes. The
+  `info` report is built on it, and the `target` module checks a structure against the backend a
+  resolved target selects. `cairn`, the language server and the playground all call them, so they
+  report the same findings in the same words.
+
+### Changed
+
+- *(formats)* give the lock path its own module and the scratch paths their own type
+- *(formats)* build the cairn info report on the shared build passes
+- *(core,formats)* [**breaking**] name a walkway's artifact from its typed parts
+- *(core)* report phase conflicts from their own function
+- *(core)* report phase conflicts from their own function
+- *(core)* fold lower_connects' routed-path assertion into one
+- *(core)* [**breaking**] parse a logic line without its `=` as `Statement::UnboundLogic`
+- *(core)* keep the scope-key stem inside core
+- *(formats)* take a raw_block's written compound out of its entry, and pin a written id over the note block's
+- *(redstone)* give an unreachable component's reason a type of its own
+
+- *(spec)* The redstone DSL of chapter 14 turns Stable, and with it M6 is reached: `cairn compile`
+  builds each struct's `logic` graph into the structure file, and a tick simulator checks
+  `redstone-door`'s assertions against the circuit it built. The `logic`, `circuit` and `assert`
+  lines, the built-in logic library, signal bindings and the sensors and actuators they bind, and
+  the Tier 0 parts now break only after a release that warns with `W_DEPRECATED`. They turn Stable a
+  release ahead of the rest of `.crn` syntax, which does at M3. The diagnostic codes the redstone
+  passes raise stay Evolving until M3, as every code does. Syntax a chapter 14 section specifies and
+  the compiler does not build yet is flagged subject to change, as in chapters 5 to 9 and §10.7, and
+  stays Evolving; no section of the chapter needs the flag today.
+
+- *(core)* `BlockArrayIr::artifact_stem` returns the file stem of any lowered scope, reading a
+  walkway's from the `Walkway` lowering recorded for it.
+
+### Fixed
+
+- *(cli)* refuse an --out in a file's way and keep concurrent compiles working
+- *(cli)* take a file named with a separator at its end for one that cannot be located
+- *(cli)* leave no directory behind when a compile writes nothing
+- *(cli)* take a path through a file for one that locates nothing
+- *(core)* say a block where a stand-in holds a frame's cell, and pin the refusal's order and reach
+- *(core)* point a def floor's edit notes at the edits that placed the def
+- *(cli)* let a litematic collision's fix note carry the remedy, and pin every note
+- *(cli)* let a stray scratch file say it was left behind, and pin the rollback paths
+- *(nbt,formats)* [**breaking**] say what an overlong NBT string counted, and how to fix it
+- *(cli)* fail an unpinned check of a source every edition refuses
+- *(core)* refuse a Bedrock item frame in a taken cell at its line
+- *(core)* take a body placement's def floor from the edited members
+- *(cli)* fold litematic site and struct names to lower case on every host
+- *(cli)* refuse a compile or import whose scratch paths already hold an entry
+- *(nbt,formats)* [**breaking**] write every character an NBT string holds
+- *(core)* drop the deferral warning from a line the checks refuse
+- *(cli)* refuse an import that would write its source through a scratch path reaching the file
+- *(cli,formats)* read a file name as Windows does, with its trailing dots and spaces dropped
+- *(cli,formats)* give each refusal a fix that works for how the path reaches the source
+- *(formats)* tell two hard links to one file apart from two files on Windows
+- *(redstone)* refuse a component over a floor block that passes no power
+- *(cli)* [**breaking**] refuse a --lock whose file name ends in .crn
+- *(cli)* refuse a compile that would write over its own source
+- *(cli)* refuse a --lock that names the source being compiled
+- *(core)* bound, inherit and turn a def placed in a body
+- *(import)* refuse what the readers and the grids cannot hold, and pin the folding rules
+- *(lsp)* guard quick-fixes on both sides and pin what the CLI reports
+- *(cli)* refuse a diff-blocks build on a floor no target meets, as compile does
+- *(cli,core)* leave a floor no carried version meets to E_VERSION_CAP
+- *(formats)* hold a .schem to the layout its Version gives it
+- *(cli)* say how to avoid a refusal only .litematic makes
+- *(core,cli)* classify a lockfile once for compile and info
+- *(redstone)* refuse a circuit laid wrong and report each edition's own finding
+- *(redstone,core)* route a `mux` beside another cell, and refuse a malformed call for what is wrong
+- *(core,cli)* keep an unguarded line's unpinned verdict, and let no check read a refused line
+- *(core)* ask a walkway's `path=` for a block both editions have
+- *(core,lsp)* judge the lines deeper under a guard, and refuse each misplaced guard on its own
+- *(core,cli)* read one branch in resolution and lowering, and judge every guarded line
+- *(core,formats)* name only targetable neighbours for an unknown id, and word them as targets
+- *(formats)* refuse every state a Bedrock version's map has no form for
+- *(formats)* refuse a registry pack table that would load other than it reads
+- *(core)* count a comment's columns in characters
+- *(formats)* scope the token reading's docs and pin where the readings part
+- *(core)* keep the findings on a line only one edition's build reads
+- *(core)* say a pressure plate's family where its states are read, and pin the refusal of a non-plate literal
+- *(core)* pin block entities' cell order with entities that keep one
+- *(core)* forgive an unread line only where a raw value stands
+- *(core)* say a refused line is not deferred, and pin it in every body
+- *(core)* order a pre-release tag's runs where letters meet digits too
+- *(core)* drop a raw_repeat whose raw members a build drops
+- *(formats)* check a canonical token's literal against its own Java block on Bedrock
+- *(core)* refuse a pressure plate bound outside its family
+- *(core)* list block entities in the order of their cells
+- *(core)* report the parse error ahead of a later raw value's character
+- *(core)* accept the pre-release labels Mojang's date-based versions use
+- *(formats)* say whether a block conducts only where its table settles it
+- *(core)* compare a needed state the target does not read by its presence
+- *(formats)* [**breaking**] write the default state that picks a Bedrock block on import
+- *(core)* hang a sign as the wall sign its target writes
+- *(core)* refuse arch series whose copies overlap
+- *(core)* route each walkway around its own site's floors, and name the overlaps left unchecked
+- *(core)* point a numbered at= at the key that names its column, and pin each door column fault
+- *(core)* report every key that refuses a roof, and keep window geometry from the arguments it reads
+- *(core)* keep a number's suffix in the fix for a missing digit by its `.`
+- *(core)* open an NBT compound only after a key's `=`, and say how to fix each refusal
+- *(core)* lay a beam only where its opening and walls are placed
+- *(formats)* read .litematic field by field and hold BlockVolume to its parts
+- *(core)* name `class=` beside `size=` in a struct or def header's positional note
+- *(core)* refuse a block id among a header's bare values at its `:`
+- *(core)* say what a line that takes no `key=value` holds when it refuses one
+- *(core,redstone)* note only a binding synthesis reads, and refuse a sensor line in the selector form
+- *(core)* judge a raw member's mat= when its cells wait, and read a raw joiner's own sides
+- *(core)* share the water-fill test, walk phases by name, report each chest refusal
+- *(formats)* hold no water in a double slab
+- *(core)* take a chest's block from what the pack reads as a chest
+- *(formats)* [**breaking**] stand a wall's sides and post from what the block above covers
+- *(core)* judge a derived door's same-phase conflicts by the hinge it is built with
+- *(core,formats)* tell a state another code answers from a checked one, and fit each note to its case
+- *(core)* build no roof, eave stair or pressure plate from a refused state literal
+- *(core)* name a bare block E_STATE_UNMAPPED refuses without empty brackets
+- *(core)* order the resolved_state record by first cell, and store it as runs
+- *(core)* name what a coordinate triple is refused for
+- *(formats)* hold a structure file's NBT read whole to a budget, refusing past it by field
+- *(redstone)* couple a circuit to the blocks power moves or gives, whatever member lays them
+- *(redstone)* let a counter's and a latch's long-running port enter by a repeater
+- *(redstone)* name the input, its reading and its need in E_ATTENUATION_LIMIT
+- *(redstone)* give no source group to a gate whose rear input reads nothing
+- *(formats)* keep a raw_block's compound under the Bedrock chest pairing and note
+- *(lsp)* prefer an alias fix only when the id has one alias
+- *(xtask)* read the Internal-tier openings as rustdoc and crates.io render them
+- *(formats)* refuse a second litematic region of one name
+- *(formats)* keep a needed state unread and try every declared id shorter
+- *(formats)* keep a version 2 schematic's Offset without calling it a paste
+- *(lsp)* keep every fuzzy match in a material-token answer
+- *(formats)* write a .litematic's block entities as the .nbt writer places them
+- *(formats)* refuse a stray state on a partly refused Bedrock block as unmapped
+- *(lsp)* resolve a selector binding's token on hover, as a slot's
+- *(lsp)* hover a walkway, a refused document and a guarded line truly
+- *(lsp)* cancel queued pulls, end the session when the diagnostics thread dies
+- *(nbt)* refuse input that ends early or runs past the root
+- *(tree-sitter)* refuse a bare value among an edit's keys, as core does
+
+- *(redstone)* `E_ATTENUATION_LIMIT` for an input no buffer repeater lifts names the input and the
+  signal it reads, the strength it reads and needs, where the signal last starts and at what
+  strength, and the blocks of dust it runs over from there, and says they are more than 15 only
+  where they are: a `mux`'s `sel`, which needs 9, eight blocks of dust past a buffer repeater, was
+  reported as dust running past 15 blocks. Its fix offers moving a sensor that drives the signal
+  nearer the input or lining it up with it, and keeps a wider struct or a deeper `void`, the only
+  option it offers where a cell drives the signal.
+
+- *(core)* A Bedrock build refuses an `item_frame` hung in a cell a member has built a block in,
+  or another frame an earlier line hangs in, with the new `E_FRAME_CELL_TAKEN` at the frame's line
+  and a note at the line that built the block or hung the first frame, and leaves the frame out.
+  `cairn check --edition bedrock`, a language server pinned to Bedrock and `cairn info` refuse
+  what `cairn compile` refuses.
+
+- *(formats)* A Bedrock import writes a state at its default when a line that leaves it out does
+  not build the block, as one Bedrock block can be the form of several Java blocks. A redstone
+  torch, torch or soul torch on a wall facing north, a wall head or wall hanging sign facing north,
+  a stem attached to the north, the lower half of tall seagrass, and at 1.21.0 an upright quartz or
+  purpur pillar and a `skull` on a wall facing north or on the floor were written by their id
+  alone, under a `W_SEMANTIC_LOSS` that said they had no canonical state, and the import rebuilt a
+  standing torch, a floor head, a plain block or a `skull` with no state in their place. They are
+  now written as `minecraft:redstone_torch[facing=north]`, `minecraft:skull[rotation=0]` and the
+  like, and rebuild as the file holds them, so `crossbar` and `control-room` survive a round trip
+  at every Bedrock target. A line keeps the fewest such states that build its block; of a block
+  with more than twelve states it would leave out, only the first 4096 sets are tried, and past
+  them it keeps every one.
+- *(formats)* `cairn diff-blocks` compares such a block in a Bedrock structure with the source that
+  built it as agreeing, where it counted as differing states and the suggested patch turned it into
+  the other block, so an example's Bedrock file now scores 1.0 in block IoU and state accuracy
+  against the example. A lift that leaves out a state its block needs differs from the file, since
+  it does not build that block, while one Bedrock does not read, such as a floor head's `rotation`
+  at 1.21.0, agrees at any value the lift writes it at.
+
+- *(core)* A `sign` bound to `@oak_sign` or `@dark_oak_sign` was refused at every Bedrock target,
+  by a `cairn check` with no target, and in `cairn info`. It now stands as `standing_sign` or
+  `darkoak_standing_sign` and hangs as `wall_sign` or `darkoak_wall_sign`.
+- *(core)* With no version pinned, a wall sign no shipped version writes stands in for its block,
+  and no sign is refused for it.
+- *(core)* A standing sign whose wall sign a pinned target lacks is still refused, and the message
+  names that wall sign.
+
+- *(core)* A struct's block entities were listed in the order their members painted them, so
+  swapping two `sign`, `bed` or `raw_block` with `nbt=` lines that share no voxel changed
+  `resolved_ir_hash` on both editions and the bytes of the `.mcstructure`, although the built
+  structure was the same. They are now listed in the order of their cells, a laid circuit's
+  included, as the entities already are. This moves `resolved_ir_hash` for a build whose block
+  entities were not already in that order, so its next build writes a different
+  `resolved_ir_hash` than its lock holds.
+
+- *(formats)* On Bedrock, a canonical token's state literal is checked against its own Java block's
+  states, as on Java. `@torch[facing=east]` was written as a wall torch and is now `E_STATE_DOMAIN`
+  at the token, and `@cauldron[level=2]`, which was `E_STATE_UNMAPPED` at the member, is now
+  `E_STATE_DOMAIN` at the token.
+
+- *(core)* A comment holding non-ASCII text, such as `# 日本語`, counted each of its bytes as a
+  column, so the `Newline` token `lex` returns after it, and a `ParseError` at the end of that line,
+  named a column past the line's end. Both now count the comment in characters, as every other
+  position does.
+
+- *(core)* A `level` whose `y=` is written but is not a row, such as `y=abc`, was told it had no
+  `y=`. The message now names the value it read and asks for `y=N` in its place.
+- *(core)* A door's `at=` or a port's `side=` written as a number, a string or a coordinate is named
+  in the refusal as written.
+
+- *(core)* A `@requires` or part-level `requires` floor at a pre-release spelled the way Mojang's
+  date-based versions are, such as `26.3-rc-1`, `26.3-pre-1` or `26.3-snapshot-1`, was refused as
+  `E_INVALID_REQUIRES`. A pre-release tag may now separate its runs with `-` as well as `.`, and a
+  floor whose tag follows a release's number, a snapshot's among them, is placed at that release.
+- *(core)* A pre-release tag now orders run by run, split at each `.` and `-` and where letters
+  meet digits, a run of digits by its value, so `26.3-rc-2` sorts below `26.3-rc-10` and
+  `1.13-pre2` below `1.13-pre10`, and `1.21.4-rc1` orders with `1.21.4-rc-1`.
+
+- *(redstone)* A Java `and` whose rear operand is a sensor left out as `W_DEFERRED_MEMBER`, such
+  as an `at=<side>.outside` plate beside a roof whose overhang draws nothing, made delay insertion
+  step below strength 0, so `check`, `compile`, `lower --edition`, `synth`, `info`, `diff-blocks`
+  and the language server's `cairn.info` panicked in debug builds. That `and` now drives no dust: no
+  buffer goes on its net, and the inputs that net feeds are not held to a strength.
+
+- *(core)* The `requires` floors a build inherits from its defs were read off the `place use=`
+  lines as written, so an `edit` that set a body placement's `use=` changed which def was built
+  but not which floor applied: `compile` built a target the edited def rules out and `info` listed
+  it as buildable, or a def edited away still refused the build. The defs a body places are now
+  read after every edit, and `E_VERSION_CAP` adds a note at each edit that placed the floored def.
+
+- *(cli,lsp)* An unpinned `cairn check` fails a source every edition refuses for a reason of its
+  own or at a line of its own, such as an `item_display` with no `item=`, which Java refuses for the
+  item and Bedrock for the display: each edition's errors are reported, each with a note naming its
+  edition. The language server reports them the same way when nothing is pinned, circuit findings
+  aside.
+
+- *(formats)* The `.nbt`, `.mcstructure`, `.litematic` and `.schem` readers hold at most 64 MiB of
+  the NBT they read whole of one file: its entities, its block entities' data, its palettes and its
+  metadata. A file past that is refused by the path of the field that passes it, so a few kilobytes
+  of gzip that unpack to millions of tags no longer exhaust the memory of `cairn import`,
+  `cairn diff-blocks` or `cairn-lsp`. A `.nbt` or `.mcstructure` palette longer than a block array
+  holds is refused from the length its list declares, before any entry of it is read.
+- *(nbt)* `NbtReader::read_rest_within` reads the rest of the open compound or list as `read_rest`
+  does, refused with `NbtReadError::HeldTooMuch` once the tags it builds would take more memory
+  than its limit.
+
+- *(core)* A lockfile declaring `lock_schema_version: 0`, a `cairn_version` that names no Cairn
+  release, or an `mc_version` holding a control character or a line break is refused as invalid,
+  since no compile writes one, where it was read as written.
+- *(cli)* `cairn compile` no longer warns that it is replacing a lockfile it could not read for an
+  I/O reason, such as a directory at the lock path; it says the target is not compared, and the
+  write that follows reports why it fails.
+
+- *(formats)* `prepare_litematic` accepted a `LitematicFile` whose regions shared a name, and the
+  file it wrote held that name twice in `Regions`, which is malformed NBT and loads as one region
+  in Litematica. It now refuses the second region with `LitematicError::DuplicateRegion`.
+  `cairn compile` names each region after a distinct `.nbt` stem, so only a file built through the
+  library could reach this.
+
+- *(cli)* Under `--structure-format litematic`, two sites, or a site and a struct, whose names
+  differ only in case were compared as the file system in `--out` compares them, so they built on
+  Linux and were refused on macOS and Windows. The names are now folded to lower case on every
+  host, and the refusal says the two differ only in case and how to fix it, as
+  `E_OUTPUT_NAME_COLLISION` does for `.nbt` names.
+
+- *(cli)* `cairn compile --lock` naming the source being compiled is refused with exit 2 before the
+  source is read, where the compile moved the source aside, wrote the lockfile in its place and
+  exited 0, leaving no copy. Every path that reaches the source counts, whatever its spelling
+  (`hut.crn`, `./hut.crn`, an absolute path, a symlinked directory, or another letter case where
+  the directory folds case), and a symbolic link or a hard link to it:
+
+  ```text
+  error: `--lock hut.crn` names `hut.crn`, the source being compiled
+    note: give `--lock` a `.lock` path, or leave it out to write `hut.crn.lock`
+  ```
+
+  For a `--lock` that reaches the source through a link, the note says that a link makes them one
+  file and gives a `.lock` path elsewhere, and a note offers leaving the flag out only when
+  `<source>.lock` is not refused too.
+- *(cli)* `cairn compile` writes no artifact over the source it compiles, and no lock or artifact
+  through a `.tmp` or `.bak` scratch file that is the source. A source named as one of its
+  artifacts (`hut.nbt` building `struct hut`) was replaced by the structure file, a source named as
+  a scratch file (`notes.tmp` with `--lock notes`) was deleted, and a `.tmp` scratch file linked to
+  the source had the artifact or the lockfile written into the source. A `--lock` whose scratch
+  file is the source is refused with exit 2 before the source is read, as the source itself is; an
+  artifact, or a linked `<source>.lock`, is refused with exit 1 once the build knows where its
+  files go, and no artifact or lock is written:
+
+  ```text
+  error: artifact `./hut.nbt` names `hut.nbt`, the source being compiled
+    note: compile with `--out` naming another directory, or give the source a name ending in `.crn`
+  ```
+
+  An artifact a link makes the source gets `note: a link makes them one file; compile with --out
+  naming another directory` instead. A path the file system cannot answer for, such as a loop of
+  symbolic links, is refused with exit 1, naming the path and the file system's answer, rather
+  than taken for a file other than the source.
+- *(cli)* `cairn info` on a lock path `cairn compile` refuses to write, `--lock` naming the source
+  or a path whose scratch file is the source, says that the compile refuses it and what to pass
+  instead, where its note named the compile that would have overwritten the source as the remedy.
+- *(cli)* `cairn import --out` reaching the file being imported, by a hard link, in another letter
+  case where the directory folds case, or through the `.tmp` or `.bak` scratch path the source is
+  written through, is refused with exit 2 as the file's own path is, and so is a `<stem>.raw.crn`
+  a link makes the file. On Linux a name differing only in case let the import write its `.crn`
+  over the structure file, and an `--out` whose `.tmp` was a link to the file wrote the source into
+  it.
+
+- *(nbt,formats)* Every writer refused a string holding NUL or a character outside ASCII. A sign,
+  a text display or an `nbt=` compound with such a character did not build, and neither did a
+  structure stem or region name given one through the library API. The Java writers (`.nbt`,
+  `.litematic` and `.schem`) now write each string in the Modified UTF-8 the game reads, NUL and
+  characters past U+FFFF included. The Bedrock writer writes UTF-8. Each writer refuses only a
+  string longer than the 65,535 bytes an NBT string holds. The refusal gives the bytes counted, the
+  encoding they were counted in and how to fix it. For a sign line that a release before 1.21.5
+  saves as a JSON string, it says that the quotes and escapes were counted.
+
+- *(cli)* A source or structure file named by a path that runs through a file, such as
+  `hut.crn/x.crn`, exited 1 on Linux and macOS, as an unreadable file does, and 2 on Windows,
+  which reports that path as not found. Every command reading a source or a structure file now
+  takes such a path for one that cannot be located and exits 2 on every host, as a path through a
+  missing directory already did. So does a file named with a separator at its end, such as
+  `hut.crn/`, which asks for a directory and exited 1 on every host. `--lock` and `--world` already
+  took a path through a file for one with nothing there.
+
+- *(redstone)* Coupling reads the floor row and the row over it by block as well as by member. A
+  block that power moves, such as a trapdoor, note block or fence gate, counts as an actuator
+  whatever member lays it, and one that gives power, such as a redstone block, counts as a sensor.
+  A lamp driven from under the floor with a trapdoor beside it is now
+  `E_ROUTE_UNREACHABLE_COMPONENT`, and the top layer's dust stays out from under a floor of
+  redstone blocks.
+
+- *(core)* A `pressure_plate` whose `mat_slot=` binds a block that is no pressure plate, such as
+  `@cobblestone`, is `E_INCOMPATIBLE_MATERIAL`, and the plate is built from
+  `@pressure_plate.default`, as a `button` outside its family is. It used to paint the bound block
+  where the plate should stand, still wired into the circuit, with no finding. Such a block with a
+  state literal, such as `@oak_log[axis=x]`, is refused the same way instead of deferring the plate
+  unbuilt, and only a pressure plate's own state literal still defers it. The payload's `required`
+  takes the new value `pressure_plate`.
+
+- *(formats)* On Bedrock, a `raw_block` chest half that pairs with its other half, or a note block
+  off its default note, lost the compound its `nbt=` wrote: the writer built the pairing or the
+  note from scratch over it, so a double chest's `Items` and a note block's `CustomName` were
+  dropped without a diagnostic. The writer now puts the compound over what it fills, key by key,
+  as it does over an entity's: a key the compound names stays as written and the writer adds the
+  others.
+
+- *(core)* A `raw_repeat` whose raw members all stand under `@edition` guards is dropped by a build
+  that drops them all, rather than refused as empty: unpinned `cairn lower` and `cairn info` build
+  a repeat over both editions' guarded lines, and a repeat over Bedrock's lines alone writes nothing
+  on Java, as its guarded lines do.
+- *(core)* An unpinned check, `cairn lower` without `--edition` and the language server report a
+  finding on a line only one edition's build reads from that edition's lowering: a `raw_repeat`
+  whose raw members all stand under its guards, a line indented under a guarded one, and a `trade`
+  of a villager only its guards hold.
+
+- *(core)* In a file that failed to parse, a character the lexer has no token for in a later
+  `@cairn`, `@requires` or part-level `requires` value took the `E_PARSE` in place of the failure.
+  A line the parse never reached is read as raw where one of those values stands, a header for the
+  first two and the top of a `def` or `theme` body for the third, so the parse failure is the one
+  reported.
+
+- *(core)* `E_STATE_UNMAPPED` on a walkway's `path=` says to set `path=` to a block the target has
+  a form for, where it said to bind the material.
+
+- *(cli)* `cairn compile` created `--out`, and every missing directory above it, before its last
+  checks, so a compile those refused, such as for two artifacts that would be one file, left those
+  directories behind, empty. A compile that is refused or fails now removes the directories it
+  made. An `--out` that cannot be made names the directory that failed, or the file in its way,
+  with a note. No other directory is made for the lockfile: a `--lock` whose directory does not
+  exist once `--out` is made, or is a file, used to be reported only once the artifacts were
+  written to their scratch files, as a bare write error. It is now refused before any file is
+  written, still with exit 1, with a note to create the missing directory or to give `--lock` a
+  path in a directory.
+- *(cli)* `cairn import` kept the directories it made for its source when the source could not be
+  written. It now removes them, and names the directory it could not make, or the file in its way.
+- *(cli)* A scratch file that could not be created, as on a read-only file system, was reported as
+  a failure to write the file it stands for. The error now names the scratch file, the path the
+  system refused, beside the file it was for: ``creating scratch file `out/hut.nbt.tmp` for
+  artifact `out/hut.nbt` ``. `cairn import` and `cairn install` report it the same way.
+
+- *(core)* A member line refused as `E_UNKNOWN_KEYWORD`, such as a misspelled `flor`, or as
+  `E_MISPLACED_MEMBER`, such as a `connect` in a `struct` or `def` body, also drew a
+  `W_DEFERRED_MEMBER` saying the keyword was not yet handled by block-array lowering, as if it were
+  a feature to come. The refusal is now the line's only finding.
+
+- *(cli)* `cairn compile` and `cairn import` wrote each file at its path with `.tmp` added and
+  moved the file it replaced to its path with `.bak` added without checking either name. A user's
+  `hut.nbt.bak` or `hut.crn.lock.tmp` was deleted in silence, and a symbolic link at `.tmp` had the
+  file written into whatever it pointed at. An entry at either scratch path now refuses the run
+  with exit 1 before any artifact, lockfile or source is written, as it already refused
+  `cairn install`, and the refusal names each entry to move aside. The scratch file is created
+  only where nothing is. A scratch file a run leaves behind, such as a `.bak` it could not remove,
+  now refuses the next run too, so the warning that reports it says to remove it first.
+
+- *(lsp)* An unknown ID the target split into several blocks, such as `light` at Bedrock 1.21.60 or
+  `@stonebrick` there, offered its first alias as the preferred quick-fix, which an editor's
+  auto-fix applies without showing the others. Only an ID with a single alias is preferred now;
+  picking one of a split's blocks stays the author's choice.
+
+- *(core)* A walkway routes around the floors of its own site only. A placement of another site,
+  which is a layout of its own, no longer turns the walkway, buries its port with
+  `W_WALKWAY_BLOCKED`, or stretches the router's search box.
+
+### Performance
+
+- *(core)* parse unlexable raw values in linear time
+
+- *(core)* `parse` takes time linear in the number of `@cairn`, `@requires` and part `requires`
+  values that hold a character the lexer has no token for, such as `version~=1.21`. It used to
+  take time quadratic in them, and longer still past a parse failure: forty thousand such
+  `requires` lines took about ten seconds in a debug build, and a minute behind a failure, where
+  both now take a fraction of a second. The language server re-parses on every edit.
+
+- *(formats)* The `.nbt` and `.litematic` writers buffer the bytes they stream before the gzip
+  encoder compresses them, rather than compressing a few bytes at a time, so a 256×64×256 structure
+  writes about four times faster as either.
+
+### Build
+
+- *(formats)* drop the build script, since Cargo already rebuilds on a pack file change
+
+- *(formats)* The build script is gone. Cargo already rebuilds the crate when any built-in
+  registry pack file it embeds changes, so the script, which named three of those files, only added
+  a program to compile and run on every clean build.
+
+### Docs
+
+- *(spec)* [**breaking**] check `assert truth` and `always` by running the circuit
+- *(spec)* [**breaking**] lay each struct's circuit at full size under its floor
+
+### Other
+
+- Fold the every-edition gate into the build and pin its edges
+- Compare a Bedrock item frame as the block it is saved as
+- Share the diff-blocks document and the structure file read between the CLI and the server
+- Note the entities a .litematic or .schem build leaves out
+- Weigh paintings and missing entities across an edition's versions without a target
+- Refuse a .schem block entity that has no string id
+- Compare a structure's regions laid at their corners with a lift of one body
+- Keep an eval run's record sound when a reply or the compiler fails
+- Address the diff-blocks review
+- File the recommended test targets row as breaking and pin it per edition
+- Run the constraint checks in the language server and fix what they read
+- Install into the folder the world's version reads, and refuse what the install would lose
+- Settle a build in one verdict and report every playground failure
+- Read the diff-blocks JSON report's keys in sorted order
+- Answer cairn.info's refusals in the editor's terms and pin what the editor reads
+- Address review on edit selection, ripples and repairs
+- Read meaning tokens on canonical tokens only, and rename before the state map
+- Route walkways round the rooms of the placements on their row
+- Weigh conflicts against the newest carried version in the unit tests
+- Address members by an order the spec states in full
+- Run each assertion until the circuit rests, and warn on what it leaves unchecked
+- Record a circuit's own palette entries as derived
+- Conduct through lamps and dispensers, read an observer's head-cell watch, and fix the check's fixes
+- Match an assert latency's pad by name and pin its edge cases
+- Expect the guard note to name `cairn lower --edition E`
+- Size a lowered body in its own function
+- Save a painting's point at the middle of the face it covers
+- Test the entity cases the suite left out
+- Quote a villager's profession= or level= of another kind once
+- Face every entity but an item frame one of the four compass ways
+- Give a painting's sides a type with no zero
+- Hold an item's count to a stack's 1 to 64 by its type
+- Type a villager's profession and level and a display's billboard
+- Assert entity tests' whole results
+- Keep a painting's name apart from the spelling its target gives it
+- Drop a guarded villager's trades with it
+- Hold only an nbt= compound to an edition guard, on lines the build reads
+- Say which way an entity faces when its facing= is ignored
+- Hold a display's scale to the float it is saved as
+- Expect no unread binding in the level-attribute selector tests
+- Pass an id's standing to the edit tests' target-free lowering
+- Read the frame binding in the level-attribute selector test
+- Answer the second selector-bindings review
+- Cite the sign tests' spec section by its title
+- Contest block entities, split beds and single chest halves
+- Pin a header's note lists exactly and key its label skip on the vocabulary
+- Expect one finding where a theme row binds a key walls takes
+- Hold canary's compound and number-selector tests to read bindings
+- Narrow what the address hash covers and fix address docs
+- Hold the well-formed rule test to a frame binding
+- Warn of written states Bedrock re-derives, tighten dust faces, and pin guarded parts
+- Count macro stages as two ticks, bound stage counts, and refuse malformed macro cells
+- Name what stands beside the driven block and widen the powered table
+- Charge held NBT before building it and count it over the whole file
+- Keep the latch as it was and pin the counter's entry repeater
+- Count every block of dust and fit the fix to what drives the net
+- Pin a dead gate on another gate's rear and say what is exempted
+- Stamp a Bedrock import with the target that spells the most blocks
+- Say a check without a target raises E_PARITY_UNSUPPORTED on an entity
+- Answer a diff-blocks run refused whole with RequestFailed, and read the structure first
+- Raise the playground module's size budget to 4 MiB
+- Build the playground's module at opt-level s
+- Name only raw_repeat among the keywords the compiler does not know yet
+- Drop the module size from the wasm budget comment
+- Read an always consequent at the actuators that name it
+- Rewrap the paragraph on latency findings in the redstone spec
+- Run delay and pulse operands through one-tick repeaters
+- Wrap the Verification paragraph on dependence at 100 columns
+- Pin a Bedrock item frame's comparison in the shared diff
+- List BuiltinEditions among the formats crate's re-exports
+- List Bedrock 1.21.0 with the Tricky Trials paintings
+- Name the entity a Bedrock enchantment or frame refusal is about
+- Move the state map check and the pack hash out of the pack loader
+- Pin that the language server leaves an edition's circuit out
+- Offer the Tier 0 parts after a guard's raw member
+- Offer the I/O components after a guard's raw member
+
 ## 2026.11.0 — 2026-11-01
 
 ### Breaking changes
