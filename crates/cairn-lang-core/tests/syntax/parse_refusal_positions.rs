@@ -13,6 +13,11 @@ fn refusal(source: &str) -> String {
 
 // -- values ---------------------------------------------------------------
 
+/// The refusal of a `-` before `number`, which no value starts with.
+fn negative(number: &str) -> String {
+    format!("no value starts with `-`; write `{number}`")
+}
+
 #[test]
 fn a_negative_gap_is_refused_at_its_sign() {
     for (selector, column) in [("east_of", 44), ("north_of", 45)] {
@@ -20,9 +25,58 @@ fn a_negative_gap_is_refused_at_its_sign() {
             "site s:\n  place id=a use=box theme=t at=origin\n  \
              place id=b use=box theme=t {selector}=a gap=-3\n"
         );
+        assert_eq!(refusal(&source), format!("3:{column}: {}", negative("3")));
+    }
+}
+
+#[test]
+fn a_negative_number_is_refused_at_its_sign_wherever_a_value_starts() {
+    for (member, expected) in [
+        (
+            "door side=front offset=-1",
+            format!("2:26: {}", negative("1")),
+        ),
+        ("window scale=-1.5", format!("2:16: {}", negative("1.5"))),
+        ("floor mat_slot=f -2", format!("2:20: {}", negative("2"))),
+        ("floor tags=[1, -2]", format!("2:18: {}", negative("2"))),
+        ("lever -> -1", format!("2:12: {}", negative("1"))),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(refusal(&source), expected, "{member:?}");
+    }
+    assert_eq!(
+        refusal("@intended_targets [-1]\n"),
+        format!("1:20: {}", negative("1"))
+    );
+}
+
+#[test]
+fn a_sign_before_no_number_is_told_to_delete_it() {
+    for (member, column) in [
+        ("door side=front offset=- 1", 26),
+        ("floor mat_slot=-f", 18),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
         assert_eq!(
             refusal(&source),
-            format!("3:{column}: unexpected `-` in value position"),
+            format!("2:{column}: no value starts with `-`; delete it"),
+            "{member:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hyphen_a_name_or_number_runs_into_is_no_sign() {
+    for (member, column) in [
+        ("door side=front id=door-2", 26),
+        ("window side=front id=north-door", 29),
+        ("lever -> sig-a", 15),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(
+            refusal(&source),
+            format!("2:{column}: unexpected `-` in value position"),
+            "{member:?}"
         );
     }
 }
@@ -58,7 +112,7 @@ fn a_bad_truth_output_is_reported_at_the_output() {
 fn a_misspelled_assert_form_is_reported_at_the_form() {
     assert_eq!(
         refusal("struct s size=3x3\n  assert truht(a -> b) { 0 -> 1 }\n"),
-        "2:10: expected `truth`, `always` or `latency` after `assert`, got `truht`",
+        "2:10: expected `truth`, `always`, or `latency` after `assert`, got `truht`",
     );
 }
 
@@ -606,6 +660,33 @@ fn an_infix_primitive_is_not_read_as_a_signal() {
         (
             "sig.a and or.x",
             "2:27: expected a signal after `and`, got the infix primitive `or`",
+        ),
+    ] {
+        let source = format!("struct s size=3x3\n  logic sig.x = {expression}\n");
+        assert_eq!(refusal(&source), expected, "{expression:?}");
+    }
+}
+
+#[test]
+fn a_missing_operand_is_refused_after_what_it_follows_wherever_the_line_goes_on() {
+    for (expression, expected) in [
+        (
+            "sig.a and",
+            "2:26: expected a signal after `and`, got end of line",
+        ),
+        (
+            "not",
+            "2:20: expected a signal after `not`, got end of line",
+        ),
+        ("", "2:17: expected a signal after `=`, got end of line"),
+        ("(sig.a or)", "2:26: expected a signal after `or`, got `)`"),
+        (
+            "sig.a and 3",
+            "2:27: expected a signal after `and`, got integer `3`",
+        ),
+        (
+            "delay(sig.a and, 2)",
+            "2:32: expected a signal after `and`, got `,`",
         ),
     ] {
         let source = format!("struct s size=3x3\n  logic sig.x = {expression}\n");

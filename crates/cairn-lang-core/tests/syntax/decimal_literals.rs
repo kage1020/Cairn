@@ -85,7 +85,6 @@ fn a_literal_that_is_not_digits_a_dot_and_digits_is_refused_at_the_literal() {
             "decimal `.5` has no digit before its `.`; write `0.5`",
             19,
         ),
-        ("walls scale=-1.5", "unexpected `-` in value position", 15),
         (
             "walls size=9x7.5",
             "size literal `9x7` is followed by `.`; a size is two extents, as in `9x7`",

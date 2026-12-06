@@ -1,7 +1,7 @@
-//! The constraint catalog's checks on one lowered body: a block the game drops for want of a face
-//! to hang on or of support, a block that falls, water that flows out of the build, an entity
-//! whose box something clips, and one that hangs on nothing (`spec/lint` "Constraint checks",
-//! "Entity AABB").
+//! The constraint catalog's checks on the blocks of the lines of one lowered body or one walkway
+//! strip, a block the game drops for want of a face to hang on or of support, a block that falls
+//! and water that flows out of the build, and on a body's entities, one whose box something clips
+//! and one that hangs on nothing (`spec/lint` "Constraint checks", "Entity AABB").
 
 use std::collections::HashSet;
 
@@ -16,8 +16,8 @@ use crate::error::Span;
 
 use super::waterlogged::WATERLOGGED;
 
-/// A cell of the array, `(x, y, z)`.
-type Cell = (u32, u32, u32);
+/// A cell of the frame the checks read, `(x, y, z)`: a body's array, or the site around a strip.
+pub(super) type Cell = (u32, u32, u32);
 
 /// The ways water flows out of the cell holding it.
 const FLOWS: [Face; 5] = [Face::Down, Face::North, Face::East, Face::South, Face::West];
@@ -42,8 +42,56 @@ pub(super) fn constraint_findings(
     built
         .members
         .iter()
-        .flat_map(|member| member_findings(member, &grid, registry))
+        .flat_map(|member| {
+            let judged = Judged {
+                role: &member.role,
+                span: &member.span,
+                blocks: &member.resolved_state,
+            };
+            judged_findings(&judged, &grid, registry)
+        })
         .collect()
+}
+
+/// A line the checks judge, with the blocks it built.
+pub(super) struct Judged<'a> {
+    /// The keyword the line was written with.
+    pub(super) role: &'a str,
+    pub(super) span: &'a Span,
+    pub(super) blocks: &'a [ResolvedBlock],
+}
+
+/// What the checks read of the cells around the blocks they judge.
+pub(super) trait Surroundings {
+    /// The state `cell` holds, or `None` where what stands there is the world's.
+    fn state_at(&self, cell: Cell) -> Option<&BlockState>;
+
+    /// `cell` as a finding names it.
+    fn named(&self, cell: Cell) -> String;
+}
+
+/// The cell `face` leads to from `cell` in `around`, with its state and what `registry` says it
+/// holds; `None` where `around` or the registry cannot say.
+fn neighbour<'a>(
+    around: &'a dyn Surroundings,
+    registry: &dyn TargetRegistry,
+    cell: Cell,
+    face: Face,
+) -> Option<(Cell, &'a BlockState, Contents)> {
+    let (dx, dy, dz) = face.step();
+    let next = (
+        cell.0.checked_add_signed(dx)?,
+        cell.1.checked_add_signed(dy)?,
+        cell.2.checked_add_signed(dz)?,
+    );
+    let state = around.state_at(next)?;
+    // No pack need say what `air` is.
+    let contents = if state.id == BlockState::AIR_ID {
+        Contents::Air
+    } else {
+        registry.contents(state)?
+    };
+    Some((next, state, contents))
 }
 
 /// A lowered array, and where its interior starts.
@@ -52,41 +100,26 @@ pub(super) struct Grid<'a> {
     pub(super) overhang: u32,
 }
 
-impl<'a> Grid<'a> {
-    /// The cell `face` leads to from `cell`, with its state and what `registry` says it holds;
-    /// `None` outside the array or where the registry cannot say.
-    fn beside(
-        &self,
-        registry: &dyn TargetRegistry,
-        cell: Cell,
-        face: Face,
-    ) -> Option<(Cell, &'a BlockState, Contents)> {
-        let (dx, dy, dz) = face.step();
-        let next = (
-            cell.0.checked_add_signed(dx)?,
-            cell.1.checked_add_signed(dy)?,
-            cell.2.checked_add_signed(dz)?,
-        );
-        let slot = self.array.voxels[self.array.dims.index(next.0, next.1, next.2)?];
-        let state = &self.array.palette.entries[usize::from(slot.0)];
-        let contents = if slot == PaletteIndex::AIR {
-            Contents::Air
-        } else {
-            registry.contents(state)?
-        };
-        Some((next, state, contents))
+impl Surroundings for Grid<'_> {
+    fn state_at(&self, (x, y, z): Cell) -> Option<&BlockState> {
+        let slot = self.array.voxels[self.array.dims.index(x, y, z)?];
+        Some(&self.array.palette.entries[usize::from(slot.0)])
     }
 
     /// `cell` as a member's `at=` names it, counted from the interior's corner.
-    pub(super) fn named(&self, cell: Cell) -> String {
-        let inward = i64::from(self.overhang);
-        format!(
-            "{},{},{}",
-            i64::from(cell.0) - inward,
-            cell.1,
-            i64::from(cell.2) - inward
+    fn named(&self, cell: Cell) -> String {
+        at_text(
+            (i64::from(cell.0), i64::from(cell.1), i64::from(cell.2)),
+            self.overhang,
         )
     }
+}
+
+/// The cell `(x, y, z)` of an array whose interior starts `overhang` cells in along x and z, as an
+/// `at=` on a line directly in its body writes it (`spec/lint` "Naming a cell").
+pub(super) fn at_text((x, y, z): (i64, i64, i64), overhang: u32) -> String {
+    let inward = i64::from(overhang);
+    format!("{},{y},{}", x - inward, z - inward)
 }
 
 /// One block a check fails on: its state and cell, and the state of the cell it fails against.
@@ -101,7 +134,7 @@ struct Failed<'a> {
     air: bool,
 }
 
-/// The first block of a member one check fails on, and how many it fails on.
+/// The first block of a line one check fails on, and how many it fails on.
 struct Tally<T> {
     first: T,
     count: usize,
@@ -121,10 +154,10 @@ impl<T> Tally<T> {
     }
 }
 
-/// The findings on one member: one per check that fails on any of its blocks.
-fn member_findings(
-    member: &ResolvedMember,
-    grid: &Grid<'_>,
+/// The findings on one line: one per check that fails on any of its blocks.
+pub(super) fn judged_findings(
+    judged: &Judged<'_>,
+    around: &dyn Surroundings,
     registry: &dyn TargetRegistry,
 ) -> Vec<Diagnostic> {
     let mut hangs: Option<Tally<Failed<'_>>> = None;
@@ -132,7 +165,7 @@ fn member_findings(
     let mut falls: Option<Tally<Failed<'_>>> = None;
     let mut spill: Option<Failed<'_>> = None;
     let mut flooded: HashSet<Cell> = HashSet::new();
-    for block in &member.resolved_state {
+    for block in judged.blocks {
         let state = &block.state;
         let constraint = registry.constraint(state);
         let water = holds_water(registry, state);
@@ -142,24 +175,24 @@ fn member_findings(
         for cell in block.cells() {
             match constraint {
                 Some(Constraint::Hangs { host }) => {
-                    if let Some(failed) = unheld(grid, registry, state, cell, host) {
+                    if let Some(failed) = unheld(around, registry, state, cell, host) {
                         Tally::add(&mut hangs, failed);
                     }
                 }
                 Some(Constraint::Rests { host, needs }) => {
-                    if let Some(failed) = unheld(grid, registry, state, cell, host.face()) {
+                    if let Some(failed) = unheld(around, registry, state, cell, host.face()) {
                         Tally::add(&mut rests, (failed, needs));
                     }
                 }
                 Some(Constraint::Falls) => {
-                    if let Some(failed) = falling(grid, registry, state, cell) {
+                    if let Some(failed) = falling(around, registry, state, cell) {
                         Tally::add(&mut falls, failed);
                     }
                 }
                 None => {}
             }
             if water {
-                for failed in spilling(grid, registry, state, cell) {
+                for failed in spilling(around, registry, state, cell) {
                     if flooded.insert(failed.beside_cell) && spill.is_none() {
                         spill = Some(failed);
                     }
@@ -169,16 +202,16 @@ fn member_findings(
     }
     let mut found = Vec::new();
     if let Some(tally) = hangs {
-        found.push(diag_no_attachment_face(member, grid, &tally));
+        found.push(diag_no_attachment_face(judged, around, &tally));
     }
     if let Some(tally) = rests {
-        found.push(diag_unsupported(member, grid, &tally));
+        found.push(diag_unsupported(judged, around, &tally));
     }
     if let Some(tally) = falls {
-        found.push(diag_falls(member, grid, &tally));
+        found.push(diag_falls(judged, around, &tally));
     }
     if let Some(first) = spill {
-        found.push(diag_water_spill(member, grid, &first, flooded.len()));
+        found.push(diag_water_spill(judged, around, &first, flooded.len()));
     }
     found
 }
@@ -193,15 +226,15 @@ fn holds_water(registry: &dyn TargetRegistry, state: &BlockState) -> bool {
 }
 
 /// The block `state` at `cell` as failing, when the cell `host` leads to does not hold it; `None`
-/// when it does, lies outside the array, or the registry cannot say.
+/// when it does, or when `around` or the registry cannot say what stands there.
 fn unheld<'a>(
-    grid: &Grid<'a>,
+    around: &'a dyn Surroundings,
     registry: &dyn TargetRegistry,
     state: &'a BlockState,
     cell: Cell,
     host: Face,
 ) -> Option<Failed<'a>> {
-    let (beside_cell, beside, contents) = grid.beside(registry, cell, host)?;
+    let (beside_cell, beside, contents) = neighbour(around, registry, cell, host)?;
     let air = contents == Contents::Air;
     let holds = !air && registry.holds(state, beside)?;
     (!holds).then_some(Failed {
@@ -216,12 +249,12 @@ fn unheld<'a>(
 
 /// The gravity block at `cell` as failing, when the cell below it holds air or a fluid.
 fn falling<'a>(
-    grid: &Grid<'a>,
+    around: &'a dyn Surroundings,
     registry: &dyn TargetRegistry,
     state: &'a BlockState,
     cell: Cell,
 ) -> Option<Failed<'a>> {
-    let (beside_cell, beside, contents) = grid.beside(registry, cell, Face::Down)?;
+    let (beside_cell, beside, contents) = neighbour(around, registry, cell, Face::Down)?;
     (contents != Contents::Block).then_some(Failed {
         state,
         cell,
@@ -235,13 +268,13 @@ fn falling<'a>(
 /// Each cell of air the water `state` holds at `cell` flows into, through a face of it the
 /// registry says does not keep the water in.
 fn spilling<'a>(
-    grid: &Grid<'a>,
+    around: &'a dyn Surroundings,
     registry: &dyn TargetRegistry,
     state: &'a BlockState,
     cell: Cell,
 ) -> impl Iterator<Item = Failed<'a>> {
     FLOWS.into_iter().filter_map(move |face| {
-        let (beside_cell, beside, contents) = grid.beside(registry, cell, face)?;
+        let (beside_cell, beside, contents) = neighbour(around, registry, cell, face)?;
         if contents != Contents::Air {
             return None;
         }
@@ -298,21 +331,21 @@ pub(super) fn note(message: &str) -> DiagnosticNote {
 }
 
 fn diag_no_attachment_face(
-    member: &ResolvedMember,
-    grid: &Grid<'_>,
+    judged: &Judged<'_>,
+    around: &dyn Surroundings,
     tally: &Tally<Failed<'_>>,
 ) -> Diagnostic {
     let first = &tally.first;
     Diagnostic {
         code: DiagnosticCode::NoAttachmentFace,
-        span: member.span.clone(),
+        span: judged.span.clone(),
         primary: format!(
             "`{}` builds {} hangs on {}",
-            member.role,
+            judged.role,
             counted(
                 tally.count,
                 ["the game drops for want of a whole face to hang on"; 2],
-                &format!("`{}` at {}", written(first.state), grid.named(first.cell)),
+                &format!("`{}` at {}", written(first.state), around.named(first.cell)),
             ),
             met(first),
         ),
@@ -328,8 +361,8 @@ fn diag_no_attachment_face(
 }
 
 fn diag_unsupported(
-    member: &ResolvedMember,
-    grid: &Grid<'_>,
+    judged: &Judged<'_>,
+    around: &dyn Surroundings,
     tally: &Tally<(Failed<'_>, Support)>,
 ) -> Diagnostic {
     let (first, needs) = &tally.first;
@@ -350,14 +383,14 @@ fn diag_unsupported(
     };
     Diagnostic {
         code: DiagnosticCode::UnsupportedBlock,
-        span: member.span.clone(),
+        span: judged.span.clone(),
         primary: format!(
             "`{}` builds {} {meets} {}",
-            member.role,
+            judged.role,
             counted(
                 tally.count,
                 ["the game drops for want of support"; 2],
-                &format!("`{}` at {}", written(first.state), grid.named(first.cell)),
+                &format!("`{}` at {}", written(first.state), around.named(first.cell)),
             ),
             met(first),
         ),
@@ -372,7 +405,11 @@ fn diag_unsupported(
     }
 }
 
-fn diag_falls(member: &ResolvedMember, grid: &Grid<'_>, tally: &Tally<Failed<'_>>) -> Diagnostic {
+fn diag_falls(
+    judged: &Judged<'_>,
+    around: &dyn Surroundings,
+    tally: &Tally<Failed<'_>>,
+) -> Diagnostic {
     let first = &tally.first;
     let under = if first.air {
         "air".to_owned()
@@ -381,14 +418,14 @@ fn diag_falls(member: &ResolvedMember, grid: &Grid<'_>, tally: &Tally<Failed<'_>
     };
     Diagnostic {
         code: DiagnosticCode::UnsupportedBlock,
-        span: member.span.clone(),
+        span: judged.span.clone(),
         primary: format!(
             "`{}` builds {} stands on {under}",
-            member.role,
+            judged.role,
             counted(
                 tally.count,
                 ["that falls", "that fall"],
-                &format!("`{}` at {}", written(first.state), grid.named(first.cell)),
+                &format!("`{}` at {}", written(first.state), around.named(first.cell)),
             ),
         ),
         notes: vec![
@@ -400,27 +437,27 @@ fn diag_falls(member: &ResolvedMember, grid: &Grid<'_>, tally: &Tally<Failed<'_>
 }
 
 fn diag_water_spill(
-    member: &ResolvedMember,
-    grid: &Grid<'_>,
+    judged: &Judged<'_>,
+    around: &dyn Surroundings,
     first: &Failed<'_>,
     cells: usize,
 ) -> Diagnostic {
     let into = if cells == 1 {
-        format!("the air at {}", grid.named(first.beside_cell))
+        format!("the air at {}", around.named(first.beside_cell))
     } else {
         format!(
             "{cells} cells of air: the first, at {},",
-            grid.named(first.beside_cell)
+            around.named(first.beside_cell)
         )
     };
     Diagnostic {
         code: DiagnosticCode::WaterSpill,
-        span: member.span.clone(),
+        span: judged.span.clone(),
         primary: format!(
             "`{}` holds water that flows into {into} from `{}` at {}",
-            member.role,
+            judged.role,
             written(first.state),
-            grid.named(first.cell),
+            around.named(first.cell),
         ),
         notes: vec![
             note(
@@ -600,7 +637,7 @@ pub(super) fn entity_findings(
                 .into_iter()
                 .filter_map(|cell| {
                     let (behind, state, contents) =
-                        grid.beside(registry, cell, placed.entity.facing().opposite())?;
+                        neighbour(&grid, registry, cell, placed.entity.facing().opposite())?;
                     (contents != Contents::Block).then_some((behind, state))
                 })
                 .collect();

@@ -188,7 +188,11 @@ pub enum DiagnosticCode {
     InvalidWalkwayIdent,
     /// A `connect` row whose positional shape is not `FROM.PORT to TO.PORT`.
     ConnectArity,
-    /// Two members in one phase wrote one voxel to different blocks; the later line wins.
+    /// A `connect` row whose two ends name one port, which joins nothing.
+    SelfConnect,
+    /// Two members in one phase wrote one voxel to different blocks, or to one block with
+    /// different block entities, or a member of a later phase other than `raw` took one of the two
+    /// cells of a `door`.
     PhaseConflict,
     /// A member built a block that hangs on a face the cell it hangs on does not give whole, so
     /// the game drops it.
@@ -295,6 +299,7 @@ impl DiagnosticCode {
             Self::DeferredPlace => "W_DEFERRED_PLACE",
             Self::InvalidWalkwayIdent => "W_INVALID_WALKWAY_IDENT",
             Self::ConnectArity => "E_CONNECT_ARITY",
+            Self::SelfConnect => "E_SELF_CONNECT",
             Self::PhaseConflict => "W_PHASE_CONFLICT",
             Self::NoAttachmentFace => "W_NO_ATTACHMENT_FACE",
             Self::UnsupportedBlock => "W_UNSUPPORTED_BLOCK",
@@ -361,6 +366,7 @@ impl DiagnosticCode {
             | Self::AmbiguousPort
             | Self::MissingPathMaterial
             | Self::ConnectArity
+            | Self::SelfConnect
             | Self::DuplicateItem
             | Self::DuplicateHeader
             | Self::UnsupportedNesting
@@ -481,17 +487,17 @@ pub enum DiagnosticData {
         #[serde(skip_serializing_if = "Option::is_none")]
         token: Option<String>,
         /// Nearest id the target does declare, when one is within the suggestion cap, no other
-        /// version of the edition declares the id, and the id is not a block only the other
-        /// edition has.
+        /// version of the edition writes the id, and the id is not a block only the other edition
+        /// has.
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion: Option<String>,
         /// Ids the pack's alias table declares for the same block: facts, unlike `suggestion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
-        /// The first version of the edition after the target that declares the id.
+        /// The first version of the edition after the target that writes the id.
         #[serde(skip_serializing_if = "Option::is_none")]
         since: Option<String>,
-        /// The last version of the edition before the target that declares the id.
+        /// The last version of the edition before the target that writes the id.
         #[serde(skip_serializing_if = "Option::is_none")]
         until: Option<String>,
         /// The other edition, when the id is a block only it has, as
@@ -533,7 +539,8 @@ pub enum DiagnosticData {
         reason: String,
         /// The block's properties, or the property's values, at the target.
         valid: Vec<String>,
-        /// `literal` for a state literal, `derived` for a state lowering wrote.
+        /// `literal` for a state literal, `argument` for a state a member's own `key=` wrote, such
+        /// as a `note_block`'s `instrument=`, or `derived` for a state lowering wrote.
         origin: String,
         /// The nearest of `valid`, when one is within the suggestion cap.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -678,16 +685,16 @@ pub(crate) fn drop_repeats_within(diagnostics: &mut Vec<Diagnostic>, lines: &[Sp
     });
 }
 
-/// Point each finding on a member line an `edit` selected at the edits that changed the member,
-/// since what the finding quotes may be an edit's and not the line's; `edited` pairs each such
-/// line with its edit's.
+/// Point each finding on a member line an `edit` set a key on at the edits that set one, since
+/// what the finding quotes may be an edit's and not the line's; `edited` pairs each such line with
+/// its edit's.
 pub(crate) fn note_edits(diagnostics: &mut [Diagnostic], edited: &[(Span, Span)]) {
     for d in diagnostics {
         for (line, edit) in edited {
             if *line == d.span {
                 d.notes.push(DiagnosticNote {
                     span: Some(edit.clone()),
-                    message: "this edit changes this member".to_owned(),
+                    message: "this edit sets a key of this member".to_owned(),
                 });
             }
         }

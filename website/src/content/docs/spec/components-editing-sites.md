@@ -106,13 +106,19 @@ A `def` that a body's `place` names is used, so it draws no `W_UNUSED_DEF`.
 
 The compiler ships a library of `def`s for furnishing a room. A body's `place use=NAME` that names
 no `def` of the file names the library's, so a file that declares a `def` of the same name builds
-its own. A `site`'s `use=` names the file's defs alone.
+its own. A `site`'s `use=` names the file's defs alone: one that names a def of the library and
+none of the file is `E_UNRESOLVED_PLACE_REF`, with a note that only a body's `place` builds the
+library's, in place of a nearest name among the file's defs.
 
 The library is the source below. Its theme binds every slot its defs read, so a body whose theme
 binds none of them still builds each piece. Each slot is named for its def and the part it builds. A
 body whose theme binds one of those slots builds that piece from it instead, so `slot chair_seat ->
-@spruce_stairs[facing=north]` makes every chair spruce. The library's theme is not one of the
-file's: `theme=` cannot name it, and a file may declare a theme of the same name.
+@spruce_stairs[facing=north]` makes every chair spruce. A binding the piece cannot be built from is
+refused at the slot's row, and the finding names the library's def, since the def's lines are none
+of the file's. A member form, which only a `hologram` is built as, is `E_INVALID_MEMBER`, and its
+note offers a block, or dropping the row so that the library's theme binds the slot. The library's
+theme is not one of the file's: `theme=` cannot name it, and a file may declare a theme of the same
+name.
 
 ```
 theme furniture:
@@ -193,7 +199,9 @@ edit door[id=entry]                   set side=front at=center
 
 **The line.** An edit is a top-level line, `edit TARGET set key=value …`, with at least one
 `key=value` after `set`. It may stand anywhere among the items, before or after the bodies it
-changes. Its target takes one of two forms:
+changes. No body reads one, so an `edit` that opens a line of a `struct`, `def` or `site` body, at
+any depth, or a row of a `theme`, is `E_PARSE` at its `edit`, whatever follows it. Its target takes
+one of two forms:
 
 - A **selector**: a member keyword and its attributes in brackets, in the grammar of a `theme`'s
   selector rows ([Materials and Themes
@@ -237,10 +245,15 @@ every other key into the member's arguments. An edit never writes `resolved_stat
 it again from the edited members. Every later pass reads the edited members, so a key an edit sets
 is checked as the line's own would be. A value of the wrong type is a type mismatch, a key written
 twice in one edit's selector or after its `set` is `E_DUPLICATE_ARG`, and a key no pass reads yet is
-`W_IGNORED_ARGUMENT`. A finding on the line of a member an edit changed, such as the refusal of a
-member the edit leaves unbuildable, carries a note at each edit that changed it. A finding about a
-value an edit wrote points at that value on the edit's line, and is reported once however many
-members the edit selects.
+`W_IGNORED_ARGUMENT`. A finding about a value an edit wrote judges the value itself, as a type
+mismatch does, or a name in it that names nothing, such as a `mat_slot=` its theme does not declare,
+a `use=` that names no def or a block id the target does not have. It points at that value on the
+edit's line, and is reported once however many members the edit selects. A finding that refuses a
+member, such as the `E_INVALID_MEMBER` of a value the member does not take or of a member the edit
+leaves unbuildable, judges the member as the edits leave it: an `offset=` that fits one wall can run
+past another. It is reported on the line of each member it refuses. Any finding on the line of a
+member carries a note at each edit that set a key of that member; an edit none of whose keys is
+applied sets none, and draws no such note.
 
 **What an edit may set.** An edit sets the keys a line of its keyword takes, and the keys a `theme`
 selector of that keyword matches on ([Lint §11.3](/spec/lint/#113-error-vs-warning)), apart from
@@ -254,6 +267,10 @@ member's `id=` is written on its own line.
 `E_EDIT_UNMATCHED`, an error ([Lint §11.3](/spec/lint/#113-error-vs-warning)). For an address, the
 finding lists the addresses the members of its keyword carry. An edit that names a keyword that is
 not a member keyword, as its selector's or at any step of its address, is `E_UNKNOWN_KEYWORD` alone.
+A line refused for standing under an `@edition` guard (`E_SEMANTIC_IN_EDITION_GUARD`) is no member,
+since no build reads it. An edit that selects no member, but would select that line or one indented
+under it were every guard's lines written outside it, is not `E_EDIT_UNMATCHED`: the repair is on
+the refused line, and its finding carries a note at the edit.
 
 **Edit stability.** Editing at the level of a concept, such as "make only the second-floor windows
 arched", must be possible without breaking the whole. An edit's AST diff looks only at what a line
@@ -272,11 +289,12 @@ compares the cells of every member no edit selected, matched by its line. A memb
 selects counts as selected, since it moves with that member, as the windows of a `level` do when an
 edit sets the level's `y=`. Such a member is reported once per structure when one of its cells holds
 another state with the edits than without them, or when it holds a cell in one build and not in the
-other. The finding names the first such cell in block-array order and the edits that changed a
-member of that body. A cell a selected member holds in either build is left out, since what stands
-there is the edit's own doing. An edit that changes the box a body builds into moves every other
-member's cells with it, as a roof's `overhang=` widens the box on each side alike, so the written
-build's cells are shifted by half the change in width and in depth before they are compared.
+other. The finding names the first such cell in block-array order, written as a member's `at=` would
+write it ([Lint](/spec/lint/#naming-a-cell)), and the edits that set a key of a member of that body.
+A cell a selected member holds in either build is left out, since what stands there is the edit's
+own doing. An edit that changes the box a body builds into moves every other member's cells with it,
+as a roof's `overhang=` widens the box on each side alike, so the written build's cells are shifted
+by half the change in width and in depth before they are compared.
 
 `W_EDIT_RIPPLE` is a finding of block-array lowering, and each command sees the changes its lowering
 derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from its `edition` stage on,
@@ -366,7 +384,7 @@ structure file is written under ([§9.3.4](#934-output-naming)).
 
 | Code | Cause |
 |---|---|
-| `E_UNRESOLVED_PLACE_REF` | `use=NAME` does not name a top-level `def`. Carries a nearest-match suggestion. |
+| `E_UNRESOLVED_PLACE_REF` | `use=NAME` does not name a top-level `def`. Carries a nearest-match suggestion, or, when `NAME` is a def of the furniture library, a note that only a body's `place` builds it ([§9.1.2](#912-the-furniture-library)). |
 | `E_UNRESOLVED_THEME_REF` | `theme=NAME` does not name a `theme` in the same file. Carries a nearest-match suggestion. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. The diagnostic points back to the first declaration. |
 | `W_UNUSED_DEF` | A `def` no `place use=NAME` references. Advisory, so a typo on the `use=` side does not silently produce an empty build. |
@@ -410,7 +428,9 @@ coordinate solver.
 ### 9.3.5 Ports and `connect`
 
 `connect FROM.PORT to TO.PORT path=@MATERIAL` lays a 1-block-wide walkway between two named ports on
-placements within the same `site`.
+placements within the same `site`. The two ends name two different ports, of one placement or of
+two. A row that names one port at both ends, as `connect a.door to a.door`, joins nothing and is
+most likely a typo for another port, so it is `E_SELF_CONNECT` and lays no walkway.
 
 **What a port is.** A port is the `(place, member_id)` pair that `PLACE.PORT` resolves to. Ports are
 exposed on `door` and `window` members declared in the body of the referenced `def` or directly
@@ -493,7 +513,9 @@ path search over staircases and multi-level walkways is out of scope by design. 
 different rows, such as a door under `level y=4` and a door in a `def` body, share no Y, so the
 row lays nothing and is reported as `W_DEFERRED_MEMBER`. Two ports on one row in two placements are
 joined by a strip on that row: two under `level`s of one `y=`, or a member of the body and one under
-`level y=0`. Above the ground row, that strip is a bridge between upper floors.
+`level y=0`. Above the ground row, that strip is a bridge between upper floors. It stands only on
+what its site builds under it, so at a pinned target a bridge of a block that falls, such as
+`@gravel`, over air is `W_UNSUPPORTED_BLOCK` ([Lint](/spec/lint/#constraint-checks)).
 
 The strip's row is its plane, and every cell a placement of its site takes up on that plane is in
 the way. On a row from its ground row to its top, a placement takes up every cell of its `size=`
@@ -543,10 +565,10 @@ A row that lays no block has lost a walkway the source asked for. That happens f
 - a straight L whose every cell overlaps a placement, which leaves the strip all air;
 - two ports on different rows.
 
-`cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for a lost scope, and
-`cairn check --edition E --target V` refuses with it too ([Lint](/spec/lint/)). A `cairn check`
-without `--target` reports the findings behind the loss that need no target, but not the loss
-itself ([Lint §11.3](/spec/lint/#113-error-vs-warning)). The loss is named
+At a shipped target, `cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for
+a lost scope, and `cairn check --edition E --target V` refuses with it too ([Lint](/spec/lint/)). A
+`cairn check` without `--target` reports the findings behind the loss that need no target, but not
+the loss itself ([Lint §11.3](/spec/lint/#113-error-vs-warning)). The loss is named
 `site::SITE::FROM ↔ TO`, with the ports as the row wrote them.
 
 An endpoint whose `place` row did not resolve at all (such as `E_INCOMPLETE_PLACE`,
@@ -566,6 +588,7 @@ adds a note to `E_PARTIAL_BUILD` and one to the count of scopes that did not low
 | `E_CONNECT_ARITY` | The row's shape is not `FROM.PORT to TO.PORT`. Enforced before resolution, since an unreadable endpoint costs the row its walkway. |
 | `E_UNRESOLVED_PORT` | The right-of-dot port id names no member of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap, or, when the id belongs to a member under a `level` inside a `level`, says so instead, with a note at that member. |
 | `E_AMBIGUOUS_PORT` | The def exposes the same `id=` on more than one member. Rename the collision. |
+| `E_SELF_CONNECT` | Both ends name one port, which joins nothing. The note names up to three other ports the placement's def exposes, leaving out an id two members carry, or asks for a port of another placement when it exposes no other. |
 | `E_MISSING_PATH_MATERIAL` | The row omits `path=`, or gives it a value that is not a `@TOKEN` (`path=gravel`), so walkway lowering has nothing to lay. |
 | `E_UNRESOLVED_PLACE_REF` | The head place id does not name a prior place in this site (shared with [§9.3.3](#933-cross-scope-references)). |
 | `W_WALKWAY_BLOCKED` | No unobstructed route exists; the row falls back to the straight L and the rest of the strip still lays. When every cell of the straight L overlaps a placement, or the straight L alone is past the router's search-area cap, nothing is laid and the walkway is lost. |

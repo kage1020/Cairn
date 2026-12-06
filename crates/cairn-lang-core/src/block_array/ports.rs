@@ -251,7 +251,7 @@ pub(super) fn port_world_position<S: BuildHasher>(
 ) -> Result<(i32, i32, i32), PortRejection> {
     let (level, member) = port_member(def, port_id)?;
     let level_y = level.unwrap_or(0);
-    if !is_opening(&member.role) {
+    if !member.role.is_opening() {
         return Err(PortRejection::NotAnOpening {
             role: member.role.keyword().to_owned(),
             member: member.span.clone(),
@@ -365,57 +365,6 @@ fn port_member<'d>(
             level: level.span.clone(),
         })?;
     Ok((Some(level_y), member))
-}
-
-/// Whether a member of `role` is an opening, the only member a port names.
-fn is_opening(role: &MemberRole) -> bool {
-    match role {
-        MemberRole::Door | MemberRole::Window => true,
-        // No `_` arm, so a new `MemberRole` has to be classified here.
-        MemberRole::Floor
-        | MemberRole::Walls
-        | MemberRole::Fill
-        | MemberRole::Roof
-        | MemberRole::Stair
-        | MemberRole::Beam
-        | MemberRole::Column
-        | MemberRole::Arch
-        | MemberRole::Level
-        | MemberRole::PressurePlate
-        | MemberRole::Lever
-        | MemberRole::Button
-        | MemberRole::Daylight
-        | MemberRole::Observer
-        | MemberRole::Lamp
-        | MemberRole::Piston
-        | MemberRole::Dispenser
-        | MemberRole::Chest
-        | MemberRole::Trapdoor
-        | MemberRole::NoteBlock
-        | MemberRole::Sign
-        | MemberRole::Bed
-        | MemberRole::Painting
-        | MemberRole::ItemFrame
-        | MemberRole::ArmorStand
-        | MemberRole::Villager
-        | MemberRole::Trade
-        | MemberRole::TextDisplay
-        | MemberRole::BlockDisplay
-        | MemberRole::ItemDisplay
-        | MemberRole::Hologram
-        | MemberRole::Spawn
-        | MemberRole::Repeater
-        | MemberRole::Comparator
-        | MemberRole::RedstoneTorch
-        | MemberRole::RedstoneDust
-        | MemberRole::Circuit
-        | MemberRole::RawBlock
-        | MemberRole::RawFill
-        | MemberRole::RawRepeat
-        | MemberRole::Place
-        | MemberRole::Connect
-        | MemberRole::Other(_) => false,
-    }
 }
 
 /// Refuse a port on an opening the openings pass did not cut.

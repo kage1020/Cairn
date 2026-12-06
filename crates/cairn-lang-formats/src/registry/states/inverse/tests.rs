@@ -9,19 +9,19 @@ use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 use indexmap::IndexMap;
 use serde_json::json;
 
-use super::{CanonicalSpelling, MOST_SEARCHED, subsets};
+use super::{CanonicalSpelling, MOST_SEARCHED, NoCanonicalSpelling, subsets};
 use crate::registry::blocks::{BlocksCatalog, BlocksIndex, StateValue};
 use crate::registry::builtin_pack;
 use crate::registry::states::{
-    BedrockForm, ConstantRow, FamilyRow, RuleRow, SensitivityCatalog, StateMapIndex, StateRefusal,
-    StatesCatalog,
+    BedrockForm, ConstantRow, FamilyRow, LookupRow, RuleRow, SensitivityCatalog, StateMapIndex,
+    StateRefusal, StatesCatalog,
 };
 
 /// One entry a version's map writes for some family's whole state.
 struct Entry {
     version: String,
     form: BedrockForm,
-    spelling: Option<CanonicalSpelling>,
+    spelling: Result<CanonicalSpelling, NoCanonicalSpelling>,
     /// Whether it has no spelling though the line of a whole state the map writes as it, spelled
     /// whole with an id the version declares, its Java block's or the entry's, writes it.
     unspelled_but_written: bool,
@@ -66,7 +66,7 @@ fn entries() -> &'static [Entry] {
                     states.canonical_spelling(&form.id, &form.states, form.waterlogged, |id| {
                         ids.contains(id)
                     });
-                let unspelled_but_written = spelling.is_none()
+                let unspelled_but_written = spelling.is_err()
                     && lines
                         .iter()
                         .flatten()
@@ -155,7 +155,10 @@ fn every_entry_a_whole_line_writes_has_a_canonical_spelling_whose_line_writes_it
                 "{label}: no canonical spelling, though a whole line writes it"
             ));
         }
-        let Some(spelling) = &entry.spelling else {
+        if entry.spelling == Err(NoCanonicalSpelling::NoState) {
+            failures.push(format!("{label}: no state, though a whole state writes it"));
+        }
+        let Ok(spelling) = &entry.spelling else {
             continue;
         };
         spelled += 1;
@@ -177,7 +180,12 @@ fn the_needed_states_are_the_first_of_the_fewest_whose_line_writes_the_entry() {
     let mut failures = Vec::new();
     let mut needing = 0;
     for entry in entries() {
-        let Some(spelling) = entry.spelling.as_ref().filter(|s| !s.needed.is_empty()) else {
+        let Some(spelling) = entry
+            .spelling
+            .as_ref()
+            .ok()
+            .filter(|s| !s.needed.is_empty())
+        else {
             continue;
         };
         needing += 1;
@@ -244,7 +252,50 @@ fn posts(blocks: &[(&str, i64, Vec<&str>)]) -> StateMapIndex {
             dropped: Vec::new(),
         })
         .collect();
-    let states = StatesCatalog {
+    post_index(families, &json!({ "kind": [0, 1] }))
+}
+
+/// A pack mapping Java `post` onto Bedrock's at 1.0 as [`wide_family`] does.
+fn wide_post(n: usize) -> StateMapIndex {
+    let states: serde_json::Map<String, serde_json::Value> =
+        (0..n).map(|i| (format!("s{i}"), json!([0, 1]))).collect();
+    post_index(vec![wide_family(n)], &serde_json::Value::Object(states))
+}
+
+/// Java `post` mapped onto Bedrock's at 1.0, with the properties `p0` to `p<n - 1>`, each holding
+/// `a` and `b` and read alone by the Bedrock state of its number, which is 0 at `a`.
+fn wide_family(n: usize) -> FamilyRow {
+    let keys: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+    FamilyRow {
+        mc_versions: vec!["1.0".to_owned()],
+        ids: vec!["post".to_owned()],
+        java: keys
+            .iter()
+            .map(|key| (key.clone(), vec!["a".to_owned(), "b".to_owned()]))
+            .collect(),
+        defaults: keys
+            .iter()
+            .map(|key| (key.clone(), "a".to_owned()))
+            .collect(),
+        states: keys
+            .iter()
+            .enumerate()
+            .map(|(i, key)| {
+                let map = IndexMap::from([
+                    ("a".to_owned(), StateValue::Int(0)),
+                    ("b".to_owned(), StateValue::Int(1)),
+                ]);
+                let reads = vec![key.clone()];
+                (format!("s{i}"), RuleRow::Lookup(LookupRow { reads, map }))
+            })
+            .collect(),
+        dropped: Vec::new(),
+    }
+}
+
+/// The map of `families` at 1.0 over a Bedrock pack whose one block, `post`, takes `states`.
+fn post_index(families: Vec<FamilyRow>, states: &serde_json::Value) -> StateMapIndex {
+    let states_catalog = StatesCatalog {
         schema_version: 1,
         namespace: "minecraft".to_owned(),
         refused: IndexMap::new(),
@@ -259,25 +310,31 @@ fn posts(blocks: &[(&str, i64, Vec<&str>)]) -> StateMapIndex {
     let blocks: BlocksCatalog = serde_json::from_value(json!({
         "schema_version": 2,
         "namespace": "minecraft",
-        "base": { "mc_version": "1.0", "blocks": { "post": { "kind": [0, 1] } } }
+        "base": { "mc_version": "1.0", "blocks": { "post": states } }
     }))
     .expect("the fixture's blocks parse");
     let blocks =
         BlocksIndex::from_catalog(blocks, Edition::Bedrock).expect("the fixture's blocks fold");
-    StateMapIndex::from_catalogs(states, sensitivity, &blocks).expect("the fixture loads")
+    StateMapIndex::from_catalogs(states_catalog, sensitivity, &blocks).expect("the fixture loads")
 }
 
-/// The canonical spelling of `post` at `kind` 1 in `index`, which declares no other id.
-fn post_spelling(index: &StateMapIndex) -> Option<CanonicalSpelling> {
+/// The canonical spelling of `post` with `states` in `index`, at 1.0, where `declares` takes ids.
+fn post_with(
+    index: &StateMapIndex,
+    states: &[(String, StateValue)],
+    declares: impl Fn(&str) -> bool,
+) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
     index
         .at("1.0")
         .expect("the fixture maps 1.0")
-        .canonical_spelling(
-            "minecraft:post",
-            &[("kind".to_owned(), StateValue::Int(1))],
-            false,
-            |id| id == "minecraft:post",
-        )
+        .canonical_spelling("minecraft:post", states, false, declares)
+}
+
+/// The canonical spelling of `post` at `kind` 1 in `index`, which declares no other id.
+fn post_spelling(index: &StateMapIndex) -> Result<CanonicalSpelling, NoCanonicalSpelling> {
+    post_with(index, &[("kind".to_owned(), StateValue::Int(1))], |id| {
+        id == "minecraft:post"
+    })
 }
 
 /// `minecraft:post` with each of `keys` at `a`, and those defaults.
@@ -303,7 +360,7 @@ fn of_states_that_each_pick_the_block_alone_the_first_in_its_order_is_needed() {
     let (state, defaults) = post_at_a(&["q", "p"]);
     assert_eq!(
         post_spelling(&index),
-        Some(CanonicalSpelling {
+        Ok(CanonicalSpelling {
             state,
             defaults,
             unread: names(&["q", "p"]),
@@ -329,12 +386,126 @@ fn past_the_sets_searched_a_line_needs_every_state_it_leaves_out() {
     let (state, defaults) = post_at_a(&keys);
     assert_eq!(
         post_spelling(&posts(&blocks)),
-        Some(CanonicalSpelling {
+        Ok(CanonicalSpelling {
             state,
             defaults,
             unread: names(&keys),
             needed: names(&keys),
             waterlogged: false,
+        })
+    );
+}
+
+#[test]
+fn a_block_whose_read_values_take_more_combinations_than_are_searched_is_unsearched() {
+    let entry = |n: usize| -> Vec<(String, StateValue)> {
+        (0..n)
+            .map(|i| (format!("s{i}"), StateValue::Int(1)))
+            .collect()
+    };
+    let declares = |id: &str| id == "minecraft:post";
+    let keys: Vec<String> = (0..16).map(|i| format!("p{i}")).collect();
+    assert_eq!(
+        post_with(&wide_post(16), &entry(16), declares).map(|spelling| spelling.state),
+        Ok(BlockState {
+            id: "minecraft:post".to_owned(),
+            properties: keys.into_iter().map(|key| (key, "b".to_owned())).collect(),
+        })
+    );
+    let past = wide_post(17);
+    assert_eq!(
+        post_with(&past, &entry(17), declares),
+        Err(NoCanonicalSpelling::Unsearched {
+            java: "minecraft:post".to_owned()
+        })
+    );
+    assert_eq!(
+        post_with(&past, &entry(16), declares),
+        Err(NoCanonicalSpelling::NoState)
+    );
+}
+
+#[test]
+fn a_state_written_as_the_entry_under_ids_the_target_does_not_declare_is_undeclared() {
+    let index = posts(&[("tall_post", 1, vec![])]);
+    assert_eq!(
+        post_with(&index, &[("kind".to_owned(), StateValue::Int(1))], |_| {
+            false
+        }),
+        Err(NoCanonicalSpelling::Undeclared {
+            ids: vec![
+                "minecraft:tall_post".to_owned(),
+                "minecraft:post".to_owned()
+            ]
+        })
+    );
+}
+
+/// A pack mapping onto `post` at 1.0, whose states `s0` to `s16` each take 0 and 1: Java
+/// `huge_post`, too wide to search, then each block of `constant`, given as its id and properties,
+/// each holding only `a`, which writes every state at 1.
+fn crowded_post(constant: &[(&str, Vec<&str>)]) -> StateMapIndex {
+    let mut huge = wide_family(17);
+    huge.ids = vec!["post=huge_post".to_owned()];
+    let mut families = vec![huge];
+    families.extend(constant.iter().map(|(java, properties)| {
+        FamilyRow {
+            mc_versions: vec!["1.0".to_owned()],
+            ids: vec![format!("post={java}")],
+            java: properties
+                .iter()
+                .map(|p| ((*p).to_owned(), vec!["a".to_owned()]))
+                .collect(),
+            defaults: properties
+                .iter()
+                .map(|p| ((*p).to_owned(), "a".to_owned()))
+                .collect(),
+            states: (0..17)
+                .map(|i| {
+                    let one = RuleRow::Constant(ConstantRow {
+                        value: StateValue::Int(1),
+                    });
+                    (format!("s{i}"), one)
+                })
+                .collect(),
+            dropped: Vec::new(),
+        }
+    }));
+    let states: serde_json::Map<String, serde_json::Value> =
+        (0..17).map(|i| (format!("s{i}"), json!([0, 1]))).collect();
+    post_index(families, &serde_json::Value::Object(states))
+}
+
+/// `tall_post` and `tower_post` are as near their defaults, and the first in the map wins.
+#[test]
+fn the_nearest_state_found_says_why_it_is_not_written_over_a_block_not_searched() {
+    let index = crowded_post(&[("tall_post", vec![]), ("tower_post", vec!["p"])]);
+    let ones: Vec<(String, StateValue)> = (0..17)
+        .map(|i| (format!("s{i}"), StateValue::Int(1)))
+        .collect();
+    assert_eq!(
+        post_with(&index, &ones, |_| false),
+        Err(NoCanonicalSpelling::Undeclared {
+            ids: vec![
+                "minecraft:tall_post".to_owned(),
+                "minecraft:post".to_owned()
+            ]
+        })
+    );
+    let alone = crowded_post(&[("tall_post", vec![])]);
+    assert_eq!(
+        post_with(&alone, &ones, |id| id == "minecraft:post"),
+        Err(NoCanonicalSpelling::JavaUndeclared {
+            java: "minecraft:tall_post".to_owned(),
+            line: Box::new(BlockState::bare("minecraft:post")),
+            written: Box::new(Ok(BedrockForm {
+                id: "minecraft:post".to_owned(),
+                states: Vec::new(),
+                waterlogged: false,
+                dropped: Vec::new(),
+                rederived: Vec::new(),
+                in_entity: None,
+            })),
         })
     );
 }

@@ -78,6 +78,11 @@ A word the library does not hold is `E_PARSE` where it stands, and the message n
 stand there: `sig.a xnor sig.b` stops at `xnor`, and `toggle(sig.x)` at its `(`, naming the
 primitives the library calls or applies.
 
+An operand missing after `=`, `not` or an infix primitive, or inside grouping parentheses, is
+`E_PARSE` where the operand would be written, and the message names what it would follow and what
+is there instead, the end of the line included: `sig.a and` stops at the end of its line, expecting
+a signal after `and`, `sig.a or and sig.b` stops at the `and`, and `(sig.a or)` at its `)`.
+
 ### Tier 0 parts
 
 Four keywords place a redstone part by hand: `repeater`, `comparator`, `redstone_torch` and
@@ -320,6 +325,24 @@ own cell ([§14.6](#146-edition-differences)), so the graph stays acyclic and pl
 topological order. A signal that reads itself back is still `E_LOGIC_CYCLE`, through a macro or not:
 `logic sig.q = latch(set=sig.a, reset=sig.q)` is a cycle the author wrote.
 
+The finding is reported at the cycle's first `logic` line in source order. Its message names the
+cycle from that line's signal, each signal reading the next, and a note at each other line of the
+cycle says what that line reads:
+
+```
+logic sig.q = sig.p and sig.a     # E_LOGIC_CYCLE: `sig.q` reads `sig.p`, which reads `sig.q`
+logic sig.p = delay(sig.q, 1)     # note: `sig.p` reads `sig.q` here
+```
+
+A cycle of more than four lines is named up to its fourth line, with a count of the lines from there
+back to the first, and only the lines it names carry notes. A line carries one such finding at most:
+where several cycles run through it, the finding names one of them, and the next is reported once
+that one is broken.
+
+A `logic` line that reads a signal nothing in its scope drives is `E_LOGIC_UNBOUND_SIGNAL`, and the
+message offers as a rename neither the signal the line defines nor any signal that reads it,
+directly or through other lines, since either would make the line read itself back.
+
 ## 14.4 Time model
 
 A tick is a redstone tick: two game ticks, 0.1 s at 20 game ticks a second, the delay of a torch or
@@ -386,9 +409,11 @@ A scope needs the line once its logic has a cell to build or an actuator to driv
 one is `E_NO_CIRCUIT_REGION` at its first cell, or at its first actuator binding when it has no
 cell. A scope with no `size=WxH` has no footprint to reserve under, so its line is
 `E_NO_CIRCUIT_REGION` on that line. A line with no `region=` label, or with a `void=` that is not a
-whole number of at least 1, reserves nothing and is `E_INVALID_MEMBER` on that line
-([Lint](/spec/lint/#lowering)). Such logic in a `site` is `E_NO_CIRCUIT_REGION` too, since a `site`
-has no base plane to reserve under.
+whole number from 1 to 4294967295, reserves nothing and is `E_INVALID_MEMBER` on that line
+([Lint](/spec/lint/#lowering)). On a line with a usable `region=`, a `void=` written wrong or left
+out gets a message that names that range, and the fix offers the fewest layers a reservation needs:
+`void=3`, or `void=4` when the logic holds a `counter`. Such logic in a `site` is
+`E_NO_CIRCUIT_REGION` too, since a `site` has no base plane to reserve under.
 
 **The reservation.** `void=N` reserves `N` layers under the base plane, across the whole footprint
 the struct is built on, the ring a roof's `overhang=` adds included. The built struct is `N`
@@ -473,6 +498,18 @@ room.crn:5:3:   note: the `minecraft:glass` under the pressure_plate `p` is laid
   note: Fix: set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`
 ```
 
+A `level` whose `y=` is above 0 stands each member under it that many rows over its own `y=`, so no
+`y=` the member is written with brings it down to the floor row. The message names the `level`
+beside the row, and the fix moves the component out of the `level` to the scope's top level. Where
+`level y=1` stands a pressure plate, an observer or an actuator but a door at `y = 1`, a row it
+reaches the circuit from, the fix first offers what that row needs: a floor block that passes power
+under it, or `facing=up` on an observer.
+
+```text
+room.crn:10:5: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2, under `level y=2`, cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
+  note: Fix: move it out of the `level` to the scope's top level, and set `y=0` on it
+```
+
 Coupling reads the floor row and the row over it by block as well as by member: whatever member lays
 it, a block that **power moves** counts there as an actuator, and a block that **gives power** as a
 sensor. Power moves a door, a trapdoor, a fence gate, a note block, a redstone lamp, a piston, a
@@ -497,9 +534,9 @@ power moves and no block that gives power.
 The internal algorithm runs four stages for each edition, each on the layout the stage before it
 left. Every choice in them is ordered, so one source lays one circuit.
 
-1. **Placement.** The pads and risers are laid first, since each stands under its component. Each
-   is turned the way that fits beside the others with the end the circuit joins nearest the
-   middle of the reservation, and a component whose pad or riser fits no way is `E_ROUTE_CONGESTION` at its
+1. **Placement.** The pads and risers are laid first, since each stands under its component. Each is
+   turned the way that fits beside the others with the end the circuit joins nearest the middle of
+   the reservation, and a component whose pad or riser fits no way is `E_ROUTE_CONGESTION` at its
    line. Each cell's tile then follows, in the netlist's order, at the free spot nearest the tiles
    its nets join: the spot whose ports and outputs lie least far, in all, from those of the tiles
    already laid that share a net with it, then the least `z`, the least `x`, and the turns in the
@@ -508,7 +545,11 @@ left. Every choice in them is ordered, so one source lays one circuit.
    and output laid so far a side a wire can still reach it from. The cells are laid at margins of 2,
    1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles they share nets with
    is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at its `logic` line, and
-   the message names the columns its tile needs.
+   the message names the columns its tile needs. A tile the region holds in no turn is offered only
+   a wider `size=WxH`. Any other is also offered a deeper `void` while `void` is under 5, since the
+   pads and risers stand in the top two layers and come nearer the cells' ports the shallower the
+   reservation, and splitting the logic across several scopes where the scope's logic has more than
+   one cell.
 
    A `pulse` of more than 6 stages or a `counter` of more than 4 is `E_ATTENUATION_LIMIT` at its
    `logic` line before anything is laid. The operand inverted runs a block of dust past each of a
@@ -532,6 +573,9 @@ left. Every choice in them is ordered, so one source lays one circuit.
    crossbar.crn:25:3: error[E_ROUTE_CONGESTION]: struct=crossbar: the sensor's signal finds no way to every input it feeds through the reservation (region 14x12, void=3) without running beside another signal's dust
      note: Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line
    ```
+
+   The fix offers a deeper `void` only while it is under 5, since the circuit lies in at most 5
+   layers.
 3. **Delay insertion.** A signal leaves a part that restores it, a pad, a torch, a repeater or a
    cell that restores strength ([§14.6](#146-edition-differences)), at strength 15, and loses one
    for each block of dust. The Java `ComparatorAND` restores nothing: it passes on the strength its
@@ -552,9 +596,9 @@ left. Every choice in them is ordered, so one source lays one circuit.
    `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
    they are more than the 15 a signal runs only where they are. It ends by saying that no block of
    that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net
-   nearer the input or lining it up with it, and a wider struct or a deeper `void` so the wire has
-   room for a repeater, which is all it offers where a cell drives the net, since the compiler
-   places cells.
+   nearer the input or lining it up with it, and a wider struct, or a deeper `void` while `void` is
+   under 5, so the wire has room for a repeater, which is all it offers where a cell drives the net,
+   since the compiler places cells.
 4. **Legalization.** Every part becomes the block it is built as, its id the target's for the part's
    token: `@redstone_dust.default` for dust, `@redstone_torch.wall` for a torch, `@repeater.default`
    for a repeater, `@comparator.default` for a comparator, and `@circuit.block` for every other

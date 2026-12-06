@@ -320,12 +320,13 @@ fn every_pin_reports_what_synthesizing_the_logic_lines_finds() {
                     Some(lsp_types::DiagnosticSeverity::ERROR),
                     "struct=s: `logic` binding references `sig.stpe`, but no sensor emits it and \
                      no `logic` line defines it in this scope\n\
-                     note: Valid signals in scope: sig.open, sig.step, sig.x, sig.y. Fix: rename \
-                     to a defined signal, or drive `sig.stpe` from a sensor / `logic` line."
+                     note: Valid signals in scope: sig.step, sig.x, sig.y. Fix: rename to a \
+                     defined signal, or drive `sig.stpe` from a sensor / `logic` line."
                 ),
                 (
                     Some(lsp_types::DiagnosticSeverity::ERROR),
-                    "struct=s: `logic sig.x = ...` depends on itself through the signal graph\n\
+                    "struct=s: `logic sig.x = ...` depends on itself through the signal graph: \
+                     `sig.x` reads `sig.y`, which reads `sig.x`\n\
                      note: Fix: break the cycle by driving one of the signals from a sensor. A \
                      `latch` or `counter` holds its state inside its own cell, so it stands in \
                      for a loop of `logic` lines, and one that reads its own output back closes \
@@ -649,10 +650,7 @@ fn no_id_is_refused_unless_a_version_is_pinned() {
 
 #[test]
 fn an_edition_or_a_target_pin_binds_that_edition_s_theme_variant() {
-    let rebound = [(
-        "W_THEME_VARIANT_REBOUND".to_owned(),
-        "place id=a use=hut theme=t_java at=origin",
-    )];
+    let rebound = [("W_THEME_VARIANT_REBOUND".to_owned(), "t_java")];
     for pin in [Pin::Edition(Edition::Bedrock), bedrock("1.21.60")] {
         let found = compute_diagnostics(&uri(), VARIANTS, &pin);
         assert_eq!(covered(VARIANTS, &found), rebound, "{pin:?}");
