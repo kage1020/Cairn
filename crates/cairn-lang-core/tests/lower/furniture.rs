@@ -188,6 +188,46 @@ fn a_def_of_the_file_shadows_the_library_def_of_its_name() {
     assert_eq!(stood_in(&src), [at((3, 1, 2), "minecraft:spruce_log")]);
 }
 
+/// A theme that binds the library's `chair_seat` to a text display.
+const SEAT_DISPLAY: &str =
+    "theme t:\n  slot wall -> @cobblestone\n  slot chair_seat -> text_display\n\n";
+
+#[test]
+fn a_library_slot_bound_to_a_member_form_names_the_library_def_and_no_line() {
+    assert_eq!(
+        refused_under(SEAT_DISPLAY, "place use=chair at=3,1,2"),
+        invalid(
+            "text_display",
+            "slot `chair_seat`, which the furniture library's `chair` builds a block from, binds \
+             the member form `text_display`, which only a `hologram` is built as",
+            &[
+                "bind `chair_seat` to a block, as `slot chair_seat -> @oak_planks`, or drop the \
+               row so the library's own theme binds it"
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_slot_bound_to_a_member_form_names_the_fill_of_a_def_of_the_file() {
+    let src = format!(
+        "def chair size=1x1:\n  fill mat_slot=chair_seat from=0,0,0 to=0,0,0\n\n{}",
+        hall_under(SEAT_DISPLAY, "place use=chair at=3,1,2"),
+    );
+    assert_eq!(
+        found(&src),
+        invalid(
+            "text_display",
+            "fill `mat_slot=chair_seat` binds the member form `text_display`, which only a \
+             `hologram` is built as",
+            &[
+                "bind `chair_seat` to a block, as `slot chair_seat -> @oak_planks`, or give the \
+               fill a slot that binds one"
+            ],
+        ),
+    );
+}
+
 #[test]
 fn a_body_with_no_theme_builds_the_library_from_its_own() {
     assert_eq!(
