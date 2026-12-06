@@ -29,6 +29,16 @@ export interface DiffBlocks {
 }
 
 /**
+ * How a test types into new `cairn` documents: the file it writes each
+ * document's last line to, as a JSON array, and each document's text with
+ * what is typed at its end.
+ */
+export interface Typing {
+  readonly to: string;
+  readonly documents: readonly (readonly [string, string])[];
+}
+
+/**
  * A line a stand-in appends to the shared record: its launch, a lifecycle
  * method it received, the client commands `initialize` declared, the pin a
  * configuration change carried, or its exit code.
