@@ -631,7 +631,7 @@ the author to a line that is correct.
 | `W_DEF_NO_SIZE` | The same on a `def`, so every `place use=` of it is skipped. |
 | `W_STRUCTURE_TOO_LARGE` | A scope's derived extent exceeds the volume the block-array pass will allocate for. |
 | `W_PALETTE_TOO_LARGE` | A scope paints more than 65,535 distinct block states besides air, past what one palette can index. |
-| `W_PHASE_CONFLICT` | Two members in one phase wrote one voxel to different blocks, or to one block with different block entities, or a member of a later phase other than `raw` took one of the two cells of a `door` or a `bed` ([§4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). |
+| `W_PHASE_CONFLICT` | Two members in one phase wrote one voxel to different blocks, or to one block with different block entities, or a member of a later phase other than `raw` took one of the two cells of a `door` ([§4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). |
 | `E_PARTIAL_BUILD` | At least one requested scope, or a walkway a `connect` row asked for, did not lower, so the run produced less than was asked for. |
 
 `W_STRUCT_NO_SIZE` and `W_DEF_NO_SIZE` are one rule split by what carries it, so a filter matching
@@ -733,8 +733,9 @@ not ship pins no version, so there is no build at a target to count: neither com
 Model](/spec/compilation/) grants last-wins to local overrides within one phase, which is what an
 author restating a member is; two footprints that happen to intersect is not, and the grid cannot
 tell the two apart. The resolution the spec mandates still happens, and the finding says which voxel
-it happened at. Across phases it reports only a half `door` or `bed`, which the game removes once
-the structure loads, so the build would hold less than the source says.
+it happened at. Across phases it reports only a half `door` that a member other than a `raw` one
+leaves, which the game removes once the structure loads, so the build would hold less than the
+source says.
 
 ### Constraint checks
 

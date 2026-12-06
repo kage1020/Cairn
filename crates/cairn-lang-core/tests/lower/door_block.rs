@@ -109,9 +109,9 @@ fn phase_conflict<'a>(
         "If the override is deliberate this is the local-override rule of spec/compilation \
          \"Phase evaluation\" and the later line wins as written. If it is not, move one of the \
          two so their footprints do not meet.",
-        "Members in different phases may overlap freely — a `door` cut through a `walls` is the \
-         evaluation model working — so this is only reported for two members the same phase \
-         evaluates.",
+        "Members in different phases may overlap — a `door` cut through a `walls` is the \
+         evaluation model working — so this overwrite is reported because the same phase evaluates \
+         both members.",
     ]);
     (DiagnosticCode::PhaseConflict, overriding, primary, notes)
 }
@@ -173,50 +173,118 @@ fn a_window_over_half_a_door_leaves_the_other_half_and_says_so() {
     );
 }
 
+/// The text each note of each finding of `out` points at, or `None` for a note at no line.
+fn noted<'a>(src: &'a str, out: &BlockArrayIr) -> Vec<Vec<Option<&'a str>>> {
+    out.diagnostics
+        .iter()
+        .map(|d| {
+            d.notes
+                .iter()
+                .map(|note| note.span.clone().map(|span| &src[span]))
+                .collect()
+        })
+        .collect()
+}
+
 #[test]
 fn a_later_phase_over_half_a_door_says_so_unless_it_is_raw() {
     let door = "door side=front at=center";
-    let sign = "sign at=4,2,6";
-    for members in [format!("{door}\n  {sign}"), format!("{sign}\n  {door}")] {
-        let src = hut(&members);
-        let out = lowered(&src);
-        assert_eq!(
-            findings(&src, &out),
-            [(
-                DiagnosticCode::PhaseConflict,
-                sign,
-                "`sign` takes one of the two cells of a `door` the `openings` phase built, which \
-                 leaves the `door` with one of its two blocks",
-                vec![
-                    "overwritten member declared here",
-                    "the game removes a door block whose other half is missing",
-                    "the `fixtures` phase runs after the `openings` phase whichever line comes \
-                     first, so move one of the two members until the `sign` takes neither of the \
-                     `door`'s cells",
-                ],
-            )],
-            "{members}",
-        );
-        assert_eq!(
-            front_door(&out, 4),
+    let [lower, upper] = oak_door("north", "left");
+    // The bed's head takes the door's lower cell, the sign its upper one.
+    for (taker, keyword, built) in [
+        (
+            "bed at=4,1,6 facing=south",
+            "bed",
             [
-                oak_door("north", "left")[0].clone(),
-                "minecraft:oak_sign[rotation=0]".to_owned(),
+                "minecraft:red_bed[facing=south,part=head]".to_owned(),
+                upper,
             ],
-            "{members}",
+        ),
+        (
+            "sign at=4,2,6",
+            "sign",
+            [lower.clone(), "minecraft:oak_sign[rotation=0]".to_owned()],
+        ),
+    ] {
+        let primary = format!(
+            "`{keyword}` takes one of the two cells of a `door` the `openings` phase built, \
+             which leaves the `door` with one of its two blocks"
         );
+        let moved = format!(
+            "the `fixtures` phase runs after the `openings` phase whichever line comes first, so \
+             move one of the two members until the `{keyword}` takes neither of the `door`'s \
+             cells"
+        );
+        for members in [format!("{door}\n  {taker}"), format!("{taker}\n  {door}")] {
+            let src = hut(&members);
+            let out = lowered(&src);
+            assert_eq!(
+                findings(&src, &out),
+                [(
+                    DiagnosticCode::PhaseConflict,
+                    taker,
+                    primary.as_str(),
+                    vec![
+                        "overwritten member declared here",
+                        "the game removes a door block whose other half is missing",
+                        moved.as_str(),
+                    ],
+                )],
+                "{members}",
+            );
+            assert_eq!(noted(&src, &out), [[Some(door), None, None]], "{members}");
+            assert_eq!(front_door(&out, 4), built, "{members}");
+        }
     }
     let raw = lowered(&hut(&format!(
         "{door}\n  raw_block mat=minecraft:stone at=4,2,6"
     )));
     assert_eq!(raw.diagnostics, []);
-    assert_eq!(
-        front_door(&raw, 4),
-        [
-            oak_door("north", "left")[0].clone(),
-            "minecraft:stone[]".to_owned(),
-        ],
-    );
+    assert_eq!(front_door(&raw, 4), [lower, "minecraft:stone[]".to_owned()]);
+}
+
+#[test]
+fn a_door_its_own_phase_split_is_not_blamed_on_a_later_phase() {
+    let split = "the `door` is left with one of its two blocks, and the game removes a door block \
+                 whose other half is missing";
+    // A window takes the upper cell and a sign stands in it; an arch cuts the lower cell to air
+    // and water fills it.
+    for (door, opening, later, x, built) in [
+        (
+            "door side=front at=left",
+            "window side=front offset=0 y=2 size=1x1 mat_slot=glass",
+            "sign at=0,2,6",
+            0,
+            [
+                oak_door("north", "right")[0].clone(),
+                "minecraft:oak_sign[rotation=0]".to_owned(),
+            ],
+        ),
+        (
+            "door side=front at=center",
+            "arch from=3,0,6 to=5,1,6",
+            "fill fluid=water from=4,1,6 to=4,1,6",
+            4,
+            [
+                "minecraft:water[level=0]".to_owned(),
+                oak_door("north", "left")[1].clone(),
+            ],
+        ),
+    ] {
+        let src = hut(&format!("{door}\n  {opening}\n  {later}"));
+        let out = lowered(&src);
+        let keyword = opening.split(' ').next().unwrap_or_default();
+        let primary = format!(
+            "`{keyword}` overwrites 1 voxel that `door` painted in the same phase, so which block \
+             the build keeps is decided by the order the two lines are written in"
+        );
+        assert_eq!(
+            findings(&src, &out),
+            [phase_conflict(opening, &primary, Some(split))],
+            "{later}",
+        );
+        assert_eq!(front_door(&out, x), built, "{later}");
+    }
 }
 
 #[test]
