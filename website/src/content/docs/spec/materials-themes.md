@@ -317,12 +317,12 @@ nor pair it with a chest beside it. A neighbour still joins it as it would any b
 connection states it writes and the block's defaults for the rest, so a pane that writes no side
 stands as a lone post to the wall under it
 ([Blockstate Model §6.1](/spec/blockstate/#connections)).
-A raw block over one half of a `door` replaces that half, and the game then drops the other; the
-line asks for that block, so nothing warns. Two raw members writing one cell contest it in their
-phase, and the later line wins with `W_PHASE_CONFLICT`. A raw member does not size the volume unless
-`origin=imported` marks it (below). As with a `fill`, a cell outside the footprint, or above every
-row the struct as written reaches, is `E_INVALID_MEMBER`, and a cell in a row the struct reaches but
-does not build is `W_DEFERRED_MEMBER`.
+A raw block over one half of a `door` or a `bed` replaces that half, and the game then drops the
+other; the line asks for that block, so nothing warns. Two raw members writing one cell contest it
+in their phase, and the later line wins with `W_PHASE_CONFLICT`. A raw member does not size the
+volume unless `origin=imported` marks it (below). As with a `fill`, a cell outside the footprint, or
+above every row the struct as written reaches, is `E_INVALID_MEMBER`, and a cell in a row the struct
+reaches but does not build is `W_DEFERRED_MEMBER`.
 
 A `mat=` that is missing or not a block id is `E_INVALID_MEMBER`. That includes `@stone`, a
 canonical token, which a slot binds. So is an `at=`, `from=` or `to=` that is missing or not a
