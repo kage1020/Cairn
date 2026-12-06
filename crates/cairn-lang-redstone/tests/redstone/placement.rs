@@ -1217,8 +1217,9 @@ struct RejectedLine {
     fix: &'static str,
 }
 
-/// One case per `CircuitRegionDefect` variant, plus a second `level` for the nesting one.
-fn rejected_lines() -> [RejectedLine; 10] {
+/// One case per `CircuitRegionDefect` variant and per `VoidDefect` one, plus a second `level` for
+/// the nesting one.
+fn rejected_lines() -> [RejectedLine; 8] {
     let sized = " size=15x11";
     let nested = RejectedLine {
         size: sized,
@@ -1265,29 +1266,15 @@ fn rejected_lines() -> [RejectedLine; 10] {
             size: sized,
             levels: 0,
             line: "circuit region=floor",
-            reason: "it has no `void=`",
-            fix: "Fix: add `void=<N>`, the layers under the base plane, an integer >= 3",
+            reason: "it has no `void=<N>`, the layers it reserves under the base plane, a whole number from 1 to 4294967295",
+            fix: "Fix: add `void=3`, or `void=4` when the logic holds a `counter`",
         },
         RejectedLine {
             size: sized,
             levels: 0,
             line: "circuit region=floor void=deep",
-            reason: "its `void=` must be an integer, got identifier",
-            fix: "Fix: write `void=` as an integer >= 3",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor void=0",
-            reason: "its `void=0` reserves no layer under the base plane",
-            fix: "Fix: set `void=` to an integer >= 3",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor void=4294967296",
-            reason: "its `void=4294967296` is over the limit of 4294967295",
-            fix: "Fix: set `void=` to an integer from 3 to 4294967295",
+            reason: "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves under the base plane, not identifier `deep`",
+            fix: "Fix: set `void=3`, or `void=4` when the logic holds a `counter`",
         },
     ]
 }
@@ -1385,9 +1372,29 @@ fn a_scope_with_no_circuit_line_is_told_what_its_kind_can_do() {
             "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them".to_owned(),
             vec![(
                 None,
-                "Fix: add a `circuit region=<label> void=<N>` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`) and an integer `void=` >= 3. It reserves the layers under the scope's base plane".to_owned(),
+                "Fix: add a `circuit region=<label> void=3` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and a circuit needs 3".to_owned(),
             )],
         ),
+    );
+
+    let counting = room(
+        "  door id=d side=front at=center\n  \
+         lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
+         logic sig.c = counter(sig.a, 2)\n  \
+         door[id=d] opened_by=sig.c\n",
+    );
+    assert_eq!(
+        only_finding(&counting, &java(&counting)),
+        (
+            "E_NO_CIRCUIT_REGION",
+            "logic sig.c = counter(sig.a, 2)",
+            "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them".to_owned(),
+            vec![(
+                None,
+                "Fix: add a `circuit region=<label> void=4` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and a circuit holding a `counter` needs 4".to_owned(),
+            )],
+        ),
+        "a `counter` is offered the layer its feedback crosses",
     );
 
     let wired = room(
