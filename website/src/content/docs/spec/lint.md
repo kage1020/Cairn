@@ -765,10 +765,12 @@ beside it, whichever member put it there. What a block needs of its neighbour is
 answer, and what the neighbour gives is the pinned version's, read from the registry pack the way
 the connection rules read it: a face of a block is sturdy when its model covers it whole, which a
 full block's every face is, glass among them, and a glass pane's side is not. A Bedrock target reads
-each block as the canonical blocks its state map names. A cell holds air when its block is `air`,
-`cave_air` or `void_air`, which every check reads alike, and water or lava when its block reads as
-`water` or `lava`, as Bedrock's `flowing_water` and `flowing_lava` do. With no version pinned, they
-are not raised ([§11.3](#113-error-vs-warning)).
+each block as the canonical states its palette entry reads as ([Versioning and
+Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)): `oak_double_slab` is
+`oak_slab[type=double]`, sturdy on every face, and `oak_slab` with no `type` a bottom slab. A cell
+holds air when its block is `air`, `cave_air` or `void_air`, which every check reads alike, and
+water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_water` and
+`flowing_lava` do. With no version pinned, they are not raised ([§11.3](#113-error-vs-warning)).
 
 - **Attachment** (`W_NO_ATTACHMENT_FACE`). A block of the `attachment` table hangs on the block its
   states point away from: a lever or button with `face=floor` on the block below it, with

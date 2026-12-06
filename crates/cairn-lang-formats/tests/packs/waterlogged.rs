@@ -92,6 +92,26 @@ fn a_double_slab_fills_its_cell_and_holds_no_water() {
 }
 
 #[test]
+fn a_bedrock_double_slab_spelled_by_its_own_id_fills_its_cell_and_holds_no_water() {
+    for version in [Some("1.21.60"), Some("1.26.60"), None] {
+        assert_eq!(
+            holds_water(Edition::Bedrock, version, "oak_double_slab"),
+            Some(false),
+            "{version:?}"
+        );
+    }
+    let flooded = "theme t:\n  slot ground -> @oak_double_slab\n\n\
+                   struct s size=3x3\n  floor mat_slot=ground\n  \
+                   fill fluid=water from=0,0,0 to=2,0,2\n";
+    let out = lower_source(flooded, Edition::Bedrock, Some("1.21.60"));
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(
+        written_at(&out.structures["struct::s"], 1, 0, 1),
+        "minecraft:oak_double_slab[]"
+    );
+}
+
+#[test]
 fn a_bedrock_block_with_no_java_counterpart_gets_no_answer() {
     for version in [Some("1.21.0"), Some("1.26.60"), None] {
         assert_eq!(
