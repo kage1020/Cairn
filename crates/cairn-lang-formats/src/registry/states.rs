@@ -831,7 +831,8 @@ impl<'a> VersionStates<'a> {
     }
 
     /// The canonical states of each block [`Self::java_ids`] reads `id` with the states `given`
-    /// as: `given` for its own Java block, else each whole state [`Family::whole_states`] gives.
+    /// as: `given` for its own Java block, else `given` with each state it leaves out at the Java
+    /// default where the block's family holds it, else at each value the family holds.
     #[must_use]
     pub fn canonical_states<'s>(
         &self,
