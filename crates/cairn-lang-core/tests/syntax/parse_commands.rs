@@ -4,8 +4,8 @@
 use std::num::{IntErrorKind, NonZeroU32};
 
 use cairn_lang_core::ast::{
-    DottedRef, Expr, Header, Item, NamedOperand, RawRequirement, RawVersion, Statement, ThemeRule,
-    Value, ValueKind,
+    Arg, DottedRef, Expr, Header, Item, NamedOperand, RawRequirement, RawVersion, Statement,
+    ThemeRule, Value, ValueKind,
 };
 use cairn_lang_core::error::IntContext;
 use cairn_lang_core::logic_library::{LogicPrimitive, Notation, StageCount};
@@ -213,6 +213,71 @@ fn parses_command_with_selector_head() {
     assert!(
         matches!(&args[0].value, Value { kind: ValueKind::DotRef(r), .. } if r == &dr(&["sig", "open"]))
     );
+}
+
+#[test]
+fn a_member_lines_brackets_read_as_one_selector() {
+    // Each attribute as its key, its value and the text its span covers.
+    let selector = |line: &str| {
+        let source = format!("struct s\n  {line}\n");
+        let module = parse(&source).expect("parse");
+        let Item::Struct { body, .. } = &module.items[0] else {
+            panic!("not a struct");
+        };
+        let Statement::Generic { selector, args, .. } = &body[0] else {
+            panic!("expected Generic, got {:?}", body[0]);
+        };
+        let attrs = |args: &[Arg]| {
+            args.iter()
+                .map(|arg| {
+                    let text = source[arg.span.clone()].to_owned();
+                    (arg.key.clone(), arg.value.kind.clone(), text)
+                })
+                .collect::<Vec<_>>()
+        };
+        (selector.as_deref().map(attrs), attrs(args))
+    };
+    let joined = selector("door[id=a,class=b] opened_by=sig.p");
+    let (Some(attrs), _) = &joined else {
+        panic!("a selector");
+    };
+    assert_eq!(
+        attrs
+            .iter()
+            .map(|(_, _, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["id=a", "class=b"]
+    );
+    for line in [
+        "door[id=a][class=b] opened_by=sig.p",
+        "door[id=a] [class=b] opened_by=sig.p",
+    ] {
+        assert_eq!(selector(line), joined, "{line:?}");
+    }
+}
+
+#[test]
+fn a_selectors_brackets_hold_attributes_only() {
+    for (source, at, got) in [
+        ("struct s\n  door[id=a] [1,2]\n", "2:15", "integer `1`"),
+        ("struct s\n  door[1]\n", "2:8", "integer `1`"),
+        (
+            "theme t:\n  door[id=a][@stone] -> mat_slot=g\n",
+            "2:14",
+            "`@`",
+        ),
+        ("edit window[class=a][0] set y=1\n", "1:22", "integer `0`"),
+    ] {
+        let err = parse(source).expect_err("a selector holds attributes");
+        assert_eq!(
+            format!("{}: {}", err.position(), err.user_message()),
+            format!(
+                "{at}: a selector's brackets hold `key=value` attributes only, got {got}: put \
+                 the value after a key, as in `door[id=a] at=[1,2]`, or delete it"
+            ),
+            "{source:?}"
+        );
+    }
 }
 
 #[test]

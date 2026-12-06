@@ -40,7 +40,7 @@ fn java_compile_writes_oak_sign_and_not_wall_sign() {
     let bytes = nbt_body(&nbt);
     assert!(
         bytes_contain(&bytes, "minecraft:oak_sign"),
-        "Java palette must include oak_sign (from shop_java's floating_text slot)",
+        "Java palette must include oak_sign (from shop_java's signboard slot)",
     );
     assert!(
         !bytes_contain(&bytes, "minecraft:oak_wall_sign"),
@@ -87,7 +87,7 @@ fn bedrock_compile_writes_the_bedrock_wall_sign_and_not_the_java_one() {
         .count();
     assert!(
         bedrock_spelling_hits > 0,
-        "Bedrock palette must include wall_sign (from shop_bedrock's floating_text slot); got {bedrock_spelling_hits} hits",
+        "Bedrock palette must include wall_sign (from shop_bedrock's signboard slot); got {bedrock_spelling_hits} hits",
     );
     assert_eq!(
         java_spelling_hits, 0,
@@ -267,7 +267,7 @@ fn a_java_build_writes_the_java_variants_block_whatever_the_place_named() {
         "the Bedrock variant's material must not reach a Java artifact",
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert_stream(&stderr, &[(13, 3, "warning", "W_THEME_VARIANT_REBOUND")]);
+    assert_stream(&stderr, &[(13, 31, "warning", "W_THEME_VARIANT_REBOUND")]);
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn a_misspelled_variant_is_a_diagnostic_and_not_a_crash() {
         );
         assert_stream(
             &stderr_of(&result),
-            &[(10, 3, "error", "E_UNRESOLVED_THEME_REF")],
+            &[(10, 31, "error", "E_UNRESOLVED_THEME_REF")],
         );
     }
 }

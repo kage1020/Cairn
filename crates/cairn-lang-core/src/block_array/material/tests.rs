@@ -289,7 +289,7 @@ fn a_registry_with_no_alias_table_answers_no_alias() {
 }
 
 #[test]
-fn a_suggestion_never_borrows_a_path_from_another_namespace() {
+fn a_namespace_more_edits_away_than_the_paths_cap_gets_no_suggestion() {
     let registry = FakeResolver::new(vec![]).pinned(&["create:cogwheels"]);
     let err = resolve_block_state(&token("cogwheel"), Some(&registry)).unwrap_err();
     match err {
@@ -297,7 +297,7 @@ fn a_suggestion_never_borrows_a_path_from_another_namespace() {
             assert_eq!(unknown.id, "minecraft:cogwheel");
             assert_eq!(
                 unknown.suggestion, None,
-                "`create:cogwheels` is not a candidate for a `minecraft:` id, and \
+                "`create` is more edits from `minecraft` than `cogwheel` allows, and \
                  `minecraft:cogwheels` is not an id at all",
             );
         }

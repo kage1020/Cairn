@@ -12,7 +12,7 @@ use crate::geometry::{SIDES, Voxel};
 use crate::grid::{Collision, Grid, Label, Slot};
 use crate::part::{Part, RepeaterDelay};
 use crate::placement_ir::{
-    Buffer, CircuitLayout, LayoutStage, NetSink, ScopedCircuitLayout, TileKind,
+    Buffer, CircuitLayout, LayoutStage, MAX_CIRCUIT_LAYERS, NetSink, ScopedCircuitLayout, TileKind,
 };
 use crate::tile::{Strength, TilePort};
 
@@ -454,17 +454,18 @@ fn unreachable_input(
     } else {
         String::new()
     };
+    let wider = if layout.region.void() < MAX_CIRCUIT_LAYERS {
+        "widen the struct's `size=WxH` or increase `void`"
+    } else {
+        "widen the struct's `size=WxH`"
+    };
     // The compiler places cells, so only a sensor's line can bring the driver nearer.
     let fix = match (&cell, &signal) {
         (None, Some(signal)) => format!(
             "Fix: move the sensor that drives {signal} nearer this input or line it up with it, \
-             or widen the struct's `size=WxH` or increase `void`, so the wire has room for a \
-             buffer repeater"
+             or {wider}, so the wire has room for a buffer repeater"
         ),
-        _ => format!(
-            "Fix: widen the struct's `size=WxH` or increase `void`, so the wire from {driver} has \
-             room for a buffer repeater"
-        ),
+        _ => format!("Fix: {wider}, so the wire from {driver} has room for a buffer repeater"),
     };
     error_with_footer(
         DiagnosticCode::AttenuationLimit,

@@ -1953,8 +1953,12 @@
           "content": {
             "type": "ALIAS",
             "content": {
-              "type": "SYMBOL",
-              "name": "identifier"
+              "type": "RESERVED",
+              "content": {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              "context_name": "member"
             },
             "named": true,
             "value": "member_keyword"
@@ -1967,16 +1971,19 @@
               "type": "SEQ",
               "members": [
                 {
-                  "type": "FIELD",
-                  "name": "selector",
+                  "type": "REPEAT1",
                   "content": {
-                    "type": "ALIAS",
+                    "type": "FIELD",
+                    "name": "selector",
                     "content": {
-                      "type": "SYMBOL",
-                      "name": "selector_filter"
-                    },
-                    "named": true,
-                    "value": "selector"
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "selector_filter"
+                      },
+                      "named": true,
+                      "value": "selector"
+                    }
                   }
                 },
                 {
@@ -1986,8 +1993,13 @@
                       "type": "FIELD",
                       "name": "args",
                       "content": {
-                        "type": "SYMBOL",
-                        "name": "command_arg_list"
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "_command_arg_list_no_leading_list"
+                        },
+                        "named": true,
+                        "value": "command_arg_list"
                       }
                     },
                     {
@@ -2371,8 +2383,13 @@
           "type": "FIELD",
           "name": "selector",
           "content": {
-            "type": "SYMBOL",
-            "name": "selector"
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_row_selector"
+            },
+            "named": true,
+            "value": "selector"
           }
         },
         {
@@ -2394,6 +2411,34 @@
               "type": "BLANK"
             }
           ]
+        }
+      ]
+    },
+    "_row_selector": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "keyword",
+          "content": {
+            "type": "RESERVED",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            },
+            "context_name": "member"
+          }
+        },
+        {
+          "type": "REPEAT1",
+          "content": {
+            "type": "FIELD",
+            "name": "filter",
+            "content": {
+              "type": "SYMBOL",
+              "name": "selector_filter"
+            }
+          }
         }
       ]
     },
@@ -3236,7 +3281,7 @@
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "[^#\\r\\n \\t]+( +[^#\\r\\n \\t]+)*"
+        "value": "([^#\"\\p{White_Space}]|\"[^\"\\r\\n]*\")+( +([^#\"\\p{White_Space}]|\"[^\"\\r\\n]*\")+)*( *\"[^\"\\p{White_Space}]*( +[^\"\\p{White_Space}]+)*)?|\"[^\"\\p{White_Space}]*( +[^\"\\p{White_Space}]+)*"
       }
     },
     "string_list": {
@@ -3492,6 +3537,20 @@
       {
         "type": "STRING",
         "value": "nor"
+      }
+    ],
+    "member": [
+      {
+        "type": "STRING",
+        "value": "true"
+      },
+      {
+        "type": "STRING",
+        "value": "false"
+      },
+      {
+        "type": "STRING",
+        "value": "edit"
       }
     ]
   }

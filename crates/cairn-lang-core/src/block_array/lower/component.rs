@@ -304,6 +304,6 @@ fn place(
     if canvas.try_paint(cell, || palette.intern(state)) {
         Ok(true)
     } else {
-        Err(Box::new(outside_the_array(fixture, member)))
+        Err(Box::new(outside_the_array(fixture, member, ctx)))
     }
 }

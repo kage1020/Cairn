@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use tempfile::TempDir;
 
-use crate::common::{assert_stream, cairn, examples_dir};
+use crate::common::{Run, assert_stream, cairn, examples_dir};
 
 /// A source no lexer pass will take: `%` is in no token.
 fn unparsable(dir: &TempDir) -> PathBuf {
@@ -205,7 +205,7 @@ fn info_json_leaves_a_per_edition_warning_on_stderr() {
         "the error, and only the error: {stdout}",
     );
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
-    assert_stream(&stderr, &[(18, 3, "warning", "W_THEME_VARIANT_REBOUND")]);
+    assert_stream(&stderr, &[(18, 34, "warning", "W_THEME_VARIANT_REBOUND")]);
     assert!(
         stderr.contains("note: reported for --editions java"),
         "under the note naming the edition that raised it: {stderr}",
@@ -437,21 +437,43 @@ fn an_unreadable_source_is_still_told_apart_from_an_unparsable_one() {
 }
 
 #[test]
-fn a_check_of_a_source_that_cannot_be_read_writes_no_document() {
+fn a_source_that_is_found_but_cannot_be_read_exits_one_with_no_document() {
     // Exit 1 over `[]` is a run-level refusal (`spec/lint` "Machine-readable payload"), so an
     // unreadable file writes nothing. Non-UTF-8 is unreadable on every platform.
     let tmp = TempDir::new().expect("tempdir");
-    let path = tmp.path().join("not-utf8.crn");
-    fs::write(&path, b"@cairn 2026.06\n\xff\xfe binary\n").expect("write");
-    let out = cairn("check", &[path.to_str().unwrap(), "--format", "json"]);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "stderr={stderr}");
-    assert!(
-        out.stdout.is_empty(),
-        "no document, got: {}",
-        String::from_utf8_lossy(&out.stdout),
-    );
-    assert!(stderr.contains("cannot read"), "stderr={stderr}");
+    let directory = tmp.path().join("folder.crn");
+    fs::create_dir(&directory).expect("mkdir");
+    let not_utf8 = tmp.path().join("not-utf8.crn");
+    fs::write(&not_utf8, b"@cairn 2026.06\n\xff\xfe binary\n").expect("write");
+    let out_arg = tmp.path().join("out");
+    let out_arg = out_arg.to_str().expect("utf-8 path");
+    let subcommands: [(&str, &[&str]); 5] = [
+        ("parse", &["--format", "json"]),
+        ("check", &["--format", "json"]),
+        ("info", &["--format", "json"]),
+        ("lower", &["--format", "json"]),
+        ("compile", &["--edition", "java", "--out", out_arg]),
+    ];
+    for source in [&directory, &not_utf8] {
+        let reason = fs::read_to_string(source)
+            .expect_err("the source is there but is no text file")
+            .to_string();
+        let source = source.to_str().expect("utf-8 path");
+        for (sub, flags) in subcommands {
+            let mut args = vec![source];
+            args.extend_from_slice(flags);
+            let run = Run::from(cairn(sub, &args));
+            assert_eq!(
+                (run.code, run.stdout.as_str(), run.stderr),
+                (
+                    Some(1),
+                    "",
+                    format!("error: cannot read `{source}`: {reason}\n")
+                ),
+                "cairn {sub} {source}",
+            );
+        }
+    }
 }
 
 #[test]

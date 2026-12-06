@@ -61,13 +61,21 @@ fn a_brace_that_follows_no_key_s_equals_sign_opens_no_compound() {
     for (member, message, col) in [
         ("walls {a:1}", "unexpected `{` in value position", 9),
         ("walls tags=[{a:1}]", "unexpected `{` in value position", 15),
-        ("logic sig.a = {sig.b}", "expected identifier, got `{`", 17),
         (
-            "logic sig.x = {sig.a and sig.b}",
-            "expected identifier, got `{`",
+            "logic sig.a = {sig.b}",
+            "expected a signal after `=`, got `{`",
             17,
         ),
-        ("logic sig.x = {", "expected identifier, got `{`", 17),
+        (
+            "logic sig.x = {sig.a and sig.b}",
+            "expected a signal after `=`, got `{`",
+            17,
+        ),
+        (
+            "logic sig.x = {",
+            "expected a signal after `=`, got `{`",
+            17,
+        ),
         (
             "logic sig.x = latch(set={sig.a}, reset=sig.b)",
             "expected a signal or expression after `set=`, got `{`: each operand of `latch` takes \
