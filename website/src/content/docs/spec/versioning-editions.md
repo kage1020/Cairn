@@ -1270,7 +1270,7 @@ and its `cairn_version`:
 verified target:           java 1.21.4/DataVersion 4189, source unchanged, written by Cairn 2026.11.0
 ```
 
-The target is spelled as `W_PREVIOUSLY_VERIFIED_TARGET` spells its verified side, always led by the
+The target is spelled as `W_PREVIOUSLY_VERIFIED_TARGET` spells the lock's side, always led by the
 edition, with `block version` in place of `DataVersion` on Bedrock. `source changed` in place of
 `source unchanged` means the target was verified for another revision of the file, so the build it
 certifies is not this one's. A note on stderr says so, and the next compile that writes this path
@@ -1471,7 +1471,7 @@ W_SEMANTIC_SENSITIVITY: 1 member may resolve differently: pantry (item format at
 ```
 
 The second warning names the members of this build whose boundary lies between the version the lock
-verified and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 lie either side of
+records and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 lie either side of
 1.20.5 alone, so `yard_water`'s 1.17 is not named. It reads this build rather than the list the lock
 recorded: that list carries no boundary to weigh, and may name members the source no longer builds.
 Across editions it names no member, since two editions' versions are not ordered against each
@@ -1485,6 +1485,9 @@ does:
 ```text
 W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), now 1.21.4/4189.
 ```
+
+The second warning still names the members whose boundary lies between the version that lock
+records and the target.
 
 ## 10.7 Java / Bedrock portability
 

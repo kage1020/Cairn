@@ -2,6 +2,7 @@
 //! "Provenance and lock".
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
@@ -136,15 +137,35 @@ const STORE: &str = "theme t:\n  slot wall -> @cobblestone\n\n\
                      raw_block id=box mat=minecraft:chest at=2,1,1\n  \
                      raw_block id=keg mat=minecraft:barrel at=3,1,1\n";
 
-/// [`STORE`] compiled for Java `first`, its lock rewritten by `doctor`, then compiled for `then`.
-fn recompile_store(first: &str, doctor: impl FnOnce(&str) -> String, then: &str) -> Run {
-    let fixture = Fixture::new(STORE);
+/// `source` compiled for `first`, an `(edition, version)`, its lock rewritten by `doctor`, then
+/// compiled for `then`, with the lock's path.
+fn recompile(
+    source: &str,
+    first: (&str, &str),
+    doctor: impl FnOnce(&str) -> String,
+    then: (&str, &str),
+) -> (Run, PathBuf) {
+    let fixture = Fixture::new(source);
     let lock = fixture.lock();
-    let built = Run::from(compile_as(&fixture, "java", first));
+    let built = Run::from(compile_as(&fixture, first.0, first.1));
     assert_eq!(built.code, Some(0), "stderr={}", built.stderr);
     let written = fs::read_to_string(&lock).expect("read lock");
     fs::write(&lock, doctor(&written)).expect("write lock");
-    Run::from(compile_as(&fixture, "java", then))
+    (Run::from(compile_as(&fixture, then.0, then.1)), lock)
+}
+
+/// [`STORE`] compiled for Java `first`, its lock rewritten by `doctor`, then compiled for `then`.
+fn recompile_store(first: &str, doctor: impl FnOnce(&str) -> String, then: &str) -> Run {
+    recompile(STORE, ("java", first), doctor, ("java", then)).0
+}
+
+/// What [`STORE`] moves from Java 1.20.4 to 1.21.4.
+const STORE_MOVES: &str = "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: box (item \
+                           format at 1.20.5), keg (item format at 1.20.5)";
+
+/// `doctor` for a lock rewritten to record that nothing verified its target.
+fn unverified(written: &str) -> String {
+    with_line(written, "verified: true\n", "verified: false\n")
 }
 
 #[test]
@@ -154,11 +175,7 @@ fn a_retarget_across_a_boundary_names_the_members_it_moves() {
     assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
     assert_eq!(
         warning_lines(&second.stderr),
-        [
-            PREVIOUS_TARGET,
-            "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: box (item format at \
-             1.20.5), keg (item format at 1.20.5)",
-        ],
+        [PREVIOUS_TARGET, STORE_MOVES],
         "stderr: {}",
         second.stderr,
     );
@@ -204,21 +221,37 @@ fn a_verified_version_the_table_does_not_know_names_every_sensitive_member() {
 fn a_lock_recording_verified_false_is_named_as_recorded_not_verified() {
     // Worded as the `verified target` row words it, since the lock names a target nothing
     // verified.
-    let second = recompile_store(
-        "1.20.4",
-        |written| with_line(written, "verified: true\n", "verified: false\n"),
-        "1.21.4",
+    let second = recompile_store("1.20.4", unverified, "1.21.4");
+    assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [PREVIOUS_UNVERIFIED_TARGET, STORE_MOVES],
+    );
+}
+
+#[test]
+fn a_lock_recording_verified_false_for_the_other_edition_names_both_editions() {
+    let (second, _) = recompile(
+        STORE,
+        ("bedrock", "1.21.60"),
+        unverified,
+        ("java", "1.21.4"),
     );
     assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
     assert_eq!(
         warning_lines(&second.stderr),
         [
-            "W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), \
-             now 1.21.4/4189.",
-            "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: box (item format at \
-             1.20.5), keg (item format at 1.20.5)",
+            "W_PREVIOUSLY_VERIFIED_TARGET: recorded for bedrock 1.21.60/block version 18168865 \
+             (not verified), now java 1.21.4/4189."
         ],
     );
+}
+
+#[test]
+fn a_lock_recording_verified_false_for_the_same_target_says_nothing() {
+    let second = recompile_store("1.21.4", unverified, "1.21.4");
+    assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+    assert_eq!(warning_lines(&second.stderr), Vec::<&str>::new());
 }
 
 #[test]
@@ -248,74 +281,48 @@ const YARD: &str = "theme t:\n  slot wall -> @cobblestone\n\n\
                     site yard:\n  \
                     place id=home use=shed theme=t at=origin\n";
 
+/// What [`YARD`] moves from Java 1.20.4 to 1.21.4.
+const YARD_MOVES: &str = "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: raw_block[0] \
+                          (item format at 1.20.5), raw_block[1] (item format at 1.20.5)";
+
+/// [`YARD`] built for Java 1.20.4 with its placement id rewritten to one this build refuses, its
+/// lock further rewritten by `doctor`, then built for 1.21.4, with the warning on the refused id.
+fn recompile_yard_refusing_its_id(doctor: impl FnOnce(&str) -> String) -> (Run, String) {
+    let (second, lock) = recompile(
+        YARD,
+        ("java", "1.20.4"),
+        |written| {
+            assert!(
+                written.contains(
+                    "member_version_sensitivity:\n- id: raw_block[0]\n  reason: item format at \
+                     1.20.5\n- id: raw_block[1]\n  reason: item format at 1.20.5\n"
+                ),
+                "each unnamed chest is recorded by its address: {written}",
+            );
+            doctor(&with_line(written, "  id: home\n", "  id: sub/home\n"))
+        },
+        ("java", "1.21.4"),
+    );
+    (second, refused_id_warning(&lock, "sub/home", "/"))
+}
+
 #[test]
 fn a_lock_recording_a_refused_id_still_names_the_members_a_retarget_moves() {
-    let fixture = Fixture::new(YARD);
-    let lock = fixture.lock();
-    let built = Run::from(compile_as(&fixture, "java", "1.20.4"));
-    assert_eq!(built.code, Some(0), "stderr={}", built.stderr);
-    let written = fs::read_to_string(&lock).expect("read lock");
-    assert!(
-        written.contains(
-            "member_version_sensitivity:\n- id: raw_block[0]\n  reason: item format at 1.20.5\n\
-             - id: raw_block[1]\n  reason: item format at 1.20.5\n"
-        ),
-        "each unnamed chest is recorded by its address: {written}",
-    );
-    fs::write(
-        &lock,
-        with_line(&written, "  id: home\n", "  id: sub/home\n"),
-    )
-    .expect("write");
-    let second = Run::from(compile_as(&fixture, "java", "1.21.4"));
+    let (second, refused) = recompile_yard_refusing_its_id(str::to_owned);
     assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
-    let path = lock.display();
     assert_eq!(
         warning_lines(&second.stderr),
-        [
-            format!(
-                "warning: {path}: the existing lockfile records an identifier this build refuses \
-                 (identifier `sub/home` contains forbidden character `/`) but is otherwise valid, \
-                 as one an earlier Cairn wrote would be; it is being replaced"
-            )
-            .as_str(),
-            PREVIOUS_TARGET,
-            "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: raw_block[0] (item format \
-             at 1.20.5), raw_block[1] (item format at 1.20.5)",
-        ],
+        [refused.as_str(), PREVIOUS_TARGET, YARD_MOVES],
     );
 }
 
 #[test]
 fn a_lock_recording_a_refused_id_and_verified_false_is_named_as_recorded() {
-    let fixture = Fixture::new(YARD);
-    let lock = fixture.lock();
-    let built = Run::from(compile_as(&fixture, "java", "1.20.4"));
-    assert_eq!(built.code, Some(0), "stderr={}", built.stderr);
-    let written = fs::read_to_string(&lock).expect("read lock");
-    let refused = with_line(&written, "  id: home\n", "  id: sub/home\n");
-    fs::write(
-        &lock,
-        with_line(&refused, "verified: true\n", "verified: false\n"),
-    )
-    .expect("write");
-    let second = Run::from(compile_as(&fixture, "java", "1.21.4"));
+    let (second, refused) = recompile_yard_refusing_its_id(unverified);
     assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
-    let path = lock.display();
     assert_eq!(
         warning_lines(&second.stderr),
-        [
-            format!(
-                "warning: {path}: the existing lockfile records an identifier this build refuses \
-                 (identifier `sub/home` contains forbidden character `/`) but is otherwise valid, \
-                 as one an earlier Cairn wrote would be; it is being replaced"
-            )
-            .as_str(),
-            "W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), \
-             now 1.21.4/4189.",
-            "W_SEMANTIC_SENSITIVITY: 2 members may resolve differently: raw_block[0] (item format \
-             at 1.20.5), raw_block[1] (item format at 1.20.5)",
-        ],
+        [refused.as_str(), PREVIOUS_UNVERIFIED_TARGET, YARD_MOVES],
     );
 }
 
@@ -496,6 +503,21 @@ fn with_line(written: &str, recorded: &str, refused: &str) -> String {
 
 const PREVIOUS_TARGET: &str =
     "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.20.4/DataVersion 3700, now 1.21.4/4189.";
+
+/// [`PREVIOUS_TARGET`] for a lock that records `verified: false`.
+const PREVIOUS_UNVERIFIED_TARGET: &str = "W_PREVIOUSLY_VERIFIED_TARGET: recorded for \
+                                          1.20.4/DataVersion 3700 (not verified), now \
+                                          1.21.4/4189.";
+
+/// The warning on the lock at `lock`, refused only for `id`'s `ch`.
+fn refused_id_warning(lock: &Path, id: &str, ch: &str) -> String {
+    format!(
+        "warning: {}: the existing lockfile records an identifier this build refuses (identifier \
+         `{id}` contains forbidden character `{ch}`) but is otherwise valid, as one an earlier \
+         Cairn wrote would be; it is being replaced",
+        lock.display(),
+    )
+}
 
 /// Assert a lock refused only for `id`'s `ch` was reported, still compared and replaced.
 fn assert_refused_but_read(run: &Run, replaced: &str, id: &str, ch: &str) {

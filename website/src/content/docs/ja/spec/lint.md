@@ -103,8 +103,8 @@ title: "11. Lint と制約検証"
 | `W_NO_THEME_BOUND` | `mat_slot=` を読むスコープにテーマが割り当てられていないので、そこで読む `mat_slot=` はどれもブロックに解決されない。 |
 | `W_THEME_VARIANT_REBOUND` | `site` の `place theme=` があるエディションのバリアントを名指したが、固定したエディションでは別のバリアントを割り当てた ([バージョンとエディション](/ja/spec/versioning-editions/))。 |
 | `W_INTENT_DEGRADED` | パレットのエントリが、固定したバージョンでは表せない意図を失った。1.26.60 より前の Bedrock での階段の `shape` や、そのバージョンが自分で導くのにメンバーが書いたステート (そこでのダストの `connect=` など) がその例で、パックの `sensitivity` の文言で、または隣にもう一方の半分がない Bedrock のチェストの半分の `type` ([エンティティ §8.1](/ja/spec/entities/#81-2-つの段階)) で、失った意図ごとに 1 行出る ([バージョンとエディション §10.7](/ja/spec/versioning-editions/#107-java--bedrock-の可搬性))。 |
-| `W_PREVIOUSLY_VERIFIED_TARGET` | 置き換えるロックが、別の `(edition, version)` を検証していた。行には両方が示される ([バージョンとエディション §10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。`verified` が `false` のロックは何も検証していないので、行は `verified for` の代わりに `recorded for` と書き、ターゲットの後に `(not verified)` を付ける。 |
-| `W_SEMANTIC_SENSITIVITY` | `W_PREVIOUSLY_VERIFIED_TARGET` に続けて、このビルドのメンバーのうち、新しいターゲットでは解決が変わりうるものを示す。ロックが検証したバージョンとターゲットの間にある境界バージョンで、`semantic_sensitivity` の行がそのブロックを挙げているメンバーである ([§10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。 |
+| `W_PREVIOUSLY_VERIFIED_TARGET` | 置き換えるロックが、別の `(edition, version)` を記録していた。行には両方が示される ([バージョンとエディション §10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。`verified` が `false` のロックは何も検証していないので、行は `verified for` の代わりに `recorded for` と書き、ターゲットの後に `(not verified)` を付ける。 |
+| `W_SEMANTIC_SENSITIVITY` | `W_PREVIOUSLY_VERIFIED_TARGET` に続けて、このビルドのメンバーのうち、新しいターゲットでは解決が変わりうるものを示す。ロックが記録しているバージョンとターゲットの間にある境界バージョンで、`semantic_sensitivity` の行がそのブロックを挙げているメンバーである ([§10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。 |
 
 最後の 3 つは `cairn compile` だけが出します。書き出す成果物とロックについての警告なので、スパンを持たず、ほかのコマンドは出しません。
 
