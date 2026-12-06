@@ -649,10 +649,7 @@ fn no_id_is_refused_unless_a_version_is_pinned() {
 
 #[test]
 fn an_edition_or_a_target_pin_binds_that_edition_s_theme_variant() {
-    let rebound = [(
-        "W_THEME_VARIANT_REBOUND".to_owned(),
-        "place id=a use=hut theme=t_java at=origin",
-    )];
+    let rebound = [("W_THEME_VARIANT_REBOUND".to_owned(), "t_java")];
     for pin in [Pin::Edition(Edition::Bedrock), bedrock("1.21.60")] {
         let found = compute_diagnostics(&uri(), VARIANTS, &pin);
         assert_eq!(covered(VARIANTS, &found), rebound, "{pin:?}");
