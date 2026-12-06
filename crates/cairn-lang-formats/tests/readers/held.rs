@@ -134,7 +134,7 @@ fn a_mcstructure_holding_more_nbt_than_a_reader_holds_is_refused_by_the_field() 
         (entities, "structure.entities"),
         (
             block_entity,
-            "structure.palette.default.block_position_data",
+            "structure.palette.default.block_position_data.0",
         ),
     ] {
         let err = read_mcstructure(bytes.as_slice()).expect_err("the file is refused");
@@ -341,6 +341,27 @@ fn a_mcstructure_is_refused_at_the_field_that_takes_what_it_holds_past_the_limit
                 palettes.compound("default", |default| {
                     default.compound("block_position_data", |data| {
                         data.compound("0", |entry| entry.compound("block_entity_data", half))
+                    })
+                })
+            })
+        })
+    });
+    let err = read_mcstructure(bytes.as_slice()).expect_err("the file is refused");
+    assert_eq!(
+        err.to_string(),
+        held_too_much("structure.palette.default.block_position_data.0")
+    );
+}
+
+#[test]
+fn a_mcstructure_is_refused_at_block_position_data_whose_entries_take_it_past_the_limit() {
+    let entries = MAX_HELD_NBT / size_of::<(String, Tag)>() + 1;
+    let bytes = bedrock(|root| {
+        root.compound("structure", |structure| {
+            structure.compound("palette", |palettes| {
+                palettes.compound("default", |default| {
+                    default.compound("block_position_data", |data| {
+                        (0..entries).try_for_each(|key| data.tag(&key.to_string(), &Tag::Byte(0)))
                     })
                 })
             })

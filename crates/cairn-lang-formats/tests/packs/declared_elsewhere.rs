@@ -32,6 +32,16 @@ fn a_block_a_later_version_adds_names_the_first_version_after_the_target() {
     );
 }
 
+/// `spec/versioning-editions` "Which registry an unknown ID is unknown to": 1.21.40's palette
+/// lists `skeleton_skull`, and its state map has no form for it.
+#[test]
+fn a_bedrock_version_whose_state_map_has_no_form_for_the_block_is_passed_over() {
+    assert_eq!(
+        around(Edition::Bedrock, "1.21.0", "skeleton_skull"),
+        Some(declared(Edition::Bedrock, None, Some("1.21.60"))),
+    );
+}
+
 #[test]
 fn a_block_a_later_version_drops_names_the_last_version_before_the_target() {
     assert_eq!(

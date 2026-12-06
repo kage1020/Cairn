@@ -16,7 +16,7 @@ use crate::build::artifact::prepare_artifact;
 use crate::build::finding::{Found, render_findings};
 use crate::build::lowering::{BuildRefusal, Lowered, lower_for_target};
 use crate::build::run_level::{
-    RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
+    RunLevelKind, RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
 };
 use crate::build::scopes::built_scopes;
 use crate::data_version::{ResolvedTarget, resolve_target};
@@ -254,7 +254,7 @@ fn compared_target<'a>(
         Err(BuildRefusal::Conflicts) => {
             Err(DiffBlocksRefusal::Conflicts(lowered.conflicts.clone()))
         }
-        Err(BuildRefusal::RunLevel(_)) if !lowered.dropped_scopes.is_empty() => {
+        Err(BuildRefusal::RunLevel(message)) if message.kind == RunLevelKind::PartialBuild => {
             Err(DiffBlocksRefusal::RunLevel(partial_build(
                 &lowered.dropped_scopes,
                 built_scopes(&lowered.block_ir),

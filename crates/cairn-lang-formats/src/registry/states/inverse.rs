@@ -59,7 +59,7 @@ impl VersionStates<'_> {
         found.sort_by_key(|(off, ..)| *off);
         // With the water layer it is written with, when `line` is written as the entry.
         let written_as = |line: &BlockState| {
-            let form = self.resolve(line).ok()?;
+            let form = self.resolve_here(line).ok()?;
             (form.id == id && same(&form.states, states)).then_some(form.waterlogged)
         };
         let line = |spelled: &str, properties: IndexMap<String, String>| BlockState {
@@ -112,7 +112,7 @@ impl VersionStates<'_> {
             return None;
         }
         let bare = BlockState::bare(id);
-        let form = self.resolve(&bare).ok()?;
+        let form = self.resolve_here(&bare).ok()?;
         (form.id == id && same(&form.states, states)).then(|| CanonicalSpelling {
             state: bare,
             defaults: IndexMap::new(),

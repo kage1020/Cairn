@@ -64,14 +64,6 @@ pub use states::{
 
 pub(crate) use respelled::{Respelled, respelled_at};
 
-/// Prepends `namespace` to a component entry that does not carry one.
-pub(crate) fn namespaced(namespace: &str, block: &str) -> String {
-    if block.contains(':') {
-        block.to_owned()
-    } else {
-        format!("{namespace}:{block}")
-    }
-}
 pub use materials::{
     MaterialEntry, MaterialsCatalog, MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA,
 };

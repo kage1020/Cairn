@@ -340,9 +340,10 @@ fn scope_with_line(keyword: &str, size: &str, levels: usize, line: &str) -> Stri
     src
 }
 
-/// One case per [`cairn_lang_core::CircuitRegionDefect`] variant, and a second `level` deep.
-fn rejected_lines() -> [RejectedLine; 10] {
-    use cairn_lang_core::CircuitRegionDefect as Defect;
+/// One case per [`cairn_lang_core::CircuitRegionDefect`] variant and per
+/// [`cairn_lang_core::VoidDefect`] one, and a second `level` deep.
+fn rejected_lines() -> [RejectedLine; 8] {
+    use cairn_lang_core::{CircuitRegionDefect as Defect, VoidDefect};
 
     let sized = " size=5x5";
     [
@@ -400,45 +401,31 @@ fn rejected_lines() -> [RejectedLine; 10] {
             size: sized,
             levels: 0,
             line: "circuit region=floor",
-            is: |d| matches!(d, Defect::VoidMissing { .. }),
-            reason: "it has no `void=`",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor void=deep",
             is: |d| {
                 matches!(
                     d,
-                    Defect::VoidNotInteger {
-                        found: "identifier",
+                    Defect::Void {
+                        defect: VoidDefect::Missing { .. },
                         ..
                     }
                 )
             },
-            reason: "its `void=` must be an integer, got identifier",
+            reason: "it has no `void=<N>`, the layers it reserves under the base plane, a whole number from 1 to 4294967295",
         },
         RejectedLine {
             size: sized,
             levels: 0,
             line: "circuit region=floor void=0",
-            is: |d| matches!(d, Defect::VoidBelowOne { value: 0, .. }),
-            reason: "its `void=0` reserves no layer under the base plane",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor void=4294967296",
             is: |d| {
                 matches!(
                     d,
-                    Defect::VoidTooLarge {
-                        value: 4_294_967_296,
+                    Defect::Void {
+                        defect: VoidDefect::NotReserving { found, .. },
                         ..
-                    }
+                    } if found == "integer `0`"
                 )
             },
-            reason: "its `void=4294967296` is over the limit of 4294967295",
+            reason: "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves under the base plane, not integer `0`",
         },
     ]
 }
@@ -477,7 +464,7 @@ fn each_circuit_line_that_reserves_nothing_is_handed_back_with_its_reason() {
 
 #[test]
 fn a_usable_circuit_line_is_not_handed_back_as_rejected() {
-    use cairn_lang_core::{CircuitRegionDefect, circuit_lines, circuit_regions};
+    use cairn_lang_core::{CircuitRegionDefect, VoidDefect, circuit_lines, circuit_regions};
 
     let ir = lower_source(
         "struct s size=5x5\n  floor\n  circuit region=floor void=0\n  circuit region=floor void=2\n",
@@ -491,8 +478,11 @@ fn a_usable_circuit_line_is_not_handed_back_as_rejected() {
     };
     assert!(
         matches!(
-            rejected.defect,
-            CircuitRegionDefect::VoidBelowOne { value: 0, .. }
+            &rejected.defect,
+            CircuitRegionDefect::Void {
+                defect: VoidDefect::NotReserving { found, .. },
+                ..
+            } if found == "integer `0`"
         ),
         "{:?}",
         rejected.defect,

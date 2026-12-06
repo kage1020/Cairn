@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::Diagnostic;
 use crate::intent::{BindingKey, Member};
 
-use crate::block_array::args::diag_deferred_member_reason;
+use crate::block_array::args::diag_deferred_member_noted;
 use crate::block_array::geometry::{Declared, outer_face};
 use crate::block_array::openings::{DOOR_HEIGHT, WallSide, wall_local_to_grid};
 use crate::block_array::roof::inward_compass;
@@ -141,9 +141,10 @@ fn stand_door(
              with `wall_local_to_grid`",
             side_name(side),
         );
-        diagnostics.push(diag_deferred_member_reason(
+        diagnostics.push(diag_deferred_member_noted(
             member,
             "door resolved to cells outside the struct's block array",
+            &ctx.array_note("door"),
         ));
         return None;
     };
