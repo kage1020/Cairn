@@ -393,7 +393,6 @@ fn the_neutral_row_reads_a_floor_a_placed_def_declares() {
         "note: s.crn:5:3: java 1.20.4, 1.21 are below the `version>=1.21.4` `def cottage` \
          declares\n\
          note: no lockfile at s.crn.lock, so no target is verified; `cairn compile` writes one\n",
-        "the note names the part, not `this file`",
     );
 }
 
