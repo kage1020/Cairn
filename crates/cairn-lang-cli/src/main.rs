@@ -1,12 +1,20 @@
 //! Cairn command-line entry point.
 
-// Stdout goes through `outln!`, because `println!` panics once the reader has gone.
-#![deny(clippy::print_stdout)]
+// Both streams go through `outln!` and `errln!`: `println!` and `eprintln!` panic once the reader
+// has gone or a write fails.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
 
-/// `println!` for command output, except that a closed pipe drops the line instead of panicking.
+/// `println!` for command output, through [`output::line`].
 macro_rules! outln {
     ($($arg:tt)*) => {
-        $crate::write_stdout_line(format_args!($($arg)*))
+        $crate::output::line($crate::output::Stream::Stdout, format_args!($($arg)*))
+    };
+}
+
+/// `eprintln!` for diagnostics, through [`output::line`].
+macro_rules! errln {
+    ($($arg:tt)*) => {
+        $crate::output::line($crate::output::Stream::Stderr, format_args!($($arg)*))
     };
 }
 
@@ -16,6 +24,7 @@ mod commands;
 mod folders;
 mod lockfile;
 mod name_case;
+mod output;
 mod pipeline;
 mod report;
 mod staging;
@@ -37,22 +46,16 @@ use commands::lower::run_lower;
 use commands::parse::run_parse;
 use commands::synth::run_synth;
 
-/// The body of [`outln!`].
-fn write_stdout_line(line: std::fmt::Arguments<'_>) {
-    write_line(&mut std::io::stdout().lock(), line);
-}
-
-/// Write `line` to `out`, dropping it if the reader has gone and panicking on any other error.
-fn write_line(out: &mut impl std::io::Write, line: std::fmt::Arguments<'_>) {
-    match writeln!(out, "{line}") {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => {}
-        Err(err) => panic!("failed printing to stdout: {err}"),
-    }
-}
-
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let code = match Cli::try_parse() {
+        Ok(cli) => run(cli),
+        Err(err) => output::parse_message(&err),
+    };
+    output::finish(code)
+}
+
+/// The exit code of the command `cli` names, before its output is flushed.
+fn run(cli: Cli) -> ExitCode {
     match cli.command {
         Some(Command::Parse { file, format }) => run_parse(&file, format),
         Some(Command::Check {
@@ -109,49 +112,8 @@ fn main() -> ExitCode {
             run_docs(page.as_deref(), title.as_deref(), toc)
         }
         None => {
-            eprintln!("error: a subcommand is required (try `cairn --help`)");
+            errln!("error: a subcommand is required (try `cairn --help`)");
             ExitCode::from(2)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A writer whose every write fails with `kind`.
-    struct Failing(std::io::ErrorKind);
-
-    impl std::io::Write for Failing {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(self.0.into())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn write_line_writes_the_line() {
-        let mut out = Vec::new();
-        write_line(&mut out, format_args!("[{:>3}] {}", 7, "x"));
-        assert_eq!(out, b"[  7] x\n");
-    }
-
-    #[test]
-    fn write_line_drops_a_line_whose_reader_has_gone() {
-        write_line(
-            &mut Failing(std::io::ErrorKind::BrokenPipe),
-            format_args!("x"),
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "failed printing to stdout")]
-    fn write_line_panics_on_any_other_write_error() {
-        write_line(
-            &mut Failing(std::io::ErrorKind::StorageFull),
-            format_args!("x"),
-        );
     }
 }

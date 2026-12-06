@@ -294,7 +294,7 @@ fn a_guard_elsewhere_leaves_an_unguarded_lines_unpinned_verdict_as_it_was() {
             "t",
             (
                 "E_UNRESOLVED_SLOT",
-                "`mat_slot=nope` is not declared in theme `t_java`",
+                "`mat_slot=nope` is not declared in any variant of theme `t`",
             ),
         ),
     ];
@@ -308,6 +308,232 @@ fn a_guard_elsewhere_leaves_an_unguarded_lines_unpinned_verdict_as_it_was() {
                 .collect();
             assert_eq!(found, [expected], "guarded: {guarded}\n{source}");
         }
+    }
+}
+
+/// The note on every refusal that says how to repair it.
+const DEDENT: &str = "dedent the line out of the guard so that every edition builds it, and bind \
+                      what differs per edition from a `theme NAME_java` and a `theme \
+                      NAME_bedrock`; the guard is for `raw_block`, `raw_fill`, `raw_repeat`, \
+                      `spawn`, the Tier 0 parts `repeater`, `comparator`, `redstone_torch` and \
+                      `redstone_dust`, and an entity's line that writes `nbt={...}`";
+
+/// The note a refusal carries at an edit that selects nothing but would select the line.
+const WOULD_SELECT: &str = "this edit would select this line, or one indented under it, were \
+                            every guard's lines written outside it, so it changes nothing while \
+                            the line stands under the guard";
+
+/// A note as its message and the text it points at.
+type Note<'a> = (String, Option<&'a str>);
+
+/// Each finding of `source` as its code, the text it points at, and its notes.
+fn noted(source: &str) -> Vec<(&'static str, &str, Vec<Note<'_>>)> {
+    diagnose(source)
+        .into_iter()
+        .map(|d| {
+            let notes = d
+                .notes
+                .iter()
+                .map(|note| {
+                    (
+                        note.message.clone(),
+                        note.span.clone().map(|at| &source[at]),
+                    )
+                })
+                .collect();
+            (d.code.as_str(), slice(source, &d), notes)
+        })
+        .collect()
+}
+
+/// The notes of a refusal under the guard `guard` opens, then one at each of `edits`.
+fn refusal_notes<'a>(guard: &'a str, edits: &[&'a str]) -> Vec<Note<'a>> {
+    [("the guard opens here", Some(guard)), (DEDENT, None)]
+        .into_iter()
+        .chain(edits.iter().map(|edit| (WOULD_SELECT, Some(*edit))))
+        .map(|(message, at)| (message.to_owned(), at))
+        .collect()
+}
+
+#[test]
+fn an_edit_that_would_select_only_a_refused_line_is_noted_on_the_refusal() {
+    let source = struct_with(
+        "  @edition java\n    door id=d side=front at=center\n    \
+         level id=up y=1\n      window side=back offset=2 y=1\n\n\
+         edit door[id=d] set at=left\n\
+         edit level[0].window@back[0] set y=2\n\
+         edit door[id=x] set at=left\n",
+    );
+    assert_eq!(
+        noted(&source),
+        [
+            (
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "door id=d side=front at=center",
+                refusal_notes("@edition java", &["edit door[id=d] set at=left"]),
+            ),
+            (
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "level id=up y=1",
+                refusal_notes("@edition java", &["edit level[0].window@back[0] set y=2"]),
+            ),
+            (
+                "E_EDIT_UNMATCHED",
+                "door[id=x]",
+                vec![
+                    (
+                        "an edit selects among the members of every `struct` and `def` body as \
+                         their lines write them, before any edit applies: check each attribute \
+                         against the lines it means, or name one member by its address"
+                            .to_owned(),
+                        None,
+                    ),
+                    (
+                        "no `door` member stands in a `struct` or `def` body".to_owned(),
+                        None,
+                    ),
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_refusal_notes_each_edit_that_selects_nothing_else_in_edit_order() {
+    let source = struct_with(
+        "  door id=a class=gate side=back at=left\n  @edition java\n    \
+         door id=d class=gate side=front at=center\n\n\
+         edit door[id=d] set at=right\n\
+         edit door[side=front] set at=left\n\
+         edit door[class=gate] set at=right\n",
+    );
+    assert_eq!(
+        noted(&source),
+        [(
+            "E_SEMANTIC_IN_EDITION_GUARD",
+            "door id=d class=gate side=front at=center",
+            refusal_notes(
+                "@edition java",
+                &[
+                    "edit door[id=d] set at=right",
+                    "edit door[side=front] set at=left"
+                ],
+            ),
+        )],
+    );
+}
+
+#[test]
+fn a_line_refused_in_a_def_body_notes_the_edit_that_would_select_it() {
+    let source = format!(
+        "{THEME}def d size=3x3\n  floor mat_slot=f\n  @edition java\n    \
+         walls mat_slot=f height=2\n\nedit walls[height=2] set height=3\n"
+    );
+    assert_eq!(
+        noted(&source),
+        [
+            (
+                "W_UNUSED_DEF",
+                "def d size=3x3\n  floor mat_slot=f\n  @edition java\n    walls mat_slot=f height=2",
+                vec![(
+                    "remove the def, or place an instance via `site ... place use=...`, or build \
+                     one inside a body with `place use=...` there"
+                        .to_owned(),
+                    None
+                )],
+            ),
+            (
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "walls mat_slot=f height=2",
+                refusal_notes("@edition java", &["edit walls[height=2] set height=3"]),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_edit_of_a_line_under_a_guard_in_a_refused_line_is_noted_on_the_outer_refusal() {
+    let source = struct_with(
+        "  @edition java\n    level id=up y=1\n      @edition bedrock\n        \
+         door id=d side=front at=center\n\nedit door[id=d] set at=left\n",
+    );
+    assert_eq!(
+        noted(&source),
+        [(
+            "E_SEMANTIC_IN_EDITION_GUARD",
+            "level id=up y=1",
+            refusal_notes("@edition java", &["edit door[id=d] set at=left"]),
+        )],
+    );
+}
+
+#[test]
+fn a_line_refused_by_a_guard_under_a_level_is_noted_by_address_and_selector_alike() {
+    let source = struct_with(
+        "  level id=up y=1\n    @edition java\n      door id=d side=front at=center\n\n\
+         edit level[0].door@front[0] set at=left\n\
+         edit door[id=d] set at=right\n",
+    );
+    assert_eq!(
+        noted(&source),
+        [(
+            "E_SEMANTIC_IN_EDITION_GUARD",
+            "door id=d side=front at=center",
+            refusal_notes(
+                "@edition java",
+                &[
+                    "edit level[0].door@front[0] set at=left",
+                    "edit door[id=d] set at=right"
+                ],
+            ),
+        )],
+    );
+}
+
+#[test]
+fn a_guard_under_a_line_a_guard_holds_refuses_its_own_lines_and_notes_the_edit() {
+    let door = "door id=d side=front at=center";
+    for (holder, others) in [
+        (
+            "raw_repeat count=2 step=1,0,0\n      raw_block mat=minecraft:stone at=1,0,1",
+            vec![],
+        ),
+        (
+            "raw_block mat=minecraft:stone at=1,0,1\n      walls mat_slot=f height=2",
+            vec![("E_UNSUPPORTED_NESTING", "walls mat_slot=f height=2")],
+        ),
+        (
+            "raw_blok mat=minecraft:stone at=1,0,1\n      walls mat_slot=f height=2",
+            vec![("E_UNKNOWN_KEYWORD", "raw_blok mat=minecraft:stone at=1,0,1")],
+        ),
+    ] {
+        let source = struct_with(&format!(
+            "  @edition java\n    {holder}\n        @edition bedrock\n          {door}\n\n\
+             edit door[id=d] set at=left\n"
+        ));
+        let found = noted(&source);
+        let refused: Vec<_> = found
+            .iter()
+            .filter(|(code, ..)| *code == "E_SEMANTIC_IN_EDITION_GUARD")
+            .cloned()
+            .collect();
+        let rest: Vec<(&str, &str)> = found
+            .iter()
+            .filter(|(code, ..)| *code != "E_SEMANTIC_IN_EDITION_GUARD")
+            .map(|(code, at, _)| (*code, *at))
+            .collect();
+        assert_eq!(
+            (refused, rest),
+            (
+                vec![(
+                    "E_SEMANTIC_IN_EDITION_GUARD",
+                    door,
+                    refusal_notes("@edition bedrock", &["edit door[id=d] set at=left"]),
+                )],
+                others
+            ),
+            "{holder}"
+        );
     }
 }
 

@@ -170,3 +170,85 @@ fn a_warning_holds_back_no_synthesis_and_synthesis_reports_its_own_at_either_sta
         }
     }
 }
+
+/// A plate and a lever that open a door, in `keyword s`, its `circuit` line writing `void`.
+fn gate(keyword: &str, void: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @oak_planks\n\n\
+         {keyword} s size=15x11\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         door id=d side=front at=center\n  \
+         pressure_plate id=p at=inside.front offset=3 y=0 -> sig.a\n  \
+         lever id=l at=inside.back offset=4 y=0 -> sig.b\n  \
+         logic sig.open = sig.a or sig.b\n  door[id=d] opened_by=sig.open\n  \
+         circuit region=floor void={void}\n"
+    )
+}
+
+/// Each finding `cairn check --edition java` reports on `source` with every circuit laid, as its
+/// code, the first line of the text it points at, its primary and its notes.
+fn laid_for_java(source: &str) -> Vec<(&'static str, &str, String, Vec<String>)> {
+    let module = parse(source).expect("the source parses");
+    let raised = |edition| format!("raised for `--edition {edition}`");
+    check_source(
+        &module,
+        Some(Edition::Java),
+        None,
+        CircuitStage::Laid,
+        &raised,
+    )
+    .findings
+    .iter()
+    .map(|d| {
+        let notes = d.notes().iter().map(|note| note.message.clone()).collect();
+        let text = source[d.span().clone()].lines().next().unwrap_or_default();
+        (d.code_str(), text, d.primary().to_owned(), notes)
+    })
+    .collect()
+}
+
+const VOID_FIX: &str = "Fix: set `void=3`, or `void=4` when the logic holds a `counter`";
+
+#[test]
+fn a_placed_scope_whose_void_reserves_nothing_is_refused_by_the_lowering_alone() {
+    let source = gate("struct", "0");
+    assert_eq!(
+        laid_for_java(&source),
+        [(
+            "E_INVALID_MEMBER",
+            "circuit region=floor void=0",
+            "this `circuit` line reserves nothing: its `void=` must be a whole number from 1 to \
+             4294967295, the layers it reserves under the base plane, not integer `0`"
+                .to_owned(),
+            vec![VOID_FIX.to_owned()],
+        )],
+    );
+}
+
+#[test]
+fn an_unplaced_def_whose_void_reserves_nothing_gets_the_same_reason_and_fix() {
+    let source = gate("def", "3.5");
+    assert_eq!(
+        laid_for_java(&source),
+        [
+            (
+                "W_UNUSED_DEF",
+                "def s size=15x11",
+                "def `s` is never referenced by a `place use=s`".to_owned(),
+                vec![
+                    "remove the def, or place an instance via `site ... place use=...`, or build \
+                     one inside a body with `place use=...` there"
+                        .to_owned()
+                ],
+            ),
+            (
+                "E_NO_CIRCUIT_REGION",
+                "circuit region=floor void=3.5",
+                "this `circuit` line reserves no room for the scope's redstone cells or \
+                 actuators: its `void=` must be a whole number from 1 to 4294967295, the layers \
+                 it reserves under the base plane, not decimal `3.5`"
+                    .to_owned(),
+                vec![VOID_FIX.to_owned()],
+            ),
+        ],
+    );
+}

@@ -222,6 +222,57 @@ fn unterminated_string_is_reported() {
 }
 
 #[test]
+fn an_identifier_is_ascii_letters_digits_and_underscores_and_never_a_boolean() {
+    assert_eq!(
+        kinds("_ _2 front_door Z9 true false\n"),
+        vec![
+            TokenKind::Ident("_".into()),
+            TokenKind::Ident("_2".into()),
+            TokenKind::Ident("front_door".into()),
+            TokenKind::Ident("Z9".into()),
+            TokenKind::Bool(true),
+            TokenKind::Bool(false),
+            TokenKind::Newline,
+        ],
+    );
+}
+
+#[test]
+fn a_string_keeps_a_backslash_a_hash_and_any_other_character_as_written() {
+    assert_eq!(
+        kinds("text=\"C:\\ #1\tcafé\"\n"),
+        vec![
+            TokenKind::Ident("text".into()),
+            TokenKind::Eq,
+            TokenKind::Str("C:\\ #1\tcafé".into()),
+            TokenKind::Newline,
+        ],
+    );
+}
+
+/// The `\"` closes the string, so the last `"` opens one the line ends inside.
+#[test]
+fn a_backslash_escapes_no_quote() {
+    assert_eq!(
+        lex("text=\"a\\\"b\"\n").unwrap_err(),
+        LexError::UnterminatedString {
+            position: pos(1, 11)
+        },
+    );
+}
+
+#[test]
+fn a_single_quote_opens_no_string() {
+    assert_eq!(
+        lex("text='ab'\n").unwrap_err(),
+        LexError::UnexpectedChar {
+            position: pos(1, 6),
+            ch: '\'',
+        },
+    );
+}
+
+#[test]
 fn dedent_emits_per_level_closed() {
     // `struct t` closes two levels at once.
     let source = "struct s\n  level y=0\n    door side=front\nstruct t\n";

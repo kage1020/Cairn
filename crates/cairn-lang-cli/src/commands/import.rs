@@ -41,23 +41,24 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     let import = match import_raw(reader, format, &name) {
         Ok(import) => import,
         Err(err) => {
-            eprintln!("error: cannot import `{}`: {err}", file.display());
+            errln!("error: cannot import `{}`: {err}", file.display());
             return ExitCode::from(1);
         }
     };
     let source = &import.transliteration.source;
     if let Err(err) = write(&out, source) {
-        eprintln!("error: {err}");
+        errln!("error: {err}");
         return ExitCode::from(1);
     }
+    crate::output::committed();
     for loss in &import.decoded.losses {
-        eprintln!("warning[W_SEMANTIC_LOSS]: {loss}");
+        errln!("warning[W_SEMANTIC_LOSS]: {loss}");
     }
     let lines = LineStarts::new(source);
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
     let (edition, version) = (stamp.edition(), stamp.mc_version());
-    eprintln!(
+    errln!(
         "note: stamped {edition} {version}: {}; `cairn compile {} --edition {edition} --target \
          {version}` builds it",
         stamp.reason(),
@@ -85,8 +86,8 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
         None => format!("source `{}`", out.display()),
     };
     match reached.path {
-        WritePath::Final => eprintln!("error: {shown} names the file being imported"),
-        WritePath::Scratch(scratch) => eprintln!(
+        WritePath::Final => errln!("error: {shown} names the file being imported"),
+        WritePath::Scratch(scratch) => errln!(
             "error: {shown} would put its scratch file `{}` over the file being imported",
             scratch.of(out).display(),
         ),
@@ -103,20 +104,20 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
     } else {
         ""
     };
-    eprintln!("  note: {fix}{leave_out}");
+    errln!("  note: {fix}{leave_out}");
     Err(ExitCode::from(2))
 }
 
 /// Say that the file system cannot tell `unidentified`'s path, one the source at `out` is written
 /// through, from `file`, the structure file being imported.
 fn report_unidentified(file: &Path, out: &Path, unidentified: &Unidentified) -> ExitCode {
-    eprintln!(
+    errln!(
         "error: cannot tell whether source `{}` would be written over `{}`, the file being \
          imported: {unidentified}",
         out.display(),
         file.display(),
     );
-    eprintln!(
+    errln!(
         "  note: check that `{}` can be read, or give `--out` a `.crn` path elsewhere",
         unidentified.path.display(),
     );

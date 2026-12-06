@@ -156,22 +156,20 @@ impl ScratchBlocked {
         let (shown, at) = (final_path.display(), scratch.display());
         match unlookable {
             None => {
-                eprintln!(
-                    "error: {kind} `{shown}` is written through `{at}`, which already exists"
-                );
-                eprintln!(
+                errln!("error: {kind} `{shown}` is written through `{at}`, which already exists");
+                errln!(
                     "  note: a file is written at its path with `.tmp` added and renamed into \
                      place, and one it replaces is moved aside to its path with `.bak` added, so \
                      the entry may be one an earlier run left behind"
                 );
-                eprintln!("  fix: move `{at}` aside, then {command} again");
+                errln!("  fix: move `{at}` aside, then {command} again");
             }
             Some(err) => {
-                eprintln!(
+                errln!(
                     "error: cannot tell whether `{at}`, which {kind} `{shown}` is written \
                      through, is free: {err}"
                 );
-                eprintln!("  fix: check that `{at}` can be read, then {command} again");
+                errln!("  fix: check that `{at}` can be read, then {command} again");
             }
         }
     }
@@ -323,7 +321,7 @@ impl StagedSet {
 
         for entry in &displaced {
             if let Err(err) = fs::remove_file(&entry.backup_path) {
-                eprintln!(
+                errln!(
                     "warning: `{}` was left behind after replacing `{}`: {err}",
                     entry.backup_path.display(),
                     entry.final_path.display(),
@@ -347,7 +345,7 @@ pub fn remove_scratch(tmp_path: &Path) -> bool {
         Ok(()) => false,
         Err(err) if err.kind() == io::ErrorKind::NotFound => false,
         Err(err) => {
-            eprintln!(
+            errln!(
                 "warning: scratch file `{}` was left behind: {err}",
                 tmp_path.display(),
             );
@@ -365,7 +363,7 @@ fn remove_staged(tmp_path: &Path) {
 
 /// Say that `path`, left behind, has to go before the next run, which refuses to write through it.
 fn fix_left_behind(path: &Path) {
-    eprintln!(
+    errln!(
         "  fix: remove `{}` before running again, since a run refuses to write through a \
          scratch path that holds an entry",
         path.display(),
@@ -376,7 +374,7 @@ fn fix_left_behind(path: &Path) {
 fn undo(displaced: &[Displaced], committed: &[PathBuf]) {
     for path in committed {
         if let Err(err) = fs::remove_file(path) {
-            eprintln!(
+            errln!(
                 "error: `{}` was written before a later file failed, and could not be \
                  removed: {err}",
                 path.display(),
@@ -386,7 +384,7 @@ fn undo(displaced: &[Displaced], committed: &[PathBuf]) {
     for entry in displaced {
         let _ = fs::remove_file(&entry.final_path);
         if let Err(err) = fs::rename(&entry.backup_path, &entry.final_path) {
-            eprintln!(
+            errln!(
                 "error: `{}` could not be restored from `{}`: {err}",
                 entry.final_path.display(),
                 entry.backup_path.display(),

@@ -76,6 +76,21 @@ treats a coordinate triple (below): a label or size key refuses it as a type mis
 such as `height=` or `offset=` refuses its member as `E_INVALID_MEMBER`, and a key that falls back
 to its default, such as `sym=` or `overhang=`, says so with `W_IGNORED_ARGUMENT`.
 
+An **identifier** is an ASCII letter or `_` followed by any run of ASCII letters, digits and `_`,
+such as `front_door` or `_2`. Every keyword and key is one, and so is the name a `struct`, `def`,
+`theme`, `site` or `slot` line gives and each part of a token or a dotted name, as in
+`@oak_planks`, `@floor.wood` or `sig.a`. `true` and `false` are booleans rather than identifiers,
+so `struct true size=3x3` is `E_PARSE`. Outside a string or a comment, a letter outside ASCII, such
+as the `é` of `struct café`, is a stray character, `E_PARSE` where it stands.
+
+A **string** is `"`, then any characters but `"` and a line break, then `"`, as in
+`text="Welcome home"`. It holds no escapes: a `\` is kept as written and a `#` starts no comment,
+and since nothing stands for `"`, no string holds one. `text="a\"b"` is the string `a\`, the
+identifier `b` and a string left open, so it is `E_PARSE`, as is any string whose line ends before
+its closing `"`. Only `"` quotes a string, so `text='ab'` is `E_PARSE` at its `'`. A string inside
+an NBT compound is the one that differs: it may be quoted with `'` too, and it escapes `\` and its
+own quote (below).
+
 An **NBT compound** is raw NBT written as SNBT in braces, as in `nbt={variant:"black"}`. It is what
 a key reads when a `{` follows its `=`, with a space between them or none. Anywhere else a `{` keeps
 its own meaning, so a bare `{a:1}` and a compound in a value list are `E_PARSE`. A compound closes
@@ -342,6 +357,11 @@ redstone synthesis resolves the signals it names (`E_LOGIC_UNBOUND_SIGNAL`). A l
 counted along the laid circuit, and `truth` and `always` are checked by running it ([Redstone
 §14.7](/spec/redstone/#147-verification)).
 
+An `edit` line is not a member either, and no body reads one. It is a top-level line, so an `edit`
+that opens a line of a `struct`, `def` or `site` body, at any depth, or a row of a `theme`, is
+`E_PARSE` at its `edit` ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)).
+
 **Top-level names are scoped per kind.** `theme` / `def` / `struct` / `site` are four namespaces, so
 one name may appear once in each. Declaring it twice within one kind is `E_DUPLICATE_ITEM`. For
 `theme` / `def` / `struct` the name is what binds, so the first declaration resolves and the repeat
@@ -399,9 +419,9 @@ that is `E_INTENDED_TARGET_CAP`. A list only partly below the floor is `W_INTEND
 a version the target edition cannot build at all is `W_INTENDED_TARGET_UNSUPPORTED`. See
 [Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor).
 
-`@cairn` and `@intended_targets` appear at most once per module, and a repeat is
-`E_DUPLICATE_HEADER`. `@requires` is the exception: its floors compose, so repeating it adds a
-constraint rather than displacing one.
+`@cairn` and `@intended_targets` appear at most once per module. A repeat is `E_DUPLICATE_HEADER`,
+and the first line is the one read. `@requires` is the exception: its floors compose, so repeating
+it adds a constraint rather than displacing one.
 
 A `def` or a `theme` may carry the same expression as a body line, spelled `requires` without the
 `@`. It is a floor on that part rather than on the file, inherited by every build that instantiates
@@ -415,6 +435,16 @@ under it ([§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-
 Wall selectors are `front` (+z), `back`, `left`, and `right`. `offset` runs along the wall, and `y`
 is measured from the floor (`y = 0`). Inside faces are prefixed: `inside.front`. Blocks, block
 entities, and entities all use one selector grammar.
+
+**Brackets on a member line.** A member line's `[selector]` holds attributes in the grammar of a
+`theme`'s selector rows and an `edit` line's selector ([Materials and Themes
+§7.1](/spec/materials-themes/#71-slots-as-dependency-injection)), so brackets may follow one another
+and read as one: `door[id=a][class=b]` is `door[id=a,class=b]`, and an actuator patch refuses that
+`class=` either way, as `E_INVALID_MEMBER` ([Redstone §14.2](/spec/redstone/#142-signal-binding)).
+Every `[` right after the keyword or after one of the selector's `]`, with a space before it or
+none, opens a bracket of the selector. A bracket of a selector holds attributes only, so
+`door[id=a] [1,2]` is `E_PARSE` at the `1`, and its fix puts the value after a key, as in
+`door[id=a] at=[1,2]`.
 
 **`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall. The
 `front` and `back` walls anchor at low `x`, `front` from the +z viewpoint and `back` mirrored along
@@ -672,7 +702,7 @@ language server shows the entry's own line on hover.
   - **`facing=`.** Which way the stairs face: `out` from the wall or `in` toward it.
   - **`shape=`.** The stairs' shape: `straight`, `inner_left`, `inner_right`, `outer_left` or
     `outer_right`.
-  - **`y=`.** The row the band is on.
+  - **`y=`.** The row the band is on, counted from the base plane: `0`, the base plane, without one.
   - **`waterlogged=`.** `true` or `false` written into the stairs' state, or `auto` to let a water
     `fill` decide. See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
 - **`beam`.** A run of pillar blocks laid along a wall's top row or over an opening. See

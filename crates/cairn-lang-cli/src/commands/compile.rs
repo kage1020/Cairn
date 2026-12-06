@@ -37,11 +37,11 @@ pub(crate) fn run_compile(
     lock: Option<&Path>,
 ) -> ExitCode {
     if edition == Edition::Bedrock && structure_format.is_some() {
-        eprintln!(
+        errln!(
             "error: `--structure-format` picks a Java format; `--edition bedrock` writes only \
              `.mcstructure`"
         );
-        eprintln!("  note: drop `--structure-format`, or compile with `--edition java`");
+        errln!("  note: drop `--structure-format`, or compile with `--edition java`");
         return ExitCode::from(2);
     }
     if let Some(lock) = lock {
@@ -116,12 +116,12 @@ fn report_unusable_lock_dir(file: &Path, lock: &Path) {
     let fix = match nearest_entry(dir) {
         Some(entry) if !entry.is_dir() => {
             if entry == dir {
-                eprintln!(
+                errln!(
                     "error: lockfile `{shown}` would be written in `{}`, which is not a directory",
                     dir.display(),
                 );
             } else {
-                eprintln!(
+                errln!(
                     "error: lockfile `{shown}` would be written in `{}`, and `{}` is not a \
                      directory",
                     dir.display(),
@@ -131,7 +131,7 @@ fn report_unusable_lock_dir(file: &Path, lock: &Path) {
             "give `--lock` a path in a directory".to_owned()
         }
         _ => {
-            eprintln!(
+            errln!(
                 "error: lockfile `{shown}` would be written in `{}`, which does not exist",
                 dir.display(),
             );
@@ -142,7 +142,7 @@ fn report_unusable_lock_dir(file: &Path, lock: &Path) {
             )
         }
     };
-    eprintln!("  note: {fix}{}", leave_out(file));
+    errln!("  note: {fix}{}", leave_out(file));
 }
 
 /// Say why `--lock lock` cannot be the lockfile of `file`, and which paths it can be.
@@ -152,11 +152,9 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
         LockPathRefusal::Source(reached) => {
             match reached.path {
                 WritePath::Final => {
-                    eprintln!(
-                        "error: `--lock {shown}` names `{source}`, the source being compiled"
-                    );
+                    errln!("error: `--lock {shown}` names `{source}`, the source being compiled");
                 }
-                WritePath::Scratch(scratch) => eprintln!(
+                WritePath::Scratch(scratch) => errln!(
                     "error: `--lock {shown}` would put its scratch file `{}` over `{source}`, the \
                      source being compiled",
                     scratch.of(lock).display(),
@@ -170,7 +168,7 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
             }
         }
         LockPathRefusal::SourceName => {
-            eprintln!(
+            errln!(
                 "error: `--lock {shown}` names a `.crn` file, and a lockfile is never a Cairn \
                  source"
             );
@@ -180,7 +178,7 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
             )
         }
     };
-    eprintln!("  note: {fix}{}", leave_out(file));
+    errln!("  note: {fix}{}", leave_out(file));
 }
 
 /// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
