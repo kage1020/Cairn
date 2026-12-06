@@ -6,7 +6,7 @@ Extension versions track the Cairn CLI CalVer tag (`YYYY.M.PATCH`). From 2026.12
 
 ### Fixed
 
-- Enter indents the line after one that opens a body (a `theme`, `def`, `site` or `struct` header, with or without a trailing `:` or comment, and a `level`, `raw_repeat` or `@edition` line) by two spaces, and a truth table's `}` outdents. `.crn` files indent with two spaces by default, as Cairn reads them.
+- Enter indents the line after one that opens a body (a `theme`, `def`, `site` or `struct` header, with or without a trailing `:` or comment, a `level`, `raw_repeat` or `@edition` line, and an `assert truth(...) {` line with a comment after its `{`) by two spaces, and a truth table's `}` outdents. `.crn` files indent with two spaces by default, as Cairn reads them.
 
 ## 2026.12.0 — 2026-12-02
 

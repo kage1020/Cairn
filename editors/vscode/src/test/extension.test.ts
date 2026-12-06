@@ -699,11 +699,16 @@ test(
       ["theme t:   # walls", "\n", "  "],
       ["theme t", "\n", "  "],
       ["def d size=3x3:", "\n", "  "],
+      ["def d size=3x3", "\n", "  "],
       ["site v:", "\n", "  "],
+      ["site v", "\n", "  "],
+      ["structure", "\n", ""],
       ["struct s size=4x4\n  level y=2", "\n", "    "],
+      ["struct s size=4x4\n    level y=2", "\n", "      "],
       ["struct s size=4x4\n  raw_repeat count=2 step=1,0,0", "\n", "    "],
       ["struct s size=4x4\n  @edition java", "\n", "    "],
       ["struct s size=4x4\n  floor mat_slot=f", "\n", "  "],
+      ["struct s size=4x4\n  # note", "\n", "  "],
       ["struct s size=4x4\n  level y=2\n    floor mat_slot=f", "\n", "    "],
       ["struct s size=4x4\n  assert truth(sig.a -> sig.b) {", "\n", "    "],
       [
@@ -715,6 +720,11 @@ test(
         "struct s size=4x4\n  assert truth(sig.a -> sig.b) {\n    0 -> 1",
         "\n}",
         "  }",
+      ],
+      [
+        "struct s size=4x4\n  assert truth(sig.a -> sig.b) {\n    0 -> 1\n  }",
+        "\n",
+        "  ",
       ],
       ["edit window[0] set y=2", "\n", ""],
     ];
