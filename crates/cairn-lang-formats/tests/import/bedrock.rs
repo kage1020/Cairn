@@ -11,7 +11,7 @@ use cairn_lang_formats::bedrock_structure::{
 use cairn_lang_formats::data_version::{BedrockTarget, resolve_bedrock_target};
 use cairn_lang_formats::import::{
     ImportError, ImportFormat, LossKind, RawImport, SavedVersion, SemanticLoss, StampFit,
-    import_raw,
+    decode_structure, import_raw,
 };
 use cairn_lang_formats::registry::builtin_pack;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
@@ -795,6 +795,59 @@ fn a_block_written_alike_in_water_and_out_of_it_takes_one_palette_slot() {
     assert_eq!(grid.voxels(), [PaletteIndex(1), PaletteIndex(1)]);
     let kinds: Vec<LossKind> = import.decoded.losses.iter().map(|loss| loss.kind).collect();
     assert_eq!(kinds, [LossKind::Intent, LossKind::Dried]);
+}
+
+#[test]
+fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_position_data() {
+    let mut root = root(
+        &array("still", Dims { x: 2, y: 1, z: 1 }, &[".", "."]),
+        "1.21.60",
+    );
+    let palette = block_palette(&mut root);
+    palette.push(water_entry("1.21.60"));
+    let water = i32::try_from(palette.len() - 1).expect("a small palette");
+    layer(&mut root, 0)[1] = Tag::Int(-1);
+    layer(&mut root, 1)[1] = Tag::Int(water);
+    let mut ticks = Compound::new();
+    ticks.insert("tick_queue_data", Tag::List(List::of_compounds(Vec::new())));
+    let mut data = Compound::new();
+    data.insert("0", Tag::Compound(ticks));
+    default_palette(&mut root).insert("block_position_data", Tag::Compound(data));
+    let mut cow = Compound::new();
+    cow.insert("identifier", Tag::String("minecraft:cow".to_owned()));
+    let Some(Tag::Compound(structure)) = root.entries.get_mut("structure") else {
+        panic!("a structure");
+    };
+    structure.insert("entities", Tag::List(List::of_compounds(vec![cow])));
+    let decoded = decode_structure(
+        bytes(&root).as_slice(),
+        ImportFormat::Mcstructure,
+        "still.mcstructure",
+    )
+    .expect("the file decodes");
+    assert_eq!(decoded.units, []);
+    assert_eq!(
+        decoded.losses[1..],
+        [
+            loss(
+                "still",
+                LossKind::Entities,
+                "1 entity is not written, since an import writes blocks only: 1 `minecraft:cow`"
+            ),
+            loss(
+                "still",
+                LossKind::AirOnly,
+                "the body holds no block other than `minecraft:air`, and a scope that lowers to \
+                 air alone does not build (`E_PARTIAL_BUILD`), so it is not written"
+            ),
+            loss(
+                "still",
+                LossKind::PositionData,
+                "`block_position_data` holds `tick_queue_data` at 1 cell, which no raw member \
+                 carries; it is not written"
+            ),
+        ]
+    );
 }
 
 #[test]
