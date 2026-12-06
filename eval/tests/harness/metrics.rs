@@ -162,9 +162,70 @@ fn cat(compound: &str) -> String {
 fn the_spacing_inside_an_nbt_compound_is_not_a_change() {
     let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
     let respaced = cat(r#"{ variant: "minecraft:black", CollarColor: 14b }"#);
-    let recoloured = cat(r#"{variant:"minecraft:black",CollarColor:1b}"#);
     assert_eq!(diffed(&before, &respaced), (2, 2, 0, 0));
+}
+
+#[test]
+fn the_spacing_inside_a_quoted_nbt_string_is_a_change() {
+    let respaced = [
+        (r#"{CustomName:"Tom"}"#, r#"{CustomName:" Tom"}"#),
+        ("{Owner:'a b'}", "{Owner:'a  b'}"),
+        (r#"{s:"a\" b"}"#, r#"{s:"a\"b"}"#),
+    ];
+    for (before, after) in respaced {
+        assert_eq!(
+            diffed(&cat(before), &cat(after)),
+            (2, 2, 1, 1),
+            "{before} → {after}"
+        );
+    }
+}
+
+#[test]
+fn a_changed_nbt_value_is_a_change() {
+    let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
+    let recoloured = cat(r#"{variant:"minecraft:black",CollarColor:1b}"#);
     assert_eq!(diffed(&before, &recoloured), (2, 2, 1, 1));
+}
+
+#[test]
+fn an_nbt_value_spelled_another_way_is_a_change() {
+    let respelled = [
+        ("{Sitting:1b}", "{Sitting:true}"),
+        ("{F:1.5f}", "{F:1.50f}"),
+        ("{D:1.0}", "{D:1d}"),
+        (r#"{s:"x"}"#, "{s:'x'}"),
+        (r#"{s:"a\"b"}"#, r#"{s:'a"b'}"#),
+    ];
+    for (before, after) in respelled {
+        assert_eq!(
+            diffed(&cat(before), &cat(after)),
+            (2, 2, 1, 1),
+            "{before} → {after}"
+        );
+    }
+}
+
+#[test]
+fn an_nbt_value_of_another_type_is_a_change() {
+    assert_eq!(
+        diffed(&cat("{CollarColor:14b}"), &cat("{CollarColor:14}")),
+        (2, 2, 1, 1)
+    );
+}
+
+#[test]
+fn the_order_of_a_list_value_is_a_change() {
+    let sign = |text: &str| {
+        format!("struct a size=5x5\n  sign id=menu at=front.outside offset=1 y=2 text={text}\n")
+    };
+    assert_eq!(
+        diffed(
+            &sign(r#"["The Inn", "rooms"]"#),
+            &sign(r#"["rooms", "The Inn"]"#)
+        ),
+        (2, 2, 1, 1)
+    );
 }
 
 #[test]

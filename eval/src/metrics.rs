@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use cairn_lang_core::lex::parse_compound;
 use cairn_lang_core::{LexError, Module, ParseError, TokenKind};
 use serde::Serialize;
 use serde_json::Value;
@@ -38,18 +37,34 @@ pub fn tokens(program: &str) -> Result<u64, LexError> {
 /// own: a body's `requires` lines, its other lines, a member's children and a truth table's rows.
 const NESTED: [&str; 4] = ["requires", "body", "children", "rows"];
 
-/// `value` without what a node does not keep: every list of `key=value` arguments in key order,
-/// and every NBT compound as SNBT reads it, its entries in the order written.
+/// `snbt` without the spaces outside its quoted strings.
+fn unspaced(snbt: &str) -> String {
+    let mut out = String::with_capacity(snbt.len());
+    let (mut quote, mut escaped) = (None, false);
+    for c in snbt.chars() {
+        match quote {
+            None if c == ' ' => continue,
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None => {}
+            Some(_) if escaped => escaped = false,
+            Some(_) if c == '\\' => escaped = true,
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `value` in the form a node compares: every list of `key=value` arguments in key order, and
+/// every NBT compound without the spaces outside its quoted strings.
 fn normalize(value: &mut Value) {
     match value {
         Value::Object(map) => {
             if map.get("kind").and_then(Value::as_str) == Some("Nbt")
-                && let Some(compound) = map
-                    .get("value")
-                    .and_then(Value::as_str)
-                    .and_then(parse_compound)
+                && let Some(Value::String(snbt)) = map.get_mut("value")
             {
-                map.insert("value".to_owned(), Value::String(format!("{compound:?}")));
+                *snbt = unspaced(snbt);
             }
             map.values_mut().for_each(normalize);
         }
@@ -82,7 +97,7 @@ fn flatten(mut value: Value, depth: usize, nodes: &mut Vec<String>) {
 }
 
 /// The AST nodes of `module`: each header, then each item and top-level `edit` line in source
-/// order, and under each the lines nested in it, at its depth, with its arguments sorted by key.
+/// order, and under each the lines nested in it, at its depth, in the form [`normalize`] gives.
 ///
 /// # Panics
 ///
