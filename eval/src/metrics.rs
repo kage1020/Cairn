@@ -45,11 +45,10 @@ fn unspaced(snbt: &str) -> String {
         match quote {
             None if c == ' ' => continue,
             None if c == '"' || c == '\'' => quote = Some(c),
-            None => {}
             Some(_) if escaped => escaped = false,
             Some(_) if c == '\\' => escaped = true,
             Some(open) if c == open => quote = None,
-            Some(_) => {}
+            _ => {}
         }
         out.push(c);
     }
@@ -97,7 +96,8 @@ fn flatten(mut value: Value, depth: usize, nodes: &mut Vec<String>) {
 }
 
 /// The AST nodes of `module`: each header, then each item and top-level `edit` line in source
-/// order, and under each the lines nested in it, at its depth, in the form [`normalize`] gives.
+/// order, and under each the lines nested in it, at its depth, each argument list in key order and
+/// each NBT compound without the spaces outside its quoted strings.
 ///
 /// # Panics
 ///
