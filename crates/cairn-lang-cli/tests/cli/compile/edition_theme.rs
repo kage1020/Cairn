@@ -6,8 +6,8 @@ use std::process::Command;
 use tempfile::TempDir;
 
 use crate::common::{
-    assert_stream, bytes_contain, cargo_bin, example_in_tempdir, examples_dir, nbt_body, stderr_of,
-    write_source,
+    BEDROCK_ONLY_THEME, assert_stream, bytes_contain, cargo_bin, example_in_tempdir, examples_dir,
+    nbt_body, stderr_of, write_source,
 };
 
 #[test]
@@ -273,11 +273,7 @@ fn a_java_build_writes_the_java_variants_block_whatever_the_place_named() {
 #[test]
 fn check_reports_the_missing_variant_only_when_an_edition_is_pinned() {
     let tmp = TempDir::new().expect("tempdir");
-    let src = write_source(
-        tmp.path(),
-        "bedrock-only.crn",
-        &placed_source("shop_bedrock", &["_bedrock"]),
-    );
+    let src = write_source(tmp.path(), "bedrock-only.crn", BEDROCK_ONLY_THEME);
     let pinned = Command::new(cargo_bin())
         .args(["check", src.to_str().unwrap(), "--edition", "java"])
         .output()

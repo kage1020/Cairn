@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use crate::common::{Reported, cairn_argv, crn_examples, json_stream, stderr_stream};
+use crate::common::{
+    BEDROCK_ONLY_THEME, Reported, cairn_argv, crn_examples, json_stream, reported, stderr_stream,
+};
 
 /// Shared prologue, so each fixture differs only in the construct that trips its diagnostic.
 const PROLOGUE: &str = "@cairn 2026.06\n\
@@ -237,8 +239,85 @@ const SYNTACTIC_FIXTURES: &[(&str, Source)] = &[
     ),
 ];
 
+/// Fixtures for the `@intended_targets` codes `check` merges in.
+const INTENDED_TARGET_FIXTURES: &[(&str, Source)] = &[(
+    // Whole, since an `@` header must precede the prologue's theme. Bedrock's table places `1.21`
+    // as `1.21.0`, so a Bedrock build adds no `E_REQUIRES_UNORDERABLE`.
+    "E_INTENDED_TARGET_CAP",
+    Source::Whole(
+        "@cairn 2026.06\n@requires version>=1.21\n@intended_targets [\"1.20.4\"]\n\
+         \ntheme t:\n  slot floor -> @oak_planks\n\
+         \nstruct s size=5x5\n  floor mat_slot=floor\n",
+    ),
+)];
+
 /// Resolver-origin fixtures, which `check` already merges.
 const RESOLVER_FIXTURES: &[(&str, Source)] = &[
+    (
+        "E_UNRESOLVED_THEME_REF",
+        Source::WithPrologue(
+            "def hut size=3x3:\n  floor mat_slot=floor\n\
+             \nsite s:\n  place id=a use=hut theme=nosuchtheme at=origin\n",
+        ),
+    ),
+    (
+        "E_DUPLICATE_PLACE_ID",
+        Source::WithPrologue(
+            "def hut size=3x3:\n  floor mat_slot=floor\n\
+             \nsite s:\n  place id=a use=hut theme=t at=origin\n\
+             \x20\x20place id=a use=hut theme=t east_of=a gap=4\n",
+        ),
+    ),
+    (
+        "E_INVALID_PLACE_ORIGIN",
+        Source::WithPrologue(
+            "def hut size=3x3:\n  floor mat_slot=floor\n\
+             \nsite s:\n  place id=a use=hut theme=t\n",
+        ),
+    ),
+    (
+        "E_UNRESOLVED_PORT",
+        Source::WithPrologue(
+            "def hut size=5x5:\n  walls mat_slot=wall height=3\n\
+             \x20\x20door id=entry side=front at=center\n\
+             \nsite s:\n  place id=a use=hut theme=t at=origin\n\
+             \x20\x20place id=b use=hut theme=t east_of=a gap=4\n\
+             \x20\x20connect a.nope to b.entry path=@gravel\n",
+        ),
+    ),
+    (
+        // An `id=` need only be unique within one body, so the two `entry` lines are no
+        // `E_DUPLICATE_ID`.
+        "E_AMBIGUOUS_PORT",
+        Source::WithPrologue(
+            "def hut size=5x5:\n  walls mat_slot=wall height=3\n\
+             \x20\x20door id=entry side=front at=center\n\
+             \x20\x20door id=back side=back at=center\n\
+             \x20\x20level y=0\n    door id=entry side=left at=center\n\
+             \nsite s:\n  place id=a use=hut theme=t at=origin\n\
+             \x20\x20place id=b use=hut theme=t east_of=a gap=4\n\
+             \x20\x20connect a.entry to b.back path=@gravel\n",
+        ),
+    ),
+    (
+        "E_MISSING_PATH_MATERIAL",
+        Source::WithPrologue(
+            "def hut size=5x5:\n  walls mat_slot=wall height=3\n\
+             \x20\x20door id=entry side=front at=center\n\
+             \nsite s:\n  place id=a use=hut theme=t at=origin\n\
+             \x20\x20place id=b use=hut theme=t east_of=a gap=4\n\
+             \x20\x20connect a.entry to b.entry\n",
+        ),
+    ),
+    (
+        // Whole, so the slot sits in the one theme the struct binds.
+        "E_UNKNOWN_SLOT_TARGET",
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\
+             \ntheme t:\n  slot floor -> @oak_planks\n  slot bad -> oak_planks\n\
+             \nstruct s size=5x5\n  floor mat_slot=floor\n",
+        ),
+    ),
     (
         "E_UNRESOLVED_PLACE_REF",
         // Also emits `W_UNUSED_DEF`, a warning ahead of the error in span order.
@@ -300,7 +379,10 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
 
 /// Every fixture, each a source `check` refuses with the one code it names.
 pub(crate) fn all_fixtures() -> impl Iterator<Item = &'static (&'static str, Source)> {
-    SYNTACTIC_FIXTURES.iter().chain(RESOLVER_FIXTURES)
+    SYNTACTIC_FIXTURES
+        .iter()
+        .chain(INTENDED_TARGET_FIXTURES)
+        .chain(RESOLVER_FIXTURES)
 }
 
 /// Write one fixture into its own directory, numbered so no path contains a code.
@@ -419,6 +501,55 @@ fn build_commands_refuse_every_check_error() {
 }
 
 #[test]
+fn every_java_pinned_command_refuses_a_theme_with_no_java_variant() {
+    // `E_THEME_VARIANT_MISSING` needs a Java pin: unpinned and on Bedrock, `shop_bedrock` binds.
+    let tmp = TempDir::new().expect("tempdir");
+    let path = write_fixture(tmp.path(), 0, &Source::Whole(BEDROCK_ONLY_THEME));
+    let source = path.to_str().unwrap();
+    let checked = cairn_argv(&["check", source, "--edition", "java", "--format", "json"]);
+    assert_eq!(exit_code(&checked), 1);
+    let expected = reported(&[(3, 1, "error", "E_THEME_VARIANT_MISSING")]);
+    assert_eq!(
+        json_stream(&String::from_utf8(checked.stdout).expect("utf-8")),
+        expected,
+    );
+    let out_dir = path.parent().expect("fixture dir").join("out");
+    let out_dir = out_dir.to_str().unwrap();
+    for argv in [
+        &["lower", source, "--edition", "java"][..],
+        &["info", source, "--editions", "java"],
+        &["compile", source, "--edition", "java", "--out", out_dir],
+    ] {
+        let out = cairn_argv(argv);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(
+            (
+                exit_code(&out),
+                out.stdout.as_slice(),
+                stderr_stream(&stderr)
+            ),
+            (1, &b""[..], expected.clone()),
+            "`cairn {}`; stderr:\n{stderr}",
+            argv.join(" "),
+        );
+    }
+    for argv in [
+        &["lower", source, "--edition", "bedrock"][..],
+        &["info", source, "--editions", "bedrock"],
+        &["compile", source, "--edition", "bedrock", "--out", out_dir],
+    ] {
+        let out = cairn_argv(argv);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(
+            (exit_code(&out), stderr_stream(&stderr)),
+            (0, Vec::new()),
+            "`cairn {}`; stderr:\n{stderr}",
+            argv.join(" "),
+        );
+    }
+}
+
+#[test]
 fn a_template_only_library_compiles_to_nothing_without_complaint() {
     let tmp = TempDir::new().expect("tempdir");
     let path = tmp.path().join("library.crn");
@@ -524,6 +655,15 @@ fn every_example_still_passes_all_four_commands() {
     }
 }
 
+/// The error codes a check pinned to `edition` reports for the fixture of `code`.
+fn pinned_errors(code: &'static str, edition: &str) -> Vec<&'static str> {
+    match (code, edition) {
+        // `1.20.4` names no Bedrock release, so Bedrock warns of it and caps nothing.
+        ("E_INTENDED_TARGET_CAP", "bedrock") => Vec::new(),
+        _ => vec![code],
+    }
+}
+
 #[test]
 fn a_pinned_check_reports_exactly_what_the_compile_reports() {
     // `--target latest` is `compile`'s default, and clears `PROLOGUE`'s only floor.
@@ -545,9 +685,15 @@ fn a_pinned_check_reports_exactly_what_the_compile_reports() {
             ]);
             let checked_code = exit_code(&checked);
             let expected = json_stream(&String::from_utf8(checked.stdout).expect("utf-8"));
-            assert!(
-                !expected.is_empty(),
-                "{code} on {edition}: pinned check reports nothing"
+            let errors: Vec<&str> = expected
+                .iter()
+                .filter(|d| d.2 == "error")
+                .map(|d| d.3.as_str())
+                .collect();
+            assert_eq!(
+                errors,
+                pinned_errors(code, edition),
+                "{code} on {edition}: the pinned check's errors"
             );
 
             let out = cairn_argv(&[

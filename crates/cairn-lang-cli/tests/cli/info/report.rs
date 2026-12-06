@@ -372,24 +372,27 @@ fn the_neutral_row_reads_a_floor_a_placed_def_declares() {
     );
     let path = fixture.source();
     let out = cairn("info", &[path.to_str().unwrap(), "--editions", "java"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    let stderr = String::from_utf8(out.stderr)
+        .expect("utf-8")
+        .replace(&path.display().to_string(), "s.crn");
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert_eq!(
+        String::from_utf8(out.stdout).expect("utf-8"),
+        "registry compatibility:    1.21.4 .. latest\n\
+         inferred range:            Java: 0.0 .. latest\n\
+         edition portability:       Java: portable: 1  degraded: 0  unsupported: 0\n\
+         respelled:                 Java: none\n\
+         buildable targets:         Java: 1.21.4, 26.3 (1.20.4, 1.21 refuse)\n\
+         intended targets:          (none declared)\n\
+         semantic-sensitive:        Java: (none)\n\
+         recommended test targets:  Java: 1.21.4, 26.3\n\
+         verified target:           (no lock)\n",
     );
-    let stdout = String::from_utf8(out.stdout).expect("utf-8");
-    assert!(
-        stdout.contains("registry compatibility:    1.21.4 .. latest"),
-        "{stdout}",
-    );
-    assert!(
-        stdout.contains("buildable targets:         Java: 1.21.4"),
-        "and the per-edition row is held to it too: {stdout}",
-    );
-    let stderr = String::from_utf8(out.stderr).expect("utf-8");
-    assert!(
-        stderr.contains("below the `version>=1.21.4` `def cottage` declares"),
-        "the note names the part, not `this file`: {stderr}",
+    assert_eq!(
+        stderr,
+        "note: s.crn:5:3: java 1.20.4, 1.21 are below the `version>=1.21.4` `def cottage` \
+         declares\n\
+         note: no lockfile at s.crn.lock, so no target is verified; `cairn compile` writes one\n",
     );
 }
 
