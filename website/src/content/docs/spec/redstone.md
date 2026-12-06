@@ -78,6 +78,11 @@ A word the library does not hold is `E_PARSE` where it stands, and the message n
 stand there: `sig.a xnor sig.b` stops at `xnor`, and `toggle(sig.x)` at its `(`, naming the
 primitives the library calls or applies.
 
+An operand missing after `=`, `not` or an infix primitive, or inside grouping parentheses, is
+`E_PARSE` where the operand would be written, and the message names what it would follow and what
+is there instead, the end of the line included: `sig.a and` stops at the end of its line, expecting
+a signal after `and`, `sig.a or and sig.b` stops at the `and`, and `(sig.a or)` at its `)`.
+
 ### Tier 0 parts
 
 Four keywords place a redstone part by hand: `repeater`, `comparator`, `redstone_torch` and
@@ -319,6 +324,24 @@ A macro is one node, and a `latch` or `counter` keeps the feedback it holds its 
 own cell ([§14.6](#146-edition-differences)), so the graph stays acyclic and placement keeps its
 topological order. A signal that reads itself back is still `E_LOGIC_CYCLE`, through a macro or not:
 `logic sig.q = latch(set=sig.a, reset=sig.q)` is a cycle the author wrote.
+
+The finding is reported at the cycle's first `logic` line in source order. Its message names the
+cycle from that line's signal, each signal reading the next, and a note at each other line of the
+cycle says what that line reads:
+
+```
+logic sig.q = sig.p and sig.a     # E_LOGIC_CYCLE: `sig.q` reads `sig.p`, which reads `sig.q`
+logic sig.p = delay(sig.q, 1)     # note: `sig.p` reads `sig.q` here
+```
+
+A cycle of more than four lines is named up to its fourth line, with a count of the lines from there
+back to the first, and only the lines it names carry notes. A line carries one such finding at most:
+where several cycles run through it, the finding names one of them, and the next is reported once
+that one is broken.
+
+A `logic` line that reads a signal nothing in its scope drives is `E_LOGIC_UNBOUND_SIGNAL`, and the
+message offers as a rename neither the signal the line defines nor any signal that reads it,
+directly or through other lines, since either would make the line read itself back.
 
 ## 14.4 Time model
 
