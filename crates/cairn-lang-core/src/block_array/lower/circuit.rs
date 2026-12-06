@@ -7,15 +7,14 @@ use crate::ast::{SIGNAL_HEAD, Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{
     Actuator, Member, PatchTargetError, SENSOR_HOSTS, ValueWithSpan, actuator_patch_target,
+    reserved_layers,
 };
 use crate::prose::or_list;
 
-use crate::block_array::args::{
-    NonNegRead, diag_deferred_member_noted, diag_invalid_member, nonneg_int_or_refuse,
-};
+use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 
-/// Check a `circuit region=<label> void=<N>` line's shape without emitting voxels, a `void` that
-/// reserves no layer included (`spec/redstone` "Place-and-route").
+/// Refuse a `circuit region=<label> void=<N>` line that reserves nothing, without emitting
+/// voxels (`spec/redstone` "Place-and-route").
 pub(super) fn recognize_circuit_region(member: &Member, diagnostics: &mut Vec<Diagnostic>) {
     let Some(raw_region) = member.arguments.get("region") else {
         diagnostics.push(diag_invalid_member(
@@ -44,25 +43,12 @@ pub(super) fn recognize_circuit_region(member: &Member, diagnostics: &mut Vec<Di
         ));
         return;
     }
-    // `nonneg_int_or_refuse` has already reported a `Refused` value.
-    match nonneg_int_or_refuse(member, "void", diagnostics) {
-        NonNegRead::Valid(0) => {
-            diagnostics.push(diag_invalid_member(
-                member,
-                "circuit `void=0` reserves no layer under the base plane; use a whole number of at least 1"
-                    .to_owned(),
-                Vec::new(),
-            ));
-        }
-        NonNegRead::Absent => {
-            diagnostics.push(diag_invalid_member(
-                member,
-                "circuit requires `void=<N>`, the layers it reserves under the base plane, at least 1"
-                    .to_owned(),
-                Vec::new(),
-            ));
-        }
-        NonNegRead::Valid(_) | NonNegRead::Refused => {}
+    if let Err(defect) = reserved_layers(member) {
+        diagnostics.push(diag_invalid_member(
+            member,
+            format!("this `circuit` line reserves nothing: {defect}"),
+            vec![defect.fix()],
+        ));
     }
 }
 

@@ -442,11 +442,11 @@ fn a_floor_no_target_meets_is_refused_ahead_of_the_stamp() {
     );
     let path = conflicted.display();
     let stderr = format!(
-        "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
-         but no bedrock target it admits declares `minecraft:stonebrick`, which this build \
-         paints.\n  note: {path}:3:16: `minecraft:stonebrick` is last declared at bedrock \
-         1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-         `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n",
+        "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, but \
+         no bedrock target it admits writes `minecraft:stonebrick`, which this build \
+         paints.\n  note: {path}:3:16: the last bedrock target that writes `minecraft:stonebrick` \
+         is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
+         `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 writes\n",
     );
     let run = diff_blocks(&[&artifact, &conflicted]);
     assert_eq!(

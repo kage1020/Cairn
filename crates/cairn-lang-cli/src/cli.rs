@@ -349,16 +349,18 @@ pub(crate) enum Command {
             the stamped target does not declare is refused with the compile's errors.\n\n\
             An import recovers blocks and their regularity, not intent: every run warns with \
             `W_SEMANTIC_LOSS`, once for that and once for each thing a raw member cannot carry, \
-            such as a chest's contents, an entity or a structure void. A Litematica region is a \
-            struct of its own, and a structure wider or deeper than 48 blocks is a `site` of \
-            48 by 48 chunks.\n\n\
+            such as a chest's contents, an entity or a structure void. A Litematica region that \
+            holds a block other than `minecraft:air` is a struct of its own, a structure that \
+            holds none is not written, and a structure wider or deeper than 48 blocks is a \
+            `site` of 48 by 48 chunks.\n\n\
             Exits 0 when the source is written, warnings included; 1 when the file cannot be \
-            read as its format, is saved past every shipped target, holds blocks the stamped \
-            target refuses or that no raw member builds, or cannot be read or written for a \
-            reason other than absence, or when the file system cannot tell a path the source is \
-            written through from the file; and 2 when the file cannot be located, its \
-            extension names no format this command reads, or the source would be written over \
-            the file, its path or its `.tmp` or `.bak` scratch path reaching it"
+            read as its format, is saved past every shipped target, holds no block other than \
+            `minecraft:air`, holds blocks the stamped target refuses or that no raw member \
+            builds, or cannot be read or written for a reason other than absence, or when the \
+            file system cannot tell a path the source is written through from the file; and 2 \
+            when the file cannot be located, its extension names no format this command reads, \
+            or the source would be written over the file, its path or its `.tmp` or `.bak` \
+            scratch path reaching it"
     )]
     Import {
         /// Path to the structure file to import.
@@ -709,8 +711,9 @@ pub(crate) enum DiffFormat {
 
 #[derive(Copy, Clone, ValueEnum)]
 pub(crate) enum LowerFormat {
-    /// Per-structure ASCII Y-slice plus a palette listing and the address of each member that
-    /// built a cell (default; easiest way to eyeball whether the walls came out right).
+    /// Per-structure ASCII Y-slice, each palette entry drawn with a glyph of its own, plus a
+    /// palette listing and the address of each member that built a cell (default; easiest way
+    /// to eyeball whether the walls came out right).
     Ascii,
     /// Pretty JSON serialisation of `BlockArrayIr`, for tools.
     Json,

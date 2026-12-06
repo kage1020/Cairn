@@ -50,8 +50,11 @@ nothing. Two `site` blocks of one name instead merge into a shared `site::NAME::
 namespace: every place with a distinct `id=` still builds, only a repeated `id=` collides, and
 `east_of=` does not reach across the blocks.
 
-`E_DUPLICATE_HEADER` covers `@cairn` and `@intended_targets`. `@requires` is excluded: its floors
-compose to the strictest across every line, so a second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
+`E_DUPLICATE_HEADER` covers `@cairn` and `@intended_targets`. The first declaration is the one read,
+and deleting a repeat is its whole repair, so a repeat earns `E_DUPLICATE_HEADER` alone: a repeated
+`@cairn` is not also weighed as a language version, nor a repeated `@intended_targets` against the
+file's floors. `@requires` is excluded: its floors compose to the strictest across every line, so a
+second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
 
 ### Syntax and structure
 
@@ -90,14 +93,20 @@ line writes none.
 `E_UNSUPPORTED_NESTING`: only `level y=N` inside a `struct` or `def` groups members, a `raw_repeat`
 holds only the `raw_block` and `raw_fill` lines it writes again, and a `site` body is a flat list. A
 line under a `raw_repeat` that is neither is reported on its own, with a note at the `raw_repeat`.
-Reported once per dropped subtree, at its root.
+Reported once per dropped subtree, at its root. A `level` directly in a `struct` or `def` body
+whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
+reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
+draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
+to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
-escape hatch. Reported once at the outermost refused line, with a note at the guard, and anything
-indented under that line goes with it. No other check reads the refused line or what goes with it,
-so it draws no other finding. An unknown keyword under a guard is `E_UNKNOWN_KEYWORD` instead,
-offered the keywords a guard may hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the Tier 0
-parts and the entities that read `nbt=`, or nothing in a `site` body, where none of them builds.
+escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
+edit that would select the line, or one indented under it, were every guard's lines written outside
+it; anything indented under that line goes with it. No other check reads the refused line or what
+goes with it, so it draws no other finding. An unknown keyword under a guard is `E_UNKNOWN_KEYWORD`
+instead, offered the keywords a guard may hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the
+Tier 0 parts and the entities that read `nbt=`, or nothing in a `site` body, where none of them
+builds.
 
 `E_NBT_OUTSIDE_EDITION_GUARD`: a compound spells one edition's field names, so it stands under that
 edition's guard, as a raw id does ([Entities §8.1](/spec/entities/#81-two-tiers)). Reported at the
@@ -421,20 +430,27 @@ selects among the members as their lines write them, so an edit is never unmatch
 earlier edit changed the attribute it selects on, and never matches a member only another edit gave
 that attribute. An edit that names a keyword not in the known-keyword table, as its selector's or at
 any step of its address, is `E_UNKNOWN_KEYWORD` alone at that keyword, with the keywords of a
-`struct` or `def` body as its candidates. The rest of an edit is checked as a line is: a key it
-writes twice is `E_DUPLICATE_ARG` and a value of the wrong type is a type mismatch, and a finding
-about a value an edit wrote is reported once at that value, however many members the edit selects.
+`struct` or `def` body as its candidates. An edit that would select only lines refused under an
+`@edition` guard, were every guard's lines written outside it, is not `E_EDIT_UNMATCHED`: the
+refused line's `E_SEMANTIC_IN_EDITION_GUARD` notes the edit. The rest of an edit is checked as a
+line is: a key it writes twice is `E_DUPLICATE_ARG` and a value of the wrong type is a type
+mismatch. A finding about a value an edit wrote, its type or a name in it that names nothing, is
+reported once at that value, however many members the edit selects. A finding that refuses a member,
+such as `E_INVALID_MEMBER`, is reported on the line of each member it refuses, and any finding on a
+member's line carries a note at each edit that set a key of that member
+([§9.2](/spec/components-editing-sites/#92-editing-model)).
 
 `W_EDIT_RIPPLE` is raised by block-array lowering, which builds each body with its edits and as
 written and compares them member by member. It leaves out the members an edit selects and those
 under them, which move with them, and every cell one of them holds in either build
 ([§9.2](/spec/components-editing-sites/#92-editing-model)). One finding names one member of one
-structure, the first cell where it changed, and the edits that changed a member of that body. Which
-ripples a command reports follows what its lowering derives. `cairn compile`, `cairn lower`,
-`cairn info`, `cairn synth` from its `edition` stage on, and `cairn check --edition E --target V`
-read the blocks beside a member from a registry pack, so a chest's pairing or a pane's sides count.
-A `cairn check` with no `--target`, and the language server, derive no connection, so they report a
-ripple only in where a member's blocks stand, such as the roof that taller walls lift.
+structure, the first cell where it changed ([Naming a cell](#naming-a-cell)), and the edits that
+set a key of a member of that body. Which ripples a command reports follows what its lowering
+derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from its `edition` stage on,
+and `cairn check --edition E --target V` read the blocks beside a member from a registry pack, so a
+chest's pairing or a pane's sides count. A `cairn check` with no `--target`, and the language
+server, derive no connection, so they report a ripple only in where a member's blocks stand, such
+as the roof that taller walls lift.
 
 ### Sites and placements
 
@@ -594,8 +610,8 @@ and the end of every port can end up there. The other four edges, the end of a p
 of a port, sit next to a `.` whichever way the row is written and cannot merge; they are refused
 too, so the rule stays one sentence: no place or port id starts or ends with `_`. The site is exempt
 from the edge rule, since `::` separates it from both neighbours. The row is dropped and the finding
-names the segment to rename. The walkway it asked for is lost, so `cairn compile` refuses the build
-with `E_PARTIAL_BUILD`, as it does for every row that lays nothing.
+names the segment to rename. The walkway it asked for is lost, so at a shipped target `cairn
+compile` refuses the build with `E_PARTIAL_BUILD`, as it does for every row that lays nothing.
 
 `W_DEFERRED_CONNECT` follows whatever refused the `place`: an incomplete row, a mistyped key, an id
 refused with `E_INVALID_PLACE_ID` (the note then points at that row), a failed origin selector, an
@@ -670,9 +686,10 @@ a `struct` or `def` body, is not deferred: lowering builds nothing for it and ad
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
-member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` whose `y=`
-is not a non-negative integer, `walls` with no positive `height=`, a `raw_block` whose `mat=` is no
-block id, a `raw_repeat` with no `count=` or `step=` or with no raw member under it), a value
+member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` with
+nothing under it whose `y=` is not a non-negative integer, `walls` with no positive `height=`, a
+`raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
+member under it), a value
 outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
 whose `half=` is an identifier other than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a
 `step=0,0,0` over more than one copy, a raw member's `origin=` other than `imported`), or arguments
@@ -707,7 +724,10 @@ something, and this says a scope the command was asked for did not build at all.
 lowers to air alone did not build either, whatever left it empty: every member deferred or
 refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
 once for the run, naming how many of the requested scopes were lost, by `cairn compile` and by a
-`cairn check --edition E --target V` that runs the same lowering pass.
+`cairn check --edition E --target V` that runs the same lowering pass. A `--target` the edition does
+not ship pins no version, so there is no build at a target to count: neither command raises
+`E_PARTIAL_BUILD` there, and both refuse the run for the target after the file's findings and, in
+`compile`, any `E_REQUIRES_CONFLICT`, even when one of them is an error.
 
 `W_PHASE_CONFLICT` is last-wins reported rather than refused. [Compilation
 Model](/spec/compilation/) grants last-wins to local overrides within one phase, which is what an
@@ -769,9 +789,8 @@ judged as they would be alone.
 Each check reports a member once, at its line, however many of its blocks fail it. The message
 names the block and its cell, and the neighbour it fails against, air or a block; for a member with
 more than one, it gives their count and names the first its `resolved_state` records. A cell is
-written as the member's `at=` would write it, counted from the corner of the struct's interior, so
-one in an overhang's ring has a negative coordinate. `W_WATER_SPILL` counts the cells of air the
-water reaches, each once, and names the first.
+written as a member's `at=` would write it ([Naming a cell](#naming-a-cell)). `W_WATER_SPILL`
+counts the cells of air the water reaches, each once, and names the first.
 
 ### Truth tables
 
@@ -862,7 +881,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air`, which is not written at all. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing
@@ -942,7 +961,7 @@ edit to its namespace counts against the cap as one to its path does; of two ids
 one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
 `axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
-version of the edition declares the ID, that version. On a bare word or dotted name,
+target of the edition writes the ID, that target. On a bare word or dotted name,
 `E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
 one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
 and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
@@ -953,6 +972,17 @@ there alone, since the source has no literal to correct.
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
 reference, a token and a block id print no such list.
+
+### Naming a cell
+
+A finding of block-array lowering that names a cell of the array a `struct` or `place` body lowers
+to writes it as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted
+from the low corner of the `size=` footprint and `y` up from the base plane
+([§5.1.1](/spec/syntax/#511-literals-and-separators)). The largest `overhang=` of the body's roofs
+widens the array by that many cells past each side of the footprint along x and z, and the array
+counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
+outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
+and `W_EDIT_RIPPLE` both name cells this way.
 
 ## 11.2 Machine-readable payload
 
@@ -1077,10 +1107,11 @@ more is a block the target split, and picking one of them is the author's choice
 prints the first few and counts the rest; the payload is where the whole set lives. See [Versioning
 and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
-`since` and `until` are the targets of the edition nearest the pinned one that do declare the ID,
-as bare version labels: `since` the first after it and `until` the last before it. They are the
-versions the pack carries a table for, so `since` bounds the release that added an ID rather than
-naming it. Each is absent when no such target is carried, so an ID no version declares has neither
+`since` and `until` are the targets of the edition nearest the pinned one that write the ID, as bare
+version labels: `since` the first after it and `until` the last before it. A target writes an ID
+when its table declares it and, on Bedrock, its state map has a form for the block. They are the
+versions the pack carries a table for, so `since` bounds the first release that writes an ID rather
+than naming it. Each is absent when no such target is carried, so an ID no target writes has neither
 ([Versioning and Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
 
 `declared_by` is the other edition, present when the target's pack lists the ID as a block only that
