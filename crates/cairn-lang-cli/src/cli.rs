@@ -114,7 +114,7 @@ pub(crate) enum Command {
                 data table exactly as `cairn compile --target` is. A version may be spelled with \
                 or without trailing `.0` components: `1.21` and `1.21.0` name the same version. \
                 `latest` aliases the version that table names as its `latest` row, which is not \
-                necessarily the newest row it carries (see `DataVersionTable::latest`).\n\n\
+                necessarily the newest row it carries.\n\n\
                 Requires `--edition`, mirroring the rule in `spec/compilation` \"Target axes\" \
                 that `--target` alone is forbidden: \"1.21\" names different releases on Java and \
                 Bedrock, and an id table belongs to one `(edition, version)` pair rather than to a \
@@ -154,7 +154,8 @@ pub(crate) enum Command {
             requested edition's lowering with its circuits laid, and a range derived from a file \
             `cairn check` rejects is a confident wrong answer), or on any other I/O error reading \
             the source (permission denied, non-UTF-8 contents); 2 when the source file cannot be \
-            located, and rejects an empty `--editions` value with exit 2"
+            located, or when `--editions` is empty, has an empty entry or names anything but \
+            `java` and `bedrock`"
     )]
     Info {
         /// Path to the .crn file to inspect.
@@ -163,11 +164,11 @@ pub(crate) enum Command {
         #[arg(
             long,
             value_delimiter = ',',
-            default_values_t = vec!["java".to_owned(), "bedrock".to_owned()],
+            default_value = "java,bedrock",
             long_help = "Comma-separated editions to evaluate portability against. Each distinct \
                 edition produces one entry in the output's `inferred range`, `edition \
                 portability`, `buildable targets` and `recommended test targets` sections; a \
-                repeated name is reported once",
+                repeated name is reported once"
         )]
         editions: Vec<String>,
         /// Lockfile to report the verified target of; defaults to `<source>.lock` next to the
@@ -288,8 +289,7 @@ pub(crate) enum Command {
                 opaque label per `spec/versioning-editions` \"The target is a compile-time \
                 parameter\". A version may be spelled with or without trailing `.0` components: \
                 `1.21` and `1.21.0` name the same version. `latest` aliases the version that table \
-                names as its `latest` row, which is not necessarily the newest row it carries (see \
-                `DataVersionTable::latest`)"
+                names as its `latest` row, which is not necessarily the newest row it carries"
         )]
         target: String,
         /// Java structure file format; defaults to `nbt`.
@@ -532,8 +532,9 @@ pub(crate) enum Command {
             number, a term a list item on the page defines in bold (`- **Term.**`), or the \
             page's own title. The citation `spec/lint` \"Error vs warning\" reads as \
             `cairn docs spec/lint \"Error vs warning\"`. A heading or the page's title is also \
-            taken with its number, and a title more than one part has is refused with each of \
-            them listed.\n\n\
+            taken with its number, and any title with the backticks of its code spans left out, \
+            as a reader types it (`\"The verified target row\"`). A title more than one part has \
+            is refused with each of them listed.\n\n\
             Exits 0 when the list, the page or its part is printed, and 2 when PAGE or TITLE \
             names nothing this binary carries, TITLE names more than one part, or a `#fragment` \
             comes with TITLE or `--toc`."
@@ -696,7 +697,7 @@ pub(crate) enum CheckFormat {
 pub(crate) enum InfoFormat {
     /// Multi-line human report mirroring the three-answers section of `spec/versioning-editions`.
     Text,
-    /// Pretty JSON serialisation of `VersionAxes` and the verified lock target, for tools.
+    /// Pretty JSON of the same report, one key per row, for tools.
     Json,
 }
 
@@ -715,7 +716,7 @@ pub(crate) enum LowerFormat {
     /// palette listing and the address of each member that built a cell (default; easiest way
     /// to eyeball whether the walls came out right).
     Ascii,
-    /// Pretty JSON serialisation of `BlockArrayIr`, for tools.
+    /// Pretty JSON of the block-array IR, for tools.
     Json,
     /// Rust `{:#?}` debug formatting (developer-facing).
     Debug,
