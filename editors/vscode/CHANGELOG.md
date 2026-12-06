@@ -2,6 +2,12 @@
 
 Extension versions track the Cairn CLI CalVer tag (`YYYY.M.PATCH`). From 2026.12.0, every Cairn release ships one: the `.vsix` is attached to the GitHub release, and the same file is published to the Visual Studio Marketplace and Open VSX.
 
+## [Unreleased]
+
+### Fixed
+
+- Enter indents the line after one that opens a body (a `theme`, `def`, `site` or `struct` header, with or without a trailing `:` or comment, and a `level`, `raw_repeat` or `@edition` line) by two spaces, and a truth table's `}` outdents. `.crn` files indent with two spaces by default, as Cairn reads them.
+
 ## 2026.12.0 — 2026-12-02
 
 ### Added
@@ -10,4 +16,3 @@ Extension versions track the Cairn CLI CalVer tag (`YYYY.M.PATCH`). From 2026.12
 - `cairn.edition` and `cairn.target` settings, which `cairn-lsp` reads as the edition and target to check diagnostics against, and the `cairn.setTarget` command, which the quick-fix for `E_VERSION_CAP` runs to set `cairn.target` to the lowest target a file's floors admit. The extension declares the command to the server under `experimental.commands` at `initialize`.
 - **Cairn: Show Info** (`cairn.showInfo`) opens the active `.crn` file's `cairn info` report beside it, as `cairn-lsp`'s `cairn.info` command returns it.
 - **Cairn: Diff Blocks** (`cairn.showDiffBlocks`) asks for a structure file and opens the `cairn diff-blocks` report comparing it with the active `.crn` file beside it, as `cairn-lsp`'s `cairn.diffBlocks` command returns it.
-- Enter indents the line after one that opens a body (a `theme`, `def`, `site` or `struct` header, with or without a trailing `:` or comment, and a `level`, `raw_repeat` or `@edition` line) by two spaces, and a truth table's `}` outdents. `.crn` files indent with two spaces by default, as Cairn reads them.
