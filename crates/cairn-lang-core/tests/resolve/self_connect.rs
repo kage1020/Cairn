@@ -5,7 +5,7 @@ use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::resolve::{Resolution, resolve};
 use cairn_lang_core::{lower, parse};
 
-use crate::common::{code_spans, span_of};
+use crate::common::{code_spans, findings, lowered_with_resolver_diagnostics, span_of};
 
 /// A finding as its code, the text it points at, its primary and its notes.
 type Found<'a> = (DiagnosticCode, &'a str, &'a str, Vec<&'a str>);
@@ -32,18 +32,20 @@ fn found<'a>(source: &'a str, resolution: &'a Resolution) -> Vec<Found<'a>> {
 /// A site of two `hut`s, whose def carries the ports `ports`, and the `connect` row `row`.
 fn site(ports: &str, row: &str) -> String {
     format!(
-        "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n\n\
+        "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n  \
+         slot step -> @oak_stairs\n\n\
          def hut size=5x5:\n  floor mat_slot=floor\n  walls mat_slot=wall height=3\n{ports}\n\
          site s:\n  place id=a use=hut theme=t at=origin\n  \
          place id=b use=hut theme=t east_of=a gap=2\n  {row}\n"
     )
 }
 
-/// A door, a window, a second door and a window under a `level`, and a stair with an id.
+/// A door, a window, a second door and a window under a `level`, and an eave stair with an id.
 const FOUR_PORTS: &str = "  door id=d side=front at=center\n  \
                           window id=w side=left offset=1 y=1 size=1x1 mat_slot=wall\n  \
                           door id=back side=back at=center\n  \
-                          stair id=eave side=right half=bottom mat_slot=wall\n  \
+                          roof kind=flat mat_slot=wall overhang=1\n  \
+                          stair id=eave kind=stairs side=right half=bottom mat_slot=step\n  \
                           level y=0\n    \
                           window id=up side=right offset=1 y=1 size=1x1 mat_slot=wall\n";
 
@@ -58,9 +60,9 @@ fn a_connect_naming_one_port_at_both_ends_names_the_other_ports_of_its_placement
             "connect a.d to a.d path=@gravel",
             "`connect a.d to a.d` joins port `a.d` to itself",
             vec![
-                "a walkway runs between two different ports: write another port at one end, \
-                 such as `a.w`, `a.back`, or `a.up` of `def hut` (used by `place a`), or a port \
-                 of another `place` of site `s`",
+                "a walkway runs between two different ports: write another port of `def hut` \
+                 (used by `place a`) at one end, such as `a.w`, `a.back`, or `a.up`, or a port of \
+                 another `place` of site `s`",
             ],
         )],
     );
@@ -119,4 +121,62 @@ fn a_self_connect_through_a_port_that_does_not_resolve_is_only_the_port_finding(
             ("E_UNRESOLVED_PORT", span_of(&source, "a.dd", 1)),
         ],
     );
+}
+
+#[test]
+fn a_connect_naming_one_id_of_no_opening_at_both_ends_is_left_to_lowering() {
+    let source = site(FOUR_PORTS, "connect a.eave to a.eave path=@gravel");
+    let resolution = resolved(&source);
+    assert_eq!(found(&source, &resolution), []);
+    assert_eq!(resolution.connects.len(), 1);
+    let out = lowered_with_resolver_diagnostics(&source);
+    let stair = "`a.eave` is a `stair`, and only a `door` or a `window` can anchor a port — declare \
+                 the port on a door or window instead";
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::DeferredMember,
+            "connect a.eave to a.eave path=@gravel",
+            "walkway `a.eave ↔ a.eave` was skipped because ports `a.eave` and `a.eave` could not \
+             be placed",
+            vec![stair, stair],
+        )],
+    );
+}
+
+#[test]
+fn a_self_connect_names_up_to_three_other_ports_none_of_them_ambiguous() {
+    // `w` is carried in the body and under the `level`, so writing it would be ambiguous.
+    let ports = "  door id=d side=front at=center\n  \
+                 window id=w side=left offset=1 y=1 size=1x1 mat_slot=wall\n  \
+                 level y=0\n    \
+                 window id=w side=right offset=1 y=1 size=1x1 mat_slot=wall\n    \
+                 window id=x side=right offset=3 y=1 size=1x1 mat_slot=wall\n";
+    let more = "    window id=y side=back offset=1 y=1 size=1x1 mat_slot=wall\n    \
+                window id=z side=back offset=3 y=1 size=1x1 mat_slot=wall\n";
+    for (ports, listed) in [
+        (ports.to_owned(), "such as `a.x`"),
+        (format!("{ports}{more}"), "such as `a.x`, `a.y`, or `a.z`"),
+        (
+            format!("{ports}{more}    window id=v side=left offset=3 y=1 size=1x1 mat_slot=wall\n"),
+            "such as `a.x`, `a.y`, `a.z`, or 1 more",
+        ),
+    ] {
+        let source = site(&ports, "connect a.d to a.d path=@gravel");
+        let resolution = resolved(&source);
+        let note = format!(
+            "a walkway runs between two different ports: write another port of `def hut` (used \
+             by `place a`) at one end, {listed}, or a port of another `place` of site `s`"
+        );
+        assert_eq!(
+            found(&source, &resolution),
+            [(
+                DiagnosticCode::SelfConnect,
+                "connect a.d to a.d path=@gravel",
+                "`connect a.d to a.d` joins port `a.d` to itself",
+                vec![note.as_str()],
+            )],
+            "{listed}",
+        );
+    }
 }
