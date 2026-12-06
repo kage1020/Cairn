@@ -75,7 +75,7 @@ struct keep size=11x9
 
   level id=floor2 y=5
     walls  id=upper class=outer mat_slot=wall height=4
-    window class=arrow_slit side=front repeat=3 step=2 y=2 size=1x2
+    window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
 
@@ -115,13 +115,13 @@ struct gatehouse size=7x5
 
 **センサーが信号を出し、アクチュエーターが受け取ります。** `-> sig.step` はセンサーの出力、`opened_by=sig.open` はアクチュエーターの入力です。その間の依存関係を書くのが `logic` です。
 
-**tick の計算は書きません。** 論理式は時間をいっさい持ちません。数値が tick を表すのは、アサーションの `<= 3` と `within 3` だけです。遅延は、回路を配置して配線するまで分からないからです。
+**tick の計算は書きません。** 論理式は時間をいっさい持ちません。数値が tick を表すのは、アサーションの `<= 3` と `within 3` だけです。遅延は、回路を配置して配線するまで分からないからです。tick はレッドストーン tick で、ゲーム tick 2 つ分、つまり 0.1 秒なので、`within 3` は 0.3 秒です。
 
 **`circuit region=floor void=3` は床下に 3 層を確保します。** `cairn compile` はそこにダスト、トーチ、リピーターを実寸で組み上げ、門番小屋はその上へ 3 層持ち上がります。回路が収まらなければ、修正案付きの `E_ROUTE_CONGESTION` が出ます。黙って領域からはみ出すことはありません。壁の高い位置のレバーのように、床下の回路が届かないセンサーやアクチュエーターは `E_ROUTE_UNREACHABLE_COMPONENT` になります。
 
 **アサーションは 3 種類です。** 組み合わせ論理を検証する `truth(…)`、遅延の上限を検証する `latency(in -> out) <= N`、時間の範囲を区切った時相論理を検証する `always(in -> eventually out within N)` です。完全な LTL は意図的に持たず、tick 単位のシミュレータで安く判定できるものだけに絞っています。回路を組み上げるどのコマンドも、ビルドするエディションについて敷いた回路で 3 つすべてを検査し、守れないものを `E_SIM_ASSERTION_FAILED` で拒否します。レイテンシの上限は回路の最も遅い経路に沿って数え、`truth` と `always` は、落ち着いた状態から感圧板の踏み方のすべての組み合わせで回路を動かして検査します。ここの OR はリピーター 2 つで 1 tick で、信号をドアまで持ち上げる 2 本のトーチがさらに 2 tick かかるので、踏んでから 3 tick でドアが開きます。
 
-**エディションの違いは、言語ではなくセルライブラリが吸収します。** 同じ論理が、Java では `ComparatorAND` セルに、Bedrock では `TorchAND` セルになります。疑似接続 (quasi-connectivity) やブロック更新の順序に依存する回路は、気付かないうちに壊れる仕掛けを残すのではなく、コンパイルエラー `E_NO_PORTABLE_IMPL` になります。たとえば、回路が開けるドアを見張るオブザーバーや、Java でレバーが真上のセルを通して動力を与える、回路が駆動するピストンです。
+**エディションの違いは、言語ではなくセルライブラリが吸収します。** この OR はどちらのエディションでも `RepeaterOR` ですが、`and` は、[`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn) のように、Java では `ComparatorAND` セルに、Bedrock では `TorchAND` セルになります。疑似接続 (quasi-connectivity) やブロック更新の順序に依存する回路は、気付かないうちに壊れる仕掛けを残すのではなく、コンパイルエラー `E_NO_PORTABLE_IMPL` になります。たとえば、回路が開けるドアを見張るオブザーバーや、Java でレバーが真上のセルを通して動力を与える、回路が駆動するピストンです。
 
 続きは[レッドストーン](/ja/spec/redstone/)で。
 
@@ -162,6 +162,6 @@ site hamlet:
 |---|---|
 | 全体を書き直さずに一部だけ変える | [編集モデル §9.2](/ja/spec/components-editing-sites#92-編集モデル)。例: `edit window[class=vent] set y=2` |
 | ファイルがどの Minecraft バージョンで動くかを知る | [バージョンとエディション §10.5](/ja/spec/versioning-editions#105-どのバージョン向けかの答えは-3-つある)。`cairn info` が報告する内容 |
-| 既存の schematic を Cairn に取り込む (予定) | [エコシステム連携](/ja/spec/ecosystem-interop/)。写し取り、引き上げ、voxel-diff |
+| 既存の schematic を Cairn に取り込む | [エコシステム連携 §12.2](/ja/spec/ecosystem-interop/#122-逆方向の変換-コンパイラは写し取りllm-がリフトする)。`cairn import` が生のメンバーとして書き出し、LLM がそれを壁や窓やテーマへリフトしたものを `cairn diff-blocks` が確かめる |
 | 他の種類の屋根を試す | [サンプル](/ja/examples/)の `roof-shed` / `roof-hip` / `roof-flat` |
 | 用語を調べる | [用語集](/ja/spec/glossary/) |

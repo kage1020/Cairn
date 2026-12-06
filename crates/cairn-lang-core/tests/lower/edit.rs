@@ -2,12 +2,15 @@
 //! ripple into (`spec/components-editing-sites` "Editing model").
 
 use cairn_lang_core::DiagnosticCode;
-use cairn_lang_core::block_array::findings_without_target;
+use cairn_lang_core::block_array::{
+    BlockIdSet, BlockState, Constraint, Joins, StateDomain, TargetRegistry, findings_without_target,
+};
 use cairn_lang_core::intent::{IntentModule, Member};
 use cairn_lang_core::{Diagnostic, lower, parse};
 
 use crate::common::{DECLARED, Finding, findings, lowered_with, notes, slice};
 use crate::connections::Rules;
+use crate::constraints::Catalog;
 
 /// `source` parsed and lowered to the Intent IR, its edits applied.
 fn edited(source: &str) -> IntentModule {
@@ -246,7 +249,7 @@ fn a_member_an_edit_leaves_unbuildable_is_refused_at_its_line_with_the_edit_note
             "name the door's column with `at=center`, `at=left` or `at=right`, or with `offset=N` \
              counted from 0 at the wall's left end seen from outside; `offset=` takes a column \
              between the wall's corners, from 1 to 5",
-            "this edit changes this member",
+            "this edit sets a key of this member",
         ],
     )];
     assert_eq!(found, expected);
@@ -312,9 +315,9 @@ fn an_edit_that_parts_two_chests_ripples_into_the_one_it_left() {
         "chest at=inside.back offset=1 y=1",
         "no edit selects `chest@inside.back[0]`, and the edits change its resolved state at 1 cell",
         vec![
-            "first at (6, 1, 2) of `struct::s`, which holds `minecraft:chest[facing=south,type=left]` \
+            "first at 5,1,1 of `struct::s`, which holds `minecraft:chest[facing=south,type=left]` \
              as written and `minecraft:chest[facing=south,type=single]` with the edits",
-            "this edit changes a member of the same body",
+            "this edit sets a key of a member of the same body",
             "a member's resolved state follows the members around it, as a roof sits on its \
              walls and a chest pairs with the chest beside it: if the change is meant, the build \
              can stand as it is; if not, change the edit so it leaves what `chest@inside.back[0]` \
@@ -328,6 +331,137 @@ fn an_edit_that_parts_two_chests_ripples_into_the_one_it_left() {
         edit.span.clone().map(|span| &source[span]),
         Some("edit chest@inside.back[1] set offset=4"),
     );
+}
+
+/// [`Rules`]' joins, under which two chests beside each other pair, with [`Catalog`]'s
+/// constraints, under which a lever hangs only on a whole face.
+struct Hung;
+
+impl TargetRegistry for Hung {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        Rules.lookup(token)
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Rules.known_tokens()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Rules.block_ids()
+    }
+
+    fn state_domain(&self, state: &BlockState) -> StateDomain {
+        Rules.state_domain(state)
+    }
+
+    fn joins(&self, state: &BlockState) -> Option<Joins> {
+        Rules.joins(state)
+    }
+
+    fn constraint(&self, state: &BlockState) -> Option<Constraint> {
+        Catalog.constraint(state)
+    }
+
+    fn holds(&self, state: &BlockState, host: &BlockState) -> Option<bool> {
+        Catalog.holds(state, host)
+    }
+}
+
+#[test]
+fn a_ripple_and_a_constraint_check_name_cells_as_an_at_writes_them_whatever_the_overhang() {
+    let members = "chest at=inside.back offset=1 y=1\n  chest at=inside.back offset=2 y=1\n  \
+                   raw_block mat=minecraft:lever[face=wall,facing=south] at=5,1,2";
+    let parted = "edit chest@inside.back[1] set offset=4\n";
+    let source = storeroom(members, parted);
+    let cases = [
+        (
+            "overhang=0",
+            source.replace("overhang=1", "overhang=0"),
+            7,
+            1,
+        ),
+        ("overhang=1", source.clone(), 9, 1),
+        (
+            "overhang=2",
+            source.replace("overhang=1", "overhang=2"),
+            11,
+            1,
+        ),
+        (
+            "two roofs",
+            source.replace(
+                "overhang=1\n",
+                "overhang=1\n  roof kind=flat mat_slot=wall overhang=2\n",
+            ),
+            11,
+            1,
+        ),
+        (
+            "an edit widens the roof",
+            storeroom(members, &format!("{parted}edit roof[0] set overhang=2\n")),
+            11,
+            2,
+        ),
+    ];
+    let advice = advice("chest@inside.back[0]");
+    for (label, source, width, edits) in cases {
+        let out = lowered_with(&source, &Hung);
+        let mut ripple = vec![
+            "first at 5,1,1 of `struct::s`, which holds `minecraft:chest[facing=south,type=left]` \
+             as written and `minecraft:chest[facing=south,type=single]` with the edits",
+        ];
+        ripple.extend(["this edit sets a key of a member of the same body"].repeat(edits));
+        ripple.push(&advice);
+        let expected: Vec<Finding<'_>> = vec![
+            (
+                DiagnosticCode::EditRipple,
+                "chest at=inside.back offset=1 y=1",
+                "no edit selects `chest@inside.back[0]`, and the edits change its resolved state \
+                 at 1 cell",
+                ripple,
+            ),
+            (
+                DiagnosticCode::NoAttachmentFace,
+                "raw_block mat=minecraft:lever[face=wall,facing=south] at=5,1,2",
+                "`raw_block` builds a block the game drops for want of a whole face to hang on: \
+                 `minecraft:lever[face=wall,facing=south]` at 5,1,2 hangs on the south face of \
+                 `minecraft:chest[facing=south,type=single]`",
+                vec![
+                    "it hangs only on a whole face: a full block's side, or the face of a slab or \
+                     stair that covers its cell; a glass pane, fence, wall or air gives none",
+                    "put a full block where it hangs, or move the member so it hangs on one",
+                ],
+            ),
+        ];
+        assert_eq!(
+            (out.structures["struct::s"].dims.x, findings(&source, &out)),
+            (width, expected),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn a_ripple_in_the_ring_of_a_roof_overhang_names_a_negative_coordinate() {
+    let source = storeroom("", "edit walls[0] set height=4\n");
+    let out = without_target(&source);
+    let found: Vec<Finding<'_>> = out
+        .iter()
+        .map(|d| (d.code, slice(&source, d), d.primary.as_str(), notes(d)))
+        .collect();
+    let advice = advice("roof[0]");
+    let expected: Vec<Finding<'_>> = vec![(
+        DiagnosticCode::EditRipple,
+        "roof kind=flat mat_slot=wall overhang=1",
+        "no edit selects `roof[0]`, and the edits change its resolved state at 106 cells",
+        vec![
+            "first at -1,4,-1 of `struct::s`, which holds `minecraft:cobblestone` as written and \
+             none of its blocks with the edits",
+            "this edit sets a key of a member of the same body",
+            &advice,
+        ],
+    )];
+    assert_eq!(found, expected);
 }
 
 #[test]
@@ -374,9 +508,9 @@ fn with_no_target_only_a_ripple_in_where_blocks_stand_is_seen() {
         "roof kind=flat mat_slot=wall overhang=0",
         "no edit selects `roof[0]`, and the edits change its resolved state at 50 cells",
         vec![
-            "first at (1, 4, 1) of `struct::s`, which holds `minecraft:cobblestone` as written and \
+            "first at 1,4,1 of `struct::s`, which holds `minecraft:cobblestone` as written and \
              none of its blocks with the edits",
-            "this edit changes a member of the same body",
+            "this edit sets a key of a member of the same body",
             "a member's resolved state follows the members around it, as a roof sits on its \
              walls and a chest pairs with the chest beside it: if the change is meant, the build \
              can stand as it is; if not, change the edit so it leaves what `roof[0]` follows as \
@@ -497,7 +631,7 @@ fn a_finding_on_a_member_two_edits_change_notes_each_edit() {
         .map(|d| {
             d.notes
                 .iter()
-                .filter(|note| note.message == "this edit changes this member")
+                .filter(|note| note.message == "this edit sets a key of this member")
                 .map(|note| note.span.clone().map(|span| &source[span]))
                 .collect()
         })
@@ -508,6 +642,104 @@ fn a_finding_on_a_member_two_edits_change_notes_each_edit() {
             Some("edit door[id=entry] set at=middle"),
             Some("edit door@front[0] set hinge=right"),
         ]],
+    );
+}
+
+#[test]
+fn a_value_no_member_takes_is_refused_at_the_line_of_each_member_an_edit_writes_it_on() {
+    let source = "theme t:\n  slot a -> @oak_planks\n\n\
+                  struct s1 size=5x5:\n  walls mat_slot=a height=3\n\n\
+                  struct s2 size=5x5:\n  walls mat_slot=a height=4\n\n\
+                  edit walls[] set height=x\n";
+    let out = lowered_with(source, &Rules);
+    let refused = |line| {
+        (
+            DiagnosticCode::InvalidMember,
+            line,
+            "walls `height=` must be a positive integer that fits in u32, not identifier `x`",
+            vec![
+                "write `height=N`, where `N` is a positive integer: the walls fill the `N` rows \
+                 above the base row",
+                "this edit sets a key of this member",
+            ],
+        )
+    };
+    assert_eq!(
+        findings(source, &out),
+        [
+            refused("walls mat_slot=a height=3"),
+            refused("walls mat_slot=a height=4")
+        ],
+    );
+    let edits: Vec<Option<&str>> = out
+        .diagnostics
+        .iter()
+        .map(|d| d.notes[1].span.clone().map(|span| &source[span]))
+        .collect();
+    assert_eq!(
+        edits,
+        [
+            Some("edit walls[] set height=x"),
+            Some("edit walls[] set height=x")
+        ],
+    );
+}
+
+#[test]
+fn an_edit_that_sets_no_key_of_a_member_is_not_noted_on_its_refusal() {
+    let source = "theme t:\n  slot a -> @oak_planks\n\n\
+                  struct s size=5x5:\n  walls mat_slot=a height=3\n\n\
+                  edit walls[] set height=3\n\
+                  edit walls[] set id=foo\n\
+                  edit walls[] set height=x\n";
+    let out = lowered_with(source, &Rules);
+    let edits: Vec<Vec<Option<&str>>> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            d.notes
+                .iter()
+                .filter(|note| note.message == "this edit sets a key of this member")
+                .map(|note| note.span.clone().map(|span| &source[span]))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        edits,
+        [vec![
+            Some("edit walls[] set height=3"),
+            Some("edit walls[] set height=x"),
+        ]],
+    );
+}
+
+#[test]
+fn a_ripple_notes_no_edit_that_sets_no_key() {
+    let source = storeroom(
+        "chest at=inside.back offset=1 y=1\n  chest at=inside.back offset=2 y=1",
+        "edit chest@inside.back[1] set offset=4\nedit walls[] set id=w\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    let edits: Vec<(&str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.code.as_str(),
+                d.notes
+                    .iter()
+                    .filter_map(|note| note.span.clone())
+                    .map(|span| &source[span])
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        edits,
+        [(
+            "W_EDIT_RIPPLE",
+            vec!["edit chest@inside.back[1] set offset=4"]
+        )],
     );
 }
 
@@ -530,16 +762,19 @@ fn a_ripple_notes_an_edit_of_a_member_that_holds_no_cell() {
         "chest at=inside.back offset=1 y=1",
         "no edit selects `chest@inside.back[0]`, and the edits change its resolved state at 1 cell",
         vec![
-            "first at (6, 1, 2) of `struct::s`, which holds \
+            "first at 5,1,1 of `struct::s`, which holds \
              `minecraft:chest[facing=south,type=left]` as written and \
              `minecraft:chest[facing=south,type=single]` with the edits",
-            "this edit changes a member of the same body",
+            "this edit sets a key of a member of the same body",
             &advice,
         ],
     )];
     assert_eq!(findings(&source, &out), expected);
     let edit = &out.diagnostics[0].notes[1];
-    assert_eq!(edit.message, "this edit changes a member of the same body");
+    assert_eq!(
+        edit.message,
+        "this edit sets a key of a member of the same body"
+    );
     assert_eq!(
         edit.span.clone().map(|span| &source[span]),
         Some("edit level[id=up] set y=1"),
@@ -582,14 +817,14 @@ fn a_def_placed_twice_ripples_once_in_each_structure() {
             (
                 DiagnosticCode::EditRipple,
                 chest,
-                "first at (6, 1, 2) of `site::v::a`, which holds \
+                "first at 5,1,1 of `site::v::a`, which holds \
                  `minecraft:chest[facing=south,type=left]` as written and \
                  `minecraft:chest[facing=south,type=single]` with the edits",
             ),
             (
                 DiagnosticCode::EditRipple,
                 chest,
-                "first at (6, 1, 2) of `site::v::b`, which holds \
+                "first at 5,1,1 of `site::v::b`, which holds \
                  `minecraft:chest[facing=south,type=left]` as written and \
                  `minecraft:chest[facing=south,type=single]` with the edits",
             ),
@@ -622,9 +857,9 @@ fn a_member_an_edit_leaves_unbuildable_ripples_from_the_build_as_written() {
             "no edit selects `pressure_plate@front.outside[0]`, and the edits change its resolved \
              state at 1 cell",
             vec![
-                "first at (3, 0, 5) of `struct::s`, which holds `minecraft:oak_pressure_plate` as \
+                "first at 3,0,5 of `struct::s`, which holds `minecraft:oak_pressure_plate` as \
                  written and none of its blocks with the edits",
-                "this edit changes a member of the same body",
+                "this edit sets a key of a member of the same body",
                 &advice,
             ],
         ),

@@ -5,18 +5,18 @@
 # A per-edition theme for what a theme can say, and `@edition` guards for
 # what only raw ids can (spec/versioning-editions "Writing an alternative").
 #
-# The `floating_text` slot has no cross-edition primitive: Java's
-# `text_display` is an entity (added 1.19.4), and Bedrock has no equivalent
-# display entity at all. Both editions can carry a plain sign though, so
-# the logical theme `shop` splits into `shop_java` (resolving the slot to
-# a standing oak sign) and `shop_bedrock` (resolving it to a wall-mounted
-# oak sign). The semantic layer — `mat_slot=floating_text` on the window
-# member — is edition-neutral and never touches `@edition`, which that
-# section forbids outside the escape-hatch layer.
+# The logical theme `shop` splits into `shop_java`, which binds the
+# `signboard` slot to a standing oak sign, and `shop_bedrock`, which binds it
+# to a wall-mounted one, so each edition builds the sign over the door its
+# own way. The semantic layer, `mat_slot=signboard` on the window member, is
+# edition-neutral and never touches `@edition`, which that section forbids
+# outside the escape-hatch layer. Floating text is a `hologram`, which
+# `trading-post.crn` builds as a text display on Java and a glowing sign on
+# Bedrock.
 #
 # `cairn compile --edition java` picks `shop_java`; `--edition bedrock`
 # picks `shop_bedrock`. `cairn check` (no `--edition`) unions the slot
-# names across both variants so `mat_slot=floating_text` resolves without
+# names across both variants so `mat_slot=signboard` resolves without
 # emitting `E_UNRESOLVED_SLOT` under either variant's presence.
 #
 # The light block is the escape hatch
@@ -28,14 +28,14 @@
 # which the scoped floor above declares.
 
 theme shop_java:
-  slot floor          -> @floor.stone.smooth
-  slot wall           -> @wall.stone.cobble
-  slot floating_text  -> @sign.oak
+  slot floor     -> @floor.stone.smooth
+  slot wall      -> @wall.stone.cobble
+  slot signboard -> @sign.oak
 
 theme shop_bedrock:
-  slot floor          -> @floor.stone.smooth
-  slot wall           -> @wall.stone.cobble
-  slot floating_text  -> @sign.oak_wall
+  slot floor     -> @floor.stone.smooth
+  slot wall      -> @wall.stone.cobble
+  slot signboard -> @sign.oak_wall
 
 # The display window sits on the course above the door's opening, not in
 # it: `door at=center` and `offset=2` share the front wall's middle column
@@ -47,7 +47,7 @@ struct shop size=5x5
   floor  mat_slot=floor
   walls  class=outer mat_slot=wall height=3
   door   side=front at=center
-  window class=display side=front offset=2 y=3 size=1x1 mat_slot=floating_text
+  window class=display side=front offset=2 y=3 size=1x1 mat_slot=signboard
   @edition java
     raw_block mat=minecraft:light[level=15] at=2,2,2
   @edition bedrock

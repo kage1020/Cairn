@@ -173,3 +173,19 @@ pub(super) fn candidates(
         newest,
     })
 }
+
+/// The shipped targets of `edition` that a file written at `mc_version` can be read back stamped
+/// with, oldest first.
+pub(crate) fn stamps_of_a_file_written_at(edition: Edition, mc_version: &str) -> Vec<String> {
+    let key = |row: &DataVersionEntry| match edition {
+        Edition::Java => Some(row.data_version),
+        Edition::Bedrock => row.block_version,
+    };
+    builtin_pack(edition)
+        .targetable()
+        .into_iter()
+        .find(|row| row.mc_version == mc_version)
+        .and_then(key)
+        .and_then(|saved| candidates(edition, saved, key).ok())
+        .map_or_else(Vec::new, |(versions, _)| versions)
+}

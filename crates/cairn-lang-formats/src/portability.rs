@@ -1,11 +1,12 @@
-//! Per-edition palette-entry portability for `cairn info`, counted over the lowered IR so each
-//! figure matches what `cairn compile --edition` emits. An id no version of the edition declares
+//! Per-edition palette-entry portability for `cairn info`, counted over the lowered IR a build
+//! writes, one palette entry at a time. An id no version of the edition declares
 //! is unsupported, unless a canonical token names it that some version writes under another
 //! spelling (`spec/materials-themes` "Mappings across version and edition"), and is answered by
 //! the pack's `absent` reason when it is the other edition's block. On Bedrock the rest go through
 //! the `.mcstructure` writer's state translation at every version that writes them, a raw block
 //! only under its own id, and are asked of the edition: a state some version maps is not
-//! unsupported, and a loss at some version is a degradation.
+//! unsupported, and a loss at some version is a degradation. A loss that turns on the blocks
+//! beside a cell, as a Bedrock chest half's pairing does, is the build's alone to report.
 
 use std::borrow::Cow;
 
@@ -43,7 +44,8 @@ pub struct PortabilityEntries {
 pub struct PortabilityCounts {
     /// Entries that translate losslessly.
     pub portable: u32,
-    /// Entries that translate but lose detail, which a build reports as `W_INTENT_DEGRADED`.
+    /// Entries some version's state translation drops a state of; a chest half standing single on
+    /// Bedrock, which turns on its neighbours, is the build's `W_INTENT_DEGRADED` alone.
     pub degraded: u32,
     /// Entries the edition cannot represent: an undeclared block, or states with no mapping.
     pub unsupported: u32,
