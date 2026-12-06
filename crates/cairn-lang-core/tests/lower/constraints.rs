@@ -718,18 +718,12 @@ fn a_strip_of_a_site_a_place_row_of_which_raises_an_error_is_not_judged() {
         (
             SHED,
             "place id=c use=shed theme=nosuch east_of=a gap=0",
-            vec![(
-                DiagnosticCode::UnresolvedThemeRef,
-                "place id=c use=shed theme=nosuch east_of=a gap=0",
-            )],
+            vec![(DiagnosticCode::UnresolvedThemeRef, "nosuch")],
         ),
         (
             "",
             "place id=c use=nosuch theme=t east_of=a gap=0",
-            vec![(
-                DiagnosticCode::UnresolvedPlaceRef,
-                "place id=c use=nosuch theme=t east_of=a gap=0",
-            )],
+            vec![(DiagnosticCode::UnresolvedPlaceRef, "nosuch")],
         ),
         (
             SHED,
