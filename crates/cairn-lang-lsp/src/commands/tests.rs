@@ -506,9 +506,10 @@ fn diff_blocks_answers_a_run_refused_whole_with_the_lines_that_refuse_it() {
             message: format!(
                 "`cairn.diffBlocks` has no report for {SHOP}, and no finding refused it:\n\
                  error[E_VERSION_CAP]: {}:1:1: this file requires version>=26.3 (target \
-                 1.21.4).\n  valid java targets: 26.3\n  fix: --target 26.3, or lower the \
-                 `@requires` floor\n  note: `cairn diff-blocks` builds the source at the stamp \
-                 of `s.nbt`, java 1.21.4, so its `@requires` must admit that target",
+                 1.21.4).\n  valid java targets: 26.3\n  fix: lower this floor to 1.21.4 or \
+                 below, or save `s.nbt` at java 26.3\n  note: `cairn diff-blocks` builds the \
+                 source at the stamp of `s.nbt`, java 1.21.4, so its floors must admit that \
+                 target",
                 shop_path().display()
             ),
         }),

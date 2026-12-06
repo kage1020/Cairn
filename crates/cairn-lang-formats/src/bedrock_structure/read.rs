@@ -1,6 +1,7 @@
 //! Reads a `.mcstructure`, holding each `block_indices` layer as a list of indices, in whatever
 //! order the file stores its fields.
 
+use std::collections::HashSet;
 use std::io::Read;
 
 use cairn_lang_core::block_array::{Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex};
@@ -154,7 +155,14 @@ pub enum McStructureReadError {
         expected: &'static str,
     },
     /// A `format_version` other than the one the game saves.
-    #[error("`.mcstructure` `format_version` {version} is not one this reader reads (1)")]
+    #[error(
+        "`.mcstructure` `format_version` {version} is {}",
+        if *version > FORMAT_VERSION {
+            "newer than this reader reads (1); a newer `cairn` may read it"
+        } else {
+            "not one this reader reads (1)"
+        }
+    )]
     UnsupportedFormatVersion {
         /// The version.
         version: i32,
@@ -175,7 +183,8 @@ pub enum McStructureReadError {
         /// The most a block array holds.
         limit: usize,
     },
-    /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
+    /// A field whose NBT read whole, or whose entries counted as they are read, would take what the
+    /// reader holds of the file past its limit.
     #[error(
         "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
          file's entities, block entity data, palettes and metadata must fit together"
@@ -196,10 +205,10 @@ pub enum McStructureReadError {
         /// The voxels.
         needed: usize,
     },
-    /// An index past the end of the palette.
+    /// An index that is neither a structure void nor a palette entry's.
     #[error(
-        "`block_indices[{layer}]` has palette index {index} at voxel {voxel}, past the palette's \
-         {len} entries"
+        "`block_indices[{layer}]` has palette index {index} at voxel {voxel}, {}",
+        off_palette(*index, *len)
     )]
     PaletteIndexOutOfRange {
         /// The layer, 0 or 1.
@@ -211,6 +220,30 @@ pub enum McStructureReadError {
         /// The palette's length.
         len: usize,
     },
+    /// A `block_position_data` key stored a second time.
+    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    StoredTwice {
+        /// The key's path, as `structure.palette.default.block_position_data.7`.
+        path: String,
+    },
+}
+
+/// Which side of a palette of `len` entries `index` falls off, and the indices a layer holds.
+fn off_palette(index: i32, len: usize) -> String {
+    let side = if index < -1 {
+        "below -1"
+    } else {
+        "past the palette's end"
+    };
+    match len {
+        0 => format!("{side}; the palette is empty, so an index is -1, a structure void"),
+        1 => format!("{side}; an index is -1, a structure void, or 0, the palette's one entry"),
+        len => format!(
+            "{side}; an index is -1, a structure void, or 0 to {}, one of the palette's {len} \
+             entries",
+            len - 1
+        ),
+    }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> McStructureReadError {
@@ -239,7 +272,7 @@ struct Fields {
     size: Option<Vec<i32>>,
     world_origin: Option<Vec<i32>>,
     layers: Option<Vec<Vec<i32>>>,
-    palette: Option<Compound>,
+    default: Option<DefaultPalette>,
     entities: Vec<Compound>,
 }
 
@@ -329,7 +362,7 @@ fn read_structure<R: Read>(
                 _ => nbt.skip_rest()?,
             },
             Some(Event::Compound { name: Some(name) }) if name == "palette" => {
-                fields.palette = Some(read_palettes(nbt, held)?);
+                fields.default = read_palettes(nbt, held)?;
             }
             Some(Event::Compound { .. } | Event::List { .. }) => nbt.skip_rest()?,
             Some(Event::Value { .. }) => {}
@@ -338,17 +371,17 @@ fn read_structure<R: Read>(
     }
 }
 
-/// The open `structure.palette` compound, holding only its last `default` palette.
+/// The open `structure.palette` compound's last `default` palette, `None` when none is stored or
+/// the last is no compound.
 fn read_palettes<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
-) -> Result<Compound, McStructureReadError> {
-    let mut palettes = Compound::new();
+) -> Result<Option<DefaultPalette>, McStructureReadError> {
+    let mut default = None;
     loop {
         let name = match next_inside(nbt)? {
             Event::Compound { name: Some(name) } if name == "default" => {
-                let default = read_default(nbt, held)?;
-                palettes.insert(name, Tag::Compound(default));
+                default = Some(read_default(nbt, held)?);
                 continue;
             }
             Event::Compound { name } | Event::List { name, .. } => {
@@ -356,13 +389,29 @@ fn read_palettes<R: Read>(
                 name
             }
             Event::Value { name, .. } => name,
-            Event::End => return Ok(palettes),
+            Event::End => return Ok(default),
         };
-        if let Some(name) = name.filter(|name| name == "default") {
-            // Unheld, it stands for a `default` that is no compound, which `decode` refuses.
-            palettes.insert(name, Tag::Byte(0));
+        if name.is_some_and(|name| name == "default") {
+            default = None;
         }
     }
+}
+
+/// A `default` palette's fields, each the last stored of its name.
+#[derive(Default)]
+struct DefaultPalette {
+    /// `block_palette` as stored, or a stand-in for a value `decode` refuses.
+    block_palette: Option<Tag>,
+    /// `block_position_data` as stored, its entries in the file's order.
+    block_position_data: Option<StoredPositionData>,
+}
+
+/// A `block_position_data` as stored.
+enum StoredPositionData {
+    /// A compound's entries in the file's order, a key stored twice kept twice.
+    Entries(Vec<(String, Tag)>),
+    /// A tag of another type, which `decode` refuses.
+    Mistyped,
 }
 
 /// The open `default` palette, holding only its `block_palette`, whose length is weighed before
@@ -370,10 +419,10 @@ fn read_palettes<R: Read>(
 fn read_default<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
-) -> Result<Compound, McStructureReadError> {
-    let mut default = Compound::new();
+) -> Result<DefaultPalette, McStructureReadError> {
+    let mut default = DefaultPalette::default();
     loop {
-        let (name, tag) = match next_inside(nbt)? {
+        match next_inside(nbt)? {
             Event::List {
                 name: Some(name),
                 len,
@@ -387,22 +436,77 @@ fn read_default<R: Read>(
             Event::Compound { name: Some(name) }
             | Event::List {
                 name: Some(name), ..
-            } if name == "block_palette" || name == "block_position_data" => {
-                let tag = held.rest(nbt, || format!("structure.palette.default.{name}"))?;
-                (name, tag)
+            } if name == "block_palette" => {
+                let path = || "structure.palette.default.block_palette".to_owned();
+                default.block_palette = Some(held.rest(nbt, path)?);
             }
-            // Unheld, it stands for a value `decode` refuses in either field.
+            // Unheld, it stands for a value `decode` refuses.
             Event::Value {
                 name: Some(name), ..
-            } if name == "block_palette" || name == "block_position_data" => (name, Tag::Byte(0)),
-            Event::Compound { .. } | Event::List { .. } => {
-                nbt.skip_rest()?;
-                continue;
+            } if name == "block_palette" => default.block_palette = Some(Tag::Byte(0)),
+            Event::Compound { name: Some(name) } if name == "block_position_data" => {
+                let entries = read_position_data(nbt, held)?;
+                default.block_position_data = Some(StoredPositionData::Entries(entries));
             }
-            Event::Value { .. } => continue,
+            Event::List {
+                name: Some(name), ..
+            } if name == "block_position_data" => {
+                nbt.skip_rest()?;
+                default.block_position_data = Some(StoredPositionData::Mistyped);
+            }
+            Event::Value {
+                name: Some(name), ..
+            } if name == "block_position_data" => {
+                default.block_position_data = Some(StoredPositionData::Mistyped);
+            }
+            Event::Compound { .. } | Event::List { .. } => nbt.skip_rest()?,
+            Event::Value { .. } => {}
             Event::End => return Ok(default),
+        }
+    }
+}
+
+/// An estimate of the memory a `block_position_data` entry's slot takes beside its key and tag.
+const POSITION_ENTRY_BYTES: usize = size_of::<(String, Tag)>();
+
+/// The entries of the open `block_position_data` compound, each compound held whole and each
+/// other tag by a stand-in `decode` refuses, a key stored twice kept twice.
+fn read_position_data<R: Read>(
+    nbt: &mut NbtReader<R>,
+    held: &mut Held,
+) -> Result<Vec<(String, Tag)>, McStructureReadError> {
+    let path = "structure.palette.default.block_position_data";
+    let mut entries: Vec<(String, Tag)> = Vec::new();
+    loop {
+        let (key, entry) = match next_inside(nbt)? {
+            Event::Compound { name: Some(key) } => {
+                let entry = held.rest(nbt, || format!("{path}.{key}"))?;
+                (key, entry)
+            }
+            Event::List {
+                name: Some(key), ..
+            } => {
+                nbt.skip_rest()?;
+                (key, Tag::Byte(0))
+            }
+            Event::Value {
+                name: Some(key), ..
+            } => (key, Tag::Byte(0)),
+            Event::End => return Ok(entries),
+            event => unreachable!("a compound's entries are named, got {event:?}"),
         };
-        default.insert(name, tag);
+        let more = if entries.len() == entries.capacity() {
+            entries.len().max(4)
+        } else {
+            0
+        };
+        held.charge(
+            more.saturating_mul(POSITION_ENTRY_BYTES)
+                .saturating_add(key.len()),
+            || path.to_owned(),
+        )?;
+        entries.reserve_exact(more);
+        entries.push((key, entry));
     }
 }
 
@@ -456,13 +560,10 @@ fn decode(fields: Fields) -> Result<StoredMcStructure, McStructureReadError> {
         }
     };
     let palette_path = "structure.palette.default";
-    let Some(Tag::Compound(mut default)) = fields
-        .palette
-        .and_then(|mut palettes| palettes.entries.swap_remove("default"))
-    else {
+    let Some(default) = fields.default else {
         return Err(malformed(palette_path, "a compound"));
     };
-    let palette = read_palette(&default)?;
+    let palette = read_palette(default.block_palette.as_ref())?;
     let layers = fields
         .layers
         .ok_or_else(|| malformed("structure.block_indices", "a list of two lists of ints"))?;
@@ -470,17 +571,16 @@ fn decode(fields: Fields) -> Result<StoredMcStructure, McStructureReadError> {
         .map_err(|_| malformed("structure.block_indices", "a list of two lists of ints"))?;
     let blocks = reorder(dims, volume, 0, &blocks, palette.len())?;
     let liquids = reorder(dims, volume, 1, &liquids, palette.len())?;
-    let (block_entities, other_position_data) =
-        match default.entries.swap_remove("block_position_data") {
-            None => (Vec::new(), Vec::new()),
-            Some(Tag::Compound(data)) => position_data(data, dims)?,
-            Some(_) => {
-                return Err(malformed(
-                    format!("{palette_path}.block_position_data"),
-                    "a compound",
-                ));
-            }
-        };
+    let (block_entities, other_position_data) = match default.block_position_data {
+        None => (Vec::new(), Vec::new()),
+        Some(StoredPositionData::Entries(entries)) => position_data(entries, dims)?,
+        Some(StoredPositionData::Mistyped) => {
+            return Err(malformed(
+                format!("{palette_path}.block_position_data"),
+                "a compound",
+            ));
+        }
+    };
     Ok(StoredMcStructure {
         world_origin,
         volume: BedrockVolume::new(dims, palette, blocks, liquids, block_entities)
@@ -490,10 +590,10 @@ fn decode(fields: Fields) -> Result<StoredMcStructure, McStructureReadError> {
     })
 }
 
-fn read_palette(default: &Compound) -> Result<Vec<BedrockBlock>, McStructureReadError> {
+fn read_palette(stored: Option<&Tag>) -> Result<Vec<BedrockBlock>, McStructureReadError> {
     let path = "structure.palette.default.block_palette";
     let expected = "a list of blocks, each a `name` and its `states`";
-    let Some(Tag::List(list)) = default.entries.get("block_palette") else {
+    let Some(Tag::List(list)) = stored else {
         return Err(malformed(path, expected));
     };
     if list.items.len() > PALETTE_CAPACITY {
@@ -576,13 +676,17 @@ fn reorder(
 /// What `block_position_data` holds: block entities, and each other key with its voxel count.
 type PositionData = (Vec<StoredBlockEntity>, Vec<(String, usize)>);
 
-/// Each `block_entity_data` of `block_position_data`, at the voxel its key names, and each other
-/// key its entries hold, with how many hold it.
-fn position_data(data: Compound, dims: Dims) -> Result<PositionData, McStructureReadError> {
+/// Each `block_entity_data` of `block_position_data`'s `entries`, at the voxel its key names, and
+/// each other key its entries hold, with how many hold it.
+fn position_data(
+    entries: Vec<(String, Tag)>,
+    dims: Dims,
+) -> Result<PositionData, McStructureReadError> {
     let path = "structure.palette.default.block_position_data";
     let mut out = Vec::new();
     let mut others: IndexMap<String, usize> = IndexMap::new();
-    for (key, entry) in data.entries {
+    let mut keyed = HashSet::with_capacity(entries.len());
+    for (key, entry) in entries {
         let position = key
             .parse::<u64>()
             .ok()
@@ -606,6 +710,11 @@ fn position_data(data: Compound, dims: Dims) -> Result<PositionData, McStructure
                     "keyed by a voxel's index, in decimal as the game writes it",
                 )
             })?;
+        if !keyed.insert(position) {
+            return Err(McStructureReadError::StoredTwice {
+                path: format!("{path}.{key}"),
+            });
+        }
         let Tag::Compound(mut entry) = entry else {
             return Err(malformed(format!("{path}.{key}"), "a compound"));
         };

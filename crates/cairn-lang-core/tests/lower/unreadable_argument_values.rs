@@ -439,22 +439,26 @@ fn a_placement_past_i32_refuses_the_row_instead_of_saturating() {
     assert_eq!(origin(&floor, "b"), Some((0, 0, i32::MIN)));
 
     let origin_past = |reported: &str| {
-        format!(
-            "this placement's origin works out to {reported}, past the -2147483648 to \
-             2147483647 range a placement's origin is recorded in; shorten the `gap=` on this \
-             row or on a row it is placed relative to"
+        (
+            format!(
+                "this placement's origin works out to {reported}, past the -2147483648 to \
+                 2147483647 range a placement's origin is recorded in"
+            ),
+            "shorten the `gap=` on this row or on a row it is placed relative to",
         )
     };
     // The origin is in range and the body is not.
     let body_past = |reported: &str| {
-        format!(
-            "this placement's body reaches {reported}, past the -2147483648 to 2147483647 \
-             range a placement's cells are addressed in; shrink the body with its `def`'s \
-             `size=` or a roof's `overhang=`, or shorten the `gap=` on this row or on a row it \
-             is placed relative to"
+        (
+            format!(
+                "this placement's body reaches {reported}, past the -2147483648 to 2147483647 \
+                 range a placement's cells are addressed in"
+            ),
+            "shrink the body with its `def`'s `size=` or a roof's `overhang=`, or shorten the \
+             `gap=` on this row or on a row it is placed relative to",
         )
     };
-    for (row, primary) in [
+    for (row, (primary, repair)) in [
         ("east_of=a gap=2147483643", body_past("x=2147483648")),
         ("east_of=a gap=2147483644", body_past("x=2147483649")),
         ("east_of=a gap=2147483645", origin_past("x=2147483648")),
@@ -468,15 +472,22 @@ fn a_placement_past_i32_refuses_the_row_instead_of_saturating() {
             vec![("W_DEFERRED_MEMBER", primary.as_str())],
             "{row}",
         );
+        let notes: Vec<&str> = ir.diagnostics[0]
+            .notes
+            .iter()
+            .map(|note| note.message.as_str())
+            .collect();
+        assert_eq!(notes, [repair], "{row}");
     }
 }
 
 #[test]
 fn rows_past_the_range_are_not_stacked_on_one_coordinate() {
-    let ir = lowered(&site(
+    let source = site(
         "  place id=b use=box theme=t east_of=a gap=2147483647\n  \
          place id=c use=box theme=t east_of=b gap=wide\n",
-    ));
+    );
+    let ir = lowered(&source);
     assert_eq!(origin(&ir, "b"), None);
     assert_eq!(origin(&ir, "c"), None);
     assert_eq!(origin(&ir, "a"), Some((0, 0, 0)));
@@ -491,10 +502,31 @@ fn rows_past_the_range_are_not_stacked_on_one_coordinate() {
         "{:#?}",
         ir.diagnostics
     );
-    assert!(
-        ir.diagnostics[1].primary.contains("did not lower"),
-        "{:?}",
-        ir.diagnostics[1].primary,
+    let deferred = &ir.diagnostics[1];
+    let notes: Vec<(Option<&str>, &str)> = deferred
+        .notes
+        .iter()
+        .map(|note| {
+            let row = note.span.clone().map(|span| &source[span]);
+            (row, note.message.as_str())
+        })
+        .collect();
+    assert_eq!(
+        (
+            &source[deferred.span.clone()],
+            deferred.primary.as_str(),
+            notes
+        ),
+        (
+            "place id=c use=box theme=t east_of=b gap=wide",
+            "`east_of=b` names a place that did not lower, so this placement's origin cannot be \
+             resolved",
+            vec![(
+                Some("place id=b use=box theme=t east_of=a gap=2147483647"),
+                "`b` did not lower, and its own finding says why; this row is placed once `b` \
+                 lowers",
+            )],
+        ),
     );
     assert_eq!(ir.diagnostics[2].notes[0].message, NOT_PLACED);
 }

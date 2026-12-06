@@ -52,21 +52,13 @@ pub use paintings::{
     PaintingsError, SUPPORTED_PAINTINGS_SCHEMA,
 };
 pub use states::{
-    BedrockForm, CanonicalSpelling, DroppedState, EntityStates, SUPPORTED_SENSITIVITY_SCHEMA,
-    SUPPORTED_STATES_SCHEMA, SensitivityCatalog, SensitivityKind, StateMapIndex, StateRefusal,
-    StatesCatalog, StatesError, VersionStates,
+    BedrockForm, CanonicalSpelling, DroppedState, EntityStates, NoCanonicalSpelling,
+    SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, SensitivityCatalog, SensitivityKind,
+    StateMapIndex, StateRefusal, StatesCatalog, StatesError, VersionStates,
 };
 
 pub(crate) use respelled::{Respelled, respelled_at};
 
-/// Prepends `namespace` to a component entry that does not carry one.
-pub(crate) fn namespaced(namespace: &str, block: &str) -> String {
-    if block.contains(':') {
-        block.to_owned()
-    } else {
-        format!("{namespace}:{block}")
-    }
-}
 pub use materials::{
     MaterialEntry, MaterialsCatalog, MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA,
 };

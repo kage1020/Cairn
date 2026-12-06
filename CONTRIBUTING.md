@@ -71,7 +71,7 @@ cargo eval compare baseline.json proposal.json
 |---|---|
 | `crates/cairn-lang-core` | Lexer, parser, Intent IR, check passes, resolution, block-array lowering |
 | `crates/cairn-lang-nbt` | NBT codec — Java big-endian, Bedrock little-endian |
-| `crates/cairn-lang-formats` | Structure writers (`.nbt`, `.mcstructure`), registry packs, portability, and the build and `cairn info` report the front ends share |
+| `crates/cairn-lang-formats` | `.nbt` / `.litematic` / `.schem` / `.mcstructure` writers and readers, the importer, registry packs, portability, the build every front end runs, the `cairn info` report and the `cairn diff-blocks` run built on it, and the Java world a structure is installed into |
 | `crates/cairn-lang-redstone` | Logic IR, netlist, placement, routing, delay, legalization under the struct, simulated assertions |
 | `crates/cairn-lang-cli` | The `cairn` binary |
 | `crates/cairn-lang-lsp` | The `cairn-lsp` language server |

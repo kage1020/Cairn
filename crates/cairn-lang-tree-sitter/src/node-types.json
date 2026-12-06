@@ -843,7 +843,7 @@
         ]
       },
       "selector": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -931,7 +931,7 @@
         ]
       },
       "selector": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {

@@ -379,7 +379,7 @@ pub(super) fn pair(
     bodies: Vec<BuiltBody>,
 ) -> Vec<(Option<StructureBody<'_>>, Option<BuiltBody>)> {
     let units = structure.units;
-    if bodies.len() == 1 && !units.is_empty() {
+    if bodies.len() == 1 {
         let whole = match units {
             [unit] => StructureBody::one(unit),
             _ => StructureBody::laid(structure.stem, units),

@@ -20,6 +20,7 @@ mod line_positions;
 mod member_forms;
 mod nbt_literals;
 mod nesting_depth;
+mod non_member_keywords;
 mod parse_commands;
 mod parse_diagnostic;
 mod parse_refusal_positions;

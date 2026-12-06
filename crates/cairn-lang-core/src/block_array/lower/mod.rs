@@ -48,6 +48,7 @@ mod sizing;
 mod stair;
 mod stand;
 mod standing;
+mod strip;
 mod token_diag;
 mod trapdoor;
 mod turn;
@@ -65,7 +66,7 @@ use crate::ids::{PlaceId, SiteName, WalkwayScopeKey};
 use crate::intent::{DefIr, IntentModule, MemberRole, SiteIr, StructIr};
 use crate::resolve::{Resolution, ScopeResolution, place_scope_key, resolve};
 
-use super::args::diag_deferred_member_reason;
+use super::args::diag_deferred_member_noted;
 use super::material::TargetRegistry;
 use super::roof::{FLAT_BASE_ID, STAIR_BASE_ID};
 use super::{
@@ -73,12 +74,13 @@ use super::{
     Walkway,
 };
 
-use anchor::{GapOutcome, report_unread_gap, resolve_place_anchor};
+use anchor::{GapOutcome, prior_not_lowered, report_unread_gap, resolve_place_anchor};
 use body::{BodyDescriptor, BodyInputs, LoweredBody, lower_body_to_block_array};
 use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
 use overlap::report_placement_overlaps;
 use site_floor::PlacedBody;
+use strip::{sites_raising_errors, strip_findings};
 
 pub use without_target::{findings_under_guards, findings_without_target};
 
@@ -124,7 +126,7 @@ fn lower_to_block_array_within(
         // A `None` is diagnosed, unless its palette is one only a target's pack can size.
         if let Some(lowered) = lower_struct(s, scope, bodies, &mut diagnostics) {
             // First write wins on a duplicate name, as `resolution.scopes` bound the first body.
-            built.keep_first(lowered.array, lowered.members);
+            built.keep_first(lowered.array, lowered.members, lowered.overhang);
         }
     }
 
@@ -141,10 +143,13 @@ fn lower_to_block_array_within(
             &mut diagnostics,
         );
     }
-    let BuiltBodies {
-        mut structures,
-        members,
-    } = built;
+    let (mut structures, mut members, mut overhangs) =
+        (IndexMap::new(), IndexMap::new(), IndexMap::new());
+    for (key, body) in built.0 {
+        structures.insert(key.clone(), body.array);
+        members.insert(key.clone(), body.members);
+        overhangs.insert(key, body.overhang);
+    }
     report_placement_overlaps(&placed, &mut diagnostics);
     lower_connects(
         &ConnectInputs {
@@ -157,6 +162,12 @@ fn lower_to_block_array_within(
         &mut walkways,
         &mut diagnostics,
     );
+    if let Some(registry) = registry {
+        let raised = resolution.diagnostics.iter().chain(&diagnostics);
+        let in_error = sites_raising_errors(&intent.sites, raised);
+        let strips = strip_findings(&walkways, &placed, &structures, &in_error, registry);
+        diagnostics.extend(strips);
+    }
 
     // Report in source order; the sort is stable, so findings on one span keep pass order.
     sort_by_position(&mut diagnostics);
@@ -185,7 +196,8 @@ fn lower_to_block_array_within(
             registry,
             palette_capacity,
         );
-        let ripples = ripple::edit_ripples(&intent.edits, as_written, &lowered, &written);
+        let ripples =
+            ripple::edit_ripples(&intent.edits, as_written, &lowered, &written, &overhangs);
         lowered.diagnostics.extend(ripples);
         sort_by_position(&mut lowered.diagnostics);
     }
@@ -289,10 +301,7 @@ fn lower_site<'a>(
             diagnostics,
         );
         let Some(anchor) = anchor else {
-            diagnostics.push(diag_deferred_member_reason(
-                member,
-                "the prior place referenced by `east_of=`/`north_of=` did not lower, so this placement's origin cannot be resolved",
-            ));
+            diagnostics.push(prior_not_lowered(member, site));
             report_unread_gap(gap_unread, GapOutcome::NotPlaced, diagnostics);
             continue;
         };
@@ -306,7 +315,8 @@ fn lower_site<'a>(
         let origin = match anchor.origin(dims) {
             Ok(origin) => origin,
             Err(refusal) => {
-                diagnostics.push(diag_deferred_member_reason(member, &refusal.deferral()));
+                let (primary, repair) = refusal.deferral();
+                diagnostics.push(diag_deferred_member_noted(member, &primary, repair));
                 report_unread_gap(gap_unread, GapOutcome::NotPlaced, diagnostics);
                 continue;
             }
@@ -321,6 +331,7 @@ fn lower_site<'a>(
                 walls: lowered.walls,
                 cut: lowered.cut,
                 footprint: Footprint::of_size(def_size),
+                judged: lowered.judged,
                 placement: Placement {
                     site: placement_site,
                     place_id: placement_id,
@@ -334,25 +345,32 @@ fn lower_site<'a>(
                     dims,
                 },
             });
-        built.keep_first(lowered.array, lowered.members);
+        built.keep_first(lowered.array, lowered.members, lowered.overhang);
     }
 }
 
-/// The arrays the struct and place bodies lowered to, and the members that built each.
-#[derive(Default)]
-struct BuiltBodies {
-    structures: IndexMap<String, BlockArray>,
-    members: IndexMap<String, Vec<ResolvedMember>>,
+/// A struct or place body as lowering keeps it: its array, the members that built it, and how
+/// many cells the array reaches past each side of the `size=` footprint along x and z.
+struct BuiltBody {
+    array: BlockArray,
+    members: Vec<ResolvedMember>,
+    overhang: u32,
 }
+
+/// The struct and place bodies lowered, each under its scope key.
+#[derive(Default)]
+struct BuiltBodies(IndexMap<String, BuiltBody>);
 
 impl BuiltBodies {
     /// Keep `array` under its scope key, unless an earlier body holds the key.
-    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>) {
-        if self.structures.contains_key(&array.source_scope) {
-            return;
-        }
-        self.members.insert(array.source_scope.clone(), members);
-        self.structures.insert(array.source_scope.clone(), array);
+    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>, overhang: u32) {
+        self.0
+            .entry(array.source_scope.clone())
+            .or_insert(BuiltBody {
+                array,
+                members,
+                overhang,
+            });
     }
 }
 

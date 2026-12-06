@@ -110,7 +110,7 @@ pub(crate) fn run_lower(
 fn report_left_out(ir: &IntentModule) {
     let guarded = ir.guarded_members().len();
     if guarded > 0 {
-        eprintln!(
+        errln!(
             "note: no edition is pinned here, so the {guarded} {} under `@edition` guards {} \
              left out; `cairn lower --edition E` lowers the ones E's guards hold",
             if guarded == 1 { "member" } else { "members" },
@@ -119,7 +119,7 @@ fn report_left_out(ir: &IntentModule) {
     }
     let circuits = circuit_lines(ir).iter().filter(|line| line.is_ok()).count();
     if circuits > 0 {
-        eprintln!(
+        errln!(
             "note: no edition is pinned here, so the {} left out; `cairn lower --edition E` lays \
              the ones E builds",
             if circuits == 1 {
@@ -143,9 +143,10 @@ fn print_block_ir_ascii(block_ir: &BlockArrayIr) {
             array.dims.y,
             array.dims.z
         );
+        let glyphs = ascii_glyphs(array.palette.entries.len());
         outln!("  palette:");
         for (i, state) in array.palette.entries.iter().enumerate() {
-            let glyph = ascii_glyph(i);
+            let glyph = &glyphs[i];
             if state.properties.is_empty() {
                 outln!("    [{i:>3}] {glyph}  {}", state.id);
             } else {
@@ -172,31 +173,53 @@ fn print_block_ir_ascii(block_ir: &BlockArrayIr) {
         }
         for y in 0..array.dims.y {
             outln!("  y={y}");
-            print_y_slice(array, y);
+            print_y_slice(array, y, &glyphs);
         }
     }
 }
 
-const ASCII_ALPHABET: &[u8] = b"#abcdefghijklmnopqrstuvwxyz0123456789";
+/// The glyphs of the palette entries past air: every printable ASCII character but `.`, which is
+/// air's, `?` and the space, which would read as an unknown block and as no cell.
+const ASCII_ALPHABET: &[u8] =
+    b"#abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!\"$%&'()*+,-/:;<=>@[\\]^_`{|}~";
 
-/// `.` for air at index 0, then `#`, letters and digits; every entry past index 36 is `?`.
-fn ascii_glyph(palette_index: usize) -> char {
-    if palette_index == 0 {
-        return '.';
+/// The glyph of each of a palette's `entries`, all as wide as it takes to give each its own: `.`
+/// for air at index 0, then one character per entry from [`ASCII_ALPHABET`] while it has enough,
+/// and past that the entry's digits in the alphabet's base.
+fn ascii_glyphs(entries: usize) -> Vec<String> {
+    let base = ASCII_ALPHABET.len();
+    let mut width = 1;
+    let mut capacity = base;
+    while capacity < entries.saturating_sub(1) {
+        width += 1;
+        capacity = capacity.saturating_mul(base);
     }
-    ASCII_ALPHABET
-        .get(palette_index - 1)
-        .copied()
-        .map_or('?', char::from)
+    (0..entries)
+        .map(|index| {
+            if index == 0 {
+                return ".".repeat(width);
+            }
+            let mut digits = vec![0; width];
+            let mut code = index - 1;
+            for digit in digits.iter_mut().rev() {
+                *digit = ASCII_ALPHABET[code % base];
+                code /= base;
+            }
+            digits.into_iter().map(char::from).collect()
+        })
+        .collect()
 }
 
-fn print_y_slice(array: &BlockArray, y: u32) {
+fn print_y_slice(array: &BlockArray, y: u32, glyphs: &[String]) {
     for z in 0..array.dims.z {
-        let mut row = String::with_capacity(array.dims.x as usize);
+        let mut row = String::with_capacity(array.dims.x as usize * glyphs[0].len());
         for x in 0..array.dims.x {
             let i = array.dims.index(x, y, z).expect("in-range coordinate");
-            row.push(ascii_glyph(usize::from(array.voxels[i].0)));
+            row.push_str(&glyphs[usize::from(array.voxels[i].0)]);
         }
         outln!("    {row}");
     }
 }
+
+#[cfg(test)]
+mod tests;
