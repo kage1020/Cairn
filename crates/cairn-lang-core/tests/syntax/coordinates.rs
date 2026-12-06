@@ -86,6 +86,13 @@ fn a_list_of_integers_is_no_coordinate() {
 fn a_malformed_coordinate_is_refused_where_it_goes_wrong() {
     let spaced = "a coordinate triple is written with nothing between its components and the `,` \
                   joining them, as `4,3,2`";
+    let keyless = |written: &str| {
+        format!(
+            "a bare value or a `->` binding reads one integer, and `{written}` is a coordinate \
+             triple, which is a `key=` value: write it after the key that reads it, as \
+             `at={written}` or `from={written}`"
+        )
+    };
     for (member, message, col) in [
         ("fill from=1, 1, 1", spaced.to_owned(), 14),
         ("fill from=1 ,1,1", spaced.to_owned(), 15),
@@ -144,17 +151,32 @@ fn a_malformed_coordinate_is_refused_where_it_goes_wrong() {
             "unexpected `,` in value position".to_owned(),
             18,
         ),
-        (
-            "fill 1,1,1",
-            "unexpected `,` in value position".to_owned(),
-            9,
-        ),
-        (
-            "lever -> 1,1,1",
-            "unexpected `,` in value position".to_owned(),
-            13,
-        ),
+        ("fill 1,1,1", keyless("1,1,1"), 9),
+        ("fill from 1,2,3", keyless("1,2,3"), 14),
+        ("lever -> 1,1,1", keyless("1,1,1"), 13),
     ] {
         assert_eq!(member_refusal(member), (message, col), "{member:?}");
+    }
+}
+
+#[test]
+fn a_run_of_integers_that_is_no_coordinate_triple_keeps_the_plain_refusal() {
+    for (member, col) in [
+        ("fill 1,2", 9),
+        ("fill 1,2,3,4", 9),
+        ("fill 1,2,3,", 9),
+        ("fill 1,2,3.5", 9),
+        ("fill 1,-1,1", 9),
+        ("fill a,1,1", 9),
+        ("fill 1.5,1,1", 11),
+        ("fill 1 ,1,1", 10),
+        ("fill 1, 1, 1", 9),
+        ("fill 1,2 ,3", 9),
+    ] {
+        assert_eq!(
+            member_refusal(member),
+            ("unexpected `,` in value position".to_owned(), col),
+            "{member:?}"
+        );
     }
 }

@@ -80,8 +80,9 @@ pub trait TargetRegistry {
     }
 
     /// The nearest targetable versions of the pinned target's edition on either side of it that
-    /// declare `id`, asked only for an id the target does not declare; `None` when no other does,
-    /// or no version is pinned.
+    /// write `id`: they declare it, and their state map, where the registry keeps one, has a form
+    /// for it; asked only for an id the target does not declare, and `None` when none does, or no
+    /// version is pinned.
     fn declared_elsewhere(&self, id: &str) -> Option<DeclaredElsewhere> {
         let _ = id;
         None
@@ -505,11 +506,11 @@ pub struct UnknownId {
     /// Whether the author named the id or the pack's catalog did.
     pub origin: IdOrigin,
     /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
-    /// version of the edition declares the id, or the id is a block only the other edition has.
+    /// version of the edition writes the id, or the id is a block only the other edition has.
     pub suggestion: Option<String>,
     /// The ids this target declares for the same block, from the registry's alias table.
     pub aliases: Vec<String>,
-    /// The edition's versions nearest the target that do declare the id.
+    /// The edition's versions nearest the target that write the id.
     pub elsewhere: Option<DeclaredElsewhere>,
     /// Set when the id names a block only the other edition has.
     pub absent: Option<AbsentConcept>,
@@ -525,7 +526,7 @@ pub struct AbsentConcept {
     pub reason: String,
 }
 
-/// The versions of the pinned edition nearest the target that declare an id it does not, at
+/// The versions of the pinned edition nearest the target that write an id it does not declare, at
 /// least one of them (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredElsewhere {
@@ -533,7 +534,7 @@ pub struct DeclaredElsewhere {
     sides: Sides,
 }
 
-/// Which sides of the target a version declaring the id lies on.
+/// Which sides of the target a version writing the id lies on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Sides {
     /// Only before it: the last version that does.
@@ -546,7 +547,7 @@ pub(crate) enum Sides {
 
 impl DeclaredElsewhere {
     /// The answer for an id `until`, the last version before the target, and `since`, the first
-    /// after it, declare; `None` when neither does.
+    /// after it, write; `None` when neither does.
     #[must_use]
     pub fn new(edition: Edition, until: Option<String>, since: Option<String>) -> Option<Self> {
         let sides = match (until, since) {
@@ -564,7 +565,7 @@ impl DeclaredElsewhere {
         self.edition
     }
 
-    /// The last version before the target that declares the id.
+    /// The last version before the target that writes the id.
     #[must_use]
     pub fn until(&self) -> Option<&str> {
         match &self.sides {
@@ -573,7 +574,7 @@ impl DeclaredElsewhere {
         }
     }
 
-    /// The first version after the target that declares the id.
+    /// The first version after the target that writes the id.
     #[must_use]
     pub fn since(&self) -> Option<&str> {
         match &self.sides {
@@ -770,8 +771,8 @@ pub(crate) fn validated_id(
     if ids.contains(&state.id) {
         return Ok(state);
     }
-    // An id another version or the other edition declares is no typo, so it gets no nearest
-    // spelling; aliases answer it either way, and only an id neither declares can carry both.
+    // An id another version writes or the other edition declares is no typo, so it gets no
+    // nearest spelling; aliases answer it either way, and only an id neither has can carry both.
     let aliases = registry.aliases_for(&state.id);
     let elsewhere = registry.declared_elsewhere(&state.id);
     let absent = registry.absent_concept(&state.id);

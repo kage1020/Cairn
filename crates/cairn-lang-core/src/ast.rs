@@ -481,7 +481,7 @@ pub enum Statement {
     Generic {
         /// Leading command keyword (`floor`, `walls`, `door`, ...).
         keyword: String,
-        /// Optional bracketed selector immediately after the keyword.
+        /// The attributes of the brackets after the keyword, which read as one selector.
         #[serde(skip_serializing_if = "Option::is_none")]
         selector: Option<Vec<Arg>>,
         /// Bare values on the line in source order, wherever they sit (`size=2 x2`).
