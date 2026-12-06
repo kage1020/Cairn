@@ -2072,7 +2072,7 @@ fn defaults_pack_with(
     let dir = pack_dir();
     let names: String = tables
         .iter()
-        .map(|(name, _)| format!(r#", "{name}": "{name}.json""#))
+        .flat_map(|(name, _)| [", \"", name, "\": \"", name, ".json\""])
         .collect();
     write_full_pack(
         dir.path(),
