@@ -19,7 +19,7 @@ themes:
       wall:
         kind: Token
         value: wall.stone.cobble
-      floating_text:
+      signboard:
         kind: Token
         value: sign.oak
     selectors: []
@@ -31,7 +31,7 @@ themes:
       wall:
         kind: Token
         value: wall.stone.cobble
-      floating_text:
+      signboard:
         kind: Token
         value: sign.oak_wall
     selectors: []
@@ -75,7 +75,7 @@ structs:
         address: "window@front[0]"
         role:
           kind: Window
-        mat_slot: floating_text
+        mat_slot: signboard
         arguments:
           side:
             kind: Ident

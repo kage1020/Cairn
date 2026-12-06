@@ -93,7 +93,7 @@ struct keep size=11x9
 
   level id=floor2 y=5
     walls  id=upper class=outer mat_slot=wall height=4
-    window class=arrow_slit side=front repeat=3 step=2 y=2 size=1x2
+    window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
 
@@ -167,11 +167,12 @@ path, and `truth` and `always` are checked by running it, from rest, with every 
 plates stepped on. The OR here is two repeaters, one tick, and the two torches that carry the
 signal up to the door take two more, so the door opens three ticks after a step.
 
-**The edition difference is in the cell library, not the language.** The same logic becomes a
-`ComparatorAND` cell on Java and a `TorchAND` on Bedrock. A circuit that depends on
-quasi-connectivity or block-update order is a compile error, `E_NO_PORTABLE_IMPL`, rather than a
-silent footgun: an observer that watches the door the circuit opens, say, or on Java a driven piston
-a lever powers through the cell above it.
+**The edition difference is in the cell library, not the language.** This OR is a `RepeaterOR` on
+both editions, but an `and` becomes a `ComparatorAND` cell on Java and a `TorchAND` on Bedrock, as
+in [`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn). A circuit
+that depends on quasi-connectivity or block-update order is a compile error, `E_NO_PORTABLE_IMPL`,
+rather than a silent footgun: an observer that watches the door the circuit opens, say, or on Java
+a driven piston a lever powers through the cell above it.
 
 Read on: [Redstone](/spec/redstone/).
 
@@ -217,6 +218,6 @@ Read on: [Components, Editing, and Multi-building](/spec/components-editing-site
 |---|---|
 | Change part of a build without rewriting it | [Editing model §9.2](/spec/components-editing-sites#92-editing-model), as in `edit window[class=vent] set y=2` |
 | Know which Minecraft versions a file works on | [Versioning and Editions §10.5](/spec/versioning-editions#105-which-version-is-it-for-has-three-answers), the `cairn info` report |
-| Bring an existing schematic into Cairn (planned) | [Ecosystem Interop](/spec/ecosystem-interop/): transliterate, lift, voxel-diff |
+| Bring an existing schematic into Cairn | [Ecosystem Interop §12.2](/spec/ecosystem-interop/#122-reverse-direction-the-compiler-transliterates-an-llm-lifts): `cairn import` writes it as raw members, and `cairn diff-blocks` checks the walls, windows and themes an LLM lifts them into |
 | Try the other roof kinds | The `roof-shed`, `roof-hip`, and `roof-flat` [examples](/examples/) |
 | Look up a term | [Glossary](/spec/glossary/) |

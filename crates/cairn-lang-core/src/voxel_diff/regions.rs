@@ -159,9 +159,12 @@ pub struct Region {
     pub patch: Option<String>,
     #[serde(skip)]
     pub(super) fix: Option<Fix>,
-    /// The pair it lies in and the member its cause names, as indices.
+    /// The index of the pair it lies in.
     #[serde(skip)]
-    pub(super) culprit: Option<(usize, usize)>,
+    pub(super) pair: usize,
+    /// The member its cause names, as its index in the pair's built members.
+    #[serde(skip)]
+    pub(super) culprit: Option<usize>,
     /// The structure's state the most cells hold.
     #[serde(skip)]
     pub(super) sample: Option<BlockState>,
@@ -388,7 +391,8 @@ fn region(
         cause,
         patch: None,
         fix: None,
-        culprit: culprit.map(|m| (b, m)),
+        pair: b,
+        culprit,
         sample,
     }
 }
@@ -431,9 +435,9 @@ fn cause(
         .map(|(m, _)| *m);
     match (kind, most) {
         (RegionKind::Missing, Some(m)) => Found::ClearedBy(m),
-        (RegionKind::Missing, None) => match nearest(members, mat, from, to) {
-            Some(m) => Found::ShortOf(m),
-            None => Found::NoMember,
+        (RegionKind::Missing, None) => match nearest_building(members, mat, from, to) {
+            Some((distance, m)) if distance <= REACH => Found::ShortOf(m),
+            _ => Found::NoMember,
         },
         (_, Some(m)) => Found::BuiltBy(m),
         (_, None) if walkway => Found::Walkway,
@@ -441,8 +445,14 @@ fn cause(
     }
 }
 
-/// The member building `mat` that stands nearest the box `from..to`, within [`REACH`] of it.
-fn nearest(members: &[Owned], mat: &str, from: [u32; 3], to: [u32; 3]) -> Option<usize> {
+/// The member building `mat` that stands nearest the box `from..to`, the one written first of
+/// those as near, with how far it stands.
+pub(super) fn nearest_building(
+    members: &[Owned],
+    mat: &str,
+    from: [u32; 3],
+    to: [u32; 3],
+) -> Option<(u32, usize)> {
     let distance = |(x, y, z): Cell| {
         [x, y, z]
             .into_iter()
@@ -457,8 +467,8 @@ fn nearest(members: &[Owned], mat: &str, from: [u32; 3], to: [u32; 3]) -> Option
         .filter_map(|(m, member)| {
             let cells = &member.blocks.iter().find(|(id, _)| id == mat)?.1;
             let d = cells.iter().copied().map(distance).min()?;
-            (d <= REACH).then_some((d, member.span.start, m))
+            Some((d, member.span.start, m))
         })
         .min()
-        .map(|(_, _, m)| m)
+        .map(|(d, _, m)| (d, m))
 }

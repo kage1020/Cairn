@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use crate::check::parity::all_fixtures;
 use crate::common::{
-    Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries, examples_dir, folds_case,
-    nbt_body, snapshot, stderr_of,
+    BEDROCK_ONLY_THEME, Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries,
+    examples_dir, folds_case, nbt_body, snapshot, stderr_of,
 };
 
 struct Build {
@@ -745,9 +745,7 @@ const REFUSED: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         "a place naming the one theme variant the edition lacks",
-        "@cairn 2026.06\n\ntheme shop_bedrock:\n  slot floor -> @dark_oak_planks\n\n\
-         def hut size=4x4:\n  floor mat_slot=floor\n\n\
-         site s:\n  place id=home use=hut theme=shop_bedrock at=origin\n",
+        BEDROCK_ONLY_THEME,
         "java",
         "latest",
         "E_THEME_VARIANT_MISSING",

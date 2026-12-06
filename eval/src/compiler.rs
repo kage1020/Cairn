@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use cairn_lang_core::BlockState;
 use serde::Deserialize;
 use serde_json::Value;
 use thiserror::Error;
@@ -167,7 +168,7 @@ impl Cells {
                 .palette
                 .iter()
                 .map(|entry| {
-                    (entry.id != "minecraft:air").then(|| {
+                    (!BlockState::AIR_IDS.contains(&entry.id.as_str())).then(|| {
                         let properties: Vec<String> = entry
                             .properties
                             .iter()

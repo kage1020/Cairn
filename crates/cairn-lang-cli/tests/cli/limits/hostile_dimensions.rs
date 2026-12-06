@@ -513,7 +513,7 @@ fn a_body_past_i32_fails_the_build_it_is_part_of() {
 #[test]
 fn a_detour_searched_along_the_edge_of_i32_answers_rather_than_panics() {
     // `a` must stand below the walk plane, or its cells stretch the search past the router's
-    // area cap.
+    // area cap. The strip bridges air, so its block must not fall, or the pinned `check` warns.
     let detour = |gap: &str| {
         source(&format!(
             "def pad size=3x3:\n\
@@ -528,7 +528,7 @@ fn a_detour_searched_along_the_edge_of_i32_answers_rather_than_panics() {
              \x20\x20place id=a use=pad         theme=t at=origin\n\
              \x20\x20place id=b use=floored_hut theme=t east_of=a gap={gap}\n\
              \x20\x20place id=c use=floored_hut theme=t north_of=b gap=2\n\
-             \x20\x20connect b.east to c.west path=@gravel\n"
+             \x20\x20connect b.east to c.west path=@cobblestone\n"
         ))
     };
     let tmp = TempDir::new().expect("tempdir");

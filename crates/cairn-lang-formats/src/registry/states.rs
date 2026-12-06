@@ -4,6 +4,7 @@
 //! "Folding the `(edition, version)` matrix").
 
 use std::collections::{HashMap, HashSet};
+use std::slice;
 
 use cairn_lang_core::block_array::BlockState;
 use indexmap::IndexMap;
@@ -820,40 +821,64 @@ impl<'a> VersionStates<'a> {
     where
         'a: 's,
     {
-        if self.reads_as_own(id, given) {
-            return vec![id];
-        }
         let mut ids: Vec<&'s str> = Vec::new();
-        for (java, at) in self.map.onto.get(id).map_or(&[][..], Vec::as_slice) {
-            if self.index.families[*at].takes(given) && !ids.contains(&java.as_str()) {
+        for (java, _) in self.read_as(id, given) {
+            if !ids.contains(&java) {
                 ids.push(java);
             }
         }
         ids
     }
 
-    /// The canonical state of each block [`Self::java_ids`] reads `id` with the states `given` as:
-    /// `given` for its own Java block, else `given` filled in as the family of each Java block
-    /// mapped onto `id` fills it, `None` where that family leaves a property open.
+    /// The canonical states of each block [`Self::java_ids`] reads `id` with the states `given`
+    /// as: `given` for its own Java block, else `given` with each state it leaves out at the Java
+    /// default where the block's family holds it, else at each value the family holds.
     #[must_use]
     pub fn canonical_states<'s>(
         &self,
         id: &'s str,
         given: &IndexMap<String, String>,
-    ) -> Vec<(&'s str, Option<IndexMap<String, String>>)>
+    ) -> Vec<(&'s str, IndexMap<String, String>)>
+    where
+        'a: 's,
+    {
+        let mut states = Vec::new();
+        for (java, family) in self.read_as(id, given) {
+            match family {
+                Some(family) => states.extend(
+                    family
+                        .whole_states(given)
+                        .into_iter()
+                        .map(|whole| (java, whole)),
+                ),
+                None => states.push((java, given.clone())),
+            }
+        }
+        states
+    }
+
+    /// Each Java block `id` with the states `given` is read as here, with the family that maps it
+    /// onto `id`, or no family where `id` reads as its own Java block.
+    fn read_as<'s>(
+        &self,
+        id: &'s str,
+        given: &IndexMap<String, String>,
+    ) -> Vec<(&'s str, Option<&'a Family>)>
     where
         'a: 's,
     {
         if self.reads_as_own(id, given) {
-            return vec![(id, Some(given.clone()))];
+            return vec![(id, None)];
         }
+        let index: &'a StateMapIndex = self.index;
         self.map
             .onto
             .get(id)
             .map_or(&[][..], Vec::as_slice)
             .iter()
-            .filter(|(_, at)| self.index.families[*at].takes(given))
-            .map(|(java, at)| (java.as_str(), self.index.families[*at].filled(given)))
+            .map(|(java, at)| (java.as_str(), &index.families[*at]))
+            .filter(|(_, family)| family.takes(given))
+            .map(|(java, family)| (java, Some(family)))
             .collect()
     }
 
@@ -1513,22 +1538,35 @@ impl Family {
             .all(|(key, value)| self.java.get(key).is_some_and(|held| held.contains(value)))
     }
 
-    /// The whole state `given`, part of one it takes, names: each other property at the Java
-    /// default where the family holds it, else at the one value it holds; `None` when it holds
-    /// several values of one and not the default.
+    /// The whole state `given`, part of one it takes, names, or `None` when the family leaves a
+    /// property open.
     fn filled(&self, given: &IndexMap<String, String>) -> Option<IndexMap<String, String>> {
-        self.java
-            .iter()
-            .map(|(key, held)| {
-                let value = match (given.get(key), &self.defaults[key]) {
-                    (Some(value), _) => value,
-                    (None, default) if held.contains(default) => default,
-                    (None, _) if held.len() == 1 => &held[0],
-                    (None, _) => return None,
-                };
-                Some((key.clone(), value.clone()))
-            })
-            .collect()
+        let mut whole = self.whole_states(given);
+        (whole.len() == 1).then(|| whole.remove(0))
+    }
+
+    /// Each whole state `given`, part of one it takes, may name: each other property at the Java
+    /// default where the family holds it, else at each value it holds.
+    fn whole_states(&self, given: &IndexMap<String, String>) -> Vec<IndexMap<String, String>> {
+        let mut whole = vec![IndexMap::new()];
+        for (key, held) in &self.java {
+            let values = match (given.get(key), &self.defaults[key]) {
+                (Some(value), _) => slice::from_ref(value),
+                (None, default) if held.contains(default) => slice::from_ref(default),
+                (None, _) => held.as_slice(),
+            };
+            whole = whole
+                .into_iter()
+                .flat_map(|state| {
+                    values.iter().map(move |value| {
+                        let mut state = state.clone();
+                        state.insert(key.clone(), value.clone());
+                        state
+                    })
+                })
+                .collect();
+        }
+        whole
     }
 }
 

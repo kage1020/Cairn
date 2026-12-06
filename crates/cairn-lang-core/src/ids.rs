@@ -569,7 +569,7 @@ pub struct WalkwayScopeKeyParts<'a> {
 ///
 /// Denies unknown fields itself: serde does not cascade the attribute from [`crate::lock`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a mapping with `place` and `port`")]
 pub struct WalkwayEndpoint {
     /// `place id=` value.
     pub place: PlaceId,

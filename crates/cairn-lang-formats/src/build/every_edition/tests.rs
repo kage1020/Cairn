@@ -70,6 +70,21 @@ fn a_line_each_edition_refuses_with_its_own_code_reports_each_editions_error() {
 }
 
 #[test]
+fn a_spawn_each_edition_refuses_with_its_own_code_reports_each_editions_error() {
+    let source = trophy("").replace(
+        "item_display id=a at=1,1,1",
+        "spawn at=1,1,1 type=text_display facing=sideways",
+    );
+    assert_eq!(
+        refused(&source, CircuitStage::Laid),
+        [
+            ("E_INVALID_MEMBER", 8, raised_for("java")),
+            ("E_PARITY_UNSUPPORTED", 8, raised_for("bedrock")),
+        ],
+    );
+}
+
+#[test]
 fn a_source_each_edition_refuses_at_its_own_line_reports_each_editions_circuit_error() {
     assert_eq!(
         refused(DISPENSER, CircuitStage::Laid),

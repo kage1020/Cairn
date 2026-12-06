@@ -3,8 +3,9 @@
 //! A body's `requires` lines leave the body, lifted onto the `def` or `theme` that carries them.
 
 use crate::ast::{
-    Arg, DottedRef, Expr, Header, Item, MemberRequires, Module, NamedOperand, RawRequirement,
-    RawVersion, Statement, ThemeRule, TruthRow, Value, ValueKind,
+    Arg, AssertKind, BodyLevel, DottedRef, Expr, Header, Item, ItemKind, MemberRequires, Module,
+    NamedOperand, NonMemberKeyword, RawRequirement, RawVersion, Statement, ThemeRule, TruthRow,
+    Value, ValueKind,
 };
 use crate::calver::future_version_note;
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
@@ -24,7 +25,19 @@ mod edit;
 pub use edit::{EDIT, SET};
 
 /// The word that introduces a version floor, after `@` or at the start of a body line.
-const REQUIRES: &str = "requires";
+const REQUIRES: &str = NonMemberKeyword::Requires.keyword();
+
+/// The word that opens a `logic` line.
+const LOGIC: &str = NonMemberKeyword::Logic.keyword();
+
+/// The word that opens an `assert` line.
+const ASSERT: &str = NonMemberKeyword::Assert.keyword();
+
+/// The word between an `always` property's two signals.
+const EVENTUALLY: &str = "eventually";
+
+/// The word before an `always` property's bound.
+const WITHIN: &str = "within";
 
 /// The word after `@` that opens an edition guard inside a body.
 const EDITION: &str = "edition";
@@ -74,72 +87,73 @@ fn quoted(names: &[&str], suffix: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether the body being parsed may carry `requires version>=X` lines, and what to say when it
-/// may not. A refusing body refuses only a line that reads as a floor.
+/// Where the body being parsed stands, which decides whether it may carry a `requires
+/// version>=X` floor and what to say when it may not. A refusing body refuses only a line that
+/// reads as a floor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RequiresPolicy {
-    /// A `def` or `theme` body: lift the line onto the item, whatever follows the word.
-    Accepted,
-    /// A `struct` or `site` body, whose floor is the file's `@requires`.
-    NotAPart,
-    /// A member's indented children inside a `def`; the repair is one dedent.
-    MemberOfAPart,
-    /// A member's indented children inside a `struct` or `site`.
-    MemberOfTheBuild,
-    /// The lines under an `@edition` guard inside a `def`.
-    GuardOfAPart,
-    /// The lines under an `@edition` guard inside a `struct` or `site`.
-    GuardOfTheBuild,
+struct RequiresPolicy {
+    kind: ItemKind,
+    level: BodyLevel,
 }
 
 impl RequiresPolicy {
-    /// The refusal for a floor written where this policy holds, or `None` where one may stand.
-    fn refusal(self) -> Option<&'static str> {
-        match self {
-            Self::Accepted => None,
-            Self::NotAPart => Some(
-                "a `struct` or a `site` may not declare `requires version>=X`: it is the build \
-                 rather than a part of one, so the floor on it is the whole file's and is \
-                 written `@requires version>=X` at the top of the file",
-            ),
-            Self::MemberOfAPart => Some(
-                "a member may not declare `requires version>=X`: the floor belongs to the whole \
-                 part, so it goes at the `def` body's own level",
-            ),
-            Self::MemberOfTheBuild => Some(
-                "a member may not declare `requires version>=X`, and neither may the `struct` \
-                 or `site` it is in: that is the build rather than a part of one, so the floor \
-                 is the whole file's and is written `@requires version>=X` at the top of the file",
-            ),
-            Self::GuardOfAPart => Some(
-                "an `@edition` guard may not hold `requires version>=X`: the floor belongs to the \
-                 whole part on every edition, so it goes at the `def` body's own level",
-            ),
-            Self::GuardOfTheBuild => Some(
-                "an `@edition` guard may not hold `requires version>=X`, and neither may the \
-                 `struct` or `site` it is in: the floor is the whole file's and is written \
-                 `@requires version>=X` at the top of the file",
-            ),
+    /// The policy of the body of an item of `kind`, at its own level.
+    const fn of(kind: ItemKind) -> Self {
+        Self {
+            kind,
+            level: BodyLevel::Own,
         }
     }
 
-    /// The policy for the indented children of a member in this body.
-    fn for_children(self) -> Self {
-        match self {
-            Self::Accepted | Self::MemberOfAPart | Self::GuardOfAPart => Self::MemberOfAPart,
-            Self::NotAPart | Self::MemberOfTheBuild | Self::GuardOfTheBuild => {
-                Self::MemberOfTheBuild
+    /// The refusal for a floor written where this policy holds, or `None` where one may stand.
+    const fn refusal(self) -> Option<&'static str> {
+        if NonMemberKeyword::Requires.stands_in(self.kind, self.level) {
+            return None;
+        }
+        let part = matches!(self.kind, ItemKind::Def | ItemKind::Theme);
+        Some(match (self.level, part) {
+            (BodyLevel::Own, _) => {
+                "a `struct` or a `site` may not declare `requires version>=X`: it is the build \
+                 rather than a part of one, so the floor on it is the whole file's and is \
+                 written `@requires version>=X` at the top of the file"
             }
+            (BodyLevel::UnderMember, true) => {
+                "a member may not declare `requires version>=X`: the floor belongs to the whole \
+                 part, so it goes at the `def` body's own level"
+            }
+            (BodyLevel::UnderMember, false) => {
+                "a member may not declare `requires version>=X`, and neither may the `struct` \
+                 or `site` it is in: that is the build rather than a part of one, so the floor \
+                 is the whole file's and is written `@requires version>=X` at the top of the file"
+            }
+            (BodyLevel::UnderGuard, true) => {
+                "an `@edition` guard may not hold `requires version>=X`: the floor belongs to the \
+                 whole part on every edition, so it goes at the `def` body's own level"
+            }
+            (BodyLevel::UnderGuard, false) => {
+                "an `@edition` guard may not hold `requires version>=X`, and neither may the \
+                 `struct` or `site` it is in: the floor is the whole file's and is written \
+                 `@requires version>=X` at the top of the file"
+            }
+        })
+    }
+
+    /// The policy for the indented children of a member in this body.
+    const fn for_children(self) -> Self {
+        Self {
+            level: match self.level {
+                BodyLevel::UnderGuard => BodyLevel::UnderGuard,
+                BodyLevel::Own | BodyLevel::UnderMember => BodyLevel::UnderMember,
+            },
+            ..self
         }
     }
 
     /// The policy for the lines under an `@edition` guard in this body.
-    fn for_guard(self) -> Self {
-        match self {
-            Self::Accepted | Self::MemberOfAPart | Self::GuardOfAPart => Self::GuardOfAPart,
-            Self::NotAPart | Self::MemberOfTheBuild | Self::GuardOfTheBuild => {
-                Self::GuardOfTheBuild
-            }
+    const fn for_guard(self) -> Self {
+        Self {
+            level: BodyLevel::UnderGuard,
+            ..self
         }
     }
 }
@@ -149,7 +163,7 @@ const FILE_DIRECTIVES: [&str; 3] = ["cairn", REQUIRES, "intended_targets"];
 
 /// The refusal for `@name` written inside a body whose policy is `policy`.
 fn not_a_guard(name: &str, policy: RequiresPolicy) -> String {
-    if name == REQUIRES && policy == RequiresPolicy::Accepted {
+    if name == REQUIRES && policy.refusal().is_none() {
         "a `def` or `theme` body's floor is written `requires version>=X`, without the `@`: \
          inside a body, `@` opens only an `@edition` guard"
             .into()
@@ -271,7 +285,10 @@ fn raw_value_lines(tokens: &[Token]) -> Vec<NonZeroU32> {
                 }
                 headers_only &= depth == 0 && matches!(kind, TokenKind::At);
                 if depth == 0 {
-                    in_part = is_ident_in(Some(kind), &["def", "theme"]);
+                    in_part = ItemKind::ALL.into_iter().any(|item| {
+                        NonMemberKeyword::Requires.stands_in(item, BodyLevel::Own)
+                            && is_ident_in(Some(kind), &[item.keyword()])
+                    });
                 }
             }
         }
@@ -543,7 +560,7 @@ impl<'a> Parser<'a> {
             self.advance();
             let mut rules = Vec::new();
             while !self.peek_is(&TokenKind::Dedent) && !self.at_eof() {
-                if let Some(line) = self.requires_line_here(RequiresPolicy::Accepted)? {
+                if let Some(line) = self.requires_line_here(RequiresPolicy::of(ItemKind::Theme))? {
                     requires.push(line);
                     continue;
                 }
@@ -556,7 +573,7 @@ impl<'a> Parser<'a> {
                         message: if name == EDITION {
                             GUARD_IN_A_THEME.into()
                         } else {
-                            not_a_guard(&name, RequiresPolicy::Accepted)
+                            not_a_guard(&name, RequiresPolicy::of(ItemKind::Theme))
                         },
                     });
                 }
@@ -641,7 +658,8 @@ impl<'a> Parser<'a> {
         let (args, positional) = self.parse_line_tail(None)?;
         self.consume_header_colon("def", &positional)?;
         self.expect_newline()?;
-        let (requires, body) = self.parse_optional_command_body(RequiresPolicy::Accepted)?;
+        let (requires, body) =
+            self.parse_optional_command_body(RequiresPolicy::of(ItemKind::Def))?;
         let span = start_byte..self.last_content_byte();
         Ok(Item::Def {
             name,
@@ -660,7 +678,7 @@ impl<'a> Parser<'a> {
             self.parse_line_tail(Some(("a `site` header", HEADER_WITHOUT_ARGUMENTS)))?;
         self.consume_header_colon("site", &positional)?;
         self.expect_newline()?;
-        let (_, body) = self.parse_optional_command_body(RequiresPolicy::NotAPart)?;
+        let (_, body) = self.parse_optional_command_body(RequiresPolicy::of(ItemKind::Site))?;
         let span = start_byte..self.last_content_byte();
         Ok(Item::Site {
             name,
@@ -676,7 +694,7 @@ impl<'a> Parser<'a> {
         let (args, positional) = self.parse_line_tail(None)?;
         self.consume_header_colon("struct", &positional)?;
         self.expect_newline()?;
-        let (_, body) = self.parse_optional_command_body(RequiresPolicy::NotAPart)?;
+        let (_, body) = self.parse_optional_command_body(RequiresPolicy::of(ItemKind::Struct))?;
         let span = start_byte..self.last_content_byte();
         Ok(Item::Struct {
             name,
@@ -807,8 +825,8 @@ impl<'a> Parser<'a> {
         let start_byte = self.current_byte();
         let keyword = self.expect_ident()?;
         match keyword.as_str() {
-            "logic" => return self.parse_logic_command(start_byte),
-            "assert" => return self.parse_assert_command(start_byte),
+            LOGIC => return self.parse_logic_command(start_byte),
+            ASSERT => return self.parse_assert_command(start_byte),
             _ => {}
         }
         let selector = if self.peek_is(&TokenKind::LBracket) {
@@ -961,14 +979,19 @@ impl<'a> Parser<'a> {
         // A misspelt form is wrong in the word after `assert`, so point there.
         let position = self.position();
         let head = self.expect_ident()?;
-        match head.as_str() {
-            "truth" => self.parse_assert_truth(start_byte),
-            "always" => self.parse_assert_always(start_byte),
-            "latency" => self.parse_assert_latency(start_byte),
-            other => Err(ParseError::Syntax {
+        match AssertKind::ALL
+            .into_iter()
+            .find(|kind| kind.keyword() == head)
+        {
+            Some(AssertKind::Truth) => self.parse_assert_truth(start_byte),
+            Some(AssertKind::Always) => self.parse_assert_always(start_byte),
+            Some(AssertKind::Latency) => self.parse_assert_latency(start_byte),
+            None => Err(ParseError::Syntax {
                 position,
                 message: format!(
-                    "expected `truth`, `always` or `latency` after `assert`, got `{other}`"
+                    "expected {} after `assert`, got `{head}`",
+                    or_list(&AssertKind::ALL.map(|kind| format!("`{}`", kind.keyword())))
+                        .unwrap_or_default()
                 ),
             }),
         }
@@ -1080,7 +1103,7 @@ impl<'a> Parser<'a> {
         let antecedent = self.parse_dotted_ref()?;
         self.expect(&TokenKind::Arrow)?;
         let eventually_pos = self.position();
-        if !self.match_keyword("eventually") {
+        if !self.match_keyword(EVENTUALLY) {
             return Err(ParseError::Syntax {
                 position: eventually_pos,
                 message: "expected `eventually` after `->` in always(...)".into(),
@@ -1088,7 +1111,7 @@ impl<'a> Parser<'a> {
         }
         let consequent = self.parse_dotted_ref()?;
         let within_pos = self.position();
-        if !self.match_keyword("within") {
+        if !self.match_keyword(WITHIN) {
             return Err(ParseError::Syntax {
                 position: within_pos,
                 message: "expected `within N` in always(...)".into(),

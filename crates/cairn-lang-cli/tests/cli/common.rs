@@ -76,6 +76,21 @@ pub const STONEBRICK_UNDER_THREE_FLOORS: &str = concat!(
     "  place id=a use=cottage theme=t at=origin\n",
 );
 
+/// A `place` naming `shop_bedrock`, a theme for Bedrock alone that line 3 declares and no Java pin
+/// binds.
+pub const BEDROCK_ONLY_THEME: &str = concat!(
+    "@cairn 2026.06\n",
+    "\n",
+    "theme shop_bedrock:\n",
+    "  slot floor -> @dark_oak_planks\n",
+    "\n",
+    "def hut size=4x4:\n",
+    "  floor mat_slot=floor\n",
+    "\n",
+    "site s:\n",
+    "  place id=home use=hut theme=shop_bedrock at=origin\n",
+);
+
 /// The repository's `examples/` directory.
 pub fn examples_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

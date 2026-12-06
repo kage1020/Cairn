@@ -24,7 +24,7 @@ items:
           kind: Token
           value: wall.stone.cobble
       - kind: Slot
-        slot: floating_text
+        slot: signboard
         value:
           kind: Token
           value: sign.oak
@@ -42,7 +42,7 @@ items:
           kind: Token
           value: wall.stone.cobble
       - kind: Slot
-        slot: floating_text
+        slot: signboard
         value:
           kind: Token
           value: sign.oak_wall
@@ -117,7 +117,7 @@ items:
           - key: mat_slot
             value:
               kind: Ident
-              value: floating_text
+              value: signboard
       - kind: EditionGuard
         edition: java
         children:

@@ -55,6 +55,21 @@ fn the_program_is_the_last_block_marked_cairn() {
 }
 
 #[test]
+fn each_line_of_an_indented_block_loses_up_to_the_fences_indentation() {
+    let listed = "Here is the build:\n\n1. The hut:\n\n   ```cairn\n   @cairn 2026.06\n\n   \
+                  struct hut size=5x5\n     walls mat_slot=wall height=3\n   ```\n";
+    assert_eq!(
+        extract_program(listed).as_deref(),
+        Some("@cairn 2026.06\n\nstruct hut size=5x5\n  walls mat_slot=wall height=3\n")
+    );
+    let shallower = "    ```crn\nstruct a size=3x3\n  floor mat_slot=f\n      walls\n    ```\n";
+    assert_eq!(
+        extract_program(shallower).as_deref(),
+        Some("struct a size=3x3\nfloor mat_slot=f\n  walls\n")
+    );
+}
+
+#[test]
 fn a_reply_with_no_closed_block_marked_cairn_has_no_program() {
     assert_eq!(extract_program("```\nstruct a size=3x3\n```\n"), None);
     assert_eq!(extract_program("```cairn\nstruct a size=3x3\n"), None);

@@ -202,16 +202,15 @@ pub(super) fn hang_doors(
     });
 }
 
-/// The members of `hung` that hold one of their door's two cells, a later opening having taken
-/// the other.
-pub(super) fn split_doors(hung: &[HungDoor], canvas: &Canvas) -> Vec<u32> {
+/// The members of `hung` that hold `held` of their door's two cells on `canvas`.
+pub(super) fn doors_holding(hung: &[HungDoor], held: usize, canvas: &Canvas) -> Vec<u32> {
     hung.iter()
         .filter(|door| {
             door.cells()
                 .into_iter()
                 .filter(|&(_, pos)| canvas.owner_at(pos) == Some(door.member))
                 .count()
-                == 1
+                == held
         })
         .map(|door| door.member)
         .collect()
