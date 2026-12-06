@@ -193,7 +193,9 @@ edit door[id=entry]                   set side=front at=center
 
 **The line.** An edit is a top-level line, `edit TARGET set key=value …`, with at least one
 `key=value` after `set`. It may stand anywhere among the items, before or after the bodies it
-changes. Its target takes one of two forms:
+changes. No body reads one, so an `edit` that opens a line of a `struct`, `def` or `site` body, at
+any depth, or a row of a `theme`, is `E_PARSE` at its `edit`, whatever follows it. Its target takes
+one of two forms:
 
 - A **selector**: a member keyword and its attributes in brackets, in the grammar of a `theme`'s
   selector rows ([Materials and Themes

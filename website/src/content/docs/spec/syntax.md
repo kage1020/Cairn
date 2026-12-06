@@ -357,6 +357,11 @@ redstone synthesis resolves the signals it names (`E_LOGIC_UNBOUND_SIGNAL`). A l
 counted along the laid circuit, and `truth` and `always` are checked by running it ([Redstone
 §14.7](/spec/redstone/#147-verification)).
 
+An `edit` line is not a member either, and no body reads one. It is a top-level line, so an `edit`
+that opens a line of a `struct`, `def` or `site` body, at any depth, or a row of a `theme`, is
+`E_PARSE` at its `edit` ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)).
+
 **Top-level names are scoped per kind.** `theme` / `def` / `struct` / `site` are four namespaces, so
 one name may appear once in each. Declaring it twice within one kind is `E_DUPLICATE_ITEM`. For
 `theme` / `def` / `struct` the name is what binds, so the first declaration resolves and the repeat
@@ -430,6 +435,16 @@ under it ([§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-
 Wall selectors are `front` (+z), `back`, `left`, and `right`. `offset` runs along the wall, and `y`
 is measured from the floor (`y = 0`). Inside faces are prefixed: `inside.front`. Blocks, block
 entities, and entities all use one selector grammar.
+
+**Brackets on a member line.** A member line's `[selector]` holds attributes in the grammar of a
+`theme`'s selector rows and an `edit` line's selector ([Materials and Themes
+§7.1](/spec/materials-themes/#71-slots-as-dependency-injection)), so brackets may follow one another
+and read as one: `door[id=a][class=b]` is `door[id=a,class=b]`, and an actuator patch refuses that
+`class=` either way, as `E_INVALID_MEMBER` ([Redstone §14.2](/spec/redstone/#142-signal-binding)).
+Every `[` right after the keyword or after one of the selector's `]`, with a space before it or
+none, opens a bracket of the selector. A bracket of a selector holds attributes only, so
+`door[id=a] [1,2]` is `E_PARSE` at the `1`, and its fix puts the value after a key, as in
+`door[id=a] at=[1,2]`.
 
 **`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall. The
 `front` and `back` walls anchor at low `x`, `front` from the +z viewpoint and `back` mirrored along
