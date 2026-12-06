@@ -48,6 +48,13 @@ pub struct CommitFailure {
     source: io::Error,
 }
 
+impl CommitFailure {
+    /// The kind of error the system gave.
+    pub fn error_kind(&self) -> io::ErrorKind {
+        self.source.kind()
+    }
+}
+
 impl fmt::Display for CommitFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
@@ -83,6 +90,13 @@ pub struct StageFailure {
     step: StageStep,
     final_path: PathBuf,
     source: io::Error,
+}
+
+impl StageFailure {
+    /// The kind of error the system gave.
+    pub fn error_kind(&self) -> io::ErrorKind {
+        self.source.kind()
+    }
 }
 
 impl fmt::Display for StageFailure {
@@ -355,7 +369,7 @@ pub fn remove_scratch(tmp_path: &Path) -> bool {
 }
 
 /// [`remove_scratch`] for a staged file, which refuses the next run while it is left there.
-pub fn remove_staged(tmp_path: &Path) {
+fn remove_staged(tmp_path: &Path) {
     if remove_scratch(tmp_path) {
         fix_left_behind(tmp_path);
     }

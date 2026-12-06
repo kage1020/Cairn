@@ -18,8 +18,8 @@ use cairn_lang_formats::world::{
 use cairn_lang_formats::write_path::scratch_paths;
 
 use crate::cli::InstallArgs;
-use crate::folders::{make_folders, remove_folders};
-use crate::staging::{Kind, StagedSet, remove_staged};
+use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_folders};
+use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
 const REFUSED: u8 = 1;
@@ -265,7 +265,7 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
         }
         Ok(_) => true,
         Err(err) if is_absent(&err) => {
-            if let Some(blocked) = file_on_the_way(target) {
+            if let Some(blocked) = target.parent().and_then(entry_in_the_way) {
                 errln!(
                     "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and \
                      `{}` is a file, not the folder that path goes through",
@@ -304,22 +304,45 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             }
         }
     }
-    if let Err((entry, err)) = try_first_entry(target) {
-        errln!(
-            "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and `{}`, \
-             the first entry the install makes, cannot be made: {err}",
-            target.display(),
-            entry.display(),
-        );
-        if let Some(folder) = entry.parent() {
-            errln!(
-                "  fix: make `{}` writable, then install again",
-                folder.display()
-            );
-        }
+    if let Err(failed) = try_first_entry(target) {
+        report_first_entry(path, id, target, &failed);
         return None;
     }
     Some(replacing)
+}
+
+/// The refusal of `target`, whose first entry the checks could not make or remove again.
+fn report_first_entry(path: &Path, id: &StructureId, target: &Path, failed: &FirstEntry) {
+    let (entry, err, outcome) = match failed {
+        FirstEntry::Unmade(entry, err) => (entry, err, "cannot be made"),
+        FirstEntry::Unremoved(entry, err) => (entry, err, "was made but cannot be removed"),
+    };
+    errln!(
+        "error[E_WORLD_UNWRITABLE]: `{}` would install as `{id}`, at `{}`, and `{}`, the first \
+         entry the install makes, {outcome}: {err}",
+        path.display(),
+        target.display(),
+        entry.display(),
+    );
+    let folder = entry
+        .parent()
+        .expect("the first entry an install makes lies in the world's folder");
+    match failed {
+        FirstEntry::Unmade(..) => errln!("  fix: {}", unwritable_fix(folder, err.kind())),
+        FirstEntry::Unremoved(..) => errln!(
+            "  fix: remove `{}`, and make `{}` writable, then install again",
+            entry.display(),
+            folder.display(),
+        ),
+    }
+}
+
+/// Why the first entry an install makes on its way to a target fails the checks.
+enum FirstEntry {
+    /// The entry could not be made, with why.
+    Unmade(PathBuf, io::Error),
+    /// The entry was made but could not be removed again, and is left behind.
+    Unremoved(PathBuf, io::Error),
 }
 
 /// Makes, and removes again, the first entry the write makes on the way to `target`: the
@@ -327,40 +350,60 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
 ///
 /// # Errors
 ///
-/// The entry that could not be made, with why.
-fn try_first_entry(target: &Path) -> Result<(), (PathBuf, io::Error)> {
-    let outermost_missing = target
-        .parent()
-        .into_iter()
-        .flat_map(Path::ancestors)
-        .take_while(|ancestor| fs::symlink_metadata(ancestor).is_err())
-        .last();
-    if let Some(folder) = outermost_missing {
-        fs::create_dir(folder).map_err(|err| (folder.to_path_buf(), err))?;
-        let _ = fs::remove_dir(folder);
-    } else {
-        let [staged, _] = scratch_paths(target);
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged)
-            .map_err(|err| (staged.clone(), err))?;
-        remove_staged(&staged);
+/// The entry that could not be made, or that was made and could not be removed again.
+fn try_first_entry(target: &Path) -> Result<(), FirstEntry> {
+    let missing = target.parent().map(missing_folders).unwrap_or_default();
+    if let Some(&outermost) = missing.first() {
+        match fs::create_dir(outermost) {
+            Ok(()) => {}
+            // Made by another run since it was looked at, so not this run's to remove.
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists && outermost.is_dir() => {
+                return Ok(());
+            }
+            Err(err) => return Err(FirstEntry::Unmade(outermost.to_path_buf(), err)),
+        }
+        return match fs::remove_dir(outermost) {
+            // Not empty when another run has written into it since, which makes it theirs.
+            Err(err)
+                if !matches!(
+                    err.kind(),
+                    io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
+                ) =>
+            {
+                Err(FirstEntry::Unremoved(outermost.to_path_buf(), err))
+            }
+            _ => Ok(()),
+        };
     }
-    Ok(())
+    let [staged, _] = scratch_paths(target);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+        .map_err(|err| FirstEntry::Unmade(staged.clone(), err))?;
+    match fs::remove_file(&staged) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => {
+            Err(FirstEntry::Unremoved(staged, err))
+        }
+        _ => Ok(()),
+    }
 }
 
-/// The nearest existing ancestor of `target` when it is no folder, so that no folder can be made
-/// under it.
-fn file_on_the_way(target: &Path) -> Option<PathBuf> {
-    for ancestor in target.ancestors().skip(1) {
-        match fs::metadata(ancestor) {
-            Ok(meta) if meta.is_dir() => return None,
-            Ok(_) => return Some(ancestor.to_path_buf()),
-            Err(_) => {}
+/// How to let the install write into `folder`, after a write there failed with `kind`.
+fn unwritable_fix(folder: &Path, kind: io::ErrorKind) -> String {
+    let shown = folder.display();
+    match kind {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+            format!("free space on the disk that holds `{shown}`, then install again")
         }
+        io::ErrorKind::InvalidFilename => {
+            "install under a shorter id, since the file system refuses a name this long".to_owned()
+        }
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+            format!("make `{shown}` writable, then install again")
+        }
+        _ => format!("make `{shown}` writable, with room for the files, then install again"),
     }
-    None
 }
 
 /// The refusal of a path in the world that cannot be looked at.
@@ -508,19 +551,19 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             .parent()
             .map(|folder| make_folders(folder, &mut made))
         {
-            Some(Err(failure)) => Some(failure.to_string()),
+            Some(Err(failure)) => Some((failure.to_string(), failure.error_kind())),
             _ => staged
                 .stage(&plan.target, Kind::Structure, |file| {
                     file.write_all(&plan.bytes)
                 })
                 .err()
-                .map(|failure| failure.to_string()),
+                .map(|failure| (failure.to_string(), failure.error_kind())),
         };
-        if let Some(failure) = failure {
+        if let Some((failure, kind)) = failure {
             staged.discard();
             remove_folders(&made);
             errln!("error[E_WORLD_UNWRITABLE]: {failure}");
-            report_unwritable_fix(world);
+            errln!("  fix: {}", unwritable_fix(world, kind));
             return ExitCode::from(REFUSED);
         }
     }
@@ -540,18 +583,10 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
         Err(failure) => {
             remove_folders(&made);
             errln!("error[E_WORLD_UNWRITABLE]: {failure}");
-            report_unwritable_fix(world);
+            errln!("  fix: {}", unwritable_fix(world, failure.error_kind()));
             ExitCode::from(REFUSED)
         }
     }
-}
-
-/// The fix of a write into the world that failed.
-fn report_unwritable_fix(world: &Path) {
-    errln!(
-        "  fix: make `{}` writable, with room for the files, then install again",
-        world.display()
-    );
 }
 
 fn report_world(world: &Path, err: &LevelDatError) {

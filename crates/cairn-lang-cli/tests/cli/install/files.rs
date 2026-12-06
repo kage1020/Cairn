@@ -225,15 +225,44 @@ fn a_file_where_a_folder_goes_is_refused_by_a_dry_run_too() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_to_nothing_where_a_folder_goes_is_refused_by_a_dry_run_too() {
+    let (saves, structure, world) = world_and_cottage();
+    let generated = Path::new(&world).join("generated");
+    std::os::unix::fs::symlink("nowhere", saves.path().join(&generated)).expect("symlink");
+    for dry_run in [true, false] {
+        let mut args = vec![structure.as_str(), "--world", &world];
+        args.extend(dry_run.then_some("--dry-run"));
+        let run = saves.install(&args);
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error[E_WORLD_UNWRITABLE]: `1.20.4/cottage.nbt` would install as \
+                     `minecraft:cottage`, at `{}`, and `{}` is a file, not the folder that path \
+                     goes through\n  fix: move that file aside, or install under another id\n",
+                    structure_at(&world, "structures", "minecraft", &["cottage.nbt"]).display(),
+                    generated.display(),
+                )
+            ),
+            "{dry_run}"
+        );
+    }
+}
+
 /// Assert that installing `structure` into `world`, dry or not, is refused because the world
-/// does not let the install make `entry`, the first entry on the cottage's way, with `reason`.
-#[cfg(target_os = "linux")]
+/// does not let the install make `entry`, the first entry on the cottage's way, with `reason`,
+/// and that the refusal's fix is `fix`.
+#[cfg(unix)]
 fn assert_refused_by_a_dry_run_too(
     saves: &Saves,
-    structure: &str,
-    world: &str,
+    [structure, world]: [&str; 2],
     entry: &Path,
     reason: &std::io::Error,
+    fix: &str,
 ) {
     for dry_run in [true, false] {
         let mut args = vec![structure, "--world", world];
@@ -245,10 +274,9 @@ fn assert_refused_by_a_dry_run_too(
             format!(
                 "error[E_WORLD_UNWRITABLE]: `1.20.4/cottage.nbt` would install as \
                  `minecraft:cottage`, at `{}`, and `{}`, the first entry the install makes, \
-                 cannot be made: {reason}\n  fix: make `{}` writable, then install again\n",
+                 cannot be made: {reason}\n  fix: {fix}\n",
                 structure_at(world, "structures", "minecraft", &["cottage.nbt"]).display(),
                 entry.display(),
-                entry.parent().expect("in a folder").display(),
             ),
             "{dry_run}"
         );
@@ -264,7 +292,31 @@ fn a_folder_the_world_will_not_make_is_refused_by_a_dry_run_too() {
     std::os::unix::fs::symlink("/proc", saves.path().join(&generated)).expect("symlink");
     let entry = generated.join("minecraft");
     let reason = fs::create_dir(saves.path().join(&entry)).expect_err("refused");
-    assert_refused_by_a_dry_run_too(&saves, &structure, &world, &entry, &reason);
+    let fix = format!(
+        "make `{}` writable, with room for the files, then install again",
+        generated.display()
+    );
+    assert_refused_by_a_dry_run_too(&saves, [&structure, &world], &entry, &reason, &fix);
+}
+
+// Root may write into a folder whose mode refuses it, and Linux runs are covered through `/proc`.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_its_mode_will_not_let_take_an_entry_is_refused_by_a_dry_run_too() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (saves, structure, world) = world_and_cottage();
+    let generated = Path::new(&world).join("generated");
+    fs::create_dir(saves.path().join(&generated)).expect("mkdir");
+    let read_only = fs::Permissions::from_mode(0o555);
+    fs::set_permissions(saves.path().join(&generated), read_only).expect("chmod");
+    let entry = generated.join("minecraft");
+    let reason = fs::create_dir(saves.path().join(&entry)).expect_err("refused");
+    let fix = format!(
+        "make `{}` writable, then install again",
+        generated.display()
+    );
+    assert_refused_by_a_dry_run_too(&saves, [&structure, &world], &entry, &reason, &fix);
 }
 
 #[cfg(target_os = "linux")]
@@ -281,7 +333,62 @@ fn a_folder_that_will_not_take_the_file_is_refused_by_a_dry_run_too() {
         .create_new(true)
         .open(saves.path().join(&entry))
         .expect_err("refused");
-    assert_refused_by_a_dry_run_too(&saves, &structure, &world, &entry, &reason);
+    let fix = format!(
+        "make `{}` writable, with room for the files, then install again",
+        folder.display()
+    );
+    assert_refused_by_a_dry_run_too(&saves, [&structure, &world], &entry, &reason, &fix);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_name_the_file_system_will_not_take_is_refused_by_the_write_and_rolled_back() {
+    // Each name passes the checks, which make only the missing `generated` folder, and is
+    // refused as the write makes the entry the name is too long for.
+    let (saves, structure, world) = world_and_cottage();
+    // 255 bytes is the longest name the file systems Cairn is tested on take.
+    let long = "a".repeat(252);
+    let longer = "a".repeat(256);
+    let scratch = tempfile::TempDir::new().expect("scratch");
+    let nested = format!("{longer}/x");
+    for (name, refusal) in [
+        (long.as_str(), {
+            let target = structure_at(&world, "structures", "minecraft", &[&format!("{long}.nbt")]);
+            let reason = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(scratch.path().join(format!("{long}.nbt.tmp")))
+                .expect_err("too long");
+            format!(
+                "creating scratch file `{}.tmp` for structure file `{}`: {reason}",
+                target.display(),
+                target.display(),
+            )
+        }),
+        (nested.as_str(), {
+            let folder = structure_at(&world, "structures", "minecraft", &[&longer]);
+            let reason = fs::create_dir(scratch.path().join(&longer)).expect_err("too long");
+            format!("creating `{}`: {reason}", folder.display())
+        }),
+    ] {
+        let run = saves.install(&[&structure, "--world", &world, "--name", name]);
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error[E_WORLD_UNWRITABLE]: {refusal}\n  fix: install under a shorter id, \
+                     since the file system refuses a name this long\n"
+                )
+            ),
+            "{name}"
+        );
+        assert!(
+            !saves.path().join(&world).join("generated").exists(),
+            "the folders made for the write are taken back: {name}"
+        );
+    }
 }
 
 #[test]

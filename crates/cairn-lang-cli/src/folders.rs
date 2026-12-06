@@ -15,6 +15,16 @@ pub(crate) enum FolderFailure {
     Unmade(PathBuf, io::Error),
 }
 
+impl FolderFailure {
+    /// The kind of error the system gave, `NotADirectory` for an entry in the way.
+    pub(crate) fn error_kind(&self) -> io::ErrorKind {
+        match self {
+            Self::NotADirectory(_) => io::ErrorKind::NotADirectory,
+            Self::Unmade(_, err) => err.kind(),
+        }
+    }
+}
+
 impl fmt::Display for FolderFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -33,6 +43,23 @@ pub(crate) fn nearest_entry(path: &Path) -> Option<&Path> {
         .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
 }
 
+/// The nearest entry at or above `folder` that exists, when it is no directory, so that `folder`
+/// cannot be made; a symbolic link to nothing is one.
+pub(crate) fn entry_in_the_way(folder: &Path) -> Option<&Path> {
+    nearest_entry(folder).filter(|entry| !entry.is_dir())
+}
+
+/// `folder` and the folders above it that are missing, the outermost first.
+pub(crate) fn missing_folders(folder: &Path) -> Vec<&Path> {
+    let nearest = nearest_entry(folder);
+    let mut missing: Vec<&Path> = folder
+        .ancestors()
+        .take_while(|ancestor| Some(*ancestor) != nearest && !ancestor.as_os_str().is_empty())
+        .collect();
+    missing.reverse();
+    missing
+}
+
 /// Makes `folder` and the folders above it that are missing, adding each made to `made`, the
 /// outermost first.
 ///
@@ -40,17 +67,10 @@ pub(crate) fn nearest_entry(path: &Path) -> Option<&Path> {
 ///
 /// The entry in the way that is not a directory, or the folder that could not be made, with why.
 pub(crate) fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> Result<(), FolderFailure> {
-    let nearest = nearest_entry(folder);
-    if let Some(entry) = nearest
-        && !entry.is_dir()
-    {
+    if let Some(entry) = entry_in_the_way(folder) {
         return Err(FolderFailure::NotADirectory(entry.to_path_buf()));
     }
-    let missing: Vec<&Path> = folder
-        .ancestors()
-        .take_while(|ancestor| Some(*ancestor) != nearest && !ancestor.as_os_str().is_empty())
-        .collect();
-    for folder in missing.into_iter().rev() {
+    for folder in missing_folders(folder) {
         match fs::create_dir(folder) {
             Ok(()) => made.push(folder.to_path_buf()),
             // Made by another run since it was looked at, or a spelling such as `x/..` of one
