@@ -112,7 +112,7 @@ fn a_bad_truth_output_is_reported_at_the_output() {
 fn a_misspelled_assert_form_is_reported_at_the_form() {
     assert_eq!(
         refusal("struct s size=3x3\n  assert truht(a -> b) { 0 -> 1 }\n"),
-        "2:10: expected `truth`, `always` or `latency` after `assert`, got `truht`",
+        "2:10: expected `truth`, `always`, or `latency` after `assert`, got `truht`",
     );
 }
 
