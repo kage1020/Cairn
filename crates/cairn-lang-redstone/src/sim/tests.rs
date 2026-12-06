@@ -1,11 +1,15 @@
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::Face;
+use strum::IntoEnumIterator;
 
 use super::*;
+use crate::edition_netlist_ir::EditionCell;
 use crate::fixtures::{self, EXAMPLES, example};
+use crate::geometry::Rotation;
 use crate::legalize::{Built, built};
 use crate::part::RepeaterDelay;
 use crate::placement_ir::TileKind;
+use crate::tile::cell_template;
 
 fn v(x: i32, y: i32, z: i32) -> Voxel {
     Voxel::new(x, y, z)
@@ -207,6 +211,36 @@ fn a_torch_powers_the_block_over_it_whole() {
     assert_eq!(sim.power(v(2, 3, 5)), 0);
 }
 
+/// A torch turned off by dust whose source is far from it unpowers, on the tick it goes out, the
+/// dust two steps from it on a block beside the block over it.
+#[test]
+fn a_torch_turned_off_unpowers_dust_beside_the_block_over_it_on_its_tick() {
+    let mut parts = dust_row(0, 5, 5);
+    parts.extend([
+        (v(6, 1, 5), Part::Block),
+        (v(7, 1, 5), Part::Torch { facing: Face::East }),
+        (v(7, 2, 5), Part::Block),
+        (v(8, 1, 5), Part::Block),
+        (v(8, 2, 5), Part::Dust),
+    ]);
+    let mut sim = world(&parts, &[]);
+    let start = sim.now;
+    let state = |sim: &Sim| {
+        (
+            sim.now - start,
+            sim.is_on(v(7, 1, 5)),
+            sim.power(v(8, 2, 5)),
+        )
+    };
+    sim.set_input(v(0, 2, 5), 15);
+    let mut trace = vec![state(&sim)];
+    while !sim.is_settled() {
+        sim.step();
+        trace.push(state(&sim));
+    }
+    assert_eq!(trace, [(0, true, 15), (1, false, 0)]);
+}
+
 /// A torch whose dust runs back round into the block it hangs on turns itself off a tick after it
 /// lights, so the circuit never rests.
 #[test]
@@ -310,6 +344,18 @@ fn offer_every_component(sim: &mut Sim) {
     }
 }
 
+/// `sim` with every dust repowered and every component offered a tick the exhaustive way, from no
+/// power and nothing pending.
+fn exhaustive_twin(sim: &Sim) -> Sim {
+    let mut twin = sim.clone();
+    twin.power.fill(0);
+    twin.pending.fill(None);
+    twin.agenda.clear();
+    repower_everywhere(&mut twin);
+    offer_every_component(&mut twin);
+    twin
+}
+
 /// A part's power, light and output, and the tick it has pending.
 type PartState = (u8, bool, u8, Option<u32>);
 
@@ -360,9 +406,42 @@ fn tick_alongside(sim: &mut Sim, reference: &mut Sim, run: &str) {
     panic!("{run} comes to rest");
 }
 
-/// Each example's circuit, from rest through every combination of its pads switched on and back
-/// off, runs tick for tick as it does with every dust repowered and every component offered a tick
-/// after each change, in either order.
+/// Checks that the circuit of `parts` and `seeds`, from rest through every combination of the
+/// sources over `pads` switched on and back off, runs tick for tick as its exhaustive twin, in
+/// either order.
+fn runs_as_its_exhaustive_twin(
+    parts: &[(Voxel, Part)],
+    seeds: &[(Voxel, bool)],
+    pads: &[Voxel],
+    run: &str,
+) {
+    for order in [Order::Forward, Order::Reverse] {
+        let mut rest = Sim::new(parts.to_vec(), seeds.to_vec(), order);
+        let mut reference = exhaustive_twin(&rest);
+        let run = format!("{run} in {order:?}");
+        tick_alongside(&mut rest, &mut reference, &format!("{run}, from rest"));
+        for row in 1..1u32 << pads.len() {
+            let (mut sim, mut reference) = (rest.clone(), reference.clone());
+            let on: Vec<Voxel> = (0..pads.len())
+                .filter(|bit| row >> bit & 1 == 1)
+                .map(|bit| pads[bit])
+                .collect();
+            for &pad in &on {
+                sim.set_input(pad, 15);
+                set_input_exhaustively(&mut reference, pad, 15);
+            }
+            let run = format!("{run} with {on:?}");
+            tick_alongside(&mut sim, &mut reference, &format!("{run} switched on"));
+            for &pad in &on {
+                sim.set_input(pad, 0);
+                set_input_exhaustively(&mut reference, pad, 0);
+            }
+            tick_alongside(&mut sim, &mut reference, &format!("{run} switched off"));
+        }
+    }
+}
+
+/// Each example's circuit runs as its exhaustive twin with its pads switched.
 #[test]
 fn each_example_runs_as_it_does_with_every_part_reread_after_each_change() {
     for name in EXAMPLES {
@@ -377,31 +456,31 @@ fn each_example_runs_as_it_does_with_every_part_reread_after_each_change() {
                     .filter(|tile| matches!(tile.kind, TileKind::Pad { .. }))
                     .map(|tile| tile.origin.up())
                     .collect();
-                for order in [Order::Forward, Order::Reverse] {
-                    let mut rest = Sim::new(parts.clone(), seeds.clone(), order);
-                    let mut reference = rest.clone();
-                    let run = format!("{name} on {edition:?} in {order:?}");
-                    tick_alongside(&mut rest, &mut reference, &format!("{run}, from rest"));
-                    for row in 1..1u32 << pads.len() {
-                        let (mut sim, mut reference) = (rest.clone(), reference.clone());
-                        let on: Vec<Voxel> = (0..pads.len())
-                            .filter(|bit| row >> bit & 1 == 1)
-                            .map(|bit| pads[bit])
-                            .collect();
-                        for &pad in &on {
-                            sim.set_input(pad, 15);
-                            set_input_exhaustively(&mut reference, pad, 15);
-                        }
-                        let run = format!("{run} with {on:?}");
-                        tick_alongside(&mut sim, &mut reference, &format!("{run} switched on"));
-                        for &pad in &on {
-                            sim.set_input(pad, 0);
-                            set_input_exhaustively(&mut reference, pad, 0);
-                        }
-                        tick_alongside(&mut sim, &mut reference, &format!("{run} switched off"));
-                    }
-                }
+                runs_as_its_exhaustive_twin(
+                    &parts,
+                    &seeds,
+                    &pads,
+                    &format!("{name} on {edition:?}"),
+                );
             }
+        }
+    }
+}
+
+/// Each cell's tile, turned every way, runs as its exhaustive twin with its ports fed.
+#[test]
+fn each_cell_runs_as_it_does_with_every_part_reread_after_each_change() {
+    let origin = v(12, 1, 12);
+    for cell in EditionCell::iter() {
+        let template = cell_template(cell);
+        for rotation in Rotation::ALL {
+            let Built { parts, seeds } = fixtures::bench(&template, rotation, origin);
+            let feeds: Vec<Voxel> = template
+                .ports
+                .iter()
+                .map(|port| rotation.place(origin, port.at).up())
+                .collect();
+            runs_as_its_exhaustive_twin(&parts, &seeds, &feeds, &format!("{cell:?} {rotation:?}"));
         }
     }
 }

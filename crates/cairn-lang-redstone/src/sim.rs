@@ -3,6 +3,7 @@
 //! the state the circuit rests in (`spec/redstone` "Place-and-route").
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use cairn_lang_core::block_array::Face;
@@ -20,9 +21,11 @@ const FACES: [Face; 6] = [
     Face::Down,
 ];
 
-// A torch reads the cells around the block it hangs on and dust those around the blocks beside it.
-// A change is offered only to the parts within this, so a part that reads further raises it.
-/// The most steps, face to face, from a part to a cell whose state its tick or its power reads.
+// A torch or diode reads the cells around the block behind it, and dust those around the blocks
+// touching it. A change is offered only to the parts within this, so a part that reads further
+// raises it.
+/// The most steps, face to face, from a component to a cell its tick reads, or from dust to a cell
+/// its power comes from.
 const REACH: i32 = 2;
 
 /// The order the components due on one tick take their turn in, by voxel.
@@ -52,12 +55,16 @@ struct Places {
     corner: Voxel,
     /// The box's voxels along `x`, `y` and `z`.
     extent: [usize; 3],
-    /// Each voxel's part, `x` running fastest, then `y`, then `z`.
-    parts: Vec<Option<usize>>,
+    /// Each voxel's part, by its index plus one, `x` running fastest, then `y`, then `z`.
+    parts: Vec<Option<NonZeroU32>>,
 }
 
 impl Places {
-    /// The places of the parts at `voxels`, each voxel at most once.
+    /// The places of the parts at `voxels`, which holds no voxel twice.
+    ///
+    /// # Panics
+    ///
+    /// When `voxels` holds more than `u32::MAX` parts.
     fn new(voxels: &[Voxel]) -> Self {
         let lowest = |axis: fn(&Voxel) -> i32| voxels.iter().map(axis).min().unwrap_or(0);
         let highest = |axis: fn(&Voxel) -> i32| voxels.iter().map(axis).max().unwrap_or(-1);
@@ -73,16 +80,17 @@ impl Places {
             parts: vec![None; extent.iter().product()],
         };
         for (i, voxel) in voxels.iter().enumerate() {
-            if let Some(cell) = places.cell(*voxel) {
-                places.parts[cell] = Some(i);
-            }
+            let cell = places.cell(*voxel).expect("the box spans every part");
+            let index = u32::try_from(i + 1).expect("a world holds fewer than 2^32 parts");
+            places.parts[cell] = NonZeroU32::new(index);
         }
         places
     }
 
     /// The part at `voxel`, by its index.
     fn get(&self, voxel: Voxel) -> Option<usize> {
-        self.cell(voxel).and_then(|cell| self.parts[cell])
+        let index = self.parts[self.cell(voxel)?]?.get() - 1;
+        usize::try_from(index).ok()
     }
 
     /// Where `voxel` is in `parts`; `None` outside the box.
@@ -120,7 +128,8 @@ struct Board {
     wire: Vec<Option<usize>>,
     /// The dust of each wire: dust joined by links either way, which no other wire's power reaches.
     wires: Vec<Vec<usize>>,
-    /// The components within [`REACH`] of each part, the only ones whose tick can read it.
+    /// The components within [`REACH`] of each component and each dust, the only ones whose tick
+    /// can read it; none for a block.
     readers: Vec<Vec<usize>>,
     /// The wires within [`REACH`] of each component, the only ones its state can power.
     fed: Vec<Vec<usize>>,
@@ -138,7 +147,7 @@ pub(crate) struct Sim {
     power: Vec<u8>,
     /// The tick each component has pending.
     pending: Vec<Option<u32>>,
-    /// The components `pending` has due on each tick, in no order.
+    /// The components `pending` has due on each tick, unsorted.
     agenda: BTreeMap<u32, Vec<usize>>,
     /// A source strongly powering the cell under it, by its own voxel.
     inputs: HashMap<Voxel, u8>,
@@ -231,7 +240,9 @@ impl Board {
         let mut fed = vec![Vec::new(); self.parts.len()];
         for &component in &self.components {
             for i in within_reach(self.voxels[component]).filter_map(|cell| self.index(cell)) {
-                readers[i].push(component);
+                if is_component(self.parts[i]) || self.parts[i] == Part::Dust {
+                    readers[i].push(component);
+                }
             }
             fed[component] = self.reached_from(self.voxels[component]).0;
         }
@@ -459,6 +470,8 @@ impl Sim {
         }
         let board = Arc::clone(&self.board);
         for i in due {
+            // A part due later this tick keeps `pending` until its turn, so no earlier part's
+            // change pends it again for a later tick while it still runs now.
             self.pending[i] = None;
             if self.tick(i) {
                 self.propagate(&board.fed[i], &board.readers[i]);
@@ -477,8 +490,8 @@ impl Sim {
         self.is_settled()
     }
 
-    /// Repowers `wires`, then schedules a tick for each of `readers` and each reader of a dust
-    /// whose power that changes.
+    /// Repowers `wires`, then offers a tick to each of `readers` and each reader of a dust whose
+    /// power that changes.
     fn propagate(&mut self, wires: &[usize], readers: &[usize]) {
         let mut repowered = Vec::new();
         for &wire in wires {
@@ -669,8 +682,12 @@ impl Sim {
         self.pend(i, delay);
     }
 
-    /// Sets the component `i`'s tick `ticks` from now.
+    /// Sets the tick of the component `i`, which has none pending, `ticks` from now.
     fn pend(&mut self, i: usize, ticks: u32) {
+        debug_assert!(
+            self.pending[i].is_none(),
+            "a component pends one tick at a time"
+        );
         let due = self.now + ticks;
         self.pending[i] = Some(due);
         self.agenda.entry(due).or_default().push(i);
