@@ -61,7 +61,8 @@ fn check_headers(headers: &[Header], sink: &mut DiagnosticSink) {
                     DiagnosticNote {
                         span: None,
                         message: format!(
-                            "`{directive}` is single-valued: keep the line that states what you mean and delete the other",
+                            "`{directive}` is single-valued and only its first line is read: keep \
+                             the line that states what you mean first and delete the others",
                         ),
                     },
                 ],

@@ -18,8 +18,8 @@ use crate::grid::{Grid, Label, Slot, labels};
 use crate::logic_ir::ScopeKind;
 use crate::netlist_ir::NetRef;
 use crate::placement_ir::{
-    CircuitLayout, CircuitNet, LayoutStage, NetSink, PlacedTile, Reservation, ScopedCircuitLayout,
-    TileInput, TileKind,
+    CircuitLayout, CircuitNet, LayoutStage, MAX_CIRCUIT_LAYERS, NetSink, PlacedTile, Reservation,
+    ScopedCircuitLayout, TileInput, TileKind,
 };
 use crate::saturating_index;
 use crate::tile::{self, MAX_COUNTER_STAGES, MAX_PULSE_STAGES, Template, TilePort};
@@ -34,8 +34,21 @@ pub const MIN_COUNTER_VOID: u32 = 4;
 /// placement tries.
 pub(crate) const MARGINS: [i32; 3] = [2, 1, 0];
 
-/// The `Fix:` footer of a reservation too small for its circuit.
-pub(crate) const CONGESTION_FIX: &str = "Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line";
+/// The `Fix:` footer of a circuit a reservation `void` deep has no room for: `wider`, a deeper
+/// `void` while the circuit can take another layer, then a split of the logic if `split`.
+pub(crate) fn room_fix(void: u32, wider: &str, split: bool) -> String {
+    let mut fixes = vec![wider];
+    if void < MAX_CIRCUIT_LAYERS {
+        fixes.push("increase `void`");
+    }
+    if split {
+        fixes.push("split the logic across several scopes, each with its own `circuit` line");
+    }
+    match fixes.split_last() {
+        Some((last, init)) if !init.is_empty() => format!("Fix: {}, or {last}", init.join(", ")),
+        _ => format!("Fix: {wider}"),
+    }
+}
 
 /// Output of a [`compile_placement`] run: the placed circuits and the findings.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -671,6 +684,7 @@ pub(crate) fn lay_cells(
         .map(|&i| footprint(&layout.tiles[i], &layout.tiles[i].kind.template()))
         .collect();
     let top = layout.region.top();
+    let split = cells.len() > 1;
     for index in cells {
         let template = layout.tiles[index].kind.template();
         let ends = labels(layout, index);
@@ -719,19 +733,34 @@ pub(crate) fn lay_cells(
             let TileKind::Cell { cell } = layout.tiles[index].kind else {
                 unreachable!("only cells are laid here")
             };
+            let (w, d) = bounds_of(&template);
+            let (width, depth) = (coord(layout.region.width), coord(layout.region.depth));
+            // A tile the region holds in some turn can be crowded out by the pads and risers in
+            // the layers over it, which a deeper `void` moves away.
+            let fix = if (w <= width && d <= depth) || (d <= width && w <= depth) {
+                room_fix(
+                    layout.region.void,
+                    &format!(
+                        "widen the struct's `size=WxH` so the region has room for the tile's {w}x{d} columns clear of the other tiles'"
+                    ),
+                    split,
+                )
+            } else {
+                format!(
+                    "Fix: widen the struct's `size=WxH` so the region holds the tile's {w}x{d} columns"
+                )
+            };
             return Err(error_with_footer(
                 DiagnosticCode::RouteCongestion,
                 layout.tiles[index].span.clone(),
                 format!(
                     "{scope} the reservation has no room left for this `{name}` cell: its tile needs {w}x{d} columns clear of the other tiles' (region {width}x{depth}, void={void})",
                     name = cell.name(),
-                    w = bounds_of(&template).0,
-                    d = bounds_of(&template).1,
                     width = layout.region.width,
                     depth = layout.region.depth,
                     void = layout.region.void,
                 ),
-                CONGESTION_FIX,
+                fix,
             ));
         }
         grid.lay_tile(index, &tile, &template, &ends)
@@ -864,7 +893,11 @@ fn congestion(scope: &str, layout: &CircuitLayout) -> Diagnostic {
             depth = layout.region.depth,
             void = layout.region.void,
         ),
-        CONGESTION_FIX,
+        room_fix(
+            layout.region.void,
+            "widen the struct's `size=WxH`",
+            layout.cell_tiles().nth(1).is_some(),
+        ),
     )
 }
 

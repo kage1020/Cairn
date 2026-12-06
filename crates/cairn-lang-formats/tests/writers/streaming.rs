@@ -20,7 +20,8 @@ use cairn_lang_nbt::tag::Tag;
 use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
-    block_palette, comparator_array, examples, latest, lower_source, states_for, supported_versions,
+    block_palette, comparator_array, disagreeing_grids, examples, far_corner, grid, item_frame_at,
+    latest, lower_source, states_for, supported_versions,
 };
 
 /// Asserts two encodings match, reporting the first offset where they differ.
@@ -214,19 +215,6 @@ fn an_empty_array_streams_the_bytes_its_tree_writes() {
     }
 }
 
-/// `dims` over `voxels` air voxels.
-fn grid(dims: Dims, voxels: usize) -> BlockArray {
-    BlockArray {
-        dims,
-        palette: Palette::new_with_air(),
-        voxels: vec![PaletteIndex::AIR; voxels],
-        block_entities: vec![],
-        entities: vec![],
-        source_scope: "struct::grid".to_owned(),
-        derived: Vec::new(),
-    }
-}
-
 #[test]
 fn a_voxel_count_past_the_list_limit_is_refused_before_a_byte_is_written() {
     // 2000 fits an `i32` on every axis, but 2000^3 does not.
@@ -298,100 +286,86 @@ fn bedrock_grid_refusal(err: &BedrockStructureError) -> Option<GridRefusal> {
     }
 }
 
+/// How both backends refuse the grid [`disagreeing_grids`] labels `label`.
+fn grid_refusal(label: &str) -> GridRefusal {
+    match label {
+        "short" => GridRefusal::Mismatch {
+            volume: 8,
+            voxels: 3,
+        },
+        "long" => GridRefusal::Mismatch {
+            volume: 8,
+            voxels: 100,
+        },
+        "empty with voxels" => GridRefusal::Mismatch {
+            volume: 0,
+            voxels: 1,
+        },
+        "overflowing" => GridRefusal::Overflow {
+            x: 2_000_000_000,
+            y: 2_100_000_000,
+            z: 2_147_483_647,
+        },
+        _ => panic!("no refusal is known for the {label} grid"),
+    }
+}
+
 #[test]
 fn a_grid_that_disagrees_with_its_dims_is_refused_by_every_builder_before_a_byte_is_written() {
-    let small = Dims { x: 2, y: 2, z: 2 };
-    // Each axis fits an `i32`, and the product overflows `usize`.
-    let huge = Dims {
-        x: 2_000_000_000,
-        y: 2_100_000_000,
-        z: u32::try_from(i32::MAX).expect("fits"),
-    };
-    let cases = [
-        (
-            "short",
-            grid(small, 3),
-            GridRefusal::Mismatch {
-                volume: 8,
-                voxels: 3,
-            },
-        ),
-        (
-            "long",
-            grid(small, 100),
-            GridRefusal::Mismatch {
-                volume: 8,
-                voxels: 100,
-            },
-        ),
-        (
-            "empty with voxels",
-            grid(Dims { x: 2, y: 0, z: 3 }, 1),
-            GridRefusal::Mismatch {
-                volume: 0,
-                voxels: 1,
-            },
-        ),
-        (
-            "overflowing",
-            grid(huge, 0),
-            GridRefusal::Overflow {
-                x: huge.x,
-                y: huge.y,
-                z: huge.z,
-            },
-        ),
-    ];
     let java = resolve_java_target("latest").expect("latest");
     let bedrock = resolve_bedrock_target("latest").expect("latest");
-    for (label, array, expected) in cases {
-        let mut written = Vec::new();
-        let java_refusals = [
-            ("prepare_structure", prepare_structure(&array, &java).err()),
-            (
-                "build_structure_tag",
-                build_structure_tag(&array, &java).err(),
-            ),
-            (
-                "write_structure_gzip",
-                write_structure_gzip(&mut written, &array, &java).err(),
-            ),
-        ];
-        for (builder, err) in java_refusals {
-            let Some(err) = err else {
-                panic!("{label} grid, {builder}: accepted");
-            };
-            assert_eq!(
-                java_grid_refusal(&err),
-                Some(expected),
-                "{label} grid, {builder}: got {err:?}",
-            );
-        }
-        assert!(
-            written.is_empty(),
-            "{label} grid: wrote {} bytes",
-            written.len()
-        );
+    for (grid_label, bare) in disagreeing_grids() {
+        let expected = grid_refusal(grid_label);
+        let mut framed = bare.clone();
+        framed.entities.push(item_frame_at(far_corner(framed.dims)));
+        for (label, array) in [
+            (format!("{grid_label} grid"), bare),
+            (format!("{grid_label} grid with an item frame"), framed),
+        ] {
+            let mut written = Vec::new();
+            let java_refusals = [
+                ("prepare_structure", prepare_structure(&array, &java).err()),
+                (
+                    "build_structure_tag",
+                    build_structure_tag(&array, &java).err(),
+                ),
+                (
+                    "write_structure_gzip",
+                    write_structure_gzip(&mut written, &array, &java).err(),
+                ),
+            ];
+            for (builder, err) in java_refusals {
+                let Some(err) = err else {
+                    panic!("{label}, {builder}: accepted");
+                };
+                assert_eq!(
+                    java_grid_refusal(&err),
+                    Some(expected),
+                    "{label}, {builder}: got {err:?}",
+                );
+            }
+            assert!(written.is_empty(), "{label}: wrote {} bytes", written.len());
 
-        let bedrock_refusals = [
-            (
-                "prepare_mcstructure",
-                prepare_mcstructure(&array, &bedrock, &states_for(&bedrock)).err(),
-            ),
-            (
-                "build_mcstructure_tag",
-                build_mcstructure_tag(&array, &bedrock, &states_for(&bedrock)).err(),
-            ),
-        ];
-        for (builder, err) in bedrock_refusals {
-            let Some(err) = err else {
-                panic!("{label} grid, {builder}: accepted");
-            };
-            assert_eq!(
-                bedrock_grid_refusal(&err),
-                Some(expected),
-                "{label} grid, {builder}: got {err:?}",
-            );
+            let bedrock_refusals = [
+                (
+                    "prepare_mcstructure",
+                    prepare_mcstructure(&array, &bedrock, &states_for(&bedrock)).err(),
+                ),
+                (
+                    "build_mcstructure_tag",
+                    build_mcstructure_tag(&array, &bedrock, &states_for(&bedrock)).err(),
+                ),
+            ];
+            for (builder, err) in bedrock_refusals {
+                let Some(err) = err else {
+                    panic!("{label}, {builder}: accepted");
+                };
+                assert_eq!(
+                    bedrock_grid_refusal(&err),
+                    Some(expected),
+                    "{label}, {builder}: got {err:?}",
+                );
+            }
         }
     }
 }

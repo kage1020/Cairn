@@ -9,7 +9,9 @@ use cairn_lang_core::block_array::{
     AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables, IdStanding,
     PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
 };
-use cairn_lang_core::{Diagnostic, DiagnosticCode, Edition, check, lower, parse, resolve};
+use cairn_lang_core::{
+    Diagnostic, DiagnosticCode, Edition, IntentModule, check, lower, parse, resolve,
+};
 
 /// The number of `.crn` files `examples/` ships, pinned so a sweep cannot pass over fewer.
 pub const SHIPPED_EXAMPLES: usize = 17;
@@ -78,6 +80,15 @@ pub fn examples() -> Vec<(String, String)> {
     found
 }
 
+/// `source` parsed and lowered to the Intent IR.
+///
+/// # Panics
+///
+/// When `source` does not parse.
+pub fn ir(source: &str) -> IntentModule {
+    lower(&parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}")))
+}
+
 /// Parse, lower and check `source` with no registry pack.
 ///
 /// # Panics
@@ -135,9 +146,7 @@ pub fn codes(source: &str) -> Vec<&'static str> {
 ///
 /// When `source` does not parse.
 pub fn selector_extras(source: &str) -> Vec<(String, ValueKind)> {
-    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
-    let ir = lower(&module);
-    resolve(&ir, None)
+    resolve(&ir(source), None)
         .scopes
         .values()
         .flat_map(|scope| scope.members.values())
@@ -214,7 +223,12 @@ pub type Finding<'a> = (DiagnosticCode, &'a str, &'a str, Vec<&'a str>);
 
 /// Each finding of `out` as a [`Finding`], in report order.
 pub fn findings<'a>(source: &'a str, out: &'a BlockArrayIr) -> Vec<Finding<'a>> {
-    out.diagnostics
+    findings_in(source, &out.diagnostics)
+}
+
+/// Each of `found`, raised over `source`, as a [`Finding`], in report order.
+pub fn findings_in<'a>(source: &'a str, found: &'a [Diagnostic]) -> Vec<Finding<'a>> {
+    found
         .iter()
         .map(|d| (d.code, slice(source, d), d.primary.as_str(), notes(d)))
         .collect()
@@ -236,10 +250,8 @@ pub fn exactly_one(mut found: Vec<Diagnostic>) -> Diagnostic {
 ///
 /// When `source` does not parse.
 pub fn lowered(source: &str) -> BlockArrayIr {
-    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
-    let ir = lower(&module);
-    let resolution = resolve(&ir, None);
-    lower_to_block_array(&ir, &resolution, None)
+    let ir = ir(source);
+    lower_to_block_array(&ir, &resolve(&ir, None), None)
 }
 
 /// `source` lowered to the block-array IR against `registry`; only that pass's diagnostics.
@@ -248,8 +260,7 @@ pub fn lowered(source: &str) -> BlockArrayIr {
 ///
 /// When `source` does not parse.
 pub fn lowered_with(source: &str, registry: &dyn TargetRegistry) -> BlockArrayIr {
-    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
-    let ir = lower(&module);
+    let ir = ir(source);
     lower_to_block_array(&ir, &resolve(&ir, None), Some(registry))
 }
 
@@ -290,8 +301,7 @@ pub const DECLARED: Tables<'static> = Tables {
 ///
 /// When `source` does not parse.
 pub fn lowered_with_resolver_diagnostics(source: &str) -> BlockArrayIr {
-    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}\nsource:\n{source}"));
-    let ir = lower(&module);
+    let ir = ir(source);
     let resolution = resolve(&ir, None);
     let mut out = lower_to_block_array(&ir, &resolution, None);
     let mut combined = resolution.diagnostics;
@@ -546,18 +556,7 @@ pub fn layer(array: &BlockArray, y: u32) -> Vec<String> {
         .collect()
 }
 
-/// The note a `W_DEFERRED_MEMBER` carries for a member lowering does not draw yet, listing the
-/// roles it does.
-pub const DRAWN_ROLES: &str = "block-array lowering currently voxelises floor, walls, fill \
-    (from=x,y,z to=x,y,z with mat_slot= or fluid=water), door, window, roof \
-    (kind=gable|shed|hip|flat), stair (kind=stairs), pressure_plate, lever, button, daylight, \
-    observer, lamp, piston, dispenser and chest (at=<side>.outside|inside.<side>), trapdoor, sign, \
-    bed, repeater, comparator, redstone_torch and redstone_dust (at=x,y,z or \
-    at=<side>.outside|inside.<side>), note_block (at=x,y,z), painting, item_frame, armor_stand, \
-    villager, text_display, block_display, item_display, hologram and spawn (at=x,y,z or \
-    at=<side>.outside|inside.<side>), trade (villager=<id>), beam (kind=pillar \
-    at=<side>.top|<id>.top), column (at=x,y,z height=N), arch (from=x,y,z to=x,y,z), raw_block \
-    (mat=<namespace:path> at=x,y,z) and raw_fill (mat=<namespace:path> from=x,y,z to=x,y,z), and \
-    level y=N grouping, and recognises circuit \
-    region=<label> void=<N> (u32, N>=1) plus actuator patches such as door[id=<name>] \
-    opened_by=sig.<name>; other roles will be added as their lowering rules are spec'd";
+/// The note on the `W_DEFERRED_MEMBER` of a `window` with `repeat=` above 1 and `sym=true`.
+pub const MIRRORED_SERIES: &str = "mirroring a `repeat=` series is reserved for a later \
+    extension; write `sym=false` to cut the series unmirrored, or one `window` line with \
+    `sym=true` for each window of it";

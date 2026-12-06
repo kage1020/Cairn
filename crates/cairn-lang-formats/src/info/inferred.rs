@@ -18,11 +18,11 @@ use crate::registry::{RegistryPack, builtin_pack};
 /// What one edition's oldest and newest carried versions say about the ids a build paints.
 struct Inference {
     edition: Edition,
-    /// Ids the oldest version lacks, each with the first version that declares it.
+    /// Ids the oldest version lacks, each with the first version that writes it.
     first_declared: Vec<Bound>,
-    /// Ids the newest version lacks, each with the last version that declares it.
+    /// Ids the newest version lacks, each with the last version that writes it.
     last_declared: Vec<Bound>,
-    /// Ids no carried version declares.
+    /// Ids no carried version writes.
     undeclared: Vec<Painted>,
 }
 
@@ -71,7 +71,7 @@ impl Inference {
         Some(edge(&self.last_declared, key))
     }
 
-    /// Whether the edges cross: one id first declared after another is last declared.
+    /// Whether the edges cross: one id first written after another is last written.
     fn crossed(&self) -> bool {
         let first = self.first_declared.iter().map(|b| b.key).max();
         let last = self.last_declared.iter().map(|b| b.key).min();
@@ -122,14 +122,14 @@ impl Inference {
         }
     }
 
-    /// The `note:` lines naming each id that sets an edge, and each no version declares.
+    /// The `note:` lines naming each id that sets an edge, and each no version writes.
     fn report_notes(&self, out: &mut Reporter<'_>) {
         let edition = self.edition.as_str();
         if let Some((version, ids)) = self.min_edge() {
             for b in ids {
                 let line = format!(
                     "note: {}: {edition}'s inferred range starts at {version}, the first {edition} \
-                     target that declares `{}`",
+                     target that writes `{}`",
                     out.at(b.painted.span.start),
                     b.painted.id,
                 );
@@ -140,7 +140,7 @@ impl Inference {
             for b in ids {
                 let line = format!(
                     "note: {}: {edition}'s inferred range ends at {version}, the last {edition} \
-                     target that declares `{}`",
+                     target that writes `{}`",
                     out.at(b.painted.span.start),
                     b.painted.id,
                 );
@@ -156,7 +156,7 @@ impl Inference {
         }
         for painted in &self.undeclared {
             let line = format!(
-                "note: {}: {edition} has no inferred range: no {edition} target declares `{}`",
+                "note: {}: {edition} has no inferred range: no {edition} target writes `{}`",
                 out.at(painted.span.start),
                 painted.id,
             );
