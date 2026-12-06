@@ -32,6 +32,8 @@ pub(super) struct PlacedBody {
     pub(super) cut: HashSet<Span>,
     /// The `def`'s `size=`: the outer face of its walls, centred in the array's overhang ring.
     pub(super) footprint: Footprint,
+    /// Whether the constraint checks judged its body.
+    pub(super) judged: bool,
 }
 
 /// What one site's placements take up on one walk plane: cells its walkways may not overwrite,

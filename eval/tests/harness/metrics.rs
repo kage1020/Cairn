@@ -147,6 +147,95 @@ edit window[level=a][class=vent] set offset=1 y=2
 }
 
 #[test]
+fn the_order_of_a_slot_member_forms_arguments_is_not_a_change() {
+    let before = "theme t:\n  slot sign -> text_display billboard=center scale=1.5\n";
+    let after = "theme t:\n  slot sign -> text_display scale=1.5 billboard=center\n";
+    assert_eq!(diffed(before, after), (2, 2, 0, 0));
+}
+
+/// A struct spawning a cat whose `nbt=` writes `compound`.
+fn cat(compound: &str) -> String {
+    format!("struct a size=5x5\n  spawn id=cat type=cat at=2,1,2 nbt={compound}\n")
+}
+
+#[test]
+fn the_spacing_inside_an_nbt_compound_is_not_a_change() {
+    let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
+    let respaced = cat(r#"{ variant: "minecraft:black", CollarColor: 14b }"#);
+    assert_eq!(diffed(&before, &respaced), (2, 2, 0, 0));
+}
+
+#[test]
+fn the_spacing_inside_a_quoted_nbt_string_is_a_change() {
+    let respaced = [
+        (r#"{CustomName:"Tom"}"#, r#"{CustomName:" Tom"}"#),
+        ("{Owner:'a b'}", "{Owner:'a  b'}"),
+        (r#"{s:"a\" b"}"#, r#"{s:"a\"b"}"#),
+    ];
+    for (before, after) in respaced {
+        assert_eq!(
+            diffed(&cat(before), &cat(after)),
+            (2, 2, 1, 1),
+            "{before} → {after}"
+        );
+    }
+}
+
+#[test]
+fn a_changed_nbt_value_is_a_change() {
+    let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
+    let recoloured = cat(r#"{variant:"minecraft:black",CollarColor:1b}"#);
+    assert_eq!(diffed(&before, &recoloured), (2, 2, 1, 1));
+}
+
+#[test]
+fn an_nbt_value_spelled_another_way_is_a_change() {
+    let respelled = [
+        ("{Sitting:1b}", "{Sitting:true}"),
+        ("{F:1.5f}", "{F:1.50f}"),
+        ("{D:1.0}", "{D:1d}"),
+        (r#"{s:"x"}"#, "{s:'x'}"),
+        (r#"{s:"a\"b"}"#, r#"{s:'a"b'}"#),
+    ];
+    for (before, after) in respelled {
+        assert_eq!(
+            diffed(&cat(before), &cat(after)),
+            (2, 2, 1, 1),
+            "{before} → {after}"
+        );
+    }
+}
+
+#[test]
+fn an_nbt_value_of_another_type_is_a_change() {
+    assert_eq!(
+        diffed(&cat("{CollarColor:14b}"), &cat("{CollarColor:14}")),
+        (2, 2, 1, 1)
+    );
+}
+
+#[test]
+fn the_order_of_a_list_value_is_a_change() {
+    let sign = |text: &str| {
+        format!("struct a size=5x5\n  sign id=menu at=front.outside offset=1 y=2 text={text}\n")
+    };
+    assert_eq!(
+        diffed(
+            &sign(r#"["The Inn", "rooms"]"#),
+            &sign(r#"["rooms", "The Inn"]"#)
+        ),
+        (2, 2, 1, 1)
+    );
+}
+
+#[test]
+fn the_order_of_an_nbt_compounds_entries_is_a_change() {
+    let before = cat(r#"{variant:"minecraft:black",CollarColor:14b}"#);
+    let reordered = cat(r#"{CollarColor:14b,variant:"minecraft:black"}"#);
+    assert_eq!(diffed(&before, &reordered), (2, 2, 1, 1));
+}
+
+#[test]
 fn a_member_added_before_another_of_its_keyword_is_one_node_added() {
     let before = format!("{BASE}  window side=front offset=1 y=1 size=1x1 mat_slot=wall\n");
     let after = BASE.replace(
@@ -227,9 +316,11 @@ fn cells_leave_out_air_and_carry_properties_and_block_entities() {
                 "palette": [
                     {"id": "minecraft:air"},
                     {"id": "minecraft:oak_stairs", "properties": {"half": "bottom", "facing": "east"}},
-                    {"id": "minecraft:chest"}
+                    {"id": "minecraft:chest"},
+                    {"id": "minecraft:cave_air"},
+                    {"id": "minecraft:void_air"}
                 ],
-                "voxels": [1, 0, 0, 2],
+                "voxels": [1, 3, 4, 2],
                 "block_entities": [
                     {"pos": [1, 1, 0], "kind": "fields", "id": "minecraft:chest", "fields": {"b": 1, "a": 2}}
                 ]

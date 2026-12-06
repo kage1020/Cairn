@@ -191,10 +191,93 @@ fn one_edit_match_takes_the_first_of_two_one_edit_candidates() {
     assert_eq!(one_edit_match("rof", ["roof", "row"]), Some("roof"));
 }
 
+const BLOCK_IDS: &[&str] = &["minecraft:ice", "minecraft:oak_planks", "minecraft:stone"];
+
+#[test]
+fn a_namespace_in_another_case_is_answered_as_the_candidate_spells_it() {
+    assert_eq!(
+        nearest_namespaced_id("Minecraft:oak_planks", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:oak_planks"),
+    );
+}
+
+#[test]
+fn a_namespace_and_a_path_slip_share_the_paths_cap() {
+    // `oak_plnks` and `oak_plnk` may take three edits, `ston` two and `icx` one.
+    assert_eq!(
+        nearest_namespaced_id("minecraf:oak_plnks", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:oak_planks"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecraf:oak_plnk", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:oak_planks"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecra:oak_plnk", BLOCK_IDS.iter().copied()),
+        None,
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecraf:ston", BLOCK_IDS.iter().copied()).as_deref(),
+        Some("minecraft:stone"),
+    );
+    assert_eq!(
+        nearest_namespaced_id("Minecraft:icx", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
+#[test]
+fn another_namespace_is_too_far_from_the_candidates_to_answer() {
+    assert_eq!(
+        nearest_namespaced_id("foo:oak_planks", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
+#[test]
+fn of_two_ids_equally_near_the_one_in_the_written_namespace_wins() {
+    for candidates in [["a:stone", "b:stonee"], ["b:stonee", "a:stone"]] {
+        assert_eq!(
+            nearest_namespaced_id("b:stone", candidates).as_deref(),
+            Some("b:stonee"),
+            "for {candidates:?}",
+        );
+    }
+}
+
+#[test]
+fn a_namespace_with_no_path_is_answered_with_nothing() {
+    assert_eq!(
+        nearest_namespaced_id("minecraft:", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
+#[test]
+fn an_id_without_a_namespace_or_among_the_candidates_is_answered_with_nothing() {
+    assert_eq!(
+        nearest_namespaced_id("oak_planks", BLOCK_IDS.iter().copied()),
+        None,
+    );
+    assert_eq!(
+        nearest_namespaced_id("minecraft:stone", BLOCK_IDS.iter().copied()),
+        None,
+    );
+}
+
 #[test]
 fn one_edit_match_refuses_two_edits_on_a_long_key() {
     // `nearest_match` would take three edits on a key this long.
     assert_eq!(nearest_match("ovrhng", ["overhang"]), Some("overhang"));
     assert_eq!(one_edit_match("ovrhng", ["overhang"]), None);
     assert_eq!(one_edit_match("overhng", ["overhang"]), Some("overhang"));
+}
+
+#[test]
+fn a_suggestion_is_a_code_span_unless_it_holds_a_backtick() {
+    assert_eq!(did_you_mean("tutorial"), "did you mean `tutorial`?");
+    assert_eq!(
+        did_you_mean("The `verified target` row"),
+        "did you mean \"The `verified target` row\"?",
+    );
 }

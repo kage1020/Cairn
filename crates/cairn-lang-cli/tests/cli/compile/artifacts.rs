@@ -967,7 +967,7 @@ fn unknown_def_in_place_errors_with_suggestion() {
         &reported,
         &[
             (3, 1, "warning", "W_UNUSED_DEF"),
-            (10, 3, "error", "E_UNRESOLVED_PLACE_REF"),
+            (10, 22, "error", "E_UNRESOLVED_PLACE_REF"),
         ],
     );
     assert!(
@@ -999,7 +999,7 @@ fn unknown_theme_in_place_errors_with_suggestion() {
     let result = cairn("check", &[src.to_str().unwrap()]);
     let reported = String::from_utf8(result.stderr).expect("utf-8");
     assert!(!result.status.success(), "reported={reported}");
-    assert_stream(&reported, &[(10, 3, "error", "E_UNRESOLVED_THEME_REF")]);
+    assert_stream(&reported, &[(10, 36, "error", "E_UNRESOLVED_THEME_REF")]);
     assert!(
         reported.contains("did you mean `medieval`?"),
         "reported should suggest the closest theme name; got: {reported}",
@@ -1142,9 +1142,10 @@ fn a_reference_above_the_row_refused_for_its_id_names_no_prior_place() {
         owned(&[(11, "E_UNRESOLVED_PLACE_REF"), (12, "E_INVALID_PLACE_ID")]),
         "reported={reported}",
     );
-    assert!(
-        reported.contains("declare the target above this line"),
-        "the forward reference keeps its ordering note; got: {reported}",
+    assert_eq!(
+        note_rows(&reported),
+        [12],
+        "the forward reference is noted at the row further down; reported={reported}",
     );
 }
 
@@ -1379,7 +1380,7 @@ fn unknown_def_in_place_compile_exits_nonzero() {
         &stderr,
         &[
             (3, 1, "warning", "W_UNUSED_DEF"),
-            (10, 3, "error", "E_UNRESOLVED_PLACE_REF"),
+            (10, 22, "error", "E_UNRESOLVED_PLACE_REF"),
         ],
     );
     assert!(

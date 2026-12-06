@@ -5,9 +5,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use syn::visit::Visit;
-
 use super::{Finding, Rule};
+use crate::logic_library::{LIBRARY, Written, primitives};
 use crate::repo::Repo;
 
 pub const RULE: Rule = Rule {
@@ -16,117 +15,23 @@ pub const RULE: Rule = Rule {
     check,
 };
 
-const LIBRARY: &str = "crates/cairn-lang-core/src/logic_library.rs";
 const HIGHLIGHTS: &str = "crates/cairn-lang-tree-sitter/queries/highlights.scm";
 
 const OPERATOR: &str = "keyword.operator";
 const BUILTIN: &str = "function.builtin";
 
-/// What `impl LogicPrimitive` says of each variant: its word, and its notation's variant.
-#[derive(Default)]
-struct Library {
-    names: BTreeMap<String, String>,
-    notations: BTreeMap<String, String>,
-}
-
-impl<'ast> Visit<'ast> for Library {
-    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
-        let is_primitive = matches!(&*item.self_ty, syn::Type::Path(path)
-            if path.path.segments.last().is_some_and(|last| last.ident == "LogicPrimitive"));
-        if !is_primitive {
-            return;
-        }
-        for impl_item in &item.items {
-            let syn::ImplItem::Fn(function) = impl_item else {
-                continue;
-            };
-            let into = match function.sig.ident.to_string().as_str() {
-                "name" => &mut self.names,
-                "notation" => &mut self.notations,
-                _ => continue,
-            };
-            for arm in match_arms(&function.block) {
-                let Some(value) = arm_value(&arm.body) else {
-                    continue;
-                };
-                for variant in variants(&arm.pat) {
-                    into.insert(variant, value.clone());
-                }
-            }
-        }
-    }
-}
-
-/// The arms of the `match` a function body ends with.
-fn match_arms(block: &syn::Block) -> Vec<syn::Arm> {
-    match block.stmts.last() {
-        Some(syn::Stmt::Expr(syn::Expr::Match(found), None)) => found.arms.clone(),
-        _ => Vec::new(),
-    }
-}
-
-/// The `Self::X` variants an arm's pattern names.
-fn variants(pattern: &syn::Pat) -> Vec<String> {
-    match pattern {
-        syn::Pat::Or(or) => or.cases.iter().flat_map(variants).collect(),
-        syn::Pat::Path(path) => path
-            .path
-            .segments
-            .last()
-            .map(|last| vec![last.ident.to_string()])
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    }
-}
-
-/// A string literal an arm returns, or the variant of the `Notation` it builds.
-fn arm_value(body: &syn::Expr) -> Option<String> {
-    let path = match body {
-        syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Str(literal),
-            ..
-        }) => return Some(literal.value()),
-        syn::Expr::Path(path) => &path.path,
-        syn::Expr::Struct(built) => &built.path,
-        syn::Expr::Call(call) => match &*call.func {
-            syn::Expr::Path(path) => &path.path,
-            _ => return None,
-        },
-        _ => return None,
-    };
-    path.segments.last().map(|last| last.ident.to_string())
-}
-
 /// Each primitive's word, with the capture its notation takes.
 fn expected(source: &str) -> Result<BTreeMap<String, &'static str>, String> {
-    let file = syn::parse_file(source).map_err(|error| error.to_string())?;
-    let mut library = Library::default();
-    library.visit_file(&file);
-    if library.names.is_empty() {
-        return Err("found no `LogicPrimitive::name` arms".to_owned());
-    }
-    library
-        .names
-        .iter()
-        .map(|(variant, word)| {
-            let capture = match library.notations.get(variant).map(String::as_str) {
-                Some("Infix" | "Prefix") => OPERATOR,
-                Some("Call" | "Apply") => BUILTIN,
-                Some(other) => {
-                    return Err(format!(
-                        "`LogicPrimitive::{variant}` has notation `{other}`, which this rule \
-                         does not map to a capture"
-                    ));
-                }
-                None => {
-                    return Err(format!(
-                        "found no `LogicPrimitive::notation` arm for `{variant}`"
-                    ));
-                }
+    Ok(primitives(source)?
+        .into_iter()
+        .map(|(word, written)| {
+            let capture = match written {
+                Written::Operator => OPERATOR,
+                Written::Callee => BUILTIN,
             };
-            Ok((word.clone(), capture))
+            (word, capture)
         })
-        .collect()
+        .collect())
 }
 
 /// Each `"word" @capture` line of the query, with its line number.

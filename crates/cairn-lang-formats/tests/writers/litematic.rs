@@ -1,6 +1,6 @@
 //! The `.litematic` writer: the files an IR splits into and the tag tree each holds.
 
-use cairn_lang_core::block_array::{BlockArrayIr, BlockEntityData, Dims, Placement};
+use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockEntityData, Dims, Placement};
 use cairn_lang_core::{Edition, PlaceId, SiteName, WalkwayScopeKey};
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::java_structure::JavaStructureError;
@@ -556,6 +556,61 @@ fn a_name_the_nbt_encoder_cannot_write_is_refused() {
             "h".repeat(32)
         )
     );
+}
+
+/// A site file `hamlet` with a region per `(scope, name, array)`, each 10 blocks east of the last.
+fn hamlet<'a>(regions: &[(&'a str, &str, &'a BlockArray)]) -> LitematicFile<'a> {
+    LitematicFile {
+        scope: "site::hamlet".to_owned(),
+        stem: "hamlet".to_owned(),
+        regions: regions
+            .iter()
+            .zip(0..)
+            .map(|(&(scope, name, block_array), at)| LitematicRegion {
+                scope,
+                name: name.to_owned(),
+                min_corner: (10 * at, 0, 0),
+                block_array,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_region_sharing_an_earlier_regions_name_is_refused_with_that_name() {
+    let one = array_of("home1", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    let two = array_of("home3", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let file = hamlet(&[
+        ("site::hamlet::home1", "home", &one),
+        ("site::hamlet::home2", "shed", &one),
+        ("site::hamlet::home3", "home", &two),
+    ]);
+    let err = prepare_litematic(file, &target("1.21.4")).expect_err("one name twice");
+    assert!(
+        matches!(&err, LitematicError::DuplicateRegion { region } if region == "home"),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "two regions are named `home`, where `Regions` holds each region under its own name. \
+         Fix: give each region a name no other region of the file has"
+    );
+}
+
+#[test]
+fn regions_whose_names_differ_only_in_case_are_each_written_under_its_own() {
+    let one = array_of("home1", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    let file = hamlet(&[
+        ("site::hamlet::home1", "home", &one),
+        ("site::hamlet::home2", "Home", &one),
+    ]);
+    let root = written_root(file, &target("1.21.4"));
+    let names: Vec<&str> = entry(&root, "Regions")
+        .entries
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(names, ["home", "Home"]);
 }
 
 #[test]

@@ -3,14 +3,9 @@ use cairn_lang_core::block_array::{AttachError, BlockState};
 
 use super::{laid, refused};
 use crate::diagnostic::{DiagnosticCode, compiler_bug, error_with_footer};
-use crate::fixtures;
+use crate::fixtures::{self, EXAMPLES, example};
 use crate::geometry::Voxel;
 use crate::placement_ir::CircuitBlock;
-
-fn example(name: &str) -> String {
-    let path = format!("{}/../../examples/{name}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(path).expect("the example reads")
-}
 
 /// Every row of `inputs`' truth table, each signal on as its bit says, the first the high bit.
 fn rows<'a>(inputs: &[&'a str]) -> Vec<Vec<&'a str>> {
@@ -82,7 +77,7 @@ fn each_example_computes_its_logic_on_both_editions() {
 /// The circuit as legalized is the state it rests in: driving nothing changes no torch.
 #[test]
 fn each_example_rests_with_every_actuator_off() {
-    for name in ["redstone-door.crn", "control-room.crn", "crossbar.crn"] {
+    for name in EXAMPLES {
         for edition in [Edition::Java, Edition::Bedrock] {
             let legalized = fixtures::legalized(&example(name), edition);
             let lit = fixtures::drive(&legalized.scopes[0].ir, &[]);

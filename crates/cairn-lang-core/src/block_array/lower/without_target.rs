@@ -3,11 +3,11 @@
 
 use std::collections::HashSet;
 
-use crate::diagnostic::{Diagnostic, EditionFindings, agreed};
+use crate::diagnostic::{Diagnostic, DiagnosticCode, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::IntentModule;
-use crate::resolve::{Resolution, resolve};
+use crate::resolve::{Resolution, resolve, resolver_findings};
 
 use crate::block_array::PALETTE_CAPACITY;
 use crate::block_array::material::{EditionTables, NoTarget};
@@ -17,7 +17,8 @@ use super::lower_to_block_array_within;
 
 /// The findings every target that reads their line raises on `intent`, under `edition`'s theme
 /// variants or each edition's when it is `None` (`spec/lint` "Error vs warning"), as `tables`
-/// says each edition's versions answer.
+/// says each edition's versions answer: lowering's, and with `edition` `None` the slot refusals
+/// of each edition's variants that resolution with none pinned does not report.
 #[must_use]
 pub fn findings_without_target(
     intent: &IntentModule,
@@ -25,7 +26,8 @@ pub fn findings_without_target(
     tables: &dyn EditionTables,
 ) -> Vec<Diagnostic> {
     let editions = edition.map_or_else(|| vec![Edition::Java, Edition::Bedrock], |e| vec![e]);
-    // An edition answers a painting or a display from its own tables, as it reads its own guards.
+    // An edition answers a painting, a display or a spawned entity from its own tables, as it reads
+    // its own guards.
     let apart = intent.has_edition_guards() || intent.any_member(&reads_entity_tables);
     let mut shared: Vec<(Vec<Edition>, Resolution)> = Vec::new();
     for edition in editions {
@@ -38,6 +40,9 @@ pub fn findings_without_target(
             None => shared.push((vec![edition], resolution)),
         }
     }
+    let unpinned = edition
+        .is_none()
+        .then(|| slot_refusal_spans(resolver_findings(intent, None)));
     let lowerings: Vec<(Resolution, Vec<Diagnostic>)> = shared
         .into_iter()
         .map(|(editions, resolution)| {
@@ -45,16 +50,41 @@ pub fn findings_without_target(
                 editions: &editions,
                 tables,
             };
-            let found =
+            let mut found =
                 lower_to_block_array_within(intent, &resolution, Some(&registry), PALETTE_CAPACITY)
                     .diagnostics;
+            // Lowering leaves a slot a variant refuses to the slot's own finding, which the check's
+            // resolution with no variant pinned does not raise.
+            if let Some(reported) = &unpinned {
+                let unreported = |d: &&Diagnostic| refuses_a_slot(d) && !reported.contains(&d.span);
+                found.extend(resolution.diagnostics.iter().filter(unreported).cloned());
+            }
             (resolution, found)
         })
         .collect();
     agreed_lowerings(intent, lowerings)
 }
 
-/// Whether `member` places a painting or a display, which each edition's tables answer apart.
+/// Whether `finding` refuses a member's `mat_slot=`, as a theme that declares no such slot or
+/// binds it to no material token does.
+fn refuses_a_slot(finding: &Diagnostic) -> bool {
+    matches!(
+        finding.code,
+        DiagnosticCode::UnresolvedSlot | DiagnosticCode::UnknownSlotTarget
+    )
+}
+
+/// The spans of the slot refusals among `findings`.
+fn slot_refusal_spans(findings: Vec<Diagnostic>) -> HashSet<Span> {
+    findings
+        .into_iter()
+        .filter(refuses_a_slot)
+        .map(|finding| finding.span)
+        .collect()
+}
+
+/// Whether `member` places a painting, a display or a spawned entity, which each edition's tables
+/// answer apart.
 fn reads_entity_tables(member: &Member) -> bool {
     matches!(
         member.role,
@@ -63,6 +93,7 @@ fn reads_entity_tables(member: &Member) -> bool {
             | MemberRole::BlockDisplay
             | MemberRole::ItemDisplay
             | MemberRole::Hologram
+            | MemberRole::Spawn
     )
 }
 

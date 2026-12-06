@@ -2,12 +2,14 @@
 //! as the frame block Bedrock has for one, with its block entity, and every other entity in the
 //! structure's `entities`, each with its point in the structure's coordinates.
 
+use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{Compass, Entity, EntityData, Face, Item, Profession, Trade};
 use cairn_lang_nbt::check_bedrock_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
 use super::BedrockStructureError;
 use crate::nbt_text::{compound_of, first_unencodable, put_over};
+use crate::registry::builtin_pack;
 use crate::villager::saved_experience;
 
 /// How many times a trade sells before its villager restocks.
@@ -183,16 +185,18 @@ fn entity_nbt(
     facing: Compass,
     index: usize,
 ) -> Result<Compound, BedrockStructureError> {
+    if builtin_pack(Edition::Bedrock)
+        .absent()
+        .entity_reason_for(&entity.id)
+        .is_some()
+    {
+        return Err(BedrockStructureError::UnmappedEntity {
+            id: entity.id.clone(),
+            pos: entity.block_pos,
+        });
+    }
     let identifier = match &entity.data {
         EntityData::Villager { .. } => "minecraft:villager_v2",
-        EntityData::TextDisplay { .. }
-        | EntityData::BlockDisplay { .. }
-        | EntityData::ItemDisplay { .. } => {
-            return Err(BedrockStructureError::UnmappedEntity {
-                id: entity.id.clone(),
-                pos: entity.block_pos,
-            });
-        }
         _ => entity.id.as_str(),
     };
     let mut definitions = vec![Tag::String(format!("+{identifier}"))];

@@ -7,7 +7,10 @@ use cairn_lang_core::block_array::{
 use cairn_lang_core::{BlockArrayIr, DiagnosticCode};
 use serde_json::json;
 
-use crate::common::{Finding, blocks_where, findings, lowered, lowered_with, only_structure};
+use crate::common::{
+    Finding, blocks_where, findings, lowered, lowered_with, lowered_with_resolver_diagnostics,
+    only_structure,
+};
 
 const THEME: &str = "theme t:\n  slot wall -> @cobblestone\n  slot board -> @spruce_sign\n\n";
 
@@ -25,9 +28,8 @@ const PHASE_NOTES: [&str; 2] = [
     "If the override is deliberate this is the local-override rule of spec/compilation \
      \"Phase evaluation\" and the later line wins as written. If it is not, move one of the two \
      so their footprints do not meet.",
-    "Members in different phases may overlap freely — a `door` cut through a `walls` is the \
-     evaluation model working — so this is only reported for two members the same phase \
-     evaluates.",
+    "Members in different phases may overlap — a `door` cut through a `walls` is the evaluation \
+     model working — so this overwrite is reported because the same phase evaluates both members.",
 ];
 
 /// A block as `id[properties]`, with its cell.
@@ -444,27 +446,18 @@ fn a_sign_whose_slot_binds_no_block_falls_back_to_the_default_sign_for_its_stand
     let src = "theme t:\n  slot wall -> @cobblestone\n  slot odd -> 1\n\nstruct s size=7x5\n  \
                floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
                sign at=inside.front offset=2 y=1 mat_slot=odd\n  sign at=3,1,2 mat_slot=odd\n";
-    let out = lowered(src);
-    // The notes list what lowering builds, which every deferred member carries.
+    let out = lowered_with_resolver_diagnostics(src);
     assert_eq!(
-        findings(src, &out)
-            .into_iter()
-            .map(|(code, span, primary, _)| (code, span, primary))
-            .collect::<Vec<_>>(),
-        [
-            (
-                DiagnosticCode::DeferredMember,
-                "sign at=inside.front offset=2 y=1 mat_slot=odd",
-                "sign's `mat_slot=` did not resolve to a block id under theme `t`; it falls back \
-                 to `minecraft:oak_wall_sign`",
-            ),
-            (
-                DiagnosticCode::DeferredMember,
-                "sign at=3,1,2 mat_slot=odd",
-                "sign's `mat_slot=` did not resolve to a block id under theme `t`; it falls back \
-                 to `minecraft:oak_sign`",
-            ),
-        ],
+        findings(src, &out),
+        [(
+            DiagnosticCode::UnknownSlotTarget,
+            "1",
+            "slot `odd` in theme `t` does not bind to a canonical or abstract material token",
+            vec![
+                "expected a `@canonical_block` or `@abstract.material` value, or the member form \
+                 `text_display` or `sign`, which a `hologram` is built as",
+            ],
+        )],
     );
     assert_eq!(
         signs(&out),

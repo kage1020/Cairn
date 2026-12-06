@@ -1,5 +1,5 @@
-//! `connect` rows, recorded as [`ValidatedConnect`]s when both ports and the `path=` material
-//! resolve.
+//! `connect` rows, recorded as [`ValidatedConnect`]s when they join two different ports and their
+//! `path=` material resolves.
 
 use indexmap::IndexMap;
 
@@ -8,6 +8,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
 use crate::ids::{PlaceId, PortId, SiteName};
 use crate::intent::{ConnectEnd, DefIr, Member, MemberRole};
+use crate::prose::or_list;
 use crate::suggest::{did_you_mean_note, nearest_match};
 
 use super::resolution::{PortRef, ValidatedConnect};
@@ -22,7 +23,8 @@ pub(super) struct PlaceIds<'a> {
     pub(super) refused: &'a IndexMap<String, Span>,
 }
 
-/// Records a [`ValidatedConnect`] for `member` when both ends and its `path=` material resolve.
+/// Records a [`ValidatedConnect`] for `member` when it joins two different ports and its `path=`
+/// material resolves.
 pub(super) fn resolve_connect_row(
     member: &Member,
     site_name: &str,
@@ -46,12 +48,22 @@ pub(super) fn resolve_connect_row(
         return;
     };
 
-    let mut all_ports_valid = true;
-    if !validate_port(&from, defs, place_def, diagnostics) {
-        all_ports_valid = false;
-    }
-    if !validate_port(&to, defs, place_def, diagnostics) {
-        all_ports_valid = false;
+    let from_member = validate_port(&from, defs, place_def, diagnostics);
+    let to_member = validate_port(&to, defs, place_def, diagnostics);
+    let mut joins_two_ports = from_member.is_some() && to_member.is_some();
+    // Any other member is no port, which lowering refuses saying what it is.
+    if let Some((def, port_member)) = from_member
+        && port_member.role.is_opening()
+        && from.place == to.place
+        && from.port == to.port
+    {
+        diagnostics.push(diag_self_connect(
+            &from,
+            def,
+            site_name,
+            member.span.clone(),
+        ));
+        joins_two_ports = false;
     }
 
     let path = member.arguments.get("path").cloned();
@@ -88,7 +100,7 @@ pub(super) fn resolve_connect_row(
         });
         return;
     }
-    if !all_ports_valid {
+    if !joins_two_ports {
         return;
     }
 
@@ -169,14 +181,14 @@ fn deferred_connect_to_refused_id_diag(endpoint: &str, span: Span, refused: &Spa
     }
 }
 
-/// Whether exactly one member of the def's body, or of a `level` directly in it, carries
-/// `port.port`; if not, pushes why.
-fn validate_port(
+/// The def `port.place` places and its member that carries `port.port`, when exactly one member
+/// of its body, or of a `level` directly in it, does; if not, pushes why.
+fn validate_port<'d>(
     port: &PortRef,
-    defs: &[DefIr],
+    defs: &'d [DefIr],
     place_def: &IndexMap<String, String>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> bool {
+) -> Option<(&'d DefIr, &'d Member)> {
     let Some(def_name) = place_def.get(port.place.as_str()) else {
         // The `place` row reports its own fault; this names the walkway lost with it.
         diagnostics.push(Diagnostic {
@@ -196,7 +208,7 @@ fn validate_port(
             }],
             data: None,
         });
-        return false;
+        return None;
     };
     let Some(def) = defs.iter().find(|d| d.name == *def_name) else {
         // INVARIANT(structural): `resolve_site_placements` fills `place_def` only from `defs`.
@@ -208,15 +220,15 @@ fn validate_port(
             def_name = def_name,
             place_id = port.place,
         );
-        return false;
+        return None;
     };
 
     // `block_array::ports` finds the member in the same two places.
-    let count = port_candidates(def)
+    let carrying: Vec<&Member> = port_candidates(def)
         .filter(|m| m.id.as_deref() == Some(port.port.as_str()))
-        .count();
-    match count {
-        0 => {
+        .collect();
+    match carrying.as_slice() {
+        [] => {
             let nested = def
                 .members
                 .iter()
@@ -227,10 +239,11 @@ fn validate_port(
                 None => diag_undeclared_port(port, def),
             };
             diagnostics.push(refusal);
-            false
+            None
         }
-        1 => true,
-        n => {
+        [member] => Some((def, member)),
+        carrying => {
+            let n = carrying.len();
             diagnostics.push(Diagnostic {
                 code: DiagnosticCode::AmbiguousPort,
                 span: port.span.clone(),
@@ -246,7 +259,7 @@ fn validate_port(
                 }],
                 data: None,
             });
-            false
+            None
         }
     }
 }
@@ -261,6 +274,51 @@ fn port_candidates(def: &DefIr) -> impl Iterator<Item = &Member> {
         };
         std::iter::once(member).chain(under)
     })
+}
+
+/// How many of a def's other ports an `E_SELF_CONNECT` names before it counts the rest.
+const PORT_SAMPLE: usize = 3;
+
+/// `E_SELF_CONNECT`: the row at `span` names `port`, a port of `def`, at both ends.
+fn diag_self_connect(port: &PortRef, def: &DefIr, site_name: &str, span: Span) -> Diagnostic {
+    let ids: Vec<&str> = port_candidates(def)
+        .filter_map(|m| m.id.as_deref())
+        .collect();
+    // An id two members carry is `E_AMBIGUOUS_PORT` at either end, so it is no fix.
+    let others: Vec<String> = port_candidates(def)
+        .filter(|m| m.role.is_opening())
+        .filter_map(|m| m.id.as_deref())
+        .filter(|&id| {
+            id != port.port.as_str() && ids.iter().filter(|&&other| other == id).count() == 1
+        })
+        .map(|id| format!("`{}.{id}`", port.place))
+        .collect();
+    let shown = &others[..others.len().min(PORT_SAMPLE)];
+    let listed = match others.len() - shown.len() {
+        0 => or_list(shown),
+        more => Some(format!("{}, or {more} more", shown.join(", "))),
+    };
+    let used_by = format!("`def {}` (used by `place {}`)", def.name, port.place);
+    let fix = match listed {
+        Some(others) => format!(
+            "write another port of {used_by} at one end, such as {others}, or a port of another \
+             `place` of site `{site_name}`"
+        ),
+        None => format!(
+            "write a port of another `place` of site `{site_name}` at one end, or give {used_by} \
+             another `door` or `window` with an `id=`"
+        ),
+    };
+    Diagnostic {
+        code: DiagnosticCode::SelfConnect,
+        span,
+        primary: format!("`connect {port} to {port}` joins port `{port}` to itself"),
+        notes: vec![DiagnosticNote {
+            span: None,
+            message: format!("a walkway runs between two different ports: {fix}"),
+        }],
+        data: None,
+    }
 }
 
 fn diag_undeclared_port(port: &PortRef, def: &DefIr) -> Diagnostic {

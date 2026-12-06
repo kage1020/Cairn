@@ -148,6 +148,26 @@ pub fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// The name of every entry directly in `dir`, sorted.
+///
+/// # Panics
+///
+/// When `dir` or one of its entries cannot be read.
+pub fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", dir.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|err| panic!("cannot read an entry of {}: {err}", dir.display()))
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
 /// A directory holding [`HUT`] under each of `names`, in its subdirectory `sub`.
 pub fn sources_in(sub: &str, names: &[&str]) -> TempDir {
     let dir = TempDir::new().expect("tempdir");
@@ -158,15 +178,22 @@ pub fn sources_in(sub: &str, names: &[&str]) -> TempDir {
     dir
 }
 
-/// `cairn compile <source> --edition java <flags>`, run from `dir` with each path as spelled.
-pub fn compile_in(dir: &Path, source: &str, flags: &[&str]) -> Run {
+/// The binary run from `dir` with `argv`, each path as spelled.
+pub fn cairn_in(dir: &Path, argv: &[&str]) -> Run {
     Run::from(
         Command::new(cargo_bin())
             .current_dir(dir)
-            .args(["compile", source, "--edition", "java"])
-            .args(flags)
+            .args(argv)
             .output()
             .expect("run cairn"),
+    )
+}
+
+/// `cairn compile <source> --edition java <flags>`, run from `dir` with each path as spelled.
+pub fn compile_in(dir: &Path, source: &str, flags: &[&str]) -> Run {
+    cairn_in(
+        dir,
+        &[&["compile", source, "--edition", "java"], flags].concat(),
     )
 }
 

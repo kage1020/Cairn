@@ -64,5 +64,5 @@ The [Tutorial](/tutorial/) walks through the four in the first group.
 
 | File | Shows |
 |---|---|
-| [`edition-fallback.crn`](https://github.com/kage1020/Cairn/blob/main/examples/edition-fallback.crn) | Per-edition theme variants for a slot with no cross-edition primitive, and `@edition` guards around a block each edition spells differently. |
+| [`edition-fallback.crn`](https://github.com/kage1020/Cairn/blob/main/examples/edition-fallback.crn) | Per-edition theme variants binding one slot to a standing sign on Java and a wall sign on Bedrock, and `@edition` guards around a block each edition spells differently. Floating text is a `hologram`, as `trading-post.crn` builds it. |
 | [`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn) | Two plates feed both gates, whose outputs drive doors at opposite ends, so two wires must cross: one runs over the other a layer up inside `void=4`, and at `void=3` the router refuses with `E_ROUTE_CONGESTION`. |

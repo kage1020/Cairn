@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::suggest::{candidate_list, did_you_mean, nearest_match};
+use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use cairn_lang_formats::world::{
     CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
@@ -17,6 +18,7 @@ use cairn_lang_formats::world::{
 use cairn_lang_formats::write_path::scratch_paths;
 
 use crate::cli::InstallArgs;
+use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_folders};
 use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
@@ -41,11 +43,11 @@ struct World<'a> {
 
 pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
     if args.name.is_some() && args.structures.len() > 1 {
-        eprintln!(
+        errln!(
             "error: `--name` names one structure file, and {} were given",
             args.structures.len(),
         );
-        eprintln!(
+        errln!(
             "  fix: install each file in a run of its own with `--name`, or leave `--name` out \
              to install each under its file name"
         );
@@ -57,13 +59,13 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
         .map(|path| name_for(path, args.name.as_deref()))
         .collect();
     if let Some((first, second, name)) = shared_name(&args.structures, &names) {
-        eprintln!(
+        errln!(
             "error: `{}` and `{}` would both install as `{}:{name}`",
             first.display(),
             second.display(),
             args.namespace,
         );
-        eprintln!("  fix: install one of them in a run of its own, with `--name`");
+        errln!("  fix: install one of them in a run of its own, with `--name`");
         return ExitCode::from(NOT_LOCATED);
     }
     let version = match read_level_dat(&args.world) {
@@ -153,12 +155,12 @@ fn check_structure(
 ) -> Result<Planned, u8> {
     let id = checked_id(path, name, namespace, args);
     let bytes = fs::read(path).map_err(|err| {
-        eprintln!(
+        errln!(
             "error[E_STRUCTURE_UNREADABLE]: `{}` cannot be read: {err}",
             path.display(),
         );
-        eprintln!("  fix: name a structure file `cairn compile --edition java` wrote");
-        if err.kind() == io::ErrorKind::NotFound {
+        errln!("  fix: {}", unreadable_fix(path));
+        if is_absent(&err) {
             NOT_LOCATED
         } else {
             REFUSED
@@ -182,6 +184,24 @@ fn check_structure(
             replacing,
         }),
         _ => Err(REFUSED),
+    }
+}
+
+/// How to name a structure file in place of `path`, which could not be read.
+fn unreadable_fix(path: &Path) -> String {
+    let ends_in_separator = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|&byte| std::path::is_separator(char::from(byte)));
+    let file = path.components().as_path();
+    if ends_in_separator && file.is_file() {
+        format!(
+            "name it `{}`: a path ending in a separator asks for a directory",
+            file.display()
+        )
+    } else {
+        "name a structure file `cairn compile --edition java` wrote".to_owned()
     }
 }
 
@@ -216,27 +236,27 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
     let shown = path.display();
     let replacing = match fs::symlink_metadata(target) {
         Ok(meta) if meta.is_dir() => {
-            eprintln!(
+            errln!(
                 "error[E_STRUCTURE_EXISTS]: `{shown}` would install as `{id}`, at `{}`, which is \
                  a folder",
                 target.display(),
             );
-            eprintln!("  fix: move that folder aside, or install under another id");
+            errln!("  fix: move that folder aside, or install under another id");
             return None;
         }
         Ok(_) if !args.replace => {
-            eprintln!(
+            errln!(
                 "error[E_STRUCTURE_EXISTS]: `{shown}` would install as `{id}`, and the world \
                  already has a structure file at `{}`",
                 target.display(),
             );
             if args.structures.len() == 1 {
-                eprintln!(
+                errln!(
                     "  fix: pass `--replace` to overwrite it, or `--name` to install under \
                      another name"
                 );
             } else {
-                eprintln!(
+                errln!(
                     "  fix: pass `--replace` to overwrite it, or `--namespace` to install under \
                      another namespace"
                 );
@@ -244,20 +264,15 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             return None;
         }
         Ok(_) => true,
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
-            if let Some(blocked) = file_on_the_way(target) {
-                eprintln!(
+        Err(err) if is_absent(&err) => {
+            if let Some(blocked) = target.parent().and_then(entry_in_the_way) {
+                errln!(
                     "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and \
                      `{}` is a file, not the folder that path goes through",
                     target.display(),
                     blocked.display(),
                 );
-                eprintln!("  fix: move that file aside, or install under another id");
+                errln!("  fix: move that file aside, or install under another id");
                 return None;
             }
             false
@@ -271,16 +286,16 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
         match fs::symlink_metadata(scratch) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Ok(_) => {
-                eprintln!(
+                errln!(
                     "error[E_STRUCTURE_EXISTS]: `{shown}` would install as `{id}`, and the world \
                      has a file at `{}`, which the install writes through",
                     scratch.display(),
                 );
-                eprintln!(
+                errln!(
                     "  note: the file is written beside its path with `.tmp` added, and one it \
                      replaces is moved aside with `.bak` added"
                 );
-                eprintln!("  fix: move that file aside, or install under another id");
+                errln!("  fix: move that file aside, or install under another id");
                 return None;
             }
             Err(err) => {
@@ -289,31 +304,117 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             }
         }
     }
+    if let Err(failed) = try_first_entry(target) {
+        report_first_entry(path, id, target, &failed);
+        return None;
+    }
     Some(replacing)
 }
 
-/// The nearest existing ancestor of `target` when it is no folder, so that no folder can be made
-/// under it.
-fn file_on_the_way(target: &Path) -> Option<PathBuf> {
-    for ancestor in target.ancestors().skip(1) {
-        match fs::metadata(ancestor) {
-            Ok(meta) if meta.is_dir() => return None,
-            Ok(_) => return Some(ancestor.to_path_buf()),
-            Err(_) => {}
-        }
+/// The refusal of `target`, whose first entry the checks could not make or remove again.
+fn report_first_entry(path: &Path, id: &StructureId, target: &Path, failed: &FirstEntry) {
+    let (entry, err, outcome) = match failed {
+        FirstEntry::Unmade(entry, err) => (entry, err, "cannot be made"),
+        FirstEntry::Unremoved(entry, err) => (entry, err, "was made but cannot be removed"),
+    };
+    errln!(
+        "error[E_WORLD_UNWRITABLE]: `{}` would install as `{id}`, at `{}`, and `{}`, the first \
+         entry the install makes, {outcome}: {err}",
+        path.display(),
+        target.display(),
+        entry.display(),
+    );
+    let folder = entry
+        .parent()
+        .expect("the first entry an install makes lies in the world's folder");
+    match failed {
+        FirstEntry::Unmade(..) => errln!("  fix: {}", unwritable_fix(folder, err.kind())),
+        FirstEntry::Unremoved(..) => errln!(
+            "  fix: remove `{}`, and make `{}` writable, then install again",
+            entry.display(),
+            folder.display(),
+        ),
     }
-    None
+}
+
+/// Why the first entry an install makes on its way to a target fails the checks.
+enum FirstEntry {
+    /// The entry could not be made, with why.
+    Unmade(PathBuf, io::Error),
+    /// The entry was made but could not be removed again, and is left behind.
+    Unremoved(PathBuf, io::Error),
+}
+
+/// Makes, and removes again, the first entry the write makes on the way to `target`: the
+/// outermost folder missing above it, or else the file it is written through.
+///
+/// # Errors
+///
+/// The entry that could not be made, or that was made and could not be removed again.
+fn try_first_entry(target: &Path) -> Result<(), FirstEntry> {
+    let missing = target.parent().map(missing_folders).unwrap_or_default();
+    if let Some(&outermost) = missing.first() {
+        match fs::create_dir(outermost) {
+            Ok(()) => {}
+            // Made by another run since it was looked at, so not this run's to remove.
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists && outermost.is_dir() => {
+                return Ok(());
+            }
+            Err(err) => return Err(FirstEntry::Unmade(outermost.to_path_buf(), err)),
+        }
+        return match fs::remove_dir(outermost) {
+            // Not empty when another run has written into it since, which makes it theirs.
+            Err(err)
+                if !matches!(
+                    err.kind(),
+                    io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
+                ) =>
+            {
+                Err(FirstEntry::Unremoved(outermost.to_path_buf(), err))
+            }
+            _ => Ok(()),
+        };
+    }
+    let [staged, _] = scratch_paths(target);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+        .map_err(|err| FirstEntry::Unmade(staged.clone(), err))?;
+    match fs::remove_file(&staged) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => {
+            Err(FirstEntry::Unremoved(staged, err))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// How to let the install write into `folder`, after a write there failed with `kind`.
+fn unwritable_fix(folder: &Path, kind: io::ErrorKind) -> String {
+    let shown = folder.display();
+    match kind {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+            format!("free space on the disk that holds `{shown}`, then install again")
+        }
+        io::ErrorKind::InvalidFilename => {
+            "install under a shorter id, since the file system refuses a name this long".to_owned()
+        }
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+            format!("make `{shown}` writable, then install again")
+        }
+        _ => format!("make `{shown}` writable, with room for the files, then install again"),
+    }
 }
 
 /// The refusal of a path in the world that cannot be looked at.
 fn report_unlookable(path: &Path, id: &StructureId, at: &Path, err: &io::Error) {
-    eprintln!(
+    errln!(
         "error[E_WORLD_UNWRITABLE]: `{}` would install as `{id}`, and `{}` cannot be looked at: \
          {err}",
         path.display(),
         at.display(),
     );
-    eprintln!("  fix: make the world's folder readable and writable, then install again");
+    errln!("  fix: make the world's folder readable and writable, then install again");
 }
 
 /// Whether a file stamped `stamp` may go into `world`, reporting why not or the warning its
@@ -336,23 +437,23 @@ fn holds_to_world(
     match world.version.cross_version(stamp) {
         CrossVersion::Same => true,
         CrossVersion::Downgrade => {
-            eprintln!("error[E_CROSS_VERSION_DOWNGRADE]: {built}, newer than the world's {worlds}");
-            eprintln!(
+            errln!("error[E_CROSS_VERSION_DOWNGRADE]: {built}, newer than the world's {worlds}");
+            errln!(
                 "  note: a release cannot read a structure newer than itself, and \
                  `--allow-cross-version` installs only an older one"
             );
             match newest {
-                Some(row) if row.data_version == world_dv => eprintln!(
+                Some(row) if row.data_version == world_dv => errln!(
                     "  fix: recompile its source for the world, with `--edition java --target {}`",
                     row.mc_version,
                 ),
-                Some(row) => eprintln!(
+                Some(row) => errln!(
                     "  fix: recompile its source with `--edition java --target {}`, the newest \
                      target no newer than the world, and install that with \
                      `--allow-cross-version`",
                     row.mc_version,
                 ),
-                None => eprintln!(
+                None => errln!(
                     "  fix: no target Cairn builds for is as old as the world; open the world in \
                      {} or newer, which upgrades it, and install again",
                     pack.targetable()
@@ -372,14 +473,14 @@ fn holds_to_world(
             } else {
                 ("error[E_CROSS_VERSION_UPGRADE]", "")
             };
-            eprintln!("{code}: {built}, older than the world's {worlds}{end}");
-            eprintln!(
+            errln!("{code}: {built}, older than the world's {worlds}{end}");
+            errln!(
                 "  note: it keeps DataVersion {stamp}, so the game upgrades it through \
                  DataFixerUpper as it loads, which can lose items, signs, paintings and block \
                  entities"
             );
             match (closer, allowed) {
-                (Some(row), _) if row.data_version == world_dv => eprintln!(
+                (Some(row), _) if row.data_version == world_dv => errln!(
                     "  fix: recompile its source for the world, with `--edition java --target \
                      {}`{}",
                     row.mc_version,
@@ -389,7 +490,7 @@ fn holds_to_world(
                         ", or install this file as it is with `--allow-cross-version`"
                     },
                 ),
-                (Some(row), _) => eprintln!(
+                (Some(row), _) => errln!(
                     "  fix: recompile its source with `--edition java --target {}`, the newest \
                      target no newer than the world, to leave the game less to upgrade{}",
                     row.mc_version,
@@ -399,7 +500,7 @@ fn holds_to_world(
                         ", and install it with `--allow-cross-version`"
                     },
                 ),
-                (None, false) => eprintln!(
+                (None, false) => errln!(
                     "  fix: pass `--allow-cross-version`; no target Cairn builds for is closer to \
                      the world"
                 ),
@@ -450,24 +551,25 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
             .parent()
             .map(|folder| make_folders(folder, &mut made))
         {
-            Some(Err((folder, err))) => Some(format!("creating `{}`: {err}", folder.display())),
+            Some(Err(failure)) => Some((failure.to_string(), failure.error_kind())),
             _ => staged
                 .stage(&plan.target, Kind::Structure, |file| {
                     file.write_all(&plan.bytes)
                 })
                 .err()
-                .map(|err| format!("writing `{}`: {err}", plan.target.display())),
+                .map(|failure| (failure.to_string(), failure.error_kind())),
         };
-        if let Some(failure) = failure {
+        if let Some((failure, kind)) = failure {
             staged.discard();
             remove_folders(&made);
-            eprintln!("error[E_WORLD_UNWRITABLE]: {failure}");
-            report_unwritable_fix(world);
+            errln!("error[E_WORLD_UNWRITABLE]: {failure}");
+            errln!("  fix: {}", unwritable_fix(world, kind));
             return ExitCode::from(REFUSED);
         }
     }
     match staged.commit() {
         Ok(_) => {
+            crate::output::committed();
             for plan in planned {
                 outln!(
                     "installed {} at {}{}",
@@ -480,44 +582,11 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
         }
         Err(failure) => {
             remove_folders(&made);
-            eprintln!("error[E_WORLD_UNWRITABLE]: {failure}");
-            report_unwritable_fix(world);
+            errln!("error[E_WORLD_UNWRITABLE]: {failure}");
+            errln!("  fix: {}", unwritable_fix(world, failure.error_kind()));
             ExitCode::from(REFUSED)
         }
     }
-}
-
-/// Makes `folder` and the folders above it that are missing, adding each made to `made`, the
-/// outermost first.
-///
-/// # Errors
-///
-/// The folder that could not be made, with why.
-fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> Result<(), (PathBuf, io::Error)> {
-    let missing: Vec<&Path> = folder
-        .ancestors()
-        .take_while(|ancestor| fs::symlink_metadata(ancestor).is_err())
-        .collect();
-    for folder in missing.into_iter().rev() {
-        fs::create_dir(folder).map_err(|err| (folder.to_path_buf(), err))?;
-        made.push(folder.to_path_buf());
-    }
-    Ok(())
-}
-
-/// Removes the folders a failed run made, innermost first, leaving any that is not empty.
-fn remove_folders(made: &[PathBuf]) {
-    for folder in made.iter().rev() {
-        let _ = fs::remove_dir(folder);
-    }
-}
-
-/// The fix of a write into the world that failed.
-fn report_unwritable_fix(world: &Path) {
-    eprintln!(
-        "  fix: make `{}` writable, with room for the files, then install again",
-        world.display()
-    );
 }
 
 fn report_world(world: &Path, err: &LevelDatError) {
@@ -528,45 +597,45 @@ fn report_world(world: &Path, err: &LevelDatError) {
                 .as_ref()
                 .map(|release| format!(", last opened with {release}"))
                 .unwrap_or_default();
-            eprintln!(
+            errln!(
                 "error[E_INSTALL_EDITION_UNSUPPORTED]: `{shown}` is a Bedrock world{last_opened}"
             );
-            eprintln!(
+            errln!(
                 "  note: `cairn install` installs into Java worlds; a Bedrock world keeps the \
                  structures it saves in its database, and loads none from files in its folder"
             );
-            eprintln!(
+            errln!(
                 "  fix: compile with `--edition bedrock` and put the `.mcstructure` in a behavior \
                  pack's `structures` folder, which `/structure load` reads"
             );
         }
         LevelDatError::Missing => {
-            eprintln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}, so it is no world's folder");
+            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}, so it is no world's folder");
             report_worlds_near(world);
         }
         LevelDatError::NotGzip | LevelDatError::Nbt(_) => {
-            eprintln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
-            eprintln!(
+            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!(
                 "  note: a Java world's `level.dat` is gzip NBT, and the save before the last is \
                  kept beside it as `level.dat_old`"
             );
-            eprintln!("  fix: restore `level.dat` from `level.dat_old`, then install again");
+            errln!("  fix: restore `level.dat` from `level.dat_old`, then install again");
         }
         LevelDatError::NoDataVersion => {
-            eprintln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
-            eprintln!("  note: a world last saved before 1.9 records none");
-            eprintln!("  fix: open the world in a current release and save it, then install again");
+            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!("  note: a world last saved before 1.9 records none");
+            errln!("  fix: open the world in a current release and save it, then install again");
         }
         LevelDatError::Io(_) => {
-            eprintln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
-            eprintln!(
+            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!(
                 "  fix: make `{}` readable, then install again",
                 world.join(LEVEL_DAT).display(),
             );
         }
         _ => {
-            eprintln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
-            eprintln!("  fix: name the folder of a world a Java release saved");
+            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!("  fix: name the folder of a world a Java release saved");
         }
     }
 }
@@ -576,8 +645,8 @@ fn report_world(world: &Path, err: &LevelDatError) {
 fn report_worlds_near(world: &Path) {
     let inside = worlds_in(world);
     if let Some(first) = inside.first() {
-        eprintln!("  note: it holds the worlds {}", candidate_list(&inside));
-        eprintln!(
+        errln!("  note: it holds the worlds {}", candidate_list(&inside));
+        errln!(
             "  fix: name the world's own folder, as `--world {}`",
             quoted(&world.join(first)),
         );
@@ -596,15 +665,15 @@ fn report_worlds_near(world: &Path) {
         .as_deref()
         .and_then(|named| nearest_match(named, beside.iter().map(String::as_str)))
     {
-        Some(near) => eprintln!(
+        Some(near) => errln!(
             "  note: {}",
             did_you_mean(&format!("--world {}", quoted(&parent.join(near))))
         ),
-        None => eprintln!(
+        None => errln!(
             "  note: a world's folder, inside the game's `saves` folder, holds its `level.dat`"
         ),
     }
-    eprintln!("  fix: name the folder that holds the world's `level.dat`");
+    errln!("  fix: name the folder that holds the world's `level.dat`");
 }
 
 /// `path` as a shell takes it in one argument: in double quotes when it holds whitespace.
@@ -625,62 +694,62 @@ fn report_structure_file(
 ) {
     let shown = path.display();
     if matches!(err, StructureFileError::Bedrock) {
-        eprintln!(
+        errln!(
             "error[E_INSTALL_EDITION_UNSUPPORTED]: `{shown}` {err}, and `cairn install` installs \
              Java structure files"
         );
         match recompile_target(pack, world.version.data_version) {
-            Some(row) => eprintln!(
+            Some(row) => errln!(
                 "  fix: compile its source with `--edition java --target {}` and install the \
                  `.nbt` it writes",
                 row.mc_version,
             ),
-            None => eprintln!(
+            None => errln!(
                 "  fix: compile its source with `--edition java` and install the `.nbt` it writes"
             ),
         }
         return;
     }
-    eprintln!("error[E_STRUCTURE_UNREADABLE]: `{shown}` {err}");
-    eprintln!(
+    errln!("error[E_STRUCTURE_UNREADABLE]: `{shown}` {err}");
+    errln!(
         "  note: a Java structure file is gzip NBT whose root holds `size`, `blocks`, a `palette` \
          or `palettes` list and an integer `DataVersion`, as `cairn compile --edition java` \
          writes it"
     );
-    eprintln!("  fix: name a structure file `cairn compile --edition java` wrote");
+    errln!("  fix: name a structure file `cairn compile --edition java` wrote");
 }
 
 fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
-    eprintln!(
+    errln!(
         "error[E_INVALID_STRUCTURE_ID]: `--namespace {namespace}` names no namespace the game \
          loads: {err}"
     );
-    eprintln!("  note: {}", rule_broken(err));
+    errln!("  note: {}", rule_broken(err));
     match suggested(IdPart::Namespace, namespace) {
-        Some(namespace) => eprintln!("  fix: --namespace {namespace}"),
-        None => eprintln!("  fix: --namespace {DEFAULT_NAMESPACE}"),
+        Some(namespace) => errln!("  fix: --namespace {namespace}"),
+        None => errln!("  fix: --namespace {DEFAULT_NAMESPACE}"),
     }
 }
 
 fn report_invalid_name(path: &Path, name: &str, args: &InstallArgs, err: &StructureIdError) {
-    eprintln!(
+    errln!(
         "error[E_INVALID_STRUCTURE_ID]: `{}` would install as `{}:{name}`, which the game does \
          not load: {err}",
         path.display(),
         args.namespace,
     );
-    eprintln!("  note: {}", rule_broken(err));
+    errln!("  note: {}", rule_broken(err));
     report_name_fix(suggested(IdPart::Name, name), args);
 }
 
 fn report_nbt_name(path: &Path, name: &str, args: &InstallArgs) {
-    eprintln!(
+    errln!(
         "error[E_INVALID_STRUCTURE_ID]: `{}` would install as `{}:{name}`, whose name ends in \
          `.nbt`",
         path.display(),
         args.namespace,
     );
-    eprintln!(
+    errln!(
         "  note: the game adds `.nbt` to a name itself, so the file would be `{name}.nbt` and \
          `/place template` would name it with the `.nbt` kept"
     );
@@ -690,15 +759,13 @@ fn report_nbt_name(path: &Path, name: &str, args: &InstallArgs) {
 /// The fix of a name refused: `fixed`, the name the file could install under instead.
 fn report_name_fix(fixed: Option<String>, args: &InstallArgs) {
     let Some(fixed) = fixed else {
-        eprintln!("  fix: install it under another name with `--name`");
+        errln!("  fix: install it under another name with `--name`");
         return;
     };
     if args.structures.len() == 1 {
-        eprintln!("  fix: --name {fixed}");
+        errln!("  fix: --name {fixed}");
     } else {
-        eprintln!(
-            "  fix: install it in a run of its own with `--name {fixed}`, or rename the file"
-        );
+        errln!("  fix: install it in a run of its own with `--name {fixed}`, or rename the file");
     }
 }
 

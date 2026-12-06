@@ -6,7 +6,7 @@ use cairn_lang_core::block_array::{
     AbsentEntity, IdStanding, PaintingLookup, PaintingVariant, findings_without_target,
     lower_to_block_array,
 };
-use cairn_lang_core::{Diagnostic, Edition, lower, parse, resolve};
+use cairn_lang_core::{Diagnostic, Edition, check, lower, parse, resolve};
 
 use crate::common::{DECLARED, Tables, blocks, lowered, notes, positioned, slice};
 
@@ -437,6 +437,55 @@ fn a_finding_outside_the_variants_is_reported_once_as_each_edition_words_it() {
     }
 }
 
+/// A roof reading a slot theme `t` binds and neither edition's variant of it does, and a floor
+/// reading a slot no theme binds.
+const ROOF_NO_VARIANT_BINDS: &str = concat!(
+    "theme t:\n",
+    "  slot w -> @cobblestone\n",
+    "  slot r -> @birch_stairs\n\n",
+    "theme t_java:\n",
+    "  slot w -> @cobblestone\n\n",
+    "theme t_bedrock:\n",
+    "  slot w -> @cobblestone\n\n",
+    "struct s size=7x7\n",
+    "  walls mat_slot=w height=4\n",
+    "  roof kind=gable mat_slot=r overhang=1\n\n",
+    "struct other size=3x3\n",
+    "  floor mat_slot=nosuch\n",
+);
+
+#[test]
+fn a_slot_every_variant_refuses_is_reported_with_no_edition_beside_another_error() {
+    let source = ROOF_NO_VARIANT_BINDS;
+    let module = parse(source).unwrap_or_else(|e| panic!("parse failed: {e}"));
+    let ir = lower(&module);
+    let checked: Vec<(&str, &str, String)> = check(&module, &ir, None)
+        .iter()
+        .map(|d| (d.code.as_str(), slice(source, d), d.primary.clone()))
+        .collect();
+    assert_eq!(
+        checked,
+        [(
+            "E_UNRESOLVED_SLOT",
+            "floor mat_slot=nosuch",
+            "`mat_slot=nosuch` is not declared in any variant of theme `t`".to_owned(),
+        )],
+    );
+    let found: Vec<(&str, &str, String)> = without_target(source, None)
+        .iter()
+        .map(|d| (d.code.as_str(), slice(source, d), d.primary.clone()))
+        .collect();
+    let roof = "roof kind=gable mat_slot=r overhang=1";
+    assert_eq!(
+        found,
+        ["t_java", "t_bedrock"].map(|theme| (
+            "E_UNRESOLVED_SLOT",
+            roof,
+            format!("`mat_slot=r` is not declared in theme `{theme}`"),
+        )),
+    );
+}
+
 /// Two huts whose doors are walled in by a pressure plate on each port cell, `plate_a` and
 /// `plate_b` naming each plate's `mat_slot=` row argument.
 fn plated_huts(plate_a: &str, plate_b: &str) -> String {
@@ -742,15 +791,118 @@ fn a_painting_hangs_at_the_size_its_edition_s_tables_give_it() {
         (located(&source, &java), java[0].primary.as_str()),
         (
             vec![("W_DEFERRED_MEMBER", line)],
-            "painting resolved to a voxel outside the struct's block array",
+            "painting `variant=pointer` covers 4 by 4 cells, so its last column and its top row \
+             leave the struct's block array",
         ),
         "a 4x4 painting from y=1 reaches above the 4-row array",
+    );
+    assert_eq!(
+        notes(&java[0]),
+        [
+            "a painting runs right and up from the cell its line names, seen from in front of \
+             it, and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, or move \
+             it along the wall with `offset=` and lower it with `y=`, so that every cell of it \
+             lies inside"
+        ],
     );
     let bedrock = without_target_hanging(&source, Some(Edition::Bedrock));
     assert_eq!(located(&source, &bedrock), [("E_INVALID_MEMBER", line)]);
     assert_eq!(without_target_hanging(&source, None), []);
     let kebab = room_with("painting at=inside.front offset=2 y=1 variant=kebab");
     assert_eq!(without_target_hanging(&kebab, None), []);
+}
+
+#[test]
+fn a_painting_at_a_triple_that_leaves_the_array_is_moved_with_at() {
+    let line = "painting at=0,1,1 facing=north variant=pointer";
+    let source = room_with(line);
+    let java = without_target_hanging(&source, Some(Edition::Java));
+    assert_eq!(
+        worded(&source, &java),
+        [(
+            "W_DEFERRED_MEMBER",
+            line,
+            "painting `variant=pointer` covers 4 by 4 cells, so its last 3 columns and its top \
+             row leave the struct's block array",
+            vec![
+                "a painting runs right and up from the cell its line names, seen from in front \
+                 of it, and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, \
+                 or move it with `at=`, so that every cell of it lies inside",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_painting_says_which_of_its_columns_and_rows_leave_and_how_to_move_it() {
+    let move_it = |shift: &str| {
+        format!(
+            "a painting runs right and up from the cell its line names, seen from in front of it, \
+             and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, or {shift}, \
+             so that every cell of it lies inside"
+        )
+    };
+    for (line, leaving, shift) in [
+        (
+            "painting at=inside.right offset=2 y=0 variant=pointer",
+            "its last column leaves",
+            "move it along the wall with `offset=`",
+        ),
+        (
+            "painting at=1,1,1 facing=south variant=pointer",
+            "its top row leaves",
+            "move it with `at=`",
+        ),
+        (
+            "painting at=5,0,1 facing=south variant=pointer",
+            "its last 2 columns leave",
+            "move it with `at=`",
+        ),
+    ] {
+        let source = room_with(line);
+        let java = without_target_hanging(&source, Some(Edition::Java));
+        assert_eq!(
+            worded(&source, &java),
+            [(
+                "W_DEFERRED_MEMBER",
+                line,
+                format!(
+                    "painting `variant=pointer` covers 4 by 4 cells, so {leaving} the struct's \
+                     block array"
+                )
+                .as_str(),
+                vec![move_it(shift).as_str()],
+            )],
+            "{line}",
+        );
+    }
+    let exact = room_with("painting at=inside.front offset=4 y=0 variant=pointer");
+    assert_eq!(without_target_hanging(&exact, Some(Edition::Java)), []);
+}
+
+/// A painting taller than the array, or wider than its wall, fits nowhere a move can take it.
+#[test]
+fn a_painting_no_move_can_fit_is_told_only_to_hang_a_smaller_variant() {
+    let line = "painting at=inside.back offset=4 y=0 variant=pointer";
+    let source = format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=2\n  {line}\n"
+    );
+    let java = without_target_hanging(&source, Some(Edition::Java));
+    assert_eq!(
+        worded(&source, &java),
+        [(
+            "W_DEFERRED_MEMBER",
+            line,
+            "painting `variant=pointer` covers 4 by 4 cells, so its top row leaves the struct's \
+             block array",
+            vec![
+                "a painting runs right and up from the cell its line names, seen from in front \
+                 of it, and the struct's block array is 7x3x5 cells; hang a smaller `variant=`, \
+                 so that every cell of it lies inside",
+            ],
+        )],
+    );
 }
 
 /// What a text display is on Bedrock, which has none.
@@ -791,5 +943,42 @@ fn an_entity_the_edition_lacks_is_refused_by_a_check_that_pins_that_edition() {
         findings_without_target(&ir, Some(Edition::Java), &tables),
         []
     );
+    assert_eq!(findings_without_target(&ir, None, &tables), []);
+}
+
+#[test]
+fn a_spawn_of_an_entity_one_edition_lacks_is_weighed_by_each_edition_apart() {
+    let line = "spawn at=3,1,2 type=text_display facing=sideways";
+    let source = room_with(line);
+    let module = parse(&source).expect("parses");
+    let ir = lower(&module);
+    let tables = Tables {
+        absent: &no_bedrock_displays,
+        ..DECLARED
+    };
+    let facing = "`facing=` takes north, south, east, west";
+    let refused = [
+        "Bedrock has no display entities",
+        "the semantic layer is edition-neutral: write floating text as a `hologram` whose slot a \
+         `theme NAME_java` binds to `text_display` and a `theme NAME_bedrock` to `sign`, or place \
+         a block or an `item_frame`, which both editions have",
+        "or, since a `spawn` is the escape hatch, hold the line under `@edition java`, so that \
+         only Java's build places it",
+    ];
+    let unknown_facing = "unknown spawn `facing=sideways`";
+    let parity =
+        "`minecraft:text_display` is an entity only Java has, so `bedrock` cannot build it";
+    let java = findings_without_target(&ir, Some(Edition::Java), &tables);
+    assert_eq!(
+        worded(&source, &java),
+        [("E_INVALID_MEMBER", line, unknown_facing, vec![facing])],
+    );
+    let bedrock = findings_without_target(&ir, Some(Edition::Bedrock), &tables);
+    assert_eq!(
+        worded(&source, &bedrock),
+        [("E_PARITY_UNSUPPORTED", line, parity, refused.to_vec())],
+    );
+    // Java's `E_INVALID_MEMBER` and Bedrock's `E_PARITY_UNSUPPORTED` fall on one line, so the
+    // editions share no finding.
     assert_eq!(findings_without_target(&ir, None, &tables), []);
 }

@@ -157,8 +157,8 @@ pub enum BedrockStructureError {
         /// The encoder's refusal.
         source: NbtIoError,
     },
-    /// An entity Bedrock has no counterpart for, as a display, reachable only through the public
-    /// fields, since lowering refuses one for a Bedrock target.
+    /// An entity the Bedrock pack lists as lacking, as a display, reachable only through the
+    /// public fields, since lowering refuses one for a Bedrock target.
     #[error(
         "the `{id}` at {pos:?} is an entity Bedrock does not have. Fix: compile with \
          `--edition java`, or build it of what Bedrock has"
@@ -302,11 +302,16 @@ impl std::fmt::Debug for McStructure<'_> {
 }
 
 /// `block_ir` with each item frame's cell holding the block Bedrock builds the frame as, by its
-/// id alone, as an import reads that block back (`spec/ecosystem-interop` "Diffing a lift").
+/// id alone, as an import reads that block back (`spec/ecosystem-interop` "Diffing a lift"),
+/// and each array whose grid is not one voxel per cell of its dims left as it is.
 #[must_use]
 pub fn frames_as_blocks(block_ir: &BlockArrayIr) -> BlockArrayIr {
     let mut saved = block_ir.clone();
     for array in saved.structures.values_mut() {
+        // Every writer refuses such an array, and its dims do not lay out its grid.
+        if array.dims.checked_volume() != Some(array.voxels.len()) {
+            continue;
+        }
         let frames: Vec<_> = array
             .entities
             .iter()
@@ -391,6 +396,9 @@ pub fn prepare_mcstructure<'a>(
             len: entities.len(),
         });
     }
+    // Ahead of the frames: only dims that lay out the grid locate a frame's cell in it.
+    let size = dims_to_i32(&block_array.dims)?;
+    let volume = list_volume(block_array)?;
     let (framed, frame_entities) = hang_frames(block_array, hung, &mut palette, target)?;
     let water = if waterlogged.contains(&true) {
         let water = translate_states(states, &BlockState::bare(WATER_ID), &[])?;
@@ -407,8 +415,6 @@ pub fn prepare_mcstructure<'a>(
         ..
     } = palette;
     let block_palette_len = block_palette.len();
-    let size = dims_to_i32(&block_array.dims)?;
-    let volume = list_volume(block_array)?;
     if let Some((index, len)) = block_array.first_index_outside_palette() {
         return Err(BedrockStructureError::PaletteIndexOutOfRange { index, len });
     }

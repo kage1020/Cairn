@@ -61,5 +61,5 @@ description: 実際の .crn ファイル集。言語の書き方だけに集中�
 
 | ファイル | 内容 |
 |---|---|
-| [`edition-fallback.crn`](https://github.com/kage1020/Cairn/blob/main/examples/edition-fallback.crn) | 両エディション共通のプリミティブがないスロットに、エディション別のテーマバリアントで対応する。エディションごとに綴りの違うブロックは `@edition` ガードで分ける。 |
+| [`edition-fallback.crn`](https://github.com/kage1020/Cairn/blob/main/examples/edition-fallback.crn) | 1 つのスロットを、Java では立てた看板に、Bedrock では壁掛けの看板に束縛するエディション別のテーマバリアント。エディションごとに綴りの違うブロックは `@edition` ガードで分ける。宙に浮かぶ文字は、`trading-post.crn` のように `hologram` で組み上げる。 |
 | [`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn) | 2 枚の感圧板が両方のゲートに入り、ゲートの出力が両端のドアを動かすので、2 本の配線が交差する例。`void=4` では一方が 1 層上でもう一方を越え、`void=3` ではルーターが `E_ROUTE_CONGESTION` で拒否します。 |
