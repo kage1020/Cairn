@@ -149,3 +149,43 @@ fn a_path_the_file_system_cannot_answer_for_is_unidentified_rather_than_absent()
         );
     }
 }
+
+#[test]
+fn a_missing_component_or_a_file_where_a_directory_should_be_is_absent() {
+    let (dir, file) = hut();
+    let mut after_the_file = file.clone().into_os_string();
+    after_the_file.push(std::path::MAIN_SEPARATOR_STR);
+    for path in [
+        dir.path().join("missing.crn"),
+        dir.path().join("missing").join("hut.crn"),
+        file.join("x"),
+        PathBuf::from(after_the_file),
+    ] {
+        let err = fs::read(&path).expect_err("nothing is there");
+        assert!(is_absent(&err), "`{}`: {err:?}", path.display());
+    }
+}
+
+#[test]
+fn a_failure_with_something_there_is_not_absent() {
+    let (dir, _) = hut();
+    let mut failures = vec![fs::read(dir.path()).expect_err("a directory reads as no file")];
+    #[cfg(unix)]
+    {
+        let looped = dir.path().join("loop");
+        std::os::unix::fs::symlink(&looped, &looped).expect("symlink to itself");
+        failures.push(fs::read(&looped).expect_err("a loop reaches no file"));
+    }
+    failures.extend(
+        [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::IsADirectory,
+            io::ErrorKind::InvalidFilename,
+            io::ErrorKind::Other,
+        ]
+        .map(io::Error::from),
+    );
+    for err in failures {
+        assert!(!is_absent(&err), "{err:?}");
+    }
+}

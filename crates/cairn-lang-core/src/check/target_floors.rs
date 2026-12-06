@@ -10,7 +10,8 @@ use super::VersionTables;
 
 /// The finding that refuses `target` for `floors`, or `None` when every floor admits it.
 ///
-/// `pin_target` words how the front end's user pins a version, as `--target 1.21.4`.
+/// `floors` and `other_floors` are the floors builds of `edition` and of the other edition are
+/// held to, and `pin_target` words how the front end's user pins a version, as `--target 1.21.4`.
 ///
 /// # Panics
 ///
@@ -18,6 +19,7 @@ use super::VersionTables;
 #[must_use]
 pub fn weigh_target(
     floors: &[VersionFloor],
+    other_floors: &[VersionFloor],
     edition: Edition,
     target: &str,
     tables: &VersionTables<'_>,
@@ -46,23 +48,54 @@ pub fn weigh_target(
         .iter()
         .find(|floor| order.verdict(&floor.version, key) == FloorVerdict::Below)?;
     let targetable = (tables.targetable_of)(edition);
+    let valid = versions_satisfying(&order, floors, &targetable);
+    let offer = if valid.is_empty() {
+        edition_meeting(other_floors, edition.other(), tables)
+    } else {
+        None
+    };
     Some(version_cap(
         floor,
         edition,
         target,
-        versions_satisfying(&order, floors, &targetable),
+        valid,
         &targetable,
+        offer,
         pin_target,
     ))
 }
 
-/// `E_VERSION_CAP`: `target` is below `floor`, and `valid` holds the targets every floor admits.
+/// `edition`, when one of its targets meets every floor of `floors`, the floors its build is held
+/// to.
+fn edition_meeting(
+    floors: &[VersionFloor],
+    edition: Edition,
+    tables: &VersionTables<'_>,
+) -> Option<Edition> {
+    let order = (tables.order_of)(edition);
+    let meets = |label: &String| {
+        order.key_of(label).is_some_and(|key| {
+            floors
+                .iter()
+                .all(|floor| order.verdict(&floor.version, key) == FloorVerdict::Satisfied)
+        })
+    };
+    (tables.targetable_of)(edition)
+        .iter()
+        .any(meets)
+        .then_some(edition)
+}
+
+/// `E_VERSION_CAP`: `target` is below `floor`, `valid` holds the targets every floor admits, and
+/// `offer` is the other edition when `valid` is empty and a target of it meets every floor its
+/// build is held to.
 fn version_cap(
     floor: &VersionFloor,
     edition: Edition,
     target: &str,
     valid: Vec<&str>,
     targetable: &[String],
+    offer: Option<Edition>,
     pin_target: &dyn Fn(&str) -> String,
 ) -> Diagnostic {
     let mut notes = spanless(floor.inheritance().into_iter().collect());
@@ -88,12 +121,13 @@ fn version_cap(
     } else {
         // `latest` is a `--target` value too, so it is listed with the versions.
         notes.push(spanless_note(format!(
-            "no supported {edition} target satisfies it: {}, latest",
+            "supported {edition} targets: {}, latest; none meets every floor this build is held to",
             targetable.join(", "),
         )));
-        notes.push(spanless_note(format!(
-            "fix: lower the {keyword} floor, or build against another edition"
-        )));
+        notes.push(spanless_note(match offer {
+            Some(other) => format!("fix: lower the {keyword} floor, or build against {other}"),
+            None => format!("fix: lower the {keyword} floor"),
+        }));
     }
     Diagnostic {
         code: DiagnosticCode::VersionCap,

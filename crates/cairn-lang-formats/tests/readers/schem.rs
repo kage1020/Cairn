@@ -335,6 +335,46 @@ fn a_version_without_a_data_version_is_refused() {
         matches!(err, SchemReadError::UnsupportedVersion { version: 1 }),
         "got {err:?}"
     );
+    assert_eq!(
+        err.to_string(),
+        "Sponge Schematic `Version` 1 is not one this reader reads (2 or 3); version 1 has no \
+         `DataVersion`"
+    );
+}
+
+#[test]
+fn a_version_below_any_sponge_version_is_refused_with_no_reason_of_another() {
+    let refused: Vec<String> = [0, -1]
+        .into_iter()
+        .map(|version| {
+            let mut schematic = air_v3();
+            schematic.insert("Version", Tag::Int(version));
+            read_error(&v3_bytes(schematic)).to_string()
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            "Sponge Schematic `Version` 0 is not one this reader reads (2 or 3)",
+            "Sponge Schematic `Version` -1 is not one this reader reads (2 or 3)",
+        ]
+    );
+}
+
+#[test]
+fn a_version_newer_than_the_reader_says_a_newer_cairn_may_read_it() {
+    let mut schematic = air_v3();
+    schematic.insert("Version", Tag::Int(4));
+    let err = read_error(&v3_bytes(schematic));
+    assert!(
+        matches!(err, SchemReadError::UnsupportedVersion { version: 4 }),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "Sponge Schematic `Version` 4 is newer than this reader reads (2 or 3); a newer `cairn` \
+         may read it"
+    );
 }
 
 #[test]
@@ -762,6 +802,7 @@ fn a_field_or_palette_key_stored_twice_is_refused_by_its_path() {
 #[test]
 fn a_palette_that_spells_one_state_twice_or_shares_an_index_is_refused() {
     let unprefixed = schematic_v3([1, 1, 1], &[("stone", 0), ("minecraft:stone", 1)], &[0]);
+    let empty_namespace = schematic_v3([1, 1, 1], &[(":stone", 0), ("minecraft:stone", 1)], &[0]);
     let reordered = schematic_v3(
         [1, 1, 1],
         &[
@@ -770,7 +811,7 @@ fn a_palette_that_spells_one_state_twice_or_shares_an_index_is_refused() {
         ],
         &[0],
     );
-    let duplicates: Vec<(&str, String, String)> = [unprefixed, reordered]
+    let duplicates: Vec<(&str, String, String)> = [unprefixed, empty_namespace, reordered]
         .into_iter()
         .map(|schematic| match read_error(&v3_bytes(schematic)) {
             SchemReadError::DuplicateState {
@@ -787,6 +828,11 @@ fn a_palette_that_spells_one_state_twice_or_shares_an_index_is_refused() {
             (
                 "Schematic.Blocks.Palette",
                 "stone".to_owned(),
+                "minecraft:stone".to_owned()
+            ),
+            (
+                "Schematic.Blocks.Palette",
+                ":stone".to_owned(),
                 "minecraft:stone".to_owned()
             ),
             (

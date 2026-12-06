@@ -141,6 +141,6 @@ fn place_note_block(
     if canvas.try_paint(cell, || palette.intern(state)) {
         Ok(true)
     } else {
-        Err(Box::new(outside_the_array(NOTE_BLOCK, member)))
+        Err(Box::new(outside_the_array(NOTE_BLOCK, member, ctx)))
     }
 }

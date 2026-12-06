@@ -552,3 +552,27 @@ fn walkway_scope_key_serde_round_trip() {
     let parsed: WalkwayScopeKey = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed, key);
 }
+
+#[test]
+fn spellings_a_folding_file_system_takes_for_one_name_share_a_caseless_key() {
+    for (one, other) in [
+        ("Hut", "hut"),
+        ("caf\u{e9}", "cafe\u{301}"),
+        ("CAF\u{c9}", "cafe\u{301}"),
+        ("\u{3c3}x", "\u{3c2}x"),
+        ("\u{3a3}X", "\u{3c2}x"),
+    ] {
+        assert_eq!(
+            caseless_name_key(one),
+            caseless_name_key(other),
+            "{one:?} and {other:?}"
+        );
+    }
+    for (one, other) in [("cafe", "caf\u{e9}"), ("hut1", "hut2")] {
+        assert_ne!(
+            caseless_name_key(one),
+            caseless_name_key(other),
+            "{one:?} and {other:?}"
+        );
+    }
+}

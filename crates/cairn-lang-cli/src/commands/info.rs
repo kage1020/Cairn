@@ -25,7 +25,7 @@ pub(crate) fn run_info(
     let editions = match requested_editions(editions) {
         Ok(editions) => editions,
         Err(refused) => {
-            eprintln!("error: {}", editions_refused(&refused));
+            errln!("error: {}", editions_refused(&refused));
             return ExitCode::from(2);
         }
     };
