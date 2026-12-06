@@ -369,7 +369,8 @@ fn a_grid_of_only_air_is_refused() {
     );
     assert_eq!(
         error.to_string(),
-        "`hollow` holds no block but air, so there is nothing to write"
+        "`hollow` holds no block other than `minecraft:air`, and a scope that lowers to air alone \
+         does not build (`E_PARTIAL_BUILD`), so there is nothing to write"
     );
 }
 
@@ -610,6 +611,21 @@ fn a_unit_named_past_what_a_file_name_holds_writes_a_source_whose_artifacts_fit(
                 .to_vec(),
             lines: 8,
         }]
+    );
+}
+
+#[test]
+fn a_grid_holds_a_block_where_a_voxel_names_any_but_minecraft_air_at_whichever_slot() {
+    let dims = Dims { x: 2, y: 1, z: 1 };
+    let legend = [
+        stone(),
+        ('a', GridEntry::exact(BlockState::air())),
+        ('c', GridEntry::exact(state("minecraft:cave_air"))),
+    ];
+    let holds = |cells: &str| grid(dims, cells, &legend).holds_block();
+    assert_eq!(
+        [holds(".."), holds("a."), holds(".s"), holds("c.")],
+        [false, false, true, true]
     );
 }
 

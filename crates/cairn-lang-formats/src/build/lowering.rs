@@ -23,10 +23,11 @@ pub struct CheckLowering {
     /// The block-array pass's findings; without a target, those every target reading their line
     /// raises.
     pub diagnostics: Vec<Diagnostic>,
-    /// Scopes that produced no voxels at the pinned target, empty without one.
+    /// Scopes that produced no voxels at the pinned target, or unpinned when the target does not
+    /// resolve; empty without `--target`.
     pub dropped_scopes: Vec<String>,
-    /// How many scopes lowered at the pinned target, so the refusal can say "1 of 2"; 0 without
-    /// one.
+    /// How many scopes lowered at the pinned target, or unpinned when the target does not resolve,
+    /// so the refusal can say "1 of 2"; 0 without `--target`.
     pub built_scopes: usize,
     /// Why a `--target` did not resolve.
     pub unsupported: Option<UnsupportedTarget>,
@@ -93,7 +94,10 @@ pub fn gate_for_target<'a>(
     set_target: &dyn Fn(&str) -> String,
 ) -> Gated<'a> {
     let floors = declared_version_floors(module, edition);
-    let refusal = target.and_then(|target| floor_refusal(&floors, edition, target, set_target));
+    let refusal = target.and_then(|target| {
+        let other_floors = declared_version_floors(module, edition.other());
+        floor_refusal(&floors, &other_floors, edition, target, set_target)
+    });
     // The floor refusal explains the failed build, not an `E_UNKNOWN_ID`.
     let mc_version = target
         .filter(|_| refusal.is_none())
@@ -137,7 +141,7 @@ pub struct Lowered {
     pub dropped_scopes: Vec<String>,
     /// The finding by which the source's floors refuse the target, which then pins no version.
     pub floor_refusal: Option<Diagnostic>,
-    /// `E_REQUIRES_CONFLICT` for each floor above the last version that declares some id the
+    /// `E_REQUIRES_CONFLICT` for each floor above the last version that writes some id the
     /// build paints, which refuses the build at every target.
     pub conflicts: Vec<RunLevelMessage>,
 }
@@ -202,7 +206,7 @@ pub enum BuildRefusal<'a> {
     Findings,
     /// A floor admits no target declaring every id the build paints: [`Lowered::conflicts`].
     Conflicts,
-    /// A refusal no finding makes: a lost scope, or a target that does not resolve.
+    /// A refusal no finding makes: a target that does not resolve, or a lost scope.
     RunLevel(RunLevelMessage),
     /// The finding by which the source's floors refuse the target.
     Floor(&'a Diagnostic),
@@ -210,13 +214,18 @@ pub enum BuildRefusal<'a> {
 
 impl Lowered {
     /// The target the build writes for, or the first refusal `cairn compile` makes before it
-    /// writes: an error finding, a conflicting floor, a lost scope, a target that does not
-    /// resolve, then a floor that rules the target out.
+    /// writes: a target that does not resolve, an error finding, a conflicting floor, a lost
+    /// scope, then a floor that rules the target out.
     ///
     /// # Errors
     ///
     /// The first of those refusals that holds.
     pub fn verdict(&self) -> Result<&ResolvedTarget, BuildRefusal<'_>> {
+        // An unresolved target refuses the run whatever the source holds.
+        let target = self
+            .target
+            .as_ref()
+            .map_err(|err| BuildRefusal::RunLevel(unsupported_target(err)))?;
         let errs = self
             .block_ir
             .diagnostics
@@ -239,10 +248,6 @@ impl Lowered {
                 "refusing to certify a partial build",
             )));
         }
-        let target = self
-            .target
-            .as_ref()
-            .map_err(|err| BuildRefusal::RunLevel(unsupported_target(err)))?;
         match &self.floor_refusal {
             Some(refusal) => Err(BuildRefusal::Floor(refusal)),
             None => Ok(target),

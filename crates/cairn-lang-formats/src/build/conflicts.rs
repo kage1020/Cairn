@@ -26,8 +26,8 @@ pub(crate) struct Bound {
     pub(crate) key: i64,
 }
 
-/// A floor above the last version that declares some id the build paints, with the ids last
-/// declared below it.
+/// A floor above the last version that writes some id the build paints, with the ids last
+/// written below it.
 #[derive(Debug, Clone)]
 pub(crate) struct Conflict {
     pub(crate) floor: VersionFloor,
@@ -63,7 +63,7 @@ pub(crate) fn requires_conflicts(
     conflicts(&last_declared, floors, order, newest)
 }
 
-/// The floors among `floors` above the last version that declares some id the build paints, while
+/// The floors among `floors` above the last version that writes some id the build paints, while
 /// `newest`, the newest carried version, meets them.
 pub(crate) fn conflicts(
     last_declared: &[Bound],
@@ -112,7 +112,7 @@ pub(crate) fn pinned<'a>(
 }
 
 /// The ids a pinned lowering's `findings` refuse as undeclared: those `side` finds another version
-/// declaring, each bounded there and once, then those no version declares.
+/// writing, each bounded there and once, then those no version writes.
 pub(crate) fn bounds(
     findings: &[Diagnostic],
     order: &VersionOrder,
@@ -129,7 +129,7 @@ pub(crate) fn bounds(
     (first_of_each(bounds, |b| &b.painted), undeclared)
 }
 
-/// The id `d` refuses as undeclared at its pin, with the versions nearest it that declare it.
+/// The id `d` refuses as undeclared at its pin, with the versions nearest it that write it.
 fn lacked(d: &Diagnostic) -> Option<Lacked> {
     let (id, since, until) = match d.data.as_ref()? {
         DiagnosticData::UnknownId {

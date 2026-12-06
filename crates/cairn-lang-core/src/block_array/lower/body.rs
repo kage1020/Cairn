@@ -27,7 +27,7 @@ use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused
 use super::connections::derive_connections;
 use super::constraints::{Built, Grid, PlacedEntity, constraint_findings, entity_findings};
 use super::diag::{VoxelSource, diag_no_theme_bound_generic};
-use super::door::{hang_doors, split_doors};
+use super::door::{doors_holding, hang_doors};
 use super::fill::pour_fluids;
 use super::frame::lay_frames;
 use super::hanging::refuse_taken_frame_cells;
@@ -74,6 +74,9 @@ pub(super) struct LoweredBody {
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
+    /// How many cells the array reaches past each side of the `size=` footprint along x and z, the
+    /// largest roof `overhang=`.
+    pub(super) overhang: u32,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
@@ -176,24 +179,19 @@ pub(super) fn lower_body_to_block_array<'a>(
     let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
-    if let Some(registry) = registry {
-        let built = Built {
-            members: &members,
-            array: &array,
-            overhang,
-        };
-        let entities = placed_entities(&flattened, &placed);
-        let refused = flattened
-            .iter()
-            .any(|(_, member)| scope.is_some_and(|scope| scope.refuses(member.span.start)));
-        target_findings(&built, &entities, registry, refused, raised, diagnostics);
-    }
+    let built = Built {
+        members: &members,
+        array: &array,
+        overhang,
+    };
+    target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
 
     Some(LoweredBody {
         array,
         members,
         walls: ctx.wall_column,
         cut,
+        overhang,
     })
 }
 
@@ -214,17 +212,25 @@ fn kept_entities(
     placed
 }
 
-/// The findings `registry`, a pinned target's, gives on `built` and its `entities`: the constraint
-/// checks only when no member is `refused` and nothing raised since `raised` is an error.
+/// The findings the pinned target of `ctx` gives on `built` and on the entities `placed` of the
+/// members `flattened`, none with no target: the constraint checks only when the scope of `ctx`
+/// refuses none of those members and nothing raised since `raised` is an error.
 fn target_findings(
     built: &Built<'_>,
-    entities: &[PlacedEntity<'_>],
-    registry: &dyn TargetRegistry,
-    refused: bool,
+    flattened: &[(u32, &Member)],
+    placed: &[(u32, Entity)],
+    ctx: &StructCtx<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let Some(registry) = ctx.registry else {
+        return;
+    };
     diagnostics.extend(state_findings(built.members, registry));
+    let refused = flattened.iter().any(|(_, member)| {
+        ctx.scope
+            .is_some_and(|scope| scope.refuses(member.span.start))
+    });
     // A member an error refuses may paint nothing, and no block of the body is judged against the
     // air it leaves.
     if !refused
@@ -233,7 +239,8 @@ fn target_findings(
             .all(|d| d.severity() != Severity::Error)
     {
         diagnostics.extend(constraint_findings(built, registry));
-        diagnostics.extend(entity_findings(built, entities, registry));
+        let entities = placed_entities(flattened, placed);
+        diagnostics.extend(entity_findings(built, &entities, registry));
     }
 }
 
@@ -284,15 +291,14 @@ fn body_dims(interior_w: u32, interior_h: u32, overhang: u32, height: u32) -> Di
     }
 }
 
-/// A `W_PHASE_CONFLICT` for each pair of members, and each pair of frames, of one phase on
-/// `canvas` where the later took cells from the earlier, but where the pack decides whether
-/// `stand_in` differs from the block it met; `split_doors` are the doors left with one of their
-/// two cells.
+/// The `W_PHASE_CONFLICT`s on `canvas`: each pair of members, and of frames, of one phase where
+/// the later took cells from the earlier, unless the pack decides whether `stand_in` differs from
+/// the block it met, and each of `split_doors` a later phase other than `raw` split.
 fn report_phase_conflicts(
     flattened: &[(u32, &Member)],
     canvas: &Canvas,
     stand_in: Option<PaletteIndex>,
-    split_doors: &[u32],
+    split_doors: &SplitDoors,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     // A stand-in differs from air at every target, but from another block only as the pack says.
@@ -311,7 +317,7 @@ fn report_phase_conflicts(
             Contested {
                 voxels: contested.values().sum(),
                 blocks_differ: contested.keys().any(|(before, after)| before != after),
-                split: split_doors.contains(overridden) || split_beds.contains(overridden),
+                split: split_doors.all.contains(overridden) || split_beds.contains(overridden),
             },
         ));
     }
@@ -325,6 +331,45 @@ fn report_phase_conflicts(
             contested.values().sum(),
         ));
     }
+    for &door in &split_doors.later {
+        if let Some(across) = split_across_phases(door, canvas) {
+            diagnostics.push(diag_split_across_phases(
+                flattened[door as usize].1,
+                flattened[across.taker as usize].1,
+                across,
+            ));
+        }
+    }
+}
+
+/// The `door` members a body's phases left holding one of their two cells.
+struct SplitDoors {
+    /// Every one of them.
+    all: Vec<u32>,
+    /// Those that still held both cells as the `openings` phase ended.
+    later: Vec<u32>,
+}
+
+/// How a member of a later phase split a door.
+#[derive(Debug, Clone, Copy)]
+struct SplitAcross {
+    /// The taker's index in the flattened paint list.
+    taker: u32,
+    /// The door's phase.
+    built: Phase,
+    /// The taker's phase.
+    took: Phase,
+}
+
+/// How a member of a later phase split the door `split` on `canvas`: the last to write the cell
+/// of its two it no longer holds, or `None` where that is a `raw` member.
+fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
+    let bbox = canvas.declared(split)?.bbox;
+    let taker = [bbox.min(), bbox.max()]
+        .into_iter()
+        .find_map(|cell| canvas.owner_at(cell).filter(|&owner| owner != split))?;
+    let (built, took) = (canvas.phase_of(split)?, canvas.phase_of(taker)?);
+    (took != Phase::Raw).then_some(SplitAcross { taker, built, took })
 }
 
 /// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
@@ -493,7 +538,7 @@ fn paint_phases(
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     diagnostics: &mut Vec<Diagnostic>,
-) -> (Canvas, Vec<u32>, HashMap<Cell, Vec<String>>) {
+) -> (Canvas, SplitDoors, HashMap<Cell, Vec<String>>) {
     let PhaseBuckets {
         by_phase,
         phases,
@@ -506,6 +551,7 @@ fn paint_phases(
         .collect();
     let mut canvas = Canvas::new(ctx.dims, phases);
     let mut openings = Openings::default();
+    let mut whole = Vec::new();
     for (phase, bucket) in Phase::ALL.into_iter().zip(by_phase) {
         match phase {
             Phase::Massing | Phase::Envelope | Phase::Fixtures | Phase::Raw => {
@@ -532,6 +578,8 @@ fn paint_phases(
                 // After every cut and hinge, so no frame closes an opening or turns a hinge.
                 let frames = std::mem::take(&mut openings.frames);
                 lay_frames(frames, &walls, ctx, palette, &mut canvas);
+                // A door split before this is its own phase's finding.
+                whole = doors_holding(&openings.hung, 2, &canvas);
             }
             Phase::Fluids => pour_fluids(bucket, ctx, palette, &mut canvas, diagnostics),
         }
@@ -539,8 +587,13 @@ fn paint_phases(
     let derived = ctx.registry.map_or_else(HashMap::new, |registry| {
         derive_connections(&mut canvas, palette, registry, &keeps_state)
     });
-    let split = split_doors(&openings.hung, &canvas);
-    (canvas, split, derived)
+    let all = doors_holding(&openings.hung, 1, &canvas);
+    let later = all
+        .iter()
+        .copied()
+        .filter(|door| whole.contains(door))
+        .collect();
+    (canvas, SplitDoors { all, later }, derived)
 }
 
 /// The paint set filed by phase, each entry keeping its index in the flattened list.
@@ -686,9 +739,9 @@ fn diag_phase_conflict(
         },
         DiagnosticNote {
             span: None,
-            message: "Members in different phases may overlap freely — a `door` cut \
-                      through a `walls` is the evaluation model working — so this is \
-                      only reported for two members the same phase evaluates."
+            message: "Members in different phases may overlap — a `door` cut through a \
+                      `walls` is the evaluation model working — so this overwrite is \
+                      reported because the same phase evaluates both members."
                 .to_owned(),
         },
     ]);
@@ -702,6 +755,43 @@ fn diag_phase_conflict(
             MemberRole::keyword(&overridden.role),
         ),
         notes,
+        data: None,
+    }
+}
+
+/// A member of a later phase took one of the two cells of the door `split`, which the game then
+/// removes (`spec/compilation` "Within-phase conflicts and the palette"); anchored at the taker.
+fn diag_split_across_phases(split: &Member, taker: &Member, across: SplitAcross) -> Diagnostic {
+    let split_keyword = MemberRole::keyword(&split.role);
+    let taker_keyword = MemberRole::keyword(&taker.role);
+    let (built, took) = (across.built.name(), across.took.name());
+    Diagnostic {
+        code: DiagnosticCode::PhaseConflict,
+        span: taker.span.clone(),
+        primary: format!(
+            "`{taker_keyword}` takes one of the two cells of a `{split_keyword}` the `{built}` \
+             phase built, which leaves the `{split_keyword}` with one of its two blocks"
+        ),
+        notes: vec![
+            DiagnosticNote {
+                span: Some(split.span.clone()),
+                message: "overwritten member declared here".to_owned(),
+            },
+            DiagnosticNote {
+                span: None,
+                message: format!(
+                    "the game removes a {split_keyword} block whose other half is missing"
+                ),
+            },
+            DiagnosticNote {
+                span: None,
+                message: format!(
+                    "the `{took}` phase runs after the `{built}` phase whichever line comes \
+                     first, so move one of the two members until the `{taker_keyword}` takes \
+                     neither of the `{split_keyword}`'s cells"
+                ),
+            },
+        ],
         data: None,
     }
 }

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic};
-use cairn_lang_core::{Edition, Module, diagnose_parse_failure};
+use cairn_lang_core::{Edition, Module, Severity, diagnose_parse_failure};
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::{Found, render_findings};
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
@@ -94,6 +94,15 @@ pub fn compile(source: &str, edition: Edition, target: &str) -> Compiled {
         Err(BuildRefusal::Conflicts) => {}
         Err(BuildRefusal::RunLevel(refusal)) => {
             compiled.run_level.push(refusal.render(source, &lines));
+            // `verdict` weighs an unresolved target before the findings, so an error among them
+            // must still withhold the IR.
+            if compiled
+                .diagnostics
+                .iter()
+                .any(|finding| finding.severity == Severity::Error)
+            {
+                return compiled;
+            }
         }
         // The language server marks the same refusal at the floor's line.
         Err(BuildRefusal::Floor(refusal)) => {

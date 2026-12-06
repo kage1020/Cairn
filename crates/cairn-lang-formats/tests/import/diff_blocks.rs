@@ -17,7 +17,7 @@ use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
     admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
-    far_corner, ir_of, item_frame_at, lower_source,
+    far_corner, ir_of, item_frame_at, litematic_bytes, lower_source,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -129,6 +129,95 @@ fn a_lift_is_compared_with_its_structure_at_the_stamp() {
     assert_eq!(
         document,
         serde_json::to_value(&compared.document).expect("serialises")
+    );
+}
+
+#[test]
+fn a_region_of_only_air_is_no_body_so_its_corner_does_not_move_the_regions_laid_as_one() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let stone = array_of(
+        "stone",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:stone"],
+        &[1],
+    );
+    let dirt = array_of("dirt", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"], &[1]);
+    let bytes = litematic_bytes(&[
+        ("Hollow", (0, 0, 0), &air),
+        ("Stone", (3, 0, 0), &stone),
+        ("Dirt", (5, 0, 0), &dirt),
+    ]);
+    let structure = decode_structure(bytes.as_slice(), ImportFormat::Litematic, "trio.litematic")
+        .expect("the file decodes");
+    let lift = "struct lift size=3x1\n  raw_block mat=minecraft:stone at=0,0,0\n  \
+                raw_block mat=minecraft:dirt at=2,0,0\n";
+    let run = diff_blocks(lift, &structure);
+    let document = json(&run, lift);
+    assert_eq!(
+        (
+            found(&run, lift),
+            &document["block_iou"],
+            &document["state_accuracy"]
+        ),
+        (Vec::new(), &serde_json::json!(1.0), &serde_json::json!(1.0))
+    );
+}
+
+#[test]
+fn a_lift_is_paired_with_a_structure_of_only_air_as_its_whole() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let bytes = litematic_bytes(&[("Hollow", (0, 0, 0), &air)]);
+    let structure = decode_structure(
+        bytes.as_slice(),
+        ImportFormat::Litematic,
+        "hollow.litematic",
+    )
+    .expect("the file decodes");
+    let lift = "struct lift size=1x1\n  raw_block mat=minecraft:stone at=0,0,0\n";
+    let run = diff_blocks(lift, &structure);
+    let counts = serde_json::json!({
+        "both_blocks": 0,
+        "built_blocks": 1,
+        "matched": 0,
+        "residual": 1,
+        "states_matched": 0,
+        "structure_blocks": 0,
+    });
+    assert_eq!(found(&run, lift), Vec::new());
+    assert_eq!(
+        json(&run, lift),
+        serde_json::json!({
+            "code": "E_DECOMPILE_DIFF",
+            "structure": "hollow.litematic",
+            "target": { "edition": "java", "version": "1.21.4" },
+            "saved": "DataVersion 4189 (1.21.4)",
+            "converged": false,
+            "block_iou": 0.0,
+            "state_accuracy": 1.0,
+            "residual_ratio": 1.0,
+            "counts": counts,
+            "thresholds": { "block_iou": 0.985, "state_accuracy": 0.995, "residual_ratio": 0.05 },
+            "bodies": [{
+                "structure": "hollow",
+                "source": "lift",
+                "block_iou": 0.0,
+                "state_accuracy": 1.0,
+                "residual_ratio": 1.0,
+                "counts": counts,
+            }],
+            "regions": [{
+                "body": "lift",
+                "kind": "extra",
+                "mat": "minecraft:stone",
+                "from": [0, 0, 0],
+                "to": [0, 0, 0],
+                "cells": 1,
+                "cause": {
+                    "kind": "built_by",
+                    "member": { "address": "raw_block[0]", "keyword": "raw_block", "line": 2 },
+                },
+            }],
+        })
     );
 }
 
@@ -329,11 +418,13 @@ const CONFLICT: &str = "@requires bedrock version>=1.21.40\ntheme t:\n  slot wal
 fn conflict_lines() -> Vec<String> {
     vec![
         "error[E_REQUIRES_CONFLICT]: s.crn:1:1: this file requires bedrock version>=1.21.40, but \
-         no bedrock target it admits declares `minecraft:stonebrick`, which this build paints."
+         no bedrock target it admits writes `minecraft:stonebrick`, which this build paints."
             .to_owned(),
-        "  note: s.crn:3:16: `minecraft:stonebrick` is last declared at bedrock 1.21.0".to_owned(),
+        "  note: s.crn:3:16: the last bedrock target that writes `minecraft:stonebrick` is \
+         1.21.0"
+            .to_owned(),
         "  fix: lower the `@requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` \
-         with a block a bedrock target at or above 1.21.40 declares"
+         with a block a bedrock target at or above 1.21.40 writes"
             .to_owned(),
     ]
 }
@@ -418,32 +509,140 @@ fn a_dropped_scope_refuses_the_run_ahead_of_a_floor_past_the_stamp() {
     }
 }
 
+const STAMP_NOTE: &str = "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, \
+                          java 1.21.4, so its floors must admit that target";
+
 #[test]
-fn a_floor_past_the_stamp_refuses_the_run_with_a_note_naming_the_stamp() {
-    let source = format!("@requires version>=26.3\n{STONE}");
+fn a_floor_past_the_stamp_refuses_the_run_with_a_fix_it_takes_and_a_note_naming_the_stamp() {
+    let shipped = "1.20.4, 1.21, 1.21.4, 26.3, latest";
+    for (floor, admitted, fix) in [
+        (
+            "26.3",
+            "valid java targets: 26.3".to_owned(),
+            "lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
+        ),
+        (
+            "26.3.1",
+            format!(
+                "supported java targets: {shipped}; none meets every floor this build is held to"
+            ),
+            "lower this floor to 1.21.4 or below",
+        ),
+    ] {
+        let source = format!("@requires version>={floor}\n{STONE}");
+        let run = diff_blocks(&source, &java_structure(STONE));
+        let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+            panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
+        };
+        assert_eq!(
+            (
+                refusal.kind,
+                reported(refusal, &source),
+                json(&run, &source)
+            ),
+            (
+                RunLevelKind::FloorRefusal(DiagnosticCode::VersionCap),
+                vec![
+                    format!(
+                        "error[E_VERSION_CAP]: s.crn:1:1: this file requires version>={floor} \
+                         (target 1.21.4)."
+                    ),
+                    format!("  {admitted}"),
+                    format!("  fix: {fix}"),
+                    STAMP_NOTE.to_owned(),
+                ],
+                serde_json::json!({ "diagnostics": [] }),
+            ),
+            "{floor}"
+        );
+    }
+}
+
+#[test]
+fn a_theme_floor_past_the_stamp_is_refused_with_the_same_fix_after_its_own_note() {
+    let source = STONE.replace("theme t:\n", "theme t:\n  requires version>=26.3\n");
     let run = diff_blocks(&source, &java_structure(STONE));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!(
+            "a theme floor past the stamp refuses the run: {:?}",
+            run.outcome
+        );
+    };
+    assert_eq!(
+        reported(refusal, &source),
+        [
+            "error[E_VERSION_CAP]: s.crn:2:3: `theme t` requires version>=26.3 (target 1.21.4).",
+            "  `theme t` declares it, and every scope that binds the theme inherits it",
+            "  valid java targets: 26.3",
+            "  fix: lower this floor to 1.21.4 or below, or save `s.nbt` at java 26.3",
+            STAMP_NOTE,
+        ],
+    );
+}
+
+/// What `cairn diff-blocks` reports on stderr for `floor` over `STONE`, written at bedrock
+/// `written_at` and read back.
+fn bedrock_refusal(floor: &str, written_at: &str) -> Vec<String> {
+    let source = format!("@requires bedrock version>={floor}\n{STONE}");
+    let run = diff_blocks(&source, &written(STONE, Edition::Bedrock, written_at));
     let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
         panic!("a floor past the stamp refuses the run: {:?}", run.outcome);
     };
+    reported(refusal, &source)
+}
+
+#[test]
+fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_the_floors_admit() {
     assert_eq!(
+        bedrock_refusal("1.21.60", "1.21.40"),
+        [
+            "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.21.60 \
+             (target 1.21.40).",
+            "  valid bedrock targets: 1.21.60, 1.26.60",
+            "  fix: lower this floor to 1.21.40 or below, or save `s.mcstructure` at bedrock \
+             1.21.60",
+            "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
+             bedrock 1.21.40, so its floors must admit that target",
+        ],
+    );
+    // 1.26.60 saves the block version of 1.21.60, which reads it back.
+    assert_eq!(
+        bedrock_refusal("1.26.60", "1.26.60"),
+        [
+            "error[E_VERSION_CAP]: s.crn:1:1: this file requires bedrock version>=1.26.60 \
+             (target 1.21.60).",
+            "  valid bedrock targets: 1.26.60",
+            "  fix: lower this floor to 1.21.60 or below",
+            "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
+             bedrock 1.21.60, so its floors must admit that target",
+        ],
+    );
+}
+
+#[test]
+fn a_floor_that_names_no_release_keeps_its_own_fix_ahead_of_the_note_naming_the_stamp() {
+    let source = format!("@requires version>=1.21.99\n{STONE}");
+    let run = diff_blocks(&source, &java_structure(STONE));
+    let Err(DiffBlocksRefusal::Floor(refusal)) = &run.outcome else {
+        panic!(
+            "a floor naming no release refuses the run: {:?}",
+            run.outcome
+        );
+    };
+    assert_eq!(
+        (refusal.kind, reported(refusal, &source)),
         (
-            refusal.kind,
-            reported(refusal, &source),
-            json(&run, &source)
-        ),
-        (
-            RunLevelKind::FloorRefusal(DiagnosticCode::VersionCap),
+            RunLevelKind::FloorRefusal(DiagnosticCode::RequiresUnorderable),
             vec![
-                "error[E_VERSION_CAP]: s.crn:1:1: this file requires version>=26.3 (target \
-                 1.21.4)."
+                "error[E_REQUIRES_UNORDERABLE]: s.crn:1:1: this file requires \
+                 version>=1.21.99, which names no java release."
                     .to_owned(),
-                "  valid java targets: 26.3".to_owned(),
-                "  fix: --target 26.3, or lower the `@requires` floor".to_owned(),
-                "  note: `cairn diff-blocks` builds the source at the stamp of `s.nbt`, java \
-                 1.21.4, so its `@requires` must admit that target"
+                "  java ships 1.21.11 and then 26.1, and nothing between them; Cairn orders \
+                 versions by DataVersion and a label that names no release has none"
                     .to_owned(),
+                "  fix: name a java release".to_owned(),
+                STAMP_NOTE.to_owned(),
             ],
-            serde_json::json!({ "diagnostics": [] }),
         ),
     );
 }

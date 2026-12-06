@@ -28,9 +28,8 @@ const PHASE_NOTES: [&str; 2] = [
     "If the override is deliberate this is the local-override rule of spec/compilation \
      \"Phase evaluation\" and the later line wins as written. If it is not, move one of the two \
      so their footprints do not meet.",
-    "Members in different phases may overlap freely — a `door` cut through a `walls` is the \
-     evaluation model working — so this is only reported for two members the same phase \
-     evaluates.",
+    "Members in different phases may overlap — a `door` cut through a `walls` is the evaluation \
+     model working — so this overwrite is reported because the same phase evaluates both members.",
 ];
 
 /// A block as `id[properties]`, with its cell.

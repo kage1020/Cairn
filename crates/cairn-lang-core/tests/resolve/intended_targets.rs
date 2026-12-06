@@ -194,6 +194,44 @@ site hamlet:
     );
 }
 
+/// `spec/versioning-editions` "The hint is weighed against the floor": one version, one entry.
+#[test]
+fn a_version_the_list_names_twice_is_weighed_once() {
+    let header = "@intended_targets [\"1.20.4\",\"1.21.0\",\"1.20.4\",\"1.21\"]";
+    let source = format!("@requires version>=1.21.4\n{header}\n{BUILD}");
+    let module = parse(&source).expect("parse");
+    let found = weigh_intended_targets(&module, Edition::Java, &java_order(), &java_targetable());
+    assert_eq!(
+        rendered(&source, &found),
+        [(
+            "E_INTENDED_TARGET_CAP",
+            header,
+            "`@intended_targets` names no java version this file can be built for: 1.20.4, \
+             1.21.0 are below a version floor the file declares",
+            vec![
+                (
+                    Some("@requires version>=1.21.4"),
+                    "1.20.4 is below `version>=1.21.4`, which this file declares",
+                ),
+                (
+                    Some("@requires version>=1.21.4"),
+                    "1.21.0 is below `version>=1.21.4`, which this file declares",
+                ),
+                (None, "valid java targets: 1.21.4"),
+                (
+                    None,
+                    "fix: name a version at or above the floor in `@intended_targets`, or lower \
+                     the `@requires` floor",
+                ),
+            ],
+        )],
+    );
+    assert_eq!(
+        serde_json::to_value(&found[0].data).expect("serialises")["targets"],
+        serde_json::json!(["1.20.4", "1.21.0"]),
+    );
+}
+
 // -- versions no target names ---------------------------------------------
 
 #[test]
@@ -201,6 +239,34 @@ fn a_version_the_pack_cannot_build_is_its_own_finding() {
     assert_eq!(
         codes("@intended_targets [\"1.19\"]\n"),
         ["W_INTENDED_TARGET_UNSUPPORTED"],
+    );
+}
+
+#[test]
+fn an_unbuildable_version_named_twice_is_one_note() {
+    let header = "@intended_targets [\"1.19\",\"1.19.0\"]";
+    let source = format!("{header}\n{BUILD}");
+    let module = parse(&source).expect("parse");
+    let found = weigh_intended_targets(&module, Edition::Java, &java_order(), &java_targetable());
+    assert_eq!(
+        rendered(&source, &found),
+        [(
+            "W_INTENDED_TARGET_UNSUPPORTED",
+            header,
+            "`@intended_targets` names 1.19, which no java target builds",
+            vec![
+                (
+                    None,
+                    "`1.19` is a java release this compiler ships no block data for",
+                ),
+                (None, "java builds against 1.20.4, 1.21, 1.21.4"),
+                (
+                    None,
+                    "fix: name a version this edition builds, or build for the edition that has \
+                     the one you named",
+                ),
+            ],
+        )],
     );
 }
 
@@ -476,21 +542,52 @@ fn a_source_without_the_header_reads_no_version_table() {
     );
 }
 
+/// `cairn check --edition java` on `source`: each finding's code and the text it points at.
+fn checked_for_java(source: &str) -> Vec<(&'static str, &str)> {
+    let module = parse(source).expect("parses");
+    let ir = lower(&module);
+    check_with_intended_targets(&module, &ir, Some(Edition::Java), &[Edition::Java], &TABLES)
+        .iter()
+        .map(|d| (d.code.as_str(), slice(source, d)))
+        .collect()
+}
+
+/// `spec/lint` "Duplicates": the first `@intended_targets` is the one read.
+#[test]
+fn a_repeated_header_earns_the_duplicate_finding_alone() {
+    let source = format!(
+        "@requires version>=1.21\n@intended_targets [\"1.21.4\"]\n\
+         @intended_targets [\"1.20.4\"]\n@intended_targets [\"1.19\"]\n{BUILD}"
+    );
+    assert_eq!(
+        checked_for_java(&source),
+        [
+            ("E_DUPLICATE_HEADER", "@intended_targets [\"1.20.4\"]"),
+            ("E_DUPLICATE_HEADER", "@intended_targets [\"1.19\"]"),
+        ],
+    );
+}
+
+/// `spec/lint` "Duplicates": an empty first `@intended_targets` is still the one read.
+#[test]
+fn an_empty_first_header_is_the_one_read() {
+    let source = format!(
+        "@requires version>=1.21.4\n@intended_targets []\n@intended_targets [\"1.20.4\"]\n{BUILD}"
+    );
+    assert_eq!(
+        checked_for_java(&source),
+        [("E_DUPLICATE_HEADER", "@intended_targets [\"1.20.4\"]")],
+    );
+}
+
 #[test]
 fn the_findings_are_merged_into_check_s_by_span() {
     let source = "@cairn 2026.7\n@cairn 2026.7\n@requires version>=1.21.4\n\
                   @intended_targets [\"1.20.4\"]\n\
                   theme t:\n  slot wall -> @oak_planks\n\n\
                   struct hut size=5x5 size=5x5\n  walls mat_slot=wall height=3\n";
-    let module = parse(source).expect("parses");
-    let ir = lower(&module);
-    let found: Vec<(&str, &str)> =
-        check_with_intended_targets(&module, &ir, Some(Edition::Java), &[Edition::Java], &TABLES)
-            .iter()
-            .map(|d| (d.code.as_str(), slice(source, d)))
-            .collect();
     assert_eq!(
-        found,
+        checked_for_java(source),
         [
             ("E_DUPLICATE_HEADER", "@cairn 2026.7"),
             ("E_INTENDED_TARGET_CAP", "@intended_targets [\"1.20.4\"]"),

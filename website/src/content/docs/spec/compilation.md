@@ -118,6 +118,11 @@ reported as `W_IGNORED_ARGUMENT`. The value is reported even when the stair is r
 reason, with a note saying the stair is not built either way
 ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
+An eave band lies on the row its `y=` names, counted from the base plane, or from the base plane of
+the `level` it stands under ([§4.7](#47-level-grouping-and-volume-derivation)), and on that base
+plane itself without one. It does not follow the roof: a band written directly in the body with no
+`y=` lies on the struct's base plane, below the walls, however high the eaves are.
+
 **Ridge axis.** The ridge runs along the long horizontal axis of the footprint. A square footprint
 (`size=WxW`) ties to `x`, giving an east-west ridge.
 
@@ -298,6 +303,14 @@ every opening is cut ([Blockstate Model
 conflict when the blocks they would build differ, whichever line comes first. An opening that
 takes one of a door's two cells, or a fixture that takes one of a bed's, leaves half a door or half
 a bed, which the game removes, and the finding says so.
+
+A member of a later phase that takes one of a door's two cells leaves the same half, though there
+the phase order rather than the line order decides it: a `sign` on a door's upper cell, or a `bed`
+whose head lies in a doorway. That is `W_PHASE_CONFLICT` too, naming both members, and its note
+says to move one of them, since reordering the lines changes nothing. A door an opening already
+split is reported for that opening alone. A member of the `raw` phase is the exception: a raw line
+names the block it writes, so the split is what the line asks for, and nothing warns
+([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)).
 
 **The palette** of an evaluated body (a `struct`, a `def`, and each `place` that instantiates one)
 is a *set with a canonical rendering*, not a log of the writes that filled it. It lists the blocks
