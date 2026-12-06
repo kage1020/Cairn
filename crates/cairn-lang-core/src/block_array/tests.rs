@@ -69,6 +69,17 @@ fn dims_index_rejects_out_of_bounds() {
 }
 
 #[test]
+fn dims_index_is_none_for_a_cell_whose_offset_a_usize_cannot_hold() {
+    let d = Dims {
+        x: u32::MAX,
+        y: u32::MAX,
+        z: u32::MAX,
+    };
+    assert_eq!(d.index(1, 0, 0), Some(1));
+    assert_eq!(d.index(u32::MAX - 1, u32::MAX - 1, u32::MAX - 1), None);
+}
+
+#[test]
 fn dims_position_inverts_index_over_the_whole_volume() {
     let d = Dims { x: 3, y: 2, z: 4 };
     for i in 0..d.volume() {

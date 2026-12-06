@@ -28,7 +28,7 @@ pub(crate) fn run_synth(
 ) -> ExitCode {
     if !experimental_logic_synth {
         // Exit 2, a usage error, so a script cannot take the gate for a warning to ignore.
-        eprintln!(
+        errln!(
             "error: `cairn synth` is an internal / experimental surface; pass --experimental-logic-synth to opt in",
         );
         return ExitCode::from(2);
@@ -72,7 +72,7 @@ pub(crate) fn run_synth(
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("error: failed to serialise {label} as JSON: {err}");
+            errln!("error: failed to serialise {label} as JSON: {err}");
             ExitCode::from(1)
         }
     }
@@ -100,7 +100,7 @@ impl Reporting<'_> {
 fn synth_edition(stage: SynthStage, edition: Option<Edition>) -> Result<StageEdition, ExitCode> {
     if !stage_requires_edition(stage) {
         if edition.is_some() {
-            eprintln!(
+            errln!(
                 "error: `--edition` is only meaningful with {}; the {} stages are edition-neutral",
                 edition_required_stage_list(),
                 edition_neutral_stage_list(),
@@ -250,7 +250,7 @@ fn join_stages(
 
 fn require_edition(edition: Option<Edition>, stage_name: &str) -> Result<Edition, ExitCode> {
     edition.ok_or_else(|| {
-        eprintln!(
+        errln!(
             "error: `cairn synth --stage {stage_name}` requires --edition <java|bedrock> (this stage picks the target-edition cell realisation, so the flag is not optional)",
         );
         ExitCode::from(2)

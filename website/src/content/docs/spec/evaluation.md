@@ -20,9 +20,9 @@ by side. The [developer guide](/development/#the-evaluation-harness) covers runn
 
 The lint step is `cairn check` and `cairn compile` at the run's target, so the loop sees what an
 author sees and the harness runs no geometry of its own. Of the two geometry faults above, a window
-outside its wall is `E_INVALID_MEMBER`. A door hanging in mid-air is the part of the geometry
-category no command checks yet ([Lint](/spec/lint/#semantic-categories)), so a program holding one
-can pass. Once `cairn check` reports it, the loop sees it with no change to the harness.
+outside its wall is `E_INVALID_MEMBER`, and a door hanging in mid-air is `W_UNSUPPORTED_BLOCK` at
+the run's target ([Lint](/spec/lint/#constraint-checks)). That is a warning, which does not fail an
+attempt ([§13.1](#131-primary-metrics)), so a program holding one can still pass the lint step.
 
 Of the reverse-conversion metrics of [§13.2](#132-reverse-conversion-auxiliary-metrics),
 `cairn diff-blocks` computes `block_iou`, `state_accuracy` and `residual_ratio`, and nothing computes

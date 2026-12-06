@@ -9,35 +9,38 @@ use crate::error::Span;
 
 use super::DiagnosticSink;
 
+/// Weighs the first `@cairn` only, as `spec/lint` "Duplicates" reads no repeat.
 pub(super) fn run(module: &Module, sink: &mut DiagnosticSink) {
-    let compiler = parse_language_version(CAIRN_VERSION).ok();
-    for header in &module.headers {
-        let Header::Cairn { version, span } = header else {
-            continue;
-        };
-        let declared = version.as_str();
-        match parse_language_version(declared) {
-            Err(error) => sink.push(Diagnostic {
-                code: DiagnosticCode::InvalidCairnVersion,
-                span: span.clone(),
-                primary: format!(
-                    "`@cairn {declared}` does not name a Cairn language version: {error}",
+    let Some((version, span)) = module.headers.iter().find_map(|header| match header {
+        Header::Cairn { version, span } => Some((version, span)),
+        Header::Requires { .. } | Header::IntendedTargets { .. } => None,
+    }) else {
+        return;
+    };
+    let declared = version.as_str();
+    match parse_language_version(declared) {
+        Err(error) => sink.push(Diagnostic {
+            code: DiagnosticCode::InvalidCairnVersion,
+            span: span.clone(),
+            primary: format!(
+                "`@cairn {declared}` does not name a Cairn language version: {error}",
+            ),
+            notes: vec![DiagnosticNote {
+                span: None,
+                message: format!(
+                    "Cairn versions by date, written `YYYY.M` or `YYYY.M.PATCH`; this build is `{CAIRN_VERSION}`",
                 ),
-                notes: vec![DiagnosticNote {
-                    span: None,
-                    message: format!(
-                        "Cairn versions by date, written `YYYY.M` or `YYYY.M.PATCH`; this build is `{CAIRN_VERSION}`",
-                    ),
-                }],
-                data: Some(DiagnosticData::InvalidCairnVersion {
-                    reason: error.kind().to_owned(),
-                    found: error.offending_text().to_owned(),
-                }),
+            }],
+            data: Some(DiagnosticData::InvalidCairnVersion {
+                reason: error.kind().to_owned(),
+                found: error.offending_text().to_owned(),
             }),
-            Ok(parsed) => {
-                if compiler.is_some_and(|compiler| parsed.is_newer_than(&compiler)) {
-                    sink.push(future_diag(declared, span));
-                }
+        }),
+        Ok(parsed) => {
+            if parse_language_version(CAIRN_VERSION)
+                .is_ok_and(|compiler| parsed.is_newer_than(&compiler))
+            {
+                sink.push(future_diag(declared, span));
             }
         }
     }

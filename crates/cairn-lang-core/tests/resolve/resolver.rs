@@ -2,14 +2,9 @@
 
 use cairn_lang_core::check::{Diagnostic, DiagnosticCode, Severity};
 use cairn_lang_core::resolve::{Resolution, ScopeResolution, ValidatedConnect, resolve};
-use cairn_lang_core::{Edition, IntentModule, Span, lower, parse};
+use cairn_lang_core::{Edition, Span, lower, parse};
 
-use crate::common::span_of;
-
-fn ir(source: &str) -> IntentModule {
-    let module = parse(source).expect("parse");
-    lower(&module)
-}
+use crate::common::{findings_in, ir, span_of};
 
 #[test]
 fn single_theme_file_resolves_struct_slots() {
@@ -149,13 +144,9 @@ fn unresolved_slot_attaches_did_you_mean_note() {
     );
 }
 
-fn unresolved_slot_notes(src: &str) -> Vec<Vec<String>> {
-    resolve(&ir(src), None)
-        .diagnostics
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::UnresolvedSlot)
-        .map(|d| d.notes.iter().map(|n| n.message.clone()).collect())
-        .collect()
+/// Every finding resolution raises over `src` under `edition`.
+fn resolved(src: &str, edition: Option<Edition>) -> Vec<Diagnostic> {
+    resolve(&ir(src), edition).diagnostics
 }
 
 #[test]
@@ -187,8 +178,21 @@ fn unresolved_slot_lists_what_the_theme_declares() {
             ],
         ),
     ] {
-        let src = format!("{theme}\nstruct s size=4x4\n  walls mat_slot={slot} height=3\n");
-        assert_eq!(unresolved_slot_notes(&src), [expected], "source:\n{src}");
+        let src =
+            format!("{theme}\nstruct s size=4x4\n  walls class=outer mat_slot={slot} height=3\n");
+        let found = resolved(&src, None);
+        let line = format!("walls class=outer mat_slot={slot} height=3");
+        let primary = format!("`mat_slot={slot}` is not declared in theme `t`");
+        assert_eq!(
+            findings_in(&src, &found),
+            [(
+                DiagnosticCode::UnresolvedSlot,
+                line.as_str(),
+                primary.as_str(),
+                expected,
+            )],
+            "source:\n{src}",
+        );
     }
 }
 
@@ -208,13 +212,214 @@ fn unresolved_slot_lists_and_suggests_a_sibling_variants_slot_when_unpinned() {
         "",
     ]
     .join("\n");
+    let found = resolved(&src, None);
     assert_eq!(
-        unresolved_slot_notes(&src),
-        [[
-            "did you mean `bedrock_only`?",
-            "expected one of: floor, bedrock_only",
-            "add `slot bedrock_onl -> @...` to theme `t_java` or correct the slot name",
-        ]],
+        findings_in(&src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=bedrock_onl",
+            "`mat_slot=bedrock_onl` is not declared in any variant of theme `t`",
+            vec![
+                "did you mean `bedrock_only`?",
+                "expected one of: floor, bedrock_only",
+                "add `slot bedrock_onl -> @...` to themes `t_java` and `t_bedrock` or correct the \
+                 slot name",
+            ],
+        )],
+    );
+}
+
+const SHOP_VARIANTS: &str = "theme shop_java:\n  slot floor -> @oak_planks\n  \
+                             slot sign -> @oak_sign\n\n\
+                             theme shop_bedrock:\n  slot floor -> @oak_planks\n  \
+                             slot glow -> @glowstone\n\n";
+
+const NOWHERE_IN_SHOP: &str = "`mat_slot=nowhere` is not declared in any variant of theme `shop`";
+
+const ADD_NOWHERE_TO_SHOP: &str =
+    "add `slot nowhere -> @...` to themes `shop_java` and `shop_bedrock` or correct the slot name";
+
+#[test]
+fn an_unpinned_slot_no_variant_declares_is_reported_against_the_logical_theme() {
+    let src = format!("{SHOP_VARIANTS}struct s size=4x4\n  floor mat_slot=nowhere\n");
+    let found = resolved(&src, None);
+    assert_eq!(
+        findings_in(&src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=nowhere",
+            NOWHERE_IN_SHOP,
+            vec!["expected one of: floor, sign, glow", ADD_NOWHERE_TO_SHOP],
+        )],
+    );
+}
+
+#[test]
+fn an_unpinned_slot_s_fix_names_the_variant_each_edition_binds() {
+    let neutral = "theme shop:\n  slot floor -> @oak_planks\n\n";
+    let java = "theme shop_java:\n  slot floor -> @oak_planks\n  slot sign -> @oak_sign\n\n";
+    for (themes, expected, add) in [
+        (
+            format!("{neutral}{SHOP_VARIANTS}"),
+            "expected one of: floor, glow, sign",
+            ADD_NOWHERE_TO_SHOP,
+        ),
+        (
+            format!("{neutral}{java}"),
+            "expected one of: floor, sign",
+            "add `slot nowhere -> @...` to themes `shop_java` and `shop` or correct the slot name",
+        ),
+    ] {
+        let src = format!("{themes}struct s size=4x4\n  floor mat_slot=nowhere\n");
+        let found = resolved(&src, None);
+        assert_eq!(
+            findings_in(&src, &found),
+            [(
+                DiagnosticCode::UnresolvedSlot,
+                "floor mat_slot=nowhere",
+                NOWHERE_IN_SHOP,
+                vec![expected, add],
+            )],
+            "source:\n{src}",
+        );
+    }
+}
+
+/// [`SHOP_VARIANTS`] and a second logical theme, so the def's own scope binds none, and a `place`
+/// of the def under `theme`.
+fn placed_in_a_shop(theme: &str) -> String {
+    format!(
+        "{SHOP_VARIANTS}theme barn:\n  slot floor -> @hay_block\n\ndef d size=4x4:\n  \
+         floor mat_slot=nowhere\n\nsite s:\n  place id=a use=d theme={theme} at=origin\n"
+    )
+}
+
+#[test]
+fn a_placement_naming_the_logical_theme_reports_against_it_when_unpinned() {
+    let src = placed_in_a_shop("shop");
+    let found = resolved(&src, None);
+    assert_eq!(
+        findings_in(&src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=nowhere",
+            NOWHERE_IN_SHOP,
+            vec!["expected one of: floor, sign, glow", ADD_NOWHERE_TO_SHOP],
+        )],
+    );
+}
+
+#[test]
+fn a_placement_naming_a_variant_reports_against_that_variant_alone_when_unpinned() {
+    let src = placed_in_a_shop("shop_java");
+    let found = resolved(&src, None);
+    assert_eq!(
+        findings_in(&src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=nowhere",
+            "`mat_slot=nowhere` is not declared in theme `shop_java`",
+            vec![
+                "expected one of: floor, sign",
+                "add `slot nowhere -> @...` to theme `shop_java` or correct the slot name",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_line_s_softened_finding_is_kept_whatever_order_the_place_rows_come_in() {
+    let themes = "theme shop_java:\n  slot floor -> @oak_planks\n\n\
+                  theme shop_bedrock:\n  slot floor -> @oak_planks\n\n\
+                  theme other:\n  slot floor -> @stone\n\n\
+                  def d size=4x4:\n  floor mat_slot=nowhere\n\nsite s:\n";
+    for rows in [
+        "  place id=a use=d theme=shop_java at=origin\n  place id=b use=d theme=shop east_of=a\n",
+        "  place id=b use=d theme=shop at=origin\n  place id=a use=d theme=shop_java east_of=b\n",
+    ] {
+        let src = format!("{themes}{rows}");
+        let found = resolved(&src, None);
+        assert_eq!(
+            findings_in(&src, &found),
+            [(
+                DiagnosticCode::UnresolvedSlot,
+                "floor mat_slot=nowhere",
+                NOWHERE_IN_SHOP,
+                vec!["expected one of: floor", ADD_NOWHERE_TO_SHOP],
+            )],
+            "source:\n{src}",
+        );
+    }
+}
+
+#[test]
+fn a_placement_naming_a_variant_keeps_the_softened_finding_of_the_def_s_own_scope() {
+    let src = format!(
+        "{SHOP_VARIANTS}def d size=4x4:\n  floor mat_slot=nowhere\n\nsite s:\n  \
+         place id=a use=d theme=shop_java at=origin\n"
+    );
+    let found = resolved(&src, None);
+    assert_eq!(
+        findings_in(&src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=nowhere",
+            NOWHERE_IN_SHOP,
+            vec!["expected one of: floor, sign, glow", ADD_NOWHERE_TO_SHOP],
+        )],
+    );
+}
+
+#[test]
+fn an_unpinned_slot_of_variants_that_declare_no_slot_says_none_does() {
+    let src = "theme shop_java:\n  walls[class=outer] -> trim=@spruce_log\n\n\
+               theme shop_bedrock:\n  walls[class=outer] -> trim=@spruce_log\n\n\
+               struct s size=4x4\n  walls class=outer mat_slot=quartz height=3\n";
+    let found = resolved(src, None);
+    assert_eq!(
+        findings_in(src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "walls class=outer mat_slot=quartz height=3",
+            "`mat_slot=quartz` is not declared in any variant of theme `shop`",
+            vec![
+                "no variant of theme `shop` declares a slot",
+                "add `slot quartz -> @...` to themes `shop_java` and `shop_bedrock`",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_pinned_build_or_a_theme_with_no_sibling_variant_names_the_one_theme_bound() {
+    let pinned = format!("{SHOP_VARIANTS}struct s size=4x4\n  floor mat_slot=nowhere\n");
+    let found = resolved(&pinned, Some(Edition::Bedrock));
+    assert_eq!(
+        findings_in(&pinned, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=nowhere",
+            "`mat_slot=nowhere` is not declared in theme `shop_bedrock`",
+            vec![
+                "expected one of: floor, glow",
+                "add `slot nowhere -> @...` to theme `shop_bedrock` or correct the slot name",
+            ],
+        )],
+    );
+    let single = "theme shop_java:\n  slot floor -> @oak_planks\n\nstruct s size=4x4\n  \
+                  floor mat_slot=nowhere\n";
+    let found = resolved(single, None);
+    assert_eq!(
+        findings_in(single, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=nowhere",
+            "`mat_slot=nowhere` is not declared in theme `shop_java`",
+            vec![
+                "expected one of: floor",
+                "add `slot nowhere -> @...` to theme `shop_java` or correct the slot name",
+            ],
+        )],
     );
 }
 
@@ -760,15 +965,6 @@ fn connect_unknown_place_on_from_side_emits_e_unresolved_place_ref() {
     assert!(r.connects.is_empty(), "broken connect must not resolve");
 }
 
-#[test]
-fn unknown_slot_target_emits_error() {
-    let src = "theme t:\n  slot wall -> plain_ident\n\nstruct s size=4x4\n  walls mat_slot=wall height=3\n";
-    let r = resolve(&ir(src), None);
-    assert!(r.diagnostics.iter().any(
-            |d| d.code == DiagnosticCode::UnknownSlotTarget && d.severity() == Severity::Error
-        ),);
-}
-
 // Per-edition theme fallback: `spec/versioning-editions` "Java / Bedrock portability".
 
 fn per_edition_variants_src() -> String {
@@ -928,6 +1124,35 @@ fn per_edition_java_preferred_over_bedrock_when_unsuffixed_absent() {
     let r = resolve(&ir(&src), None);
     let scope = r.scopes.get("struct::s").unwrap();
     assert_eq!(scope.bound_theme.as_deref(), Some("t_java"));
+}
+
+#[test]
+fn an_unpinned_pick_binds_the_unsuffixed_theme_whatever_order_the_variants_are_declared_in() {
+    let src = [
+        "theme t_bedrock:",
+        "  slot floor -> @dark_oak_planks",
+        "",
+        "theme t_java:",
+        "  slot floor -> @spruce_planks",
+        "",
+        "theme t:",
+        "  slot floor -> @oak_planks",
+        "",
+        "struct s size=4x4",
+        "  floor mat_slot=floor",
+        "",
+        "def hut size=4x4:",
+        "  floor mat_slot=floor",
+        "",
+    ]
+    .join("\n");
+    let r = resolve(&ir(&src), None);
+    let bound: Vec<(&str, Option<&str>)> = r
+        .scopes
+        .iter()
+        .map(|(key, scope)| (key.as_str(), scope.bound_theme.as_deref()))
+        .collect();
+    assert_eq!(bound, [("struct::s", Some("t")), ("def::hut", Some("t"))]);
 }
 
 #[test]

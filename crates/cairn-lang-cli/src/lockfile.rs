@@ -38,7 +38,7 @@ pub(crate) fn report_previous_target(
         Ok(Some(previous)) => previous,
         Ok(None) => return,
         Err(err) => {
-            eprintln!(
+            errln!(
                 "warning: {path}: the existing lockfile could not be read ({}), so its target is \
                  not compared with this build's",
                 LockError::from(err),
@@ -51,7 +51,7 @@ pub(crate) fn report_previous_target(
             report_target_change(&previous.target, sensitive, edition, target);
         }
         LockfileRead::RefusedIdentifier(refused) => {
-            eprintln!(
+            errln!(
                 "warning: {path}: the existing lockfile records an identifier this build refuses \
                  ({}) but is otherwise valid, as one an earlier Cairn wrote would be; it is being \
                  replaced",
@@ -59,13 +59,15 @@ pub(crate) fn report_previous_target(
             );
             report_target_change(&refused.target, sensitive, edition, target);
         }
-        LockfileRead::NewerSchema { found, supported } => eprintln!(
+        LockfileRead::NewerSchema { found, supported } => errln!(
             "warning: {path}: the existing lockfile is schema version {found} and this build reads \
              {supported}; it was written by a newer Cairn and is being replaced",
         ),
-        LockfileRead::Invalid(err) => eprintln!(
-            "warning: {path}: the existing lockfile could not be read ({err}); replacing it",
-        ),
+        LockfileRead::Invalid(err) => {
+            errln!(
+                "warning: {path}: the existing lockfile could not be read ({err}); replacing it"
+            );
+        }
     }
 }
 
@@ -86,7 +88,7 @@ fn report_target_change(
         return;
     }
     let show_edition = verified.edition != now.edition;
-    eprintln!(
+    errln!(
         "W_PREVIOUSLY_VERIFIED_TARGET: verified for {}, now {}.",
         describe_verified(verified, show_edition),
         describe_now(&now, show_edition),
@@ -103,7 +105,7 @@ fn report_target_change(
     if listed.is_empty() {
         return;
     }
-    eprintln!(
+    errln!(
         "W_SEMANTIC_SENSITIVITY: {} member{} may resolve differently: {}",
         listed.len(),
         if listed.len() == 1 { "" } else { "s" },

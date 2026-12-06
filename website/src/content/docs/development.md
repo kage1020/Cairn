@@ -56,8 +56,9 @@ the `cairn` binary, so it measures what an author sees; nothing depends on it.
   IR**, then lays its own pads and owns its own IR layers
   ([Redstone §14.8](/spec/redstone#148-connection-to-the-ir-and-phases)).
 - **What the front ends report is built in a library.** `cairn-lang-formats`' `build` module holds
-  what a front end runs over a source for a build: the gate `cairn check` applies, the lowering at a
-  target, and the run-level refusals. Its `info` module builds the `cairn info` report on those
+  what a front end runs over a source for a build: the gate `cairn check` applies and everything it
+  reports, the lowering at a target, the circuits, laid or only synthesized, and the run-level
+  refusals. Its `info` module builds the `cairn info` report on those
   passes, and its `diff_blocks` module the `cairn diff-blocks` run. `cairn`, the language server and
   the playground all call them, so they report the same findings in the same words, and neither
   `cairn-lang-lsp` nor `cairn-lang-wasm` depends on `cairn-lang-cli`.
@@ -185,7 +186,8 @@ wasm-pack test --node crates/cairn-lang-wasm
 a file the same way is the job of the `Minecraft` workflow, whose check is
 `Examples load in Minecraft Java`. It runs weekly, and on a pull request or a push to `canary` that
 touches the examples, `cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats` and its registry
-packs, `cairn-lang-cli` or `Cargo.lock`.
+packs, `cairn-lang-redstone`, which picks the blocks and states of each circuit, `cairn-lang-cli` or
+`Cargo.lock`.
 
 For each targetable row of the built-in Java pack, the job compiles every example and has that
 version's server jar load each `.nbt` through its data generator. `--dev` turns the files into
@@ -299,9 +301,9 @@ and exits 1. Other flags:
   each with an `id` and its `replies` in order. The record's `backend` is then `replay`.
 
 Each conversation makes one to four requests, and an edit prompt whose base did not converge makes
-none, so the 50 prompts cost between 50 and 200 requests. Every request carries the English spec
-pages as a system prompt marked for caching, and the record's `usage` counts the input tokens
-written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
+none, so the 50 prompts, 38 of them generation prompts, cost between 38 and 200 requests. Every
+request carries the English spec pages as a system prompt marked for caching, and the record's
+`usage` counts the input tokens written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
 ends its conversation, and the rates leave that prompt out.
 
 `compare` takes a baseline record, then a proposal record, and refuses a record that stopped, one

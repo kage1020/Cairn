@@ -642,7 +642,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         _ if absent.is_some() => None,
         ([], Some(_), _) => None,
         ([], None, None) => Some(format!(
-            "no block in `{registry}` is near enough to suggest; compile against a target that declares `{id}`, or pick a block this one has",
+            "no block in `{registry}` is near enough to suggest; pick a block this target has",
         )),
         ([], None, Some(candidate)) => Some(format!(
             "`{registry}` spells the nearest block `{candidate}`"
@@ -702,7 +702,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     }
 }
 
-/// Which targets of the edition declare `id`, which `registry` does not, and how to pick one; the
+/// Which targets of the edition write `id`, which `registry` does not, and how to pick one; the
 /// `@requires` floor is offered only for an id the author named.
 fn version_note(
     id: &str,
@@ -715,24 +715,24 @@ fn version_note(
         Sides::Since(since) => {
             let floor = if matches!(origin, IdOrigin::Authored) {
                 format!(
-                    ", or declare `@requires {edition} version>=V`, with V the release that added \
-                     it ({since} at the latest), so a target without it is refused at the floor"
+                    ", or declare `@requires {edition} version>=V`, with V the first release that \
+                     writes it ({since} at the latest), so a target that does not write it is \
+                     refused at the floor"
                 )
             } else {
                 String::new()
             };
             format!(
-                "the first target that declares `{id}` is {edition} {since}: build with \
-                 `--target {since}` or another target that declares it{floor}"
+                "the first target that writes `{id}` is {edition} {since}: build with \
+                 `--target {since}` or another target that writes it{floor}"
             )
         }
         Sides::Until(until) => format!(
-            "the last target that declares `{id}` is {edition} {until}: build with \
-             `--target {until}` or another target that declares it, or pick a block `{registry}` \
-             has"
+            "the last target that writes `{id}` is {edition} {until}: build with \
+             `--target {until}` or another target that writes it, or pick a block `{registry}` has"
         ),
         Sides::Both { until, since } => format!(
-            "{edition} {until} declares `{id}` before this target and {since} after it: build \
+            "{edition} {until} writes `{id}` before this target and {since} after it: build \
              with one of them as `--target`, or pick a block `{registry}` has"
         ),
     }
