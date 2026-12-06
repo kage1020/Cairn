@@ -85,18 +85,14 @@ fn print_anchored(page: &Page, fragment: &str) -> ExitCode {
 }
 
 fn print_cited(page: &Page, title: &str) -> ExitCode {
-    let mut parts = page.cited(title);
-    if parts.is_empty() {
-        parts = numbered(page, title);
-    }
-    match parts.as_slice() {
+    match named(page, title).as_slice() {
         [part] => {
             print_part(page, part);
             ExitCode::SUCCESS
         }
         [] => {
-            let titles = page.titles();
-            let near = nearest_match(title, titles.iter().copied());
+            let titles: Vec<String> = page.titles().into_iter().map(unquoted).collect();
+            let near = nearest_match(title, titles.iter().map(String::as_str));
             errln!(
                 "error: `{}` has no heading, term or title \"{title}\"{}; `cairn docs {} --toc` \
                  lists its headings",
@@ -113,15 +109,41 @@ fn print_cited(page: &Page, title: &str) -> ExitCode {
     }
 }
 
-/// The parts `title` names when it is written with the number a citation leaves out.
-fn numbered(page: &Page, title: &str) -> Vec<Part> {
-    let own = (page.title() == title).then_some(Part::Page);
+/// The parts `title` names as a citation quotes them, then with the number a citation leaves out,
+/// then each again without the backticks of the code spans in the title it names.
+fn named(page: &Page, title: &str) -> Vec<Part> {
+    let mut parts = page.cited(title);
+    if parts.is_empty() {
+        parts = numbered(page, |text| text == title);
+    }
+    if parts.is_empty() {
+        parts = page
+            .titles()
+            .into_iter()
+            .filter(|named| unquoted(named) == title)
+            .flat_map(|named| page.cited(named))
+            .collect();
+    }
+    if parts.is_empty() {
+        parts = numbered(page, |text| unquoted(text) == title);
+    }
+    parts
+}
+
+/// The page and the sections whose title, written with its number, `matches`.
+fn numbered(page: &Page, matches: impl Fn(&str) -> bool) -> Vec<Part> {
+    let own = matches(page.title()).then_some(Part::Page);
     let sections = page
         .headings()
         .into_iter()
-        .filter(|heading| heading.text == title)
+        .filter(|heading| matches(heading.text))
         .map(Part::Section);
     own.into_iter().chain(sections).collect()
+}
+
+/// `title` without the backticks of its code spans, as a reader types it.
+fn unquoted(title: &str) -> String {
+    title.replace('`', "")
 }
 
 fn ambiguous(page: &Page, title: &str, parts: &[Part]) -> String {

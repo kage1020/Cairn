@@ -29,7 +29,7 @@ Each crate maps back to the spec chapter it implements:
 | [`cairn-lang-core`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-core/README.md) | Parser, IR, resolver, lint | lib |
 | [`cairn-lang-cli`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-cli/README.md) | The `cairn` binary | bin |
 | [`cairn-lang-nbt`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-nbt/README.md) | Java / Bedrock NBT codec | lib |
-| [`cairn-lang-formats`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-formats/README.md) | `.nbt` / `.litematic` / `.schem` / `.mcstructure` writers and readers, the importer, registry packs, portability, the build every front end runs, the `cairn info` report, and the Java world a structure is installed into | lib |
+| [`cairn-lang-formats`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-formats/README.md) | `.nbt` / `.litematic` / `.schem` / `.mcstructure` writers and readers, the importer, registry packs, portability, the build every front end runs, the `cairn info` report and the `cairn diff-blocks` run built on it, and the Java world a structure is installed into | lib |
 | [`cairn-lang-redstone`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-redstone/README.md) | Logic synthesis, place-and-route, and the tick simulator that checks a circuit against its assertions | lib |
 | [`cairn-lang-lsp`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-lsp/README.md) | Language Server Protocol | lib + bin |
 | [`cairn-lang-wasm`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-wasm/README.md) | WebAssembly bindings, which run the [playground](/playground/) | cdylib + rlib |
@@ -303,9 +303,9 @@ and exits 1. Other flags:
   each with an `id` and its `replies` in order. The record's `backend` is then `replay`.
 
 Each conversation makes one to four requests, and an edit prompt whose base did not converge makes
-none, so the 50 prompts cost between 50 and 200 requests. Every request carries the English spec
-pages as a system prompt marked for caching, and the record's `usage` counts the input tokens
-written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
+none, so the 50 prompts, 38 of them generation prompts, cost between 38 and 200 requests. Every
+request carries the English spec pages as a system prompt marked for caching, and the record's
+`usage` counts the input tokens written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
 ends its conversation, and the rates leave that prompt out.
 
 `compare` takes a baseline record, then a proposal record, and refuses a record that stopped, one

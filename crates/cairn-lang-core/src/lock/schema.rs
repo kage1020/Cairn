@@ -32,7 +32,10 @@ fn schema_revision<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D:
 /// A `cairn_version`, which is a release as `cairn --version` prints it.
 fn release_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let version = String::deserialize(deserializer)?;
-    if parse_language_version(&version).is_err() {
+    // `parse_language_version` accepts trailing whitespace, which the report would print.
+    if !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        || parse_language_version(&version).is_err()
+    {
         return Err(D::Error::invalid_value(
             Unexpected::Str(&version),
             &"a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`",
@@ -41,16 +44,14 @@ fn release_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String,
     Ok(version)
 }
 
-/// An `mc_version`, which `cairn info` prints inside one line of its report.
+/// An `mc_version`, which every version table spells in printable ASCII and `cairn info` prints
+/// inside one line of its report.
 fn version_label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let label = String::deserialize(deserializer)?;
-    if label
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
+    if !label.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
         return Err(D::Error::invalid_value(
             Unexpected::Str(&label),
-            &"an `mc_version` without control characters or line breaks",
+            &"an `mc_version` of printable ASCII characters, such as `1.21.4`",
         ));
     }
     Ok(label)
@@ -58,6 +59,7 @@ fn version_label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D
 
 /// The version alone, read before `deny_unknown_fields` can call a newer format malformed.
 #[derive(Deserialize)]
+#[serde(expecting = "a lockfile document")]
 struct SchemaVersionProbe {
     #[serde(
         default = "assume_unversioned_schema",
@@ -92,7 +94,7 @@ pub struct RefusedIdentifierLock {
 /// [`Lockfile`] with its seven identifier fields read as plain strings and nothing else loosened.
 /// The tests' `mirror` stops compiling until a field added to a strict struct is added here.
 #[derive(Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a lockfile document")]
 struct LockfileProbe {
     #[serde(
         default = "assume_unversioned_schema",
@@ -115,7 +117,10 @@ struct LockfileProbe {
 
 /// [`LockPlacement`], with `site` and `id` read as plain strings.
 #[derive(Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a mapping with `site`, `id`, `def`, `theme`, `origin` and `dims`"
+)]
 struct PlacementProbe {
     site: String,
     id: String,
@@ -127,7 +132,10 @@ struct PlacementProbe {
 
 /// [`LockWalkway`], with `site` and both endpoints read as plain strings.
 #[derive(Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a mapping with `site`, `from`, `to`, `path_material`, `origin` and `dims`"
+)]
 struct WalkwayProbe {
     site: String,
     from: EndpointProbe,
@@ -139,7 +147,7 @@ struct WalkwayProbe {
 
 /// [`WalkwayEndpoint`], with both halves read as plain strings.
 #[derive(Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a mapping with `place` and `port`")]
 struct EndpointProbe {
     place: String,
     port: String,
@@ -183,7 +191,7 @@ pub(super) fn refused_identifier(
 ///
 /// It and every type it nests deny unknown fields, so a tampered document cannot read as verified.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a lockfile document")]
 pub struct Lockfile {
     /// Schema revision, first so a reader can check it before the rest.
     #[serde(
@@ -216,7 +224,10 @@ pub struct Lockfile {
 
 /// One `place` row resolved into absolute world-space coordinates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a mapping with `site`, `id`, `def`, `theme`, `origin` and `dims`"
+)]
 pub struct LockPlacement {
     /// The `site` name, without the `site::` key prefix.
     pub site: SiteName,
@@ -234,7 +245,10 @@ pub struct LockPlacement {
 
 /// One `connect` row resolved into a walkway strip's world-space origin, dims and path material.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a mapping with `site`, `from`, `to`, `path_material`, `origin` and `dims`"
+)]
 pub struct LockWalkway {
     /// The `site` name, without the `site::` key prefix.
     pub site: SiteName,
@@ -252,7 +266,10 @@ pub struct LockWalkway {
 
 /// `(edition, mc_version, data_version)` triple.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a mapping with `edition`, `mc_version` and `data_version`"
+)]
 pub struct LockTarget {
     /// Backend edition.
     pub edition: Edition,
@@ -265,7 +282,10 @@ pub struct LockTarget {
 
 /// External-input hashes the build depends on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a mapping with `registry_pack_hash` and `constraint_catalog_hash`"
+)]
 pub struct LockInputs {
     /// sha256 of the registry pack that resolved the ids.
     pub registry_pack_hash: HashHex,
@@ -286,7 +306,7 @@ impl LockInputs {
 
 /// Member id flagged as sensitive to a Minecraft version boundary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a mapping with `id` and `reason`")]
 pub struct MemberSensitivity {
     /// The member's `id=`, or its keyword when it has none.
     pub id: String,

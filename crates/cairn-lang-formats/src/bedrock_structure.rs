@@ -157,8 +157,8 @@ pub enum BedrockStructureError {
         /// The encoder's refusal.
         source: NbtIoError,
     },
-    /// An entity Bedrock has no counterpart for, as a display, reachable only through the public
-    /// fields, since lowering refuses one for a Bedrock target.
+    /// An entity the Bedrock pack lists as lacking, as a display, reachable only through the
+    /// public fields, since lowering refuses one for a Bedrock target.
     #[error(
         "the `{id}` at {pos:?} is an entity Bedrock does not have. Fix: compile with \
          `--edition java`, or build it of what Bedrock has"

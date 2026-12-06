@@ -191,8 +191,8 @@ to compare.
 | `W_NO_THEME_BOUND` | A scope that reads a `mat_slot=` has no theme bound to it, so no `mat_slot=` it reads resolves to a block. |
 | `W_THEME_VARIANT_REBOUND` | A `site`'s `place theme=` names one edition's variant and the pinned edition bound a different one ([Versioning and Editions](/spec/versioning-editions/)). |
 | `W_INTENT_DEGRADED` | A palette entry lost an intent the pinned version has no form for, such as a stair's `shape` on Bedrock before 1.26.60, or a state a member wrote that the version works out itself, such as a dust's `connect=` there, in the words of the pack's `sensitivity`, or a Bedrock chest half's `type` where its other half does not stand beside it ([Entities §8.1](/spec/entities/#81-two-tiers)); one line per intent lost ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
-| `W_PREVIOUSLY_VERIFIED_TARGET` | The lock being replaced verified a different `(edition, version)`; the line names both ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). |
-| `W_SEMANTIC_SENSITIVITY` | After `W_PREVIOUSLY_VERIFIED_TARGET`, the members of this build that may resolve differently at the new target: those whose block a `semantic_sensitivity` row lists at a boundary version lying between the lock's verified version and the target ([§10.6](/spec/versioning-editions/#106-provenance-and-lock)). |
+| `W_PREVIOUSLY_VERIFIED_TARGET` | The lock being replaced records a different `(edition, version)`; the line names both ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). A lock whose `verified` is `false` verified nothing, so the line says `recorded for` in place of `verified for`, with `(not verified)` after its target. |
+| `W_SEMANTIC_SENSITIVITY` | After `W_PREVIOUSLY_VERIFIED_TARGET`, the members of this build that may resolve differently at the new target: those whose block a `semantic_sensitivity` row lists at a boundary version lying between the version the lock records and the target ([§10.6](/spec/versioning-editions/#106-provenance-and-lock)). |
 
 The last three are `cairn compile`'s alone: they are about the artifact and the lock it writes, so
 they carry no span and no other command raises them.
@@ -594,6 +594,7 @@ and `W_THEME_VARIANT_REBOUND` on its `theme=`.
 |---|---|
 | `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no member of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and the finding says so when the id is on one. |
 | `E_AMBIGUOUS_PORT` | The port id matches more than one member of the referenced def. |
+| `E_SELF_CONNECT` | A `connect` names one port at both ends, as `connect a.door to a.door`, so its walkway joins nothing. |
 | `E_MISSING_PATH_MATERIAL` | A `connect` row carries no `path=`, or a `path=` that is not a material token (`path=gravel` for `path=@gravel`), so the walkway has no material to lay. |
 | `W_DUPLICATE_WALKWAY` | A `connect` joins the same two ports, in either order, as an earlier row in the same site that already laid them. |
 | `W_INVALID_WALKWAY_IDENT` | A site, place or port identifier in a `connect` contains `__`, or a place or port identifier starts or ends with `_`. |
@@ -604,6 +605,11 @@ and `W_THEME_VARIANT_REBOUND` on its `theme=`.
 `E_UNRESOLVED_PLACE_REF`. `E_AMBIGUOUS_PORT` drops the row, which lays no walkway, rather than lower
 it with one of the matches, since the repair is to rename one of the colliding members rather than
 to pick for the author.
+
+`E_SELF_CONNECT` is an error, where `W_DUPLICATE_WALKWAY` is a warning. A duplicate's walkway is laid
+by the earlier row, so dropping the duplicate loses nothing. No row lays the walkway a self-connect
+asked for: the port written twice is most likely a typo for the other end, and the compiler does not
+pick that end for the author.
 
 `E_MISSING_PATH_MATERIAL` is an error, as `E_MISSING_MATERIAL` is, where `W_NO_THEME_BOUND` and
 `W_ABSTRACT_TOKEN_DEFERRED`, a material named with nothing to resolve it against, are warnings: a
@@ -641,7 +647,7 @@ the author to a line that is correct.
 | `W_DEF_NO_SIZE` | The same on a `def`, so every `place use=` of it is skipped. |
 | `W_STRUCTURE_TOO_LARGE` | A scope's derived extent exceeds the volume the block-array pass will allocate for. |
 | `W_PALETTE_TOO_LARGE` | A scope paints more than 65,535 distinct block states besides air, past what one palette can index. |
-| `W_PHASE_CONFLICT` | Two members in one phase wrote one voxel to different blocks, or to one block with different block entities ([§4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). |
+| `W_PHASE_CONFLICT` | Two members in one phase wrote one voxel to different blocks, or to one block with different block entities, or a member of a later phase other than `raw` took one of the two cells of a `door` ([§4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). |
 | `E_PARTIAL_BUILD` | At least one requested scope, or a walkway a `connect` row asked for, did not lower, so the run produced less than was asked for. |
 
 `W_STRUCT_NO_SIZE` and `W_DEF_NO_SIZE` are one rule split by what carries it, so a filter matching
@@ -743,15 +749,17 @@ not ship pins no version, so there is no build at a target to count: neither com
 Model](/spec/compilation/) grants last-wins to local overrides within one phase, which is what an
 author restating a member is; two footprints that happen to intersect is not, and the grid cannot
 tell the two apart. The resolution the spec mandates still happens, and the finding says which voxel
-it happened at.
+it happened at. Across phases it reports only a half `door` that a member other than a `raw` one
+leaves, which the game removes once the structure loads, so the build would hold less than the
+source says.
 
 ### Constraint checks
 
 | Code | Meaning |
 |---|---|
-| `W_NO_ATTACHMENT_FACE` | A member built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
-| `W_UNSUPPORTED_BLOCK` | A member built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
-| `W_WATER_SPILL` | A member built water, from a water `fill` or a block with `waterlogged=true`, that flows into air inside the structure. |
+| `W_NO_ATTACHMENT_FACE` | A member or a `connect` row built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
+| `W_UNSUPPORTED_BLOCK` | A member or a `connect` row built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
+| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a block with `waterlogged=true` or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
 | `W_ENTITY_CLIPPING` | A member placed an entity whose box reaches into a full block, a door's cells or the box of an entity an earlier line places ([§11.4](#entity-aabb)). |
 
 The four are the checks of the constraint catalog ([§11.4](#114-constraint-catalog)). Attachment,
@@ -765,10 +773,12 @@ beside it, whichever member put it there. What a block needs of its neighbour is
 answer, and what the neighbour gives is the pinned version's, read from the registry pack the way
 the connection rules read it: a face of a block is sturdy when its model covers it whole, which a
 full block's every face is, glass among them, and a glass pane's side is not. A Bedrock target reads
-each block as the canonical blocks its state map names. A cell holds air when its block is `air`,
-`cave_air` or `void_air`, which every check reads alike, and water or lava when its block reads as
-`water` or `lava`, as Bedrock's `flowing_water` and `flowing_lava` do. With no version pinned, they
-are not raised ([§11.3](#113-error-vs-warning)).
+each block as the canonical states its palette entry reads as ([Versioning and
+Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)): `oak_double_slab` is
+`oak_slab[type=double]`, sturdy on every face, and `oak_slab` with no `type` a bottom slab. A cell
+holds air when its block is `air`, `cave_air` or `void_air`, which every check reads alike, and
+water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_water` and
+`flowing_lava` do. With no version pinned, they are not raised ([§11.3](#113-error-vs-warning)).
 
 - **Attachment** (`W_NO_ATTACHMENT_FACE`). A block of the `attachment` table hangs on the block its
   states point away from: a lever or button with `face=floor` on the block below it, with
@@ -801,6 +811,26 @@ names the block and its cell, and the neighbour it fails against, air or a block
 more than one, it gives their count and names the first its `resolved_state` records. A cell is
 written as a member's `at=` would write it ([Naming a cell](#naming-a-cell)). `W_WATER_SPILL`
 counts the cells of air the water reaches, each once, and names the first.
+
+The strip a `connect` row lays ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)) is
+judged the same way, once every walkway is laid, against the layout of its site. From the ground row
+of the site's placements up, a cell holds the first of these that applies:
+
+- the strip's own block, where it lays one;
+- the block another strip of the site lays there;
+- what the file of a placement of the site writes there;
+- air.
+
+A cell below that row is the world's: a strip on the ground row is not judged for what stands under
+it, while a bridge between upper floors stands only on what the site builds below it, so a
+`path=@gravel` laid over air falls. A cell beside a strip is the site's on every row, so a
+`path=@water` on the ground row spills into the air beside it. A strip is not judged when a
+placement of its site is not judged, or when lowering or the resolver raises an error on a row of
+its site, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`) or a `path=` whose block
+the target lacks (`E_UNKNOWN_ID`): a refused row may build or lay nothing, and the cells it would
+have filled read as air. Each check reports the strip as it reports a member, at its `connect` row,
+taking its blocks by lowest `z`, then lowest `x`, and writes a cell as a world cell, the frame the
+lockfile records a walkway's origin in.
 
 ### Truth tables
 
@@ -909,11 +939,11 @@ is about a structure file rather than a line of a source, so it carries no span 
 | `E_STRUCTURE_UNREADABLE` | A structure file cannot be read, or is not gzip NBT whose root holds `size`, `blocks`, a `palette` or `palettes` list and an integer `DataVersion`. |
 | `E_INVALID_STRUCTURE_ID` | The namespace or name a file would be installed under is not one the game loads: it is empty, or holds a character other than `a`–`z`, `0`–`9`, `_`, `-`, `.` and, in a name, `/`, an empty folder or file name, a folder name that ends in `.`, or a folder or file name that Windows reserves for a device. A name that ends in `.nbt`, which the game would load with the `.nbt` kept in its id, is this code too. |
 | `E_STRUCTURE_EXISTS` | The world already has a file at the path a structure's id names, and `--replace` was not given; or it has a folder there, or a file at that path with `.tmp` or `.bak` added, which the install writes through, with or without `--replace`. |
-| `E_WORLD_UNWRITABLE` | A structure's path in the world cannot be written: a file stands where one of its folders goes, or a folder on it cannot be read or written, whether the checks find it or the write does. |
+| `E_WORLD_UNWRITABLE` | A structure's path in the world cannot be written: a file stands where one of its folders goes or a folder on it cannot be read or written, whether the checks find it or the write does, or the write fails once the checks pass, as on a full disk. |
 
 Each is a fact about a file or a folder rather than about a line of a source, so none carries a
 span, and `install` takes no `--format json`. A run reports every refusal it finds across its files
-before it exits, and writes nothing when it found one. `W_CROSS_VERSION_UPGRADE` is a warning
+before it exits, and installs nothing when it found one. `W_CROSS_VERSION_UPGRADE` is a warning
 because the flag asked for what it reports; the same file without the flag is the error.
 
 ### Semantic categories
@@ -1226,10 +1256,10 @@ across its versions: a painting hangs at the size its edition gives it, or is `E
 a `variant=` no version has ([Entities §8.1](/spec/entities/#hanging-entities)), and an entity the
 edition lacks is `E_PARITY_UNSUPPORTED` ([Versioning and Editions
 §10.7](/spec/versioning-editions/#a-block-only-the-other-edition-has)). Since each edition answers
-these apart, a source with a painting, a display or a `hologram` is lowered once for each edition,
-as one with an `@edition` guard is. `--edition` alone picks that edition's theme variants and keeps
-its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a pinned check of the
-edition does, since the rule behind it reads no version ([Entities
+these apart, a source with a painting, a display, a `hologram` or a `spawn` is lowered once for
+each edition, as one with an `@edition` guard is. `--edition` alone picks that edition's theme
+variants and keeps its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a
+pinned check of the edition does, since the rule behind it reads no version ([Entities
 §8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,
 with that edition's guards: a finding whose span is on a line only one edition's variant reads, or
 whose span or one of whose notes' spans is on a line only that edition's build reads, is that

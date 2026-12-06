@@ -6,8 +6,8 @@ use std::process::Command;
 use tempfile::TempDir;
 
 use crate::common::{
-    assert_stream, bytes_contain, cargo_bin, example_in_tempdir, examples_dir, nbt_body, stderr_of,
-    write_source,
+    BEDROCK_ONLY_THEME, assert_stream, bytes_contain, cargo_bin, example_in_tempdir, examples_dir,
+    nbt_body, stderr_of, write_source,
 };
 
 #[test]
@@ -40,7 +40,7 @@ fn java_compile_writes_oak_sign_and_not_wall_sign() {
     let bytes = nbt_body(&nbt);
     assert!(
         bytes_contain(&bytes, "minecraft:oak_sign"),
-        "Java palette must include oak_sign (from shop_java's floating_text slot)",
+        "Java palette must include oak_sign (from shop_java's signboard slot)",
     );
     assert!(
         !bytes_contain(&bytes, "minecraft:oak_wall_sign"),
@@ -87,7 +87,7 @@ fn bedrock_compile_writes_the_bedrock_wall_sign_and_not_the_java_one() {
         .count();
     assert!(
         bedrock_spelling_hits > 0,
-        "Bedrock palette must include wall_sign (from shop_bedrock's floating_text slot); got {bedrock_spelling_hits} hits",
+        "Bedrock palette must include wall_sign (from shop_bedrock's signboard slot); got {bedrock_spelling_hits} hits",
     );
     assert_eq!(
         java_spelling_hits, 0,
@@ -273,11 +273,7 @@ fn a_java_build_writes_the_java_variants_block_whatever_the_place_named() {
 #[test]
 fn check_reports_the_missing_variant_only_when_an_edition_is_pinned() {
     let tmp = TempDir::new().expect("tempdir");
-    let src = write_source(
-        tmp.path(),
-        "bedrock-only.crn",
-        &placed_source("shop_bedrock", &["_bedrock"]),
-    );
+    let src = write_source(tmp.path(), "bedrock-only.crn", BEDROCK_ONLY_THEME);
     let pinned = Command::new(cargo_bin())
         .args(["check", src.to_str().unwrap(), "--edition", "java"])
         .output()

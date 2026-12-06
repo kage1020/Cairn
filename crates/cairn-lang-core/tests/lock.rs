@@ -193,8 +193,8 @@ fn lockfile_yaml_rejects_a_dotted_string_walkway_endpoint() {
     let msg = err.to_string();
     assert!(
         msg.starts_with(
-            "walkways[0].from: invalid type: string \"home1.entry\", expected struct \
-             WalkwayEndpoint"
+            "walkways[0].from: invalid type: string \"home1.entry\", expected a mapping with \
+             `place` and `port`"
         ),
         "expected the field, the string and the shape it should have been, got: {msg}",
     );
@@ -217,14 +217,41 @@ fn hash_parse_rejects_non_hex_char() {
     let mut body = "0".repeat(64);
     body.replace_range(3..4, "z");
     let err = HashHex::parse(&format!("sha256:{body}")).expect_err("non hex");
-    assert!(matches!(err, HashParseError::NonHexChar { index: 3 }));
+    assert_eq!(
+        err,
+        HashParseError::NotLowerHexDigit {
+            index: 3,
+            found: 'z'
+        },
+    );
 }
 
 #[test]
-fn hash_parse_accepts_uppercase_hex() {
-    let body = "A".repeat(64);
-    let parsed = HashHex::parse(&format!("sha256:{body}")).expect("uppercase ok");
-    assert_eq!(parsed.as_str(), format!("sha256:{body}"));
+fn hash_parse_rejects_upper_case_hex() {
+    let mut body = "a".repeat(64);
+    body.replace_range(5..6, "A");
+    let err = HashHex::parse(&format!("sha256:{body}")).expect_err("upper case");
+    assert_eq!(
+        err,
+        HashParseError::NotLowerHexDigit {
+            index: 5,
+            found: 'A'
+        },
+    );
+    assert_eq!(
+        err.to_string(),
+        "hash hex body has `A` at index 5, which is not a lower-case hex digit",
+    );
+}
+
+#[test]
+fn a_hash_character_outside_ascii_is_quoted_escaped() {
+    let body = format!("000\u{202e}{}", "0".repeat(58));
+    let err = HashHex::parse(&format!("sha256:{body}")).expect_err("bidirectional control");
+    assert_eq!(
+        err.to_string(),
+        r"hash hex body has `\u{202e}` at index 3, which is not a lower-case hex digit",
+    );
 }
 
 #[test]
@@ -605,6 +632,103 @@ fn a_document_the_schema_refuses_reads_as_unreadable_with_the_cause() {
     );
 }
 
+/// `body` with the node at `path` replaced by the string `x`, and the line and column of that `x`
+/// when it is not the whole document; a numeric step indexes a sequence.
+fn string_at(body: &str, path: &[&str]) -> (String, Option<(usize, usize)>) {
+    let mut doc: serde_norway::Value = serde_norway::from_str(body).expect("fixture parses");
+    let mut cursor = &mut doc;
+    for step in path {
+        cursor = match step.parse::<usize>() {
+            Ok(index) => cursor
+                .as_sequence_mut()
+                .and_then(|seq| seq.get_mut(index))
+                .unwrap_or_else(|| panic!("no sequence entry at {step}")),
+            Err(_) => cursor
+                .as_mapping_mut()
+                .and_then(|map| map.get_mut(step))
+                .unwrap_or_else(|| panic!("no mapping key {step}")),
+        };
+    }
+    *cursor = serde_norway::Value::String("x".to_owned());
+    let text = serde_norway::to_string(&doc).expect("re-encode");
+    let at: Vec<(usize, usize)> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.ends_with(": x") || line.trim_start() == "- x")
+        .map(|(row, line)| (row + 1, line.len()))
+        .collect();
+    let at = match (path, at.as_slice()) {
+        ([], []) => None,
+        ([_, ..], [at]) => Some(*at),
+        _ => panic!("premise: the fixture holds no other `x`, found {at:?} in {text}"),
+    };
+    (text, at)
+}
+
+#[test]
+fn a_string_where_a_mapping_goes_is_refused_naming_the_keys_it_should_have() {
+    let body = body(&lock_for_source());
+    for (path, field, expected) in [
+        (&[][..], "", "a lockfile document"),
+        (
+            &["target"],
+            "target: ",
+            "a mapping with `edition`, `mc_version` and `data_version`",
+        ),
+        (
+            &["inputs"],
+            "inputs: ",
+            "a mapping with `registry_pack_hash` and `constraint_catalog_hash`",
+        ),
+        (
+            &["member_version_sensitivity", "0"],
+            "member_version_sensitivity[0]: ",
+            "a mapping with `id` and `reason`",
+        ),
+        (
+            &["placements", "0"],
+            "placements[0]: ",
+            "a mapping with `site`, `id`, `def`, `theme`, `origin` and `dims`",
+        ),
+        (
+            &["walkways", "0"],
+            "walkways[0]: ",
+            "a mapping with `site`, `from`, `to`, `path_material`, `origin` and `dims`",
+        ),
+        (
+            &["walkways", "0", "from"],
+            "walkways[0].from: ",
+            "a mapping with `place` and `port`",
+        ),
+    ] {
+        let (doc, at) = string_at(&body, path);
+        let at = at
+            .map(|(line, column)| format!(" at line {line} column {column}"))
+            .unwrap_or_default();
+        let refusal = format!("{field}invalid type: string \"x\", expected {expected}{at}");
+        // Each reader keeps its own copy of the words: `from_body` reports the probe's,
+        // `from_yaml` the version probe's for a document that is no mapping, and `from_str` the
+        // strict schema's.
+        assert_eq!(
+            LockReading::from_body(&doc, SOURCE),
+            invalid(&format!("lockfile YAML: {refusal}")),
+            "{path:?}",
+        );
+        assert_eq!(
+            Lockfile::from_yaml(&doc).expect_err("refused").to_string(),
+            format!("lockfile YAML: {refusal}"),
+            "{path:?}",
+        );
+        assert_eq!(
+            serde_norway::from_str::<Lockfile>(&doc)
+                .expect_err("refused")
+                .to_string(),
+            refusal,
+            "{path:?}",
+        );
+    }
+}
+
 #[test]
 fn a_schema_version_of_0_names_no_revision_and_is_refused() {
     let body = with_field(&body(&lock_for_source()), "lock_schema_version", "0");
@@ -631,47 +755,129 @@ fn a_cairn_version_that_is_no_release_is_refused() {
              expected a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`"
         ),
     );
-    for refused in ["2026.11.0-dev", "2026.13.0", "v2026.11.0", ""] {
-        let body = with_field(&body, "cairn_version", &format!("'{refused}'"));
-        assert!(
-            matches!(
-                LockReading::from_body(&body, SOURCE),
-                LockReading::Unreadable { kind: UnreadableKind::Invalid, ref error }
-                    if error.starts_with("lockfile YAML: invalid value: ")
-                        && error.ends_with("naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`")
-            ),
-            "{refused:?}",
+    for (escape, quoted) in [
+        ("2026.11.0-dev", "2026.11.0-dev"),
+        ("2026.13.0", "2026.13.0"),
+        ("v2026.11.0", "v2026.11.0"),
+        ("", ""),
+        (r"2026.1 ", "2026.1 "),
+        (r"2026.1\n", r"2026.1\n"),
+        (r"2026.1\n\n", r"2026.1\n\n"),
+        (r"2026.1\r", r"2026.1\r"),
+        (r"2026.1\N", r"2026.1\u{85}"),
+        (r"2026.1\L", r"2026.1\u{2028}"),
+    ] {
+        let body = with_field(&body, "cairn_version", &format!("\"{escape}\""));
+        assert_eq!(
+            LockReading::from_body(&body, SOURCE),
+            invalid(&format!(
+                "lockfile YAML: invalid value: string \"{quoted}\", expected a `cairn_version` \
+                 naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`"
+            )),
+            "{escape}",
+        );
+    }
+}
+
+/// The lock for [`SOURCE`] with its `mc_version` written as the YAML double-quoted `label`.
+fn with_mc_version(label: &str) -> String {
+    let lock = body(&lock_for_source());
+    let body = lock.replace("mc_version: 1.21.4", &format!("mc_version: \"{label}\""));
+    assert_ne!(body, lock, "premise: the lock records `mc_version: 1.21.4`");
+    body
+}
+
+/// The reading of a lock whose `mc_version`, quoted as the message quotes it, is refused.
+fn refused_mc_version(quoted: &str) -> LockReading {
+    invalid(&format!(
+        "lockfile YAML: target: invalid value: string \"{quoted}\", expected an `mc_version` \
+         of printable ASCII characters, such as `1.21.4` at line 5 column 3"
+    ))
+}
+
+#[test]
+fn an_mc_version_that_breaks_or_controls_its_line_is_refused() {
+    assert_eq!(
+        LockReading::from_body(&with_mc_version(r"1.21.4\nfake: row"), SOURCE),
+        refused_mc_version(r"1.21.4\nfake: row"),
+    );
+    for (escape, quoted) in [
+        (r"\r", r"\r"),
+        (r"\t", r"\t"),
+        (r"\e", r"\u{1b}"),
+        (r"\x7f", r"\u{7f}"),
+        (r"\N", r"\u{85}"),
+        (r"\L", r"\u{2028}"),
+        (r"\P", r"\u{2029}"),
+    ] {
+        assert_eq!(
+            LockReading::from_body(&with_mc_version(&format!("1.21.4{escape}")), SOURCE),
+            refused_mc_version(&format!("1.21.4{quoted}")),
+            "{escape}",
         );
     }
 }
 
 #[test]
-fn an_mc_version_that_breaks_or_controls_its_line_is_refused() {
-    let lock = body(&lock_for_source());
-    let with_label = |label: &str| {
-        let body = lock.replace("mc_version: 1.21.4", &format!("mc_version: \"{label}\""));
-        assert_ne!(body, lock, "premise: the lock records `mc_version: 1.21.4`");
-        body
-    };
+fn an_mc_version_of_printable_ascii_from_the_space_to_the_tilde_is_read() {
     assert_eq!(
-        LockReading::from_body(&with_label(r"1.21.4\nfake: row"), SOURCE),
-        invalid(
-            "lockfile YAML: target: invalid value: string \"1.21.4\\nfake: row\", expected an \
-             `mc_version` without control characters or line breaks at line 5 column 3"
-        ),
+        LockReading::from_body(&with_mc_version(" 1.21.5-pre1~"), SOURCE),
+        LockReading::Read {
+            target: LockTarget {
+                mc_version: " 1.21.5-pre1~".to_owned(),
+                ..sample_lockfile().target
+            },
+            verified: true,
+            source_unchanged: true,
+            cairn_version: "2026.09".to_owned(),
+            refused_identifier: None,
+        },
     );
-    for escape in [r"\r", r"\t", r"\e", r"\x7f", r"\N", r"\L", r"\P"] {
-        let body = with_label(&format!("1.21.4{escape}"));
-        assert!(
-            matches!(
-                LockReading::from_body(&body, SOURCE),
-                LockReading::Unreadable { kind: UnreadableKind::Invalid, ref error }
-                    if error.starts_with("lockfile YAML: target: invalid value: ")
-                        && error.contains("expected an `mc_version` without control characters")
-            ),
+}
+
+#[test]
+fn an_mc_version_outside_printable_ascii_is_refused() {
+    // A bidirectional control reorders the row a terminal shows, and the others hide what the
+    // label really spells.
+    for (escape, quoted) in [
+        (
+            r"\u202E)deifirev ton(\u202C",
+            r"\u{202e})deifirev ton(\u{202c}",
+        ),
+        (r"\u2066", r"\u{2066}"),
+        (r"\u200B", r"\u{200b}"),
+        (r"\uFEFF", r"\u{feff}"),
+        (r"\u00A0", r"\u{a0}"),
+        ("\u{ff11}", "\u{ff11}"),
+    ] {
+        assert_eq!(
+            LockReading::from_body(&with_mc_version(&format!("1.21.4{escape}")), SOURCE),
+            refused_mc_version(&format!("1.21.4{quoted}")),
             "{escape}",
         );
     }
+}
+
+#[test]
+fn a_hash_in_upper_case_is_refused_though_it_names_the_same_digest() {
+    let lock = body(&lock_for_source());
+    let digest = hash_source(SOURCE);
+    let upper = format!(
+        "sha256:{}",
+        digest.as_str().trim_start_matches("sha256:").to_uppercase()
+    );
+    let (index, found) = upper
+        .trim_start_matches("sha256:")
+        .char_indices()
+        .find(|(_, c)| c.is_ascii_alphabetic())
+        .expect("premise: the digest has a letter");
+    assert_eq!(
+        LockReading::from_body(&lock.replace(digest.as_str(), &upper), SOURCE),
+        invalid(&format!(
+            "lockfile YAML: hash hex body has `{found}` at index {index}, which is not a \
+             lower-case hex digit"
+        )),
+    );
 }
 
 #[test]

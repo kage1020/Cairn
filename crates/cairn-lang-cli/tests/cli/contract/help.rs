@@ -1,6 +1,6 @@
-//! `cairn <subcommand> --help` states the subcommand's exit codes.
+//! `cairn <subcommand> --help` states the subcommand's exit codes and its defaults.
 
-use crate::common::{Run, cairn};
+use crate::common::{Fixture, Run, cairn};
 
 #[test]
 fn long_help_states_each_subcommands_exit_codes() {
@@ -11,8 +11,8 @@ fn long_help_states_each_subcommands_exit_codes() {
         ),
         (
             "info",
-            "2 when the source file cannot be located, and rejects an empty `--editions` value \
-             with exit 2",
+            "2 when the source file cannot be located, or when `--editions` is empty, has an empty \
+             entry or names anything but `java` and `bedrock`",
         ),
         ("lower", "and 2 when the file cannot be located"),
         (
@@ -40,4 +40,27 @@ fn long_help_states_each_subcommands_exit_codes() {
             run.stdout,
         );
     }
+}
+
+#[test]
+fn a_list_default_is_shown_as_it_is_typed_and_reads_as_typed() {
+    let help = Run::from(cairn("info", &["--help"]));
+    assert_eq!(help.code, Some(0), "stderr={}", help.stderr);
+    assert!(
+        help.stdout.contains(
+            "a repeated name is reported once\n          \n          [default: java,bedrock]\n"
+        ),
+        "the `--editions` default should read as a comma list:\n{}",
+        help.stdout,
+    );
+    let fixture = Fixture::new("struct hut size=3x3\n  floor mat_slot=floor\n");
+    let source = fixture.source();
+    let source = source.to_str().expect("utf-8 path");
+    let default = Run::from(cairn("info", &[source]));
+    let typed = Run::from(cairn("info", &[source, "--editions", "java,bedrock"]));
+    assert_eq!(default.code, Some(0), "stderr={}", default.stderr);
+    assert_eq!(
+        (default.stdout, default.stderr),
+        (typed.stdout, typed.stderr)
+    );
 }

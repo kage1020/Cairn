@@ -72,9 +72,14 @@ and cell is in the structure's coordinates, counted from its low corner, so the 
 the structure as it places it. The list runs in the order of the entities' cells, x fastest, then z,
 then y, and two in one cell in the order their lines are written.
 
-No registry pack holds items, enchantments or entity types. An item's id, an enchantment's and a
-`spawn`'s `type=` are written as given, each a word the build namespaces as `minecraft:` or a
-namespaced id, and the game drops what it does not have when it places the structure.
+No registry pack holds items or enchantments, and the only entity types a pack holds are the other
+edition's that its own edition lacks ([Versioning and
+Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)). An item's id, an
+enchantment's and a `spawn`'s `type=` are written as given, each a word the build namespaces as
+`minecraft:` or a namespaced id, and the game drops what it does not have when it places the
+structure. A `spawn` whose `type=` names an entity its edition's pack lists as lacking is the
+exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in a Bedrock build, and
+is not written.
 
 ### Hanging entities
 
@@ -176,7 +181,9 @@ armor_stand id=stand at=4,1,2 facing=west
 A `spawn` places the entity its `type=` names, which it MUST write, with what its `nbt=` gives.
 `spawn` is the escape hatch for the entities no keyword structures, so an `@edition` guard holds it
 whatever its line writes ([Versioning and Editions
-§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)).
+§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). In a build of an
+edition that lacks the entity it names, the line is refused ([§8.1](#81-two-tiers)), and a note
+asks for the guard of the edition that has it.
 
 Java writes a villager's `VillagerData`, its `type`, its namespaced `profession` and its `level`
 from 1, its `Xp`, and its trades under `Offers` as `Recipes`, each with its `buy`, its `sell`, a
@@ -220,8 +227,9 @@ display's `block_state` is its block, as the structure's palette writes it; and 
 
 Bedrock has no display entity. At a Bedrock target each display is `E_PARITY_UNSUPPORTED`, with the
 notes [Versioning and Editions](/spec/versioning-editions/#writing-an-alternative) gives for an
-alternative, and the Bedrock writer refuses one that reaches it. Floating text that both editions
-build is a `hologram`.
+alternative, and the Bedrock writer refuses one that reaches it, whichever line placed it. A
+`spawn` whose `type=` names a display is refused the same way ([§8.1](#81-two-tiers)). Floating text
+that both editions build is a `hologram`.
 
 ### Block entities
 

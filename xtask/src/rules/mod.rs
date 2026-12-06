@@ -4,6 +4,7 @@ mod bedrock_conductors;
 mod circuit_advice;
 mod comment_length;
 mod diagnostic_catalog;
+mod editor_indent;
 mod editor_keywords;
 mod furniture_library;
 mod grammar_fields;
@@ -50,6 +51,7 @@ pub const RULES: &[Rule] = &[
     keyword_reference::RULE,
     grammar_fields::RULE,
     editor_keywords::RULE,
+    editor_indent::RULE,
     logic_highlights::RULE,
     comment_length::RULE,
     module_cycles::RULE,

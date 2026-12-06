@@ -180,6 +180,15 @@ names `unlit_redstone_torch`. A Java ID that is no Bedrock spelling at the versi
 as a block of its own reaches the palette ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)).
 
+Read as a block, an entry is the canonical state of each block it reads as: its states, with each
+state it leaves out at that block's Java default where the block's family holds it, else at the one
+value the family holds, so `oak_double_slab` is `oak_slab[type=double]` and `oak_slab` with no
+`type` a bottom slab. A state the family holds at several values, none of them its default, is read
+at each, so Bedrock's `flowing_water` is `water` at every `level` from 1 to 15. The connection rules
+([Blockstate §6.1](/spec/blockstate/#connections)), the [constraint
+checks](/spec/lint/#constraint-checks) and the conductor table below answer for an entry only what
+they answer alike for every canonical state it reads as.
+
 The same stairs at 1.21.60 have no `minecraft:corner`, so that row lists `shape` under `dropped`: a
 property the family holds at more than one value that no Bedrock state reads. `waterlogged` never
 drops, because the `.mcstructure` carries it as the water layer. A family writes every state its
@@ -273,7 +282,7 @@ A row without `conducts` conducts in every state, and a block no row names condu
 with `"unsettled": true` names blocks whose conduction no source settles: the table says neither
 that they conduct nor that they do not, as it says nothing of a Bedrock block no canonical block is
 written as, or of a state the version's tables do not give the block. A Bedrock id is read as the
-canonical state of each block it is written from, so `oak_double_slab` is `oak_slab[type=double]`.
+canonical states its entry reads as, above, so `oak_double_slab` is `oak_slab[type=double]`.
 
 The loader refuses a component with no rows, a row that names no block or no version, a block two
 rows name at one version, a lookup that reads no property, maps no value or maps no state to
@@ -1045,6 +1054,11 @@ so a reader is not choosing between repairs. What is identical is "which of the 
 reports `degraded: 4`, and the only other place that is answered is the build, as
 `W_INTENT_DEGRADED`, which is the run this command exists to be read *before*.
 
+The figure weighs each entry alone, so it leaves out the one loss the build reports that turns on
+the blocks beside a cell rather than on the entry: a chest half that stands single on Bedrock, its
+other half not beside it ([Entities §8.1](/spec/entities/#block-entities)). One entry can stand
+paired in one cell and single in another, so only the build, which writes each cell, can say.
+
 Each counted entry is named on stderr and carried in `--format json` as
 `edition_portability[].degraded_entries`, one element per unit of the count, in palette order. An
 entry is `{id, states, dropped}`:
@@ -1283,7 +1297,7 @@ and its `cairn_version`:
 verified target:           java 1.21.4/DataVersion 4189, source unchanged, written by Cairn 2026.11.0
 ```
 
-The target is spelled as `W_PREVIOUSLY_VERIFIED_TARGET` spells its verified side, always led by the
+The target is spelled as `W_PREVIOUSLY_VERIFIED_TARGET` spells the lock's side, always led by the
 edition, with `block version` in place of `DataVersion` on Bedrock. `source changed` in place of
 `source unchanged` means the target was verified for another revision of the file, so the build it
 certifies is not this one's. A note on stderr says so, and the next compile that writes this path
@@ -1470,10 +1484,13 @@ names still meant the same thing. Keys the schema does not declare are refused w
 appear.
 
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes:
-a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), or an `mc_version` carrying
-a control character or a line or paragraph separator. A lock is often received rather than written
-locally, and `cairn info` prints both values inside one row of its report, where a line break would
-let the lock add a row of its own.
+a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
+character outside printable ASCII (the space to `~`), or a hash whose hex digits are not lower case.
+Every version table spells its labels in printable ASCII. A lock is often received rather than
+written locally, and `cairn info` prints both versions inside one row of its report, where a line
+break would let the lock add a row of its own and a bidirectional control would reorder what the
+row shows. `source_hash` is compared as text, so one spelled in upper case would read as a source
+that changed.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 
@@ -1484,12 +1501,23 @@ W_SEMANTIC_SENSITIVITY: 1 member may resolve differently: pantry (item format at
 ```
 
 The second warning names the members of this build whose boundary lies between the version the lock
-verified and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 lie either side of
+records and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 lie either side of
 1.20.5 alone, so `yard_water`'s 1.17 is not named. It reads this build rather than the list the lock
 recorded: that list carries no boundary to weigh, and may name members the source no longer builds.
 Across editions it names no member, since two editions' versions are not ordered against each
 other. A lock whose version the edition's table cannot place has every sensitive member named, since
 where it stood cannot be told.
+
+A lock whose `verified` is `false` names a target nothing verified, so
+`W_PREVIOUSLY_VERIFIED_TARGET` words it as [the `verified target` row](#the-verified-target-row)
+does:
+
+```text
+W_PREVIOUSLY_VERIFIED_TARGET: recorded for 1.20.4/DataVersion 3700 (not verified), now 1.21.4/4189.
+```
+
+The second warning still names the members whose boundary lies between the version that lock
+records and the target.
 
 ## 10.7 Java / Bedrock portability
 
@@ -1568,7 +1596,9 @@ no counterpart for, in the same rows: Bedrock's lists the display entities. A me
 one is `E_PARITY_UNSUPPORTED` at its line in a build of that edition, pinned or not, with the
 pack's reason, and the notes ask for the next step down the hierarchy below: a `hologram` for
 floating text, or a block or an `item_frame`, which both editions have ([Entities
-§8.1](/spec/entities/#displays)).
+§8.1](/spec/entities/#displays)). A `spawn` whose `type=` names one is such a member. It is already
+the escape hatch, the last step of that hierarchy, so a further note asks for the `@edition` guard
+of the edition that has the entity ([below](#an-edition-guard-holds-the-escape-hatch)).
 
 A semantic member whose `mat_slot=` resolves to such a block, a key a `theme` selector row binds to
 one, and a `connect … path=` that does, is `E_PARITY_UNSUPPORTED` ([Lint](/spec/lint/)) at the
@@ -1812,12 +1842,17 @@ is `E_STRUCTURE_EXISTS` even with it. The file is written beside the path with `
 file it replaces is moved aside with `.bak` added until the new one is in place, so a file at
 either of those paths is `E_STRUCTURE_EXISTS` too, with or without `--replace`. A path the world
 cannot take, because a file stands where one of its folders goes or a folder on it cannot be read
-or written, is `E_WORLD_UNWRITABLE`, whether the checks find it or the write does. A world folder
-with no `level.dat`, or one whose `level.dat` cannot be read, does not decode or records no
-`DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is no Java structure is
-`E_STRUCTURE_UNREADABLE`. Every file is checked before any is written, and the run reports each
-refusal it finds. The files are written together, so a run that refuses one installs none, and
-`--dry-run` checks the same and writes nothing.
+or written, is `E_WORLD_UNWRITABLE`, whether the checks find it or the write does. The checks try
+each path by making the first entry its write makes, the outermost folder missing on it or, when
+every folder is there, the file with `.tmp` added, and removing that entry again, so they find a
+folder the install may not write; an entry they make but cannot remove again is refused too. A
+write that fails once they pass, as on a full disk, is found by the write alone, and is
+`E_WORLD_UNWRITABLE` as well. A world folder with no `level.dat`, or one whose `level.dat` cannot
+be read, does not decode or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is
+no Java structure is `E_STRUCTURE_UNREADABLE`. Every file is checked before any is written, and the
+run reports each refusal it finds. The files are written together, so a run that refuses one
+installs none, and `--dry-run` checks the same, exits as the run would on what the checks find, and
+installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures
