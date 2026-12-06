@@ -102,6 +102,9 @@ pub(super) enum TokenSite {
     WalkwayPath,
     /// A member's `mat_slot=` binding, with what becomes of the member without it.
     MemberSlot(MemberFallback),
+    /// A theme's binding of a slot a furniture library def reads, whose lines are none of the
+    /// file's.
+    LibrarySlot,
     /// A theme selector row's binding, naming the block of a part of the member.
     Binding(BindingKey),
 }
@@ -110,7 +113,7 @@ impl TokenSite {
     fn token_noun(self) -> &'static str {
         match self {
             Self::WalkwayPath => "abstract path token",
-            Self::MemberSlot(_) | Self::Binding(_) => "abstract token",
+            Self::MemberSlot(_) | Self::LibrarySlot | Self::Binding(_) => "abstract token",
         }
     }
 
@@ -133,13 +136,14 @@ impl TokenSite {
                 "the member is built from its default block"
             }
             Self::MemberSlot(MemberFallback::Unplaced) => "no block display is placed",
+            Self::LibrarySlot => "the library's def builds no block from it",
         }
     }
 
     fn canonical_example(self) -> &'static str {
         match self {
             Self::WalkwayPath => "path=@gravel",
-            Self::MemberSlot(_) => "@oak_planks",
+            Self::MemberSlot(_) | Self::LibrarySlot => "@oak_planks",
             Self::Binding(BindingKey::Trim) => "trim=@spruce_log",
             Self::Binding(BindingKey::Frame) => "frame=@spruce_wood",
         }
@@ -150,7 +154,7 @@ impl TokenSite {
             Self::WalkwayPath => {
                 "abstract path tokens must be declared in the pack's `materials` catalog"
             }
-            Self::MemberSlot(_) | Self::Binding(_) => {
+            Self::MemberSlot(_) | Self::LibrarySlot | Self::Binding(_) => {
                 "abstract material tokens must be declared in the pack's `materials` catalog \
                  (see `spec/materials-themes` \"Canonical vocabulary\")"
             }
@@ -561,14 +565,22 @@ fn diag_parity_unsupported(
     let UnknownId { id, registry, .. } = unknown;
     let has = absent.declared_by;
     let lacks = has.other();
+    let per_edition_theme = || {
+        format!(
+            "the semantic layer is edition-neutral: bind this slot from a `theme NAME_{has}` and \
+             give `theme NAME_{lacks}` a block {} has",
+            lacks.title(),
+        )
+    };
     let instead = match site {
         TokenSite::MemberSlot(_) => format!(
-            "the semantic layer is edition-neutral: bind this slot from a `theme NAME_{has}` and \
-             give `theme NAME_{lacks}` a block {} has, or place the block with a `raw_block` under \
-             `@edition {has}`, which only a {} build keeps",
-            lacks.title(),
+            "{}, or place the block with a `raw_block` under `@edition {has}`, which only a {} \
+             build keeps",
+            per_edition_theme(),
             has.title(),
         ),
+        // A guard holds a line of the file, and none of the library def's lines is one.
+        TokenSite::LibrarySlot => per_edition_theme(),
         TokenSite::WalkwayPath => "a walkway is laid alike for every edition, and its `site` body \
              binds no slot and builds nothing under a guard: set `path=` to a block both editions \
              have, or to an abstract token each edition's materials catalog maps"
