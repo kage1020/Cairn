@@ -309,20 +309,21 @@ that bring the build nearer STRUCTURE when appended to FILE. Each is found by bu
 by inference alone:
 
 1. The regions are taken in the order they are listed. A region is tried with the member of FILE
-   its cause names, unless an earlier region's cause named it, and, for a missing or replaced
-   region, with the member nearest it of those that build its block, at any distance and the one
+   its cause names, unless an earlier region's cause named it. A missing or replaced region is
+   also tried with the member nearest it, at any distance, of those that build its block, the one
    written first of those as near, unless its cause names that member or an earlier region was
-   tried with it as its nearest. A region tried with neither is passed over. So a row of windows
-   one short, whose cells the walls build and its cause names, is tried with the windows too.
-2. The named member's candidates are tried first, then the nearest member's, as for a missing
-   region. A member's candidates are tried in this order: for a raw member's replaced or state
+   tried with that member as its nearest. A region tried with neither is passed over. So where a
+   row of windows is one short, the region the walls build in the missing window's place names the
+   walls as its cause, and is tried with the windows too.
+2. The named member's candidates are tried first, then the nearest member's, as though the region
+   were missing. A member's candidates are tried in this order: for a raw member's replaced or state
    region, its `mat=` set to the block most of the region's cells hold in STRUCTURE; for a state
    region, each state argument its keyword takes set to STRUCTURE's value; for a replaced region,
    its `mat_slot=` set to each other slot whose members build the region's block; each whole
    number its line writes, one more, one less, two more and two less, none below 0; `repeat=2` and
    `repeat=3` when its keyword takes `repeat=` and its line leaves it out; and its `from=` and `to=`
-   grown over a missing region beside it, or cut back from an extra one that spans the box on two
-   axes and lies at one end of the third.
+   grown to cover a missing region, or cut back from an extra one that spans the box on two axes
+   and lies at one end of the third.
 3. Each candidate is appended as a line of its own to FILE, after the lines already kept, and the
    text is built at the stamp with every pass `cairn compile` runs. A candidate that does not parse,
    raises an error, drops a scope or builds a structure the target's backend refuses is discarded,

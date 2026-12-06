@@ -1,4 +1,4 @@
-use cairn_lang_core::voxel_diff::Metrics;
+use cairn_lang_core::voxel_diff::{Cause, MemberRef, Metrics};
 
 use crate::common::read_example;
 use crate::{THEME, hut, region_lines, report, units};
@@ -285,4 +285,161 @@ fn a_window_row_is_patched_after_the_walls_its_region_names() {
         ]
     );
     assert_eq!(patch.counts.differing(), 0);
+}
+
+#[test]
+fn the_nearest_member_building_a_block_is_tried_beyond_the_reach_of_short_of() {
+    let structure = format!(
+        "{THEME}struct s size=9x1\n  \
+         column id=c mat_slot=wall at=0,0,0 height=1 repeat=3 step=4,0,0\n"
+    );
+    let lift = structure.replace("repeat=3", "repeat=2");
+    let report = report(&units(&structure), &lift);
+    let causes: Vec<_> = report.regions.iter().map(|r| r.cause.clone()).collect();
+    assert_eq!(causes, [Cause::NoMember]);
+    assert_eq!(
+        region_lines(&report),
+        [
+            "missing s (8,0,0)..(8,0,0): 1 cell of minecraft:cobblestone → likely `column[id=c]` \
+             `repeat=2` too small"
+        ]
+    );
+    assert_eq!(
+        report.patch.expect("a patch").edits,
+        ["edit column[id=c] set repeat=3"]
+    );
+}
+
+#[test]
+fn the_nearest_member_of_a_replaced_region_is_tried_as_though_the_region_were_missing() {
+    let structure = format!(
+        "{THEME}struct s size=5x1\n  floor mat_slot=floor\n  \
+         raw_fill id=n mat=minecraft:stone from=0,0,0 to=4,0,0\n"
+    );
+    let lift = structure.replace("to=4,0,0", "to=2,0,0");
+    let report = report(&units(&structure), &lift);
+    let causes: Vec<_> = report.regions.iter().map(|r| r.cause.clone()).collect();
+    assert_eq!(
+        causes,
+        [Cause::BuiltBy {
+            member: MemberRef {
+                keyword: "floor".into(),
+                id: None,
+                address: Some("floor[0]".into()),
+                line: 8,
+            }
+        }]
+    );
+    assert_eq!(
+        region_lines(&report),
+        [
+            "replaced s (3,0,0)..(4,0,0): 2 cells of minecraft:stone built as minecraft:oak_planks \
+             → likely `raw_fill[id=n]` `from=0,0,0 to=2,0,0` where `from=0,0,0 to=4,0,0` builds it"
+        ]
+    );
+    assert_eq!(
+        report.patch.expect("a patch").edits,
+        ["edit raw_fill[id=n] set from=0,0,0 to=4,0,0"]
+    );
+}
+
+#[test]
+fn of_a_named_and_a_nearest_candidate_leaving_as_few_cells_the_named_members_is_kept() {
+    let structure =
+        format!("{THEME}struct s size=5x1\n  raw_fill mat=minecraft:stone from=0,0,0 to=4,0,0\n");
+    let lift = format!(
+        "{THEME}struct s size=5x1\n  raw_fill id=g mat=minecraft:granite from=3,0,0 to=4,0,0\n  \
+         raw_fill id=n mat=minecraft:stone from=0,0,0 to=2,0,0\n"
+    );
+    let report = report(&units(&structure), &lift);
+    let patch = report.patch.expect("a patch");
+    assert_eq!(patch.edits, ["edit raw_fill[id=g] set mat=minecraft:stone"]);
+    assert_eq!(patch.counts.differing(), 0);
+}
+
+#[test]
+fn a_member_tried_as_one_regions_nearest_is_still_tried_where_a_later_region_names_it() {
+    let structure = format!(
+        "{THEME}struct s size=10x1\n  raw_fill mat=minecraft:stone from=0,0,0 to=2,0,0\n  \
+         raw_fill mat=minecraft:stone from=6,0,0 to=9,0,0\n"
+    );
+    let lift = format!(
+        "{THEME}struct s size=10x1\n  raw_fill id=n mat=minecraft:stone from=0,0,0 to=4,0,0\n  \
+         raw_fill id=g mat=minecraft:granite from=6,0,0 to=9,0,0\n"
+    );
+    let report = report(&units(&structure), &lift);
+    let patch = report.patch.expect("a patch");
+    assert_eq!(
+        patch.edits,
+        [
+            "edit raw_fill[id=g] set mat=minecraft:stone",
+            "edit raw_fill[id=n] set from=0,0,0 to=2,0,0"
+        ]
+    );
+    assert_eq!(patch.counts.differing(), 0);
+}
+
+#[test]
+fn a_member_a_region_names_is_still_tried_as_a_later_regions_nearest() {
+    let structure = format!(
+        "{THEME}struct s size=10x3\n  raw_fill mat=minecraft:stone from=1,0,0 to=5,0,0\n  \
+         raw_fill mat=minecraft:stone from=6,0,1 to=8,0,1\n"
+    );
+    let lift = format!(
+        "{THEME}struct s size=10x3\n  \
+         column mat_slot=floor at=1,0,0 height=1 repeat=2 step=1,0,0\n  \
+         raw_fill id=w mat=minecraft:stone from=3,0,0 to=5,0,0\n"
+    );
+    let report = report(&units(&structure), &lift);
+    assert_eq!(
+        report.patch.expect("a patch").edits,
+        ["edit raw_fill[id=w] set from=1,0,0 to=5,0,0"]
+    );
+}
+
+#[test]
+fn a_region_whose_cause_and_nearest_are_a_member_an_earlier_region_named_is_passed_over() {
+    let structure = format!(
+        "{THEME}struct s size=9x3\n  walls mat_slot=wall height=2\n  \
+         column id=c mat_slot=floor at=1,0,1 height=1 repeat=3 step=2,0,0\n"
+    );
+    let lift = structure
+        .replace("height=1", "height=2")
+        .replace("repeat=3", "repeat=2");
+    let report = report(&units(&structure), &lift);
+    assert_eq!(
+        region_lines(&report),
+        [
+            "extra s (1,1,1)..(3,1,1): 2 cells of minecraft:oak_planks → likely `column[id=c]` \
+             `height=2` too large",
+            "missing s (5,0,1)..(5,0,1): 1 cell of minecraft:oak_planks → likely `column[id=c]` \
+             (line 9) stops short of it",
+        ]
+    );
+    let patch = report.patch.expect("a patch");
+    assert_eq!(patch.edits, ["edit column[id=c] set height=1"]);
+    assert_eq!(patch.counts.differing(), 1);
+}
+
+#[test]
+fn a_member_tried_as_one_regions_nearest_is_not_tried_as_a_later_regions_nearest() {
+    let structure = format!(
+        "{THEME}struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+         column id=c mat_slot=floor at=0,0,0 height=3 repeat=2 step=4,0,0\n"
+    );
+    let lift = structure.replace("height=3 repeat=2", "height=1 repeat=1");
+    let report = report(&units(&structure), &lift);
+    assert_eq!(
+        region_lines(&report),
+        [
+            "replaced s (0,1,0)..(0,2,0): 2 cells of minecraft:oak_planks built as \
+             minecraft:cobblestone → likely `column[id=c]` `height=1` too small",
+            "replaced s (4,1,0)..(4,2,0): 2 cells of minecraft:oak_planks built as \
+             minecraft:cobblestone → built by `walls[0]` (line 8)",
+            "missing s (4,0,0)..(4,0,0): 1 cell of minecraft:oak_planks → no member builds it",
+        ]
+    );
+    let patch = report.patch.expect("a patch");
+    assert_eq!(patch.edits, ["edit column[id=c] set height=3"]);
+    assert_eq!(patch.counts.differing(), 3);
 }

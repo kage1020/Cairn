@@ -4,7 +4,27 @@ use crate::voxel_diff::regions::Region;
 use crate::voxel_diff::{Cause, RegionKind};
 use crate::{lower, parse};
 
-use super::{candidates, cut_back};
+use super::{candidates, cut_back, nearest_untried};
+
+/// A region of `kind` of the one cell `at` of `mat` in body `s`, with no cause.
+fn one_cell(kind: RegionKind, at: [u32; 3], mat: &str) -> Region {
+    Region {
+        kind,
+        body: "s".to_owned(),
+        from: at,
+        to: at,
+        cells: 1,
+        mat: mat.to_owned(),
+        built: None,
+        states: Vec::new(),
+        cause: Cause::NoMember,
+        patch: None,
+        fix: None,
+        pair: 0,
+        culprit: None,
+        sample: None,
+    }
+}
 
 #[test]
 fn a_window_is_tried_with_another_slot_each_number_within_range_and_a_repeat() {
@@ -27,22 +47,7 @@ fn a_window_is_tried_with_another_slot_each_number_within_range_and_a_repeat() {
         declared_low: (0, 0, 0),
         blocks: Vec::new(),
     };
-    let region = Region {
-        kind: RegionKind::Replaced,
-        body: "s".to_owned(),
-        from: [1, 1, 4],
-        to: [1, 1, 4],
-        cells: 1,
-        mat: "minecraft:cobblestone".to_owned(),
-        built: Some("minecraft:glass_pane".to_owned()),
-        states: Vec::new(),
-        cause: Cause::NoMember,
-        patch: None,
-        fix: None,
-        culprit: None,
-        nearest: None,
-        sample: None,
-    };
+    let region = one_cell(RegionKind::Replaced, [1, 1, 4], "minecraft:cobblestone");
     let slots = ["wall".to_owned(), "glass".to_owned()];
     let tried: Vec<(String, String)> =
         candidates(window, &owned, &region, region.kind, source, &slots)
@@ -101,4 +106,29 @@ fn a_box_is_cut_back_from_a_slab_across_it_at_either_end_only() {
     );
     assert_eq!(cut_back(low, high, [0, 0, 2], [4, 0, 2]), None);
     assert_eq!(cut_back(low, high, [1, 0, 3], [4, 0, 4]), None);
+}
+
+#[test]
+fn only_a_missing_or_replaced_region_is_tried_with_the_nearest_member_building_its_block() {
+    let laid = [Owned {
+        role: "raw_fill".to_owned(),
+        id: None,
+        address: None,
+        span: 0..1,
+        raw: true,
+        declared_low: (0, 0, 0),
+        blocks: vec![("minecraft:stone".to_owned(), vec![(0, 0, 0)])],
+    }];
+    let nearest = |kind| {
+        nearest_untried(&one_cell(kind, [2, 0, 0], "minecraft:stone"), &laid, |_| {
+            true
+        })
+    };
+    let kinds = [
+        RegionKind::Missing,
+        RegionKind::Extra,
+        RegionKind::Replaced,
+        RegionKind::State,
+    ];
+    assert_eq!(kinds.map(nearest), [Some(0), None, Some(0), None]);
 }

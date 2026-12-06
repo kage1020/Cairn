@@ -10,7 +10,7 @@ use crate::intent::{Member, MemberRole};
 use crate::transliterate::spelled;
 
 use super::bodies::{Detail, Owned};
-use super::regions::{Fix, Region, edit_target};
+use super::regions::{Fix, Region, edit_target, nearest_building};
 use super::{Comparison, Counts, DiffInput, Metrics, RegionKind, compare_keeping};
 
 /// The most lines a patch holds.
@@ -37,10 +37,8 @@ struct Candidate {
     fix: Fix,
 }
 
-/// The patch for `regions` of `comparison`: for each region in turn, tried with the member its
-/// cause names and the member nearest it that builds its block, each unless an earlier region was
-/// tried with it in that role, the candidate line that most lowers the cells that differ, kept
-/// when it lowers them; each kept line is written into its region.
+/// The patch for `regions` of `comparison` that `spec/ecosystem-interop` "The suggested patch"
+/// finds, each kept line written into its region.
 #[must_use]
 pub(super) fn suggest_patch(
     input: &DiffInput<'_>,
@@ -61,25 +59,29 @@ pub(super) fn suggest_patch(
         if kept.len() == MAX_EDITS || builds == BUILD_BUDGET || reached.differing() == 0 {
             break;
         }
-        let suspect = |(b, m): (usize, usize)| {
-            let owned = &comparison.bodies[b].built.members[m];
-            Some((b, *members.get(&owned.span.start)?, owned))
+        let laid = &comparison.bodies[region.pair].built.members;
+        let suspect = |m: usize| {
+            let owned = &laid[m];
+            Some((*members.get(&owned.span.start)?, owned))
         };
         let culprit = region.culprit.and_then(suspect);
-        let builder = region
-            .nearest
-            .and_then(suspect)
-            .filter(|(_, _, owned)| culprit.is_none_or(|(_, _, by)| by.span != owned.span))
-            .filter(|(_, _, owned)| nearest.insert(owned.span.start));
-        let culprit = culprit.filter(|(_, _, owned)| named.insert(owned.span.start));
-        let Some(b) = culprit.or(builder).map(|(b, _, _)| b) else {
+        let builder = nearest_untried(region, laid, |owned| {
+            members.contains_key(&owned.span.start)
+                && !nearest.contains(&owned.span.start)
+                && culprit.is_none_or(|(_, by)| by.span != owned.span)
+        })
+        .and_then(suspect);
+        let named_culprit = culprit.filter(|(_, owned)| named.insert(owned.span.start));
+        if let Some((_, owned)) = builder {
+            nearest.insert(owned.span.start);
+        } else if named_culprit.is_none() {
             continue;
-        };
-        let slots = slots_building(comparison, b, &members, &region.mat);
-        let tried: Vec<Candidate> = culprit
-            .map(|(_, member, owned)| (member, owned, region.kind))
+        }
+        let slots = slots_building(comparison, region.pair, &members, &region.mat);
+        let tried: Vec<Candidate> = named_culprit
+            .map(|(member, owned)| (member, owned, region.kind))
             .into_iter()
-            .chain(builder.map(|(_, member, owned)| (member, owned, RegionKind::Missing)))
+            .chain(builder.map(|(member, owned)| (member, owned, RegionKind::Missing)))
             .flat_map(|(member, owned, kind)| {
                 candidates(member, owned, region, kind, input.source, &slots)
             })
@@ -112,6 +114,25 @@ pub(super) fn suggest_patch(
         metrics: reached.metrics(),
         counts: reached,
     })
+}
+
+/// The index in `laid` of the member nearest a missing or replaced `region` of those that build its
+/// block, when `untried` holds for it.
+fn nearest_untried(
+    region: &Region,
+    laid: &[Owned],
+    untried: impl Fn(&Owned) -> bool,
+) -> Option<usize> {
+    let builds = |owned: &Owned| owned.blocks.iter().any(|(id, _)| *id == region.mat);
+    // Finding the nearest walks every cell of each member that builds the block, so it is skipped
+    // where no member it could find would be tried.
+    if !matches!(region.kind, RegionKind::Missing | RegionKind::Replaced)
+        || !laid.iter().any(|owned| builds(owned) && untried(owned))
+    {
+        return None;
+    }
+    let (_, m) = nearest_building(laid, &region.mat, region.from, region.to)?;
+    untried(&laid[m]).then_some(m)
 }
 
 /// `source` with each of `lines` appended on a line of its own.
@@ -154,7 +175,7 @@ fn slots_building(
 /// The candidate lines for `member`, which `owned` lays, for `region` read as a region of `kind`,
 /// in order: its block or states set to the structure's, its `mat_slot=` swapped for each of
 /// `slots`, each whole number its line writes one and two either way, a `repeat=` its line leaves
-/// out, then a `from=`/`to=` box grown over a missing region or cut back from an extra one.
+/// out, then a `from=`/`to=` box grown to cover a missing region or cut back from an extra one.
 fn candidates(
     member: &Member,
     owned: &Owned,
@@ -249,9 +270,9 @@ fn candidates(
     out
 }
 
-/// The `from=`/`to=` of `member`'s box grown over `region` beside it, read as a region of `kind`
-/// when that is missing, or cut back from it at one end of the box when that is extra, as its line
-/// measures them; `None` when neither applies.
+/// The `from=`/`to=` of `member`'s box grown to cover `region` when `kind` is missing, or cut
+/// back from it at one end when `kind` is extra, as its line measures them; `None` when neither
+/// applies.
 fn moved_box(
     member: &Member,
     owned: &Owned,
