@@ -71,6 +71,26 @@ fn a_bare_check_reports_the_lowering_findings_a_pinned_check_reports() {
     }
 }
 
+#[test]
+fn a_bare_check_of_a_spawn_each_edition_refuses_apart_fails_with_each_editions_error() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "hut.crn",
+        "@cairn 2026.06\n\ntheme t:\n  slot wall -> @cobblestone\n\nstruct hut size=5x5\n  \
+         walls mat_slot=wall height=3\n  spawn at=2,1,2 type=text_display facing=sideways\n",
+    );
+    let bare = check(&src, &[]);
+    assert_eq!(bare.code, Some(1), "{}", bare.stderr);
+    assert_stream(
+        &bare.stderr,
+        &[
+            (8, 3, "error", "E_INVALID_MEMBER"),
+            (8, 3, "error", "E_PARITY_UNSUPPORTED"),
+        ],
+    );
+}
+
 /// Bedrock declares no `oak_sign`, and writes the token as `standing_sign` at every version.
 #[test]
 fn a_token_some_version_writes_under_another_id_is_weighed_without_a_target() {

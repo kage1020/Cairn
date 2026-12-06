@@ -39,10 +39,11 @@ const ITEM_DISPLAY: Fixture = Fixture {
 const NOT_BUILT: &str = "this entity is not built either way — see the finding on the same line";
 
 /// What a display the target's edition lacks may be written as instead.
-const DISPLAY_INSTEAD: &str = "the semantic layer is edition-neutral: write floating text as a \
-                               `hologram` whose slot a `theme NAME_java` binds to `text_display` \
-                               and a `theme NAME_bedrock` to `sign`, or place a block or an \
-                               `item_frame`, which both editions have";
+pub(super) const DISPLAY_INSTEAD: &str = "the semantic layer is edition-neutral: write floating \
+                                          text as a `hologram` whose slot a `theme NAME_java` \
+                                          binds to `text_display` and a `theme NAME_bedrock` to \
+                                          `sign`, or place a block or an `item_frame`, which \
+                                          both editions have";
 
 /// What a hologram the target's edition builds no display for binds instead.
 const HOLOGRAM_INSTEAD: &str = "bind the hologram's slot to `sign` in this edition's theme, as \

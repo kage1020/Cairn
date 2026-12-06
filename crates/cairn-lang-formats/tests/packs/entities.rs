@@ -170,3 +170,47 @@ fn a_check_with_an_edition_and_no_target_weighs_its_entities_against_every_versi
     assert_eq!(checked(&source, Some(Edition::Java)), []);
     assert_eq!(checked(&source, None), []);
 }
+
+/// What `cairn check --edition E --target V` finds on `source`, as [`checked`] gives it.
+fn checked_at(source: &str, edition: Edition, target: &str) -> Vec<(&'static str, String, String)> {
+    let ir = lower(&parse(source).expect("the source parses"));
+    check_lowering(&ir, Some(edition), Some(target))
+        .diagnostics
+        .into_iter()
+        .map(|d: Diagnostic| (d.code.as_str(), source[d.span].to_owned(), d.primary))
+        .collect()
+}
+
+#[test]
+fn a_spawn_of_a_display_is_refused_where_its_pack_lacks_the_entity_pinned_or_not() {
+    let spawn = "spawn id=f at=4,1,3 type=text_display";
+    let source = room_with(spawn);
+    let refused = |registry: &str| {
+        vec![(
+            "E_PARITY_UNSUPPORTED",
+            spawn.to_owned(),
+            format!(
+                "`minecraft:text_display` is an entity only Java has, so `{registry}` cannot \
+                 build it"
+            ),
+        )]
+    };
+    assert_eq!(
+        checked_at(&source, Edition::Bedrock, "1.26.60"),
+        refused("bedrock 1.26.60"),
+    );
+    assert_eq!(checked(&source, Some(Edition::Bedrock)), refused("bedrock"));
+    assert_eq!(checked_at(&source, Edition::Java, "26.3"), []);
+    assert_eq!(checked(&source, Some(Edition::Java)), []);
+    assert_eq!(checked(&source, None), []);
+}
+
+#[test]
+fn a_spawn_of_a_display_under_an_edition_java_guard_is_refused_by_no_check() {
+    let source = room_with("@edition java\n    spawn id=f at=4,1,3 type=text_display");
+    assert_eq!(checked_at(&source, Edition::Bedrock, "1.26.60"), []);
+    assert_eq!(checked(&source, Some(Edition::Bedrock)), []);
+    assert_eq!(checked_at(&source, Edition::Java, "26.3"), []);
+    assert_eq!(checked(&source, Some(Edition::Java)), []);
+    assert_eq!(checked(&source, None), []);
+}

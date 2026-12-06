@@ -1256,10 +1256,10 @@ across its versions: a painting hangs at the size its edition gives it, or is `E
 a `variant=` no version has ([Entities §8.1](/spec/entities/#hanging-entities)), and an entity the
 edition lacks is `E_PARITY_UNSUPPORTED` ([Versioning and Editions
 §10.7](/spec/versioning-editions/#a-block-only-the-other-edition-has)). Since each edition answers
-these apart, a source with a painting, a display or a `hologram` is lowered once for each edition,
-as one with an `@edition` guard is. `--edition` alone picks that edition's theme variants and keeps
-its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a pinned check of the
-edition does, since the rule behind it reads no version ([Entities
+these apart, a source with a painting, a display, a `hologram` or a `spawn` is lowered once for
+each edition, as one with an `@edition` guard is. `--edition` alone picks that edition's theme
+variants and keeps its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a
+pinned check of the edition does, since the rule behind it reads no version ([Entities
 §8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,
 with that edition's guards: a finding whose span is on a line only one edition's variant reads, or
 whose span or one of whose notes' spans is on a line only that edition's build reads, is that

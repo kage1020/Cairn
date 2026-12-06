@@ -945,3 +945,40 @@ fn an_entity_the_edition_lacks_is_refused_by_a_check_that_pins_that_edition() {
     );
     assert_eq!(findings_without_target(&ir, None, &tables), []);
 }
+
+#[test]
+fn a_spawn_of_an_entity_one_edition_lacks_is_weighed_by_each_edition_apart() {
+    let line = "spawn at=3,1,2 type=text_display facing=sideways";
+    let source = room_with(line);
+    let module = parse(&source).expect("parses");
+    let ir = lower(&module);
+    let tables = Tables {
+        absent: &no_bedrock_displays,
+        ..DECLARED
+    };
+    let facing = "`facing=` takes north, south, east, west";
+    let refused = [
+        "Bedrock has no display entities",
+        "the semantic layer is edition-neutral: write floating text as a `hologram` whose slot a \
+         `theme NAME_java` binds to `text_display` and a `theme NAME_bedrock` to `sign`, or place \
+         a block or an `item_frame`, which both editions have",
+        "or, since a `spawn` is the escape hatch, hold the line under `@edition java`, so that \
+         only Java's build places it",
+    ];
+    let unknown_facing = "unknown spawn `facing=sideways`";
+    let parity =
+        "`minecraft:text_display` is an entity only Java has, so `bedrock` cannot build it";
+    let java = findings_without_target(&ir, Some(Edition::Java), &tables);
+    assert_eq!(
+        worded(&source, &java),
+        [("E_INVALID_MEMBER", line, unknown_facing, vec![facing])],
+    );
+    let bedrock = findings_without_target(&ir, Some(Edition::Bedrock), &tables);
+    assert_eq!(
+        worded(&source, &bedrock),
+        [("E_PARITY_UNSUPPORTED", line, parity, refused.to_vec())],
+    );
+    // Java's `E_INVALID_MEMBER` and Bedrock's `E_PARITY_UNSUPPORTED` fall on one line, so the
+    // editions share no finding.
+    assert_eq!(findings_without_target(&ir, None, &tables), []);
+}
