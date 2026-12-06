@@ -106,19 +106,13 @@ A `def` that a body's `place` names is used, so it draws no `W_UNUSED_DEF`.
 
 The compiler ships a library of `def`s for furnishing a room. A body's `place use=NAME` that names
 no `def` of the file names the library's, so a file that declares a `def` of the same name builds
-its own. A `site`'s `use=` names the file's defs alone: one that names a def of the library and
-none of the file is `E_UNRESOLVED_PLACE_REF`, with a note that only a body's `place` builds the
-library's, in place of a nearest name among the file's defs.
+its own. A `site`'s `use=` names the file's defs alone.
 
 The library is the source below. Its theme binds every slot its defs read, so a body whose theme
 binds none of them still builds each piece. Each slot is named for its def and the part it builds. A
 body whose theme binds one of those slots builds that piece from it instead, so `slot chair_seat ->
-@spruce_stairs[facing=north]` makes every chair spruce. A binding the piece cannot be built from is
-refused at the slot's row, and the finding names the library's def, since the def's lines are none
-of the file's. A member form, which only a `hologram` is built as, is `E_INVALID_MEMBER`, and its
-note offers a block, or dropping the row so that the library's theme binds the slot. The library's
-theme is not one of the file's: `theme=` cannot name it, and a file may declare a theme of the same
-name.
+@spruce_stairs[facing=north]` makes every chair spruce. The library's theme is not one of the
+file's: `theme=` cannot name it, and a file may declare a theme of the same name.
 
 ```
 theme furniture:
@@ -384,7 +378,7 @@ structure file is written under ([§9.3.4](#934-output-naming)).
 
 | Code | Cause |
 |---|---|
-| `E_UNRESOLVED_PLACE_REF` | `use=NAME` does not name a top-level `def`. Carries a nearest-match suggestion, or, when `NAME` is a def of the furniture library, a note that only a body's `place` builds it ([§9.1.2](#912-the-furniture-library)). |
+| `E_UNRESOLVED_PLACE_REF` | `use=NAME` does not name a top-level `def`. Carries a nearest-match suggestion. |
 | `E_UNRESOLVED_THEME_REF` | `theme=NAME` does not name a `theme` in the same file. Carries a nearest-match suggestion. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. The diagnostic points back to the first declaration. |
 | `W_UNUSED_DEF` | A `def` no `place use=NAME` references. Advisory, so a typo on the `use=` side does not silently produce an empty build. |

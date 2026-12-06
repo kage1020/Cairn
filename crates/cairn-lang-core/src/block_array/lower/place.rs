@@ -20,7 +20,7 @@ use super::fixture::{
     Anchor, AnchorForms, Fixture, INTERIOR_NEEDS, Refusal, anchor_in, coordinate, thin_axes,
     thin_growth, thin_sizes,
 };
-use super::members::{MemberState, RowFit, SlotReader, StructCtx, resolve_slot_state, side_name};
+use super::members::{MemberState, RowFit, StructCtx, resolve_member_state, side_name};
 use super::turn::Turn;
 
 /// How a `place` line's findings name it.
@@ -66,21 +66,9 @@ pub(super) fn fill_place(
         .and_then(|scope| scope.placed.get(&member.span.start));
     // The library's theme binds every slot its defs read, so a body with no theme still builds it.
     let theme_missing = ctx.theme_missing && !placing.library;
-    let reader = if placing.library {
-        SlotReader::Library(&placing.def.name)
-    } else {
-        SlotReader::Line
-    };
     for (fill, cells) in painted {
         let mut raised = Vec::new();
-        let state = resolve_slot_state(
-            fill,
-            reader,
-            scope,
-            ctx.registry,
-            &mut raised,
-            theme_missing,
-        );
+        let state = resolve_member_state(fill, scope, ctx.registry, &mut raised, theme_missing);
         if placing.library {
             // A library line is no line of the file, so its findings stand on the `place`.
             for finding in &mut raised {
