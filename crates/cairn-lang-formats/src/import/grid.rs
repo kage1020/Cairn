@@ -1,6 +1,7 @@
 //! A read volume as the block grid transliteration writes, with what it leaves behind.
 
 use std::collections::HashMap;
+use std::fmt::Display;
 
 use cairn_lang_core::block_array::{BlockState, PALETTE_CAPACITY, PaletteIndex};
 use cairn_lang_core::transliterate::{BlockGrid, GridEntry};
@@ -8,7 +9,7 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
 use crate::bedrock_structure::BedrockVolume;
-use crate::registry::{StateValue, VersionStates};
+use crate::registry::{NoCanonicalSpelling, StateValue, VersionStates};
 use crate::volume::{BlockVolume, StoredBlockEntity};
 
 /// The Bedrock ids the second layer holds where a block stands in water.
@@ -28,8 +29,9 @@ pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
 /// What a Bedrock volume reads as at one version's state map.
 pub(super) struct BedrockGrid {
     pub(super) grid: BlockGrid,
-    /// Each `block_palette` entry no canonical state writes, as `name[states]`, with its cells.
-    pub(super) unspelled: Vec<(String, usize)>,
+    /// Each `block_palette` entry no canonical state writes, as `name[states]`, with why and its
+    /// cells.
+    pub(super) unspelled: Vec<(String, Unwritten, usize)>,
     /// Cells whose second layer holds water the written block does not stand in.
     pub(super) dried: usize,
     /// Cells whose first layer holds a structure void and whose second holds water.
@@ -40,6 +42,30 @@ pub(super) struct BedrockGrid {
     pub(super) layered: Vec<(String, usize)>,
     /// Cells whose first layer holds a structure void.
     pub(super) void_cells: usize,
+}
+
+/// Why no canonical state is written for a `block_palette` entry.
+#[derive(Debug)]
+pub(super) enum Unwritten {
+    /// The entry holds each of `keys` as a tag other than a byte, an int or a string.
+    Untyped {
+        /// The states, in the entry's order.
+        keys: Vec<String>,
+    },
+    /// [`VersionStates::canonical_spelling`] finds no canonical state, for this reason.
+    NoSpelling(NoCanonicalSpelling),
+}
+
+/// How a first-layer entry, with water standing with it or not, is written.
+#[derive(Debug, Clone, Copy)]
+enum Standing {
+    /// By its canonical state, standing in water or not.
+    Spelled {
+        /// Whether the written block stands in water.
+        waterlogged: bool,
+    },
+    /// By its id alone, as the entry at this place in `unspelled`.
+    Unspelled(usize),
 }
 
 /// A grid's palette past what a block array holds.
@@ -61,10 +87,10 @@ pub(super) fn bedrock_grid(
     let mut palette = vec![GridEntry::exact(BlockState::air())];
     let mut written: HashMap<EntryKey, PaletteIndex> = HashMap::new();
     written.insert(EntryKey::of(&palette[0]), PaletteIndex::AIR);
-    // Per first-layer entry and whether water stands with it: its slot, and the water the
-    // written block stands in, `None` for an entry no canonical state writes.
-    let mut slots: HashMap<(usize, bool), (PaletteIndex, Option<bool>)> = HashMap::new();
-    let mut unspelled: IndexMap<String, usize> = IndexMap::new();
+    // Per first-layer entry and whether water stands with it: its slot and how it is written.
+    // An entry's wet and dry misses share the place in `unspelled` the first one takes.
+    let mut slots: HashMap<(usize, bool), (PaletteIndex, Standing)> = HashMap::new();
+    let mut unspelled: IndexMap<String, (Unwritten, usize)> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
     let (mut dried, mut void_water, mut flooded, mut void_cells) = (0, 0, 0, 0);
     let mut voxels = Vec::with_capacity(volume.blocks().len());
@@ -85,19 +111,32 @@ pub(super) fn bedrock_grid(
         let (slot, wet) = if let Some(known) = slots.get(&(at, water)) {
             *known
         } else {
-            let spelling = typed_states(&entry.states)
-                .and_then(|typed| states.canonical_spelling(&entry.name, &typed, water, declares));
+            let spelling = typed_states(&entry.states).and_then(|typed| {
+                states
+                    .canonical_spelling(&entry.name, &typed, water, declares)
+                    .map_err(Unwritten::NoSpelling)
+            });
             let (grid_entry, wet) = match spelling {
-                Some(spelling) => (
+                Ok(spelling) => (
                     GridEntry {
                         state: spelling.state,
                         defaults: spelling.defaults,
                         unread: spelling.unread,
                         needed: spelling.needed,
                     },
-                    Some(spelling.waterlogged),
+                    Standing::Spelled {
+                        waterlogged: spelling.waterlogged,
+                    },
                 ),
-                None => (GridEntry::exact(BlockState::bare(entry.name.clone())), None),
+                Err(why) => {
+                    let named = unspelled.entry(spelled(&entry.name, &entry.states));
+                    let place = named.index();
+                    named.or_insert((why, 0));
+                    (
+                        GridEntry::exact(BlockState::bare(entry.name.clone())),
+                        Standing::Unspelled(place),
+                    )
+                }
             };
             let key = EntryKey::of(&grid_entry);
             let slot = if let Some(slot) = written.get(&key) {
@@ -116,21 +155,20 @@ pub(super) fn bedrock_grid(
             (slot, wet)
         };
         match wet {
-            None => {
-                *unspelled
-                    .entry(spelled(&entry.name, &entry.states))
-                    .or_default() += 1;
-            }
-            Some(false) if water => dried += 1,
-            Some(true) if !water => flooded += 1,
-            Some(_) => {}
+            Standing::Unspelled(place) => unspelled[place].1 += 1,
+            Standing::Spelled { waterlogged: false } if water => dried += 1,
+            Standing::Spelled { waterlogged: true } if !water => flooded += 1,
+            Standing::Spelled { .. } => {}
         }
         voxels.push(slot);
     }
     Ok(BedrockGrid {
         grid: BlockGrid::new(volume.dims(), palette, voxels)
             .expect("one voxel per cell, each a slot the palette was given"),
-        unspelled: unspelled.into_iter().collect(),
+        unspelled: unspelled
+            .into_iter()
+            .map(|(block, (why, cells))| (block, why, cells))
+            .collect(),
         dried,
         void_water,
         flooded,
@@ -178,27 +216,37 @@ impl EntryKey {
     }
 }
 
-/// `states` as the state map types them: a byte of 0 or 1 a bool, an int, a string; `None` for
-/// any other tag.
-fn typed_states(states: &Compound) -> Option<Vec<(String, StateValue)>> {
-    states
-        .entries
-        .iter()
-        .map(|(name, tag)| {
-            let value = match tag {
-                Tag::Byte(0) => StateValue::Bool(false),
-                Tag::Byte(1) => StateValue::Bool(true),
-                Tag::Byte(n) => StateValue::Int(i64::from(*n)),
-                Tag::Int(n) => StateValue::Int(i64::from(*n)),
-                Tag::String(s) => StateValue::Str(s.clone()),
-                _ => return None,
-            };
-            Some((name.clone(), value))
-        })
-        .collect()
+/// `states` as the state map types them: a byte of 0 or 1 a bool, an int, a string.
+///
+/// # Errors
+///
+/// [`Unwritten::Untyped`] with every state of any other tag.
+fn typed_states(states: &Compound) -> Result<Vec<(String, StateValue)>, Unwritten> {
+    let mut typed = Vec::with_capacity(states.entries.len());
+    let mut keys = Vec::new();
+    for (name, tag) in &states.entries {
+        let value = match tag {
+            Tag::Byte(0) => StateValue::Bool(false),
+            Tag::Byte(1) => StateValue::Bool(true),
+            Tag::Byte(n) => StateValue::Int(i64::from(*n)),
+            Tag::Int(n) => StateValue::Int(i64::from(*n)),
+            Tag::String(s) => StateValue::Str(s.clone()),
+            _ => {
+                keys.push(name.clone());
+                continue;
+            }
+        };
+        typed.push((name.clone(), value));
+    }
+    if keys.is_empty() {
+        Ok(typed)
+    } else {
+        Err(Unwritten::Untyped { keys })
+    }
 }
 
-/// A Bedrock block as `name[state=value,...]`.
+/// A Bedrock block as `name[state=value,...]`, a value of a type no state map reads as [`snbt`]
+/// spells it.
 fn spelled(name: &str, states: &Compound) -> String {
     if states.entries.is_empty() {
         return name.to_owned();
@@ -210,10 +258,56 @@ fn spelled(name: &str, states: &Compound) -> String {
             Tag::String(value) => format!("{key}={value}"),
             Tag::Byte(value) => format!("{key}={value}"),
             Tag::Int(value) => format!("{key}={value}"),
-            other => format!("{key}={other:?}"),
+            other => format!("{key}={}", snbt(other)),
         })
         .collect();
     format!("{name}[{}]", pairs.join(","))
+}
+
+/// `tag` in SNBT, a float or double spelled by [`decimal`] before its suffix.
+fn snbt(tag: &Tag) -> String {
+    fn joined<T>(items: impl IntoIterator<Item = T>, spell: impl Fn(T) -> String) -> String {
+        items.into_iter().map(spell).collect::<Vec<_>>().join(",")
+    }
+    match tag {
+        Tag::Byte(value) => format!("{value}b"),
+        Tag::Short(value) => format!("{value}s"),
+        Tag::Int(value) => value.to_string(),
+        Tag::Long(value) => format!("{value}L"),
+        Tag::Float(value) => format!("{}f", decimal(value)),
+        Tag::Double(value) => format!("{}d", decimal(value)),
+        Tag::String(value) => quoted(value),
+        Tag::List(list) => format!("[{}]", joined(&list.items, snbt)),
+        Tag::Compound(compound) => {
+            let entries = joined(&compound.entries, |(key, value)| {
+                let bare = !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'));
+                let key = if bare { key.clone() } else { quoted(key) };
+                format!("{key}:{}", snbt(value))
+            });
+            format!("{{{entries}}}")
+        }
+        Tag::ByteArray(values) => format!("[B;{}]", joined(values, |value| format!("{value}b"))),
+        Tag::IntArray(values) => format!("[I;{}]", joined(values, i32::to_string)),
+        Tag::LongArray(values) => format!("[L;{}]", joined(values, |value| format!("{value}L"))),
+    }
+}
+
+/// `value` in decimal with no exponent, or `NaN`, `Infinity` or `-Infinity`, which SNBT has no
+/// literal for.
+fn decimal(value: impl Display) -> String {
+    match value.to_string().as_str() {
+        "inf" => "Infinity".to_owned(),
+        "-inf" => "-Infinity".to_owned(),
+        text => text.to_owned(),
+    }
+}
+
+/// `text` as an SNBT quoted string.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The ids of `entities`, each named by its `id`, `Id` or `identifier`, or `nbt.id`, counted.

@@ -9,14 +9,17 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
-use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
+use crate::block_array::args::{
+    UnreadArgument, diag_deferred_member_noted, diag_invalid_member, read_or_ignore,
+};
+use crate::block_array::geometry::Declared;
 use crate::block_array::material::{PaintingLookup, is_stand_in};
-use crate::block_array::{BlockState, Compass, Entity, EntityData, PaletteIndex};
+use crate::block_array::{Bbox, BlockState, Compass, Entity, EntityData, PaletteIndex};
 
 use super::canvas::{Canvas, MemberCanvas};
-use super::constraints::{Grid, note, written};
+use super::constraints::{Grid, Surroundings, note, written};
 use super::entity::{
-    EVERY_FACE, Hold, declare_box, hanging_point, item_of, nbt_of, place, place_one, report_unread,
+    EVERY_FACE, Hold, Placed, hanging_point, item_of, nbt_of, place, place_one, report_unread,
 };
 use super::fixture::{Fixture, Refusal};
 use super::members::StructCtx;
@@ -111,18 +114,16 @@ fn hang_painting(
             u32::try_from(z).ok()?,
         ))
     };
-    let outside = || Box::new(super::fixture::outside_the_array(PAINTING, member));
-    let far = at(width.get() - 1, height.get() - 1).ok_or_else(outside)?;
-    declare_box(
-        PAINTING,
-        member,
-        ctx,
-        canvas,
-        placed.cell,
-        far,
-        placed.host_face,
-    )?;
-    let hung = at((width.get() - 1) / 2, (height.get() - 1) / 2).ok_or_else(outside)?;
+    let far = at(width.get() - 1, height.get() - 1)
+        .filter(|&(x, y, z)| ctx.dims.index(x, y, z).is_some())
+        .ok_or_else(|| past_the_array(member, name, (width, height), placed, y_offset, ctx))?;
+    canvas.declare(Declared {
+        anchor: placed.cell,
+        bbox: Bbox::spanning(placed.cell, far),
+        host_face: placed.host_face,
+    });
+    let hung = at((width.get() - 1) / 2, (height.get() - 1) / 2)
+        .expect("the painting's cell lies between its first and its far one");
     canvas.place_entity(
         member.span.start,
         Entity {
@@ -164,6 +165,77 @@ fn painting_point(
         y + half(height),
         z + f64::from(dz) * half(width),
     )
+}
+
+/// The finding on a painting of `variant=name`, `width` by `height` and hung at `placed` under a
+/// `level` `y_offset` rows up, some cells of which leave the struct's block array.
+fn past_the_array(
+    member: &Member,
+    name: &str,
+    (width, height): (NonZeroU32, NonZeroU32),
+    placed: Placed,
+    y_offset: u32,
+    ctx: &StructCtx<'_>,
+) -> Refusal {
+    let (x, y, z) = placed.cell;
+    let (dx, _, dz) = placed.compass().counter_clockwise().face().step();
+    let (from, step, side) = if dx == 0 {
+        (z, dz, ctx.dims.z)
+    } else {
+        (x, dx, ctx.dims.x)
+    };
+    let inside = if step > 0 {
+        u64::from(side) - u64::from(from)
+    } else {
+        u64::from(from) + 1
+    };
+    let columns = u64::from(width.get()).saturating_sub(inside);
+    let rows = (u64::from(y) + u64::from(height.get())).saturating_sub(u64::from(ctx.dims.y));
+    let mut leaving = Vec::new();
+    if columns > 0 {
+        leaving.push(match columns {
+            1 => "its last column".to_owned(),
+            n => format!("its last {n} columns"),
+        });
+    }
+    if rows > 0 {
+        leaving.push(match rows {
+            1 => "its top row".to_owned(),
+            n => format!("its top {n} rows"),
+        });
+    }
+    let by_the_wall = !matches!(
+        member.written("at").map(|raw| &raw.value.kind),
+        Some(ValueKind::Coord { .. })
+    );
+    let fits = (columns == 0 || width.get() <= side)
+        && (rows == 0 || height.get() <= ctx.dims.y.saturating_sub(y_offset));
+    let shift = match (by_the_wall, columns > 0, rows > 0) {
+        _ if !fits => "",
+        (false, ..) => ", or move it with `at=`",
+        (true, true, true) => ", or move it along the wall with `offset=` and lower it with `y=`",
+        (true, true, false) => ", or move it along the wall with `offset=`",
+        (true, false, _) => ", or lower it with `y=`",
+    };
+    Box::new(diag_deferred_member_noted(
+        member,
+        &format!(
+            "painting `variant={name}` covers {width} by {height} cells, so {} {} the struct's \
+             block array",
+            leaving.join(" and "),
+            if leaving.len() > 1 || columns > 1 || rows > 1 {
+                "leave"
+            } else {
+                "leaves"
+            },
+        ),
+        &format!(
+            "a painting runs right and up from the cell its line names, seen from in front of \
+             it, and the struct's block array is {}x{}x{} cells; hang a smaller \
+             `variant=`{shift}, so that every cell of it lies inside",
+            ctx.dims.x, ctx.dims.y, ctx.dims.z,
+        ),
+    ))
 }
 
 /// The name a painting's `variant=` writes, or the refusal of a line that writes none.

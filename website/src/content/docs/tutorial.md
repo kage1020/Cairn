@@ -149,7 +149,8 @@ actuator's input. `logic` writes the dependency between them.
 
 **There is no tick arithmetic.** The logic expression carries no time at all. The `<= 3` and the
 `within 3` in the assertions are the only numbers that mean ticks, because delay is not known until
-the circuit has been placed and routed.
+the circuit has been placed and routed. A tick is a redstone tick, two game ticks or 0.1 s, so
+`within 3` allows 0.3 s.
 
 **`circuit region=floor void=3` reserves three layers under the floor.** `cairn compile` builds
 the circuit there at full size, dust, torches and repeaters, and the gatehouse rises three layers
@@ -166,11 +167,12 @@ path, and `truth` and `always` are checked by running it, from rest, with every 
 plates stepped on. The OR here is two repeaters, one tick, and the two torches that carry the
 signal up to the door take two more, so the door opens three ticks after a step.
 
-**The edition difference is in the cell library, not the language.** The same logic becomes a
-`ComparatorAND` cell on Java and a `TorchAND` on Bedrock. A circuit that depends on
-quasi-connectivity or block-update order is a compile error, `E_NO_PORTABLE_IMPL`, rather than a
-silent footgun: an observer that watches the door the circuit opens, say, or on Java a driven piston
-a lever powers through the cell above it.
+**The edition difference is in the cell library, not the language.** This OR is a `RepeaterOR` on
+both editions, but an `and` becomes a `ComparatorAND` cell on Java and a `TorchAND` on Bedrock, as
+in [`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn). A circuit
+that depends on quasi-connectivity or block-update order is a compile error, `E_NO_PORTABLE_IMPL`,
+rather than a silent footgun: an observer that watches the door the circuit opens, say, or on Java
+a driven piston a lever powers through the cell above it.
 
 Read on: [Redstone](/spec/redstone/).
 
@@ -216,6 +218,6 @@ Read on: [Components, Editing, and Multi-building](/spec/components-editing-site
 |---|---|
 | Change part of a build without rewriting it | [Editing model §9.2](/spec/components-editing-sites#92-editing-model), as in `edit window[class=vent] set y=2` |
 | Know which Minecraft versions a file works on | [Versioning and Editions §10.5](/spec/versioning-editions#105-which-version-is-it-for-has-three-answers), the `cairn info` report |
-| Bring an existing schematic into Cairn (planned) | [Ecosystem Interop](/spec/ecosystem-interop/): transliterate, lift, voxel-diff |
+| Bring an existing schematic into Cairn | [Ecosystem Interop §12.2](/spec/ecosystem-interop/#122-reverse-direction-the-compiler-transliterates-an-llm-lifts): `cairn import` writes it as raw members, and `cairn diff-blocks` checks the walls, windows and themes an LLM lifts them into |
 | Try the other roof kinds | The `roof-shed`, `roof-hip`, and `roof-flat` [examples](/examples/) |
 | Look up a term | [Glossary](/spec/glossary/) |

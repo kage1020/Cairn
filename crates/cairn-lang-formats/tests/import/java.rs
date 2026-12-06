@@ -7,14 +7,16 @@ use cairn_lang_core::transliterate::{TransliterateError, WrittenBody};
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::import::{
     ImportError, ImportFormat, LossKind, RawImport, SavedVersion, SemanticLoss, StampFit,
-    import_raw,
+    decode_structure, import_raw,
 };
 use cairn_lang_formats::java_structure::{build_structure_tag, write_compound_gzip};
 use cairn_lang_formats::litematic::{litematic_files, prepare_litematic};
 use cairn_lang_formats::schem::{prepare_schem, schem_files};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
-use crate::common::{array_of, comparator_array, compile_source, ir_of, lower_example};
+use crate::common::{
+    array_of, comparator_array, compile_source, ir_of, litematic_bytes, lower_example,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a shipped target")
@@ -200,7 +202,8 @@ fn a_litematic_with_no_region_is_refused() {
     assert!(matches!(error, ImportError::NoRegions), "{error:?}");
     assert_eq!(
         error.to_string(),
-        "the schematic holds no region, so there is nothing to write"
+        "the schematic holds no region, so there is nothing to write. Fix: save it again with a \
+         region around the blocks it should hold"
     );
 }
 
@@ -239,8 +242,9 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
     );
 }
 
-#[test]
-fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
+/// A Java 1.21.4 structure 3 blocks long of two palettes, the first `first` alone and the second
+/// dirt, with `first` at either end, a structure void between them and a cow.
+fn odd_shed(first: &str) -> Vec<u8> {
     let mut root = Compound::new();
     root.insert("DataVersion", Tag::Int(4189));
     root.insert("size", Tag::List(List::of_ints([3, 1, 1])));
@@ -254,7 +258,7 @@ fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
         Tag::List(List::of_tags(
             9,
             vec![
-                Tag::List(palette("minecraft:stone")),
+                Tag::List(palette(first)),
                 Tag::List(palette("minecraft:dirt")),
             ],
         )),
@@ -274,7 +278,16 @@ fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
     nbt.insert("id", Tag::String("minecraft:cow".to_owned()));
     cow.insert("nbt", Tag::Compound(nbt));
     root.insert("entities", Tag::List(List::of_compounds(vec![cow])));
-    let import = imported(&gzip(&root), ImportFormat::Nbt, "Odd Shed.nbt");
+    gzip(&root)
+}
+
+#[test]
+fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
+    let import = imported(
+        &odd_shed("minecraft:stone"),
+        ImportFormat::Nbt,
+        "Odd Shed.nbt",
+    );
     assert_eq!(
         import.transliteration.bodies,
         [WrittenBody {
@@ -306,9 +319,38 @@ fn a_structure_void_extra_palettes_and_entities_are_reported_lost() {
             loss(
                 "odd_shed",
                 LossKind::ExtraPalettes,
-                "the file holds 2 palettes, of which a placement picks one at random; only the \
-                 first is written"
+                "the file holds 2 palettes, of which a placement picks one at random; the import \
+                 reads only the first"
             ),
+        ]
+    );
+}
+
+#[test]
+fn a_body_of_air_and_structure_voids_reports_itself_unwritten_in_place_of_its_voids() {
+    let decoded = decode_structure(
+        odd_shed("minecraft:air").as_slice(),
+        ImportFormat::Nbt,
+        "Odd Shed.nbt",
+    )
+    .expect("the file decodes");
+    assert_eq!(decoded.units, []);
+    assert_eq!(
+        decoded.losses,
+        [
+            intent_loss(),
+            loss(
+                "odd_shed",
+                LossKind::Entities,
+                "1 entity is not written, since an import writes blocks only: 1 `minecraft:cow`"
+            ),
+            loss(
+                "odd_shed",
+                LossKind::ExtraPalettes,
+                "the file holds 2 palettes, of which a placement picks one at random; the import \
+                 reads only the first"
+            ),
+            air_only_loss("odd_shed"),
         ]
     );
 }
@@ -415,6 +457,123 @@ fn a_litematics_regions_import_as_structs_each_with_its_corner() {
             "home3",
             "hamlet_walkway_home1_entry_home2_entry",
             "hamlet_walkway_home1_entry_home3_entry",
+        ]
+    );
+}
+
+/// The loss of a body left out for holding no block other than `minecraft:air`.
+fn air_only_loss(unit: &str) -> SemanticLoss {
+    loss(
+        unit,
+        LossKind::AirOnly,
+        "the body holds no block other than `minecraft:air`, and a scope that lowers to air alone \
+         does not build (`E_PARTIAL_BUILD`), so it is not written",
+    )
+}
+
+#[test]
+fn a_region_of_only_air_is_left_out_with_its_loss_and_still_takes_its_name() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let stone = array_of(
+        "stone",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:stone"],
+        &[1],
+    );
+    let bytes = litematic_bytes(&[("Box", (0, 0, 0), &air), ("box", (3, 0, 0), &stone)]);
+    let import = imported(&bytes, ImportFormat::Litematic, "pair.litematic");
+    assert_eq!(
+        import.transliteration.source,
+        format!(
+            "{}\n\
+             # region `box`, its minimum corner at 3,0,0 of the schematic\n\
+             struct box_2 size=1x1\n  \
+               raw_block mat=minecraft:stone at=0,0,0 origin=imported\n",
+            header(
+                "pair.litematic",
+                "a Litematica schematic",
+                "DataVersion 4189 (1.21.4)",
+                "1.21.4",
+                "the shipped target the file was saved at"
+            )
+        )
+    );
+    assert_eq!(import.decoded.losses, [intent_loss(), air_only_loss("box")]);
+    let units: Vec<(&str, (i32, i32, i32))> = import
+        .decoded
+        .units
+        .iter()
+        .map(|unit| (unit.name.as_str(), unit.corner))
+        .collect();
+    assert_eq!(units, [("box_2", (3, 0, 0))]);
+}
+
+#[test]
+fn a_file_whose_every_body_holds_only_air_is_refused_naming_each() {
+    let air = array_of("hollow", Dims { x: 2, y: 1, z: 1 }, &[], &[0, 0]);
+    let nbt = nbt_bytes(&air, "1.21.4", 4189);
+    let litematic = litematic_bytes(&[("Upper", (0, 1, 0), &air), ("Lower", (0, 0, 0), &air)]);
+    let cases = [
+        (
+            nbt,
+            ImportFormat::Nbt,
+            "hollow.nbt",
+            &["hollow"][..],
+            "`hollow` holds",
+        ),
+        (
+            litematic,
+            ImportFormat::Litematic,
+            "hollow.litematic",
+            &["upper", "lower"][..],
+            "`upper` and `lower` hold",
+        ),
+    ];
+    for (bytes, format, name, expected, subject) in cases {
+        let error = import_raw(bytes.as_slice(), format, name)
+            .expect_err("a file of air alone writes nothing");
+        let ImportError::AirOnly { bodies } = &error else {
+            panic!("{name}: {error:?}");
+        };
+        let bodies: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        assert_eq!(
+            (bodies.as_slice(), error.to_string()),
+            (
+                expected,
+                format!(
+                    "{subject} no block other than `minecraft:air`, and a scope that lowers to \
+                     air alone does not build (`E_PARTIAL_BUILD`), so there is nothing to write. \
+                     Fix: save the file again around the blocks it should hold"
+                )
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_region_named_past_what_a_file_name_holds_imports_under_a_name_that_builds() {
+    let dims = Dims { x: 49, y: 1, z: 1 };
+    let stone = array_of("wide", dims, &["minecraft:stone"], &[1; 49]);
+    let bytes = litematic_bytes(&[(&"x".repeat(300), (0, 0, 0), &stone)]);
+    let import = imported(&bytes, ImportFormat::Litematic, "long.litematic");
+    let short = "x".repeat(233);
+    assert_eq!(
+        import.transliteration.bodies,
+        [WrittenBody {
+            name: short.clone(),
+            chunks: vec![format!("{short}_x0_z0"), format!("{short}_x1_z0")],
+            lines: 2,
+        }]
+    );
+    let built = compile_source(&import.transliteration.source, Edition::Java, "1.21.4")
+        .expect("the import builds");
+    let keys: Vec<String> = built.structures.keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            format!("site::{short}::{short}_x0_z0"),
+            format!("site::{short}::{short}_x1_z0"),
         ]
     );
 }

@@ -31,10 +31,10 @@ impl PinnedTarget {
         self.0.edition()
     }
 
-    /// The version `cairn.target` resolves to in the edition's table.
+    /// The target as its edition's table resolves it.
     #[must_use]
-    pub fn version(&self) -> &str {
-        self.0.mc_version()
+    pub fn resolved(&self) -> &ResolvedTarget {
+        &self.0
     }
 }
 

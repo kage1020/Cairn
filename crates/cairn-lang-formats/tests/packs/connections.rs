@@ -340,6 +340,51 @@ fn a_bedrock_target_writes_the_connections_a_wall_and_its_gate_derive() {
     );
 }
 
+#[test]
+fn a_bedrock_fence_joins_a_double_slab_however_it_is_spelled() {
+    let written = |slab: &str| {
+        let source = format!(
+            "theme t:\n  slot fence -> @oak_fence\n\n\
+             struct s size=5x3\n  walls mat_slot=fence height=1\n  \
+             raw_fill mat=minecraft:{slab} from=2,0,1 to=2,1,1\n"
+        );
+        let (root, notes) = bedrock_root(&source, "1.26.60");
+        assert_eq!(notes, [], "{slab}");
+        written_palette(&root)
+    };
+    let fence = |east, north, south, west| {
+        format!(
+            "minecraft:oak_fence[minecraft:connection_east={east},\
+             minecraft:connection_north={north},minecraft:connection_south={south},\
+             minecraft:connection_west={west}]"
+        )
+    };
+    let palette = |slab: &str, joined: bool| {
+        let mut palette = vec![
+            "minecraft:air[]".to_owned(),
+            format!("minecraft:{slab}[minecraft:vertical_half=bottom]"),
+            fence(0, 0, 1, 1),
+            fence(0, 1, 0, 1),
+            fence(0, 1, 1, 0),
+            fence(1, 0, 0, 1),
+            fence(1, 0, 1, 0),
+            fence(1, 1, 0, 0),
+        ];
+        // The fences either side of the slab, mid-way along the front and back runs.
+        if joined {
+            palette.extend([fence(1, 0, 1, 1), fence(1, 1, 0, 1)]);
+        }
+        palette.sort();
+        palette
+    };
+    assert_eq!(written("oak_double_slab"), palette("oak_double_slab", true));
+    assert_eq!(
+        written("oak_slab[type=double]"),
+        palette("oak_double_slab", true)
+    );
+    assert_eq!(written("oak_slab"), palette("oak_slab", false));
+}
+
 /// `source`'s `struct::s` written at Bedrock `version`, with the notes the writer raised.
 fn bedrock_root(source: &str, version: &str) -> (Compound, Vec<ParityNote>) {
     let out = lower_source(source, Edition::Bedrock, Some(version));

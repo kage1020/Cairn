@@ -206,18 +206,13 @@ pub fn parse_language_version(text: &str) -> Result<LanguageVersion, LanguageVer
     Ok(LanguageVersion { year, month, patch })
 }
 
-/// The note a parse failure carries when the `@cairn` header names a later or unreadable version.
+/// The note a parse failure carries when the `@cairn` header names a version later than this build.
 /// A note, not a finding: `spec/lint` "Error vs warning" makes `E_PARSE` stand alone.
 pub(crate) fn future_version_note(source: &str, line_starts: &[usize]) -> Option<DiagnosticNote> {
     let (declared, span) = declared_version(source, line_starts)?;
-    let Ok(version) = parse_language_version(&declared) else {
-        return Some(DiagnosticNote {
-            span: Some(span),
-            message: format!(
-                "`@cairn {declared}` does not name a language version, so this build cannot judge whether the error below is a form a later Cairn adds",
-            ),
-        });
-    };
+    // A value that is no version earns none: `spec/lint` "Syntax and structure" leaves it to
+    // `W_INVALID_CAIRN_VERSION` once the source parses.
+    let version = parse_language_version(&declared).ok()?;
     if !version.is_newer_than(&parse_language_version(CAIRN_VERSION).ok()?) {
         return None;
     }

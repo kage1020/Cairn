@@ -9,13 +9,12 @@ mod world;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use tempfile::TempDir;
 
-use crate::common::{Run, cargo_bin, examples_dir};
+use crate::common::{Run, cairn_in, examples_dir};
 
 /// A folder holding `saves/`, the structure files compiled into it and the runs made in it.
 pub struct Saves {
@@ -39,25 +38,23 @@ impl Saves {
 
     /// The cottage example compiled for `edition` at `target`, as the path a run names it by.
     pub fn compiled(&self, edition: &str, target: &str) -> String {
-        let out = Command::new(cargo_bin())
-            .current_dir(self.path())
-            .args([
+        let lock = format!("{target}.lock");
+        let run = cairn_in(
+            self.path(),
+            &[
                 "compile",
                 "cottage.crn",
                 "--edition",
                 edition,
                 "--target",
                 target,
-            ])
-            .args(["--out", target, "--lock"])
-            .arg(format!("{target}.lock"))
-            .output()
-            .expect("run cairn compile");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
+                "--out",
+                target,
+                "--lock",
+                &lock,
+            ],
         );
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
         let ext = if edition == "java" {
             "nbt"
         } else {
@@ -81,14 +78,7 @@ impl Saves {
 
     /// `cairn install` with `args`, run in this folder.
     pub fn install(&self, args: &[&str]) -> Run {
-        Run::from(
-            Command::new(cargo_bin())
-                .current_dir(self.path())
-                .arg("install")
-                .args(args)
-                .output()
-                .expect("run cairn install"),
-        )
+        cairn_in(self.path(), &[&["install"], args].concat())
     }
 
     /// The bytes at `relative`, `None` when nothing is there.

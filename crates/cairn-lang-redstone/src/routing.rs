@@ -10,7 +10,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, error_with_footer, overlappi
 use crate::geometry::{SIDES, Voxel};
 use crate::grid::{Collision, Grid, Label, Slot};
 use crate::part::Part;
-use crate::placement::{CONGESTION_FIX, MARGINS, relay};
+use crate::placement::{MARGINS, relay, room_fix};
 use crate::placement_ir::{CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind, Wire};
 
 /// How many times one wire is searched again around a voxel its last try could not take.
@@ -414,7 +414,7 @@ fn unroutable(scope: &str, layout: &CircuitLayout, net: usize) -> Diagnostic {
             depth = layout.region.depth,
             void = layout.region.void,
         ),
-        CONGESTION_FIX,
+        room_fix(layout.region.void, "widen the struct's `size=WxH`", true),
     )
 }
 
