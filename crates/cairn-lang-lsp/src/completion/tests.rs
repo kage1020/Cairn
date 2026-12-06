@@ -30,6 +30,13 @@ fn edit_range(item: &lsp_types::CompletionItem) -> lsp_types::Range {
     }
 }
 
+/// What a `struct` body line offers: the body's member keywords, then `logic` and `assert`.
+fn struct_body_keywords() -> Vec<&'static str> {
+    let mut keywords = BodyKind::Geometry.allowed_keywords();
+    keywords.extend(["logic", "assert"]);
+    keywords
+}
+
 fn range(line: u32, start_character: u32, end_character: u32) -> lsp_types::Range {
     lsp_types::Range {
         start: lsp_types::Position {
@@ -61,7 +68,7 @@ fn top_level_line_start_offers_exactly_the_item_keywords_and_edit() {
 fn member_position_offers_the_bodys_keywords_with_replace_range() {
     let source = "struct s size=2x2\n  flo";
     let items = complete(source, "flo");
-    assert_eq!(labels(&items), BodyKind::Geometry.allowed_keywords());
+    assert_eq!(labels(&items), struct_body_keywords());
     for item in &items {
         assert_eq!(item.kind, Some(lsp_types::CompletionItemKind::KEYWORD));
         assert_eq!(edit_range(item), range(1, 2, 5));
@@ -72,7 +79,7 @@ fn member_position_offers_the_bodys_keywords_with_replace_range() {
 fn mid_token_cursor_replaces_the_whole_token() {
     let source = "struct s size=2x2\n  flotsam";
     let items = complete(source, "  flo");
-    assert_eq!(labels(&items), BodyKind::Geometry.allowed_keywords());
+    assert_eq!(labels(&items), struct_body_keywords());
     for item in &items {
         assert_eq!(edit_range(item), range(1, 2, 9));
     }
@@ -90,8 +97,11 @@ fn theme_body_offers_slot_and_selector_keywords() {
         .expect("member keywords offered as selectors");
     assert_eq!(window.detail.as_deref(), Some("theme selector"));
     assert_eq!(
-        items.len(),
-        1 + cairn_lang_core::intent::known_keywords().len(),
+        items
+            .iter()
+            .filter(|item| item.detail.as_deref() == Some("theme selector"))
+            .count(),
+        cairn_lang_core::intent::known_keywords().len(),
         "a selector is matched against every body, so its vocabulary stays the whole table",
     );
 }
@@ -151,8 +161,84 @@ fn only_a_theme_selector_row_takes_a_binding_key() {
 fn nested_block_body_offers_the_enclosing_items_keywords() {
     let source = "struct t size=5x5\n  level h=4\n    flo";
     let items = complete(source, "    flo");
-    assert_eq!(labels(&items), BodyKind::Geometry.allowed_keywords());
+    assert_eq!(labels(&items), struct_body_keywords());
     assert!(!labels(&items).contains(&"slot"));
+}
+
+#[test]
+fn a_body_line_offers_after_its_members_each_other_keyword_whose_line_stands_there() {
+    let members = |keywords: Vec<&'static str>, detail: &'static str| {
+        keywords
+            .into_iter()
+            .map(|keyword| (keyword, detail))
+            .collect::<Vec<_>>()
+    };
+    let geometry = members(BodyKind::Geometry.allowed_keywords(), "member command");
+    let theme = [("slot", "slot binding")]
+        .into_iter()
+        .chain(members(
+            cairn_lang_core::intent::known_keywords().to_vec(),
+            "theme selector",
+        ))
+        .collect::<Vec<_>>();
+    let logic = ("logic", "logic binding");
+    let assert = ("assert", "assertion");
+    let requires = ("requires", "version floor");
+    for (source, needle, offered, others) in [
+        (
+            "struct s size=2x2\n  floor mat_slot=f\n  ",
+            "=f\n  ",
+            &geometry,
+            vec![logic, assert],
+        ),
+        (
+            "struct s size=2x2\n  level y=2\n    ",
+            "=2\n    ",
+            &geometry,
+            vec![logic, assert],
+        ),
+        (
+            "def d size=2x2:\n  floor mat_slot=f\n  ",
+            "=f\n  ",
+            &geometry,
+            vec![logic, assert, requires],
+        ),
+        (
+            "def d size=2x2:\n  level y=2\n    ",
+            "=2\n    ",
+            &geometry,
+            vec![logic, assert],
+        ),
+        (
+            "struct s size=3x3\n  @edition java\n    raw_block at=1,0,1\n      ",
+            "=1,0,1\n      ",
+            &geometry,
+            vec![],
+        ),
+        (
+            "theme t:\n  slot f -> @oak_planks\n  ",
+            "planks\n  ",
+            &theme,
+            vec![requires],
+        ),
+        (
+            "site v:\n  r",
+            "\n  r",
+            &members(BodyKind::Site.allowed_keywords(), "member command"),
+            vec![],
+        ),
+    ] {
+        let items = complete(source, needle);
+        let expected: Vec<_> = offered.iter().copied().chain(others).collect();
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.label.as_str(), item.detail.as_deref().unwrap_or("")))
+                .collect::<Vec<_>>(),
+            expected,
+            "for {source:?}",
+        );
+    }
 }
 
 #[test]
@@ -169,11 +255,7 @@ fn a_truth_table_at_column_zero_is_no_item_header() {
         "struct s size=3x3\n  assert truth(a -> b) {\n    0 -> 1\n}\n  flo",
     ] {
         let items = complete(source, "  flo");
-        assert_eq!(
-            labels(&items),
-            BodyKind::Geometry.allowed_keywords(),
-            "for {source:?}",
-        );
+        assert_eq!(labels(&items), struct_body_keywords(), "for {source:?}");
     }
 }
 
@@ -432,11 +514,7 @@ fn line_endings_do_not_shift_keyword_classification_or_replace_ranges() {
         renderings("theme a:\n  slot floor -> @oak_planks\nstruct s size=2x2\n  wal")
     {
         let items = complete(&source, "wal");
-        assert_eq!(
-            labels(&items),
-            BodyKind::Geometry.allowed_keywords(),
-            "{label}"
-        );
+        assert_eq!(labels(&items), struct_body_keywords(), "{label}");
         assert_eq!(edit_range(&items[0]), range(3, 2, 5), "{label}");
     }
 }
@@ -904,6 +982,8 @@ fn an_edition_guard_completes_its_word_its_edition_and_the_escape_hatches_under_
             "raw_fill",
             "raw_repeat",
             "place",
+            "logic",
+            "assert",
         ],
     );
     let in_site = "site town size=9x9\n  @";
@@ -927,7 +1007,7 @@ fn a_raw_repeat_offers_only_the_raw_members_it_writes_again() {
     let after = "struct s size=3x3\n  raw_repeat count=2 step=1,0,0\n    raw_block at=0,0,0\n  ";
     assert_eq!(
         labels(&complete(after, "at=0,0,0\n  ")),
-        BodyKind::Geometry.allowed_keywords()
+        struct_body_keywords()
     );
 }
 
