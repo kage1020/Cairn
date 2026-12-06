@@ -939,11 +939,11 @@ is about a structure file rather than a line of a source, so it carries no span 
 | `E_STRUCTURE_UNREADABLE` | A structure file cannot be read, or is not gzip NBT whose root holds `size`, `blocks`, a `palette` or `palettes` list and an integer `DataVersion`. |
 | `E_INVALID_STRUCTURE_ID` | The namespace or name a file would be installed under is not one the game loads: it is empty, or holds a character other than `a`–`z`, `0`–`9`, `_`, `-`, `.` and, in a name, `/`, an empty folder or file name, a folder name that ends in `.`, or a folder or file name that Windows reserves for a device. A name that ends in `.nbt`, which the game would load with the `.nbt` kept in its id, is this code too. |
 | `E_STRUCTURE_EXISTS` | The world already has a file at the path a structure's id names, and `--replace` was not given; or it has a folder there, or a file at that path with `.tmp` or `.bak` added, which the install writes through, with or without `--replace`. |
-| `E_WORLD_UNWRITABLE` | A structure's path in the world cannot be written: a file stands where one of its folders goes, or a folder on it cannot be read or written, whether the checks find it or the write does. |
+| `E_WORLD_UNWRITABLE` | A structure's path in the world cannot be written: a file stands where one of its folders goes or a folder on it cannot be read or written, whether the checks find it or the write does, or the write fails once the checks pass, as on a full disk. |
 
 Each is a fact about a file or a folder rather than about a line of a source, so none carries a
 span, and `install` takes no `--format json`. A run reports every refusal it finds across its files
-before it exits, and writes nothing when it found one. `W_CROSS_VERSION_UPGRADE` is a warning
+before it exits, and installs nothing when it found one. `W_CROSS_VERSION_UPGRADE` is a warning
 because the flag asked for what it reports; the same file without the flag is the error.
 
 ### Semantic categories
