@@ -1415,6 +1415,14 @@ struct Outside {
 }
 
 impl Unresolved {
+    /// The refusal this version's map gives alone.
+    fn here(self) -> StateRefusal {
+        match self {
+            Self::Refused(refusal) => refusal,
+            Self::Outside(outside) => outside.refusal,
+        }
+    }
+
     /// The [`Self::Outside`] of `key`, at `value` when one is given, on the Java blocks `java`.
     fn outside(java: Vec<String>, key: &str, value: Option<&str>, refusal: StateRefusal) -> Self {
         Self::Outside(Box::new(Outside {
@@ -1546,7 +1554,7 @@ fn bare_or(
 }
 
 /// `a`, `a and b`, `a, b and c`.
-fn and_list(names: &[&str]) -> String {
+pub(crate) fn and_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),
@@ -1573,4 +1581,5 @@ mod inverse;
 #[cfg(test)]
 mod tests;
 
-pub use inverse::CanonicalSpelling;
+pub(crate) use inverse::MOST_COMBINATIONS;
+pub use inverse::{CanonicalSpelling, NoCanonicalSpelling};
