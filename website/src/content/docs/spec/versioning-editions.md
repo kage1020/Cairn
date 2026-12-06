@@ -587,6 +587,9 @@ case and not the second: Java builds exactly one of the two, and the floor refus
 `1.19` would let a version that was never buildable report a file nothing can build as half a
 problem. It is reported separately as the unsupported case, which is where its own repair is.
 
+Labels in the list that name one version ([§10.1](#101-the-target-is-a-compile-time-parameter)) are
+one entry, weighed once and quoted as first written.
+
 Which floors count is the composite fold [§10.4](#a-part-may-declare-its-own-floor) already defines:
 the file's `@requires` lines plus every part the build instantiates. So a `def` in a library can
 refuse the intent of the file that places it, and the finding names the part. A floor scoped to the

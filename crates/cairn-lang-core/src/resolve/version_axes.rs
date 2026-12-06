@@ -33,7 +33,7 @@ pub struct VersionAxes {
     pub semantic_sensitive: Vec<SemanticSensitiveFinding>,
     /// Per edition, in `edition_portability` order, the supported versions that build the source.
     pub buildable_targets: Vec<BuildableTargets>,
-    /// The versions `@intended_targets` names, verbatim and in source order.
+    /// The versions the first `@intended_targets` names, verbatim and in source order.
     pub intended_targets: Vec<String>,
     /// Per edition in `edition_portability` order, the buildable versions worth testing a build in.
     pub recommended_test_targets: Vec<RecommendedTestTargets>,
@@ -455,17 +455,16 @@ fn named_count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
-/// The versions every `@intended_targets` header names, in source order.
+/// The versions the first `@intended_targets` header names, in source order.
 fn declared_intended_targets(module: &Module) -> Vec<String> {
     module
         .headers
         .iter()
-        .filter_map(|header| match header {
-            Header::IntendedTargets { targets, .. } => Some(targets.iter().cloned()),
+        .find_map(|header| match header {
+            Header::IntendedTargets { targets, .. } => Some(targets.clone()),
             Header::Cairn { .. } | Header::Requires { .. } => None,
         })
-        .flatten()
-        .collect()
+        .unwrap_or_default()
 }
 
 /// The `registry compatibility` row's lower edge: the strictest floor that names no edition.

@@ -86,7 +86,8 @@ fn is_cap(code: DiagnosticCode) -> bool {
     )
 }
 
-/// The findings for each `@intended_targets` version weighed against `edition`'s floors.
+/// The findings for each version the first `@intended_targets` names, weighed once against
+/// `edition`'s floors.
 ///
 /// `targetable` lists the versions the registry pack builds; one `order` cannot place is dropped.
 #[must_use]
@@ -96,27 +97,30 @@ pub fn weigh_intended_targets(
     order: &VersionOrder,
     targetable: &[String],
 ) -> Vec<Diagnostic> {
-    let floors = declared_version_floors(module, edition);
-    let mut findings = Vec::new();
-    for header in &module.headers {
-        let Header::IntendedTargets { targets, span } = header else {
-            continue;
-        };
-        if targets.is_empty() {
-            continue;
-        }
-        let weighed: Vec<(&str, Verdict<'_>)> = targets
+    let Some((targets, span)) = module.headers.iter().find_map(|header| match header {
+        Header::IntendedTargets { targets, span } => Some((targets, span)),
+        Header::Cairn { .. } | Header::Requires { .. } => None,
+    }) else {
+        return Vec::new();
+    };
+    let mut named: Vec<&str> = Vec::with_capacity(targets.len());
+    for target in targets {
+        if !named
             .iter()
-            .map(|target| (target.as_str(), weigh(target, &floors, order, targetable)))
-            .collect();
-        if let Some(finding) = capped(&weighed, span, edition, order, &floors, targetable) {
-            findings.push(finding);
-        }
-        if let Some(finding) = unsupported(&weighed, span, edition, targetable) {
-            findings.push(finding);
+            .any(|kept| compare_versions(kept, target).is_eq())
+        {
+            named.push(target);
         }
     }
-    findings
+    let floors = declared_version_floors(module, edition);
+    let weighed: Vec<(&str, Verdict<'_>)> = named
+        .into_iter()
+        .map(|target| (target, weigh(target, &floors, order, targetable)))
+        .collect();
+    capped(&weighed, span, edition, order, &floors, targetable)
+        .into_iter()
+        .chain(unsupported(&weighed, span, edition, targetable))
+        .collect()
 }
 
 /// What one intended version is, weighed against one edition.
