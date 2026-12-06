@@ -523,7 +523,9 @@ fn a_floor_past_the_stamp_refuses_the_run_with_a_fix_it_takes_and_a_note_naming_
         ),
         (
             "26.3.1",
-            format!("no supported java target satisfies it: {shipped}"),
+            format!(
+                "supported java targets: {shipped}; none meets every floor this build is held to"
+            ),
             "lower this floor to 1.21.4 or below",
         ),
     ] {
