@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
-use crate::resolve::{ScopeResolution, form_word, member_form};
+use crate::resolve::{LibraryRow, ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{
     diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
@@ -462,13 +462,47 @@ impl MemberState {
     }
 }
 
-/// The line a slot's refusal names as reading the slot.
+/// What reads a slot, which the findings on its binding are worded for.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SlotReader<'a> {
     /// The member's own line.
     Line,
     /// A `fill` of the furniture library's def of this name, which is no line of the file.
     Library(&'a str),
+}
+
+impl SlotReader<'_> {
+    /// Where the slot's `@token` was read from, for a member of `role`.
+    fn token_site(self, role: &MemberRole) -> TokenSite {
+        match self {
+            Self::Line => TokenSite::MemberSlot(MemberFallback::for_role(role)),
+            Self::Library(_) => TokenSite::LibrarySlot,
+        }
+    }
+
+    /// The note, if any, that closes each finding on the binding of `slot`, which `row` binds,
+    /// when the reader cannot build from it.
+    fn note(self, slot: &str, row: Option<LibraryRow>) -> Option<DiagnosticNote> {
+        let Self::Library(def) = self else {
+            return None;
+        };
+        let message = match row? {
+            LibraryRow::Own => format!(
+                "the furniture library's `{def}` reads this slot; drop the row so the library's \
+                 own theme binds it"
+            ),
+            // A line of the file reads the row too, which dropping it would leave unbound.
+            LibraryRow::Shared => return None,
+            LibraryRow::Absent => format!(
+                "the furniture library's `{def}` reads slot `{slot}`, which the library's own theme \
+                 binds; bind `{slot}` in the body's theme to build that part from another block"
+            ),
+        };
+        Some(DiagnosticNote {
+            span: None,
+            message,
+        })
+    }
 }
 
 /// Resolve a member's `mat_slot=` binding into a [`MemberState`], with each finding it raises.
@@ -489,7 +523,7 @@ pub(super) fn resolve_member_state(
     )
 }
 
-/// [`resolve_member_state`], its findings naming `reader` as the line that reads the slot.
+/// [`resolve_member_state`] for the slot `reader` reads, its findings worded for that reader.
 pub(super) fn resolve_slot_state(
     member: &Member,
     reader: SlotReader<'_>,
@@ -510,6 +544,26 @@ pub(super) fn resolve_slot_state(
     let Some(slot_value) = binding.slot_value.as_ref() else {
         return MemberState::Unbound;
     };
+    let raised = diagnostics.len();
+    let state = bound_slot(member, reader, slot_value, registry, diagnostics);
+    let note = || reader.note(member.read_slot()?, binding.library_row);
+    if let (MemberState::Unbound | MemberState::Refused, Some(note)) = (&state, note()) {
+        for finding in &mut diagnostics[raised..] {
+            finding.notes.push(note.clone());
+        }
+    }
+    state
+}
+
+/// What `slot_value`, the binding of the slot `member` reads, resolves to, with each finding
+/// pushed to `diagnostics`.
+fn bound_slot(
+    member: &Member,
+    reader: SlotReader<'_>,
+    slot_value: &ValueWithSpan,
+    registry: Option<&dyn TargetRegistry>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> MemberState {
     if member_form(&slot_value.value).is_some() {
         diagnostics.push(diag_member_form_bound(member, reader, slot_value));
         return MemberState::Unbound;
@@ -521,12 +575,13 @@ pub(super) fn resolve_slot_state(
         Ok(_) => return MemberState::Refused,
         Err(unbound) => unbound,
     };
+    let site = reader.token_site(&member.role);
     match unbound {
         MaterialDeferred::Abstract(token) => {
             diagnostics.push(diag_abstract_token(
                 member_or_slot_span(member, slot_value),
                 &token,
-                TokenSite::MemberSlot(MemberFallback::for_role(&member.role)),
+                site,
             ));
         }
         MaterialDeferred::UnknownAbstract { token, suggestion } => {
@@ -534,16 +589,14 @@ pub(super) fn resolve_slot_state(
                 member_or_slot_span(member, slot_value),
                 &token,
                 suggestion.as_deref(),
-                TokenSite::MemberSlot(MemberFallback::for_role(&member.role)),
+                site,
             ));
         }
         MaterialDeferred::UnknownId(unknown) => {
             diagnostics.push(diag_undeclared_id(
                 slot_value.span.clone(),
                 &unknown,
-                IdSite::Semantic(TokenSite::MemberSlot(MemberFallback::for_role(
-                    &member.role,
-                ))),
+                IdSite::Semantic(site),
             ));
         }
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
@@ -562,23 +615,18 @@ fn diag_member_form_bound(
     let slot = member.read_slot().unwrap_or_default();
     let form = form_word(&slot_value.value);
     let bind = format!("bind `{slot}` to a block, as `slot {slot} -> @oak_planks`");
-    let (primary, note) = match reader {
+    let (subject, note) = match reader {
         SlotReader::Line => (
-            format!(
-                "{keyword} `mat_slot={slot}` binds the member form `{form}`, which only a \
-                 `hologram` is built as"
-            ),
+            format!("{keyword} `mat_slot={slot}`"),
             format!("{bind}, or give the {keyword} a slot that binds one"),
         ),
-        SlotReader::Library(def) => (
-            format!(
-                "slot `{slot}`, which the furniture library's `{def}` builds a block from, binds \
-                 the member form `{form}`, which only a `hologram` is built as"
-            ),
-            format!("{bind}, or drop the row so the library's own theme binds it"),
-        ),
+        SlotReader::Library(_) => (format!("slot `{slot}`"), bind),
     };
-    let mut diagnostic = diag_invalid_member(member, primary, vec![note]);
+    let mut diagnostic = diag_invalid_member(
+        member,
+        format!("{subject} binds the member form `{form}`, which only a `hologram` is built as"),
+        vec![note],
+    );
     diagnostic.span = member_or_slot_span(member, slot_value);
     diagnostic
 }

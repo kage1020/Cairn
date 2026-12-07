@@ -2,16 +2,13 @@
 //! `E_PARITY_UNSUPPORTED`, and a raw member naming one is `E_UNKNOWN_ID` with the guard that would
 //! keep it (`spec/versioning-editions` "A block only the other edition has").
 
+use cairn_lang_core::DiagnosticCode;
 use cairn_lang_core::block_array::{
     AbsentConcept, BlockArrayIr, BlockIdSet, BlockState, TargetRegistry,
 };
-use cairn_lang_core::{DiagnosticCode, Edition};
 use serde_json::json;
 
-use crate::common::{findings, lowered_with};
-
-const BORDER_REASON: &str =
-    "the border block, which Bedrock uses to wall players in; Java has no such block";
+use crate::common::{BORDER_REASON, border_block_absent, findings, lowered_with};
 
 /// A pinned `java 2.0` that lacks Bedrock's border block, which its pack maps `@wall.border` onto.
 struct JavaWithoutBorder {
@@ -43,10 +40,7 @@ impl TargetRegistry for JavaWithoutBorder {
     }
 
     fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
-        (id == "minecraft:border_block").then(|| AbsentConcept {
-            declared_by: Edition::Bedrock,
-            reason: BORDER_REASON.to_owned(),
-        })
+        border_block_absent(id)
     }
 }
 

@@ -1612,7 +1612,10 @@ to a walkway, since `path=` names its block with no slot to bind and nothing a g
 a `site` body ([§10.7](#an-edition-guard-holds-the-escape-hatch)). So for a `path=`, the note asks
 for a block both editions have, or an abstract token each edition's materials catalog maps. For a
 selector row, it asks for the row in a per-edition theme that binds the key to a block each edition
-has, or for a block both editions have.
+has, or for a block both editions have. For a slot a furniture library def reads, it asks for the
+per-edition theme alone, since none of the def's lines is in the file for a guard to hold
+([Components, Editing, and Multi-building
+§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)).
 
 A `raw_block` or `raw_fill` that names such a block is `E_UNKNOWN_ID`, since a raw ID is
 edition-specific by nature, with a note giving the pack's reason and naming the guard that would

@@ -138,33 +138,36 @@ pub(super) fn resolve_site_placements(
     }
 }
 
-/// The `E_UNRESOLVED_PLACE_REF` at `span`, a `place` row's `use=` value, which names none of
-/// `def_names`, the file's defs.
+/// The `E_UNRESOLVED_PLACE_REF` at `span`, the `use=` value of a `site`'s `place` row, which names
+/// none of `def_names`, the file's defs.
 fn unknown_def_diag(span: Span, use_name: &str, def_names: &[&str]) -> Diagnostic {
-    if furniture::def(use_name).is_none() {
-        return unresolved_ref_diag(
-            DiagnosticCode::UnresolvedPlaceRef,
-            &format!("`use={use_name}` references an unknown def"),
-            span,
-            use_name,
-            def_names.iter().copied(),
+    let library = furniture::def(use_name).is_some();
+    let primary = if library {
+        format!("`use={use_name}` names no def of this file")
+    } else {
+        format!("`use={use_name}` references an unknown def")
+    };
+    let mut diagnostic = unresolved_ref_diag(
+        DiagnosticCode::UnresolvedPlaceRef,
+        &primary,
+        span,
+        use_name,
+        def_names.iter().copied(),
+    );
+    if library {
+        diagnostic.notes.insert(
+            0,
+            DiagnosticNote {
+                span: None,
+                message: format!(
+                    "`{use_name}` is a def of the furniture library, which only a body's `place` \
+                     builds: a `site`'s `use=` names the file's defs alone, so declare a \
+                     `def {use_name}` in this file to place one here"
+                ),
+            },
         );
     }
-    // The library's def is the name as written, so no def of the file is a nearer match.
-    Diagnostic {
-        code: DiagnosticCode::UnresolvedPlaceRef,
-        span,
-        primary: format!("`use={use_name}` names no def of this file"),
-        notes: vec![DiagnosticNote {
-            span: None,
-            message: format!(
-                "`{use_name}` is a def of the furniture library, which only a body's `place` \
-                 builds: a `site`'s `use=` names the file's defs alone, so declare a \
-                 `def {use_name}` in this file to place one here"
-            ),
-        }],
-        data: None,
-    }
+    diagnostic
 }
 
 /// Each `id=` the `place` rows of a site write, with the first row to write it.
