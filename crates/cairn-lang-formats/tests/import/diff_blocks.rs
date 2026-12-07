@@ -326,6 +326,161 @@ fn a_needed_state_bedrock_does_not_read_agrees_at_any_value_and_differs_left_out
     );
 }
 
+/// `block` as the one block of a 1x1 struct `s`.
+fn one_block(block: &str) -> String {
+    format!("struct s size=1x1\n  raw_block mat=minecraft:{block} at=0,0,0\n")
+}
+
+/// A state the report finds differs, as its key, the structure's value and the build's.
+type Differing = (String, Option<String>, Option<String>);
+
+/// The state `key` the structure holds at `structure` and the build at `built`.
+fn differing(key: &str, structure: &str, built: &str) -> Differing {
+    (
+        key.to_owned(),
+        Some(structure.to_owned()),
+        Some(built.to_owned()),
+    )
+}
+
+/// The `state_accuracy` of `lift` against `structure`, with each state the report finds differs.
+fn state_differences(lift: &str, structure: &DecodedStructure) -> (f64, Vec<Differing>) {
+    let report = diff_blocks(lift, structure)
+        .outcome
+        .expect("the lift is compared")
+        .document
+        .report;
+    let states = report
+        .regions
+        .iter()
+        .flat_map(|region| &region.states)
+        .map(|s| (s.key.clone(), s.structure.clone(), s.built.clone()))
+        .collect();
+    (report.metrics.state_accuracy, states)
+}
+
+#[test]
+fn a_java_property_a_lift_leaves_out_is_compared_at_its_block_s_default_state() {
+    let turned = java_structure(&one_block(
+        "oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]",
+    ));
+    let at_default = java_structure(&one_block(
+        "oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]",
+    ));
+    assert_eq!(
+        [
+            state_differences(&one_block("oak_stairs"), &turned),
+            state_differences(&one_block("oak_stairs[facing=south,half=top]"), &turned),
+            state_differences(&one_block("oak_stairs"), &at_default),
+        ],
+        [
+            (
+                0.0,
+                vec![
+                    differing("facing", "south", "north"),
+                    differing("half", "top", "bottom")
+                ]
+            ),
+            (1.0, Vec::new()),
+            (1.0, Vec::new()),
+        ],
+    );
+}
+
+#[test]
+fn a_java_lift_a_default_turns_from_its_structure_is_one_state_region_with_the_edit_that_turns_it()
+{
+    let turned = java_structure(&one_block(
+        "oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]",
+    ));
+    let lift = one_block("oak_stairs");
+    let document = json(&diff_blocks(&lift, &turned), &lift);
+    let edit = "edit raw_block[0] set \
+                mat=minecraft:oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]";
+    assert_eq!(
+        serde_json::json!({
+            "converged": document["converged"],
+            "code": document["code"],
+            "block_iou": document["block_iou"],
+            "regions": document["regions"],
+            "edits": document["patch"]["edits"],
+        }),
+        serde_json::json!({
+            "converged": false,
+            "code": "E_DECOMPILE_DIFF",
+            "block_iou": 1.0,
+            "regions": [{
+                "body": "s",
+                "kind": "state",
+                "from": [0, 0, 0],
+                "to": [0, 0, 0],
+                "cells": 1,
+                "mat": "minecraft:oak_stairs",
+                "states": [
+                    { "key": "facing", "structure": "south", "built": "north" },
+                    { "key": "half", "structure": "top", "built": "bottom" },
+                ],
+                "cause": {
+                    "kind": "built_by",
+                    "member": { "address": "raw_block[0]", "keyword": "raw_block", "line": 2 },
+                },
+                "patch": edit,
+            }],
+            "edits": [edit],
+        }),
+    );
+}
+
+#[test]
+fn a_property_a_java_structure_leaves_out_is_compared_at_its_block_s_default_state() {
+    let bare = java_structure(&one_block("oak_stairs"));
+    assert_eq!(
+        [
+            state_differences(&one_block("oak_stairs[facing=north,half=bottom]"), &bare),
+            state_differences(&one_block("oak_stairs[facing=south]"), &bare),
+        ],
+        [
+            (1.0, Vec::new()),
+            (0.0, vec![differing("facing", "north", "south")]),
+        ],
+    );
+}
+
+#[test]
+fn a_bedrock_property_a_lift_leaves_out_is_compared_at_its_state_map_s_default() {
+    let turned = written(
+        &one_block("oak_stairs[facing=south,half=top]"),
+        Edition::Bedrock,
+        "1.21.60",
+    );
+    assert_eq!(
+        state_differences(&one_block("oak_stairs"), &turned),
+        (
+            0.0,
+            vec![
+                differing("facing", "south", "north"),
+                differing("half", "top", "bottom"),
+            ],
+        ),
+    );
+}
+
+#[test]
+fn a_java_default_state_is_the_stamped_version_s() {
+    let sign = one_block("oak_sign[rotation=0]");
+    let bare = one_block("oak_sign");
+    assert_eq!(
+        [
+            state_differences(&bare, &written(&sign, Edition::Java, "1.21.4")),
+            state_differences(&bare, &written(&sign, Edition::Java, "26.3")),
+        ],
+        [
+            (1.0, Vec::new()),
+            (0.0, vec![differing("rotation", "0", "8")]),
+        ],
+    );
+}
+
 /// A stone box of 40 blocks with an item frame and a glow item frame lying on its floor.
 const FRAMED: &str = "theme t:\n  slot wall -> @stone\n\nstruct s size=4x4\n  floor mat_slot=wall\n  \
      walls height=2 mat_slot=wall\n  item_frame id=plain at=1,1,1 facing=up\n  item_frame id=lit \

@@ -229,11 +229,17 @@ match when their ids are the same, and their states agree when every property ag
 target builds it:
 
 - A property both write agrees when the two values are the same.
-- A property one side leaves out is read at the default the target builds for it: on Bedrock the
-  default its state map gives, and `waterlogged` as `false` on either edition, since lowering leaves
-  it out where no water stands.
-- A property STRUCTURE writes and the build leaves out, with no such default, is not compared. A
-  game-saved file writes every property of a block, and a source writes only the ones it sets.
+- A property one side leaves out is read at the default the target builds for it: on Java the
+  default state the registry pack gives its block at the target ([Versioning and Editions
+  §10.3](/spec/versioning-editions/#103-backend--data-tables)), at which the game places a palette
+  entry that leaves the property out; on Bedrock the default its state map gives; and `waterlogged`
+  as `false` where no such default gives it a value, which is on Bedrock, since lowering leaves it
+  out where no water stands. A source writes only the properties it sets, so a lift whose
+  `minecraft:oak_stairs` leaves `facing` out builds stairs facing north, the default, and differs
+  from a game-saved file whose stairs face south.
+- A property STRUCTURE writes and the build leaves out, with no such default, is not compared. On
+  Java that is only a property the block does not take at the target, since the pack gives every
+  block that takes one a default state.
 - On Bedrock, a property a line must write, since a line that leaves it out is not built as
   STRUCTURE's block ([§12.3.1](#1231-what-an-import-writes)), differs when the build leaves it out,
   whatever default the state map gives it: bare `minecraft:redstone_torch` is not the wall torch

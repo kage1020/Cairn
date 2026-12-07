@@ -242,10 +242,12 @@ publishes beside the jar. Bedrock's `conductors.json` is written by hand, by the
 [Versioning and Editions §10.3](/spec/versioning-editions/#103-backend--data-tables) gives, and
 `cargo xtask lint bedrock-conductors` fails when a regenerated `states.json` names a Java conductor
 it leaves out: give the block a row, conducting or `"unsettled": true`, or record in
-`xtask/src/rules/bedrock_conductors.rs` the source that shows Bedrock makes it pass no power. It
-rewrites the edition's `blocks.json`, each targetable row's `data_version` on Java or
-`block_version` on Bedrock and `latest` in `data_versions.json`, Bedrock's `states.json`,
-`connections.json`, Java's `conductors.json`, and the `extracted` record in `pack.json`.
+`xtask/src/rules/bedrock_conductors.rs` the source that shows Bedrock makes it pass no power. For
+Java it also writes `defaults.json`, each block's default state, from the same `reports/blocks.json`,
+which marks one state of each block as its default. It rewrites the edition's `blocks.json`, each
+targetable row's `data_version` on Java or `block_version` on Bedrock and `latest` in
+`data_versions.json`, Bedrock's `states.json`, `connections.json`, Java's `conductors.json` and
+`defaults.json`, and the `extracted` record in `pack.json`.
 
 ```sh
 python3 .github/scripts/extract_registry.py java --java <path to a JDK 25>

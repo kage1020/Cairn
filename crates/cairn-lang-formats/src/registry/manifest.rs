@@ -20,6 +20,7 @@ pub struct PackManifest {
 
 /// The component files of a pack; all but `data_versions` are optional, so older packs still load.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[non_exhaustive]
 pub struct PackFiles {
     /// The `data_versions` file, relative to the pack.
     pub data_versions: String,
@@ -56,6 +57,11 @@ pub struct PackFiles {
     /// one cell.
     #[serde(default)]
     pub paintings: Option<String>,
+    /// The `defaults` file, which only a Java pack names; without it,
+    /// [`PackView::default_state`](crate::registry::PackView::default_state) gives no block a
+    /// default state.
+    #[serde(default)]
+    pub defaults: Option<String>,
 }
 
 #[cfg(test)]

@@ -206,6 +206,20 @@ impl ConductorIndex {
             })
     }
 
+    /// The defaults `mc_version`'s table gives its blocks, each as `(id, property, value)`.
+    pub(crate) fn defaults_at(&self, mc_version: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.by_version
+            .get(mc_version)
+            .into_iter()
+            .flatten()
+            .flat_map(|(id, &at)| {
+                self.rows[at]
+                    .defaults
+                    .iter()
+                    .map(move |(key, value)| (id.as_str(), key.as_str(), value.as_str()))
+            })
+    }
+
     /// Whether `mc_version`'s table has a row for `id`.
     #[must_use]
     pub fn describes(&self, mc_version: &str, id: &str) -> bool {

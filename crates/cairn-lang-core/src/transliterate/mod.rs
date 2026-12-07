@@ -147,7 +147,8 @@ pub struct GridEntry {
 }
 
 impl GridEntry {
-    /// An entry whose target builds exactly the properties a line writes, as Java's does.
+    /// An entry with no default, unread or needed property, which a line builds only by writing
+    /// every property it holds.
     #[must_use]
     pub fn exact(state: BlockState) -> Self {
         Self {

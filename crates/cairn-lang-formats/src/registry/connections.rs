@@ -276,6 +276,20 @@ impl ConnectionIndex {
             })
     }
 
+    /// The defaults `mc_version`'s table gives its blocks, each as `(id, property, value)`.
+    pub(crate) fn defaults_at(&self, mc_version: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.by_version
+            .get(mc_version)
+            .into_iter()
+            .flatten()
+            .flat_map(|(id, &at)| {
+                self.rows[at]
+                    .defaults
+                    .iter()
+                    .map(move |(key, value)| (id.as_str(), key.as_str(), value.as_str()))
+            })
+    }
+
     /// What the canonical block `id` with `properties` is to the connection rules at
     /// `mc_version`, or `None` when there is no table for the version.
     #[must_use]

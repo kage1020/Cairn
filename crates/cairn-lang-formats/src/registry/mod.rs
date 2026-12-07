@@ -1,6 +1,7 @@
 //! Registry packs: the JSON files of `DataVersion`s, materials, block ids, aliases, absences,
-//! meanings, state maps, connection tables and conductor tables a compile depends on, and the
-//! constraint catalog beside them, each hashed into the lockfile so a build is reproducible.
+//! meanings, state maps, connection tables and conductor tables a compile depends on, the default
+//! states `cairn diff-blocks` reads, and the constraint catalog beside them, each hashed into the
+//! lockfile so a build is reproducible.
 
 pub mod absent;
 pub mod aliases;
@@ -9,6 +10,7 @@ pub mod conductors;
 pub mod connections;
 pub mod constraints;
 pub mod data_versions;
+pub mod defaults;
 pub mod hash;
 mod held;
 pub mod load;
@@ -39,6 +41,9 @@ pub use constraints::{
     SupportRow,
 };
 pub use data_versions::{DataVersionEntry, DataVersionTable};
+pub use defaults::{
+    DefaultIndex, DefaultRow, DefaultsCatalog, DefaultsError, SUPPORTED_DEFAULTS_SCHEMA,
+};
 pub use hash::pack_hash;
 pub use load::{
     BuiltinEditions, PackSource, PackView, RegistryError, RegistryPack, Respelling,

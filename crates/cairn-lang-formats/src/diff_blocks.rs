@@ -165,8 +165,9 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(refusal) => return refused(findings, DiffBlocksRefusal::Backend(refusal)),
     };
     let build = |text: &str| build_candidate(text, edition, target);
+    let compared = structure.compared_bodies();
     let report = diff(&DiffInput {
-        structure: structure.bodies(),
+        structure: compared.as_bodies(),
         source,
         module: &lowered.ir,
         built: &as_saved(edition, Cow::Borrowed(&lowered.block_ir)),
