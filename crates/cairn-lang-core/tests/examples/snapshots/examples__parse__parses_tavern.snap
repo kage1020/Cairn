@@ -1,0 +1,333 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Theme
+    name: inn
+    body:
+      - kind: Slot
+        slot: floor
+        value:
+          kind: Token
+          value: spruce_planks
+      - kind: Slot
+        slot: wall
+        value:
+          kind: Token
+          value: cobblestone
+      - kind: Slot
+        slot: roof
+        value:
+          kind: Token
+          value: spruce_stairs
+      - kind: Slot
+        slot: tie
+        value:
+          kind: Token
+          value: "stripped_spruce_log[axis=x]"
+      - kind: Slot
+        slot: table_top
+        value:
+          kind: Token
+          value: white_carpet
+      - kind: Slot
+        slot: fireplace_hearth
+        value:
+          kind: Token
+          value: mud_bricks
+  - kind: Struct
+    name: tavern
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 11
+            h: 9
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: floor
+      - kind: Generic
+        keyword: walls
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: wall
+          - key: height
+            value:
+              kind: Int
+              value: 4
+      - kind: Generic
+        keyword: door
+        args:
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: at
+            value:
+              kind: Ident
+              value: center
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: kind
+            value:
+              kind: Ident
+              value: gable
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: roof
+          - key: overhang
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: tie
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: tie
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 1
+                y: 4
+                z: 4
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 9
+                y: 4
+                z: 4
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: bookcase
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: fireplace
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 4
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: bookcase
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 8
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: table
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 1
+                z: 4
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: chair
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 4
+          - key: facing
+            value:
+              kind: Ident
+              value: east
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: chair
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 4
+          - key: facing
+            value:
+              kind: Ident
+              value: west
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: lantern
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 3
+                z: 4
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: crafting_table
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: furnace
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: barrel
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 4
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: lectern
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 5
+          - key: y
+            value:
+              kind: Int
+              value: 1

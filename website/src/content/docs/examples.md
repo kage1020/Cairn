@@ -42,13 +42,23 @@ The [Tutorial](/tutorial/) walks through the four in the first group.
 | [`storeroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/storeroom.crn) | `chest` against the walls: each faces away from its wall, two side by side pair, and `size=single` keeps two apart. |
 | [`workshop.crn`](https://github.com/kage1020/Cairn/blob/main/examples/workshop.crn) | `beam`, `trapdoor`, `note_block`, `bed` and `sign`: logs laid over a door and a window and along the side walls' tops, a trapdoor hung open against a wall and one laid high at a coordinate triple, a note block with the note and instrument its line writes, a brown bed with its head to the back wall, and a sign hung beside the door with the text its line writes. |
 | [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | Every sensor and actuator against the walls: a lever and a button hung facing away from theirs, a daylight detector, an observer and a sticky piston turned upward, a lamp, a dispenser facing out, and the piston bound through a patch. |
+| [`mailroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/mailroom.crn) | The Tier 0 parts, placed by hand: a `comparator` reading the letter chest behind it, a `repeater` lifting its signal, `redstone_dust` carrying it to a lamp, and a `redstone_torch` hung on a block to invert it for a second lamp. |
 | [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`: a sand bed painted with a material, then water poured around what stands in the tank, waterlogging a pane divider and a chest while `waterlogged=false` keeps another dry. |
+| [`cloister.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cloister.crn) | `column`, `arch` and an arched `window`: three arches through the front wall, each sprung from upside-down stairs, birch pillars down the hall, an arched window across from each arch, and a `raw_repeat` hanging a lantern in each arch. |
 
 ## Entities
 
 | File | Shows |
 |---|---|
 | [`trading-post.crn`](https://github.com/kage1020/Cairn/blob/main/examples/trading-post.crn) | A librarian villager by the back wall with the two trades it sells, a painting and an item frame hung on the side walls, an armor stand at a coordinate triple, and a `hologram` over the door that each edition's theme builds its own way: a text display on Java and a glowing sign on Bedrock. |
+| [`gallery.crn`](https://github.com/kage1020/Cairn/blob/main/examples/gallery.crn) | A `block_display` and two `item_display`s on plinths, and a cat placed by `spawn`: the displays and Java's cat stand under Java's guard, which their `nbt=` asks for, and Bedrock's cat under its own. Bedrock has no display entity, so its build keeps the room, the plinths and its cat. |
+
+## Components and edits
+
+| File | Shows |
+|---|---|
+| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | `place` building every def of the furniture library but the wall torch inside the struct: a hearth between two bookcases, a table and two chairs under a lantern, a kitchen along one wall and a lectern by the other, with the file's theme laying a cloth on the table and building the hearth of mud brick. |
+| [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | `edit` lines after the build: a selector with `level=` arching the upper windows, an address glazing the lower ones green, and an `id=` selector hanging the door on its other side. |
 
 ## Edge cases
 

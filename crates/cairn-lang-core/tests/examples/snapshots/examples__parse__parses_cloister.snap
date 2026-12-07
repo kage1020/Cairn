@@ -1,0 +1,225 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Theme
+    name: abbey
+    body:
+      - kind: Slot
+        slot: floor
+        value:
+          kind: Token
+          value: deepslate_tiles
+      - kind: Slot
+        slot: wall
+        value:
+          kind: Token
+          value: deepslate_bricks
+      - kind: Slot
+        slot: roof
+        value:
+          kind: Token
+          value: deepslate_brick_stairs
+      - kind: Slot
+        slot: arch
+        value:
+          kind: Token
+          value: deepslate_brick_stairs
+      - kind: Slot
+        slot: pillar
+        value:
+          kind: Token
+          value: stripped_birch_log
+      - kind: Slot
+        slot: glass
+        value:
+          kind: Token
+          value: glass_pane
+  - kind: Struct
+    name: cloister
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 13
+            h: 7
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: floor
+      - kind: Generic
+        keyword: walls
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: wall
+          - key: height
+            value:
+              kind: Int
+              value: 5
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: kind
+            value:
+              kind: Ident
+              value: gable
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: roof
+          - key: overhang
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: arch
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: arcade
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 1
+                y: 1
+                z: 6
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 4
+                z: 6
+          - key: repeat
+            value:
+              kind: Int
+              value: 3
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 0
+                z: 0
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: arch
+      - kind: Generic
+        keyword: column
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: nave
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 3
+          - key: height
+            value:
+              kind: Int
+              value: 5
+          - key: repeat
+            value:
+              kind: Int
+              value: 2
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 0
+                z: 0
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: pillar
+      - kind: Generic
+        keyword: window
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: lights
+          - key: side
+            value:
+              kind: Ident
+              value: back
+          - key: offset
+            value:
+              kind: Int
+              value: 1
+          - key: y
+            value:
+              kind: Int
+              value: 2
+          - key: size
+            value:
+              kind: Size
+              value:
+                w: 3
+                h: 3
+          - key: shape
+            value:
+              kind: Ident
+              value: arch
+          - key: repeat
+            value:
+              kind: Int
+              value: 3
+          - key: step
+            value:
+              kind: Int
+              value: 4
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: glass
+      - kind: Generic
+        keyword: raw_repeat
+        args:
+          - key: count
+            value:
+              kind: Int
+              value: 3
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 0
+                z: 0
+        children:
+          - kind: Generic
+            keyword: raw_block
+            args:
+              - key: mat
+                value:
+                  kind: BlockId
+                  value: "minecraft:lantern[hanging=true]"
+              - key: at
+                value:
+                  kind: Coord
+                  value:
+                    x: 2
+                    y: 4
+                    z: 6

@@ -1,0 +1,38 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A mailroom whose lamps say whether the letter chest holds anything, wired by
+# hand from Tier 0 parts (spec/redstone "Tier 0 parts").
+# Demonstrates: comparator reading the chest behind it, repeater lifting the
+# comparator's weak signal, redstone_dust carrying it with its sides derived,
+# and redstone_torch hung on a block to invert it, every part but the dust
+# turned by facing=.
+#
+# One letter in the chest is a signal of 1, which dust carries a single block,
+# so the repeater straight after the comparator sends it on at full strength.
+# The dust lights the mail lamp and powers the block the torch hangs on, which
+# turns the torch off and with it the empty lamp beside it.
+
+theme post:
+  slot floor -> @spruce_planks
+  slot wall  -> @polished_andesite
+  slot roof  -> @spruce_stairs
+  slot relay -> @smooth_stone
+
+struct mailroom size=9x7
+  floor mat_slot=floor
+  walls mat_slot=wall height=3
+  door  side=front at=center
+  roof  kind=gable mat_slot=roof overhang=1
+  chest id=letters at=inside.left offset=2 y=1
+  comparator at=2,1,2 facing=east mode=compare
+  repeater   at=3,1,2 facing=east delay=1
+  redstone_dust at=4,1,2
+  redstone_dust at=5,1,2
+  redstone_dust at=6,1,2
+  lamp id=mail at=inside.right offset=4 y=1
+  # The branch to the inverter.
+  redstone_dust at=5,1,3
+  fill id=relay mat_slot=relay from=5,1,4 to=5,1,4
+  redstone_torch at=6,1,4 facing=east
+  lamp id=empty at=inside.right offset=2 y=1

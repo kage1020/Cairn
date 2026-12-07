@@ -15,7 +15,7 @@ pub fn cargo_bin() -> PathBuf {
 }
 
 /// The number of `.crn` files `examples/` ships; bump it with the next example.
-pub const SHIPPED_EXAMPLES: usize = 17;
+pub const SHIPPED_EXAMPLES: usize = 22;
 
 /// One `struct hut` of walls, which builds cleanly on either edition and writes `hut.nbt` on Java.
 pub const HUT: &str = concat!(
