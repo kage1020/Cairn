@@ -23,13 +23,13 @@
     "@shikijs/engine-javascript": "4.6.0",
     "@shikijs/themes": "4.6.0",
     "astro": "^7.4.13",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "starlight-links-validator": "^0.27.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
