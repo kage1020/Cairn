@@ -1488,11 +1488,12 @@ appear.
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes:
 a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
 character outside printable ASCII (the space to `~`), or a hash whose hex digits are not lower case.
-Every version table spells its labels in printable ASCII. A lock is often received rather than
-written locally, and `cairn info` prints both versions inside one row of its report, where a line
-break would let the lock add a row of its own and a bidirectional control would reorder what the
-row shows. `source_hash` is compared as text, so one spelled in upper case would read as a source
-that changed.
+Every version table spells its labels in printable ASCII, and the registry pack loader refuses a
+table with a label that does not. A lock is often received rather than written locally, and
+`cairn info` prints both versions inside one row of its report, where a line break would let the
+lock add a row of its own and a bidirectional control would reorder what the row shows.
+`source_hash` is compared as text, so one spelled in upper case would read as a source that
+changed.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 
