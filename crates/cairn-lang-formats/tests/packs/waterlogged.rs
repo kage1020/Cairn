@@ -211,3 +211,59 @@ fn a_bedrock_tank_holds_the_water_of_its_waterlogged_blocks_in_the_second_layer(
         );
     }
 }
+
+fn waterlogged_by_default(edition: Edition, version: Option<&str>, id: &str) -> Option<bool> {
+    let state = BlockState::bare(format!("minecraft:{id}"));
+    builtin_pack(edition)
+        .view(version)
+        .waterlogged_by_default(&state)
+}
+
+#[test]
+fn a_java_coral_conduit_or_sea_pickle_is_built_waterlogged_where_its_entry_leaves_the_state_out() {
+    for version in [Some("1.20.4"), Some("26.3"), None] {
+        let at = |id| waterlogged_by_default(Edition::Java, version, id);
+        for id in [
+            "brain_coral",
+            "dead_brain_coral",
+            "tube_coral_fan",
+            "dead_fire_coral_wall_fan",
+            "conduit",
+            "sea_pickle",
+        ] {
+            assert_eq!(at(id), Some(true), "{id} at {version:?}");
+        }
+        for id in ["oak_stairs", "chest", "glass_pane", "oak_door"] {
+            assert_eq!(at(id), Some(false), "{id} at {version:?}");
+        }
+        assert_eq!(at("no_such_block"), None, "{version:?}");
+    }
+    for version in [Some("1.21.60"), None] {
+        let at = |id| waterlogged_by_default(Edition::Bedrock, version, id);
+        assert_eq!(at("dead_brain_coral"), None, "{version:?}");
+    }
+}
+
+/// A coral no water reaches, one a water fill reaches, a stair, and a coral a raw line lays.
+const CORALS: &str = "theme t:\n  slot coral -> @dead_brain_coral\n  slot stair -> @oak_stairs\n\n\
+                      struct s size=4x1\n  fill mat_slot=coral from=0,0,0 to=1,0,0\n  \
+                      fill mat_slot=stair from=2,0,0 to=2,0,0\n  \
+                      raw_block mat=minecraft:dead_brain_coral at=3,0,0\n  \
+                      fill fluid=water from=1,0,0 to=1,0,0\n";
+
+#[test]
+fn a_block_built_waterlogged_by_default_is_written_dry_where_no_water_reaches_it() {
+    let out = lower_source(CORALS, Edition::Java, Some("1.21.4"));
+    assert_eq!(out.diagnostics, []);
+    let array = &out.structures["struct::s"];
+    let row: Vec<String> = (0..4).map(|x| written_at(array, x, 0, 0)).collect();
+    assert_eq!(
+        row,
+        [
+            "minecraft:dead_brain_coral[waterlogged=false]",
+            "minecraft:dead_brain_coral[waterlogged=true]",
+            "minecraft:oak_stairs[]",
+            "minecraft:dead_brain_coral[]",
+        ],
+    );
+}

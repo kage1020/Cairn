@@ -304,6 +304,23 @@ impl TargetRegistry for PackView<'_> {
         said.try_fold(first, agreed)
     }
 
+    fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
+        let wet_at = |version: &str| {
+            let defaults = self.defaults.default_state(version, &state.id)?;
+            Some(
+                defaults
+                    .get(WATER_LAYER_STATE)
+                    .is_some_and(|value| value == "true"),
+            )
+        };
+        if let Some(version) = self.mc_version {
+            return wet_at(version);
+        }
+        let mut said = self.defaults.versions().filter_map(wet_at);
+        let first = said.next()?;
+        said.all(|wet| wet == first).then_some(first)
+    }
+
     fn holds_water(&self, state: &BlockState) -> Option<bool> {
         let (key, filled) = DOUBLE_SLAB;
         let fills_its_cell = self.agreed_of(state, |read| {

@@ -419,6 +419,15 @@ waterloggable. The derived `waterlogged` is resolved state, never intent. A Bedr
 the water of a waterlogged block in the structure's second layer ([Versioning and Editions
 §10.7](/spec/versioning-editions/#107-java--bedrock-portability)).
 
+A block no water fill overlaps stays dry. Java places a coral, a coral fan or wall fan, a `conduit`
+and a `sea_pickle` waterlogged when its palette entry leaves the state out, so lowering writes
+`waterlogged=false` on each block whose state does not write `waterlogged` and whose default state
+at the target, in the registry pack's `defaults` ([Versioning and
+Editions](/spec/versioning-editions/#103-backend--data-tables)), is waterlogged. Unpinned, it does
+so where every version that gives the block a default state agrees. A raw member's block keeps its
+state as written, so one that leaves `waterlogged` out is placed at the target's default, the
+state `cairn import` reads such an entry at.
+
 `water` is the one fluid and `kind=source` the one kind, which a fill with no `kind=` pours too. A
 `fill` that writes both `mat_slot=` and `fluid=`, another fluid or kind, a `from=` or `to=` that is
 missing or not a triple, or a corner outside the struct is `E_INVALID_MEMBER`; a `kind=` on a fill
