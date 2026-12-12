@@ -84,6 +84,23 @@ fn duplicate_id_in_same_body_scope() {
 }
 
 #[test]
+fn a_duplicate_id_holding_a_format_character_is_quoted_as_its_escape() {
+    let src = "struct s size=3x3\n  door id=\"ev\u{202e}il\"\n  door id=\"ev\u{202e}il\"\n";
+    let diags = diagnose(src);
+    assert_eq!(
+        diags
+            .iter()
+            .map(|d| (d.code, slice(src, d), d.primary.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticCode::DuplicateId,
+            "id=\"ev\u{202e}il\"",
+            "`id=ev\\u{202e}il` is declared more than once in this scope",
+        )],
+    );
+}
+
+#[test]
 fn id_in_nested_scope_does_not_clash_with_outer() {
     let src = "struct s size=3x3\n  door id=front\n  level y=0\n    door id=front\n";
     let diags = diagnose(src);

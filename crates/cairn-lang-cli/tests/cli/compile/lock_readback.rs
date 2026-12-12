@@ -589,7 +589,12 @@ fn a_lock_recording_a_no_break_space_quotes_it_as_its_escape() {
     let (run, replaced) = recompile_village_over(|written| {
         with_line(written, "    port: entry\n", &format!("    port: {id}\n"))
     });
-    assert_refused_but_read(&run, &replaced, id, "\\u{a0}");
+    assert_read_despite(
+        &run,
+        &replaced,
+        id,
+        "identifier `a\\u{a0}b` contains forbidden character `\\u{a0}`",
+    );
 }
 
 #[test]

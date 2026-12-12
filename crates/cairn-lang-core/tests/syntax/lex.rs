@@ -656,6 +656,21 @@ mod refusals {
     }
 
     #[test]
+    fn a_format_character_is_named_by_codepoint_alone() {
+        for (source, codepoint) in [
+            ("struct ab\u{202e}dc size=3x3\n", "202E"),
+            ("struct ab\u{200b}dc size=3x3\n", "200B"),
+            ("struct ab\u{2066}dc size=3x3\n", "2066"),
+            ("struct ab\u{ad}dc size=3x3\n", "00AD"),
+        ] {
+            assert_eq!(
+                message(source),
+                format!("unexpected character U+{codepoint}"),
+            );
+        }
+    }
+
+    #[test]
     fn a_visible_unexpected_character_keeps_its_glyph() {
         for (source, glyph, codepoint) in [
             ("struct s size=3x3\n  floor ?=1\n", '?', "003F"),

@@ -6,6 +6,7 @@ use std::fmt;
 use crate::CAIRN_VERSION;
 use crate::diagnostic::DiagnosticNote;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::lines::end_before;
 
 const FIRST_MONTH: u32 = 1;
@@ -127,21 +128,30 @@ impl fmt::Display for LanguageVersionError {
                 "it has an empty component; a version is runs of decimal digits separated by single dots, as in `2026.6`",
             ),
             Self::Component { component } => {
-                write!(f, "`{component}` is not a run of decimal digits")
+                write!(
+                    f,
+                    "`{}` is not a run of decimal digits",
+                    shown_text(component)
+                )
             }
-            Self::Year { component } => write!(f, "the year `{component}` is not four digits"),
+            Self::Year { component } => {
+                write!(f, "the year `{}` is not four digits", shown_text(component))
+            }
             Self::Month { component } => write!(
                 f,
-                "the month `{component}` is not between {FIRST_MONTH} and {LAST_MONTH}",
+                "the month `{}` is not between {FIRST_MONTH} and {LAST_MONTH}",
+                shown_text(component),
             ),
             Self::PatchTooLarge { component } => write!(
                 f,
-                "the patch `{component}` is too large to order (the ceiling is {})",
+                "the patch `{}` is too large to order (the ceiling is {})",
+                shown_text(component),
                 u32::MAX,
             ),
             Self::TrailingTokens(rest) => write!(
                 f,
-                "`{rest}` follows the version; the directive names one version",
+                "`{}` follows the version; the directive names one version",
+                shown_text(rest),
             ),
         }
     }

@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
+use crate::ids::shown_text;
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
@@ -214,7 +215,7 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
             format!("beam `at={dotref}` does not end in `.top`, the top a beam rests on"),
             known
                 .or_else(near)
-                .map(|head| did_you_mean(&format!("at={head}.top"))),
+                .map(|head| did_you_mean(&format!("at={}.top", shown_text(head)))),
         ));
     }
     if let Some(side) = side {
@@ -229,7 +230,7 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
             "beam `at={dotref}`: `{head}` is no wall side, and no `door` or `window` in this body \
              has `id={head}`"
         ),
-        near.map(|near| did_you_mean(&format!("at={near}.top"))),
+        near.map(|near| did_you_mean(&format!("at={}.top", shown_text(near)))),
     ))
 }
 

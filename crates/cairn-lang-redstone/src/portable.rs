@@ -9,6 +9,7 @@ use cairn_lang_core::block_array::{
     TargetRegistry,
 };
 use cairn_lang_core::error::Span;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::intent::{Actuator, IntentModule, Member, SENSOR_HOSTS};
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
@@ -122,7 +123,7 @@ impl Component<'_> {
     /// What this component is called in a finding: its keyword and its `id=`, if it has one.
     fn named(&self) -> String {
         match &self.member.id {
-            Some(id) => format!("the {} `{id}`", self.keyword()),
+            Some(id) => format!("the {} `{}`", self.keyword(), shown_text(id)),
             None => format!("the {}", self.keyword()),
         }
     }

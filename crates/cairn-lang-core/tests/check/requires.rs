@@ -232,6 +232,52 @@ fn trailing_tokens_are_refused() {
 }
 
 #[test]
+fn a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    let letters_and_digits = "A version is dot-separated components of letters and digits, each \
+                              beginning with one, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`";
+    for (header, reason) in [
+        (
+            "@requires version>=1.21 \u{7f}\n",
+            "`\\u{7f}` follows the version; a requirement is one floor".to_owned(),
+        ),
+        (
+            "@requires version>=1.21 a\u{202e}b\n",
+            "`a\\u{202e}b` follows the version; a requirement is one floor".to_owned(),
+        ),
+        (
+            "@requires version>=1.\u{202e}21\n",
+            format!(
+                "version `1.\\u{{202e}}21` has the component `\\u{{202e}}21`, which does not \
+                 begin with a digit. {letters_and_digits}"
+            ),
+        ),
+        (
+            "@requires version>=1..2\u{202e}\n",
+            "version `1..2\\u{202e}` has an empty component; a version is dot-separated \
+             components that each begin with a digit, as in `1.21.4`"
+                .to_owned(),
+        ),
+        (
+            "@requires version>=1.99999999999.\u{202e}\n",
+            "version `1.99999999999.\\u{202e}` has the component `99999999999`, which is \
+             larger than 4294967295"
+                .to_owned(),
+        ),
+        (
+            "@requires version>=1.21-\u{202e}\n",
+            "version `1.21-\\u{202e}` has the pre-release tag `\\u{202e}`, which is not letters \
+             and digits separated by `.` or `-`, as in `1.21.4-rc1` or `26.3-rc-1`"
+                .to_owned(),
+        ),
+    ] {
+        assert_eq!(
+            message(header),
+            format!("`@requires` declares no version floor: {reason}"),
+        );
+    }
+}
+
+#[test]
 fn an_expression_that_is_not_a_version_requirement_is_refused() {
     for header in ["@requires nonsense\n", "@requires 1.21\n"] {
         let text = message(header);

@@ -13,6 +13,7 @@ use crate::saturating_index;
 use cairn_lang_core::ast::{DottedRef, Expr, NamedOperand, SIGNAL_HEAD, Value, ValueKind};
 use cairn_lang_core::check::Severity;
 use cairn_lang_core::error::Span;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::intent::{
     AssertIr, DefIr, IntentModule, LogicBinding, Member, MemberBody, MemberRole, PatchTargetError,
     SiteIr, StructIr, ValueWithSpan, actuator_patch_target,
@@ -621,13 +622,15 @@ fn diag_unresolved_patch(
         } if *unlabelled > 0 => {
             if known.is_empty() {
                 format!(
-                    "Fix: add `id={id}` to the `{keyword}` this patch is meant to bind, or \
+                    "Fix: add `id={}` to the `{keyword}` this patch is meant to bind, or \
                      write `{key}=` on that `{keyword}`'s own line.",
+                    shown_text(id),
                 )
             } else {
                 format!(
-                    "Fix: set `[id=<label>]` to one of the ids listed, or add `id={id}` to \
+                    "Fix: set `[id=<label>]` to one of the ids listed, or add `id={}` to \
                      the `{keyword}` without one that this patch is meant to bind.",
+                    shown_text(id),
                 )
             }
         }
@@ -657,7 +660,7 @@ fn diag_duplicate_binding(
     let keyword = kept.host.role.keyword();
     let named = kept.host.id.as_deref().map_or_else(
         || format!("this `{keyword}`"),
-        |id| format!("`{keyword}` `{id}`"),
+        |id| format!("`{keyword}` `{}`", shown_text(id)),
     );
     let label = scope.label();
     let key = kept.key;

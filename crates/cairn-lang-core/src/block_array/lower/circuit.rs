@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 
 use crate::ast::{SIGNAL_HEAD, Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
+use crate::ids::shown_text;
 use crate::intent::{
     Actuator, Member, PatchTargetError, SENSOR_HOSTS, ValueWithSpan, actuator_patch_target,
     reserved_layers,
@@ -211,7 +212,8 @@ fn patch_target_fix(reason: &PatchTargetError) -> Option<String> {
             unlabelled,
             ..
         } if known.is_empty() && *unlabelled > 0 => Some(format!(
-            "Fix: add `id={id}` to the `{keyword}` this patch is meant to bind."
+            "Fix: add `id={}` to the `{keyword}` this patch is meant to bind.",
+            shown_text(id),
         )),
         _ => None,
     }
