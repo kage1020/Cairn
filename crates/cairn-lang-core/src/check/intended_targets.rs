@@ -9,12 +9,14 @@ use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::IntentModule;
 use crate::resolve::{VersionFloor, declared_version_floors, versions_satisfying};
+use crate::suggest::TokenVocabulary;
 use crate::version::{FloorVerdict, VersionOrder, compare_versions};
 
 use super::VersionTables;
 
-/// [`super::check`]'s findings on `module`, with [`intended_target_findings`] in the editions of
-/// `asked` merged in by span.
+/// [`super::check`]'s findings on `module`, a word bound where a material token belongs answered
+/// from `vocabulary`, with [`intended_target_findings`] in the editions of `asked` merged in by
+/// span.
 #[must_use]
 pub fn check_with_intended_targets(
     module: &Module,
@@ -22,8 +24,9 @@ pub fn check_with_intended_targets(
     edition: Option<Edition>,
     asked: &[Edition],
     tables: &VersionTables<'_>,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Vec<Diagnostic> {
-    let mut combined = super::check(module, ir, edition);
+    let mut combined = super::run_passes(module, ir, edition, Some(vocabulary));
     for finding in intended_target_findings(module, asked, tables) {
         let at = combined.partition_point(|kept| {
             (kept.span.start, kept.span.end) <= (finding.span.start, finding.span.end)

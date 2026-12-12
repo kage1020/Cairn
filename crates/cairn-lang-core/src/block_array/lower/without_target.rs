@@ -7,7 +7,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::IntentModule;
-use crate::resolve::{Resolution, resolve, resolver_findings};
+use crate::resolve::{Resolution, resolve_suggesting, resolver_findings};
 
 use crate::block_array::PALETTE_CAPACITY;
 use crate::block_array::material::{EditionTables, NoTarget};
@@ -31,7 +31,7 @@ pub fn findings_without_target(
     let apart = intent.has_edition_guards() || intent.any_member(&reads_entity_tables);
     let mut shared: Vec<(Vec<Edition>, Resolution)> = Vec::new();
     for edition in editions {
-        let resolution = resolve(intent, Some(edition));
+        let resolution = resolve_suggesting(intent, Some(edition), tables);
         match shared
             .iter_mut()
             .find(|(_, seen)| lowers_alike(seen, &resolution, apart))
@@ -42,7 +42,7 @@ pub fn findings_without_target(
     }
     let unpinned = edition
         .is_none()
-        .then(|| slot_refusal_spans(resolver_findings(intent, None)));
+        .then(|| slot_refusal_spans(resolver_findings(intent, None, None)));
     let lowerings: Vec<(Resolution, Vec<Diagnostic>)> = shared
         .into_iter()
         .map(|(editions, resolution)| {

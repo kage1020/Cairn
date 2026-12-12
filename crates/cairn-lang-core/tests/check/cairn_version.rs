@@ -224,7 +224,7 @@ fn a_module_with_no_cairn_header_is_silent() {
 /// The diagnostic a source that does not parse renders as.
 fn parse_failure(source: &str) -> Diagnostic {
     let err = parse(source).expect_err("the fixture is supposed to be refused");
-    diagnose_parse_failure(source, &LineStarts::new(source), &err)
+    diagnose_parse_failure(source, &LineStarts::new(source), &err, None)
 }
 
 /// Whether the parse failure for `source` carries the version note.

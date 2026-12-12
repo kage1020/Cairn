@@ -2,8 +2,11 @@
 //! separators"), and only the parser refuses a malformed one.
 
 use cairn_lang_core::ast::{Item, Statement, ValueKind};
-use cairn_lang_core::parse;
+use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::suggest::TokenVocabulary;
+use cairn_lang_core::{diagnose_parse_failure, parse};
 
+use crate::common::Vocabulary;
 use crate::{member_args, member_refusal};
 
 fn block_id(id: &str) -> ValueKind {
@@ -141,51 +144,67 @@ fn a_malformed_block_id_is_refused_where_it_goes_wrong() {
     }
 }
 
+/// The refusal of a slot row binding `id`, offering `repair`.
+fn slot_row_refusal(id: &str, repair: &str) -> String {
+    format!(
+        "a slot row binds a canonical token, not the block id `{id}`; {repair}, or place the \
+         block as written with a `raw_block` or `raw_fill`"
+    )
+}
+
+const IN_GENERAL: &str = "write a canonical token, as `@stone`";
+
+/// The `E_PARSE` a slot row binding `id` is refused with, as `vocabulary` answers it.
+fn slot_row_diagnostic(id: &str, vocabulary: Option<&dyn TokenVocabulary>) -> (String, u32) {
+    let source = format!("theme t:\n  slot wall -> {id}\n");
+    let err = parse(&source).expect_err("a slot row binds no block id");
+    let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err, vocabulary);
+    (diagnostic.primary, err.position().col.get())
+}
+
 #[test]
-fn a_slot_row_binding_a_block_id_is_told_to_write_a_canonical_token() {
-    for (target, message) in [
-        (
-            "minecraft:stone",
-            "a slot row binds a canonical token, not the block id `minecraft:stone`; write its \
-             canonical token, `@stone`, or place the block as written with a `raw_block` or \
-             `raw_fill`",
-        ),
+fn a_slot_row_binding_a_block_id_is_offered_the_token_the_vocabulary_names_it_as() {
+    let vocabulary =
+        Vocabulary::of(&["oak_log", "stone"]).mapping(&[("minecraft:brick_block", "bricks")]);
+    for (id, repair) in [
+        ("minecraft:stone", "write its canonical token, `@stone`"),
         (
             "minecraft:oak_log[axis=x]",
-            "a slot row binds a canonical token, not the block id `minecraft:oak_log[axis=x]`; \
-             write its canonical token, `@oak_log[axis=x]`, or place the block as written with a \
-             `raw_block` or `raw_fill`",
+            "write its canonical token, `@oak_log[axis=x]`",
         ),
         (
-            "my_mod:copper_lamp",
-            "a slot row binds a canonical token, not the block id `my_mod:copper_lamp`; write a \
-             canonical token, as `@stone`, or place the block as written with a `raw_block` or \
-             `raw_fill`",
+            "minecraft:brick_block",
+            "write the canonical token of the block it names, `@bricks`",
         ),
         (
-            "true:stone",
-            "a slot row binds a canonical token, not the block id `true:stone`; write a canonical \
-             token, as `@stone`, or place the block as written with a `raw_block` or `raw_fill`",
+            "minecraft:brick_block[a=b]",
+            "write the canonical token of the block it names, `@bricks`",
         ),
-        (
-            "minecraft:true",
-            "a slot row binds a canonical token, not the block id `minecraft:true`; write a \
-             canonical token, as `@stone`, or place the block as written with a `raw_block` or \
-             `raw_fill`",
-        ),
-        (
-            "minecraft:false[a=b]",
-            "a slot row binds a canonical token, not the block id `minecraft:false[a=b]`; write a \
-             canonical token, as `@stone`, or place the block as written with a `raw_block` or \
-             `raw_fill`",
-        ),
+        ("minecraft:darkoak_standing_sign", IN_GENERAL),
+        ("my_mod:stone", IN_GENERAL),
+        ("true:stone", IN_GENERAL),
+        ("minecraft:true", IN_GENERAL),
+        ("minecraft:false[a=b]", IN_GENERAL),
     ] {
-        let source = format!("theme t:\n  slot wall -> {target}\n");
+        assert_eq!(
+            slot_row_diagnostic(id, Some(&vocabulary)),
+            (slot_row_refusal(id, repair), 16),
+            "{id:?}",
+        );
+    }
+}
+
+#[test]
+fn without_a_vocabulary_a_slot_row_binding_a_block_id_is_offered_a_canonical_token_in_general() {
+    for id in ["minecraft:stone", "minecraft:oak_log[axis=x]"] {
+        let expected = (slot_row_refusal(id, IN_GENERAL), 16);
+        assert_eq!(slot_row_diagnostic(id, None), expected, "{id:?}");
+        let source = format!("theme t:\n  slot wall -> {id}\n");
         let err = parse(&source).expect_err("a slot row binds no block id");
         assert_eq!(
             (err.user_message(), err.position().col.get()),
-            (message.to_owned(), 16),
-            "{target:?}",
+            expected,
+            "{id:?}"
         );
     }
 }

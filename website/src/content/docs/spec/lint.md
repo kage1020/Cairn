@@ -1005,10 +1005,14 @@ one in the namespace the line wrote is named. The note reads ``did you mean `X`?
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
 `axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
 target of the edition writes the ID, that target. On a bare word or dotted name,
-`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
-one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
-and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
-pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+`E_UNKNOWN_SLOT_TARGET` names a token from the built-in packs: the canonical blocks some version of
+the Java pack writes and the abstract tokens either pack's catalog maps. It names the value as a
+token when the value, as written or in lower case, is one; otherwise the member form within the cap
+of it when the value is a slot's and one is; otherwise the nearest token within the cap; and
+otherwise nothing, since a token that names no block only trades the finding for an `E_UNKNOWN_ID`.
+So `oak_planks` and `Oak_Planks` are answered with `@oak_planks`, `text_dispaly` with
+`text_display`, and `stne` with `@stone`. The nearest keyword, argument key and block, and the
+nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
 ([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
 there alone, since the source has no literal to correct.
 

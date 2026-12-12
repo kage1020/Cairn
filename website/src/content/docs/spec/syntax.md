@@ -201,7 +201,11 @@ theme binds, and only the `mat=` of a raw member reads one ([Materials and Theme
 takes, touching it, as in `minecraft:light[level=15]`. Like a triple, it is a `key=` value.
 Anywhere else the `:` keeps its own meaning, so the theme rule `slot wall -> minecraft:stone` is
 `E_PARSE`: a theme binds canonical tokens ([Materials and Themes
-§7.2](/spec/materials-themes/#72-canonical-vocabulary)). A space on either side of the `:` is
+§7.2](/spec/materials-themes/#72-canonical-vocabulary)). Its fix offers the id's path, with the
+state literal, when the path is a canonical block some version of the built-in Java pack writes, as
+`@stone` for `minecraft:stone`; otherwise the one canonical block the built-in Bedrock pack writes
+as the id, as `@bricks` for `minecraft:brick_block`; and otherwise a canonical token in general,
+since `@darkoak_standing_sign` would name no block. A space on either side of the `:` is
 `E_PARSE` too, and a key that reads a label, a token or an integer refuses a block id as it refuses
 any value of the wrong kind.
 

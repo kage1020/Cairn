@@ -9,6 +9,7 @@ use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables,
     IdStanding, PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
 };
+use cairn_lang_core::suggest::TokenVocabulary;
 use cairn_lang_core::{
     Diagnostic, DiagnosticCode, Edition, IntentModule, check, lower, parse, resolve,
 };
@@ -287,6 +288,12 @@ pub struct Tables<'a> {
     pub absent: &'a dyn Fn(Edition, &str) -> Option<AbsentEntity>,
 }
 
+impl TokenVocabulary for Tables<'_> {
+    fn tokens(&self) -> &[String] {
+        &[]
+    }
+}
+
 impl EditionTables for Tables<'_> {
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding {
         (self.standing)(edition, id)
@@ -301,7 +308,7 @@ impl EditionTables for Tables<'_> {
     }
 }
 
-/// Tables that declare every id and record no painting and no absent entity.
+/// Tables that declare every id, record no painting and no absent entity, and name no token.
 pub const DECLARED: Tables<'static> = Tables {
     standing: &|_, _| IdStanding::Declared,
     painting: &|_, _| PaintingLookup::Unrecorded,
@@ -573,3 +580,45 @@ pub fn layer(array: &BlockArray, y: u32) -> Vec<String> {
 pub const MIRRORED_SERIES: &str = "mirroring a `repeat=` series is reserved for a later \
     extension; write `sym=false` to cut the series unmirrored, or one `window` line with \
     `sym=true` for each window of it";
+
+/// The material tokens a test's packs name, and the token each block id of another edition maps to.
+pub struct Vocabulary {
+    tokens: Vec<String>,
+    mapped: Vec<(String, String)>,
+}
+
+impl Vocabulary {
+    /// A vocabulary naming each of `tokens`.
+    pub fn of(tokens: &[&str]) -> Self {
+        let mut tokens: Vec<String> = tokens.iter().map(|token| (*token).to_owned()).collect();
+        tokens.sort_unstable();
+        Self {
+            tokens,
+            mapped: Vec::new(),
+        }
+    }
+
+    /// This vocabulary with each `(id, token)` of `mapped` read as the token `id` maps to.
+    #[must_use]
+    pub fn mapping(mut self, mapped: &[(&str, &str)]) -> Self {
+        self.mapped.extend(
+            mapped
+                .iter()
+                .map(|(id, token)| ((*id).to_owned(), (*token).to_owned())),
+        );
+        self
+    }
+}
+
+impl TokenVocabulary for Vocabulary {
+    fn tokens(&self) -> &[String] {
+        &self.tokens
+    }
+
+    fn mapped_token(&self, id: &str) -> Option<String> {
+        self.mapped
+            .iter()
+            .find(|(mapped, _)| mapped == id)
+            .map(|(_, token)| token.clone())
+    }
+}

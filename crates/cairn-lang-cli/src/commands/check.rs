@@ -10,6 +10,7 @@ use cairn_lang_formats::build::check::{Checked, check_source};
 use cairn_lang_formats::build::circuits::CircuitStage;
 use cairn_lang_formats::build::finding::{Finding, render_findings};
 use cairn_lang_formats::build::run_level::{partial_build, unsupported_target};
+use cairn_lang_formats::registry::BuiltinEditions;
 
 use crate::cli::CheckFormat;
 use crate::pipeline::read_source;
@@ -32,7 +33,12 @@ pub(crate) fn run_check(
                 CheckFormat::Text => report_parse_failure(file, &source, &err),
                 CheckFormat::Json => {
                     let lines = LineStarts::new(&source);
-                    let parse_failure = [diagnose_parse_failure(&source, &lines, &err)];
+                    let parse_failure = [diagnose_parse_failure(
+                        &source,
+                        &lines,
+                        &err,
+                        Some(&BuiltinEditions),
+                    )];
                     if let Err(code) = print_json(
                         "diagnostics",
                         &render_findings(&source, &lines, &parse_failure),

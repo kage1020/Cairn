@@ -10,7 +10,9 @@ use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
 use crate::prose::{and_list, selector_text};
-use crate::suggest::{did_you_mean_note, nearest_match};
+use crate::suggest::{
+    TokenVocabulary, did_you_mean_note, named_token, nearest_match, nearest_token,
+};
 
 use super::binding::{
     MEMBER_FORMS, ThemeBinding, TokenKind, classify_token, form_word, member_form,
@@ -93,7 +95,11 @@ pub(super) fn unresolved_slot_diag(
 /// Slot values that are neither material tokens nor member forms, selector binding values that are
 /// not material tokens, and member form arguments the form does not take, in every declared theme,
 /// shadowed ones included; a key its keyword does not bind is `check::arguments`' to report.
-pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<Diagnostic>) {
+pub(super) fn check_slot_targets(
+    themes: &[ThemeBinding],
+    vocabulary: Option<&dyn TokenVocabulary>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     for theme in themes {
         for (slot_name, v) in &theme.slots {
             if let Some(keys) = member_form(&v.value) {
@@ -112,7 +118,12 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                         theme.name,
                     ),
                     v,
-                    meant_value(&v.value, MEMBER_FORMS.iter().map(|(form, _)| *form)).as_deref(),
+                    meant_value(
+                        &v.value,
+                        MEMBER_FORMS.iter().map(|(form, _)| *form),
+                        vocabulary,
+                    )
+                    .as_deref(),
                     format!(
                         "expected a `@canonical_block` or `@abstract.material` value, or the \
                          member form {}, which a `hologram` is built as",
@@ -138,7 +149,7 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                             theme = theme.name,
                         ),
                         v,
-                        meant_value(&v.value, []).as_deref(),
+                        meant_value(&v.value, [], vocabulary).as_deref(),
                         "expected a `@canonical_block` or `@abstract.material` value".to_owned(),
                     ));
                 }
@@ -148,15 +159,24 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
 }
 
 /// What a bare word or dotted name written where a material token belongs most likely meant: the
-/// nearest of `forms`, the member forms that value may take, else the value written as a token;
-/// `None` for a value of another kind.
-fn meant_value<'a>(value: &Value, forms: impl IntoIterator<Item = &'a str>) -> Option<String> {
+/// token `vocabulary` names it as, else the nearest of `forms`, the member forms that value may
+/// take, else the nearest token of `vocabulary`; `None` for a value of another kind.
+fn meant_value<'a>(
+    value: &Value,
+    forms: impl IntoIterator<Item = &'a str>,
+    vocabulary: Option<&dyn TokenVocabulary>,
+) -> Option<String> {
     let word = match &value.kind {
         ValueKind::Ident(word) => word.clone(),
         ValueKind::DotRef(dotted) => dotted.to_string(),
         _ => return None,
     };
-    Some(nearest_match(&word, forms).map_or_else(|| format!("@{word}"), str::to_owned))
+    if let Some(token) = vocabulary.and_then(|vocabulary| named_token(&word, vocabulary)) {
+        return Some(token);
+    }
+    nearest_match(&word, forms)
+        .map(str::to_owned)
+        .or_else(|| nearest_token(&word, vocabulary?))
 }
 
 /// The `E_UNKNOWN_SLOT_TARGET` on `value`, which `primary` says binds no material token, `meant`

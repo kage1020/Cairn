@@ -7,6 +7,7 @@ use cairn_lang_formats::build::check::check_source;
 use cairn_lang_formats::build::circuits::{CircuitStage, synthesized};
 use cairn_lang_formats::build::finding::{Finding, Found};
 use cairn_lang_formats::build::lowering::{Gated, gate_for_target};
+use cairn_lang_formats::registry::BuiltinEditions;
 
 use crate::line_index::LineIndex;
 use crate::pin::{Pin, PinnedTarget};
@@ -25,7 +26,12 @@ pub fn compute_diagnostics(
         Ok(module) => module,
         Err(err) => {
             let lines = LineStarts::new(source);
-            let diagnostic = Found::Core(diagnose_parse_failure(source, &lines, &err));
+            let diagnostic = Found::Core(diagnose_parse_failure(
+                source,
+                &lines,
+                &err,
+                Some(&BuiltinEditions),
+            ));
             return vec![to_lsp_diagnostic(uri, source, &index, &diagnostic)];
         }
     };
