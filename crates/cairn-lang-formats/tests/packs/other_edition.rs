@@ -1,0 +1,221 @@
+//! Another edition's spelling of a block, which `E_UNKNOWN_ID` answers from the Bedrock state map,
+//! and the blocks only Bedrock declares, which the Java pack answers one way or another
+//! (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
+
+use cairn_lang_core::block_array::{BlockState, TargetRegistry};
+use cairn_lang_core::check::DiagnosticData;
+use cairn_lang_core::{DiagnosticCode, Edition};
+use cairn_lang_formats::registry::builtin_pack;
+use indexmap::IndexMap;
+
+use crate::common::{latest, lower_source, supported_versions};
+
+/// Blocks Bedrock 1.26.60 adds from a drop no Java version the pack carries has reached yet.
+const AHEAD_OF_JAVA: [&str; 3] = [
+    "minecraft:disc_press",
+    "minecraft:ice_crystal",
+    "minecraft:icicle",
+];
+
+/// Each finding's code, the source text it points at, its primary message and its notes.
+fn findings<'s>(
+    source: &'s str,
+    edition: Edition,
+    version: &str,
+) -> Vec<(DiagnosticCode, &'s str, String, Vec<String>)> {
+    lower_source(source, edition, Some(version))
+        .diagnostics
+        .into_iter()
+        .map(|d| {
+            let notes = d.notes.into_iter().map(|note| note.message).collect();
+            (d.code, &source[d.span], d.primary, notes)
+        })
+        .collect()
+}
+
+/// A raw block `mat` with stone under it and a wall to its south, which a wall torch facing north
+/// hangs on.
+fn on_a_wall(mat: &str) -> String {
+    format!(
+        "struct wt size=3x3\n  \
+         raw_fill mat=minecraft:stone from=0,0,0 to=2,0,2 origin=imported\n  \
+         raw_fill mat=minecraft:stone from=0,1,2 to=2,1,2 origin=imported\n  \
+         raw_block mat={mat} at=0,1,1 origin=imported\n"
+    )
+}
+
+#[test]
+fn a_java_id_bedrock_writes_under_another_is_answered_with_that_id_and_the_lines_states() {
+    let pack = builtin_pack(Edition::Bedrock);
+    for version in supported_versions(pack) {
+        for (wrote, spelled) in [
+            (
+                "minecraft:redstone_wall_torch[facing=north,lit=false]",
+                "minecraft:unlit_redstone_torch[facing=north,lit=false]",
+            ),
+            // A bare `redstone_torch` is the standing torch, so the answer spells every state.
+            (
+                "minecraft:redstone_wall_torch",
+                "minecraft:redstone_torch[facing=north,lit=true]",
+            ),
+        ] {
+            let source = on_a_wall(wrote);
+            assert_eq!(
+                findings(&source, Edition::Bedrock, version),
+                [(
+                    DiagnosticCode::UnknownId,
+                    wrote,
+                    format!(
+                        "`minecraft:redstone_wall_torch` is not a block in `bedrock {version}`"
+                    ),
+                    vec![format!(
+                        "`bedrock {version}` spells this block `{spelled}`, per the Bedrock state \
+                         map"
+                    )],
+                )],
+                "{wrote} at {version}",
+            );
+            assert_eq!(
+                findings(&on_a_wall(spelled), Edition::Bedrock, version),
+                [],
+                "{spelled} at {version}",
+            );
+        }
+    }
+}
+
+/// Bedrock keeps a bed's colour in its block entity, so no state of `bed` is the black bed alone.
+#[test]
+fn a_block_bedrock_tells_apart_only_in_its_block_entity_is_answered_with_no_spelling() {
+    let pack = builtin_pack(Edition::Bedrock);
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:black_bed at=1,0,1\n";
+    for version in supported_versions(pack) {
+        assert_eq!(
+            findings(source, Edition::Bedrock, version),
+            [(
+                DiagnosticCode::UnknownId,
+                "minecraft:black_bed",
+                format!("`minecraft:black_bed` is not a block in `bedrock {version}`"),
+                vec![format!(
+                    "no block in `bedrock {version}` is near enough to suggest; pick a block this \
+                     target has"
+                )],
+            )],
+            "at {version}",
+        );
+    }
+}
+
+#[test]
+fn a_bedrock_id_is_answered_with_each_java_block_the_state_map_writes_as_it() {
+    let version = latest(Edition::Java);
+    for (wrote, spellings) in [
+        (
+            "minecraft:oak_double_slab",
+            "`minecraft:oak_slab[type=double]`",
+        ),
+        ("minecraft:portal", "`minecraft:nether_portal`"),
+        (
+            "minecraft:unlit_redstone_torch",
+            "`minecraft:redstone_torch[lit=false]`, `minecraft:redstone_wall_torch[lit=false]`",
+        ),
+        // The line's states narrow the blocks to those that take them, and are kept.
+        (
+            "minecraft:unlit_redstone_torch[facing=east]",
+            "`minecraft:redstone_wall_torch[facing=east,lit=false]`",
+        ),
+        (
+            "minecraft:powered_repeater[delay=2,facing=east]",
+            "`minecraft:repeater[delay=2,facing=east,powered=true]`",
+        ),
+    ] {
+        let source = format!("struct s size=3x3\n  raw_block mat={wrote} at=1,0,1\n");
+        let id = wrote.split('[').next().unwrap_or(wrote);
+        assert_eq!(
+            findings(&source, Edition::Java, version),
+            [(
+                DiagnosticCode::UnknownId,
+                wrote,
+                format!("`{id}` is not a block in `java {version}`"),
+                vec![format!(
+                    "`java {version}` spells this block {spellings}, per the Bedrock state map"
+                )],
+            )],
+            "{wrote}",
+        );
+    }
+}
+
+#[test]
+fn a_java_block_the_target_does_not_declare_is_no_answer() {
+    let java = builtin_pack(Edition::Java);
+    let state = BlockState::bare("minecraft:pale_oak_double_slab");
+    assert_eq!(java.view(Some("1.21")).mapped_spellings(&state), []);
+    let mut slab = BlockState::bare("minecraft:pale_oak_slab");
+    slab.properties
+        .insert("type".to_owned(), "double".to_owned());
+    assert_eq!(java.view(Some("1.21.4")).mapped_spellings(&state), [slab]);
+}
+
+#[test]
+fn every_block_only_bedrock_declares_is_answered_at_the_newest_java_target() {
+    let java = builtin_pack(Edition::Java);
+    let view = java.view(Some(latest(Edition::Java)));
+    let mut unanswered: Vec<&str> = builtin_pack(Edition::Bedrock)
+        .blocks()
+        .declared_ids()
+        .filter(|id| java.blocks().declared_by_some_version(id) == Some(false))
+        .filter(|id| {
+            view.mapped_spellings(&BlockState::bare(*id)).is_empty()
+                && view.aliases_for(id).is_empty()
+                && view.absent_concept(id).is_none()
+        })
+        .collect();
+    unanswered.sort_unstable();
+    unanswered.dedup();
+    assert_eq!(unanswered, AHEAD_OF_JAVA);
+}
+
+/// The state maps of 1.21.40 and 1.21.60 write Java's unstable TNT as `underwater_tnt`, a product
+/// of Bedrock's Education chemistry, which Java has no counterpart for.
+#[test]
+fn a_block_java_lists_as_absent_is_answered_with_its_reason_though_a_state_map_pairs_it() {
+    let maps = builtin_pack(Edition::Bedrock)
+        .states()
+        .expect("the Bedrock pack carries state maps");
+    let mut unstable = BlockState::bare("minecraft:tnt");
+    unstable
+        .properties
+        .insert("unstable".to_owned(), "true".to_owned());
+    assert_eq!(
+        maps.written_as("minecraft:underwater_tnt", &IndexMap::new()),
+        [unstable],
+    );
+    let version = latest(Edition::Java);
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:underwater_tnt at=1,0,1\n";
+    let refused = lower_source(source, Edition::Java, Some(version));
+    let payloads: Vec<_> = refused
+        .diagnostics
+        .iter()
+        .map(|d| (d.code, d.notes.len(), d.data.clone()))
+        .collect();
+    assert_eq!(
+        payloads,
+        [(
+            DiagnosticCode::UnknownId,
+            1,
+            Some(DiagnosticData::UnknownId {
+                id: "minecraft:underwater_tnt".to_owned(),
+                registry: format!("java {version}"),
+                origin: "authored".to_owned(),
+                token: None,
+                suggestion: None,
+                aliases: Vec::new(),
+                mapped: Vec::new(),
+                since: None,
+                until: None,
+                declared_by: Some("bedrock".to_owned()),
+            }),
+        )],
+    );
+}

@@ -17,7 +17,7 @@ use crate::block_array::material::{PaintingLookup, is_stand_in};
 use crate::block_array::{Bbox, BlockState, Compass, Entity, EntityData, PaletteIndex};
 
 use super::canvas::{Canvas, MemberCanvas};
-use super::constraints::{Grid, Surroundings, note, written};
+use super::constraints::{Grid, Surroundings, note};
 use super::entity::{
     EVERY_FACE, Hold, Placed, hanging_point, item_of, nbt_of, place, place_one, report_unread,
 };
@@ -421,7 +421,7 @@ fn diag_frame_cell_taken(
     let (holds, (by, said), fix) = match *taker {
         Taker::Block(state, by) => {
             // Only a target's pack names the block a stand-in becomes.
-            let block = (!is_stand_in(state)).then(|| format!("`{}`", written(state)));
+            let block = (!is_stand_in(state)).then(|| format!("`{}`", state.literal()));
             let block = block.as_deref().unwrap_or("a block");
             (
                 format!("a cell that holds {block}"),

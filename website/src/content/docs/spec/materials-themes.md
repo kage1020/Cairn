@@ -259,8 +259,9 @@ target's registry pack tables answer the token first, in this order:
    blocks cannot tell them apart and `@black_bed` stays `E_UNKNOWN_ID` there.
 
 A token none of them answers is `E_UNKNOWN_ID`, with a note naming the target's spelling from the
-pack's `aliases` where it has one: `@stonebrick` on Bedrock 1.21.60 is answered with the four blocks
-1.21.40 split it into, since choosing one would be the silent substitution [Versioning and Editions
+Bedrock state map or the pack's `aliases` where either has one: `@stonebrick` on Bedrock 1.21.60 is
+answered with the four blocks 1.21.40 split it into, since choosing one would be the silent
+substitution [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference) forbids. With no
 target pinned, a token some targetable version writes under another spelling lowers as itself, so
 the range-wide passes of `cairn check` and `cairn info`, and the language server, neither refuse

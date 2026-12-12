@@ -437,9 +437,10 @@ distance search over the same table: `oak_plank` is answered with `oak_planks`. 
 a typo. Java spells Bedrock's `light_block_5` as `light`, eight edits away, and no threshold that
 keeps the typo finder honest will ever connect the two. A rename the target's tables follow is
 written rather than refused; the rest, such as another edition's spelling or a split no one spelling
-succeeds, are answered from the registry pack's `aliases` component instead, and only where the pack
-has a row; where it does not, and no other target of the edition writes the ID, the message says
-it has no candidate rather than offering the nearest unrelated block.
+succeeds, are answered from the Bedrock state map or the registry pack's `aliases` component
+instead, and only where one of them pairs the ID with a block; where neither does, and no other
+target of the edition writes the ID, the message says it has no candidate rather than offering the
+nearest unrelated block.
 
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
 across one edition's own range, including the several IDs one old spelling split into.
@@ -455,6 +456,25 @@ and Bedrock 1.21.40 → 1.21.0 (`skeleton_skull` → `skull`) alike, and what wr
 under the pinned target's spelling. An answer is the closed set §10.4 asks for, never a pick from
 it: `@stonebrick` on Bedrock 1.21.60 is answered with the four blocks 1.21.40 split it into, because
 choosing one would be the silent substitution this section forbids.
+
+Another edition's spelling of a block's states needs no row, since the Bedrock state map
+([§10.3](#103-backend--data-tables)) already pairs each Java block with the Bedrock ID it writes
+each of its states as, and the map answers before the rows do. On Bedrock, a Java ID the pinned
+version does not declare is answered with the Bedrock ID that version writes the line's states as,
+spelled with them: `raw_block mat=minecraft:redstone_wall_torch[facing=north,lit=false]` is
+answered with `minecraft:unlit_redstone_torch[facing=north,lit=false]`. Where those states would
+read as another block under that ID, the answer spells every state of the block, so a bare
+`minecraft:redstone_wall_torch` is answered with `minecraft:redstone_torch[facing=north,lit=true]`,
+since a bare `redstone_torch` is the standing torch. A block no state of its Bedrock ID tells apart,
+such as a bed, whose colour Bedrock keeps in its block entity, gets no answer from the map. On Java,
+a Bedrock ID is answered with each Java block the target declares that a Bedrock version's map
+writes as it, keeping those that take the line's states where any does, spelled with the states that
+pick that ID among the block's Bedrock forms and with those of the line's states it takes:
+`minecraft:oak_double_slab` is answered with `minecraft:oak_slab[type=double]`, and
+`minecraft:unlit_redstone_torch` with `minecraft:redstone_torch[lit=false]` and
+`minecraft:redstone_wall_torch[lit=false]`. Java reads the map of the Bedrock pack Cairn ships. The
+map's answer stands in the note in place of an alias row's, which names the same block without its
+states, and, like it, leaves no room for a distance guess.
 
 The third kind is a real block at the wrong version: one a later release adds, or one a later
 release drops. A version **writes** an ID when its table declares the ID and, on Bedrock, its state
@@ -1020,18 +1040,22 @@ The first is a question about IDs and the second about states. Only the second c
 `degraded`: a block that does not exist has nothing to lose detail from.
 
 Because two different repairs hide behind one figure, each counted entry is named on stderr with its
-reason. The ID case is answered by the two halves `E_UNKNOWN_ID` gives an ID no other version of the
-edition declares: the `aliases` component where it has a row, so an entry this edition has under
-another name is reported as that name rather than as a dead end (`standing_sign` on Java is
-`oak_sign`), and a `did you mean` where it has none. They are alternatives, not a sequence: a row is
-the pack's word about which block this is, and printing a distance guess beside it would ask the
-reader to choose between them. An entry the edition's `absent` component lists is answered with that
-row's reason instead, and neither half runs: the block is the other edition's, so the repair is a
-block this edition has or a build for the other ([§10.7](#a-block-only-the-other-edition-has)). Its
-JSON `reason` is `no_counterpart`, with the sentence as `detail`. The alias question is asked of the
-edition here too: a spelling *some* supported version declares is an answer, where a pinned build
-would keep only its own version's. `--format json` carries them as
-`edition_portability[].unsupported_entries`, one element per unit of the count, in palette order.
+reason. The ID case is answered as `E_UNKNOWN_ID` answers an ID no other version of the edition
+declares: the Bedrock state map where it pairs the ID with a block, so an entry this edition writes
+under another ID is reported as that ID with its states (`unlit_redstone_torch` on Java is
+`redstone_torch[lit=false]` or `redstone_wall_torch[lit=false]`), else the `aliases` component where
+it has a row, so an entry this edition has under another name is reported as that name rather than
+as a dead end, and a `did you mean` where neither has one. They are alternatives, not a sequence: a
+pairing or a row is the pack's word about which block this is, and printing a distance guess beside
+it would ask the reader to choose between them. An entry the edition's `absent` component lists is
+answered with that row's reason instead, and none of them runs: the block is the other edition's, so
+the repair is a block this edition has or a build for the other
+([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is `no_counterpart`, with the
+sentence as `detail`. Both questions are asked of the edition here too: a block or spelling *some*
+supported version declares is an answer, where a pinned build would keep only its own version's, and
+on Bedrock the answer is the newest version's whose map has one. `--format json` carries them as
+`edition_portability[].unsupported_entries`, one element per unit of the count, in palette order,
+the state map's answers as `mapped` beside `aliases` and `suggestion`.
 
 Both questions are asked of the *edition* rather than of a version, because this row reports across
 a whole compatible range. An ID valid for only part of that range is therefore not `unsupported`, as
@@ -1576,14 +1600,15 @@ and game-behaviour differences are not absorbed.** The cases that cannot be:
 ### A block only the other edition has
 
 Some blocks of one edition have no counterpart in the other under any ID: Bedrock's world-building
-blocks (`allow`, `deny`, `border_block`), its Education Edition blocks and chemistry, and its
-item-frame blocks, which Java places only as entities, and Java's test-framework blocks
-(`test_block`, `test_instance_block`). They are not renames, which `aliases` answers where it has a
-row ([§10.4](#which-registry-an-unknown-id-is-unknown-to)), and the block tables cannot tell them
-from one: Java's `snow_block` is Bedrock's `snow`, and Java's `comparator` is Bedrock's
-`powered_comparator` and `unpowered_comparator`, so a diff of the two tables would call each of
-them absent. Each pack therefore lists the other edition's blocks it lacks by hand, in an `absent`
-component, each row with the sentence a diagnostic prints for it:
+blocks (`allow`, `deny`, `border_block`), its Education Edition blocks and chemistry, its
+item-frame blocks, which Java places only as entities, its technical placeholders (`info_update`,
+`unknown`) and the unused variants it keeps as blocks of their own (`deprecated_anvil`), and Java's
+test-framework blocks (`test_block`, `test_instance_block`). They are not renames, which the
+Bedrock state map or `aliases` answers ([§10.4](#which-registry-an-unknown-id-is-unknown-to)), and
+the block tables cannot tell them from one: Java's `snow_block` is Bedrock's `snow`, and Java's
+`comparator` is Bedrock's `powered_comparator` and `unpowered_comparator`, so a diff of the two
+tables would call each of them absent. Each pack therefore lists the other edition's blocks it
+lacks by hand, in an `absent` component, each row with the sentence a diagnostic prints for it:
 
 ```json
 { "ids": ["border_block"],
@@ -1754,15 +1779,15 @@ the block `light_block` and carries the level beside it as a `block_light_level`
 promoted the level into the id, so 1.21.40 and 1.21.60 spell the same block `light_block_0` …
 `light_block_15` and have no id named `light_block` at all. The `aliases` row holding all of those
 spellings together ([§10.4](#104-fail-loud-and-minimum-version-inference)) answers the diagnostic
-and not the source. Its answer is the closed set the pinned target declares: a raw `light` against
-Bedrock 1.21.60 comes back as all sixteen levels. A set of sixteen is not a spelling. Picking one of
-them is the silent substitution that section forbids, so it stays the author's to do. Writing the
-branch for one of the two shapes is doing it, and the floor is what says which shape that is. Being
-scoped, it is inert on the Java build ([§10.4](#a-floor-may-name-its-edition)), which the other
-branch serves. A slot bound to the canonical token `@light[level=15]` needs neither guard nor floor,
-since each version's state map writes it as that version spells the block ([Materials and Themes
-§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)); a raw block is the escape
-hatch from that mapping, so it names one spelling and is checked as written.
+and not the source. Its answer is the closed set the pinned target declares: a raw `light_block`
+against Bedrock 1.21.60 comes back as all sixteen levels. A set of sixteen is not a spelling.
+Picking one of them is the silent substitution that section forbids, so it stays the author's to
+do. Writing the branch for one of the two shapes is doing it, and the floor is what says which shape
+that is. Being scoped, it is inert on the Java build ([§10.4](#a-floor-may-name-its-edition)),
+which the other branch serves. A slot bound to the canonical token `@light[level=15]` needs neither
+guard nor floor, since each version's state map writes it as that version spells the block
+([Materials and Themes §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)); a
+raw block is the escape hatch from that mapping, so it names one spelling and is checked as written.
 
 Leaving the floor off is loud rather than wrong: `light_block_15` against Bedrock 1.21.0 is
 `E_UNKNOWN_ID`, since the check is per version. The floor adds two things. One is a different

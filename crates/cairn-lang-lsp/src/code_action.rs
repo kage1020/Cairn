@@ -79,9 +79,19 @@ fn fixes(
                 origin,
                 suggestion,
                 aliases,
+                mapped,
                 ..
             },
-        ) if origin == "authored" => id_fixes(source, &span, &id, &aliases, suggestion.as_deref()),
+        ) if origin == "authored" => id_fixes(
+            source,
+            &span,
+            &id,
+            &Answers {
+                mapped: &mapped,
+                aliases: &aliases,
+                suggestion: suggestion.as_deref(),
+            },
+        ),
         (
             "E_UNKNOWN_KEYWORD",
             DiagnosticData::UnknownKeyword {
@@ -126,15 +136,20 @@ fn fixes(
     }
 }
 
-/// Each alias of an id the author wrote, preferred when it is the only one, then the nearest
+/// What an `E_UNKNOWN_ID` payload offers in place of the id.
+struct Answers<'a> {
+    /// The blocks the state map pairs with the id, each as a state literal.
+    mapped: &'a [String],
+    /// The ids the alias table gives the same block.
+    aliases: &'a [String],
+    /// The nearest id by spelling.
+    suggestion: Option<&'a str>,
+}
+
+/// Each block the state map pairs with an id the author wrote, replacing the id and its state
+/// literal, else each of its aliases, either preferred when it is the only one, then the nearest
 /// spelling.
-fn id_fixes(
-    source: &str,
-    span: &Span,
-    id: &str,
-    aliases: &[String],
-    suggestion: Option<&str>,
-) -> Vec<Fix> {
+fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<Fix> {
     let Some(written) = written_id(source, span, id) else {
         return Vec::new();
     };
@@ -148,6 +163,21 @@ fn id_fixes(
         }
         .to_owned()
     };
+    let Answers {
+        mapped,
+        aliases,
+        suggestion,
+    } = *answers;
+    let with_literal = with_state_literal(source, span, &written);
+    let mapped_fixes = mapped.iter().map(|block| {
+        let block = spelled(block);
+        Fix {
+            title: format!("Replace `{}` with `{block}`", &source[with_literal.clone()]),
+            change: Change::Replace(with_literal.clone(), block),
+            preferred: mapped.len() == 1,
+        }
+    });
+    let aliases = if mapped.is_empty() { aliases } else { &[] };
     let alias_fixes = aliases.iter().map(|alias| {
         let alias = spelled(alias);
         Fix {
@@ -164,7 +194,20 @@ fn id_fixes(
             preferred: false,
         }
     });
-    alias_fixes.chain(suggestion_fix).collect()
+    mapped_fixes
+        .chain(alias_fixes)
+        .chain(suggestion_fix)
+        .collect()
+}
+
+/// `written`, an id in `span`, with the state literal that follows it to the end of `span`.
+fn with_state_literal(source: &str, span: &Span, written: &Span) -> Span {
+    let rest = &source[written.end..span.end];
+    if rest.starts_with('[') && rest.ends_with(']') {
+        written.start..span.end
+    } else {
+        written.clone()
+    }
 }
 
 /// Where `span`, a value such as `@grass[snowy=false]`, writes `id`: after any `@` and before any

@@ -19,6 +19,8 @@ struct FakeResolver {
     group: Vec<String>,
     /// The ids a later version of the edition, `2.0`, adds.
     later: Vec<String>,
+    /// The one id the Bedrock state map pairs with a block, and that block.
+    mapping: Option<(String, BlockState)>,
 }
 
 impl FakeResolver {
@@ -28,6 +30,7 @@ impl FakeResolver {
             ids: Vec::new(),
             group: Vec::new(),
             later: Vec::new(),
+            mapping: None,
         }
     }
 
@@ -47,6 +50,12 @@ impl FakeResolver {
     /// Declare one alias group, in the order a pack wrote it.
     fn aliasing(mut self, group: &[&str]) -> Self {
         self.group = group.iter().map(|id| (*id).to_owned()).collect();
+        self
+    }
+
+    /// Have the state map pair `id` with `block`.
+    fn mapping(mut self, id: &str, block: BlockState) -> Self {
+        self.mapping = Some((id.to_owned(), block));
         self
     }
 }
@@ -75,6 +84,14 @@ impl TargetRegistry for FakeResolver {
             .iter()
             .filter(|spelling| self.ids.binary_search(spelling).is_ok())
             .cloned()
+            .collect()
+    }
+
+    fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
+        self.mapping
+            .iter()
+            .filter(|(id, _)| *id == state.id)
+            .map(|(_, block)| block.clone())
             .collect()
     }
 
@@ -179,6 +196,7 @@ fn an_authored_id_the_target_lacks_is_refused_with_its_registry_named() {
             origin: IdOrigin::Authored,
             suggestion: Some("minecraft:oak_planks".into()),
             aliases: Vec::new(),
+            mapped: Vec::new(),
             elsewhere: None,
             absent: None,
         })),
@@ -332,7 +350,32 @@ fn an_id_a_later_version_declares_is_answered_with_that_version_rather_than_a_sp
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
             elsewhere: DeclaredElsewhere::new(Edition::Java, None, Some("2.0".into())),
+            absent: None,
+        })),
+    );
+}
+
+#[test]
+fn an_id_the_state_map_pairs_with_a_block_is_answered_with_that_block_rather_than_a_spelling() {
+    // One edit from a declared id, so only the suppression keeps the spelling out.
+    let mut slab = BlockState::bare("minecraft:oak_slab");
+    slab.properties.insert("type".into(), "double".into());
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:oak_double_slat", "minecraft:oak_slab"])
+        .mapping("minecraft:oak_double_slab", slab.clone());
+    let err = resolve_block_state(&token("oak_double_slab"), Some(&registry)).unwrap_err();
+    assert_eq!(
+        err,
+        MaterialDeferred::UnknownId(Box::new(UnknownId {
+            id: "minecraft:oak_double_slab".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: vec![slab],
+            elsewhere: None,
             absent: None,
         })),
     );
@@ -367,6 +410,7 @@ fn a_catalog_mapping_onto_a_missing_id_names_the_token_that_reached_it() {
             },
             suggestion: Some("minecraft:stonebrick".into()),
             aliases: Vec::new(),
+            mapped: Vec::new(),
             elsewhere: None,
             absent: None,
         })),

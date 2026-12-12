@@ -560,6 +560,16 @@ impl BlockState {
             .collect::<Vec<_>>()
             .join(",")
     }
+
+    /// The state as a state literal writes it, such as `minecraft:lantern[hanging=true]`.
+    #[must_use]
+    pub fn literal(&self) -> String {
+        if self.properties.is_empty() {
+            self.id.clone()
+        } else {
+            format!("{}[{}]", self.id, self.properties_text())
+        }
+    }
 }
 
 /// A block entity on the grid: what its block keeps beside its state, which each writer saves in

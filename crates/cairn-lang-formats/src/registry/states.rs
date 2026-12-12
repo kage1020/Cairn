@@ -472,6 +472,74 @@ impl StateMapIndex {
         })
     }
 
+    /// Each Java block some version writes as the Bedrock `id`, newest version first, spelled with
+    /// the states that pick `id` among the block's Bedrock forms and those of `given` its family
+    /// holds; only the blocks whose family takes `given`, unless none does.
+    #[must_use]
+    pub fn written_as(&self, id: &str, given: &IndexMap<String, String>) -> Vec<BlockState> {
+        let mut blocks: Vec<BlockState> = Vec::new();
+        for map in self.by_version.values().rev() {
+            let onto = map.onto.get(id).map_or(&[][..], Vec::as_slice);
+            let taking: Vec<&(String, usize)> = onto
+                .iter()
+                .filter(|(_, at)| self.families[*at].takes(given))
+                .collect();
+            let fitting = if taking.is_empty() {
+                onto.iter().collect()
+            } else {
+                taking
+            };
+            for &(ref java, at) in fitting {
+                if blocks.iter().all(|block| block.id != *java) {
+                    blocks.push(self.picked(map, java, id, at, given));
+                }
+            }
+        }
+        blocks
+    }
+
+    /// The Java block `java`, which `map` writes as `bedrock` through family `at`, spelled with
+    /// each state the family holds at one value that the block's other Bedrock forms hold at
+    /// another, and with those of `given` the family holds.
+    fn picked(
+        &self,
+        map: &VersionMap,
+        java: &str,
+        bedrock: &str,
+        at: usize,
+        given: &IndexMap<String, String>,
+    ) -> BlockState {
+        let family = &self.families[at];
+        let others: Vec<&Family> = map
+            .from
+            .get(java)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter(|(other, _)| other != bedrock)
+            .map(|(_, other)| &self.families[*other])
+            .collect();
+        let mut block = BlockState::bare(java);
+        for (key, held) in &family.java {
+            let picks = match held.as_slice() {
+                [value] => others.iter().any(|other| {
+                    other
+                        .java
+                        .get(key)
+                        .is_some_and(|theirs| theirs.iter().any(|their| their != value))
+                }),
+                _ => false,
+            };
+            let value = match given.get(key) {
+                Some(value) if held.contains(value) => value,
+                _ if picks => &held[0],
+                _ => continue,
+            };
+            block.properties.insert(key.clone(), value.clone());
+        }
+        block.properties.sort_keys();
+        block
+    }
+
     /// Whether some family `map` writes the Java block `java` through holds `key`, at `value`
     /// when one is given.
     fn holds(&self, map: &VersionMap, java: &str, key: &str, value: Option<&str>) -> bool {
@@ -919,6 +987,43 @@ impl<'a> VersionStates<'a> {
             return None;
         }
         self.spelled_apart(state).map(|(_, bedrock)| bedrock)
+    }
+
+    /// The Bedrock block this version writes the Java block `state` names as, spelled with the
+    /// states of `state` where they read back as that block alone and else with its whole state;
+    /// `None` when `state.id` names no such Java block here, or no spelling reads back as it.
+    #[must_use]
+    pub fn spelled_for(&self, state: &BlockState) -> Option<BlockState> {
+        let java = state.id.as_str();
+        if !self.reads_as_java(java) {
+            return None;
+        }
+        let form = self.resolve(state).ok()?;
+        if form.id == java {
+            return None;
+        }
+        let &(_, at) = self
+            .map
+            .from
+            .get(java)?
+            .iter()
+            .find(|(bedrock, _)| *bedrock == form.id)?;
+        let mut whole = self.family(at).defaults.clone();
+        whole.extend(state.properties.iter().map(|(k, v)| (k.clone(), v.clone())));
+        whole.sort_keys();
+        [state.properties.clone(), whole]
+            .into_iter()
+            .map(|properties| BlockState {
+                id: form.id.clone(),
+                properties,
+            })
+            .find(|spelled| {
+                self.java_ids(&spelled.id, &spelled.properties) == [java]
+                    && self.resolve(spelled).is_ok_and(|again| {
+                        (&again.id, &again.states, again.waterlogged)
+                            == (&form.id, &form.states, form.waterlogged)
+                    })
+            })
     }
 
     /// The one Java block mapped onto `state`'s id that has every property `state` names, with

@@ -423,7 +423,7 @@ block-array lowering の指摘で、`struct` や `place` の本体から組み�
 | `E_DUPLICATE_SELECTOR` | `{ "kind": "duplicate_selector", "rebound": ["frame"] }`。この行が先行する行から奪う、割り当て対象のキー。末尾の `=` は含まない。必ず空でない。 |
 | `E_UNKNOWN_KEYWORD` | `{ "kind": "unknown_keyword", "keyword", "suggestion"? }`。書かれたままのキーワードと、その行の本体が取るキーワードのうち最も近いもの (`did you mean` の注記が示すもの)。閾値に収まるものがなければ省略。 |
 | `E_UNKNOWN_ARGUMENT` | `{ "kind": "unknown_argument", "key", "suggestion"? }`。書かれたままのキー (末尾の `=` は含まない) と、その行が取るキーのうち最も近いもの (注記が示すもの)。閾値に収まるものがなければ省略。スパンは引数の値なので、キーは値の `=` の前の語。 |
-| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "since"?, "until"?, "declared_by"? }`。後述。 |
+| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "mapped"?, "since"?, "until"?, "declared_by"? }`。後述。 |
 | `E_PARITY_UNSUPPORTED` | `{ "kind": "parity_unsupported", "id", "registry", "declared_by", "reason" }`。ブロックかエンティティの ID、それを作れないターゲット (`"<edition> <version>"` の形)、それを持つエディション (`java` か `bedrock`)、そしてそれが何で、なぜターゲットのエディションにないのかを述べるパックの文。 |
 | `E_STATE_DOMAIN` | `{ "kind": "state_domain", "id", "key", "value", "registry", "reason", "valid", "origin", "suggestion"?, "valid_at"? }`。後述。 |
 | `E_STATE_UNMAPPED` | `{ "kind": "state_unmapped", "id", "states", "registry" }`。ブロック ID、その `key=value` をカンマでつないだもの、それらの形をステートマップが持たないターゲット (`"<edition> <version>"`)。 |
@@ -444,9 +444,11 @@ block-array lowering の指摘で、`struct` や `place` の本体から組み�
 | `catalog` | レジストリパックがトークンを ID に対応付けた。 | パックの対応付け。 |
 | `builtin` | メンバーの既定値に使う行をパックが持たず、コンパイラ組み込みの ID を使った。 | 行を追加すべきパック。 |
 
-`token` は `catalog` と `builtin` のときに付き、`authored` では省略します。`suggestion` は、タイポの閾値に収まる宣言済みの ID がないときに省略します。そのエディションのほかのバージョンがその ID を宣言しているときも、タイポではないので省略します。リネームはふつうこの閾値の外にあり、置き換え先に綴りが近いリネームが両方を持つのは、そのエディションのどのバージョンもその ID を宣言していないときだけです。
+`token` は `catalog` と `builtin` のときに付き、`authored` では省略します。`suggestion` は、タイポの閾値に収まる宣言済みの ID がないときに省略します。そのエディションのほかのバージョンがその ID を宣言しているときや、Bedrock のステートマップがその ID をブロックと対応付けているときも、タイポではないので省略します。リネームはふつうこの閾値の外にあり、置き換え先に綴りが近いリネームが両方を持つのは、そのエディションのどのバージョンもその ID を宣言していないときだけです。
 
 `aliases` はもう半分にあたり、この 2 つは同じ ID についての別種の主張です。`suggestion` は文字列の距離からの推測ですが、`aliases` は、レジストリパックの `aliases` コンポーネントが「2 つの名前は同じブロックだ」と述べたものなので、クイックフィックスは `aliases` が 1 つだけならそれを確認なしで適用してよく、`suggestion` は適用すべきではありません。中身は、ターゲットがそのブロックについて宣言している ID すべて (閉じた候補集合であって、そこから選んだものではない) をパック自身の順番で並べたもので、パックが 1 つも挙げていなければ省略します。2 つ以上あるのはターゲットがそのブロックを分けたということで、どれを選ぶかは作者が決めることです。表示される注記は先頭のいくつかを並べて残りの数を示し、集合全体はペイロードに入っています。[バージョンとエディション §10.4](/ja/spec/versioning-editions/#104-fail-loud-と最小バージョン推定) を参照してください。
+
+`mapped` は、同じ問いに対する Bedrock のステートマップの答えで、ブロックのステートまで含みます。マップがその ID と対応付けている各ブロックを、ターゲットが ID を宣言しているステートリテラルとして並べたものです。Bedrock での raw の Java の壁付け松明には `minecraft:unlit_redstone_torch[facing=north,lit=false]`、Java での raw の `unlit_redstone_torch` には `minecraft:redstone_torch[lit=false]` と `minecraft:redstone_wall_torch[lit=false]` が入ります。マップがその ID をどのブロックとも対応付けていないときと、ターゲットのパックがもう一方のエディションにしかないブロックとして挙げている ID では省略します。これがあるとき、表示される注記は `aliases` の代わりにこれを名指しますが、ペイロードは `aliases` も持ち続けます ([バージョンとエディション](/ja/spec/versioning-editions/#未知の-id-はどのレジストリに照らして未知なのか))。
 
 `since` と `until` は、その ID を書き出すそのエディションのターゲットのうち固定したものにいちばん近いもので、バージョンのラベルだけを書きます。`since` は後で最初のもの、`until` は前で最後のものです。ターゲットが ID を書き出すとは、その表がその ID を宣言し、Bedrock ではさらにステートマップにその ID の形があることです。どちらもパックが表を持つバージョンなので、`since` は ID を初めて書き出すリリースそのものではなく、その上限です。該当するターゲットをパックが持っていなければそれぞれ省略するので、どのターゲットも書き出さない ID はどちらも持ちません ([バージョンとエディション](/ja/spec/versioning-editions/#未知の-id-はどのレジストリに照らして未知なのか))。
 
@@ -458,7 +460,7 @@ block-array lowering の指摘で、`struct` や `place` の本体から組み�
 
 `W_TRUTH_TABLE_PARTIAL.missing` は、集合そのものではなく **サンプル** です。入力が 20 本なら、組は 100 万通りあります。件数は `missing.len()` ではなく `2^inputs - covered` で求めてください。総数ではなく `inputs` を持つのは、入力リストに文法上の上限がなく、`2^130` を収められる整数型がないためです。
 
-言語サーバーの **クイックフィックス** は、これらのペイロードだけから作り、ほかのものは使いません。`primary` と注記は人が読むための文章です。`authored` の `E_UNKNOWN_ID` は、`aliases` のそれぞれを、それが唯一のエイリアスのときだけ優先する修正として示し、続けて `suggestion` を優先しない修正として示します。`catalog` や `builtin` のものは、直す場所がパックなので何も示しません。`E_UNKNOWN_KEYWORD` と `E_UNKNOWN_ARGUMENT` は `suggestion` を、優先しない修正として示します。`E_VERSION_CAP` は、下限の行で `floor` を `target` まで下げる修正を示し、`cairn.setTarget` コマンドを実行すると表明したクライアントには、それと並べて `valid` の先頭を固定する修正も示します。このコマンドの引数は `edition` とそのバージョンで、クライアントは、まだそのエディションを固定しているときだけバージョンを固定します。修正が書き換えるのはペイロードが名指すテキストだけで、`minecraft:` 名前空間の有無も含めて行の綴りに合わせます。そのため、スパンがもうそのテキストを持たない指摘には、修正を示しません。
+言語サーバーの **クイックフィックス** は、これらのペイロードだけから作り、ほかのものは使いません。`primary` と注記は人が読むための文章です。`authored` の `E_UNKNOWN_ID` は、`mapped` のそれぞれを、ID とその後に書かれたステートリテラルを置き換える修正として示し、`mapped` がなければ `aliases` のそれぞれを、ID だけを置き換える修正として示します。どちらも、それが唯一のときだけ優先する修正にします。続けて `suggestion` を優先しない修正として示します。`catalog` や `builtin` のものは、直す場所がパックなので何も示しません。`E_UNKNOWN_KEYWORD` と `E_UNKNOWN_ARGUMENT` は `suggestion` を、優先しない修正として示します。`E_VERSION_CAP` は、下限の行で `floor` を `target` まで下げる修正を示し、`cairn.setTarget` コマンドを実行すると表明したクライアントには、それと並べて `valid` の先頭を固定する修正も示します。このコマンドの引数は `edition` とそのバージョンで、クライアントは、まだそのエディションを固定しているときだけバージョンを固定します。修正が書き換えるのはペイロードが名指すテキストだけで、`minecraft:` 名前空間の有無も含めて行の綴りに合わせます。そのため、スパンがもうそのテキストを持たない指摘には、修正を示しません。
 
 ## 11.3 エラーと警告の区分
 

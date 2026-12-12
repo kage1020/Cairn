@@ -68,12 +68,15 @@ fn another_editions_spelling_is_answered_with_the_name_the_target_uses() {
     assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
     let stderr = stderr_of(&out);
     assert!(
-        stderr.contains("spells this block `minecraft:light`") && stderr.contains("alias table"),
-        "expected the alias answer, got: {stderr}",
+        stderr.contains(
+            "`java 1.21.4` spells this block `minecraft:light[level=5]`, per the Bedrock state map"
+        ),
+        "expected the state map's answer, got: {stderr}",
     );
     assert!(
-        !stderr.contains("is near enough to suggest"),
-        "the alias answer stands in place of the no-candidate note, got: {stderr}",
+        !stderr.contains("is near enough to suggest") && !stderr.contains("alias table"),
+        "the state map's answer stands in place of the no-candidate and alias notes, got: \
+         {stderr}",
     );
 }
 

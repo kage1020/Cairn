@@ -122,18 +122,27 @@ impl PortabilityCounts {
     }
 }
 
-/// Java's report: as the base edition, every entry its tables declare is portable.
+/// Java's report: as the base edition, every entry its tables declare is portable; an entry they
+/// refute is answered with the Java blocks `bedrock_states`, the Bedrock state maps, write as it.
 #[must_use]
 pub fn portability_for_java(
     ir: &BlockArrayIr,
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
     absent: &AbsentIndex,
+    bedrock_states: Option<&StateMapIndex>,
 ) -> PortabilityReport {
     let mut report = PortabilityReport::default();
     for entry in non_air_entries(ir) {
         if absent_from_edition(blocks, entry) {
-            report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
+            let mapped: Vec<BlockState> = bedrock_states
+                .map_or_else(Vec::new, |maps| {
+                    maps.written_as(&entry.id, &entry.properties)
+                })
+                .into_iter()
+                .filter(|block| declares_with_states(blocks, block))
+                .collect();
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
             continue;
         }
         report.count_portable();
@@ -173,7 +182,18 @@ pub fn portability_for_bedrock(
                 .versions()
                 .any(|version| respelled(version).is_some())
         {
-            report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
+            let mapped: Vec<BlockState> = states
+                .into_iter()
+                .flat_map(|maps| {
+                    let newest_first: Vec<&str> = maps.versions().collect();
+                    newest_first
+                        .into_iter()
+                        .rev()
+                        .filter_map(|version| maps.at(version)?.spelled_for(entry))
+                        .take(1)
+                })
+                .collect();
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
             continue;
         }
         let mut written = false;
@@ -254,12 +274,14 @@ fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
 }
 
 /// The entry for a block the tables refute: the pack's reason when the block is the other
-/// edition's, or else the edition-wide aliases and nearest id `E_UNKNOWN_ID` would offer.
+/// edition's, or else the edition-wide aliases, `mapped` blocks of the state map and nearest id
+/// `E_UNKNOWN_ID` would offer.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
     absent: &AbsentIndex,
     state: &BlockState,
+    mapped: &[BlockState],
 ) -> UnsupportedEntry {
     let reason = match absent.reason_for(&state.id) {
         Some(detail) => UnsupportedReason::NoCounterpart {
@@ -273,6 +295,7 @@ fn absent_entry(
                 .filter(|spelling| blocks.declared_by_some_version(spelling) == Some(true))
                 .cloned()
                 .collect(),
+            mapped: mapped.iter().map(BlockState::literal).collect(),
         },
     };
     UnsupportedEntry {
@@ -324,6 +347,22 @@ fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> 
 /// Whether the tables prove no version has this block; a pack without tables proves nothing.
 fn absent_from_edition(blocks: &BlocksIndex, state: &BlockState) -> bool {
     blocks.declared_by_some_version(&state.id) == Some(false)
+}
+
+/// Whether some version declares `block`'s id and, where it records the id's states, takes its.
+fn declares_with_states(blocks: &BlocksIndex, block: &BlockState) -> bool {
+    blocks.versions().any(|version| {
+        blocks
+            .ids_for(version)
+            .is_some_and(|ids| ids.binary_search(&block.id).is_ok())
+            && blocks.states_of(version, &block.id).is_none_or(|states| {
+                block.properties.iter().all(|(key, value)| {
+                    states
+                        .domain(key)
+                        .is_some_and(|held| held.iter().any(|one| one.to_string() == *value))
+                })
+            })
+    })
 }
 
 fn is_air(state: &BlockState) -> bool {

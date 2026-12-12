@@ -627,9 +627,11 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         origin,
         suggestion,
         aliases,
+        mapped,
         elsewhere,
         absent,
     } = unknown;
+    let mapped: Vec<String> = mapped.iter().map(BlockState::literal).collect();
     let mut notes = Vec::with_capacity(3);
     match origin {
         IdOrigin::Authored => {}
@@ -649,18 +651,23 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     let versions = elsewhere
         .as_ref()
         .map(|elsewhere| version_note(id, registry, origin, elsewhere));
-    // An alias note wins; without one, the version note stands in for the nearest spelling.
-    let candidate = match (aliases.as_slice(), &versions, suggestion) {
+    // The state map's note, which spells the block's states, wins over the alias note; without
+    // either, the version note stands in for the nearest spelling.
+    let candidate = match (mapped.as_slice(), aliases.as_slice(), &versions, suggestion) {
         _ if absent.is_some() => None,
-        ([], Some(_), _) => None,
-        ([], None, None) => Some(format!(
+        ([], [], Some(_), _) => None,
+        ([], [], None, None) => Some(format!(
             "no block in `{registry}` is near enough to suggest; pick a block this target has",
         )),
-        ([], None, Some(candidate)) => Some(format!(
+        ([], [], None, Some(candidate)) => Some(format!(
             "`{registry}` spells the nearest block `{candidate}`"
         )),
-        (spellings, ..) => Some(format!(
+        ([], spellings, ..) => Some(format!(
             "`{registry}` spells this block {}, per the registry pack's alias table",
+            candidate_list(spellings),
+        )),
+        (spellings, ..) => Some(format!(
+            "`{registry}` spells this block {}, per the Bedrock state map",
             candidate_list(spellings),
         )),
     };
@@ -701,6 +708,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
             token: origin.token().map(str::to_owned),
             suggestion: suggestion.clone(),
             aliases: aliases.clone(),
+            mapped,
             since: elsewhere
                 .as_ref()
                 .and_then(|e| e.since().map(str::to_owned)),

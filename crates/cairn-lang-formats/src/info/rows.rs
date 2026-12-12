@@ -316,6 +316,7 @@ fn edition_portability(
             pack.blocks(),
             pack.aliases(),
             pack.absent(),
+            builtin_pack(Edition::Bedrock).states(),
         )),
         Edition::Bedrock => portability_for_bedrock(
             block_ir,
@@ -423,15 +424,22 @@ fn unsupported_reason(reason: &UnsupportedReason) -> String {
         UnsupportedReason::AbsentFromEdition {
             suggestion,
             aliases,
+            mapped,
         } => {
             let absent = "no supported version of this edition declares the block";
-            // Aliases first: the pack's own respelling beats any edit-distance guess.
-            match (aliases.as_slice(), suggestion) {
-                ([], None) => absent.to_owned(),
-                ([], Some(suggestion)) => format!("{absent}; {}", did_you_mean(suggestion)),
-                (spellings, _) => format!(
+            // The state map's spelling, with the block's states, beats the alias row naming the
+            // same block, and either beats an edit-distance guess.
+            match (mapped.as_slice(), aliases.as_slice(), suggestion) {
+                ([], [], None) => absent.to_owned(),
+                ([], [], Some(suggestion)) => format!("{absent}; {}", did_you_mean(suggestion)),
+                ([], spellings, _) => format!(
                     "no supported version of this edition declares that id; it spells the \
                      block {}",
+                    candidate_list(spellings),
+                ),
+                (spellings, ..) => format!(
+                    "no supported version of this edition declares that id; it spells the \
+                     block {}, per the Bedrock state map",
                     candidate_list(spellings),
                 ),
             }
