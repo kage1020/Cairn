@@ -3,7 +3,9 @@
 //! structure's `entities`, each with its point in the structure's coordinates.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{Compass, Entity, EntityData, Face, Item, Profession, Trade};
+use cairn_lang_core::block_array::{
+    AtCell, BlockArray, Compass, Entity, EntityData, Face, Item, Profession, Trade,
+};
 use cairn_lang_nbt::check_bedrock_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
@@ -88,16 +90,17 @@ pub(super) fn frame_block_id(entity: &Entity) -> Option<&'static str> {
     })
 }
 
-/// The entities of `entities` as Bedrock saves them: the frames, then the `entities` list.
+/// The entities of `block_array` as Bedrock saves them: the frames, then the `entities` list.
 pub(super) fn bedrock_entities(
-    entities: &[Entity],
+    block_array: &BlockArray,
 ) -> Result<(Vec<Frame>, Vec<Compound>), BedrockStructureError> {
     let mut frames = Vec::new();
     let mut listed = Vec::new();
-    for entity in entities {
+    for entity in &block_array.entities {
+        let at = block_array.at_cell(entity.block_pos);
         let facing = match &entity.data {
             EntityData::ItemFrame { facing, item } => {
-                frames.push(frame(entity, *facing, item.as_ref())?);
+                frames.push(frame(entity, at, *facing, item.as_ref())?);
                 continue;
             }
             EntityData::Painting { facing, .. }
@@ -108,26 +111,27 @@ pub(super) fn bedrock_entities(
             | EntityData::ItemDisplay { facing, .. }
             | EntityData::Spawn { facing } => *facing,
         };
-        let mut nbt = entity_nbt(entity, facing, listed.len())?;
+        let mut nbt = entity_nbt(entity, at, facing, listed.len())?;
         if let Some(written) = &entity.nbt {
             let tags = compound_of(written).ok_or_else(|| BedrockStructureError::MalformedNbt {
-                pos: entity.block_pos,
+                at,
                 text: written.clone(),
             })?;
             put_over(&mut nbt, tags);
         }
-        check_strings(entity, &nbt)?;
+        check_strings(entity, at, &nbt)?;
         listed.push(nbt);
     }
     Ok((frames, listed))
 }
 
-/// Refuses the first string of `nbt` the NBT encoder could not write.
-fn check_strings(entity: &Entity, nbt: &Compound) -> Result<(), BedrockStructureError> {
+/// Refuses the first string of `nbt`, written for `entity` at `at`, the NBT encoder could not
+/// write.
+fn check_strings(entity: &Entity, at: AtCell, nbt: &Compound) -> Result<(), BedrockStructureError> {
     match first_unencodable(nbt, check_bedrock_string) {
         Some((text, source)) => Err(BedrockStructureError::UnencodableEntity {
             id: entity.id.clone(),
-            pos: entity.block_pos,
+            at,
             text,
             source,
         }),
@@ -137,6 +141,7 @@ fn check_strings(entity: &Entity, nbt: &Compound) -> Result<(), BedrockStructure
 
 fn frame(
     entity: &Entity,
+    at: AtCell,
     facing: Face,
     item: Option<&Item>,
 ) -> Result<Frame, BedrockStructureError> {
@@ -158,18 +163,18 @@ fn frame(
         ),
     );
     if let Some(item) = item {
-        block_entity.insert("Item", Tag::Compound(item_stack(item, entity)?));
+        block_entity.insert("Item", Tag::Compound(item_stack(item, entity, at)?));
     }
     block_entity.insert("ItemRotation", Tag::Float(0.0));
     block_entity.insert("ItemDropChance", Tag::Float(1.0));
     if let Some(written) = &entity.nbt {
         let tags = compound_of(written).ok_or_else(|| BedrockStructureError::MalformedNbt {
-            pos: entity.block_pos,
+            at,
             text: written.clone(),
         })?;
         put_over(&mut block_entity, tags);
     }
-    check_strings(entity, &block_entity)?;
+    check_strings(entity, at, &block_entity)?;
     Ok(Frame {
         entity: entity.id.clone(),
         pos: entity.block_pos,
@@ -179,9 +184,10 @@ fn frame(
     })
 }
 
-/// One entry of `entities` for `entity` facing `facing`, the `index`th the list holds.
+/// One entry of `entities` for `entity` at `at` facing `facing`, the `index`th the list holds.
 fn entity_nbt(
     entity: &Entity,
+    at: AtCell,
     facing: Compass,
     index: usize,
 ) -> Result<Compound, BedrockStructureError> {
@@ -192,7 +198,7 @@ fn entity_nbt(
     {
         return Err(BedrockStructureError::UnmappedEntity {
             id: entity.id.clone(),
-            pos: entity.block_pos,
+            at,
         });
     }
     let identifier = match &entity.data {
@@ -223,7 +229,7 @@ fn entity_nbt(
                 spelling
                     .clone()
                     .ok_or_else(|| BedrockStructureError::UnspelledPainting {
-                        pos: entity.block_pos,
+                        at,
                         variant: variant.clone(),
                     })?;
             nbt.insert("Motive", Tag::String(motive));
@@ -249,7 +255,7 @@ fn entity_nbt(
             if !trades.is_empty() {
                 let recipes = trades
                     .iter()
-                    .map(|trade| offer(trade, tier, entity))
+                    .map(|trade| offer(trade, tier, entity, at))
                     .collect::<Result<Vec<_>, _>>()?;
                 let mut offers = Compound::new();
                 offers.insert("Recipes", Tag::List(List::of_compounds(recipes)));
@@ -322,9 +328,9 @@ fn direction_id(facing: Face) -> i32 {
     }
 }
 
-/// `item`, which `holder` holds or trades, as Bedrock saves an item stack, its enchantment under
-/// `tag.ench` by number.
-fn item_stack(item: &Item, holder: &Entity) -> Result<Compound, BedrockStructureError> {
+/// `item`, which `holder` at `at` holds or trades, as Bedrock saves an item stack, its enchantment
+/// under `tag.ench` by number.
+fn item_stack(item: &Item, holder: &Entity, at: AtCell) -> Result<Compound, BedrockStructureError> {
     let mut stack = Compound::new();
     stack.insert("Name", Tag::String(item.id.clone()));
     stack.insert("Count", Tag::Byte(item.count.as_i8()));
@@ -338,7 +344,7 @@ fn item_stack(item: &Item, holder: &Entity) -> Result<Compound, BedrockStructure
         let Some(&(_, number)) = ENCHANTMENTS.iter().find(|(known, _)| *known == name) else {
             return Err(BedrockStructureError::UnmappedEnchantment {
                 holder: holder.id.clone(),
-                pos: holder.block_pos,
+                at,
                 id: enchantment.id.clone(),
                 known: ENCHANTMENTS.map(|(known, _)| known).join(", "),
             });
@@ -353,13 +359,21 @@ fn item_stack(item: &Item, holder: &Entity) -> Result<Compound, BedrockStructure
     Ok(stack)
 }
 
-/// One of the `Recipes` of `villager` at trade tier `tier`.
-fn offer(trade: &Trade, tier: i32, villager: &Entity) -> Result<Compound, BedrockStructureError> {
+/// One of the `Recipes` of `villager`, at `at`, at trade tier `tier`.
+fn offer(
+    trade: &Trade,
+    tier: i32,
+    villager: &Entity,
+    at: AtCell,
+) -> Result<Compound, BedrockStructureError> {
     let mut offer = Compound::new();
-    offer.insert("buyA", Tag::Compound(item_stack(&trade.buy, villager)?));
+    offer.insert("buyA", Tag::Compound(item_stack(&trade.buy, villager, at)?));
     offer.insert("buyCountA", Tag::Int(i32::from(trade.buy.count.get())));
     offer.insert("buyCountB", Tag::Int(0));
-    offer.insert("sell", Tag::Compound(item_stack(&trade.sell, villager)?));
+    offer.insert(
+        "sell",
+        Tag::Compound(item_stack(&trade.sell, villager, at)?),
+    );
     offer.insert("uses", Tag::Int(0));
     offer.insert("maxUses", Tag::Int(TRADE_USES));
     offer.insert("rewardExp", Tag::Byte(1));

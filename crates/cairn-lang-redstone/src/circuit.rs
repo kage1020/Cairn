@@ -130,11 +130,9 @@ fn laid(
         return Err(compiler_bug(
             layout.region.span.clone(),
             format!(
-                "{scope} a block of the circuit under this struct lies at ({x}, {y}, {z}), outside \
-                 the reservation",
-                x = block.at.x,
-                y = block.at.y,
-                z = block.at.z,
+                "{scope} a block of the circuit under this struct lies at {}, outside the \
+                 reservation",
+                layout.region.named(block.at),
             ),
         ));
     };

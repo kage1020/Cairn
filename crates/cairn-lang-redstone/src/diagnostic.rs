@@ -2,11 +2,10 @@
 //! their own.
 
 use cairn_lang_core::ast::DottedRef;
+use cairn_lang_core::block_array::AtCell;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic, Severity};
 use cairn_lang_core::error::Span;
 use serde::{Serialize, Serializer};
-
-use crate::geometry::Voxel;
 
 /// Stable identifier for a kind of redstone [`Diagnostic`]; its `E_*`/`W_*` string is the contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -219,15 +218,10 @@ pub(crate) fn compiler_bug(span: Span, primary: String) -> Diagnostic {
 
 /// The finding of `scope`'s circuit, under the `circuit` line `span`, with a part at `at` where
 /// none fits.
-pub(crate) fn overlapping(scope: &str, span: Span, at: Voxel) -> Diagnostic {
+pub(crate) fn overlapping(scope: &str, span: Span, at: AtCell) -> Diagnostic {
     compiler_bug(
         span,
-        format!(
-            "{scope} the circuit under this struct has a part at ({x}, {y}, {z}) where none fits",
-            x = at.x,
-            y = at.y,
-            z = at.z,
-        ),
+        format!("{scope} the circuit under this struct has a part at {at} where none fits"),
     )
 }
 

@@ -305,11 +305,8 @@ fn a_wire_laid_over_another_part_is_refused_as_a_compiler_bug_naming_where() {
         [error_with_footer(
             DiagnosticCode::RouteCongestion,
             span,
-            format!(
-                "struct=pass: the circuit under this struct has a part at ({}, {}, {}) where none \
-                 fits",
-                torch.x, torch.y, torch.z,
-            ),
+            "struct=pass: the circuit under this struct has a part at 20,-1,5 where none fits"
+                .to_owned(),
             "Fix: report this as a compiler bug, with the struct; meanwhile widen the struct's \
              `size=WxH` so the circuit is laid differently",
         )]

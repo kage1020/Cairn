@@ -38,6 +38,7 @@ fn hut() -> BlockArrayIr {
             nbt: None,
         }],
         source_scope: KEY.to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let floor = ResolvedMember {
@@ -235,6 +236,24 @@ fn a_circuit_raises_every_member_geometry_over_the_layers_it_reserves() {
                 host_face: None,
             },
         ],
+    );
+}
+
+#[test]
+fn a_circuit_names_its_cells_below_the_base_plane_and_leaves_the_bodys_cells_named_alike() {
+    let mut ir = hut();
+    ir.structures[KEY].at_origin = (1, 0, 1);
+    assert_eq!(ir.attach_circuit(KEY, 2, &circuit(), 10..20, None), Ok(()));
+    let array = &ir.structures[KEY];
+    let named = |cell| array.at_cell(cell).to_string();
+    assert_eq!(
+        [
+            named((1, 0, 0)),
+            named((0, 1, 1)),
+            named((1, 2, 1)),
+            named((0, 3, 0))
+        ],
+        ["0,-2,-1", "-1,-1,0", "0,0,0", "-1,1,-1"],
     );
 }
 

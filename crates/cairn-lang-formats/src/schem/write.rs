@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState};
+use cairn_lang_core::block_array::{AtCell, BlockArray, BlockArrayIr, BlockState};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{CompoundStream, NbtIoError, check_java_string, stream_java_uncompressed};
 use thiserror::Error;
@@ -127,10 +127,10 @@ pub enum SchemError {
     },
     /// A block entity with no string `id` to write as its `Id`: a `raw_block` `nbt=` compound
     /// that writes none, or writes one of another type.
-    #[error("the block entity at {pos:?} has no string `id`, which a `.schem` file names it by")]
+    #[error("the block entity at {at} has no string `id`, which a `.schem` file names it by")]
     BlockEntityWithoutId {
-        /// The block entity's voxel.
-        pos: (u32, u32, u32),
+        /// The block entity's cell, as an `at=` in its body writes it.
+        at: AtCell,
     },
 }
 
@@ -172,7 +172,9 @@ pub fn prepare_schem<'a>(
         .into_iter()
         .find(|(_, nbt)| !matches!(nbt.entries.get("id"), Some(Tag::String(_))))
     {
-        return Err(SchemError::BlockEntityWithoutId { pos });
+        return Err(SchemError::BlockEntityWithoutId {
+            at: block_array.at_cell(pos),
+        });
     }
     check_java_string(&file.stem).map_err(|source| SchemError::UnencodableName {
         name: file.stem.clone(),

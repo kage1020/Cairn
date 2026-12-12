@@ -112,7 +112,7 @@ fn legalize(
 ) -> Result<CircuitLayout, Diagnostic> {
     let span = || layout.region.span.clone();
     if let Err(Collision { at }) = Grid::of(layout) {
-        return Err(overlapping(scope, span(), at));
+        return Err(overlapping(scope, span(), layout.region.named(at)));
     }
     let (Some(Built { parts, .. }), Some(sim)) = (built(layout), rest(layout)) else {
         return Err(compiler_bug(

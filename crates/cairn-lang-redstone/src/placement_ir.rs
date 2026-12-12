@@ -4,7 +4,7 @@
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::ast::DottedRef;
-use cairn_lang_core::block_array::{BlockState, Face};
+use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Face};
 use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::{CircuitRegion, MemberAddress};
 use indexmap::IndexMap;
@@ -69,6 +69,9 @@ pub struct Reservation {
     pub width: u32,
     /// The built struct's extent along `z`.
     pub depth: u32,
+    /// The cell of the built struct's array an `at=0,0,0` in its body names.
+    #[serde(skip)]
+    pub(crate) at_origin: (u32, u32, u32),
     /// The `circuit` line.
     #[serde(skip)]
     pub span: Span,
@@ -78,12 +81,12 @@ pub struct Reservation {
 }
 
 impl Reservation {
-    /// The reservation `line` makes under a struct `width` by `depth`.
+    /// The reservation `line` makes under the struct built as `array`.
     ///
     /// # Panics
     ///
     /// On a `line` whose `void` is 0, which lowering refuses.
-    pub(crate) fn new(line: &CircuitRegion, width: u32, depth: u32) -> Self {
+    pub(crate) fn new(line: &CircuitRegion, array: &BlockArray) -> Self {
         assert!(
             line.void > 0,
             "a `circuit` line reserves at least one layer"
@@ -92,8 +95,9 @@ impl Reservation {
             label: line.label.clone(),
             void: line.void,
             layers: line.void.min(MAX_CIRCUIT_LAYERS),
-            width,
-            depth,
+            width: array.dims.x,
+            depth: array.dims.z,
+            at_origin: array.at_origin,
             span: line.span.clone(),
             address: line.address.clone(),
         }
@@ -121,6 +125,19 @@ impl Reservation {
     #[must_use]
     pub const fn under(&self) -> u32 {
         self.void.saturating_sub(self.layers)
+    }
+
+    /// `voxel` as an `at=` in the struct's body writes it, its top layer at `y = -1`.
+    #[must_use]
+    pub fn named(&self, voxel: Voxel) -> AtCell {
+        AtCell::from_origin(
+            (
+                i64::from(voxel.x),
+                i64::from(voxel.y) - i64::from(self.layers),
+                i64::from(voxel.z),
+            ),
+            self.at_origin,
+        )
     }
 
     /// Whether `voxel` lies in the circuit's layers.
@@ -352,5 +369,29 @@ impl ScopedCircuitLayout {
     pub fn push(&mut self, kind: ScopeKind, name: String, ir: CircuitLayout) {
         self.scopes
             .push(ScopedCircuitLayoutEntry { kind, name, ir });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_circuit_voxel_is_named_below_the_base_plane_in_from_the_overhang() {
+        let region = Reservation {
+            label: "floor".to_owned(),
+            void: 8,
+            layers: MAX_CIRCUIT_LAYERS,
+            width: 9,
+            depth: 7,
+            at_origin: (1, 0, 1),
+            span: 0..0,
+            address: None,
+        };
+        let named = |x, y, z| region.named(Voxel::new(x, y, z)).to_string();
+        assert_eq!(
+            [named(1, 4, 1), named(0, 0, 6), named(8, 4, 0)],
+            ["0,-1,0", "-1,-5,5", "7,-1,-1"],
+        );
     }
 }

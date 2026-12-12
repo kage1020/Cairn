@@ -39,7 +39,8 @@ pub fn verify_latency(legalized: &ScopedCircuitLayout, module: &IntentModule) ->
         let grid = match Grid::of(&entry.ir) {
             Ok(grid) => grid,
             Err(Collision { at }) => {
-                diagnostics.push(overlapping(&scope, entry.ir.region.span.clone(), at));
+                let region = &entry.ir.region;
+                diagnostics.push(overlapping(&scope, region.span.clone(), region.named(at)));
                 continue;
             }
         };

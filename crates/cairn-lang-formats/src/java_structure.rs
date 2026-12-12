@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use cairn_lang_core::block_array::{
-    BlockArray, BlockEntityData, BlockState, Dims, SIGN_FACE_LINES, SignText,
+    AtCell, BlockArray, BlockEntityData, BlockState, Dims, SIGN_FACE_LINES, SignText,
 };
 pub use cairn_lang_nbt::Compound;
 use cairn_lang_nbt::tag::{List, Tag};
@@ -106,14 +106,14 @@ pub enum JavaStructureError {
     },
     /// A line of sign text the NBT encoder cannot write.
     #[error(
-        "the sign at {pos:?} has the line `{}`{}, which cannot be written as NBT: {source}. Fix: \
+        "the sign at {at} has the line `{}`{}, which cannot be written as NBT: {source}. Fix: \
          shorten the sign's text",
         excerpt(text),
         if *saved_as_json { ", saved as a JSON string with its quotes and escapes" } else { "" }
     )]
     UnencodableSignText {
-        /// The sign's voxel.
-        pos: (u32, u32, u32),
+        /// The sign's cell, as an `at=` in its body writes it.
+        at: AtCell,
         /// The line.
         text: String,
         /// Whether the target saves the line as a JSON string, which the encoder measured.
@@ -123,25 +123,25 @@ pub enum JavaStructureError {
     },
     /// A string of an entity, its text or one its `nbt=` writes, the NBT encoder cannot write.
     #[error(
-        "the `{id}` at {pos:?} holds the string `{}`, which cannot be written as NBT: {source}. \
+        "the `{id}` at {at} holds the string `{}`, which cannot be written as NBT: {source}. \
          Fix: shorten that string",
         excerpt(text)
     )]
     UnencodableEntity {
         /// The entity's id.
         id: String,
-        /// The entity's cell.
-        pos: (u32, u32, u32),
+        /// The entity's cell, as an `at=` in its body writes it.
+        at: AtCell,
         /// The string.
         text: String,
         /// The encoder's refusal.
         source: NbtIoError,
     },
     /// An `nbt={...}` compound the lexer would refuse, reachable only through the public fields.
-    #[error("the `nbt=` compound at {pos:?}, `{text}`, is not one an `nbt=` value holds")]
+    #[error("the `nbt=` compound at {at}, `{text}`, is not one an `nbt=` value holds")]
     MalformedNbt {
-        /// The cell of the entity or block entity it fills.
-        pos: (u32, u32, u32),
+        /// The cell of the entity or block entity it fills, as an `at=` in its body writes it.
+        at: AtCell,
         /// The compound's text.
         text: String,
     },
@@ -241,7 +241,7 @@ pub fn prepare_structure<'a>(
         for line in front.lines().iter().chain(back.lines()) {
             check_java_string(&text_component(line, target.data_version)).map_err(|source| {
                 JavaStructureError::UnencodableSignText {
-                    pos: entity.pos,
+                    at: block_array.at_cell(entity.pos),
                     text: line.clone(),
                     saved_as_json: target.data_version < TEXT_COMPONENTS_FROM,
                     source,
@@ -250,7 +250,7 @@ pub fn prepare_structure<'a>(
         }
     }
     let block_entities = block_entities_at(block_array, target.data_version)?;
-    let entities = entities::entities_list(&block_array.entities, target.data_version)?;
+    let entities = entities::entities_list(block_array, target.data_version)?;
     if !fits_list_limit(entities.len()) {
         return Err(JavaStructureError::ListTooLong {
             list: "entities",
@@ -502,7 +502,8 @@ fn block_entities_at(
         if last[&entity.pos] != at {
             continue;
         }
-        if let Some(nbt) = entity_nbt(&entity.data, entity.pos, data_version)? {
+        if let Some(nbt) = entity_nbt(&entity.data, block_array.at_cell(entity.pos), data_version)?
+        {
             found.insert(entity.pos, nbt);
         }
     }
@@ -546,11 +547,12 @@ pub(crate) fn java_entity_id(data: &BlockEntityData) -> &str {
 /// 1.21.5's.
 const TEXT_COMPONENTS_FROM: i32 = 4325;
 
-/// A block entity as the game saves one in a structure's `blocks`, without the position its block
-/// entry already gives; `None` for one whose block holds all of it, as a bed's id names its colour.
+/// A block entity at `at` as the game saves one in a structure's `blocks`, without the position its
+/// block entry already gives; `None` for one whose block holds all of it, as a bed's id names its
+/// colour.
 fn entity_nbt(
     data: &BlockEntityData,
-    pos: (u32, u32, u32),
+    at: AtCell,
     data_version: i32,
 ) -> Result<Option<Compound>, JavaStructureError> {
     let mut nbt = Compound::new();
@@ -570,13 +572,13 @@ fn entity_nbt(
         BlockEntityData::Bed { .. } => return Ok(None),
         BlockEntityData::Nbt { compound } => {
             nbt = compound_of(compound).ok_or_else(|| JavaStructureError::MalformedNbt {
-                pos,
+                at,
                 text: compound.clone(),
             })?;
             if let Some((text, source)) = first_unencodable(&nbt, check_java_string) {
                 return Err(JavaStructureError::UnencodableEntity {
                     id: "raw_block".to_owned(),
-                    pos,
+                    at,
                     text,
                     source,
                 });

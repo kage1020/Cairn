@@ -22,12 +22,10 @@ pub(super) type Cell = (u32, u32, u32);
 /// The ways water flows out of the cell holding it.
 const FLOWS: [Face; 5] = [Face::Down, Face::North, Face::East, Face::South, Face::West];
 
-/// One lowered body the checks read: its members, its array, and where its interior starts along
-/// x and z.
+/// One lowered body the checks read: its members and its array.
 pub(super) struct Built<'a> {
     pub(super) members: &'a [ResolvedMember],
     pub(super) array: &'a BlockArray,
-    pub(super) overhang: u32,
 }
 
 /// The findings of every check `registry`'s catalog asks of the blocks of `built`.
@@ -35,10 +33,7 @@ pub(super) fn constraint_findings(
     built: &Built<'_>,
     registry: &dyn TargetRegistry,
 ) -> Vec<Diagnostic> {
-    let grid = Grid {
-        array: built.array,
-        overhang: built.overhang,
-    };
+    let grid = Grid { array: built.array };
     built
         .members
         .iter()
@@ -94,10 +89,9 @@ fn neighbour<'a>(
     Some((next, state, contents))
 }
 
-/// A lowered array, and where its interior starts.
+/// A lowered array.
 pub(super) struct Grid<'a> {
     pub(super) array: &'a BlockArray,
-    pub(super) overhang: u32,
 }
 
 impl Surroundings for Grid<'_> {
@@ -106,20 +100,9 @@ impl Surroundings for Grid<'_> {
         Some(&self.array.palette.entries[usize::from(slot.0)])
     }
 
-    /// `cell` as a member's `at=` names it, counted from the interior's corner.
     fn named(&self, cell: Cell) -> String {
-        at_text(
-            (i64::from(cell.0), i64::from(cell.1), i64::from(cell.2)),
-            self.overhang,
-        )
+        self.array.at_cell(cell).to_string()
     }
-}
-
-/// The cell `(x, y, z)` of an array whose interior starts `overhang` cells in along x and z, as an
-/// `at=` on a line directly in its body writes it (`spec/lint` "Naming a cell").
-pub(super) fn at_text((x, y, z): (i64, i64, i64), overhang: u32) -> String {
-    let inward = i64::from(overhang);
-    format!("{},{y},{}", x - inward, z - inward)
 }
 
 /// One block a check fails on: its state and cell, and the state of the cell it fails against.
@@ -609,10 +592,7 @@ pub(super) fn entity_findings(
     entities: &[PlacedEntity<'_>],
     registry: &dyn TargetRegistry,
 ) -> Vec<Diagnostic> {
-    let grid = Grid {
-        array: built.array,
-        overhang: built.overhang,
-    };
+    let grid = Grid { array: built.array };
     let doors: HashSet<Cell> = built
         .members
         .iter()

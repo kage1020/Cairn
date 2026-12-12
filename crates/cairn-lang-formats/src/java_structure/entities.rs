@@ -1,7 +1,9 @@
 //! The IR's entities as a Java structure's `entities` saves them: each with its point, its cell
 //! and its `nbt`, in the shape the target's `DataVersion` reads (`spec/entities` "Two tiers").
 
-use cairn_lang_core::block_array::{Billboard, Compass, Entity, EntityData, Face, Item, Trade};
+use cairn_lang_core::block_array::{
+    AtCell, Billboard, BlockArray, Compass, Entity, EntityData, Face, Item, Trade,
+};
 use cairn_lang_nbt::check_java_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
@@ -24,22 +26,28 @@ const TRADE_USES: i32 = 12;
 /// How much a trade's price moves with demand and reputation.
 const TRADE_PRICE_MULTIPLIER: f32 = 0.05;
 
-/// Each entity of `entities` as one entry of `entities`, for `data_version`.
+/// Each entity of `block_array` as one entry of `entities`, for `data_version`.
 pub(super) fn entities_list(
-    entities: &[Entity],
+    block_array: &BlockArray,
     data_version: i32,
 ) -> Result<Vec<Compound>, JavaStructureError> {
-    entities
+    block_array
+        .entities
         .iter()
-        .map(|entity| entity_entry(entity, data_version))
+        .map(|entity| entity_entry(entity, block_array.at_cell(entity.block_pos), data_version))
         .collect()
 }
 
-fn entity_entry(entity: &Entity, data_version: i32) -> Result<Compound, JavaStructureError> {
+/// `entity`, whose cell an `at=` names `at`, as one entry of `entities`.
+fn entity_entry(
+    entity: &Entity,
+    at: AtCell,
+    data_version: i32,
+) -> Result<Compound, JavaStructureError> {
     let mut nbt = entity_nbt(entity, data_version);
     if let Some(written) = &entity.nbt {
         let tags = compound_of(written).ok_or_else(|| JavaStructureError::MalformedNbt {
-            pos: entity.block_pos,
+            at,
             text: written.clone(),
         })?;
         put_over(&mut nbt, tags);
@@ -47,7 +55,7 @@ fn entity_entry(entity: &Entity, data_version: i32) -> Result<Compound, JavaStru
     if let Some((text, source)) = first_unencodable(&nbt, check_java_string) {
         return Err(JavaStructureError::UnencodableEntity {
             id: entity.id.clone(),
-            pos: entity.block_pos,
+            at,
             text,
             source,
         });

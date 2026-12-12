@@ -172,6 +172,7 @@ impl BlockArrayIr {
         array.palette = palette;
         array.derived = derived;
         array.dims = dims;
+        array.at_origin.1 = array.at_origin.1.saturating_add(void);
         raise_entities(array, void);
         // The circuit's layers lie under every member's cell, so its entities come first.
         let mut block_entities: Vec<BlockEntity> = sorted

@@ -102,8 +102,8 @@ fn a_block_legalization_left_outside_the_reservation_is_refused_as_a_compiler_bu
         laid("struct=gatehouse:", layout, &block, 0),
         Err(compiler_bug(
             layout.region.span.clone(),
-            "struct=gatehouse: a block of the circuit under this struct lies at (-1, 0, 2), \
-             outside the reservation"
+            "struct=gatehouse: a block of the circuit under this struct lies at -2,-3,1, outside \
+             the reservation"
                 .to_owned(),
         )),
     );
