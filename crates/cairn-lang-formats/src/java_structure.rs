@@ -112,7 +112,7 @@ pub enum JavaStructureError {
         if *saved_as_json { ", saved as a JSON string with its quotes and escapes" } else { "" }
     )]
     UnencodableSignText {
-        /// The sign's cell, as an `at=` in its body writes it.
+        /// The sign's cell.
         at: AtCell,
         /// The line.
         text: String,
@@ -130,7 +130,7 @@ pub enum JavaStructureError {
     UnencodableEntity {
         /// The entity's id.
         id: String,
-        /// The entity's cell, as an `at=` in its body writes it.
+        /// The entity's cell.
         at: AtCell,
         /// The string.
         text: String,
@@ -140,7 +140,7 @@ pub enum JavaStructureError {
     /// An `nbt={...}` compound the lexer would refuse, reachable only through the public fields.
     #[error("the `nbt=` compound at {at}, `{text}`, is not one an `nbt=` value holds")]
     MalformedNbt {
-        /// The cell of the entity or block entity it fills, as an `at=` in its body writes it.
+        /// The cell of the entity or block entity it fills.
         at: AtCell,
         /// The compound's text.
         text: String,

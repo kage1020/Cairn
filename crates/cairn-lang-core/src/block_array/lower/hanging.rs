@@ -14,10 +14,10 @@ use crate::block_array::args::{
 };
 use crate::block_array::geometry::Declared;
 use crate::block_array::material::{PaintingLookup, is_stand_in};
-use crate::block_array::{Bbox, BlockState, Compass, Entity, EntityData, PaletteIndex};
+use crate::block_array::{Bbox, BlockArray, BlockState, Compass, Entity, EntityData, PaletteIndex};
 
 use super::canvas::{Canvas, MemberCanvas};
-use super::constraints::{Grid, Surroundings, note, written};
+use super::constraints::{Surroundings, note, written};
 use super::entity::{
     EVERY_FACE, Hold, Placed, hanging_point, item_of, nbt_of, place, place_one, report_unread,
 };
@@ -349,18 +349,17 @@ pub(super) fn fill_item_frame(
     });
 }
 
-/// Remove from `placed`, with an `E_FRAME_CELL_TAKEN` each, every item frame whose cell of `grid`
+/// Remove from `placed`, with an `E_FRAME_CELL_TAKEN` each, every item frame whose cell of `array`
 /// holds a block, or a frame `placed` keeps before it, and reword for an unbuilt frame each of its
 /// `W_IGNORED_ARGUMENT`s among the body's findings, which start at `raised`.
 pub(super) fn refuse_taken_frame_cells(
     flattened: &[(u32, &Member)],
     canvas: &Canvas,
-    grid: &Grid<'_>,
+    array: &BlockArray,
     placed: &mut Vec<(u32, Entity)>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let array = grid.array;
     let mut hung: HashMap<(u32, u32, u32), (&Member, String)> = HashMap::new();
     let mut refused = Vec::new();
     placed.retain(|(index, entity)| {
@@ -387,7 +386,7 @@ pub(super) fn refuse_taken_frame_cells(
             hung.insert(cell, (member, entity.id.clone()));
             return true;
         };
-        diagnostics.push(diag_frame_cell_taken(member, entity, grid, &taker));
+        diagnostics.push(diag_frame_cell_taken(member, entity, array, &taker));
         refused.push(member.span.clone());
         false
     });
@@ -414,10 +413,10 @@ enum Taker<'a> {
 fn diag_frame_cell_taken(
     member: &Member,
     entity: &Entity,
-    grid: &Grid<'_>,
+    array: &BlockArray,
     taker: &Taker<'_>,
 ) -> Diagnostic {
-    let cell = grid.named(entity.block_pos);
+    let cell = array.named(entity.block_pos);
     let (holds, (by, said), fix) = match *taker {
         Taker::Block(state, by) => {
             // Only a target's pack names the block a stand-in becomes.

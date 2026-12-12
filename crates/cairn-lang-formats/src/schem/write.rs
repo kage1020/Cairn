@@ -129,7 +129,7 @@ pub enum SchemError {
     /// that writes none, or writes one of another type.
     #[error("the block entity at {at} has no string `id`, which a `.schem` file names it by")]
     BlockEntityWithoutId {
-        /// The block entity's cell, as an `at=` in its body writes it.
+        /// The block entity's cell.
         at: AtCell,
     },
 }

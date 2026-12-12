@@ -13,7 +13,7 @@ pub(crate) type Cell = (u32, u32, u32);
 
 /// A cell of a body's block array as an `at=` on a line directly in that body writes it, shown
 /// as `x,y,z` (`spec/lint` "Naming a cell").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AtCell {
     /// Along x, from the low corner of the `size=` footprint.
     pub x: i64,

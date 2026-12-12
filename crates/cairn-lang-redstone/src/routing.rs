@@ -65,7 +65,7 @@ fn route_layout(scope: &str, placed: &CircuitLayout) -> Result<CircuitLayout, Di
             return Err(overlapping(
                 scope,
                 placed.region.span.clone(),
-                placed.region.named(at),
+                placed.region.at_cell(at),
             ));
         }
     };
@@ -84,7 +84,7 @@ fn route_layout(scope: &str, placed: &CircuitLayout) -> Result<CircuitLayout, Di
                 return Err(overlapping(
                     scope,
                     placed.region.span.clone(),
-                    placed.region.named(at),
+                    placed.region.at_cell(at),
                 ));
             }
         }

@@ -1027,7 +1027,9 @@ outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. A ci
 under the base plane ([Redstone §14.5](/spec/redstone/#145-place-and-route)), so a cell of the
 circuit has a `y` below 0, the layer right under the base plane `-1`. The constraint checks,
 `W_EDIT_RIPPLE`, place-and-route's findings, and a structure writer's refusal of a sign, block
-entity, entity or `nbt=` compound it cannot write all name cells this way.
+entity, entity or `nbt=` compound it cannot write all name cells this way. A writer's refusal of a
+block entity or item frame outside the grid, which only an array built by hand reaches, names its
+position in the array's own coordinates instead.
 
 ## 11.2 Machine-readable payload
 

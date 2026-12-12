@@ -921,24 +921,27 @@ fn a_block_entity_is_written_in_block_position_data_under_its_voxels_index() {
 }
 
 #[test]
-fn a_block_entity_without_a_bedrock_form_is_refused() {
-    let mut array = comparator_array("minecraft:powered_comparator");
-    array.block_entities[0].data = BlockEntityData::Fields {
-        id: "minecraft:chest".to_owned(),
-        fields: IndexMap::new(),
-    };
-    match build(&array) {
-        Err(BedrockStructureError::UnmappedBlockEntity { id, at, known }) => {
-            assert_eq!(
-                (id.as_str(), at, known.as_str()),
-                (
-                    "minecraft:chest",
-                    AtCell { x: 1, y: 1, z: 1 },
-                    "minecraft:comparator"
-                )
-            );
+fn a_block_entity_without_a_bedrock_form_is_refused_at_the_cell_at_names() {
+    for (origin, cell) in [
+        ((0, 0, 0), AtCell { x: 1, y: 1, z: 1 }),
+        ((1, 2, 1), AtCell { x: 0, y: -1, z: 0 }),
+    ] {
+        let mut array = comparator_array("minecraft:powered_comparator");
+        array.at_origin = origin;
+        array.block_entities[0].data = BlockEntityData::Fields {
+            id: "minecraft:chest".to_owned(),
+            fields: IndexMap::new(),
+        };
+        match build(&array) {
+            Err(BedrockStructureError::UnmappedBlockEntity { id, at, known }) => {
+                assert_eq!(
+                    (id.as_str(), at, known.as_str()),
+                    ("minecraft:chest", cell, "minecraft:comparator"),
+                    "{origin:?}",
+                );
+            }
+            other => panic!("expected UnmappedBlockEntity from {origin:?}, got {other:?}"),
         }
-        other => panic!("expected UnmappedBlockEntity, got {other:?}"),
     }
 }
 

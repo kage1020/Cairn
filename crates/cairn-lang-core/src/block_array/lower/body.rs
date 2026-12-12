@@ -25,7 +25,7 @@ use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::cell_box::Cell;
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
 use super::connections::derive_connections;
-use super::constraints::{Built, Grid, PlacedEntity, constraint_findings, entity_findings};
+use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
 use super::diag::{VoxelSource, diag_no_theme_bound_generic};
 use super::door::{doors_holding, hang_doors};
 use super::fill::pour_fluids;
@@ -171,8 +171,7 @@ pub(super) fn lower_body_to_block_array<'a>(
 
     let mut array = finished_array(dims, palette, voxels, body.source_scope, overhang, &derived);
     array.block_entities = canvas.block_entities();
-    let grid = Grid { array: &array };
-    let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
+    let placed = kept_entities(&canvas, &flattened, &array, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
     let built = Built {
@@ -191,18 +190,18 @@ pub(super) fn lower_body_to_block_array<'a>(
 }
 
 /// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
-/// cells of `grid`, where the body's findings start at `raised`.
+/// cells of `array`, where the body's findings start at `raised`.
 fn kept_entities(
     canvas: &Canvas,
     flattened: &[(u32, &Member)],
-    grid: &Grid<'_>,
+    array: &BlockArray,
     bodies: BodyInputs<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<(u32, Entity)> {
     let mut placed = canvas.entities();
     if bodies.edition == Some(Edition::Bedrock) {
-        refuse_taken_frame_cells(flattened, canvas, grid, &mut placed, raised, diagnostics);
+        refuse_taken_frame_cells(flattened, canvas, array, &mut placed, raised, diagnostics);
     }
     placed
 }
@@ -370,7 +369,8 @@ fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
 }
 
 /// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
-/// `derived` set at its cells and its interior `overhang` cells in along x and z.
+/// `derived` set at its cells and `at=0,0,0` naming the footprint corner `overhang` cells in along
+/// x and z.
 fn finished_array(
     dims: Dims,
     palette: Palette,

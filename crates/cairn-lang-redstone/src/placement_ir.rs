@@ -69,9 +69,9 @@ pub struct Reservation {
     pub width: u32,
     /// The built struct's extent along `z`.
     pub depth: u32,
-    /// The cell of the built struct's array an `at=0,0,0` in its body names.
+    /// The `x` and `z` of the built struct's array an `at=0,0,0` in its body names.
     #[serde(skip)]
-    pub(crate) at_origin: (u32, u32, u32),
+    pub(crate) footprint_corner: (u32, u32),
     /// The `circuit` line.
     #[serde(skip)]
     pub span: Span,
@@ -97,7 +97,7 @@ impl Reservation {
             layers: line.void.min(MAX_CIRCUIT_LAYERS),
             width: array.dims.x,
             depth: array.dims.z,
-            at_origin: array.at_origin,
+            footprint_corner: (array.at_origin.0, array.at_origin.2),
             span: line.span.clone(),
             address: line.address.clone(),
         }
@@ -129,15 +129,12 @@ impl Reservation {
 
     /// `voxel` as an `at=` in the struct's body writes it, its top layer at `y = -1`.
     #[must_use]
-    pub fn named(&self, voxel: Voxel) -> AtCell {
-        AtCell::from_origin(
-            (
-                i64::from(voxel.x),
-                i64::from(voxel.y) - i64::from(self.layers),
-                i64::from(voxel.z),
-            ),
-            self.at_origin,
-        )
+    pub fn at_cell(&self, voxel: Voxel) -> AtCell {
+        AtCell {
+            x: i64::from(voxel.x) - i64::from(self.footprint_corner.0),
+            y: i64::from(voxel.y) - i64::from(self.layers),
+            z: i64::from(voxel.z) - i64::from(self.footprint_corner.1),
+        }
     }
 
     /// Whether `voxel` lies in the circuit's layers.
@@ -384,11 +381,11 @@ mod tests {
             layers: MAX_CIRCUIT_LAYERS,
             width: 9,
             depth: 7,
-            at_origin: (1, 0, 1),
+            footprint_corner: (1, 1),
             span: 0..0,
             address: None,
         };
-        let named = |x, y, z| region.named(Voxel::new(x, y, z)).to_string();
+        let named = |x, y, z| region.at_cell(Voxel::new(x, y, z)).to_string();
         assert_eq!(
             [named(1, 4, 1), named(0, 0, 6), named(8, 4, 0)],
             ["0,-1,0", "-1,-5,5", "7,-1,-1"],

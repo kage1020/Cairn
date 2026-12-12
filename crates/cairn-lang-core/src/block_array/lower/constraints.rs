@@ -33,7 +33,7 @@ pub(super) fn constraint_findings(
     built: &Built<'_>,
     registry: &dyn TargetRegistry,
 ) -> Vec<Diagnostic> {
-    let grid = Grid { array: built.array };
+    let grid = built.array;
     built
         .members
         .iter()
@@ -43,7 +43,7 @@ pub(super) fn constraint_findings(
                 span: &member.span,
                 blocks: &member.resolved_state,
             };
-            judged_findings(&judged, &grid, registry)
+            judged_findings(&judged, grid, registry)
         })
         .collect()
 }
@@ -89,19 +89,14 @@ fn neighbour<'a>(
     Some((next, state, contents))
 }
 
-/// A lowered array.
-pub(super) struct Grid<'a> {
-    pub(super) array: &'a BlockArray,
-}
-
-impl Surroundings for Grid<'_> {
+impl Surroundings for BlockArray {
     fn state_at(&self, (x, y, z): Cell) -> Option<&BlockState> {
-        let slot = self.array.voxels[self.array.dims.index(x, y, z)?];
-        Some(&self.array.palette.entries[usize::from(slot.0)])
+        let slot = self.voxels[self.dims.index(x, y, z)?];
+        Some(&self.palette.entries[usize::from(slot.0)])
     }
 
     fn named(&self, cell: Cell) -> String {
-        self.array.at_cell(cell).to_string()
+        self.at_cell(cell).to_string()
     }
 }
 
@@ -592,7 +587,7 @@ pub(super) fn entity_findings(
     entities: &[PlacedEntity<'_>],
     registry: &dyn TargetRegistry,
 ) -> Vec<Diagnostic> {
-    let grid = Grid { array: built.array };
+    let grid = built.array;
     let doors: HashSet<Cell> = built
         .members
         .iter()
@@ -617,12 +612,12 @@ pub(super) fn entity_findings(
                 .into_iter()
                 .filter_map(|cell| {
                     let (behind, state, contents) =
-                        neighbour(&grid, registry, cell, placed.entity.facing().opposite())?;
+                        neighbour(grid, registry, cell, placed.entity.facing().opposite())?;
                     (contents != Contents::Block).then_some((behind, state))
                 })
                 .collect();
             if let Some(&first) = unheld.first() {
-                found.push(diag_entity_unheld(placed, &grid, first, unheld.len()));
+                found.push(diag_entity_unheld(placed, grid, first, unheld.len()));
             }
         }
         if aabb.is_empty() {
@@ -652,14 +647,14 @@ pub(super) fn entity_findings(
                 .map(|before| Clipped::Entity(&entities[before])),
         );
         if let Some(first) = clipped.first() {
-            found.push(diag_entity_clipping(placed, &grid, first, clipped.len()));
+            found.push(diag_entity_clipping(placed, grid, first, clipped.len()));
         }
     }
     found
 }
 
 /// How a finding names an entity a member places: the member, the entity and its cell.
-fn placing(placed: &PlacedEntity<'_>, grid: &Grid<'_>) -> String {
+fn placing(placed: &PlacedEntity<'_>, grid: &BlockArray) -> String {
     format!(
         "`{}` places `{}` at {}",
         placed.role,
@@ -670,7 +665,7 @@ fn placing(placed: &PlacedEntity<'_>, grid: &Grid<'_>) -> String {
 
 fn diag_entity_clipping(
     placed: &PlacedEntity<'_>,
-    grid: &Grid<'_>,
+    grid: &BlockArray,
     first: &Clipped<'_>,
     count: usize,
 ) -> Diagnostic {
@@ -722,7 +717,7 @@ fn diag_entity_clipping(
 
 fn diag_entity_unheld(
     placed: &PlacedEntity<'_>,
-    grid: &Grid<'_>,
+    grid: &BlockArray,
     (behind, state): (Cell, &BlockState),
     count: usize,
 ) -> Diagnostic {

@@ -1,5 +1,5 @@
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{AttachError, BlockState};
+use cairn_lang_core::block_array::{AtCell, AttachError, BlockState};
 
 use super::{laid, refused};
 use crate::diagnostic::{DiagnosticCode, compiler_bug, error_with_footer};
@@ -126,19 +126,38 @@ fn an_attach_refusal_asks_for_fewer_layers_only_when_the_struct_outgrows_a_struc
             "Fix: lower `void`, or split the struct's members across more than one `struct`",
         ),
     );
-    for err in [
-        AttachError::NoStructure,
-        AttachError::NoLayers,
-        AttachError::OutOfBounds { at: (1, 5, 2) },
-        AttachError::Overlap { at: (1, 0, 2) },
-        AttachError::PositionedField {
-            at: (1, 0, 2),
-            field: "x".to_owned(),
-        },
+    for (err, why) in [
+        (
+            AttachError::NoStructure,
+            "no structure is built under that key",
+        ),
+        (
+            AttachError::NoLayers,
+            "the circuit reserves no layer under the floor",
+        ),
+        (
+            AttachError::OutOfBounds {
+                at: AtCell { x: 9, y: -1, z: 3 },
+            },
+            "a circuit block at 9,-1,3 lies outside the layers under the floor",
+        ),
+        (
+            AttachError::Overlap {
+                at: AtCell { x: 1, y: -3, z: 2 },
+            },
+            "two circuit blocks stand at 1,-3,2",
+        ),
+        (
+            AttachError::PositionedField {
+                at: AtCell { x: 1, y: -3, z: 2 },
+                field: "x".to_owned(),
+            },
+            "the circuit block entity at 1,-3,2 names the field `x`, which its id or position fills",
+        ),
     ] {
         assert_eq!(
             refused("struct=gatehouse:", layout, &err),
-            compiler_bug(span.clone(), primary(&err.to_string())),
+            compiler_bug(span.clone(), primary(why)),
         );
     }
 }

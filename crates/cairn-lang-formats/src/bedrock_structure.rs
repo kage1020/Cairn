@@ -124,7 +124,7 @@ pub enum BedrockStructureError {
     UnmappedBlockEntity {
         /// The block entity's id.
         id: String,
-        /// Its cell, as an `at=` in its body writes it.
+        /// Its cell.
         at: AtCell,
         /// The ids it maps, comma-joined.
         known: String,
@@ -136,7 +136,7 @@ pub enum BedrockStructureError {
         excerpt(text)
     )]
     UnencodableSignText {
-        /// The sign's cell, as an `at=` in its body writes it.
+        /// The sign's cell.
         at: AtCell,
         /// The face's text, its lines joined by newlines.
         text: String,
@@ -166,7 +166,7 @@ pub enum BedrockStructureError {
     UnmappedEntity {
         /// The entity's id.
         id: String,
-        /// Its cell, as an `at=` in its body writes it.
+        /// Its cell.
         at: AtCell,
     },
     /// A painting no table spells for Bedrock, whose `Motive` names its painting in a spelling of
@@ -176,7 +176,7 @@ pub enum BedrockStructureError {
          saves it. Fix: build with a registry pack whose `paintings` table has it"
     )]
     UnspelledPainting {
-        /// Its cell, as an `at=` in its body writes it.
+        /// Its cell.
         at: AtCell,
         /// The variant its line names.
         variant: String,
@@ -190,18 +190,18 @@ pub enum BedrockStructureError {
     FrameCellTaken {
         /// The frame's entity id.
         id: String,
-        /// Its cell, as an `at=` in its body writes it.
+        /// Its cell.
         at: AtCell,
         /// The block the cell holds, or the entity id of the frame that hangs there first.
         block: String,
     },
     /// An item frame whose cell is outside the grid, reachable only through the public fields.
-    #[error("the `{id}` at {at} hangs outside the structure's grid")]
+    #[error("the `{id}` at {pos:?} hangs outside the structure's grid")]
     FrameOutsideGrid {
         /// The frame's entity id.
         id: String,
-        /// Its cell, as an `at=` in its body writes it.
-        at: AtCell,
+        /// Its cell.
+        pos: (u32, u32, u32),
     },
     /// An enchantment Bedrock saves by a number this writer does not know.
     #[error(
@@ -212,7 +212,7 @@ pub enum BedrockStructureError {
     UnmappedEnchantment {
         /// The id of the entity that holds or trades the item.
         holder: String,
-        /// The entity's cell, as an `at=` in its body writes it.
+        /// The entity's cell.
         at: AtCell,
         /// The enchantment's id.
         id: String,
@@ -228,7 +228,7 @@ pub enum BedrockStructureError {
     UnencodableEntity {
         /// The entity's id.
         id: String,
-        /// The entity's cell, as an `at=` in its body writes it.
+        /// The entity's cell.
         at: AtCell,
         /// The string.
         text: String,
@@ -238,7 +238,7 @@ pub enum BedrockStructureError {
     /// An `nbt={...}` compound the lexer would refuse, reachable only through the public fields.
     #[error("the `nbt=` compound at {at}, `{text}`, is not one an `nbt=` value holds")]
     MalformedNbt {
-        /// The cell of the entity or block entity it fills, as an `at=` in its body writes it.
+        /// The cell of the entity or block entity it fills.
         at: AtCell,
         /// The compound's text.
         text: String,
@@ -465,7 +465,7 @@ fn hang_frames(
         let index = block_array.dims.index(x, y, z).ok_or_else(|| {
             BedrockStructureError::FrameOutsideGrid {
                 id: frame.entity.clone(),
-                at: block_array.at_cell(frame.pos),
+                pos: frame.pos,
             }
         })?;
         let voxel = block_array

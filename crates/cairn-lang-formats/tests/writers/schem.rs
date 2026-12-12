@@ -1,6 +1,6 @@
 //! The `.schem` writer: the files an IR splits into and the tag tree each holds.
 
-use cairn_lang_core::block_array::{AtCell, BlockArray, BlockEntityData, BlockState, Dims};
+use cairn_lang_core::block_array::{BlockArray, BlockEntityData, BlockState, Dims};
 use cairn_lang_core::{Edition, WalkwayScopeKey};
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::java_structure::JavaStructureError;
@@ -308,23 +308,21 @@ fn a_raw_block_compound_s_id_is_the_block_entity_s_id_and_the_rest_its_data() {
 }
 
 #[test]
-fn a_raw_block_compound_without_a_string_id_is_refused() {
+fn a_raw_block_compound_without_a_string_id_is_refused_at_the_cell_at_names() {
     for compound in ["{Items:[]}", "{id:1b,Items:[]}"] {
-        let array = raw_block_entity(compound);
-        let err = prepare_schem(struct_file(&array), &target("1.21.4")).expect_err(compound);
-        assert!(
-            matches!(
-                err,
-                SchemError::BlockEntityWithoutId {
-                    at: AtCell { x: 1, y: 1, z: 1 }
-                }
-            ),
-            "{compound}: got {err:?}"
-        );
-        assert_eq!(
-            err.to_string(),
-            "the block entity at 1,1,1 has no string `id`, which a `.schem` file names it by"
-        );
+        for (origin, at) in [((0, 0, 0), "1,1,1"), ((1, 2, 1), "0,-1,0")] {
+            let mut array = raw_block_entity(compound);
+            array.at_origin = origin;
+            let err = prepare_schem(struct_file(&array), &target("1.21.4")).expect_err(compound);
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "the block entity at {at} has no string `id`, which a `.schem` file names it \
+                     by"
+                ),
+                "{compound} from {origin:?}",
+            );
+        }
     }
 }
 

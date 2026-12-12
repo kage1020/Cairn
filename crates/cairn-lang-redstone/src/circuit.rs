@@ -132,7 +132,7 @@ fn laid(
             format!(
                 "{scope} a block of the circuit under this struct lies at {}, outside the \
                  reservation",
-                layout.region.named(block.at),
+                layout.region.at_cell(block.at),
             ),
         ));
     };

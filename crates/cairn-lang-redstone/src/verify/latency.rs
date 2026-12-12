@@ -40,7 +40,7 @@ pub fn verify_latency(legalized: &ScopedCircuitLayout, module: &IntentModule) ->
             Ok(grid) => grid,
             Err(Collision { at }) => {
                 let region = &entry.ir.region;
-                diagnostics.push(overlapping(&scope, region.span.clone(), region.named(at)));
+                diagnostics.push(overlapping(&scope, region.span.clone(), region.at_cell(at)));
                 continue;
             }
         };

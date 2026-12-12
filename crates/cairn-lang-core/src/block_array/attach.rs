@@ -9,8 +9,8 @@ use crate::error::Span;
 use crate::intent::MemberAddress;
 
 use super::{
-    Bbox, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, MAX_STRUCTURE_VOLUME,
-    MemberGeometry, PaletteFull, PaletteIndex, ResolvedBlock, ResolvedMember,
+    AtCell, Bbox, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims,
+    MAX_STRUCTURE_VOLUME, MemberGeometry, PaletteFull, PaletteIndex, ResolvedBlock, ResolvedMember,
 };
 
 /// One block of a circuit, at `(x, y, z)` in the layers under the base plane, `y = 0` the lowest.
@@ -64,24 +64,24 @@ pub enum AttachError {
     #[error(transparent)]
     PaletteFull(PaletteFull),
     /// A block lies outside the layers under the base plane.
-    #[error("a circuit block at {at:?} lies outside the layers under the floor")]
+    #[error("a circuit block at {at} lies outside the layers under the floor")]
     OutOfBounds {
-        /// Where it lies.
-        at: (u32, u32, u32),
+        /// Its cell.
+        at: AtCell,
     },
     /// Two blocks stand at one position.
-    #[error("two circuit blocks stand at {at:?}")]
+    #[error("two circuit blocks stand at {at}")]
     Overlap {
-        /// Where they stand.
-        at: (u32, u32, u32),
+        /// Their cell.
+        at: AtCell,
     },
     /// A block entity names a field its id or position fills.
     #[error(
-        "the circuit block entity at {at:?} names the field `{field}`, which its id or position fills"
+        "the circuit block entity at {at} names the field `{field}`, which its id or position fills"
     )]
     PositionedField {
-        /// Where the block stands.
-        at: (u32, u32, u32),
+        /// The block's cell.
+        at: AtCell,
         /// The field.
         field: String,
     },
@@ -137,7 +137,7 @@ impl BlockArrayIr {
             },
             span,
         };
-        let sorted = indexed(blocks, dims, void)?;
+        let sorted = indexed(blocks, dims, void, array.at_origin)?;
         for &(index, block) in &sorted {
             let slot = palette
                 .try_intern(block.state.clone())
@@ -208,21 +208,31 @@ impl BlockArrayIr {
     }
 }
 
-/// Each of `blocks` with its index into `dims`, in the order a structure lists its voxels.
+/// Each of `blocks` with its index into `dims`, in the order a structure lists its voxels, a
+/// refused block named as its body would once `void` layers raise `at=0,0,0` off `origin`.
 fn indexed(
     blocks: &[LaidBlock],
     dims: Dims,
     void: u32,
+    (x0, y0, z0): (u32, u32, u32),
 ) -> Result<Vec<(usize, &LaidBlock)>, AttachError> {
+    let raised = (x0, y0.saturating_add(void), z0);
+    let named = |(x, y, z): (u32, u32, u32)| {
+        AtCell::from_origin((i64::from(x), i64::from(y), i64::from(z)), raised)
+    };
     let mut taken = HashSet::new();
     let mut sorted = Vec::with_capacity(blocks.len());
     for block in blocks {
         let (x, y, z) = block.at;
         let Some(index) = dims.index(x, y, z).filter(|_| y < void) else {
-            return Err(AttachError::OutOfBounds { at: block.at });
+            return Err(AttachError::OutOfBounds {
+                at: named(block.at),
+            });
         };
         if !taken.insert(block.at) {
-            return Err(AttachError::Overlap { at: block.at });
+            return Err(AttachError::Overlap {
+                at: named(block.at),
+            });
         }
         if let Some(field) = block
             .entity
@@ -231,7 +241,7 @@ fn indexed(
             .find(|field| POSITIONED_FIELDS.contains(&field.as_str()))
         {
             return Err(AttachError::PositionedField {
-                at: block.at,
+                at: named(block.at),
                 field: field.clone(),
             });
         }

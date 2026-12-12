@@ -142,8 +142,8 @@ pub struct BlockArray {
     pub entities: Vec<Entity>,
     /// The [`crate::resolve::Resolution`] key this volume was lowered from (`struct::cottage`).
     pub source_scope: String,
-    /// The cell `at=0,0,0` names: the widest roof `overhang=` in along x and z, and the layers a
-    /// circuit lays under the base plane up along y.
+    /// The cell `at=0,0,0` names: in by the largest roof `overhang=` along x and z, and up by the
+    /// `void=` layers a `circuit` line reserves.
     #[serde(skip)]
     pub at_origin: (u32, u32, u32),
     /// Per palette slot, the state keys the lowering derived at every cell that holds it, which
