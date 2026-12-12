@@ -10,7 +10,7 @@ use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, diff};
 use cairn_lang_core::{Diagnostic, Edition, diagnose_parse_failure, parse};
 use serde::Serialize;
 
-use crate::bedrock_structure::frames_as_blocks;
+use crate::bedrock_structure::read_back;
 use crate::build::artifact::prepare_artifact;
 use crate::build::finding::{Found, render_findings};
 use crate::build::lowering::{BuildRefusal, Lowered, lower_for_target};
@@ -170,7 +170,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         structure: compared.as_bodies(),
         source,
         module: &lowered.ir,
-        built: &as_saved(edition, Cow::Borrowed(&lowered.block_ir)),
+        built: &as_saved(target, Cow::Borrowed(&lowered.block_ir)),
         build: &build,
     });
     DiffBlocksRun {
@@ -273,13 +273,14 @@ fn build_candidate(text: &str, edition: Edition, target: &ResolvedTarget) -> Opt
     if lowered.verdict().is_err() || checked_by_backend(&lowered.block_ir, target).is_err() {
         return None;
     }
-    Some(as_saved(edition, Cow::Owned(lowered.block_ir)).into_owned())
+    Some(as_saved(target, Cow::Owned(lowered.block_ir)).into_owned())
 }
 
-/// The blocks `block_ir` saves as on `edition`: on Bedrock, each item frame as its block.
-fn as_saved(edition: Edition, block_ir: Cow<'_, BlockArrayIr>) -> Cow<'_, BlockArrayIr> {
-    match edition {
-        Edition::Java => block_ir,
-        Edition::Bedrock => Cow::Owned(frames_as_blocks(&block_ir)),
+/// The blocks `block_ir` saves as at `target`, as an import reads them back: on Bedrock, by
+/// [`read_back`].
+fn as_saved<'a>(target: &ResolvedTarget, block_ir: Cow<'a, BlockArrayIr>) -> Cow<'a, BlockArrayIr> {
+    match target {
+        ResolvedTarget::Java(_) => block_ir,
+        ResolvedTarget::Bedrock(target) => Cow::Owned(read_back(&block_ir, target)),
     }
 }

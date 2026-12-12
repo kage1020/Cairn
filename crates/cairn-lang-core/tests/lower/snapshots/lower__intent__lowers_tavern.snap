@@ -26,9 +26,6 @@ themes:
       table_top:
         kind: Token
         value: white_carpet
-      fireplace_hearth:
-        kind: Token
-        value: mud_bricks
     selectors: []
 defs: []
 sites: []
@@ -135,6 +132,25 @@ structs:
             value: 1
         intent_state: {}
       - address: "place@inside.back[2]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: wall_torch
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 7
+          y:
+            kind: Int
+            value: 2
+        intent_state: {}
+      - address: "place@inside.back[3]"
         role:
           kind: Place
         arguments:

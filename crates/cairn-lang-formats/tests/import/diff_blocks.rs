@@ -17,7 +17,7 @@ use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
     admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
-    far_corner, ir_of, item_frame_at, litematic_bytes, lower_source,
+    far_corner, ir_of, item_frame_at, latest, litematic_bytes, lower_source, supported_versions,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -510,6 +510,103 @@ fn a_bedrock_item_frame_is_compared_as_the_block_it_is_saved_as() {
             }),
             &serde_json::json!([]),
         ),
+    );
+}
+
+/// A 1x1 struct whose one cell `token` paints.
+fn painted(token: &str) -> String {
+    format!("theme t:\n  slot b -> @{token}\n\nstruct s size=1x1\n  floor mat_slot=b\n")
+}
+
+#[test]
+fn each_block_a_bedrock_target_writes_apart_agrees_with_the_file_it_is_saved_as() {
+    let (java, bedrock) = (builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock));
+    let canonical = java
+        .blocks()
+        .ids_for(latest(Edition::Java))
+        .expect("the newest Java target has a block table");
+    let (mut compared, mut differ) = (Vec::new(), Vec::new());
+    for version in supported_versions(bedrock) {
+        let declared = bedrock.blocks().ids_for(version).expect("a block table");
+        let states = bedrock.states_at(version).expect("a state map");
+        for id in canonical
+            .iter()
+            .filter(|id| declared.binary_search(id).is_err() && states.writes_apart(id))
+        {
+            let token = id.strip_prefix("minecraft:").expect("a namespaced id");
+            let source = painted(token);
+            let structure = written(&source, Edition::Bedrock, version);
+            // A newer target saving an older one's block version is built at the older one.
+            if structure.stamp.mc_version() != version {
+                continue;
+            }
+            let label = format!("{token} at {version}");
+            let report = diff_blocks(&source, &structure)
+                .outcome
+                .unwrap_or_else(|refusal| panic!("{label} is not compared: {refusal:?}"))
+                .document
+                .report;
+            if (report.metrics.block_iou, report.metrics.state_accuracy) != (1.0, 1.0) {
+                differ.push(label.clone());
+            }
+            compared.push(label);
+        }
+    }
+    assert_eq!(differ, Vec::<String>::new());
+    for covered in [
+        "bricks at 1.21.0",
+        "wall_torch at 1.21.60",
+        "quartz_pillar at 1.21.0",
+        "stone_bricks at 1.21.0",
+    ] {
+        assert!(compared.iter().any(|label| label == covered), "{covered}");
+    }
+}
+
+#[test]
+fn a_built_block_bedrock_writes_apart_is_reported_as_an_import_spells_it() {
+    let regions = |lift: &str, structure: &DecodedStructure| {
+        json(&diff_blocks(lift, structure), lift)["regions"]
+            .as_array()
+            .expect("a list of regions")
+            .iter()
+            .map(|region| {
+                (
+                    region["kind"].clone(),
+                    region["mat"].clone(),
+                    region["built"].clone(),
+                    region["states"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let torch = written(
+        &painted("wall_torch[facing=south]"),
+        Edition::Bedrock,
+        "1.21.60",
+    );
+    let stone = written(&painted("stone"), Edition::Bedrock, "1.21.60");
+    assert_eq!(
+        [
+            regions(&one_block("torch[facing=south]"), &torch),
+            regions(&painted("wall_torch"), &torch),
+            regions(&painted("bricks"), &stone),
+        ],
+        [
+            Vec::new(),
+            vec![(
+                serde_json::json!("state"),
+                serde_json::json!("minecraft:torch"),
+                serde_json::Value::Null,
+                serde_json::json!([{ "key": "facing", "structure": "south", "built": "north" }]),
+            )],
+            vec![(
+                serde_json::json!("replaced"),
+                serde_json::json!("minecraft:stone"),
+                serde_json::json!("minecraft:brick_block"),
+                serde_json::Value::Null,
+            )],
+        ],
     );
 }
 

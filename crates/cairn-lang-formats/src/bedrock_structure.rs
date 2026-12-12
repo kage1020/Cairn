@@ -11,6 +11,8 @@ mod read;
 
 use std::collections::HashMap;
 
+use cairn_lang_core::Edition;
+use cairn_lang_core::block_array::TargetRegistry as _;
 use cairn_lang_core::block_array::{
     BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex, SignText,
 };
@@ -29,7 +31,7 @@ use crate::data_version::BedrockTarget;
 use crate::dims::{VolumeError, dims_to_i32, fits_list_limit, list_volume};
 use crate::java_structure::java_entity_id;
 use crate::nbt_text::{compound_of, excerpt, first_unencodable, put_over};
-use crate::registry::VersionStates;
+use crate::registry::{VersionStates, builtin_pack};
 
 pub use read::{
     BedrockBlock, BedrockVolume, McStructureReadError, StoredMcStructure, read_mcstructure,
@@ -334,6 +336,62 @@ pub fn frames_as_blocks(block_ir: &BlockArrayIr) -> BlockArrayIr {
         }
     }
     saved
+}
+
+/// `block_ir` as an import reads back the `.mcstructure` it saves as for `target`: each item frame
+/// as [`frames_as_blocks`] lays it, and each block whose id `target` does not declare spelled as
+/// the import spells the block it is written as (`spec/ecosystem-interop` "Diffing a lift").
+///
+/// # Panics
+///
+/// When the built-in Bedrock pack has no state map for `target`'s version.
+#[must_use]
+pub fn read_back(block_ir: &BlockArrayIr, target: &BedrockTarget) -> BlockArrayIr {
+    let pack = builtin_pack(Edition::Bedrock);
+    let states = pack
+        .states_at(&target.mc_version)
+        .expect("the built-in Bedrock pack maps every targetable version");
+    let view = pack.view(Some(&target.mc_version));
+    let ids = view.block_ids();
+    let declares = |id: &str| ids.as_ref().is_none_or(|ids| ids.contains(id));
+    let mut saved = frames_as_blocks(block_ir);
+    for array in saved.structures.values_mut() {
+        for entry in &mut array.palette.entries {
+            if let Some(spelled) = spelled_as_read(entry, &states, &declares) {
+                *entry = spelled;
+            }
+        }
+    }
+    saved
+}
+
+/// The block `state` is written as, spelled as an import spells it, when `declares` refuses
+/// `state.id`: under the spelling's id with the properties of `state` and each the spelling needs,
+/// or by the written id alone where no canonical state writes it; `None` otherwise.
+fn spelled_as_read(
+    state: &BlockState,
+    states: &VersionStates<'_>,
+    declares: &dyn Fn(&str) -> bool,
+) -> Option<BlockState> {
+    if declares(&state.id) {
+        return None;
+    }
+    let form = states.resolve(state).ok()?;
+    let Ok(spelling) =
+        states.canonical_spelling(&form.id, &form.states, form.waterlogged, declares)
+    else {
+        return Some(BlockState::bare(form.id));
+    };
+    let mut properties = state.properties.clone();
+    for key in spelling.needed {
+        if let Some(value) = spelling.state.properties.get(&key) {
+            properties.entry(key).or_insert_with(|| value.clone());
+        }
+    }
+    Some(BlockState {
+        id: spelling.state.id,
+        properties,
+    })
 }
 
 /// Checks that `block_array` writes as a `.mcstructure` for `target`, with the [`ParityNote`]s

@@ -213,6 +213,16 @@ laid as one body: its placements and walkways at their positions in the site, a 
 over an earlier one's and its air over nothing, moved so its lowest corner is `(0, 0, 0)`. On
 Bedrock, an item frame takes its cell as the `frame` or `glow_frame` block Bedrock builds it as
 ([Entities §8.1](/spec/entities/#hanging-entities)), by its id alone, as an import reads that block.
+A block FILE builds whose id the stamped target does not declare, which the state map writes as a
+Bedrock block ([Materials and Themes
+§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), takes its cell as an import
+spells that Bedrock block ([§12.3.1](#1231-what-an-import-writes)): under the id the import's line
+names, with the states FILE builds it with, and with each state that line must write at the value
+FILE builds. So `minecraft:bricks` compares as `minecraft:brick_block`,
+`minecraft:wall_torch[facing=south]` as `minecraft:torch[facing=south]`, and bare
+`minecraft:quartz_pillar` at 1.21.0 as `minecraft:quartz_block[axis=y]`. A Bedrock block an import
+writes by its id alone takes its cell by that id alone, as `minecraft:stone_bricks` at 1.21.0 does
+as bare `minecraft:stonebrick`.
 When FILE builds one body, it is compared with the whole of STRUCTURE, whatever either is named:
 with STRUCTURE's one body, or with its regions laid as one body by the same rule, each at its
 corner, in the order the file stores them, or, when STRUCTURE has no body, with a body that holds

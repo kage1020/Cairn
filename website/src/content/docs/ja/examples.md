@@ -54,7 +54,7 @@ description: 実際の .crn ファイル集。言語の書き方だけに集中�
 
 | ファイル | 内容 |
 |---|---|
-| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | 壁の松明を除いて、家具ライブラリの `def` をすべて struct の中に組み立てる `place`。2 つの本棚に挟まれた暖炉、ランタンの下のテーブルと 2 脚の椅子、片側の壁沿いの台所と、反対側の壁のそばの書見台。ファイルのテーマで、テーブルにクロスを掛け、暖炉を泥レンガで組む。 |
+| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | 家具ライブラリの `def` をすべて struct の中に組み立てる `place`。2 つの本棚に挟まれ、脇に松明を掛けた暖炉、ランタンの下のテーブルと 2 脚の椅子、片側の壁沿いの台所と、反対側の壁のそばの書見台。ファイルのテーマで、テーブルにクロスを掛ける。 |
 | [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | ビルドの後に書く `edit` の行。`level=` を含むセレクタで上の階の窓をアーチにし、アドレスで下の階の窓を緑のガラスにし、`id=` のセレクタでドアの蝶番を反対側に付け替える。 |
 
 ## 境界のケース
