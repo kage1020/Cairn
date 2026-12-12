@@ -12,8 +12,8 @@ rerun from there.
 export RUSTFLAGS="-D warnings"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
-cargo test --workspace --locked -- --ignored
+cargo test --workspace --locked --no-fail-fast
+cargo test --workspace --locked --no-fail-fast -- --ignored
 cargo test -p cairn-lang-core --bench lowering
 cargo test -p cairn-lang-redstone --bench place_and_route
 cargo xtask lint
@@ -30,7 +30,8 @@ python3 -m unittest discover -s .github/scripts
 While iterating on one crate, `-p <crate>` on clippy and test is enough. Run the whole list once
 before pushing: most crates depend on `cairn-lang-core`, so a core change can break any of them.
 `-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the
-walk over every entry of the built-in Bedrock pack.
+walk over every entry of the built-in Bedrock pack. `--no-fail-fast` runs every test target after
+one fails, so a failure you know to be unrelated cannot hide one in a crate that runs later.
 
 `changelog.py pr` is the `Changelog` workflow's check. It reads what the branch has committed
 since `origin/canary`, so run it once the change is committed, with the PR's own title, and `main`

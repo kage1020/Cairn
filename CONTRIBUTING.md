@@ -34,8 +34,8 @@ export RUSTFLAGS="-D warnings"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --locked
-cargo test --workspace --locked
-cargo test --workspace --locked -- --ignored
+cargo test --workspace --locked --no-fail-fast
+cargo test --workspace --locked --no-fail-fast -- --ignored
 cargo test -p cairn-lang-core --bench lowering
 cargo test -p cairn-lang-redstone --bench place_and_route
 ```
