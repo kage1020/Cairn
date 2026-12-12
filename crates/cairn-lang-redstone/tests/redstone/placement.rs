@@ -268,6 +268,41 @@ fn a_reservation_past_the_structure_volume_is_refused() {
     );
 }
 
+/// The volume is counted before any member is coupled, so a struct a circuit could never fit
+/// under is refused without a search; the observer that cannot couple shows the order.
+#[test]
+fn a_reservation_past_the_structure_volume_is_refused_before_its_members_are_coupled() {
+    let observed = |void: &str| {
+        room(&format!(
+            "  door id=d side=front at=center\n  \
+             observer id=o at=inside.back offset=1 y=0 facing=out -> sig.a\n  \
+             door[id=d] opened_by=sig.a\n  \
+             circuit region=floor void={void}\n"
+        ))
+    };
+    let shallow = observed("3");
+    assert_eq!(
+        findings(&shallow, &java(&shallow).diagnostics)
+            .into_iter()
+            .map(|(code, line, ..)| (code, line))
+            .collect::<Vec<_>>(),
+        [(
+            "E_ROUTE_UNREACHABLE_COMPONENT",
+            "observer id=o at=inside.back offset=1 y=0 facing=out -> sig.a"
+        )],
+    );
+    let deep = observed("200000");
+    assert_eq!(
+        only_finding(&deep, &java(&deep)),
+        (
+            "E_ROUTE_CONGESTION",
+            "circuit region=floor void=200000",
+            "struct=room: `void=200000` takes the struct past 16777216 blocks, the most one structure holds".to_owned(),
+            vec![(None, "Fix: lower `void`, or narrow the struct's `size=WxH`".to_owned())],
+        ),
+    );
+}
+
 /// No deeper `void` or split of the logic shortens a tile the region holds in no turn.
 #[test]
 fn a_cell_longer_than_the_struct_is_refused_at_that_cell() {
