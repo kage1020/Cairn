@@ -4,6 +4,7 @@
 //! here, and [`INSTRUCTIONS`] lists them so that a run record's `prompt_set` hash covers them.
 
 use cairn_lang_core::Edition;
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 
 use crate::spec::SpecPages;
 
@@ -146,65 +147,38 @@ pub fn report(command: &str, printed: &str, target: &Target) -> String {
     )
 }
 
-/// A fenced code block not closed yet.
-struct Open<'a> {
-    mark: char,
-    run: usize,
-    /// The spaces before the opening fence, which each content line loses up to.
-    indent: usize,
-    marked: bool,
-    lines: Vec<&'a str>,
-}
-
-/// How many spaces `line` starts with.
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start_matches(' ').len()
-}
-
-/// The fence character and its run length, when `line` opens or closes a fenced code block.
-fn fence(line: &str) -> Option<(char, usize)> {
-    let mark = line
-        .chars()
-        .next()
-        .filter(|mark| *mark == '`' || *mark == '~')?;
-    let run = line.chars().take_while(|c| *c == mark).count();
-    (run >= 3).then_some((mark, run))
-}
-
-/// The program a reply holds: its last fenced code block marked `cairn` or `crn`.
+/// The program a reply holds: its last fenced code block marked `cairn` or `crn`, as `CommonMark`
+/// reads one, that a closing fence ends.
 #[must_use]
 pub fn extract_program(reply: &str) -> Option<String> {
     let mut found = None;
-    let mut open: Option<Open<'_>> = None;
-    for line in reply.lines() {
-        let trimmed = line.trim_start();
-        let fence = fence(trimmed);
-        let closes = open.as_ref().is_some_and(|block| {
-            fence.is_some_and(|(mark, run)| {
-                mark == block.mark
-                    && run >= block.run
-                    && trimmed.trim_end().chars().all(|c| c == mark)
-            })
-        });
-        if closes {
-            if let Some(block) = open.take().filter(|block| block.marked) {
-                found = Some(block.lines.iter().fold(String::new(), |mut program, line| {
-                    program.push_str(line);
-                    program.push('\n');
-                    program
-                }));
+    // The program read so far, and where in `reply` the block's text ends.
+    let mut open: Option<(String, usize)> = None;
+    for (event, range) in Parser::new(reply).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                let marked = matches!(info.split_whitespace().next(), Some("cairn" | "crn"));
+                let opening_end = reply[range.start..]
+                    .find('\n')
+                    .map_or(reply.len(), |at| range.start + at + 1);
+                open = marked.then(|| (String::new(), opening_end));
             }
-        } else if let Some(block) = &mut open {
-            block.lines.push(&line[indent(line).min(block.indent)..]);
-        } else if let Some((mark, run)) = fence {
-            let language = trimmed[run..].split_whitespace().next().unwrap_or_default();
-            open = Some(Open {
-                mark,
-                run,
-                indent: indent(line),
-                marked: matches!(language, "cairn" | "crn"),
-                lines: Vec::new(),
-            });
+            Event::Text(text) => {
+                if let Some((program, text_end)) = &mut open {
+                    program.push_str(&text);
+                    *text_end = range.end;
+                }
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                // A block the reply stops inside runs to the end of what holds it, no further than
+                // its text.
+                if let Some((program, text_end)) = open.take()
+                    && range.end > text_end
+                {
+                    found = Some(program);
+                }
+            }
+            _ => {}
         }
     }
     found

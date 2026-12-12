@@ -569,6 +569,7 @@ dependencies = [
  "cairn-lang-core",
  "cairn-lang-docs",
  "clap",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "tempfile",

@@ -48,11 +48,13 @@ The metrics rest on these terms:
   names the target through the `cairn compile` command line and carries the prompt; an edit
   prompt's first message also quotes its base's program. An edit prompt whose base did not
   converge is skipped.
-- **Attempt.** One reply. Its program is the last fenced code block marked `cairn` or `crn`. An
-  attempt **passes** when it holds a program, `cairn check` reports no error on it, `cairn compile`
-  builds it, and the build holds at least one block. A warning does not fail an attempt. A failed
-  attempt is answered with a fixed message that names the command and quotes what `cairn check` or
-  `cairn compile` printed, or with a line saying the reply held no program or built no block.
+- **Attempt.** One reply. Its program is the last fenced code block marked `cairn` or `crn`, read
+  as CommonMark reads one, in a list item or a blockquote too, and ended by its closing fence: a
+  block the reply stops inside holds no program. An attempt **passes** when it holds a program,
+  `cairn check` reports no error on it, `cairn compile` builds it, and the build holds at least
+  one block. A warning does not fail an attempt. A failed attempt is answered with a fixed message
+  that names the command and quotes what `cairn check` or `cairn compile` printed, or with a line
+  saying the reply held no program or built no block.
 - **Cut short.** An attempt whose reply stopped at `max_tokens` is **truncated**, and one the model
   declined to give, with a `stop_reason` of `refusal`, is **refused**. Either cuts its conversation
   short: the conversation ends there with no correction, since what stopped the reply is not in its
