@@ -588,12 +588,15 @@ left. Every choice in them is ordered, so one source lays one circuit.
    repeater replaces a block of the net's own dust, at the spot nearest the input, on the way back
    to the part that last restored the signal, where a repeater fits: where the dust runs straight
    and level through three blocks, joins nothing else, still carries power into the repeater, and is
-   not driven from the side. Repeaters go in one at a time until every input reads what it needs. An
-   input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the tile that
+   not driven from the side. A repeater that only another part's signal reaches restores nothing of
+   this one, so the way runs on through it. Repeaters go in one at a time until every input reads
+   what it needs.
+   An input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the tile that
    reads it. The message names the input, the signal it reads and the strength it reads there and
-   needs. It names where the signal last starts, the nearest buffer repeater on the way or else the
-   part that drives the net, the strength it leaves there, which is 15 but for a Java
-   `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
+   needs. It names where the signal last starts, the nearest buffer repeater on the way that the
+   signal reaches or else the part that drives the net, the strength it leaves there, which is 15
+   but for a Java `ComparatorAND`,
+   and the blocks of dust it runs over from there, the input's own included, saying
    they are more than the 15 a signal runs only where they are. It ends by saying that no block of
    that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net
    nearer the input or lining it up with it, and a wider struct, or a deeper `void` while `void` is

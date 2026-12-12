@@ -846,3 +846,25 @@ const NOT_BODY: &str = "  floor mat_slot=wall\n  walls mat_slot=wall height=3\n 
                         logic sig.n = not sig.a\n  \
                         door[id=d] opened_by=sig.n\n  \
                         circuit region=floor void=3\n";
+
+#[test]
+fn a_mux_driving_a_lamp_is_laid_and_meets_its_truth_in_a_struct_of_any_size() {
+    for size in ["16x12", "20x16", "24x20", "28x24", "32x28", "40x36"] {
+        let source = format!(
+            "theme t:\n  slot wall -> @cobblestone\n\n\
+             struct s size={size}\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+             roof kind=flat mat_slot=wall overhang=1\n  \
+             lever id=in0 at=inside.front offset=1 y=0 -> sig.a\n  \
+             lever id=in1 at=inside.front offset=3 y=0 -> sig.b\n  \
+             lever id=in2 at=inside.left offset=1 y=0 -> sig.s\n  \
+             lamp id=out0 at=inside.back offset=1 y=1 lit_by=sig.o\n  \
+             logic sig.o = mux(sel=sig.s, a=sig.a, b=sig.b)\n  \
+             circuit region=floor void=4\n  \
+             assert truth(sig.s, sig.a, sig.b -> sig.o) \
+             {{ 000 -> 0; 001 -> 0; 010 -> 1; 011 -> 1; 100 -> 0; 101 -> 1; 110 -> 0; 111 -> 1 }}\n"
+        );
+        for edition in EDITIONS {
+            assert_eq!(verified(&source, edition), [], "{size} on {edition:?}");
+        }
+    }
+}
