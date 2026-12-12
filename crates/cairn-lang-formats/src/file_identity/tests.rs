@@ -66,6 +66,29 @@ fn a_hard_link_reaches_the_file_through_a_link() {
     }
 }
 
+#[test]
+fn a_hard_link_spelled_as_the_file_folds_reaches_it_through_a_link_where_the_directory_keeps_both()
+{
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (own, other) in [
+        ("hut.crn", "HUT.crn"),
+        ("caf\u{e9}.crn", "cafe\u{301}.crn"),
+        ("\u{3c3}x.crn", "\u{3c2}x.crn"),
+        ("stra\u{df}e.crn", "strasse.crn"),
+    ] {
+        let file = dir.path().join(own);
+        fs::write(&file, "").expect("write file");
+        let link = dir.path().join(other);
+        let expected = match fs::hard_link(&file, &link) {
+            Ok(()) => Reach::Link,
+            // The directory takes the two spellings as one name.
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Reach::Name,
+            Err(err) => panic!("hard link {other:?}: {err}"),
+        };
+        assert_eq!(reach(&file, &link), Some(expected), "{own:?} as {other:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symbolic_link_reaches_the_file_through_a_link_and_a_linked_directory_by_name() {
@@ -111,6 +134,45 @@ fn another_letter_case_reaches_the_file_by_name_only_where_the_directory_folds_c
         folds.then_some(Reach::Name),
         "folds case: {folds}",
     );
+}
+
+#[test]
+fn another_normalization_or_sigma_reaches_the_file_by_name_only_where_the_directory_takes_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (own, other) in [
+        ("caf\u{e9}.crn", "cafe\u{301}.crn"),
+        ("\u{3c3}x.crn", "\u{3c2}x.crn"),
+    ] {
+        let file = dir.path().join(own);
+        fs::write(&file, "").expect("write file");
+        let other = dir.path().join(other);
+        let takes = other.exists();
+        assert_eq!(
+            reach(&file, &other),
+            takes.then_some(Reach::Name),
+            "{own:?} as {other:?}, taken: {takes}",
+        );
+        // APFS takes either normalization of a name as the name, so this runs the `Name` branch.
+        #[cfg(target_os = "macos")]
+        if own == "caf\u{e9}.crn" {
+            assert!(takes, "{other:?} is not taken as {own:?}");
+        }
+    }
+}
+
+#[test]
+fn the_spellings_a_file_system_may_take_for_one_name_fold_alike() {
+    for (own, other) in [
+        ("hut.crn", "HUT.CRN. "),
+        ("caf\u{e9}.crn", "cafe\u{301}.crn. "),
+    ] {
+        assert_eq!(
+            folded(OsStr::new(own)),
+            folded(OsStr::new(other)),
+            "{own:?}"
+        );
+    }
+    assert_ne!(folded(OsStr::new("hut.crn")), folded(OsStr::new("hat.crn")));
 }
 
 #[test]
