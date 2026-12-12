@@ -275,3 +275,37 @@ fn a_theme_with_no_variant_for_the_pin_is_refused_at_its_value() {
         .collect();
     assert_eq!(missing, [(DiagnosticCode::ThemeVariantMissing, "shop")]);
 }
+
+#[test]
+fn a_connect_endpoint_naming_a_row_further_down_is_noted_at_that_row() {
+    let later = "place id=b use=cottage theme=t east_of=a gap=2";
+    let source = format!(
+        "theme t:\n  slot wall -> @cobblestone\n\ndef cottage size=3x3:\n  walls mat_slot=wall \
+         height=2\n  door id=entry side=front at=center\n\nsite s:\n  place id=a use=cottage \
+         theme=t at=origin\n  connect a.entry to b.entry path=@gravel\n  connect c.entry to \
+         a.entry path=@gravel\n  {later}\n"
+    );
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "b.entry",
+                "the `to` endpoint `b.entry` does not name a prior place in this site".to_owned(),
+                vec![(
+                    Some(later),
+                    "`b` is declared here, below the `connect` row that names it: a `connect` \
+                     joins only places declared above it, so move the `connect` row below this \
+                     one"
+                    .to_owned(),
+                )],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "c.entry",
+                "the `from` endpoint `c.entry` does not name a prior place in this site".to_owned(),
+                vec![(None, "did you mean `a`?".to_owned())],
+            ),
+        ],
+    );
+}

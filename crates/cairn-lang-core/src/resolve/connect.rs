@@ -21,6 +21,8 @@ pub(super) struct PlaceIds<'a> {
     pub(super) seen: &'a IndexMap<String, Span>,
     /// Ids refused with `E_INVALID_PLACE_ID`.
     pub(super) refused: &'a IndexMap<String, Span>,
+    /// Every row of the site that declares an id, those below the `connect` row included.
+    pub(super) declared: &'a IndexMap<&'a str, &'a Member>,
 }
 
 /// Records a [`ValidatedConnect`] for `member` when it joins two different ports and its `path=`
@@ -140,7 +142,7 @@ fn port_ref_from_value(
     }
     if !place_ids.seen.contains_key(place_str) {
         let prior: Vec<&str> = place_ids.seen.keys().map(String::as_str).collect();
-        diagnostics.push(unresolved_ref_diag(
+        let mut diag = unresolved_ref_diag(
             DiagnosticCode::UnresolvedPlaceRef,
             &format!(
                 "the `{end}` endpoint `{place_str}.{port_str}` does not name a prior place in this site",
@@ -149,7 +151,23 @@ fn port_ref_from_value(
             raw.span.clone(),
             place_str,
             prior.iter().copied(),
-        ));
+        );
+        // Replaces the nearest-match note: the id is spelled as that row writes it.
+        if let Some(row) = place_ids
+            .declared
+            .get(place_str)
+            .filter(|row| row.span.start > raw.span.start)
+        {
+            diag.notes = vec![DiagnosticNote {
+                span: Some(row.span.clone()),
+                message: format!(
+                    "`{place_str}` is declared here, below the `connect` row that names it: a \
+                     `connect` joins only places declared above it, so move the `connect` row \
+                     below this one"
+                ),
+            }];
+        }
+        diagnostics.push(diag);
         return None;
     }
     // INVARIANT(structural): `seen` holds only ids `PlaceId::new` accepted.
