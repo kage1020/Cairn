@@ -220,7 +220,11 @@ one too large for a float or too near 0 among them.
   one that is no id are `E_INVALID_MEMBER`, and no display is placed.
 
 Java writes each display's `Rotation`, its `billboard`, and a `transformation` that turns nothing,
-moves nothing and scales by `scale=`. A text display's `text` is its lines joined by line breaks,
+scales by `scale=` and moves what the display draws onto the middle of its cell's floor. The game
+draws a block from the display's position out toward +x, +y and +z, so a block display moves its
+block back by half its scaled size along x and z. It draws an item centred on that position, so an
+item display lifts its item by half its scaled size, which stands an item a block in size on the
+floor. A text display moves nothing. A text display's `text` is its lines joined by line breaks,
 a JSON string before 1.21.5 and a plain string from it, as each release reads one; a block
 display's `block_state` is its block, as the structure's palette writes it; and an item display's
 `item` is its item stack.

@@ -130,7 +130,7 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             billboard,
             scale,
         } => {
-            display(&mut nbt, *facing, *billboard, *scale);
+            display(&mut nbt, *facing, *billboard, *scale, [0.0; 3]);
             nbt.insert(
                 "text",
                 Tag::String(text_component(&lines.join("\n"), data_version)),
@@ -141,7 +141,15 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             block,
             scale,
         } => {
-            display(&mut nbt, *facing, Billboard::Fixed, *scale);
+            // The game draws the block out from the display's position toward +x, +y and +z.
+            let half = scale / 2.0;
+            display(
+                &mut nbt,
+                *facing,
+                Billboard::Fixed,
+                *scale,
+                [-half, 0.0, -half],
+            );
             let keys = palette_entry_keys(data_version);
             nbt.insert("block_state", Tag::Compound(palette_entry(block, keys)));
         }
@@ -150,15 +158,30 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             item,
             scale,
         } => {
-            display(&mut nbt, *facing, Billboard::Fixed, *scale);
+            // The game draws the item centred on the display's position.
+            display(
+                &mut nbt,
+                *facing,
+                Billboard::Fixed,
+                *scale,
+                [0.0, scale / 2.0, 0.0],
+            );
             nbt.insert("item", Tag::Compound(item_stack(item, data_version)));
         }
     }
     nbt
 }
 
-/// What a display's `nbt` holds beside what it shows: its yaw, its billboard and its scale.
-fn display(nbt: &mut Compound, facing: Compass, billboard: Billboard, scale: f32) {
+/// What a display's `nbt` holds beside what it shows: its yaw, its billboard, and the scale and
+/// translation that stand what it draws on the middle of its cell's floor (`spec/entities`
+/// "Displays").
+fn display(
+    nbt: &mut Compound,
+    facing: Compass,
+    billboard: Billboard,
+    scale: f32,
+    translation: [f32; 3],
+) {
     nbt.insert("Rotation", rotation(facing));
     nbt.insert("billboard", Tag::String(billboard.as_str().to_owned()));
     let floats = |values: &[f32]| {
@@ -170,7 +193,7 @@ fn display(nbt: &mut Compound, facing: Compass, billboard: Billboard, scale: f32
     let mut transformation = Compound::new();
     transformation.insert("left_rotation", floats(&[0.0, 0.0, 0.0, 1.0]));
     transformation.insert("right_rotation", floats(&[0.0, 0.0, 0.0, 1.0]));
-    transformation.insert("translation", floats(&[0.0, 0.0, 0.0]));
+    transformation.insert("translation", floats(&translation));
     transformation.insert("scale", floats(&[scale, scale, scale]));
     nbt.insert("transformation", Tag::Compound(transformation));
 }
