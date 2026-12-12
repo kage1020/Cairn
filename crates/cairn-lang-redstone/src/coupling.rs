@@ -281,13 +281,33 @@ pub(crate) fn couple(
     (coupled, diagnostics)
 }
 
-/// The riser column `(x, z)` of `component`, or, when the block the riser powers touches another
-/// component, or a block that power moves, that it would drive too, why and their lines.
+/// The riser column `(x, z)` of `component`, or, when the block the riser powers is or touches
+/// another component, or a block that power moves, that it would drive too, why and their lines.
 fn unshared<'a>(
     component: &Component<'_>,
     (x, z): (u32, u32),
     painted: &HashMap<Cell, Paint<'a>>,
-) -> Result<(u32, u32), (Unreachable<'static>, Vec<&'a Span>)> {
+) -> Result<(u32, u32), (Unreachable<'static>, Vec<Sharing<'a>>)> {
+    let under = (x, 0, z);
+    if !component.cells.contains(&under)
+        && let Some(paint) = painted.get(&under).filter(|paint| paint.painter.moves())
+    {
+        let (fix, raised) = if component.keyword == "door" {
+            (FIX_DOOR_OVER_MOVED, FIX_DOOR_OVER_MOVED)
+        } else {
+            (FIX_OVER_MOVED, FIX_OVER_MOVED_RAISED)
+        };
+        let why = Unreachable::new(
+            "the floor block that drives it from under the floor is one power moves, a Tier 0 part or a raw member, which the riser would drive too",
+            fix,
+        )
+        .raised(raised);
+        let sharing = Sharing {
+            span: paint.span,
+            note: "this member lays the floor block under it, which the riser would drive too",
+        };
+        return Err((why, vec![sharing]));
+    }
     let beside = [
         x.checked_sub(1).map(|x| (x, 0, z)),
         Some((x + 1, 0, z)),
@@ -295,7 +315,7 @@ fn unshared<'a>(
         Some((x, 0, z + 1)),
         Some((x, 1, z)),
     ];
-    let mut sharing: Vec<&Span> = beside
+    let mut touched: Vec<&Span> = beside
         .into_iter()
         .flatten()
         .filter(|cell| !component.cells.contains(cell))
@@ -303,11 +323,18 @@ fn unshared<'a>(
         .filter(|paint| paint.painter.moves())
         .map(|paint| paint.span)
         .collect();
-    sharing.sort_by_key(|span| (span.start, span.end));
-    sharing.dedup();
-    if sharing.is_empty() {
+    touched.sort_by_key(|span| (span.start, span.end));
+    touched.dedup();
+    if touched.is_empty() {
         return Ok((x, z));
     }
+    let sharing = touched
+        .into_iter()
+        .map(|span| Sharing {
+            span,
+            note: "the block that drives it touches this member, which it would power too",
+        })
+        .collect();
     Err((
         Unreachable::new(
             "the block that drives it from under the floor would power what stands beside that block too",
@@ -315,6 +342,12 @@ fn unshared<'a>(
         ),
         sharing,
     ))
+}
+
+/// A member the block a riser drives an actuator through would drive too, and what its note says.
+struct Sharing<'a> {
+    span: &'a Span,
+    note: &'static str,
 }
 
 /// Whether anything reads `net`.
@@ -618,6 +651,15 @@ const FIX_OVER_INSULATOR: &str =
 /// [`FIX_OVER_INSULATOR`] for a component `level y=1` stands over the floor.
 const FIX_OVER_INSULATOR_RAISED: &str = "build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it";
 
+/// The fix of an actuator met over a floor block the riser would drive too, but for a door.
+const FIX_OVER_MOVED: &str = "set `y=0` on it, or build the floor under it of a block that passes power and that power does not move, such as `@stone`";
+
+/// [`FIX_OVER_MOVED`] for an actuator `level y=1` stands over the floor.
+const FIX_OVER_MOVED_RAISED: &str = "build the floor under it of a block that passes power and that power does not move, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it";
+
+/// [`FIX_OVER_MOVED`] for a door, which stands over the floor whatever its line writes.
+const FIX_DOOR_OVER_MOVED: &str = "build the floor under the door of a block that passes power and that power does not move, such as `@stone`";
+
 /// The column of the block, or the actuator itself, that the riser's top torch powers.
 fn riser_for<'a>(
     actuator: &Component<'_>,
@@ -669,13 +711,13 @@ fn riser_for<'a>(
 }
 
 /// `component`'s refusal, with a note at the member of `resolved` that lays a floor block under it
-/// that passes no power, and at each member in `sharing` that the block under it touches.
+/// that passes no power, and at each member in `sharing` that the block driving it would drive too.
 fn unreachable(
     component: &Component<'_>,
     scope: &str,
     why: &Unreachable<'_>,
     resolved: &[ResolvedMember],
-    sharing: &[&Span],
+    sharing: &[Sharing<'_>],
 ) -> Diagnostic {
     let reason = match why.reason {
         Reason::Fixed(reason) => reason.to_owned(),
@@ -712,11 +754,8 @@ fn unreachable(
     }
     sharing
         .iter()
-        .fold(diagnostic, |diagnostic, span| {
-            diagnostic.with_note(
-                (*span).clone(),
-                "the block that drives it touches this member, which it would power too",
-            )
+        .fold(diagnostic, |diagnostic, sharing| {
+            diagnostic.with_note(sharing.span.clone(), sharing.note)
         })
         .with_footer(format!("Fix: {fix}"))
 }
