@@ -1004,9 +1004,13 @@ one in the namespace the line wrote is named. The note reads ``did you mean `X`?
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
 `axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
 target of the edition writes the ID, that target. On a bare word or dotted name,
-`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
-one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
-and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
+`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is that of a slot
+a `hologram` reads in a scope bound to the slot's theme or to another edition's variant of it, and
+one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`
+on a slot a `hologram` reads and with `@text_dispaly` on any other, and `oak_planks` with
+`@oak_planks`. Only on such a slot does its note name the member forms among the values that would
+be valid, since a member of another keyword whose slot binds one is refused ([Materials and
+Themes](/spec/materials-themes/)). The nearest keyword, argument key and block, and the nearest
 pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
 ([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
 there alone, since the source has no literal to correct.

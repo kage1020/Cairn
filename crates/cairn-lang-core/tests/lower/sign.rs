@@ -453,10 +453,7 @@ fn a_sign_whose_slot_binds_no_block_falls_back_to_the_default_sign_for_its_stand
             DiagnosticCode::UnknownSlotTarget,
             "1",
             "slot `odd` in theme `t` does not bind to a canonical or abstract material token",
-            vec![
-                "expected a `@canonical_block` or `@abstract.material` value, or the member form \
-                 `text_display` or `sign`, which a `hologram` is built as",
-            ],
+            vec!["expected a `@canonical_block` or `@abstract.material` value"],
         )],
     );
     assert_eq!(

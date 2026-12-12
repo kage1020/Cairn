@@ -14,6 +14,7 @@ use super::resolution::{LibraryRow, ResolvedMemberBinding, ScopeResolution};
 use super::selector::selector_matches;
 use super::slots::unresolved_slot_diag;
 use super::theme_reference::Softening;
+use super::theme_variant::strip_edition_suffix;
 
 /// The state every scope resolution reads from and adds to.
 pub(super) struct ResolveCtx<'a> {
@@ -30,6 +31,8 @@ pub(super) struct ResolveCtx<'a> {
     /// `(member position, slot, theme)` triples already reported as `E_UNRESOLVED_SLOT`, each with
     /// where its finding is; another walk of the same body may judge the slot differently.
     pub(super) diagnosed: &'a mut HashMap<(usize, String, String), Said>,
+    /// `(logical theme, slot)` pairs a `hologram` line reads, the slots that may bind a member form.
+    pub(super) form_slots: &'a mut HashSet<(String, String)>,
 }
 
 /// Where in [`ResolveCtx::diagnostics`] an `E_UNRESOLVED_SLOT` is, and whether softening shaped it.
@@ -204,6 +207,11 @@ fn resolve_members(
         if let Some(slot_name) = member.read_slot()
             && let Some((tname, slots)) = bound
         {
+            if member.role == MemberRole::Hologram {
+                let logical = strip_edition_suffix(tname).0;
+                ctx.form_slots
+                    .insert((logical.to_owned(), slot_name.to_owned()));
+            }
             match slots.get(slot_name) {
                 Some(v) => {
                     binding.refused = classify_token(&v.value) == TokenKind::NotAToken
