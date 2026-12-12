@@ -335,32 +335,26 @@ fn port_world_position_window_pins_y_to_ground_row_regardless_of_authored_y() {
 }
 
 #[test]
-fn port_world_position_refuses_for_roof_role() {
-    let src = concat!(
-        "def cottage size=3x3:\n",
-        "  roof id=top kind=gable mat_slot=r\n",
-    );
-    let module = crate::parse(src).expect("parse");
-    let ir = crate::lower(&module);
-    let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
-    assert!(matches!(
-        port_at((0, 0, 0), dims, def, &pid("top"), &declared_column(def)),
-        Err(PortRejection::NotAnOpening { ref role, .. }) if role == "roof",
-    ));
+fn a_member_that_is_no_door_or_window_carries_no_port() {
+    for (body, id) in [
+        ("  roof id=top kind=gable mat_slot=r\n", "top"),
+        ("  stair id=up at=corner\n", "up"),
+        ("  walls id=w mat_slot=w height=3\n", "w"),
+        ("  level y=0\n    walls id=w mat_slot=w height=3\n", "w"),
+    ] {
+        assert_eq!(
+            port_in(body, id),
+            Err(PortRejection::UnknownMember),
+            "{body}"
+        );
+    }
 }
 
 #[test]
-fn port_world_position_refuses_for_stair_role() {
-    let src = concat!("def cottage size=3x3:\n", "  stair id=up at=corner\n");
-    let module = crate::parse(src).expect("parse");
-    let ir = crate::lower(&module);
-    let def = ir.defs.first().expect("def lowered");
-    let dims = Dims { x: 3, y: 1, z: 3 };
-    assert!(matches!(
-        port_at((0, 0, 0), dims, def, &pid("up"), &declared_column(def)),
-        Err(PortRejection::NotAnOpening { ref role, .. }) if role == "stair",
-    ));
+fn a_door_is_the_port_its_id_names_beside_a_wall_carrying_that_id() {
+    let body = "  walls mat_slot=w height=3\n  door id=entry side=front at=center\n  level y=3\n    \
+                walls id=entry mat_slot=w height=3\n";
+    assert_eq!(port_in(body, "entry"), Ok((1, 0, 3)));
 }
 
 #[test]
@@ -660,14 +654,6 @@ fn port_in(body: &str, id: &str) -> Result<(i32, i32, i32), PortRejection> {
 }
 
 #[test]
-fn port_world_position_asks_the_role_before_the_side() {
-    assert!(matches!(
-        port_in("  stair id=up kind=stairs mat_slot=s\n", "up"),
-        Err(PortRejection::NotAnOpening { ref role, .. }) if role == "stair",
-    ));
-}
-
-#[test]
 fn port_world_position_refuses_a_missing_side_as_absent() {
     assert!(matches!(
         port_in("  walls mat_slot=w height=3\n  door id=e at=center\n", "e"),
@@ -918,10 +904,6 @@ fn every_rejection() -> Vec<PortRejection> {
     let seeds = [
         PortRejection::UnknownMember,
         PortRejection::LevelUnread { level: 0..0 },
-        PortRejection::NotAnOpening {
-            role: String::new(),
-            member: 0..0,
-        },
         PortRejection::Side {
             written: Written::Absent,
             member: 0..0,
@@ -988,13 +970,6 @@ fn samples(r: &PortRejection) -> Vec<PortRejection> {
         PortRejection::LevelUnread { .. } => vec![PortRejection::LevelUnread {
             level: span.clone(),
         }],
-        PortRejection::NotAnOpening { .. } => ["stair", "roof", "floor"]
-            .into_iter()
-            .map(|role| PortRejection::NotAnOpening {
-                role: role.to_owned(),
-                member: span.clone(),
-            })
-            .collect(),
         PortRejection::Side { .. } => written_samples("frnt")
             .into_iter()
             .map(|written| PortRejection::Side {
@@ -1181,11 +1156,8 @@ fn every_rejection_note_renders_in_full() {
     const ANCHORS: &str = "bottom_left, bottom_center, bottom_right, middle_left, center, \
                            middle_right, top_left, top_center, top_right";
     let expected: Vec<(String, bool)> = vec![
-        ("`a.p` names no member of its `def` body or of a `level` directly in it".to_owned(), false),
+        ("`a.p` names no door or window of its `def` body or of a `level` directly in it".to_owned(), false),
         ("`a.p` is under a `level` whose `y=` does not read, so none of its members is built — the `E_UNSUPPORTED_NESTING` on that `level`'s members says why".to_owned(), true),
-        ("`a.p` is a `stair`, and only a `door` or a `window` can anchor a port — declare the port on a door or window instead".to_owned(), true),
-        ("`a.p` is a `roof`, and only a `door` or a `window` can anchor a port — declare the port on a door or window instead".to_owned(), true),
-        ("`a.p` is a `floor`, and only a `door` or a `window` can anchor a port — declare the port on a door or window instead".to_owned(), true),
         (format!("`a.p` has no `side=` (expected one of front, back, left, right){OWN}"), true),
         (format!("`a.p` has `side=frnt`, which is not one of front, back, left, right{OWN}"), true),
         (format!("`a.p` has `side=3`, which is not one of front, back, left, right{OWN}"), true),

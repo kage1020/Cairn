@@ -709,6 +709,92 @@ fn a_typo_of_a_member_under_a_level_suggests_that_member() {
 }
 
 #[test]
+fn a_door_is_the_port_its_id_names_though_a_wall_carries_that_id_too() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  door id=back side=back at=center\n",
+        "  level y=3\n",
+        "    walls id=entry mat_slot=wall height=3\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.entry to b.back path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    assert_eq!(
+        r.diagnostics
+            .iter()
+            .map(|d| d.code.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new(),
+    );
+    assert_eq!(r.connects.len(), 1);
+}
+
+/// A finding's span and primary, with each note's span and message.
+type Refusal<'a> = (Span, &'a str, Vec<(Option<Span>, &'a str)>);
+
+#[test]
+fn a_port_on_a_member_that_is_no_door_or_window_is_unresolved_naming_that_member() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls id=w mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  level y=3\n",
+        "    stair id=up at=corner\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.w to b.up path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    let refusals: Vec<Refusal<'_>> = unresolved_ports(&r)
+        .into_iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|n| (n.span.clone(), n.message.as_str()));
+            (d.span.clone(), d.primary.as_str(), notes.collect())
+        })
+        .collect();
+    assert_eq!(
+        refusals,
+        [
+            (
+                span_of(src, "a.w", 0),
+                "port `w` of `def hut` (used by `place a`) names a `walls`, and only a door or \
+                 window is a port",
+                vec![(
+                    Some(span_of(src, "walls id=w mat_slot=wall height=3", 0)),
+                    "a walkway enters through a wall the source opened: put `id=w` on a `door` \
+                     or `window` of `def hut` instead",
+                )],
+            ),
+            (
+                span_of(src, "b.up", 0),
+                "port `up` of `def hut` (used by `place b`) names a `stair`, and only a door or \
+                 window is a port",
+                vec![(
+                    Some(span_of(src, "stair id=up at=corner", 0)),
+                    "a walkway enters through a wall the source opened: put `id=up` on a `door` \
+                     or `window` of `def hut` instead",
+                )],
+            ),
+        ],
+    );
+    assert_eq!(r.diagnostics.len(), 2, "{:?}", r.diagnostics);
+    assert!(r.connects.is_empty(), "{:?}", r.connects);
+}
+
+#[test]
 fn connect_ambiguous_port_emits_e_ambiguous_port() {
     let src = concat!(
         "theme t:\n",

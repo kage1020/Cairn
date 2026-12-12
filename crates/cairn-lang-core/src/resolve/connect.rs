@@ -51,9 +51,7 @@ pub(super) fn resolve_connect_row(
     let from_member = validate_port(&from, defs, place_def, diagnostics);
     let to_member = validate_port(&to, defs, place_def, diagnostics);
     let mut joins_two_ports = from_member.is_some() && to_member.is_some();
-    // Any other member is no port, which lowering refuses saying what it is.
-    if let Some((def, port_member)) = from_member
-        && port_member.role.is_opening()
+    if let Some((def, _)) = from_member
         && from.place == to.place
         && from.port == to.port
     {
@@ -223,7 +221,6 @@ fn validate_port<'d>(
         return None;
     };
 
-    // `block_array::ports` finds the member in the same two places.
     let carrying: Vec<&Member> = port_candidates(def)
         .filter(|m| m.id.as_deref() == Some(port.port.as_str()))
         .collect();
@@ -234,9 +231,10 @@ fn validate_port<'d>(
                 .iter()
                 .filter(|m| matches!(m.role, MemberRole::Level))
                 .find_map(|level| level_holding(&level.children.members, port.port.as_str()));
-            let refusal = match nested {
-                Some(scoped) => diag_nested_level_port(port, def, scoped),
-                None => diag_undeclared_port(port, def),
+            let refusal = match (nested, no_opening(def, port.port.as_str())) {
+                (Some(scoped), _) => diag_nested_level_port(port, def, scoped),
+                (None, Some(member)) => diag_no_opening_port(port, def, member),
+                (None, None) => diag_undeclared_port(port, def),
             };
             diagnostics.push(refusal);
             None
@@ -264,16 +262,9 @@ fn validate_port<'d>(
     }
 }
 
-/// The members a port can name: those of `def`'s body, and those directly under its `level`s.
+/// The members a port can name, as [`DefIr::port_candidates`] gives them.
 fn port_candidates(def: &DefIr) -> impl Iterator<Item = &Member> {
-    def.members.iter().flat_map(|member| {
-        let under = if matches!(member.role, MemberRole::Level) {
-            member.children.members.as_slice()
-        } else {
-            &[]
-        };
-        std::iter::once(member).chain(under)
-    })
+    def.port_candidates().map(|(_, member)| member)
 }
 
 /// How many of a def's other ports an `E_SELF_CONNECT` names before it counts the rest.
@@ -286,7 +277,6 @@ fn diag_self_connect(port: &PortRef, def: &DefIr, site_name: &str, span: Span) -
         .collect();
     // An id two members carry is `E_AMBIGUOUS_PORT` at either end, so it is no fix.
     let others: Vec<String> = port_candidates(def)
-        .filter(|m| m.role.is_opening())
         .filter_map(|m| m.id.as_deref())
         .filter(|&id| {
             id != port.port.as_str() && ids.iter().filter(|&&other| other == id).count() == 1
@@ -352,6 +342,40 @@ fn diag_undeclared_port(port: &PortRef, def: &DefIr) -> Diagnostic {
     }
 }
 
+/// The member of `def`'s body, or directly under one of its `level`s, that carries `port_id` but is
+/// no door or window.
+fn no_opening<'d>(def: &'d DefIr, port_id: &str) -> Option<&'d Member> {
+    def.port_places()
+        .map(|(_, member)| member)
+        .find(|m| m.id.as_deref() == Some(port_id) && !m.role.is_opening())
+}
+
+/// `E_UNRESOLVED_PORT` for a port whose `id=` only `member`, which is no door or window, carries.
+fn diag_no_opening_port(port: &PortRef, def: &DefIr, member: &Member) -> Diagnostic {
+    Diagnostic {
+        code: DiagnosticCode::UnresolvedPort,
+        span: port.span.clone(),
+        primary: format!(
+            "port `{port_id}` of `def {def_name}` (used by `place {place_id}`) names a `{role}`, \
+             and only a door or window is a port",
+            port_id = port.port,
+            def_name = def.name,
+            place_id = port.place,
+            role = member.role.keyword(),
+        ),
+        notes: vec![DiagnosticNote {
+            span: Some(member.span.clone()),
+            message: format!(
+                "a walkway enters through a wall the source opened: put `id={port_id}` on a \
+                 `door` or `window` of `def {def_name}` instead",
+                port_id = port.port,
+                def_name = def.name,
+            ),
+        }],
+        data: None,
+    }
+}
+
 /// A port's member indented under a `level` inside a `level`.
 #[derive(Clone, Copy)]
 struct LevelScoped<'m> {
@@ -401,7 +425,7 @@ fn level_holding<'m>(members: &'m [Member], port_id: &str) -> Option<LevelScoped
                     .children
                     .members
                     .iter()
-                    .find(|m| m.id.as_deref() == Some(port_id))
+                    .find(|m| m.id.as_deref() == Some(port_id) && m.role.is_opening())
                     .map(|member| LevelScoped { level, member })
             })
         })

@@ -24,12 +24,10 @@ const PORT_GROUND_V: u32 = 0;
 /// Why [`port_world_position`] placed no port, one variant per refusal in the order it asks.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum PortRejection {
-    /// No member of the `def` body, or of a `level` in it, carries the port's `id=`.
+    /// No door or window of the `def` body, or of a `level` in it, carries the port's `id=`.
     UnknownMember,
     /// The member is under a `level` whose `y=` does not read, so nothing of it is built.
     LevelUnread { level: Span },
-    /// The member is not a `door` or a `window`, the only openings a strip enters by.
-    NotAnOpening { role: String, member: Span },
     /// `side=` is missing or does not name a cardinal wall.
     Side { written: Written, member: Span },
     /// The `def` has no `size=`, so its walls have no length.
@@ -122,9 +120,7 @@ impl PortRejection {
             | Self::WindowPastTopRow { member, .. }
             | Self::WindowNoWalls { member }
             | Self::WindowOutsideCourse { member, .. } => (Some(member), true),
-            Self::NotAnOpening { member, .. } | Self::NotCut { member, .. } => {
-                (Some(member), false)
-            }
+            Self::NotCut { member, .. } => (Some(member), false),
             Self::LevelUnread { level } => (Some(level), false),
             Self::UnknownMember | Self::Sizeless | Self::OutOfRange => (None, false),
         }
@@ -135,16 +131,13 @@ impl PortRejection {
         const NO_WALLS: &str = "its `def` has no `walls` that paints — a positive `height=` and a `mat_slot=` that resolves";
         match self {
             Self::UnknownMember => {
-                "names no member of its `def` body or of a `level` directly in it".to_owned()
+                "names no door or window of its `def` body or of a `level` directly in it"
+                    .to_owned()
             }
             Self::LevelUnread { .. } => "is under a `level` whose `y=` does not read, so none of \
                                           its members is built — the `E_UNSUPPORTED_NESTING` on \
                                           that `level`'s members says why"
                 .to_owned(),
-            Self::NotAnOpening { role, .. } => format!(
-                "is a `{role}`, and only a `door` or a `window` can anchor a port — declare the \
-                 port on a door or window instead",
-            ),
             Self::Side { written, .. } => side_fault(written),
             Self::Sizeless => {
                 "belongs to a `def` with no `size=`, so its walls have no length".to_owned()
@@ -251,12 +244,6 @@ pub(super) fn port_world_position<S: BuildHasher>(
 ) -> Result<(i32, i32, i32), PortRejection> {
     let (level, member) = port_member(def, port_id)?;
     let level_y = level.unwrap_or(0);
-    if !member.role.is_opening() {
-        return Err(PortRejection::NotAnOpening {
-            role: member.role.keyword().to_owned(),
-            member: member.span.clone(),
-        });
-    }
     let side = member
         .ident_value("side")
         .and_then(WallSide::from_ident)
@@ -336,29 +323,19 @@ pub(super) fn port_world_position<S: BuildHasher>(
     Ok((x, y, z))
 }
 
-/// The member of `def` carrying `port_id`, in its body or directly under one of its `level`s,
-/// with the `y=` of that `level`, `None` in the body.
+/// The door or window of `def` carrying `port_id`, in its body or directly under one of its
+/// `level`s, with the `y=` of that `level`, `None` in the body.
 fn port_member<'d>(
     def: &'d DefIr,
     port_id: &PortId,
 ) -> Result<(Option<u32>, &'d Member), PortRejection> {
-    let carries = |m: &&Member| m.id.as_deref() == Some(port_id.as_str());
-    if let Some(member) = def.members.iter().find(carries) {
-        return Ok((None, member));
-    }
     let (level, member) = def
-        .members
-        .iter()
-        .filter(|m| matches!(m.role, MemberRole::Level))
-        .find_map(|level| {
-            level
-                .children
-                .members
-                .iter()
-                .find(carries)
-                .map(|m| (level, m))
-        })
+        .port_candidates()
+        .find(|(_, m)| m.id.as_deref() == Some(port_id.as_str()))
         .ok_or(PortRejection::UnknownMember)?;
+    let Some(level) = level else {
+        return Ok((None, member));
+    };
     let level_y = level
         .nonneg_u32("y")
         .ok_or_else(|| PortRejection::LevelUnread {
