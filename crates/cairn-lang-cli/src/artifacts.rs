@@ -533,17 +533,17 @@ pub(crate) fn check_lock_path_is_free(
         }
     }
     for reserved in write_path::reserved_paths(lock_path) {
-        let location = match entry_location(&reserved, case) {
-            Ok(location) => location,
-            Err(err) => {
-                errln!(
-                    "warning: cannot resolve where lockfile path `{}` would be written ({err}); \
-                     could not check that it is not one of this build's artifacts",
-                    reserved.display(),
-                );
-                return Ok(());
-            }
-        };
+        let location = entry_location(&reserved, case).map_err(|err| {
+            errln!(
+                "error: cannot resolve where lockfile path `{}` would be written: {err}",
+                reserved.display(),
+            );
+            errln!(
+                "  note: check that `{}` can be read, or give `--lock` a path elsewhere",
+                reserved.display(),
+            );
+            ExitCode::from(1)
+        })?;
         if let Some(artifact) = reserved_paths.get(&location) {
             errln!(
                 "error: lockfile path `{}` collides with an artifact this build writes (`{}`)",

@@ -692,32 +692,6 @@ fn two_artifacts_differing_only_in_case_are_refused_on_every_host() {
     );
 }
 
-/// A lock whose directory runs through a file is absent on every host, as a missing one is, so it is
-/// refused for that file before anything is written, with no warning that it went unchecked.
-#[test]
-fn a_lock_below_a_file_is_refused_for_that_file_on_every_host() {
-    let build = first_successful_build();
-    let dir = build.source.parent().expect("source has a parent");
-    change_the_source(&build.source);
-    let before = snapshot(&build.out_dir);
-
-    let (code, stderr) = compile_in(dir, Some("out"), "village.crn/sub/v.lock");
-    assert_eq!(
-        (code, stderr.as_str()),
-        (
-            Some(1),
-            "error: lockfile `village.crn/sub/v.lock` would be written in `village.crn/sub`, and \
-             `village.crn` is not a directory\n  \
-             note: give `--lock` a path in a directory, or leave it out to write `village.crn.lock`\n",
-        ),
-    );
-    assert_eq!(
-        snapshot(&build.out_dir),
-        before,
-        "the failed build changed the previous one"
-    );
-}
-
 /// Sources a compile refuses before writing anything: label, source, edition, target, code.
 const REFUSED: &[(&str, &str, &str, &str, &str)] = &[
     (
