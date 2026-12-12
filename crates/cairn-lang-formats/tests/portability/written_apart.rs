@@ -1,10 +1,13 @@
 //! The Bedrock figures for a Java block the built-in state map writes as a Bedrock block of its
 //! own, per `spec/materials-themes` "Mappings across version and edition", and for a raw block
-//! naming it, which "Raw blocks" leaves unread by that mapping.
+//! naming it, which "Raw blocks" leaves unread by that mapping; and the Java figure for a raw block
+//! naming the Bedrock block, each answered with the other's spelling.
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::resolve::UnsupportedReason;
-use cairn_lang_formats::portability::{PortabilityCounts, portability_for_bedrock};
+use cairn_lang_formats::portability::{
+    PortabilityCounts, PortabilityReport, portability_for_bedrock, portability_for_java,
+};
 use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::lower_source;
@@ -47,6 +50,7 @@ fn a_java_block_bedrock_writes_apart_is_portable_and_one_it_cannot_tell_apart_is
             &UnsupportedReason::AbsentFromEdition {
                 suggestion: None,
                 aliases: Vec::new(),
+                mapped: Vec::new(),
             }
         )],
     );
@@ -90,7 +94,66 @@ fn a_raw_block_bedrock_only_writes_as_a_token_is_unsupported() {
             &UnsupportedReason::AbsentFromEdition {
                 suggestion: Some("minecraft:oak_log".to_owned()),
                 aliases: vec!["minecraft:standing_sign".to_owned()],
+                mapped: vec!["minecraft:standing_sign".to_owned()],
             }
         )],
+    );
+}
+
+#[test]
+fn a_raw_block_of_the_others_spelling_is_answered_with_the_block_the_state_map_pairs_it_with() {
+    let wall_torch = |id: &str| {
+        format!(
+            "struct s size=3x3\n  raw_block mat=minecraft:{id}[facing=north,lit=false] at=1,0,1\n"
+        )
+    };
+    let only_unsupported = |report: &PortabilityReport| {
+        let [entry] = report.unsupported() else {
+            panic!("one unsupported entry: {:?}", report.unsupported());
+        };
+        (entry.id.clone(), entry.reason.clone())
+    };
+
+    let java = builtin_pack(Edition::Java);
+    let bedrock_build = lower_source(&wall_torch("unlit_redstone_torch"), Edition::Bedrock, None);
+    let on_java = portability_for_java(
+        &bedrock_build,
+        java.blocks(),
+        java.aliases(),
+        java.absent(),
+        builtin_pack(Edition::Bedrock).states(),
+    );
+    assert_eq!(
+        only_unsupported(&on_java),
+        (
+            "minecraft:unlit_redstone_torch".to_owned(),
+            UnsupportedReason::AbsentFromEdition {
+                suggestion: None,
+                aliases: Vec::new(),
+                mapped: vec!["minecraft:redstone_wall_torch[facing=north,lit=false]".to_owned()],
+            },
+        ),
+    );
+
+    let bedrock = builtin_pack(Edition::Bedrock);
+    let java_build = lower_source(&wall_torch("redstone_wall_torch"), Edition::Java, None);
+    let on_bedrock = portability_for_bedrock(
+        &java_build,
+        bedrock.blocks(),
+        bedrock.aliases(),
+        bedrock.absent(),
+        bedrock.states(),
+    )
+    .expect("the palette carries no blockstate a pack would have refused");
+    assert_eq!(
+        only_unsupported(&on_bedrock),
+        (
+            "minecraft:redstone_wall_torch".to_owned(),
+            UnsupportedReason::AbsentFromEdition {
+                suggestion: None,
+                aliases: Vec::new(),
+                mapped: vec!["minecraft:unlit_redstone_torch[facing=north,lit=false]".to_owned()],
+            },
+        ),
     );
 }

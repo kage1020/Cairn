@@ -47,6 +47,15 @@ pub trait TargetRegistry {
         Vec::new()
     }
 
+    /// Each block the Bedrock state map pairs with `state`, whose id the pinned target does not
+    /// declare, spelled with its states as a line for the target writes it
+    /// (`spec/versioning-editions` "Which registry an unknown ID is unknown to"); empty when the
+    /// map pairs it with none.
+    fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
+        let _ = state;
+        Vec::new()
+    }
+
     /// The block the canonical token `state` names through a meaning token, a property its block
     /// lacks whose value picks one of the blocks it split into (`@cauldron[fluid=water]` is
     /// `water_cauldron`), with that property dropped; `None` when it carries none, or a value that
@@ -506,10 +515,13 @@ pub struct UnknownId {
     /// Whether the author named the id or the pack's catalog did.
     pub origin: IdOrigin,
     /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
-    /// version of the edition writes the id, or the id is a block only the other edition has.
+    /// version of the edition writes the id, the id is a block only the other edition has, or the
+    /// Bedrock state map pairs it with a block.
     pub suggestion: Option<String>,
     /// The ids this target declares for the same block, from the registry's alias table.
     pub aliases: Vec<String>,
+    /// The blocks the Bedrock state map pairs with the id, spelled for this target.
+    pub mapped: Vec<BlockState>,
     /// The edition's versions nearest the target that write the id.
     pub elsewhere: Option<DeclaredElsewhere>,
     /// Set when the id names a block only the other edition has.
@@ -771,16 +783,23 @@ pub(crate) fn validated_id(
     if ids.contains(&state.id) {
         return Ok(state);
     }
-    // An id another version writes or the other edition declares is no typo, so it gets no
-    // nearest spelling; aliases answer it either way, and only an id neither has can carry both.
+    // An id another version writes, the other edition declares or the state map pairs with a
+    // block is no typo, so it gets no nearest spelling; aliases answer it either way, and only an
+    // id none of them has can carry both. A block only the other edition has is no respelling.
     let aliases = registry.aliases_for(&state.id);
     let elsewhere = registry.declared_elsewhere(&state.id);
     let absent = registry.absent_concept(&state.id);
+    let mapped = if absent.is_some() {
+        Vec::new()
+    } else {
+        registry.mapped_spellings(&state)
+    };
     Err(Box::new(UnknownId {
-        suggestion: (elsewhere.is_none() && absent.is_none())
+        suggestion: (elsewhere.is_none() && absent.is_none() && mapped.is_empty())
             .then(|| nearest_namespaced_id(&state.id, ids.iter()))
             .flatten(),
         aliases,
+        mapped,
         elsewhere,
         absent,
         registry: ids.label().to_owned(),

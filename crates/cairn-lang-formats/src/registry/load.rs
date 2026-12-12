@@ -378,6 +378,33 @@ impl TargetRegistry for PackView<'_> {
             .collect()
     }
 
+    fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
+        let (Some(version), Some(ids)) = (self.mc_version, self.ids) else {
+            return Vec::new();
+        };
+        match self.edition {
+            Edition::Bedrock => self
+                .states
+                .and_then(|map| map.spelled_for(state))
+                .into_iter()
+                .collect(),
+            // Bedrock's spellings are its pack's; the built-in one is the state map Cairn ships.
+            Edition::Java => builtin_pack(Edition::Bedrock)
+                .states()
+                .map_or_else(Vec::new, |maps| {
+                    maps.written_as(&state.id, &state.properties)
+                })
+                .into_iter()
+                .filter(|block| {
+                    contains(ids, &block.id)
+                        && self
+                            .domain_at(version, &block.id, Reading::Entry)
+                            .is_none_or(|domain| gives(&domain, &block.properties))
+                })
+                .collect(),
+        }
+    }
+
     fn constraint(&self, state: &BlockState) -> Option<Constraint> {
         // What holds a block is one version's answer, so an unpinned view judges none.
         self.mc_version?;

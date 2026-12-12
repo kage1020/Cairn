@@ -333,6 +333,9 @@ pub enum UnsupportedReason {
         suggestion: Option<String>,
         /// The ids this edition declares for the same block, from the registry pack's alias table.
         aliases: Vec<String>,
+        /// The blocks the Bedrock state map pairs with the entry, each as a state literal this
+        /// edition declares the id of.
+        mapped: Vec<String>,
     },
     /// The block is the other edition's, and this edition has no counterpart for it under any id.
     NoCounterpart {

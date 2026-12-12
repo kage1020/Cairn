@@ -290,15 +290,6 @@ fn spilling<'a>(
     })
 }
 
-/// `state` as a state literal writes it, such as `minecraft:lantern[hanging=true]`.
-pub(super) fn written(state: &BlockState) -> String {
-    if state.properties.is_empty() {
-        state.id.clone()
-    } else {
-        format!("{}[{}]", state.id, state.properties_text())
-    }
-}
-
 /// How a primary names `count` failing blocks, what one or more of them do, and the first of
 /// them: `a block {one}: {first}` for one, `3 blocks {many}: the first, {first},` for more.
 fn counted(count: usize, [one, many]: [&str; 2], first: &str) -> String {
@@ -317,7 +308,7 @@ fn met(failed: &Failed<'_>) -> String {
         format!(
             "the {} face of `{}`",
             failed.toward.opposite().as_str(),
-            written(failed.beside)
+            failed.beside.literal()
         )
     }
 }
@@ -345,7 +336,11 @@ fn diag_no_attachment_face(
             counted(
                 tally.count,
                 ["the game drops for want of a whole face to hang on"; 2],
-                &format!("`{}` at {}", written(first.state), around.named(first.cell)),
+                &format!(
+                    "`{}` at {}",
+                    first.state.literal(),
+                    around.named(first.cell)
+                ),
             ),
             met(first),
         ),
@@ -390,7 +385,11 @@ fn diag_unsupported(
             counted(
                 tally.count,
                 ["the game drops for want of support"; 2],
-                &format!("`{}` at {}", written(first.state), around.named(first.cell)),
+                &format!(
+                    "`{}` at {}",
+                    first.state.literal(),
+                    around.named(first.cell)
+                ),
             ),
             met(first),
         ),
@@ -414,7 +413,7 @@ fn diag_falls(
     let under = if first.air {
         "air".to_owned()
     } else {
-        format!("`{}`", written(first.beside))
+        format!("`{}`", first.beside.literal())
     };
     Diagnostic {
         code: DiagnosticCode::UnsupportedBlock,
@@ -425,7 +424,11 @@ fn diag_falls(
             counted(
                 tally.count,
                 ["that falls", "that fall"],
-                &format!("`{}` at {}", written(first.state), around.named(first.cell)),
+                &format!(
+                    "`{}` at {}",
+                    first.state.literal(),
+                    around.named(first.cell)
+                ),
             ),
         ),
         notes: vec![
@@ -456,7 +459,7 @@ fn diag_water_spill(
         primary: format!(
             "`{}` holds water that flows into {into} from `{}` at {}",
             judged.role,
-            written(first.state),
+            first.state.literal(),
             around.named(first.cell),
         ),
         notes: vec![
@@ -698,7 +701,7 @@ fn diag_entity_clipping(
         Clipped::Block(state, cell) => (
             format!(
                 "the full block `{}` at {}",
-                written(state),
+                state.literal(),
                 grid.named(*cell)
             ),
             "move the member to cells its box fits in, or take the block out of them",
@@ -749,7 +752,7 @@ fn diag_entity_unheld(
     let holds = if state.id == BlockState::AIR_ID {
         "air".to_owned()
     } else {
-        format!("`{}`", written(state))
+        format!("`{}`", state.literal())
     };
     let at = if count == 1 {
         format!("the cell behind it, {}, holds {holds}", grid.named(behind))
