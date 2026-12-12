@@ -1,8 +1,8 @@
 //! Which file a path reaches, as the file system tells one file from another.
 
 use std::ffi::OsStr;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use cairn_lang_core::caseless_name_key;
 
@@ -114,6 +114,7 @@ impl NamedFile {
         let by_name = match (self.path.file_name(), path.file_name()) {
             (Some(own), Some(other)) if folded(own) == folded(other) => {
                 identity(parent(&self.path))? == identity(parent(path))?
+                    && (own == other || !lists_both(parent(path), own, other))
             }
             _ => false,
         };
@@ -164,11 +165,27 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// `name` without the trailing dots and spaces Windows drops, keyed by the canonical caseless
-/// match, so the spellings of one entry a file system takes alike, case and normalization
-/// included, fold alike.
+/// `name` without the trailing dots and spaces Windows drops, as its [`caseless_name_key`].
 fn folded(name: &OsStr) -> String {
     caseless_name_key(name.to_string_lossy().trim_end_matches(['.', ' ']))
+}
+
+/// Whether `dir` lists both `own` and `other`, spelled as they are, as entries of their own.
+fn lists_both(dir: &Path, own: &OsStr, other: &OsStr) -> bool {
+    // A directory that cannot be listed leaves the folded names to decide.
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let (mut own_listed, mut other_listed) = (false, false);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        own_listed |= name == own;
+        other_listed |= name == other;
+        if own_listed && other_listed {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
