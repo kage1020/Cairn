@@ -588,9 +588,10 @@ has no order to move it into: following each row's `east_of=` / `north_of=` on f
 names comes back to the row naming it, as naming its own row does at once. Both carry only the
 suggestion, when one fits. A `connect` endpoint naming the id of a `place` row further down is the
 same: a `connect` joins only places declared above it, so the finding notes that row in place of the
-suggestion, saying to move the `connect` row below it. These findings point at the value they are about, as do
-`E_UNRESOLVED_PLACE_REF` on a row's `use=` and `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING`
-and `W_THEME_VARIANT_REBOUND` on its `theme=`.
+suggestion, saying to move the `connect` row below it. These findings point at the value they are
+about, as do `E_UNRESOLVED_PLACE_REF` on the `use=` of a `place` row, in a site or in a body, and
+`E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and `W_THEME_VARIANT_REBOUND` on a site row's
+`theme=`.
 
 ### Connections and walkways
 
