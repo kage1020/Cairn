@@ -43,13 +43,16 @@ jobs:
       - name: Test
         # bash: pwsh, Windows' default, passes a step whose first command failed. `--workspace`
         # leaves out the benches, whose fixture checks run only under `--bench`. `--ignored` runs
-        # the tests marked `#[ignore]` as too slow for a plain `cargo test`.
+        # the tests marked `#[ignore]` as too slow for a plain `cargo test`. Every command runs
+        # whatever an earlier one reported, so one run shows every failing target.
         shell: bash
         run: |
-          cargo test --workspace --locked
-          cargo test --workspace --locked -- --ignored
-          cargo test -p cairn-lang-core --bench lowering
-          cargo test -p cairn-lang-redstone --bench place_and_route
+          status=0
+          cargo test --workspace --locked --no-fail-fast || status=1
+          cargo test --workspace --locked --no-fail-fast -- --ignored || status=1
+          cargo test -p cairn-lang-core --bench lowering || status=1
+          cargo test -p cairn-lang-redstone --bench place_and_route || status=1
+          exit "$status"
 
   lint:
     # Meant to become a required check, which matches this name literally, so keep it stable.
