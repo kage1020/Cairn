@@ -13,7 +13,7 @@ import type {
   RunLevelMessage,
 } from "./protocol";
 import { type Strings, count, fill } from "./strings";
-import { colourOf, counts, draw } from "./view";
+import { colourOf, counts, draw, showsNothing } from "./view";
 
 const examples = import.meta.glob<string>("../../../examples/*.crn", {
   query: "?raw",
@@ -420,7 +420,7 @@ class Playground extends HTMLElement {
     const tally = counts(array);
     this.legend.replaceChildren(
       ...array.palette.flatMap((state, index) => {
-        if (index === 0 || !tally[index]) return [];
+        if (showsNothing(array, index) || !tally[index]) return [];
         const item = document.createElement("li");
         const swatch = document.createElement("span");
         swatch.className = "cp-swatch";

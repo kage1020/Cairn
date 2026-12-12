@@ -11,7 +11,8 @@ use crate::intent::MemberAddress;
 use crate::transliterate::{GridEntry, GridUnit, spelled, unit_names};
 
 use super::{
-    BodyComparison, Counts, Difference, RegionKind, StateDifference, StructureBodies, is_air,
+    BodyComparison, Counts, Difference, RegionKind, StateDifference, StructureBodies,
+    holds_no_block,
 };
 
 /// The state lowering leaves out where no water overlaps a block, read as `false` where the
@@ -168,7 +169,7 @@ pub(super) fn built_bodies(built: &BlockArrayIr, detail: Detail) -> Vec<BuiltBod
 }
 
 /// A body of `parts`, shifted so its lowest corner is `(0, 0, 0)`; a later part's block replaces
-/// an earlier one's, and its air replaces nothing.
+/// an earlier one's, and its air and structure voids replace nothing.
 fn lay(name: String, parts: &[Part<'_>], built: &BlockArrayIr, detail: Detail) -> BuiltBody {
     let low = |axis: fn(&Part<'_>) -> i64| parts.iter().map(axis).min().unwrap_or(0);
     let low = (
@@ -188,7 +189,7 @@ fn lay(name: String, parts: &[Part<'_>], built: &BlockArrayIr, detail: Detail) -
         );
         let mut remap = Vec::with_capacity(part.array.palette.entries.len());
         for state in &part.array.palette.entries {
-            if is_air(&state.id) {
+            if holds_no_block(&state.id) {
                 remap.push(0);
                 continue;
             }
@@ -247,7 +248,7 @@ fn owned(
 ) -> Owned {
     let mut blocks: Vec<(String, Vec<Cell>)> = Vec::new();
     for resolved in &member.resolved_state {
-        let keep = detail == Detail::Cells && !is_air(&resolved.state.id);
+        let keep = detail == Detail::Cells && !holds_no_block(&resolved.state.id);
         let mut moved = Vec::new();
         for cell in resolved.cells() {
             if let Some(i) = dims.index(cell.0, cell.1, cell.2) {
@@ -354,7 +355,7 @@ impl<'a> StructureBody<'a> {
                 )?;
                 let slot = *grid.voxels().get(index)?;
                 let entry = grid.palette().get(usize::from(slot.0))?;
-                (!is_air(&entry.state.id)).then_some(((i, slot.0), entry))
+                (!holds_no_block(&entry.state.id)).then_some(((i, slot.0), entry))
             })
     }
 }

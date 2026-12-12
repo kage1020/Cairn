@@ -47,13 +47,14 @@ pub fn built_scopes(block_ir: &BlockArrayIr) -> usize {
         .count()
 }
 
-/// Whether any voxel of `array` is something other than air, wherever its palette puts air.
+/// Whether any voxel of `array` is something other than air or a structure void, wherever its
+/// palette puts them.
 fn holds_a_block(array: &BlockArray) -> bool {
     array.voxels.iter().any(|index| {
         array
             .palette
             .entries
             .get(usize::from(index.0))
-            .is_some_and(|state| state.id != BlockState::AIR_ID)
+            .is_some_and(|state| state.id != BlockState::AIR_ID && !state.is_structure_void())
     })
 }

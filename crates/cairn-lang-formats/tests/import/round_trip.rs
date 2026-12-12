@@ -216,6 +216,27 @@ fn states(array: &BlockArray) -> Vec<BlockState> {
         .collect()
 }
 
+/// `array`'s cells as an import of it in `format` builds them: a `.nbt` leaves a structure void
+/// out, so its import writes air there, while a `.litematic` and a `.schem` keep the block.
+fn imported_states(array: &BlockArray, format: ImportFormat) -> Vec<BlockState> {
+    states(array)
+        .into_iter()
+        .map(|state| {
+            if format == ImportFormat::Nbt && state.is_structure_void() {
+                BlockState::air()
+            } else {
+                state
+            }
+        })
+        .collect()
+}
+
+/// `cell` as an import builds it: a structure void, `-1` in the first layer, as air.
+fn void_as_air((block, liquid): BedrockCell) -> BedrockCell {
+    let block = block.or_else(|| Some((BlockState::AIR_ID.to_owned(), Compound::new())));
+    (block, liquid)
+}
+
 /// The import of `file`, failing with its name.
 fn imported(file: &Written<'_>, format: ImportFormat) -> RawImport {
     import_raw(file.bytes.as_slice(), format, &file.name)
@@ -314,7 +335,10 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                     .collect();
                                 assert_eq!(
                                     assembled(array.dims, &parts),
-                                    states(array).into_iter().map(Some).collect::<Vec<_>>(),
+                                    imported_states(array, format)
+                                        .into_iter()
+                                        .map(Some)
+                                        .collect::<Vec<_>>(),
                                     "{label}: `{}`",
                                     body.name
                                 );
@@ -338,7 +362,7 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                         .collect::<Vec<_>>(),
                                     bedrock_cells(&read(array).volume)
                                         .into_iter()
-                                        .map(|cell| Some(frame_by_id(cell)))
+                                        .map(|cell| Some(frame_by_id(void_as_air(cell))))
                                         .collect::<Vec<_>>(),
                                     "{label}: `{}`",
                                     body.name

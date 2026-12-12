@@ -441,7 +441,7 @@ note: hut.crn:5:17: java's inferred range starts at 1.21.4, the first java targe
 
 ### `edition portability` の行
 
-この行はパレットのエントリを数えます。エントリが `unsupported` になる理由は 2 つあります。
+この行は、空気とストラクチャーヴォイドを除くパレットのエントリを数えます。エントリが `unsupported` になる理由は 2 つあります。
 
 | 理由 | 直し方 |
 |---|---|

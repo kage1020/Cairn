@@ -10,7 +10,9 @@ use cairn_lang_formats::litematic::{
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{NbtIoError, read_java_gzip};
 
-use crate::common::{array_of, comparator_array, ir_of, latest, lower_example};
+use crate::common::{
+    array_of, comparator_array, ir_of, latest, lower_example, row_with_a_structure_void,
+};
 
 /// A file's scope and stem, with each region's scope, name and minimum corner.
 type FileShape<'a> = (&'a str, &'a str, Vec<(&'a str, &'a str, (i32, i32, i32))>);
@@ -338,6 +340,26 @@ fn a_sites_metadata_counts_every_region_and_encloses_them_all() {
             "hamlet_walkway_home1_entry__home2_entry",
             "hamlet_walkway_home1_entry__home3_entry",
         ]
+    );
+}
+
+#[test]
+fn a_structure_void_is_written_as_its_block() {
+    let array = row_with_a_structure_void();
+    let root = written_root(one_region(&array), &target("1.21.4"));
+    let region = entry(entry(&root, "Regions"), "probe");
+    assert_eq!(
+        region.entries["BlockStatePalette"],
+        Tag::List(List::of_compounds(
+            [
+                "minecraft:air",
+                "minecraft:stone",
+                "minecraft:structure_void",
+                "minecraft:tnt",
+            ]
+            .map(|id| compound([("Name", string(id))]))
+            .to_vec()
+        ))
     );
 }
 

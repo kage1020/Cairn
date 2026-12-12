@@ -11,7 +11,9 @@ use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{NbtReadError, write_java_gzip, write_java_uncompressed};
 
-use crate::common::{comparator_array, examples, gzip, latest, lower_example, volume_of};
+use crate::common::{
+    comparator_array, examples, gzip, latest, lower_example, nbt_volume_of, structure_voids,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -74,7 +76,7 @@ fn a_struct_reads_back_as_its_block_array_with_its_block_entity() {
         read,
         StoredStructure {
             data_version: 3700,
-            volume: volume_of(&array, &target("1.20.4")),
+            volume: nbt_volume_of(&array, &target("1.20.4")),
             void_cells: 0,
             palettes: 1,
             entities: vec![],
@@ -96,7 +98,12 @@ fn every_shipped_example_reads_back_as_its_block_arrays_under_either_palette_key
                 let read = read_structure(bytes.as_slice()).expect("the file reads back");
                 assert_eq!(
                     read.volume,
-                    volume_of(array, &target(version)),
+                    nbt_volume_of(array, &target(version)),
+                    "{name} at {version}"
+                );
+                assert_eq!(
+                    read.void_cells,
+                    structure_voids(array),
                     "{name} at {version}"
                 );
             }

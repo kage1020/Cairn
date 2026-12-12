@@ -615,7 +615,8 @@ fn scope_line(scope: &str, blocks: &[(&BlockState, u32)]) -> String {
     format!("- `{scope}`: {}", blocks.join(", "))
 }
 
-/// Each block state other than air that `array` holds, with how many cells hold it.
+/// Each block state other than air and a structure void that `array` holds, with how many cells
+/// hold it.
 fn held(array: &BlockArray) -> Vec<(&BlockState, u32)> {
     let mut cells = vec![0_u32; array.palette.entries.len()];
     for voxel in array
@@ -630,7 +631,7 @@ fn held(array: &BlockArray) -> Vec<(&BlockState, u32)> {
         .entries
         .iter()
         .zip(cells)
-        .filter(|(_, cells)| *cells > 0)
+        .filter(|(state, cells)| *cells > 0 && !state.is_structure_void())
         .collect()
 }
 

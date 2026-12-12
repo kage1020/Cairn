@@ -561,7 +561,11 @@ need the pack's materials catalog and surface `W_ABSTRACT_TOKEN_DEFERRED` or
 
 **Output.** Each `connect` row that lays its walkway writes one structure file named after its site
 and ports (`hamlet_walkway_home1_entry__home2_entry.nbt`) and records a `walkways:` entry in the
-lockfile with the world origin, dims, and resolved path material.
+lockfile with the world origin, dims, and resolved path material. The file's box is the box around
+the strip, and every cell of it the strip does not lay, as round a detour or where a
+`W_WALKWAY_BLOCKED` fallback skips a cell, is a structure void
+([Ecosystem Interop §12.1](/spec/ecosystem-interop/#121-forward-direction)). Placing the file leaves
+those cells as the world has them, so a walkway never clears a building or another strip in its box.
 
 A row that lays no block has lost a walkway the source asked for. That happens for:
 
@@ -571,7 +575,7 @@ A row that lays no block has lost a walkway the source asked for. That happens f
 - an id the walkway's name cannot carry;
 - a path material that does not resolve;
 - a straight L that is itself past the router's search-area cap;
-- a straight L whose every cell overlaps a placement, which leaves the strip all air;
+- a straight L whose every cell overlaps a placement, which leaves no cell of the strip to lay;
 - two ports on different rows.
 
 At a shipped target, `cairn compile` then refuses the build with `E_PARTIAL_BUILD`, as it does for

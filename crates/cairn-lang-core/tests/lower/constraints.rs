@@ -887,3 +887,25 @@ fn a_strip_at_the_edge_of_i32_is_judged_in_world_cells_past_it() {
         "the strip's cell at x=2147483647 spills east into the cell past `i32`",
     );
 }
+
+#[test]
+fn a_strip_spills_water_into_the_cells_of_its_box_it_does_not_lay() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
+         def hut size=3x3:\n  walls mat_slot=wall height=3\n  \
+         door id=front side=front at=center\n  door id=left side=left at=center\n\n\
+         site s:\n  place id=a use=hut theme=t at=origin\n  \
+         place id=b use=hut theme=t east_of=a gap=6\n  \
+         place id=c use=hut theme=t north_of=b gap=6\n  \
+         connect a.front to c.left path=@water\n";
+    assert_eq!(
+        findings(source, &lowered_with(source, &Catalog)),
+        [(
+            DiagnosticCode::WaterSpill,
+            "connect a.front to c.left path=@water",
+            "`connect` holds water that flows into 39 cells of air: the first, at 8,0,-9, from \
+             `minecraft:water` at 8,0,-8",
+            vec![SPILL_VALID, SPILL_FIX],
+        )],
+        "the L's 17 neighbours inside its box are as empty as its 22 outside it",
+    );
+}

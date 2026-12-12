@@ -174,8 +174,10 @@ impl From<VolumeError> for JavaStructureError {
 pub struct JavaStructure<'a> {
     block_array: &'a BlockArray,
     size: [i32; 3],
-    /// The `blocks` list's length, checked to fit `i32` and to equal `voxels.len()`.
+    /// The `blocks` list's length: the voxels that are not structure voids, checked to fit `i32`.
     volume: usize,
+    /// Each palette slot's index in the written palette, `None` for a structure void.
+    slots: Vec<Option<i32>>,
     data_version: i32,
     /// Each block entity's `nbt`, by its voxel.
     block_entities: HashMap<(u32, u32, u32), Compound>,
@@ -222,9 +224,17 @@ pub fn prepare_structure<'a>(
         });
     }
     let size = dims_to_i32(&block_array.dims)?;
-    let volume = list_volume(block_array)?;
+    let mut volume = list_volume(block_array)?;
     if let Some((index, len)) = block_array.first_index_outside_palette() {
         return Err(JavaStructureError::PaletteIndexOutOfRange { index, len });
+    }
+    let slots = written_slots(entries);
+    if slots.contains(&None) {
+        volume = block_array
+            .voxels
+            .iter()
+            .filter(|slot| slots[usize::from(slot.0)].is_some())
+            .count();
     }
     if let Some(entity) = block_array.first_block_entity_outside() {
         let Dims { x, y, z } = block_array.dims;
@@ -261,6 +271,7 @@ pub fn prepare_structure<'a>(
         block_array,
         size,
         volume,
+        slots,
         data_version: target.data_version,
         block_entities,
         entities,
@@ -316,6 +327,7 @@ impl JavaStructure<'_> {
                 self.data_version,
             )),
         )?;
+        let slots = &self.slots;
         let entities = &self.block_entities;
         root.list("blocks", 10, self.volume, |blocks| {
             // `blocks_list`'s (y, z, x) order.
@@ -329,7 +341,9 @@ impl JavaStructure<'_> {
                             .dims
                             .index(x, y, z)
                             .expect("voxel coordinate in dims by construction");
-                        let state = i32::from(block_array.voxels[i].0);
+                        let Some(state) = slots[usize::from(block_array.voxels[i].0)] else {
+                            continue;
+                        };
                         blocks.compound(|entry| {
                             entry.tag("state", &Tag::Int(state))?;
                             entry.list("pos", 3, 3, |pos| {
@@ -380,7 +394,11 @@ pub fn build_structure_tag(
     );
     root.insert(
         "blocks",
-        Tag::List(blocks_list(block_array, &prepared.block_entities)?),
+        Tag::List(blocks_list(
+            block_array,
+            &prepared.slots,
+            &prepared.block_entities,
+        )?),
     );
     root.insert("entities", Tag::List(List::of_compounds(prepared.entities)));
     root.insert("DataVersion", Tag::Int(prepared.data_version));
@@ -462,10 +480,31 @@ fn palette_entry_keys(data_version: i32) -> (&'static str, &'static str) {
     }
 }
 
+/// The `palette` list of `entries`, each but a structure void, which no cell names.
 fn palette_list(entries: &[BlockState], data_version: i32) -> List {
     let keys = palette_entry_keys(data_version);
-    let compounds: Vec<Compound> = entries.iter().map(|e| palette_entry(e, keys)).collect();
+    let compounds: Vec<Compound> = entries
+        .iter()
+        .filter(|entry| !entry.is_structure_void())
+        .map(|entry| palette_entry(entry, keys))
+        .collect();
     List::of_compounds(compounds)
+}
+
+/// Each of `entries`' index in [`palette_list`]'s list, `None` for a structure void, whose cells
+/// the `blocks` list leaves out as the game's structure blocks do.
+fn written_slots(entries: &[BlockState]) -> Vec<Option<i32>> {
+    let mut written = 0_i32..;
+    entries
+        .iter()
+        .map(|entry| {
+            if entry.is_structure_void() {
+                None
+            } else {
+                written.next()
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn palette_entry(
@@ -630,6 +669,7 @@ fn json_string(text: &str) -> String {
 
 fn blocks_list(
     block_array: &BlockArray,
+    slots: &[Option<i32>],
     entities: &HashMap<(u32, u32, u32), Compound>,
 ) -> Result<List, JavaStructureError> {
     // Air is written too, as the game's structure blocks do, so placement can tell it from void.
@@ -644,9 +684,11 @@ fn blocks_list(
                     .dims
                     .index(x, y, z)
                     .expect("voxel coordinate in dims by construction");
-                let palette_index = block_array.voxels[i];
+                let Some(state) = slots[usize::from(block_array.voxels[i].0)] else {
+                    continue;
+                };
                 let mut entry = Compound::new();
-                entry.insert("state", Tag::Int(i32::from(palette_index.0)));
+                entry.insert("state", Tag::Int(state));
                 entry.insert("pos", Tag::List(List::of_ints([xi, yi, zi])));
                 if let Some(nbt) = entities.get(&(x, y, z)) {
                     entry.insert("nbt", Tag::Compound(nbt.clone()));

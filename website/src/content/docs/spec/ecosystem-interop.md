@@ -24,6 +24,14 @@ whichever format is written.
 Bedrock has one structure format, so `--structure-format` with `--edition bedrock` is a usage
 error, exit 2, refused before the source is read.
 
+A cell of the block array that holds `minecraft:structure_void` is one the file leaves as the world
+has it when the file is placed, as the game reads a structure void. A `.nbt` lists nothing at that
+cell in `blocks`, as the game's structure blocks save one, and a `.mcstructure` holds `-1` there in
+its first layer; neither lists `minecraft:structure_void` in its palette. A `.litematic` and a
+`.schem` have no such cell, so they write the block, which Litematica and, from 7.3.0, WorldEdit
+leave out when they paste. A walkway's array holds one in each cell of its box that its strip does
+not lay ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
+
 ### 12.1.1 Litematica
 
 A `.litematic` is the gzip-wrapped Java NBT that Litematica saves and loads. A struct is a file of
@@ -210,7 +218,8 @@ Each side is a set of bodies. STRUCTURE's are the bodies an import writes
 than `minecraft:air`, at the minimum corner the schematic gives it, else one for the file when it
 holds such a block, its structure voids read as air. FILE's are its structs and its sites, each site
 laid as one body: its placements and walkways at their positions in the site, a later array's block
-over an earlier one's and its air over nothing, moved so its lowest corner is `(0, 0, 0)`. On
+over an earlier one's and its air and structure voids over nothing, moved so its lowest corner is
+`(0, 0, 0)`. A structure void, on either side, is compared as air. On
 Bedrock, an item frame takes its cell as the `frame` or `glow_frame` block Bedrock builds it as
 ([Entities §8.1](/spec/entities/#hanging-entities)), by its id alone, as an import reads that block.
 When FILE builds one body, it is compared with the whole of STRUCTURE, whatever either is named:

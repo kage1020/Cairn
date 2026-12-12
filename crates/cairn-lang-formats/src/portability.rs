@@ -113,7 +113,7 @@ impl PortabilityReport {
 }
 
 impl PortabilityCounts {
-    /// Every non-air palette entry counted.
+    /// Every palette entry counted, none of them air or a structure void.
     #[must_use]
     pub fn total(self) -> u32 {
         self.portable
@@ -131,7 +131,7 @@ pub fn portability_for_java(
     absent: &AbsentIndex,
 ) -> PortabilityReport {
     let mut report = PortabilityReport::default();
-    for entry in non_air_entries(ir) {
+    for entry in block_entries(ir) {
         if absent_from_edition(blocks, entry) {
             report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
             continue;
@@ -281,7 +281,7 @@ fn absent_entry(
     }
 }
 
-/// One non-air palette entry of a structure, as portability weighs it.
+/// One palette entry of a structure, neither air nor a structure void, as portability weighs it.
 struct PaletteEntry<'a> {
     state: &'a BlockState,
     /// The keys the structure's array says the lowering derived for it.
@@ -290,12 +290,12 @@ struct PaletteEntry<'a> {
     raw: bool,
 }
 
-/// Every non-air palette entry across the IR's structures, walkways included.
-fn non_air_entries(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
+/// Every palette entry but air and structure voids across the IR's structures, walkways included.
+fn block_entries(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
     palette_entries(ir).map(|entry| entry.state)
 }
 
-/// Each non-air palette entry across the IR's structures, walkways included.
+/// Each palette entry but air and structure voids across the IR's structures, walkways included.
 fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> {
     ir.structures
         .iter()
@@ -318,7 +318,7 @@ fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> 
                     raw: raw.contains(&state),
                 })
         })
-        .filter(|entry| !is_air(entry.state))
+        .filter(|entry| !is_air(entry.state) && !entry.state.is_structure_void())
 }
 
 /// Whether the tables prove no version has this block; a pack without tables proves nothing.
