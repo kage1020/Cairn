@@ -10,9 +10,10 @@ use crate::block_array::geometry::Declared;
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::fixture::{Fixture, Refusal, fixture_cell, note_unbuilt_binding, outside_the_array};
 use super::geometry_material::{
-    Family, GeometryMemberDescription, bare_binding, incompatible_material, softened_fallback,
+    Family, GeometryMemberDescription, bare_binding, incompatible_material,
 };
 use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state};
+use super::softened::softened_fallback;
 
 /// Catalog token a `pressure_plate`'s default material comes from; the pack spells it per edition.
 pub(super) const PRESSURE_PLATE_TOKEN: &str = "pressure_plate.default";

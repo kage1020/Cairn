@@ -1741,7 +1741,7 @@ fn abstract_token_deferral_says_what_each_member_does_instead() {
         },
         DeferralArm {
             members: "walls mat_slot=wall height=3\n  floor mat_slot=trim",
-            consequence: Some("the cell falls back to air"),
+            consequence: Some("the floor is not laid, and its cells stay air"),
             voxels: |out| assert_eq!(block_id(struct_s(out), 1, 0, 1), BlockState::AIR_ID),
         },
         DeferralArm {
@@ -2154,6 +2154,69 @@ fn a_plate_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_
             .any(|e| e.id == "minecraft:oak_pressure_plate"),
         "the plate wears the fallback",
     );
+}
+
+#[test]
+fn a_member_its_sibling_only_slot_leaves_unbuilt_says_what_it_does_instead() {
+    let note = "only a sibling variant of theme `t_java` binds this slot, and with no `--edition` \
+                pin it is not judged; bind it in `t_java` too, or pin the edition of the variant \
+                that binds it";
+    for (line, primary) in [
+        (
+            "walls mat_slot=g height=3",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the walls are not \
+             built and take up no rows, so a door or window cut into them, or a beam laid on \
+             them, is deferred",
+        ),
+        (
+            "floor mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the floor is not \
+             laid, and its cells stay air",
+        ),
+        (
+            "fill from=1,1,1 to=2,1,2 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the fill paints \
+             none of its box",
+        ),
+        (
+            "window side=front offset=2 y=1 size=1x1 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the window is not \
+             cut, and the wall stays",
+        ),
+        (
+            "block_display at=2,1,2 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; no block display is \
+             placed",
+        ),
+        (
+            "hologram at=2,1,2 text=\"Inn\" mat_slot=h",
+            "`mat_slot=h` did not resolve to a member form under theme `t_java`; no hologram is \
+             built",
+        ),
+    ] {
+        let src = format!(
+            "theme t_java:\n  slot w -> @cobblestone\n\n\
+             theme t_bedrock:\n  slot w -> @cobblestone\n  slot g -> @glass\n  \
+             slot h -> text_display\n\n\
+             struct s size=7x7\n  walls mat_slot=w height=4\n  {line}\n"
+        );
+        let out = lowered(&src);
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+                (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(DiagnosticCode::DeferredMember, line, primary, vec![note])],
+            "{line}",
+        );
+        let without = lowered(&src.replace(&format!("  {line}\n"), ""));
+        assert_eq!(out.structures, without.structures, "{line} builds nothing");
+    }
 }
 
 #[test]
