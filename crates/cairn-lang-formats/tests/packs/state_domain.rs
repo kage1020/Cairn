@@ -307,3 +307,59 @@ fn an_unpinned_view_leaves_every_state_to_a_pinned_one() {
         );
     }
 }
+
+#[test]
+fn a_beam_on_a_block_bedrock_writes_beside_its_pillar_is_no_pillar_on_any_target() {
+    for token in ["quartz_block", "purpur_block"] {
+        let source = format!(
+            "theme t:\n  slot w -> @stone\n  slot frame -> @{token}\n\nstruct hut size=5x5\n  \
+             walls mat_slot=w height=3\n  beam kind=pillar mat_slot=frame at=front.top\n"
+        );
+        for edition in [Edition::Java, Edition::Bedrock] {
+            for version in supported_versions(builtin_pack(edition)) {
+                let found: Vec<_> = lower_source(&source, edition, Some(version))
+                    .diagnostics
+                    .into_iter()
+                    .map(|d| (d.code, d.primary))
+                    .collect();
+                assert_eq!(
+                    found,
+                    [(
+                        DiagnosticCode::IncompatibleMaterial,
+                        format!(
+                            "beam derives `axis` from the wall it lies along and \
+                             `minecraft:{token}` is not a pillar, so those states have nowhere \
+                             to go"
+                        ),
+                    )],
+                    "{token} at {edition} {version}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_raw_block_bedrock_writes_beside_its_pillar_takes_the_pillars_axis() {
+    let source = "struct s size=2x1\n  raw_block mat=minecraft:quartz_block[axis=x] at=0,0,0\n  \
+                  raw_block mat=minecraft:purpur_block[axis=z] at=1,0,0\n";
+    assert_eq!(
+        lower_source(source, Edition::Bedrock, Some("1.21.0")).diagnostics,
+        []
+    );
+}
+
+#[test]
+fn a_wall_torch_takes_the_facing_its_palette_entry_holds_on_every_target() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
+                  walls mat_slot=wall height=3\n  redstone_torch at=inside.back offset=1 y=2\n";
+    for edition in [Edition::Java, Edition::Bedrock] {
+        for version in supported_versions(builtin_pack(edition)) {
+            assert_eq!(
+                lower_source(source, edition, Some(version)).diagnostics,
+                [],
+                "{edition} {version}",
+            );
+        }
+    }
+}

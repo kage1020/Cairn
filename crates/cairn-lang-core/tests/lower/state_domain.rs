@@ -116,7 +116,17 @@ const OLDER: Table = &[
     ),
 ];
 
-/// A target whose tables are [`PINNED`] and [`OLDER`], or no version at all.
+/// The states other blocks the pinned target writes under a block's id add to it, which an id
+/// naming a palette entry is read with and a canonical token's binding is not, as Bedrock 1.21.0
+/// writes `quartz_pillar` under `quartz_block`; a beam on `@cobblestone` and an eave on
+/// `@oak_stairs` or `@spruce_stairs` are refused only so.
+const SHARED: Table = &[
+    ("minecraft:cobblestone", &[("axis", &["x", "y", "z"])]),
+    ("minecraft:oak_stairs", &[("shape", &["straight"])]),
+    ("minecraft:spruce_stairs", &[("shape", &["straight"])]),
+];
+
+/// A target whose tables are [`PINNED`], [`SHARED`] and [`OLDER`], or no version at all.
 struct Tables {
     ids: Vec<String>,
     pinned: bool,
@@ -152,12 +162,28 @@ impl TargetRegistry for Tables {
     }
 
     fn state_domain(&self, state: &BlockState) -> StateDomain {
+        self.checked(state, true)
+    }
+
+    fn token_state_domain(&self, state: &BlockState) -> StateDomain {
+        self.checked(state, false)
+    }
+}
+
+impl Tables {
+    /// The pairs of `state` outside its block's states at the pinned target, with those of the
+    /// blocks [`SHARED`] writes under its id where `shared`.
+    fn checked(&self, state: &BlockState, shared: bool) -> StateDomain {
         if !self.pinned {
             return StateDomain::Unpinned;
         }
-        let Some(states) = domain(PINNED, &state.id) else {
+        let Some(own) = domain(PINNED, &state.id) else {
             return StateDomain::Unrecorded;
         };
+        let mut states = own.to_vec();
+        if shared {
+            states.extend(domain(SHARED, &state.id).unwrap_or_default());
+        }
         let owned = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
         let outside = state.properties.iter().filter_map(|(key, value)| {
             let fault = match states.iter().find(|(property, _)| property == key) {
@@ -673,6 +699,28 @@ fn a_beam_bound_to_a_block_whose_axis_is_not_xyz_is_built_from_the_default_beam(
         )],
     );
     assert!(painted(&out, "minecraft:oak_log[axis=x]"));
+}
+
+#[test]
+fn a_state_lowering_derives_on_a_members_default_block_is_read_with_every_block_its_id_writes() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
+                  struct s size=3x1\n  walls mat_slot=wall height=1\n  \
+                  roof kind=flat mat_slot=wall overhang=1\n  \
+                  stair id=eave kind=stairs side=front half=top facing=out\n";
+    let out = lowered_at(source, &Tables::pinned());
+    assert_eq!(findings(source, &out), []);
+    assert!(painted(
+        &out,
+        "minecraft:spruce_stairs[facing=south,half=top,shape=straight]"
+    ));
+}
+
+#[test]
+fn a_raw_blocks_state_is_read_with_every_block_its_id_writes() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:cobblestone[axis=x] at=0,0,0\n";
+    let out = lowered_at(source, &Tables::pinned());
+    assert_eq!(findings(source, &out), []);
+    assert!(painted(&out, "minecraft:cobblestone[axis=x]"));
 }
 
 #[test]

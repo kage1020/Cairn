@@ -385,7 +385,10 @@ the pair: a domain that changed between releases is the likeliest cause of a lit
 somewhere, and the repair is then a target rather than an edit. Lowering checks the states it
 derives as well (a stair's `facing`, `half` and `shape`), at the member, so a derivation the
 target's block cannot hold is refused rather than written; that is a defect in Cairn or the pack's
-table, and the finding says so.
+table, and the finding says so. A derived state on a block a canonical token's binding names is
+checked as a literal on that token is, against the token's own block. On any other block, such as a
+raw member's, a Tier 0 part's or one a registry pack material names, whose ID names a palette entry,
+it is checked against every Java block written under that ID.
 
 A literal on a block the pinned target's pack records no states for is written as given, with
 `W_STATE_LITERAL_UNCHECKED` ([Lint](/spec/lint/)) so that it is said rather than silent. Both

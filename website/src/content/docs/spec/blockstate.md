@@ -103,11 +103,13 @@ an opening only `walls` under a `level` that is not placed could reach, and an o
 refuses or defers are `W_DEFERRED_MEMBER`, and an `axis=` that is no identifier is
 `W_IGNORED_ARGUMENT`. The beam's `mat_slot=` names its block, and a beam without one is built from
 the registry pack's `@beam.default`. The block MUST be a pillar, one whose `axis` takes `x`, `y` and
-`z` at the pinned target. A lowering with no version pinned takes any block as one, as does a pinned
-target whose tables record no states for the block, or whose id or state map another code reports
-(`E_UNKNOWN_ID`, `E_STATE_UNMAPPED`). At a pinned target any other block is
-`E_INCOMPATIBLE_MATERIAL`, and the beam is built from `@beam.default` beside the error. A beam does
-not size the volume.
+`z` at the pinned target, read as its canonical token's own block even where Bedrock writes a pillar
+under the same ID: 1.21.0 writes `quartz_pillar` under `quartz_block`, and `@quartz_block` is still
+no pillar there ([Versioning and Editions](/spec/versioning-editions/)). A lowering with no version
+pinned takes any block as one, as does a pinned target whose tables record no states for the block,
+or whose id or state map another code reports (`E_UNKNOWN_ID`, `E_STATE_UNMAPPED`). At a pinned
+target any other block is `E_INCOMPATIBLE_MATERIAL`, and the beam is built from `@beam.default`
+beside the error. A beam does not size the volume.
 
 A `column` stands a run of its material upright: `height=` blocks, from the cell its `at=` names,
 `at=x,y,z` ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)), up. It is laid in `massing`
