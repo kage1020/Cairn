@@ -1220,13 +1220,43 @@ fn another_versions_map_is_named_only_where_it_has_a_form_for_the_whole_state() 
 }
 
 #[test]
-fn a_value_only_another_block_written_under_the_id_holds_is_unmapped() {
+fn a_value_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
     assert_eq!(
         resolve("1.0", "minecraft:lamp", &[("lit", "true")]),
         Err(unmapped(
             "its state map there reads these states as the Java block `minecraft:lamp`, which has \
-             no `lit=true`: only another Java block written as `minecraft:lamp` holds it"
+             no `lit=true`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has it"
         )),
+    );
+}
+
+#[test]
+fn a_property_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
+    for pairs in [
+        [("powered", "false"), ("facing", "north")],
+        [("facing", "north"), ("powered", "false")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(unmapped(
+                "its state map there reads these states as the Java block `minecraft:lamp`, which \
+                 has no `facing`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has \
+                 it"
+            )),
+            "{pairs:?}",
+        );
+    }
+    assert_eq!(
+        resolve(
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "south")]
+        ),
+        Err(StateRefusal::UnknownProperty {
+            key: "facing".to_owned(),
+            valid: names(&["lit", "powered"]),
+        }),
+        "no Java block written as `minecraft:lamp` holds `facing=south`",
     );
 }
 

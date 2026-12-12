@@ -139,3 +139,45 @@ fn java_spells_every_state_with_its_own_id() {
         }
     }
 }
+
+#[test]
+fn a_state_mixing_two_blocks_written_under_one_bedrock_id_is_refused_naming_the_other_block() {
+    let pack = builtin_pack(Edition::Bedrock);
+    let line = "raw_block mat=minecraft:oak_hanging_sign[rotation=0,facing=north] at=1,1,1 \
+                origin=imported";
+    let source = format!(
+        "struct s size=3x3\n  \
+           raw_fill mat=minecraft:stone from=0,0,0 to=2,0,2 origin=imported\n  \
+           {line}\n"
+    );
+    for version in supported_versions(pack) {
+        let refused = lower_source(&source, Edition::Bedrock, Some(version));
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = refused
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|n| n.message.as_str()).collect();
+                (d.code, &source[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        let primary = format!(
+            "`minecraft:oak_hanging_sign[facing=north,rotation=0]` has no form at bedrock \
+             {version}: its state map there reads these states as the Java block \
+             `minecraft:oak_hanging_sign`, which has no `facing`: only \
+             `minecraft:oak_wall_hanging_sign`, written as `minecraft:oak_hanging_sign` too, has it"
+        );
+        let note = format!(
+            "set `mat=` to a block bedrock {version} has a form for, or build for the other edition"
+        );
+        assert_eq!(
+            found,
+            [(
+                DiagnosticCode::StateUnmapped,
+                line,
+                primary.as_str(),
+                vec![note.as_str()]
+            )],
+            "at {version}",
+        );
+    }
+}

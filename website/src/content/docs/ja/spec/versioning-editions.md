@@ -695,7 +695,7 @@ $ cairn compile examples/themed-tower.crn --edition bedrock --target 1.21.60
 warning[W_INTENT_DEGRADED]: struct::keep: minecraft:dark_oak_stairs[facing=south,half=top,shape=outer_left]: this Bedrock version has no stair `shape` state; its stairs render straight, so corners show visual gaps
 ```
 
-ターゲットのマップが落とすのではなく、そもそも形を持たないステートは、それを作ったメンバーや通路で `E_STATE_UNMAPPED` としてビルドを拒否します ([Lint](/ja/spec/lint/))。そのまま書き出すと、黙ってブロックの既定値になってしまうからです。バージョンの `refused` が挙げるペアは、素のまま書いてもこうして拒否され、note はそのステートを持つマップのバージョンを挙げます。ほかのバージョンのマップだけが持つ値は、そこではブロックのステートの外にあるので、代わりにそのバージョンを挙げる `E_STATE_DOMAIN` になります ([§10.4](#ステートはターゲットでのブロックのステートと照らし合わせる))。1.26.60 より前の `noteblock[instrument=trumpet]` がその例で、それらのマップはその値のない Java リリースに従います。
+ターゲットのマップが落とすのではなく、そもそも形を持たないステートは、それを作ったメンバーや通路で `E_STATE_UNMAPPED` としてビルドを拒否します ([Lint](/ja/spec/lint/))。そのまま書き出すと、黙ってブロックの既定値になってしまうからです。バージョンの `refused` が挙げるペアは、素のまま書いてもこうして拒否され、note はそのステートを持つマップのバージョンを挙げます。ほかのバージョンのマップだけが持つ値は、そこではブロックのステートの外にあるので、代わりにそのバージョンを挙げる `E_STATE_DOMAIN` になります ([§10.4](#ステートはターゲットでのブロックのステートと照らし合わせる))。1.26.60 より前の `noteblock[instrument=trumpet]` がその例で、それらのマップはその値のない Java リリースに従います。ブロック自身の Java ブロックにはないが、同じ id で書き出すほかの Java ブロックが持つプロパティや値は、そこではブロックのステートの内にあります。そのため 2 つを混ぜたステートは、それを持つブロックを示す `E_STATE_UNMAPPED` になります。`oak_hanging_sign[rotation=0,facing=north]` は、立てた吊り看板の `rotation` と壁の吊り看板の `facing` を混ぜた例です。
 
 トークンで吸収できるのは、ID、ステート、シリアライズの違いだけです。**概念がないことと、ゲーム挙動の違いは吸収しません。** 吸収できない代表例は次のとおりです。
 

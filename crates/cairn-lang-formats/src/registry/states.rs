@@ -1137,15 +1137,18 @@ impl VersionStates<'_> {
             .into());
         }
         if let Some(key) = unknown {
-            return Err(Unresolved::outside(
-                vec![id.to_owned()],
-                key,
-                None,
+            let value = given[key].as_str();
+            let refusal = if self.domain_holds(id, key, value) {
+                StateRefusal::Unmapped {
+                    reason: held_by_sharers(id, key, &self.sharers_holding(id, key, value)),
+                }
+            } else {
                 StateRefusal::UnknownProperty {
                     key: key.clone(),
                     valid: defaults.keys().cloned().collect(),
-                },
-            ));
+                }
+            };
+            return Err(Unresolved::outside(vec![id.to_owned()], key, None, refusal));
         }
         let held = |key: &str| -> Vec<String> {
             let mut values: Vec<String> = Vec::new();
@@ -1183,10 +1186,10 @@ impl VersionStates<'_> {
                 key,
                 Some(value),
                 StateRefusal::Unmapped {
-                    reason: format!(
-                        "its state map there reads these states as the Java block `{id}`, which \
-                         has no `{key}={value}`: only another Java block written as `{id}` \
-                         holds it"
+                    reason: held_by_sharers(
+                        id,
+                        &format!("{key}={value}"),
+                        &self.sharers_holding(id, key, value),
                     ),
                 },
             ),
@@ -1242,6 +1245,20 @@ impl VersionStates<'_> {
                 ),
             })
         })
+    }
+
+    /// The Java blocks other than `id` that this version's map writes as `id` and whose states
+    /// hold `key=value`.
+    fn sharers_holding(&self, id: &str, key: &str, value: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for (java, at) in self.map.onto.get(id).into_iter().flatten() {
+            let held = self.family(*at).java.get(key);
+            let holds = held.is_some_and(|held| held.iter().any(|h| h == value));
+            if java != id && holds && !out.contains(&java.as_str()) {
+                out.push(java);
+            }
+        }
+        out
     }
 
     /// Whether [`Self::canonical_domain`] holds `key=value` on `id`, so `E_STATE_DOMAIN` passes
@@ -1471,6 +1488,22 @@ fn held_apart(id: &str) -> String {
     format!(
         "no family of `{id}` there holds these states together, so the pack carries no form for \
          them"
+    )
+}
+
+/// Why the Java block `id` has no form for states holding `pair`, a property or `key=value` it lacks
+/// that only `holders`, other Java blocks written as `id`, hold.
+fn held_by_sharers(id: &str, pair: &str, holders: &[&str]) -> String {
+    let quoted: Vec<String> = holders.iter().map(|holder| format!("`{holder}`")).collect();
+    let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
+    let held = match quoted.as_slice() {
+        [] => format!("only another Java block written as `{id}` has it"),
+        [one] => format!("only {one}, written as `{id}` too, has it"),
+        _ => format!("only {}, written as `{id}` too, have it", and_list(&quoted)),
+    };
+    format!(
+        "its state map there reads these states as the Java block `{id}`, which has no \
+         `{pair}`: {held}"
     )
 }
 
