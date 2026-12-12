@@ -968,6 +968,37 @@ fn empty_version_table_is_error() {
 }
 
 #[test]
+fn a_version_label_outside_printable_ascii_is_refused_naming_its_row() {
+    for (escape, row, found) in [
+        (r"\u202e", r"1.21.4\u{202e}", r"\u{202e}"),
+        (r"\t", r"1.21.4\t", r"\t"),
+        (r"\u00a0", r"1.21.4\u{a0}", r"\u{a0}"),
+        ("\u{ff11}", "1.21.4\u{ff11}", "\u{ff11}"),
+    ] {
+        let table = format!(
+            r#"{{
+                "schema_version": 1,
+                "latest": "1.20.4",
+                "versions": [
+                    {{ "mc_version": "1.20.4", "data_version": 3700 }},
+                    {{ "mc_version": "1.21.4{escape}", "data_version": 4189 }}
+                ]
+            }}"#
+        );
+        let err = load_from_dir_err("label", |dir| write_pack(dir, good_manifest(), &table));
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "registry pack `data_versions` row `{row}` holds `{found}`, which is not \
+                 printable ASCII; spell the label in printable ASCII, the space to `~`, as a \
+                 lock records it"
+            ),
+            "{escape}",
+        );
+    }
+}
+
+#[test]
 fn latest_not_in_table_is_error() {
     let dir = pack_dir();
     let tmp = dir.path();

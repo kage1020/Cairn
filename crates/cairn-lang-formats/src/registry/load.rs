@@ -952,6 +952,18 @@ pub enum RegistryError {
         /// The row.
         mc_version: String,
     },
+    /// A row's label holds a character outside printable ASCII, which a lock cannot record.
+    #[error(
+        "registry pack `data_versions` row `{}` holds `{}`, which is not printable ASCII; spell the label in printable ASCII, the space to `~`, as a lock records it",
+        .mc_version.escape_debug(),
+        .found.escape_debug()
+    )]
+    LabelNotPrintable {
+        /// The row.
+        mc_version: String,
+        /// The first character outside printable ASCII.
+        found: char,
+    },
     /// The manifest's edition is not the one the pack was loaded as.
     #[error("registry pack edition `{got:?}` does not match expected `{expected:?}`")]
     EditionMismatch {
@@ -2694,6 +2706,18 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
     }
     if table.versions.is_empty() {
         return Err(RegistryError::EmptyVersionTable);
+    }
+    for entry in &table.versions {
+        if let Some(found) = entry
+            .mc_version
+            .chars()
+            .find(|&c| c != ' ' && !c.is_ascii_graphic())
+        {
+            return Err(RegistryError::LabelNotPrintable {
+                mc_version: entry.mc_version.clone(),
+                found,
+            });
+        }
     }
     if !table
         .versions
