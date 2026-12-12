@@ -143,6 +143,13 @@ fn lower_to_block_array_within(
             &mut diagnostics,
         );
     }
+    // Placement reads the `circuit` line of a `def` no `place` lowers too; a placed one repeats
+    // its body's finding, which the dedup below drops.
+    for def in &intent.defs {
+        for line in def.members.iter().filter(|m| m.role == MemberRole::Circuit) {
+            circuit::recognize_circuit_region(line, &mut diagnostics);
+        }
+    }
     let (mut structures, mut members, mut overhangs) =
         (IndexMap::new(), IndexMap::new(), IndexMap::new());
     for (key, body) in built.0 {

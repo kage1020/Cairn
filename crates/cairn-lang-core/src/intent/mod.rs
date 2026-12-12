@@ -541,6 +541,44 @@ pub fn reserved_layers(circuit: &Member) -> Result<u32, VoidDefect> {
     })
 }
 
+impl CircuitRegionDefect {
+    /// The `Fix:` footer that repairs this defect.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        match self {
+            Self::NestedUnderLevel => "Fix: move the `circuit` line out of the `level` to the \
+                scope's top level. That changes nothing else about it: a reservation lies under \
+                the scope's base plane, and no pass reads a `level`'s `y=` for a `circuit` line"
+                .to_owned(),
+            Self::NoSize => "Fix: give the enclosing scope a `size=WxH` header".to_owned(),
+            Self::RegionMissing => "Fix: add `region=<label>` naming the reservation \
+                (`region=floor`, `region=basement`)"
+                .to_owned(),
+            Self::RegionNotLabel { .. } => "Fix: write `region=` as an identifier or a string \
+                (`region=floor`, `region=basement`)"
+                .to_owned(),
+            Self::RegionEmpty => {
+                "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)"
+                    .to_owned()
+            }
+            Self::Void { defect } => defect.fix(),
+        }
+    }
+
+    /// Whether the line's own `region=` or `void=` is at fault, which block-array lowering
+    /// reports as `E_INVALID_MEMBER`, rather than where the line stands.
+    #[must_use]
+    pub fn is_in_its_arguments(&self) -> bool {
+        match self {
+            Self::NestedUnderLevel | Self::NoSize => false,
+            Self::RegionMissing
+            | Self::RegionNotLabel { .. }
+            | Self::RegionEmpty
+            | Self::Void { .. } => true,
+        }
+    }
+}
+
 impl fmt::Display for CircuitRegionDefect {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -629,7 +667,9 @@ fn push_circuit_lines_under_level<'a>(level: &'a Member, out: &mut Vec<&'a Membe
 }
 
 /// The `(label, void)` a `circuit` member declares, or its first defect.
-fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), CircuitRegionDefect> {
+pub(crate) fn parse_circuit_region_fixture(
+    member: &Member,
+) -> Result<(String, u32), CircuitRegionDefect> {
     let raw_region = member
         .arguments
         .get("region")
