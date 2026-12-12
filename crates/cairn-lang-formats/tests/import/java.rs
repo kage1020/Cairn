@@ -415,6 +415,80 @@ fn a_structure_past_the_chunk_footprint_imports_as_a_site_of_chunks_that_builds_
 }
 
 #[test]
+fn a_chunk_of_only_air_is_left_out_with_its_loss_and_the_chunks_beside_it_build_where_they_stand() {
+    let dims = Dims { x: 97, y: 1, z: 1 };
+    let slots: Vec<u16> = (0..97).map(|x| u16::from(x % 96 == 0)).collect();
+    let array = array_of("gap", dims, &["minecraft:stone"], &slots);
+    let import = imported(
+        &nbt_bytes(&array, "1.21.4", 4189),
+        ImportFormat::Nbt,
+        "gap.nbt",
+    );
+    assert_eq!(
+        import.decoded.losses,
+        [
+            intent_loss(),
+            loss(
+                "gap",
+                LossKind::AirOnly,
+                "its chunk `gap_x1_z0` holds no block other than `minecraft:air`, and a scope \
+                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
+                 written; the `site` places each other chunk where it stands",
+            ),
+        ]
+    );
+    assert_eq!(
+        import.transliteration.bodies,
+        [WrittenBody {
+            name: "gap".to_owned(),
+            chunks: vec!["gap_x0_z0".to_owned(), "gap_x2_z0".to_owned()],
+            lines: 2,
+        }]
+    );
+    let source = &import.transliteration.source;
+    let built = compile_source(source, Edition::Java, "1.21.4").expect("the import builds");
+    let placed: Vec<(&str, (i32, i32, i32))> = built
+        .placements
+        .iter()
+        .map(|(key, placement)| (key.as_str(), placement.origin))
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            ("site::gap::gap_x0_z0", (0, 0, 0)),
+            ("site::gap::gap_x2_z0", (96, 0, 0)),
+        ]
+    );
+}
+
+#[test]
+fn chunks_of_only_air_are_reported_lost_in_one_line_naming_each() {
+    let dims = Dims { x: 145, y: 1, z: 1 };
+    let slots: Vec<u16> = (0..145).map(|x| u16::from(x == 144)).collect();
+    let array = array_of("far", dims, &["minecraft:stone"], &slots);
+    let decoded = decode_structure(
+        nbt_bytes(&array, "1.21.4", 4189).as_slice(),
+        ImportFormat::Nbt,
+        "far.nbt",
+    )
+    .expect("the file decodes");
+    assert_eq!(
+        decoded.losses,
+        [
+            intent_loss(),
+            loss(
+                "far",
+                LossKind::AirOnly,
+                "its chunks `far_x0_z0`, `far_x1_z0` and `far_x2_z0` hold no block other than \
+                 `minecraft:air`, and a scope that lowers to air alone does not build \
+                 (`E_PARTIAL_BUILD`), so they are not written; the `site` places each other \
+                 chunk where it stands",
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_litematics_regions_import_as_structs_each_with_its_corner() {
     let ir = lower_example("village.crn", Edition::Java, Some("1.21.4"));
     let file = litematic_files(&ir).remove(0);

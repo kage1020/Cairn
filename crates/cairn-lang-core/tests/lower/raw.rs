@@ -2,10 +2,13 @@
 //! name, as given, after every other member (`spec/materials-themes` "Raw blocks").
 
 use cairn_lang_core::DiagnosticCode;
-use cairn_lang_core::block_array::{BlockArrayIr, BlockEntity, BlockEntityData};
+use cairn_lang_core::block_array::{
+    BlockArrayIr, BlockEntity, BlockEntityData, lower_to_block_array,
+};
+use cairn_lang_core::resolve::resolve;
 
 use crate::common::{
-    BIN_THEME, Finding, Wet, bin, findings, layer, lowered, lowered_with, only_structure,
+    BIN_THEME, Finding, Wet, bin, findings, ir, layer, lowered, lowered_with, only_structure,
 };
 
 /// A block a member resolved to, as `id[properties]`, and its cells.
@@ -490,4 +493,27 @@ fn a_raw_member_whose_cells_wait_or_are_refused_is_still_refused_for_its_mat() {
             "{line}",
         );
     }
+}
+
+#[test]
+fn a_scope_whose_every_cell_is_minecraft_air_is_dropped_and_one_of_cave_air_is_not() {
+    let source = "theme bare\n\
+                  struct solid size=1x1\n  \
+                    raw_block mat=minecraft:stone at=0,0,0\n\
+                  struct hollow size=1x1\n  \
+                    raw_block mat=minecraft:air at=0,0,0\n\
+                  struct cave size=1x1\n  \
+                    raw_block mat=minecraft:cave_air at=0,0,0\n\
+                  def empty size=1x1\n  \
+                    raw_block mat=minecraft:air at=0,0,0\n\
+                  site yard\n  \
+                    place id=lot use=empty theme=bare at=origin\n";
+    let ir = ir(source);
+    let resolution = resolve(&ir, None);
+    let out = lower_to_block_array(&ir, &resolution, None);
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(
+        out.dropped_scopes(&resolution),
+        ["struct::hollow", "site::yard::lot"]
+    );
 }

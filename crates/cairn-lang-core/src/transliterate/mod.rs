@@ -228,6 +228,15 @@ pub struct GridUnit {
     pub comment: Vec<String>,
 }
 
+impl GridUnit {
+    /// The names of the chunks the grid is cut into that hold no block other than
+    /// `minecraft:air`, which a transliteration does not write; none for a grid written whole.
+    #[must_use]
+    pub fn air_chunks(&self) -> Vec<String> {
+        emit::air_chunks(self)
+    }
+}
+
 /// The target a transliteration is written for, which its header stamps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stamp {
@@ -256,7 +265,8 @@ pub struct Transliteration {
 pub struct WrittenBody {
     /// The unit's name.
     pub name: String,
-    /// The `def` of each chunk the `site` places, empty for a unit written as one `struct`.
+    /// The `def` of each chunk the `site` places, none of [`GridUnit::air_chunks`] among them;
+    /// empty for a unit written as one `struct`.
     pub chunks: Vec<String>,
     /// The member lines written, `raw_repeat` lines and the lines under them included.
     pub lines: usize,
@@ -278,6 +288,16 @@ pub enum TransliterateError {
         block: String,
         /// The part no `mat=` value can spell.
         part: UnspellablePart,
+    },
+    /// A unit cut into chunks whose chunks of air alone, left out, leave a chunk no `place` row can
+    /// stand where it stands beside the chunk at `at=origin`.
+    Unplaced {
+        /// The unit's name.
+        unit: String,
+        /// The chunk no row places.
+        chunk: String,
+        /// The chunk at `at=origin`.
+        origin: String,
     },
     /// The written source does not build the bodies it writes, a fault of the writer.
     Miswritten {
@@ -322,6 +342,20 @@ impl fmt::Display for TransliterateError {
                  does not start with a digit, and a value such a name or digits alone. Fix: \
                  replace the block in the structure with one the target declares, and save the \
                  file again"
+            ),
+            Self::Unplaced {
+                unit,
+                chunk,
+                origin,
+            } => write!(
+                f,
+                "`{unit}` is wider or deeper than {CHUNK_FOOTPRINT} blocks, so it is written as a \
+                 `site` of chunks, and a chunk that holds no block other than `minecraft:air` is \
+                 not written, since a scope that lowers to air alone does not build \
+                 (`E_PARTIAL_BUILD`). That leaves no chunk west of `{chunk}` in its row or south \
+                 of it in its column for an `east_of=` or `north_of=` to place it from, and \
+                 `{origin}` takes `at=origin`, so no `site` stands both where they stand. Fix: save \
+                 the structure as parts, a file each, and import each"
             ),
             Self::Miswritten { reason } => write!(
                 f,

@@ -13,7 +13,7 @@ use super::finding::Finding;
 use super::floors::floor_refusal;
 use super::gate::build_diagnostics;
 use super::run_level::{RunLevelMessage, partial_build, requires_conflict, unsupported_target};
-use super::scopes::{built_scopes, dropped_scopes};
+use super::scopes::built_scopes;
 use crate::data_version::{ResolvedTarget, UnsupportedTarget, resolve_target};
 use crate::registry::{BuiltinEditions, PackView, builtin_pack, builtin_view};
 
@@ -57,7 +57,7 @@ pub fn check_lowering(
     let registry = builtin_view(edition, pinned);
     let block_ir = lower_to_block_array(ir, &resolution, Some(&registry));
     CheckLowering {
-        dropped_scopes: dropped_scopes(&resolution, &block_ir),
+        dropped_scopes: block_ir.dropped_scopes(&resolution),
         built_scopes: built_scopes(&block_ir),
         diagnostics: block_ir.diagnostics,
         unsupported: resolved.err(),
@@ -186,7 +186,7 @@ pub fn lower_for_target(
         .map(|conflict| requires_conflict(edition, conflict))
         .collect()
     };
-    let dropped_scopes = dropped_scopes(&resolution, &block_ir);
+    let dropped_scopes = block_ir.dropped_scopes(&resolution);
     let circuits = lay_circuits(&ir, &mut block_ir, edition, &registry);
     Lowered {
         ir,

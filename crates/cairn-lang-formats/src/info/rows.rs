@@ -20,7 +20,6 @@ use super::{Refusal, ReportFormat, Reporter};
 use crate::build::circuits::{lay_circuits, raised_by_each, same_place};
 use crate::build::finding::{Finding, Found};
 use crate::build::run_level::palette_entry_name;
-use crate::build::scopes::dropped_scopes;
 use crate::portability::{
     InvalidPalette, PortabilityReport, portability_for_bedrock, portability_for_java,
 };
@@ -255,7 +254,7 @@ fn edition_wide_refusals(
     block_ir: &BlockArrayIr,
     portability: Option<&PortabilityReport>,
 ) -> (Vec<String>, Vec<String>) {
-    let dropped = dropped_scopes(resolution, block_ir);
+    let dropped = block_ir.dropped_scopes(resolution);
     if !dropped.is_empty() {
         out.line(&format!(
             "note: no {} target can build this source: {} produced no voxels, and a partial \

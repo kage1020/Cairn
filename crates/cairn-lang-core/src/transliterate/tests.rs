@@ -335,6 +335,113 @@ fn a_grid_past_the_chunk_footprint_is_written_as_a_site_of_full_height_columns()
     );
 }
 
+/// One character per cell of a grid of `dims` one block high, as [`grid`] reads them: stone at each
+/// of `stones`, given as `(x, z)`, and air elsewhere.
+fn flat(dims: Dims, stones: &[(u32, u32)]) -> String {
+    (0..dims.z)
+        .flat_map(|z| (0..dims.x).map(move |x| (x, z)))
+        .map(|cell| if stones.contains(&cell) { 's' } else { '.' })
+        .collect()
+}
+
+#[test]
+fn a_chunk_of_air_alone_is_left_out_and_the_chunk_past_it_placed_where_it_stands() {
+    let wide = Dims { x: 97, y: 1, z: 1 };
+    let late = Dims { x: 49, y: 1, z: 1 };
+    let units = [
+        unit(
+            "wide",
+            grid(wide, &flat(wide, &[(0, 0), (96, 0)]), &[stone()]),
+        ),
+        unit("late", grid(late, &flat(late, &[(48, 0)]), &[stone()])),
+    ];
+    let out = written(&units);
+    assert_eq!(
+        body(&out),
+        "theme imported\n\
+         \n\
+         def wide_x0_z0 size=48x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         def wide_x2_z0 size=1x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         site wide\n  \
+           place id=wide_x0_z0 use=wide_x0_z0 theme=imported at=origin\n  \
+           place id=wide_x2_z0 use=wide_x2_z0 theme=imported east_of=wide_x0_z0 gap=48\n\
+         \n\
+         def late_x1_z0 size=1x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         site late\n  \
+           place id=late_x1_z0 use=late_x1_z0 theme=imported at=origin\n"
+    );
+    assert_eq!(
+        out.bodies,
+        [
+            WrittenBody {
+                name: "wide".to_owned(),
+                chunks: vec!["wide_x0_z0".to_owned(), "wide_x2_z0".to_owned()],
+                lines: 2,
+            },
+            WrittenBody {
+                name: "late".to_owned(),
+                chunks: vec!["late_x1_z0".to_owned()],
+                lines: 1,
+            },
+        ]
+    );
+    assert_eq!(
+        units.map(|unit| unit.air_chunks()),
+        [["wide_x1_z0"], ["late_x0_z0"]]
+    );
+}
+
+#[test]
+fn a_chunk_with_no_chunk_written_west_of_it_is_placed_north_of_the_nearest_south_of_it() {
+    let dims = Dims { x: 97, y: 1, z: 97 };
+    let stones = [(0, 96), (96, 0), (96, 96)];
+    let big = unit("big", grid(dims, &flat(dims, &stones), &[stone()]));
+    let out = written(std::slice::from_ref(&big));
+    assert_eq!(
+        body(&out),
+        "theme imported\n\
+         \n\
+         def big_x0_z2 size=48x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         def big_x2_z0 size=1x48\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         def big_x2_z2 size=1x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         site big\n  \
+           place id=big_x0_z2 use=big_x0_z2 theme=imported at=origin\n  \
+           place id=big_x2_z2 use=big_x2_z2 theme=imported east_of=big_x0_z2 gap=48\n  \
+           place id=big_x2_z0 use=big_x2_z0 theme=imported north_of=big_x2_z2 gap=48\n"
+    );
+    let air = ["x0_z0", "x0_z1", "x1_z0", "x1_z1", "x1_z2", "x2_z1"];
+    assert_eq!(big.air_chunks(), air.map(|chunk| format!("big_{chunk}")));
+}
+
+#[test]
+fn a_chunk_no_chunk_written_in_its_row_or_column_reaches_from_the_origin_is_refused() {
+    let dims = Dims { x: 97, y: 1, z: 97 };
+    let big = unit(
+        "big",
+        grid(dims, &flat(dims, &[(0, 0), (96, 96)]), &[stone()]),
+    );
+    assert_eq!(
+        refused(&[big]),
+        TransliterateError::Unplaced {
+            unit: "big".to_owned(),
+            chunk: "big_x2_z2".to_owned(),
+            origin: "big_x0_z0".to_owned(),
+        }
+    );
+}
+
 #[test]
 fn each_unit_is_written_as_its_own_body_in_the_order_given() {
     let out = written(&[
