@@ -1,6 +1,7 @@
 //! The `nesting` pass: an indented body that never reaches the build. Only a `level y=N` directly
 //! in a `struct` or `def` body, and the `raw_block` and `raw_fill` lines under a `raw_repeat`, have
-//! a reader; every other body is dropped before any block lands.
+//! a reader; every other body is dropped before any block lands. A `level` inside a `level` is
+//! reported even with nothing under it, since it groups nothing either way.
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
@@ -26,16 +27,19 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
 
 fn walk(members: &[Member], scope: BodyKind, inside_level: bool, sink: &mut DiagnosticSink) {
     for member in members {
-        let (Some(first), Some(last)) = (
-            member.children.members.first(),
-            member.children.members.last(),
-        ) else {
-            continue;
-        };
         // `keyword_allowlist` and `member_scope` own these rows.
         if matches!(member.role, MemberRole::Other(_)) || !member.role.is_read_in(scope) {
             continue;
         }
+        let (Some(first), Some(last)) = (
+            member.children.members.first(),
+            member.children.members.last(),
+        ) else {
+            if inside_level && matches!(member.role, MemberRole::Level) {
+                report_empty_level(member, sink);
+            }
+            continue;
+        };
         if matches!(member.role, MemberRole::RawRepeat) {
             for child in &member.children.members {
                 if child.role.is_repeatable() {
@@ -175,6 +179,24 @@ fn report(
         span,
         primary,
         notes,
+        data: None,
+    });
+}
+
+/// Reports a `level` inside a `level` with nothing under it, at its own line.
+fn report_empty_level(level: &Member, sink: &mut DiagnosticSink) {
+    sink.push(Diagnostic {
+        code: DiagnosticCode::UnsupportedNesting,
+        span: level.span.clone(),
+        primary: "a `level` inside another `level` does not group members, and nothing is \
+                  indented under this one: the line produces no blocks"
+            .to_owned(),
+        notes: vec![DiagnosticNote {
+            span: None,
+            message: "delete the line, or move it out to the enclosing body as a `level y=N` \
+                      with the members it should raise indented under it"
+                .to_owned(),
+        }],
         data: None,
     });
 }

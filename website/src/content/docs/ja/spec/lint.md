@@ -40,7 +40,7 @@ title: "11. Lint と制約検証"
 | `E_MISPLACED_BINDING` | 信号を発せないキーワードのメンバーに、末尾の `-> value` が付いている ([§14.2](/ja/spec/redstone/#142-信号バインディング))。 |
 | `E_MISPLACED_MEMBER` | キーワードは既知だが、囲んでいる本体にそれを読むものがない。`level` の下にある `circuit` 行も対象。 |
 | `E_UNEXPECTED_POSITIONAL` | 位置引数を読まない行に、裸の値がある ([§5.1](/ja/spec/syntax/#51-字句))。 |
-| `E_UNSUPPORTED_NESTING` | 誰も読まない、インデントされた本体をメンバーが持っている。 |
+| `E_UNSUPPORTED_NESTING` | 誰も読まない、インデントされた本体をメンバーが持っている。または `level` が別の `level` の中にある。 |
 | `E_SEMANTIC_IN_EDITION_GUARD` | `@edition` ガードの下に、エスケープハッチの層の外の既知のメンバー、つまり生のメンバー、`raw_repeat`、`spawn`、Tier 0 の部品 ([レッドストーン §14.1](/ja/spec/redstone/#tier-0-の部品))、`nbt=` を書くエンティティの行のどれでもないメンバーがある。または、ガードの直下か、ガードの中のその層の行の下に、`logic` か `assert` の行がある ([§10.7](/ja/spec/versioning-editions/#edition-ガードはエスケープハッチを囲む))。 |
 | `E_NBT_OUTSIDE_EDITION_GUARD` | コンパウンドを読む行、つまりエンティティか `raw_block` の行にある `nbt={...}` のコンパウンドを、どの `@edition` ガードも囲んでいない ([エンティティ §8.1](/ja/spec/entities/#81-2-つの段階))。 |
 | `E_TYPE_MISMATCH_LABEL` | ラベル型のキーの値が、識別子でも文字列でもない。 |
@@ -54,7 +54,7 @@ title: "11. Lint と制約検証"
 
 `level` の直下、またはその中に入れ子になった `level` の下にある `circuit` 行でも発生します。確保はスコープ全体に及ぶので、配置配線 (place-and-route) が `circuit` 行を読むのは `struct` / `def` 自身のメンバーの中だけです ([§14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。`level` の下の行は何も確保しません。`E_DUPLICATE_CIRCUIT` が数えるのは本体自身のメンバーだけなので、その行を重ねて報告することはありません。別の `level` の中の `level` のように何もまとめない `level` は、`E_UNSUPPORTED_NESTING` にもなります。こちらはメンバーが失うブロックについての指摘で、`circuit` 行はブロックを書かないからです。
 
-`E_UNSUPPORTED_NESTING`: メンバーをまとめられるのは、`struct` / `def` の中の `level y=N` だけです。`raw_repeat` が持てるのは繰り返し書く `raw_block` と `raw_fill` の行だけで、`site` の本体は平坦なリストです。`raw_repeat` の下にあってそのどちらでもない行は、その行ごとに報告し、`raw_repeat` の位置に注記を付けます。落としたサブツリーごとに、その根で 1 回報告します。`struct` / `def` の本体に直接書いた `level` で、`y=` がないか非負整数でないものも、何もまとめません。その下のメンバーを 1 回報告し、指摘はその `y=` を示して、`level` の位置に注記を付けます。`level` 自身の行には `E_INVALID_MEMBER` を重ねません。1 つの `y=` で両方が直るからです。そうした `level` のうち下に何もないものには報告するメンバーがないので、代わりにその行が `E_INVALID_MEMBER` になります ([lowering](#lowering))。
+`E_UNSUPPORTED_NESTING`: メンバーをまとめられるのは、`struct` / `def` の中の `level y=N` だけです。`raw_repeat` が持てるのは繰り返し書く `raw_block` と `raw_fill` の行だけで、`site` の本体は平坦なリストです。`raw_repeat` の下にあってそのどちらでもない行は、その行ごとに報告し、`raw_repeat` の位置に注記を付けます。落としたサブツリーごとに、その根で 1 回報告します。`struct` / `def` の本体に直接書いた `level` で、`y=` がないか非負整数でないものも、何もまとめません。その下のメンバーを 1 回報告し、指摘はその `y=` を示して、`level` の位置に注記を付けます。`level` 自身の行には `E_INVALID_MEMBER` を重ねません。1 つの `y=` で両方が直るからです。そうした `level` のうち下に何もないものには報告するメンバーがないので、代わりにその行が `E_INVALID_MEMBER` になります ([lowering](#lowering))。別の `level` の中にあって下に何もない `level` は、何もまとめず何も作らないので、`y=` が何であれ、その行自体が `E_UNSUPPORTED_NESTING` になります。
 
 `E_SEMANTIC_IN_EDITION_GUARD`: 意味層はエディションに中立なので、ガードが囲めるのはエスケープハッチだけです。拒否する最も外側の行で 1 回報告し、ガードの位置と、すべてのガードの行がガードの外に書かれていればその行か、その下にインデントした行を選ぶ編集のそれぞれに注記を付けます。その行の下にインデントした行もまとめて扱います。拒否した行とそれにまとめた行はほかのどの検査も読まないので、それ以外の指摘は出ません。ガードの下にある未知のキーワードは、代わりに `E_UNKNOWN_KEYWORD` になり、候補としてガードが囲めるキーワード、つまり `raw_block`、`raw_fill`、`raw_repeat`、`spawn`、Tier 0 の部品、`nbt=` を読むエンティティを示します。`site` の本体ではどれもビルドされないので、候補を示しません。
 

@@ -3,7 +3,7 @@
 
 use cairn_lang_core::{Diagnostic, DiagnosticCode, Severity};
 
-use crate::common::{PRELUDE, diagnose, of_code, one_of_code, slice};
+use crate::common::{PRELUDE, checked_and_lowered, diagnose, of_code, one_of_code, slice};
 
 /// The note every finding of the pass ends with.
 const NOT_GONE: &str = "these members are not gone: they still take a theme binding, and any \
@@ -215,6 +215,45 @@ fn a_level_inside_a_level_is_reported_by_check_not_left_to_lowering() {
             d.primary,
             "a `level` inside another `level` does not group members: the 1 member indented under it produces no blocks",
             "{label}",
+        );
+    }
+}
+
+/// Lowering skips a `level` among a level's children, so `check` is the only reader of its line.
+#[test]
+fn an_empty_level_inside_a_level_is_reported_at_its_line_whatever_its_y() {
+    for y in ["", " y=2", " y=abc"] {
+        let src = format!(
+            "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
+             walls class=outer mat_slot=wall height=3\n  \
+             level y=1\n    walls class=outer mat_slot=wall height=1\n    level{y}\n"
+        );
+        let found = checked_and_lowered(&src, None);
+        let at: Vec<_> = found.iter().map(|d| (d.code, slice(&src, d))).collect();
+        assert_eq!(
+            at,
+            [(
+                DiagnosticCode::UnsupportedNesting,
+                format!("level{y}").as_str()
+            )],
+            "for `level{y}`",
+        );
+        let d = &found[0];
+        assert_eq!(
+            d.primary,
+            "a `level` inside another `level` does not group members, and nothing is indented \
+             under this one: the line produces no blocks",
+        );
+        assert_eq!(
+            d.notes
+                .iter()
+                .map(|n| (n.span.clone(), n.message.as_str()))
+                .collect::<Vec<_>>(),
+            [(
+                None,
+                "delete the line, or move it out to the enclosing body as a `level y=N` with the \
+                 members it should raise indented under it",
+            )],
         );
     }
 }
