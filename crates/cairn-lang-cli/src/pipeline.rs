@@ -9,6 +9,7 @@ use cairn_lang_core::{Edition, diagnose_parse_failure, parse};
 use cairn_lang_formats::build::lowering::{Lowered, lower_for_target};
 use cairn_lang_formats::data_version::{ResolvedTarget, UnsupportedTarget};
 use cairn_lang_formats::file_identity::is_absent;
+use cairn_lang_formats::registry::BuiltinEditions;
 
 use crate::report::{FailureReport, report_failure_document};
 
@@ -28,7 +29,12 @@ pub(crate) fn load_module(
     let source = read_source(file)?;
     let module = parse(&source).map_err(|err| {
         let lines = LineStarts::new(&source);
-        let parse_failure = [diagnose_parse_failure(&source, &lines, &err)];
+        let parse_failure = [diagnose_parse_failure(
+            &source,
+            &lines,
+            &err,
+            Some(&BuiltinEditions),
+        )];
         report_failure_document(file, &source, report, &parse_failure)
     })?;
     Ok((source, module))

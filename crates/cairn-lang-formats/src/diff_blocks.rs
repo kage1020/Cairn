@@ -21,6 +21,7 @@ use crate::build::scopes::built_scopes;
 use crate::data_version::{ResolvedTarget, resolve_target};
 use crate::import::{DecodedStructure, stamps_of_a_file_written_at};
 use crate::info::FailureDocument;
+use crate::registry::BuiltinEditions;
 
 /// The document `cairn diff-blocks --format json` prints for a lift it compares.
 #[derive(Debug, Serialize)]
@@ -135,7 +136,12 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(err) => {
             let lines = LineStarts::new(source);
             return refused(
-                vec![Found::Core(diagnose_parse_failure(source, &lines, &err))],
+                vec![Found::Core(diagnose_parse_failure(
+                    source,
+                    &lines,
+                    &err,
+                    Some(&BuiltinEditions),
+                ))],
                 DiffBlocksRefusal::Findings {
                     conflicts: Vec::new(),
                 },

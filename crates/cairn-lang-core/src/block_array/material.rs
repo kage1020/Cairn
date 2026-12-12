@@ -10,7 +10,7 @@ use crate::ast::ValueKind;
 use crate::error::Span;
 use crate::intent::{BindingKey, ValueWithSpan};
 use crate::resolve::{Resolution, TokenKind, classify_token};
-use crate::suggest::{nearest_match, nearest_namespaced_id};
+use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 
 use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
@@ -269,8 +269,8 @@ pub enum IdStanding {
 }
 
 /// What the shipped versions of each edition answer a lowering that pins none of them
-/// (`spec/lint` "Error vs warning").
-pub trait EditionTables {
+/// (`spec/lint` "Error vs warning"), and the material tokens they name.
+pub trait EditionTables: TokenVocabulary {
     /// What the versions of `edition` make of block `id`.
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding;
 

@@ -8,6 +8,7 @@ use cairn_lang_core::{ParseError, Severity, diagnose_parse_failure};
 use cairn_lang_formats::build::finding::{Finding, Found, render_findings};
 use cairn_lang_formats::build::run_level::{RunLevelAt, RunLevelMessage};
 use cairn_lang_formats::info::{FailureDocument, InfoSink};
+use cairn_lang_formats::registry::BuiltinEditions;
 
 /// Where a command reports the findings that stopped it: prose on stderr, or the one JSON
 /// document `spec/lint` "Machine-readable payload" promises on stdout.
@@ -71,7 +72,7 @@ pub(crate) fn report_diagnostics<D: Finding>(
 
 pub(crate) fn report_parse_failure(file: &Path, source: &str, err: &ParseError) {
     let lines = LineStarts::new(source);
-    let diagnostic = diagnose_parse_failure(source, &lines, err);
+    let diagnostic = diagnose_parse_failure(source, &lines, err, Some(&BuiltinEditions));
     report_diagnostic(file, source, &lines, &diagnostic);
 }
 

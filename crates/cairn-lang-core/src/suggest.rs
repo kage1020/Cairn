@@ -141,6 +141,46 @@ where
     .map(str::to_owned)
 }
 
+/// The material tokens a front end's registry packs name, which a finding raised before any
+/// target is pinned reads to answer a word or block id written where a token belongs.
+pub trait TokenVocabulary {
+    /// Every canonical block token some version of the Java pack writes, as its id's path, and
+    /// every abstract token a pack's catalog maps, sorted and without the `@`.
+    fn tokens(&self) -> &[String];
+
+    /// Whether `token`, without the `@`, is one of [`Self::tokens`].
+    fn names(&self, token: &str) -> bool {
+        self.tokens()
+            .binary_search_by(|known| known.as_str().cmp(token))
+            .is_ok()
+    }
+
+    /// The canonical token, without the `@`, of the one Java block a pack of another edition maps
+    /// onto the block id `id`, as Bedrock's `minecraft:brick_block` is `bricks`; `None` where the
+    /// packs map none or several.
+    fn mapped_token(&self, id: &str) -> Option<String> {
+        let _ = id;
+        None
+    }
+}
+
+/// The token `word` names in `vocabulary`, as written or else in lower case, with its `@`.
+#[must_use]
+pub(crate) fn named_token(word: &str, vocabulary: &dyn TokenVocabulary) -> Option<String> {
+    if vocabulary.names(word) {
+        return Some(format!("@{word}"));
+    }
+    let lower = word.to_lowercase();
+    vocabulary.names(&lower).then(|| format!("@{lower}"))
+}
+
+/// The token of `vocabulary` closest to `word` within the cap, with its `@`.
+#[must_use]
+pub(crate) fn nearest_token(word: &str, vocabulary: &dyn TokenVocabulary) -> Option<String> {
+    nearest_match(word, vocabulary.tokens().iter().map(String::as_str))
+        .map(|token| format!("@{token}"))
+}
+
 /// How many candidates [`candidate_list`] prints before counting the rest.
 pub const CANDIDATES_SHOWN: usize = 4;
 

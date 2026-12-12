@@ -17,7 +17,7 @@ use cairn_lang_core::lock::HashHex;
 use cairn_lang_core::resolve::{
     SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
 };
-use cairn_lang_core::suggest::nearest_match;
+use cairn_lang_core::suggest::{TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -1777,6 +1777,43 @@ pub fn builtin_view(edition: Edition, pinned: Option<&str>) -> PackView<'_> {
 /// warning").
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuiltinEditions;
+
+impl TokenVocabulary for BuiltinEditions {
+    fn tokens(&self) -> &[String] {
+        static TOKENS: OnceLock<Vec<String>> = OnceLock::new();
+        TOKENS.get_or_init(|| {
+            let blocks = builtin_pack(Edition::Java).blocks();
+            let canonical = blocks
+                .versions()
+                .filter_map(|version| blocks.ids_for(version))
+                .flatten()
+                .filter_map(|id| id.strip_prefix("minecraft:"));
+            let abstract_tokens = [Edition::Java, Edition::Bedrock]
+                .into_iter()
+                .flat_map(|edition| builtin_pack(edition).materials().tokens());
+            let mut tokens: Vec<String> = canonical
+                .chain(abstract_tokens)
+                .map(str::to_owned)
+                .collect();
+            tokens.sort_unstable();
+            tokens.dedup();
+            tokens
+        })
+    }
+
+    fn mapped_token(&self, id: &str) -> Option<String> {
+        let states = builtin_pack(Edition::Bedrock).states()?;
+        let versions: Vec<&str> = states.versions().collect();
+        let java = versions.iter().rev().find_map(|version| {
+            let java = states.at(version)?.java_ids(id, &IndexMap::new());
+            (!java.is_empty()).then_some(java)
+        })?;
+        match java.as_slice() {
+            [one] => one.strip_prefix("minecraft:").map(str::to_owned),
+            _ => None,
+        }
+    }
+}
 
 impl EditionTables for BuiltinEditions {
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding {

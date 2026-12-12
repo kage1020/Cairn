@@ -22,4 +22,5 @@ mod signs;
 mod spelling;
 mod state_domain;
 mod states;
+mod token_vocabulary;
 mod waterlogged;

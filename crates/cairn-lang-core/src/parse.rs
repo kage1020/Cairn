@@ -10,12 +10,12 @@ use crate::ast::{
 use crate::calver::future_version_note;
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition::Edition;
-use crate::error::{IntContext, LexError, ParseError, Position};
-use crate::lex::{Lexed, Token, TokenKind, is_ident, lex, lex_deferring};
+use crate::error::{IntContext, LexError, ParseError, Position, block_id_in_a_slot_row};
+use crate::lex::{Lexed, Token, TokenKind, lex, lex_deferring};
 use crate::lines::LineStarts;
 use crate::logic_library::{CallSignature, LogicPrimitive, Notation, StageCount, infix_rank_above};
 use crate::prose::{and_list, or_list};
-use crate::suggest::{did_you_mean, nearest_match};
+use crate::suggest::{TokenVocabulary, did_you_mean, nearest_match};
 use crate::version::parse_requirement;
 use indexmap::IndexSet;
 use std::num::NonZeroU32;
@@ -315,20 +315,49 @@ fn is_ident_in(kind: Option<&TokenKind>, names: &[&str]) -> bool {
 }
 
 /// Render a parse failure as an `E_PARSE` [`Diagnostic`] running to the end of its line, with a
-/// note when the `@cairn` header names a version later than this build.
+/// note when the `@cairn` header names a version later than this build, and a block id a slot row
+/// binds answered with its token where `vocabulary` names it.
 #[must_use]
-pub fn diagnose_parse_failure(source: &str, lines: &LineStarts, err: &ParseError) -> Diagnostic {
+pub fn diagnose_parse_failure(
+    source: &str,
+    lines: &LineStarts,
+    err: &ParseError,
+    vocabulary: Option<&dyn TokenVocabulary>,
+) -> Diagnostic {
     let start = lines.offset_of(source, err.position());
     let end = lines.line_end(source, start).max(start);
     Diagnostic {
         code: DiagnosticCode::Parse,
         span: start..end,
         // Not `to_string`, which prefixes the position the renderer already prints.
-        primary: err.user_message(),
+        primary: match err {
+            ParseError::BlockIdInSlotRow { id, .. } => block_id_in_a_slot_row(
+                id,
+                vocabulary
+                    .and_then(|vocabulary| slot_row_repair(id, vocabulary))
+                    .as_deref(),
+            ),
+            _ => err.user_message(),
+        },
         notes: future_version_note(source, lines.line_starts())
             .into_iter()
             .collect(),
         data: None,
+    }
+}
+
+/// Which token a slot row binding the block id `id` is told to write: the path `vocabulary` names
+/// as a canonical token, with the state literal, else the one it maps the id onto.
+fn slot_row_repair(id: &str, vocabulary: &dyn TokenVocabulary) -> Option<String> {
+    let bare = id.split_once('[').map_or(id, |(bare, _)| bare);
+    match bare.strip_prefix("minecraft:") {
+        Some(path) if vocabulary.names(path) => {
+            let token = &id["minecraft:".len()..];
+            Some(format!("write its canonical token, `@{token}`"))
+        }
+        _ => vocabulary
+            .mapped_token(bare)
+            .map(|token| format!("write the canonical token of the block it names, `@{token}`")),
     }
 }
 
@@ -1937,20 +1966,7 @@ impl<'a> Parser<'a> {
             Ok(id) => id,
             Err(err) => return err,
         };
-        // `@true` and `@false` lex as `@` and a boolean, so neither is a canonical token.
-        let repair = match id.strip_prefix("minecraft:") {
-            Some(token) if is_ident(token.split('[').next().unwrap_or(token)) => {
-                format!("write its canonical token, `@{token}`")
-            }
-            _ => "write a canonical token, as `@stone`".to_owned(),
-        };
-        ParseError::Syntax {
-            position,
-            message: format!(
-                "a slot row binds a canonical token, not the block id `{id}`; {repair}, or place \
-                 the block as written with a `raw_block` or `raw_fill`"
-            ),
-        }
+        ParseError::BlockIdInSlotRow { position, id }
     }
 
     /// Read a block id, `namespace:path` with its state literal if any.

@@ -1,4 +1,4 @@
-use cairn_lang_core::{lower, parse};
+use cairn_lang_core::{DiagnosticCode, lower, parse};
 
 use super::super::circuits::synthesized;
 
@@ -251,4 +251,44 @@ fn an_unplaced_def_whose_void_reserves_nothing_gets_the_same_reason_and_fix() {
             ),
         ],
     );
+}
+
+#[test]
+fn a_word_bound_where_a_token_belongs_is_answered_from_both_editions_built_in_packs() {
+    const SLOT_EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value, or \
+                                 the member form `text_display` or `sign`, which a `hologram` is \
+                                 built as";
+    const SELECTOR_EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value";
+    let source = "theme t:\n  slot w -> @stone\n  slot a -> stne\n  slot b -> Oak_Planks\n  \
+                  slot c -> bed.blu\n  walls[class=outer] -> trim=qwrtz\n\nstruct s size=4x4\n  \
+                  walls class=outer mat_slot=w height=3\n";
+    let module = parse(source).expect("the source parses");
+    for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
+        let raised = |edition| format!("raised for `--edition {edition}`");
+        let checked = check_source(&module, edition, None, CircuitStage::Synthesized, &raised);
+        let found: Vec<(&str, Vec<&str>)> = checked
+            .findings
+            .iter()
+            .map(|found| match found {
+                Found::Core(d) if d.code == DiagnosticCode::UnknownSlotTarget => (
+                    &source[d.span.clone()],
+                    d.notes.iter().map(|note| note.message.as_str()).collect(),
+                ),
+                other => panic!("only slot targets are refused, not {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("stne", vec!["did you mean `@stone`?", SLOT_EXPECTED]),
+                (
+                    "Oak_Planks",
+                    vec!["did you mean `@oak_planks`?", SLOT_EXPECTED]
+                ),
+                ("bed.blu", vec!["did you mean `@bed.blue`?", SLOT_EXPECTED]),
+                ("qwrtz", vec![SELECTOR_EXPECTED]),
+            ],
+            "{edition:?}",
+        );
+    }
 }

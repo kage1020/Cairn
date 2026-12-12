@@ -7,7 +7,7 @@ use cairn_lang_core::check::{
 use cairn_lang_core::resolve::VersionOrder;
 use cairn_lang_core::{Diagnostic, Edition, lower, parse};
 
-use crate::common::slice;
+use crate::common::{Vocabulary, slice};
 
 /// Java's release table, cut to the rows these fixtures name. The top row is past `1.21.4` so
 /// that Bedrock's `1.21.40` lands inside the table's span.
@@ -546,10 +546,19 @@ fn a_source_without_the_header_reads_no_version_table() {
 fn checked_for_java(source: &str) -> Vec<(&'static str, &str)> {
     let module = parse(source).expect("parses");
     let ir = lower(&module);
-    check_with_intended_targets(&module, &ir, Some(Edition::Java), &[Edition::Java], &TABLES)
-        .iter()
-        .map(|d| (d.code.as_str(), slice(source, d)))
-        .collect()
+    let vocabulary = Vocabulary::of(&[]);
+    let asked = [Edition::Java];
+    check_with_intended_targets(
+        &module,
+        &ir,
+        Some(Edition::Java),
+        &asked,
+        &TABLES,
+        &vocabulary,
+    )
+    .iter()
+    .map(|d| (d.code.as_str(), slice(source, d)))
+    .collect()
 }
 
 /// `spec/lint` "Duplicates": the first `@intended_targets` is the one read.

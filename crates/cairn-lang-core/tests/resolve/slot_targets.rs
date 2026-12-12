@@ -1,10 +1,10 @@
 //! `E_UNKNOWN_SLOT_TARGET` on a slot or selector binding value that binds no material token, and
-//! the value it most likely meant.
+//! the value it most likely meant among the member forms and the tokens a vocabulary names.
 
 use cairn_lang_core::check::DiagnosticCode;
-use cairn_lang_core::resolve::resolve;
+use cairn_lang_core::resolve::{resolve, resolve_suggesting};
 
-use crate::common::{findings_in, ir};
+use crate::common::{Vocabulary, findings_in, ir};
 
 const SLOT_EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value, or the \
                              member form `text_display` or `sign`, which a `hologram` is built as";
@@ -22,14 +22,25 @@ fn themed(rows: &str) -> String {
     )
 }
 
+/// The tokens the slot and selector tests below take a pack to name.
+fn vocabulary() -> Vocabulary {
+    Vocabulary::of(&[
+        "floor.wood.broadleaf",
+        "oak_planks",
+        "spruce_planks",
+        "stone",
+    ])
+}
+
 #[test]
-fn a_bare_word_or_dotted_slot_value_is_answered_with_the_member_form_it_misspells_or_as_a_token() {
+fn a_bare_word_or_dotted_slot_value_is_answered_with_the_token_it_names_or_the_nearest_value() {
     let src = themed(
-        "  slot a -> oak_planks\n  slot b -> text_dispaly\n  slot c -> sing\n  \
-         slot d -> floor.wood.broadleaf\n",
+        "  slot a -> oak_planks\n  slot b -> Oak_Planks\n  slot c -> stne\n  \
+         slot d -> text_dispaly\n  slot e -> sing\n  slot f -> floor.wood.broadleaf\n  \
+         slot g -> obsidianite\n",
     );
-    let found = resolve(&ir(&src), None).diagnostics;
-    let primaries = ["a", "b", "c", "d"].map(slot_primary);
+    let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
+    let primaries = ["a", "b", "c", "d", "e", "f", "g"].map(slot_primary);
     assert_eq!(
         findings_in(&src, &found),
         [
@@ -41,21 +52,63 @@ fn a_bare_word_or_dotted_slot_value_is_answered_with_the_member_form_it_misspell
             ),
             (
                 DiagnosticCode::UnknownSlotTarget,
-                "text_dispaly",
+                "Oak_Planks",
                 primaries[1].as_str(),
+                vec!["did you mean `@oak_planks`?", SLOT_EXPECTED],
+            ),
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "stne",
+                primaries[2].as_str(),
+                vec!["did you mean `@stone`?", SLOT_EXPECTED],
+            ),
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "text_dispaly",
+                primaries[3].as_str(),
                 vec!["did you mean `text_display`?", SLOT_EXPECTED],
             ),
             (
                 DiagnosticCode::UnknownSlotTarget,
                 "sing",
-                primaries[2].as_str(),
+                primaries[4].as_str(),
                 vec!["did you mean `sign`?", SLOT_EXPECTED],
             ),
             (
                 DiagnosticCode::UnknownSlotTarget,
                 "floor.wood.broadleaf",
-                primaries[3].as_str(),
+                primaries[5].as_str(),
                 vec!["did you mean `@floor.wood.broadleaf`?", SLOT_EXPECTED],
+            ),
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "obsidianite",
+                primaries[6].as_str(),
+                vec![SLOT_EXPECTED],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn without_a_vocabulary_a_slot_value_is_offered_only_the_member_form_it_misspells() {
+    let src = themed("  slot a -> oak_planks\n  slot b -> text_dispaly\n");
+    let found = resolve(&ir(&src), None).diagnostics;
+    let primaries = ["a", "b"].map(slot_primary);
+    assert_eq!(
+        findings_in(&src, &found),
+        [
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "oak_planks",
+                primaries[0].as_str(),
+                vec![SLOT_EXPECTED],
+            ),
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "text_dispaly",
+                primaries[1].as_str(),
+                vec!["did you mean `text_display`?", SLOT_EXPECTED],
             ),
         ],
     );
@@ -86,20 +139,22 @@ fn a_slot_value_that_is_no_word_is_offered_no_value() {
 }
 
 #[test]
-fn a_selector_binding_is_answered_as_a_token_since_it_takes_no_member_form() {
-    let src = themed("  walls[class=outer] -> trim=sing\n");
-    let found = resolve(&ir(&src), None).diagnostics;
-    assert_eq!(
-        findings_in(&src, &found),
-        [(
-            DiagnosticCode::UnknownSlotTarget,
-            "sing",
-            "`trim=` on `walls[class=outer]` in theme `t` does not bind to a canonical or abstract \
-             material token",
-            vec![
-                "did you mean `@sing`?",
-                "expected a `@canonical_block` or `@abstract.material` value",
-            ],
-        )],
-    );
+fn a_selector_binding_is_answered_only_with_a_token_since_it_takes_no_member_form() {
+    const PRIMARY: &str = "`trim=` on `walls[class=outer]` in theme `t` does not bind to a \
+                           canonical or abstract material token";
+    const EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value";
+    for (value, notes) in [
+        (
+            "Spruce_Planks",
+            vec!["did you mean `@spruce_planks`?", EXPECTED],
+        ),
+        ("sing", vec![EXPECTED]),
+    ] {
+        let src = themed(&format!("  walls[class=outer] -> trim={value}\n"));
+        let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
+        assert_eq!(
+            findings_in(&src, &found),
+            [(DiagnosticCode::UnknownSlotTarget, value, PRIMARY, notes)],
+        );
+    }
 }

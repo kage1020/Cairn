@@ -37,6 +37,7 @@ use crate::ast::Module;
 use crate::diagnostic::{drop_repeats_within, note_edits};
 use crate::edition::Edition;
 use crate::intent::IntentModule;
+use crate::suggest::TokenVocabulary;
 use crate::version::VersionOrder;
 
 /// Each edition's version table and the versions its pack builds, as a front end's packs give
@@ -54,6 +55,16 @@ pub struct VersionTables<'a> {
 /// (`spec/versioning-editions` "Java / Bedrock portability").
 #[must_use]
 pub fn check(module: &Module, ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
+    run_passes(module, ir, edition, None)
+}
+
+/// [`check`], a word bound where a material token belongs answered from `vocabulary`.
+fn run_passes(
+    module: &Module,
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: Option<&dyn TokenVocabulary>,
+) -> Vec<Diagnostic> {
     let mut sink = DiagnosticSink::new();
     cairn_version::run(module, &mut sink);
     duplicate::run(module, ir, &mut sink);
@@ -71,7 +82,7 @@ pub fn check(module: &Module, ir: &IntentModule, edition: Option<Edition>) -> Ve
     device_name::run(module, &mut sink);
     truth::run(ir, &mut sink);
     type_mismatch::run(module, &mut sink);
-    for d in crate::resolve::resolver_findings(ir, edition) {
+    for d in crate::resolve::resolver_findings(ir, edition, vocabulary) {
         sink.push(d);
     }
     let mut found = sink.into_sorted();

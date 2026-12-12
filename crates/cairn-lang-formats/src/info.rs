@@ -23,7 +23,7 @@ use crate::lock_path::{
     LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_path_refusal,
     suggested_lock_path,
 };
-use crate::registry::builtin_pack;
+use crate::registry::{BuiltinEditions, builtin_pack};
 use crate::write_path::{Reached, WritePath};
 
 pub use requested::{EditionsRefused, RequestedEditions, requested_editions};
@@ -196,7 +196,10 @@ pub fn info(request: &InfoRequest<'_>, sink: &mut dyn InfoSink) -> Result<InfoDo
     let lines = LineStarts::new(source);
     let module = parse(source).map_err(|err| {
         Refusal::findings(vec![Found::Core(diagnose_parse_failure(
-            source, &lines, &err,
+            source,
+            &lines,
+            &err,
+            Some(&BuiltinEditions),
         ))])
     })?;
     let ir = lower(&module);

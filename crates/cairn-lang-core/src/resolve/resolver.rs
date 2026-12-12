@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::{Diagnostic, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::intent::{DefIr, IntentModule, ThemeIr};
+use crate::suggest::TokenVocabulary;
 
 use super::binding::{SelectorMatch, ThemeBinding};
 use super::body_place::resolve_body_places;
@@ -28,21 +29,37 @@ use super::theme_reference::{
 /// INVARIANT(upstream-diagnosed): `check::duplicate` reports the others.
 #[must_use]
 pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
-    resolve_branch(ir.branch_for(edition).as_ref(), edition)
+    resolve_branch(ir.branch_for(edition).as_ref(), edition, None)
+}
+
+/// [`resolve`], answering a word bound where a material token belongs with the token of
+/// `vocabulary` it most likely means.
+#[must_use]
+pub fn resolve_suggesting(
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: &dyn TokenVocabulary,
+) -> Resolution {
+    resolve_branch(ir.branch_for(edition).as_ref(), edition, Some(vocabulary))
 }
 
 /// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
 /// `@edition` guard, those [`agreed`] keeps of each edition's branch resolved with no variant pinned
-/// (`spec/lint` "Error vs warning").
-pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
+/// (`spec/lint` "Error vs warning"), a word bound where a token belongs answered from `vocabulary`.
+pub(crate) fn resolver_findings(
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: Option<&dyn TokenVocabulary>,
+) -> Vec<Diagnostic> {
     if edition.is_some() || !ir.has_edition_guards() {
-        return resolve(ir, edition).diagnostics;
+        return resolve_branch(ir.branch_for(edition).as_ref(), edition, vocabulary).diagnostics;
     }
     agreed(
         [Edition::Java, Edition::Bedrock]
             .into_iter()
             .map(|edition| EditionFindings {
-                found: resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics,
+                found: resolve_branch(ir.branch_for(Some(edition)).as_ref(), None, vocabulary)
+                    .diagnostics,
                 own_lines: ir.lines_read_only_by(edition),
                 themes: Vec::new(),
             })
@@ -51,7 +68,11 @@ pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> 
 }
 
 /// [`resolve`] of a module already branched, with `edition` picking only the theme variants.
-fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
+fn resolve_branch(
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: Option<&dyn TokenVocabulary>,
+) -> Resolution {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut themes: IndexMap<String, ThemeBinding> = IndexMap::new();
     // Every declared body, shadowed ones too, so a shadowed theme's bad slot value is reported.
@@ -141,7 +162,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     check_unused_defs(&ir.defs, &used_defs, &mut diagnostics);
     check_output_names(ir, &scopes, &connects, &mut diagnostics);
 
-    check_slot_targets(&declared, &mut diagnostics);
+    check_slot_targets(&declared, vocabulary, &mut diagnostics);
     check_unmatched_selectors(&themes, &applied_themes, &mut diagnostics);
 
     Resolution {

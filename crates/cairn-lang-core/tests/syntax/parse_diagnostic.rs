@@ -84,7 +84,7 @@ fn refusal(source: &str) -> ParseError {
 }
 
 fn diagnose(source: &str) -> Diagnostic {
-    diagnose_parse_failure(source, &LineStarts::new(source), &refusal(source))
+    diagnose_parse_failure(source, &LineStarts::new(source), &refusal(source), None)
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn the_refusals_cover_the_shapes_they_claim() {
 fn the_span_starts_where_the_error_does_and_stays_on_its_line() {
     for (name, source) in rows() {
         let err = refusal(&source);
-        let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err);
+        let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err, None);
         let lines = LineStarts::new(&source);
         assert_eq!(
             lines.position(&source, diagnostic.span.start),
@@ -150,7 +150,7 @@ fn the_span_starts_where_the_error_does_and_stays_on_its_line() {
 fn the_message_is_the_error_without_its_position() {
     for (name, source) in rows() {
         let err = refusal(&source);
-        let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err);
+        let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err, None);
         assert_eq!(
             diagnostic.primary,
             err.user_message(),

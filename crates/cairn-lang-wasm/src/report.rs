@@ -16,7 +16,7 @@ use cairn_lang_formats::data_version::{ResolvedTarget, resolve_target};
 use cairn_lang_formats::info::{
     FailureDocument, InfoDocument, InfoRequest, InfoSink, ReportFormat, RequestedEditions,
 };
-use cairn_lang_formats::registry::builtin_pack;
+use cairn_lang_formats::registry::{BuiltinEditions, builtin_pack};
 use serde::Serialize;
 
 /// One structure file a build writes.
@@ -220,6 +220,10 @@ pub fn targets(edition: Edition) -> Targets {
 
 /// `source` parsed, or its `E_PARSE` finding rendered.
 fn parse(source: &str, lines: &LineStarts) -> Result<Module, Box<RenderedDiagnostic>> {
-    cairn_lang_core::parse(source)
-        .map_err(|err| Box::new(diagnose_parse_failure(source, lines, &err).render(source, lines)))
+    cairn_lang_core::parse(source).map_err(|err| {
+        Box::new(
+            diagnose_parse_failure(source, lines, &err, Some(&BuiltinEditions))
+                .render(source, lines),
+        )
+    })
 }
