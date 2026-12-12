@@ -114,6 +114,41 @@ fn another_letter_case_reaches_the_file_by_name_only_where_the_directory_folds_c
 }
 
 #[test]
+fn another_normalization_or_sigma_reaches_the_file_by_name_only_where_the_directory_takes_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (own, other) in [
+        ("caf\u{e9}.crn", "cafe\u{301}.crn"),
+        ("\u{3c3}x.crn", "\u{3c2}x.crn"),
+    ] {
+        let file = dir.path().join(own);
+        fs::write(&file, "").expect("write file");
+        let other = dir.path().join(other);
+        let takes = other.exists();
+        assert_eq!(
+            reach(&file, &other),
+            takes.then_some(Reach::Name),
+            "{own:?} as {other:?}, taken: {takes}",
+        );
+    }
+}
+
+#[test]
+fn the_spellings_a_file_system_may_take_for_one_name_fold_alike() {
+    for (own, other) in [
+        ("hut.crn", "HUT.CRN. "),
+        ("caf\u{e9}.crn", "cafe\u{301}.crn"),
+        ("\u{3c3}x.crn", "\u{3c2}x.crn"),
+    ] {
+        assert_eq!(
+            folded(OsStr::new(own)),
+            folded(OsStr::new(other)),
+            "{own:?}"
+        );
+    }
+    assert_ne!(folded(OsStr::new("hut.crn")), folded(OsStr::new("hat.crn")));
+}
+
+#[test]
 fn a_trailing_dot_or_space_reaches_the_file_by_name_only_on_windows() {
     let (dir, file) = hut();
     for name in ["hut.crn.", "hut.crn ", "hut.crn. ."] {

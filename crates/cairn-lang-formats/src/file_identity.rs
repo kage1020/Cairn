@@ -4,6 +4,8 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_core::caseless_name_key;
+
 /// A file or directory as the file system tells it apart, the same for every path that reaches it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileIdentity(Key);
@@ -162,12 +164,11 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// `name` without the trailing dots and spaces Windows drops, in lower case, so two spellings of
-/// one entry fold alike.
+/// `name` without the trailing dots and spaces Windows drops, keyed by the canonical caseless
+/// match, so the spellings of one entry a file system takes alike, case and normalization
+/// included, fold alike.
 fn folded(name: &OsStr) -> String {
-    name.to_string_lossy()
-        .trim_end_matches(['.', ' '])
-        .to_lowercase()
+    caseless_name_key(name.to_string_lossy().trim_end_matches(['.', ' ']))
 }
 
 #[cfg(test)]

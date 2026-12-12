@@ -1427,7 +1427,7 @@ the file system cannot answer for refuses it the same way.
 A compile never writes over the source it compiles. No path it writes a file through, the file's
 own or either scratch path, may name the source, and every path that reaches the source's file
 names it: relative or absolute, through a symbolic link or a hard link, or spelled in another case
-where the directory folds case. The file system says which file a path reaches, by its device and
+or another Unicode normalization where the directory takes it as the same name. The file system says which file a path reaches, by its device and
 inode, or on Windows by its volume and file index, so every link to one file is that file. A path
 names the source by name when it is the source's own entry in the source's directory, however it is
 spelled, and through a link when it is another entry for the same file.
