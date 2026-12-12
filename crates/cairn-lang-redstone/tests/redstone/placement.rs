@@ -507,8 +507,9 @@ struct Unreachable {
     fix: &'static str,
 }
 
-/// Sensors that stand where no pad under the floor reaches them.
-fn sensors_out_of_reach() -> [Unreachable; 9] {
+/// Levers, buttons, daylight detectors and pressure plates written where no pad under the floor
+/// reaches them.
+fn sensors_out_of_reach() -> [Unreachable; 4] {
     [
         Unreachable {
             body: "  lever id=l at=inside.back offset=4 y=2 -> sig.a\n  door[id=d] opened_by=sig.a\n",
@@ -546,6 +547,12 @@ fn sensors_out_of_reach() -> [Unreachable; 9] {
             )],
             fix: "Fix: set `y=0` on the plate, or `y=1` over a floor block that passes power",
         },
+    ]
+}
+
+/// Observers written where or as no pad under the floor reaches them.
+fn observers_out_of_reach() -> [Unreachable; 8] {
+    [
         Unreachable {
             body: "  observer id=o at=inside.back offset=4 y=1 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n",
             refused: &[(
@@ -591,6 +598,35 @@ fn sensors_out_of_reach() -> [Unreachable; 9] {
                 &[],
             )],
             fix: "Fix: write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:air at=1,0,4\n",
+            refused: &[(
+                "observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a",
+                "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer, and set `y=0` on it, or stand it on a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.left offset=4 y=1 facing=up -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:air at=1,0,4\n",
+            refused: &[(
+                "observer id=o at=inside.left offset=4 y=1 facing=up -> sig.a",
+                "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: set `y=0` on it, or stand it on a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=0 facing=down -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=0 facing=down -> sig.a",
+                "the observer `o` at y=0 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer",
         },
     ]
 }
@@ -685,6 +721,7 @@ fn actuators_out_of_reach() -> [Unreachable; 7] {
 fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason() {
     for case in sensors_out_of_reach()
         .into_iter()
+        .chain(observers_out_of_reach())
         .chain(actuators_out_of_reach())
     {
         let source = room(&format!(
@@ -720,7 +757,7 @@ fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason()
     }
 }
 
-/// Where an observer reaches the layer under the floor from, as a refusal gives it.
+/// The reason a refusal gives for an observer out of reach of the circuit.
 const OBSERVER_REACH: &str = "an observer reaches the layer under the floor only looking up, so \
                               that its back powers the cell under it, from the floor row `y = 0` \
                               or from `y = 1` over a block that passes power";

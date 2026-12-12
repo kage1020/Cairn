@@ -475,16 +475,17 @@ them cannot say of or that they disagree on. So such a check refuses a component
 target refuses it, since it reports what every target raises.
 
 A component anywhere else is `E_ROUTE_UNREACHABLE_COMPONENT` at its line: the message says where
-that kind of component reaches the layer under the floor, and the fix moves it there. So is a
-component at `y = 1` over a floor block that passes no power: the message names the block, a note
-points at the member that lays it, and the fix offers `y=0`, or a floor block that passes power,
-which alone helps a door. So is a `piston` looking down, which would push into the torch under it,
-and an actuator whose riser would drive another component as well. The cell the riser's torch
-powers, the actuator itself in the floor row or the block under it at `y = 1`, powers whatever
-stands beside it in the floor row or over it, so no other actuator or block that power moves, and no
-Tier 0 part or raw member, may stand there. A sensor may, since power moves no sensor. An
-observer's fix names only what its line gets wrong: `facing=up` on one in a row it reaches the
-circuit from, the row for one already looking up, and both for any other.
+that kind of component reaches the layer under the floor, and the fix moves it there. An observer's
+fix names only what its line gets wrong: `facing=up` on one at `y = 0` or at `y = 1` over a floor
+block that passes power, the row or the floor block for one already looking up, and both for any
+other. A component at `y = 1` over a floor block that passes no power is refused the same way: the
+message names the block, a note points at the member that lays it, and the fix offers `y=0`, or a
+floor block that passes power, which alone helps a door. So is a `piston` looking down, which would
+push into the torch under it, and an actuator whose riser would drive another component as well.
+The cell the riser's torch powers, the actuator itself in the floor row or the block under it at
+`y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or
+block that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since
+power moves no sensor.
 
 ```text
 room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
