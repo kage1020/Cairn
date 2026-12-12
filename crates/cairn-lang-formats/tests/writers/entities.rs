@@ -93,7 +93,7 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
                 .to_owned(),
             "{pos:[5.5d,1d,3.5d],blockPos:[5,1,3],nbt:{id:\"minecraft:block_display\",\
              Rotation:[0f,0f],billboard:\"fixed\",transformation:{left_rotation:[0f,0f,0f,1f],\
-             right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f]},\
+             right_rotation:[0f,0f,0f,1f],translation:[-0.25f,0f,-0.25f],scale:[0.5f,0.5f,0.5f]},\
              block_state:{id:\"minecraft:cobblestone\"}}}"
                 .to_owned(),
             "{pos:[3.5d,2.5d,1.03125d],blockPos:[3,2,1],nbt:{id:\"minecraft:item_frame\",\
@@ -105,6 +105,71 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
                  text:\"Inn\\nrooms\"}}}}"
             ),
         ],
+    );
+}
+
+/// Each display among `array`'s Java entities at 26.3: its id and its `transformation`, in SNBT.
+fn display_transformations(array: &BlockArray) -> Vec<(String, String)> {
+    let target = resolve_java_target("26.3").expect("a shipped target");
+    let root = build_structure_tag(array, &target).expect("build");
+    let Some(Tag::List(list)) = root.entries.get("entities") else {
+        panic!("no entities list");
+    };
+    list.items
+        .iter()
+        .filter_map(|entry| {
+            let Tag::Compound(entry) = entry else {
+                panic!("entity entry: {entry:?}");
+            };
+            let Some(Tag::Compound(nbt)) = entry.entries.get("nbt") else {
+                panic!("no nbt: {entry:?}");
+            };
+            let transformation = nbt.entries.get("transformation")?;
+            Some((snbt(&nbt.entries["id"]), snbt(transformation)))
+        })
+        .collect()
+}
+
+#[test]
+fn a_java_display_stands_what_it_draws_on_the_middle_of_its_cell_floor() {
+    let source = format!(
+        "{ROOM}  block_display at=1,1,3 mat_slot=wall facing=east
+  \
+         block_display at=5,1,3 mat_slot=wall scale=0.5
+  \
+         item_display at=5,2,1 item=diamond_sword scale=0.75
+  \
+         text_display at=3,2,2 text=\"Inn\" scale=2
+"
+    );
+    let array = lowered(&source, Edition::Java, "26.3");
+    let transformation = |translation: &str, scale: &str| {
+        format!(
+            "{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],\
+             translation:[{translation}],scale:[{scale},{scale},{scale}]}}"
+        )
+    };
+    assert_eq!(
+        display_transformations(&array),
+        [
+            (
+                "\"minecraft:block_display\"",
+                transformation("-0.5f,0f,-0.5f", "1f")
+            ),
+            (
+                "\"minecraft:block_display\"",
+                transformation("-0.25f,0f,-0.25f", "0.5f")
+            ),
+            (
+                "\"minecraft:item_display\"",
+                transformation("0f,0.375f,0f", "0.75f")
+            ),
+            (
+                "\"minecraft:text_display\"",
+                transformation("0f,0f,0f", "2f")
+            ),
+        ]
+        .map(|(id, transformation)| (id.to_owned(), transformation)),
     );
 }
 
@@ -126,7 +191,7 @@ fn a_java_item_and_text_take_the_shape_each_data_version_reads() {
         format!(
             "{{id:\"minecraft:block_display\",Rotation:[0f,0f],billboard:\"fixed\",\
              transformation:{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],\
-             translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f]}},block_state:{state}}}"
+             translation:[-0.25f,0f,-0.25f],scale:[0.5f,0.5f,0.5f]}},block_state:{state}}}"
         )
     };
     let frame = |stack: &str| format!("{{id:\"minecraft:item_frame\",Facing:3b,Item:{stack}}}");
