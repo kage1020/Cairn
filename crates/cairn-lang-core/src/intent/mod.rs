@@ -18,7 +18,7 @@ use std::num::NonZeroU32;
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{DottedRef, Expr, Header, TruthRow, ValueKind};
+use crate::ast::{Arg, DottedRef, Expr, Header, TruthRow, ValueKind};
 use crate::error::Span;
 
 pub use self::edit::EditIr;
@@ -171,6 +171,9 @@ pub struct SelectorRule {
     pub keyword: String,
     /// `[attr=...]` selector attributes in source order; a repeated key keeps its last value.
     pub attrs: IndexMap<String, ValueWithSpan>,
+    /// Every `[attr=...]` the row writes, in source order, a repeated key each time.
+    #[serde(skip)]
+    pub written_attrs: Vec<Arg>,
     /// `key=value` bindings on the RHS of the arrow; a repeated key keeps its last value.
     pub bindings: IndexMap<String, ValueWithSpan>,
     /// Byte range of the originating selector rule line.

@@ -160,6 +160,7 @@ fn build_theme_binding(theme: &ThemeIr) -> ThemeBinding {
         .map(|s| SelectorMatch {
             keyword: s.keyword.clone(),
             attrs: s.attrs.clone(),
+            written_attrs: s.written_attrs.clone(),
             bindings: s.bindings.clone(),
             matched_member_spans: Vec::new(),
             source_span: s.span.clone(),

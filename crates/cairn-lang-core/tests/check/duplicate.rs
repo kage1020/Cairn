@@ -1244,7 +1244,9 @@ mod selector {
             "  window[class=small] -> frame=@spruce_wood\n  \
          window[class=small] -> frame=@dark_oak_wood\n  \
          window[side=front,y=2] -> frame=@birch_wood\n  \
-         window[side=front,y=2] -> frame=@oak_wood\n",
+         window[side=front,y=2] -> frame=@oak_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@acacia_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@jungle_wood\n",
         );
         let rendered: Vec<String> = of_code(&src, DiagnosticCode::DuplicateSelector)
             .iter()
@@ -1257,7 +1259,14 @@ mod selector {
                     .to_owned()
             })
             .collect();
-        assert_eq!(rendered, ["window[class=small]", "window[side=front,y=2]"]);
+        assert_eq!(
+            rendered,
+            [
+                "window[class=small]",
+                "window[side=front,y=2]",
+                "window[class=large,side=front,class=small]",
+            ]
+        );
     }
 
     /// Not even a byte-identical row: such a value matches no member.

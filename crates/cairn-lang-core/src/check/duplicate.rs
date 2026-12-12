@@ -239,7 +239,7 @@ fn duplicate_selector_diag(
         span: rule.span.clone(),
         primary: format!(
             "`{selector}` in theme `{theme_name}` selects the same members as an earlier row and rebinds {listed}",
-            selector = selector_text(&rule.keyword, &rule.attrs),
+            selector = selector_text(&rule.keyword, &rule.written_attrs),
         ),
         notes,
         data: Some(DiagnosticData::DuplicateSelector {
