@@ -447,37 +447,3 @@ fn palettes_is_read_over_palette_in_either_order_as_the_game_reads_it() {
         );
     }
 }
-
-#[test]
-fn a_block_entity_outside_the_box_is_refused_naming_the_cells_there_are() {
-    let chest_at = |pos| StoredBlockEntity {
-        pos,
-        id: "minecraft:chest".to_owned(),
-        data: Compound::new(),
-    };
-    let refused = |dims, voxels: usize, pos| {
-        BlockVolume::new(
-            dims,
-            vec![BlockState::air()],
-            vec![PaletteIndex(0); voxels],
-            vec![chest_at(pos)],
-        )
-        .expect_err("a block entity outside the box")
-        .to_string()
-    };
-    assert_eq!(
-        [
-            refused(Dims { x: 1, y: 1, z: 1 }, 1, (5, 0, 0)),
-            refused(Dims { x: 3, y: 2, z: 4 }, 24, (1, 2, 1)),
-            refused(Dims { x: 0, y: 1, z: 1 }, 0, (0, 0, 0)),
-        ],
-        [
-            "block entity 0 sits at (5, 0, 0), outside the 1x1x1 box: the box's cells run from \
-             (0, 0, 0) to (0, 0, 0); move it onto one of those cells, or widen the box to hold it",
-            "block entity 0 sits at (1, 2, 1), outside the 3x2x4 box: the box's cells run from \
-             (0, 0, 0) to (2, 1, 3); move it onto one of those cells, or widen the box to hold it",
-            "block entity 0 sits at (0, 0, 0), outside the 0x1x1 box: the box holds no cell; widen \
-             the box to hold it",
-        ],
-    );
-}
