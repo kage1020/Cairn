@@ -61,8 +61,7 @@ The metrics rest on these terms:
   first, and up to 3 corrections. It ends at the attempt that passes.
 - **Block.** A cell other than air in a structure `cairn compile` writes at the target, as
   `cairn lower --target` prints it: its structure, its position, and its block id, block states and
-  block entity. Air is `air`, `cave_air` or `void_air`, read alike as the
-  [constraint checks](/spec/lint/#constraint-checks) read them. An entity is not a block.
+  block entity. An entity is not a block.
 - **DSL token.** A token of [Lexical](/spec/syntax/#51-lexical), save the end of a line and the
   indents and dedents that nesting makes. A comment is not a token. `slot wall -> @cobblestone` is
   five tokens.

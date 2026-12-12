@@ -72,7 +72,7 @@ cargo eval compare baseline.json proposal.json
 | `crates/cairn-lang-core` | 字句解析、構文解析、Intent IR、check パス、解決、block-array lowering |
 | `crates/cairn-lang-nbt` | NBT のエンコードとデコード。Java はビッグエンディアン、Bedrock はリトルエンディアン |
 | `crates/cairn-lang-formats` | `.nbt` / `.litematic` / `.schem` / `.mcstructure` の書き出しと読み込み、`cairn import` の取り込み、レジストリパック、エディション間の可搬性、すべてのフロントエンドが実行するビルドと、その上に作る `cairn info` のレポートと `cairn diff-blocks` の実行、構造物を設置する Java のワールド |
-| `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、struct の下での合法化、シミュレーションによるアサーションの検証 |
+| `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、交差の合法化 |
 | `crates/cairn-lang-cli` | `cairn` バイナリ |
 | `crates/cairn-lang-lsp` | 言語サーバー `cairn-lsp` |
 | `crates/cairn-lang-tree-sitter` | tree-sitter 文法。npm には `tree-sitter-cairn` として公開 |
