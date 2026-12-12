@@ -446,8 +446,10 @@ exposed on `door` and `window` members declared in the body of the referenced `d
 under one of its `level`s. Every such member is a candidate, so one `id=` carried by two of them is
 `E_AMBIGUOUS_PORT`, whether the two are a member of the body and one under a `level` or members
 under two `level`s. A member under a `level` inside a `level` is no port: that nesting builds
-nothing (`E_UNSUPPORTED_NESTING`). A `stair` or a `roof` is never a port. A port is where a strip
-enters a building, through a wall the source opened, and neither member opens one: an eave `stair`
+nothing (`E_UNSUPPORTED_NESTING`). No other member is a port: an `id=` that only a `walls`, a
+`stair`, a `roof` or any other member there carries is `E_UNRESOLVED_PORT`, naming what that member
+is, and is no candidate beside a door or window carrying the same `id=`. A port is where a strip
+enters a building, through a wall the source opened, and no other member opens one: an eave `stair`
 is a band along the top of a wall, and a roof is reached only by climbing, which a walkway does not
 do.
 
@@ -507,8 +509,7 @@ not resolve paints nothing, so the cut is deferred and the port is refused with 
 declared inside a `level` paints its rows, so the cut happens and the port stands on it.
 
 A port that cannot be placed drops its row with a `W_DEFERRED_MEMBER` carrying one note per refused
-endpoint, naming the one rule that endpoint broke: a role that cannot anchor a port, the `side=` or
-`at=` it was written with, the window argument it lacks or wrote in the wrong shape, how far its
+endpoint, naming the one rule that endpoint broke: the `side=` or `at=` it was written with, the window argument it lacks or wrote in the wrong shape, how far its
 rectangle runs past the wall, which rows the masonry does and does not cover, that the openings pass
 did not cut it, or that the `level` it stands under has a `y=` that does not read. The note points
 at the member's line, or for that last rule at the `level`'s line; the `E_UNSUPPORTED_NESTING` on
@@ -595,7 +596,7 @@ adds a note to `E_PARTIAL_BUILD` and one to the count of scopes that did not low
 | Code | Cause |
 |---|---|
 | `E_CONNECT_ARITY` | The row's shape is not `FROM.PORT to TO.PORT`. Enforced before resolution, since an unreadable endpoint costs the row its walkway. |
-| `E_UNRESOLVED_PORT` | The right-of-dot port id names no member of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap, or, when the id belongs to a member under a `level` inside a `level`, says so instead, with a note at that member. |
+| `E_UNRESOLVED_PORT` | The right-of-dot port id names no door or window of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap. When the id belongs to a door or window under a `level` inside a `level`, or to another member of the body or of a `level` directly in it, the finding says so instead, with a note at that member. |
 | `E_AMBIGUOUS_PORT` | The def exposes the same `id=` on more than one member. Rename the collision. |
 | `E_SELF_CONNECT` | Both ends name one port, which joins nothing. The note names up to three other ports the placement's def exposes, leaving out an id two members carry, or asks for a port of another placement when it exposes no other. |
 | `E_MISSING_PATH_MATERIAL` | The row omits `path=`, or gives it a value that is not a `@TOKEN` (`path=gravel`), so walkway lowering has nothing to lay. |

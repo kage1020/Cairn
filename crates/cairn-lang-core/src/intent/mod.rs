@@ -201,6 +201,28 @@ pub struct DefIr {
     pub span: Span,
 }
 
+impl DefIr {
+    /// The members of the body and those directly under its `level`s, each with that `level`: the
+    /// places a port's member stands (`spec/components-editing-sites` "Ports and `connect`").
+    pub(crate) fn port_places(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.members.iter().flat_map(|member| {
+            let under: &[Member] = if matches!(member.role, MemberRole::Level) {
+                &member.children.members
+            } else {
+                &[]
+            };
+            std::iter::once((None, member))
+                .chain(under.iter().map(move |child| (Some(member), child)))
+        })
+    }
+
+    /// The members a port can name: the doors and windows of [`Self::port_places`].
+    pub(crate) fn port_candidates(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.port_places()
+            .filter(|(_, member)| member.role.is_opening())
+    }
+}
+
 /// Lifted form of `struct NAME[ ARGS]` (single-building structural composition).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StructIr {
