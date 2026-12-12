@@ -395,7 +395,7 @@ nothing whatever the theme: a `floor` or `roof` above `y=0`, or any member of a 
 is `E_UNSUPPORTED_NESTING`.
 
 The three `@intended_targets` codes weigh the file's stated intent against its own floor
-([versioning-editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)). A
+([Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)). A
 version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed against
 a floor: "this target does not exist here" is what the author acts on, and a cap beside it would
 send them to edit a line that is not what stops the build. The rest, the versions the edition *can*
