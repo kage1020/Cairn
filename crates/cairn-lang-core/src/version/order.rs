@@ -189,6 +189,16 @@ mod tests {
     }
 
     #[test]
+    fn every_spelling_of_one_pre_release_tag_finds_the_same_row() {
+        let order =
+            VersionOrder::new([("1.21.4-rc1".to_owned(), 4188), ("1.21.4".to_owned(), 4189)]);
+        for label in ["1.21.4-rc1", "1.21.4-rc-1", "1.21.4-rc.1"] {
+            assert_eq!(order.key_of(label), Some(4188), "{label}");
+        }
+        assert_eq!(order.key_of("1.21.4-rc2"), None);
+    }
+
+    #[test]
     fn the_key_decides_when_the_labels_disagree_with_it() {
         let order = VersionOrder::new([("1.21.4".to_owned(), 4189), ("1.9".to_owned(), 5000)]);
         assert!(
