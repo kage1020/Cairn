@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 
-use cairn_lang_core::block_array::{BlockState, PALETTE_CAPACITY, PaletteIndex};
+use cairn_lang_core::block_array::{BlockState, PALETTE_CAPACITY, PaletteIndex, TargetRegistry};
 use cairn_lang_core::transliterate::{BlockGrid, GridEntry};
 use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
@@ -73,8 +73,8 @@ enum Standing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GridPaletteTooLarge;
 
-/// A Bedrock volume as a grid at `states`' version, each block spelled with an id `declares`
-/// takes; a `block_palette` entry no canonical state writes is written by its id alone.
+/// A Bedrock volume as a grid at `states`' version, spelled with ids `target` declares; an entry no
+/// canonical state writes is written by its id alone, its derived connection states not compared.
 ///
 /// # Errors
 ///
@@ -83,8 +83,10 @@ pub(super) struct GridPaletteTooLarge;
 pub(super) fn bedrock_grid(
     volume: &BedrockVolume,
     states: &VersionStates<'_>,
-    declares: &dyn Fn(&str) -> bool,
+    target: &dyn TargetRegistry,
 ) -> Result<BedrockGrid, GridPaletteTooLarge> {
+    let ids = target.block_ids();
+    let declares = |id: &str| ids.as_ref().is_none_or(|ids| ids.contains(id));
     let mut palette = vec![GridEntry::exact(BlockState::air())];
     let mut written: HashMap<EntryKey, PaletteIndex> = HashMap::new();
     written.insert(EntryKey::of(&palette[0]), PaletteIndex::AIR);
@@ -133,10 +135,16 @@ pub(super) fn bedrock_grid(
                     let named = unspelled.entry(spelled(&entry.name, &entry.states));
                     let place = named.index();
                     named.or_insert((why, 0));
-                    (
-                        GridEntry::exact(BlockState::bare(entry.name.clone())),
-                        Standing::Unspelled(place),
-                    )
+                    let bare = BlockState::bare(entry.name.clone());
+                    let connections = target
+                        .joins(&bare)
+                        .and_then(|joins| joins.kind)
+                        .map_or(&[][..], |kind| kind.connection_keys());
+                    let grid_entry = GridEntry {
+                        unread: connections.iter().map(|key| (*key).to_owned()).collect(),
+                        ..GridEntry::exact(bare)
+                    };
+                    (grid_entry, Standing::Unspelled(place))
                 }
             };
             let key = EntryKey::of(&grid_entry);
