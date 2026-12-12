@@ -1002,14 +1002,16 @@ and a `--target` version. A block id is measured by its path, the part after `na
 edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
 one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
-`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
-target of the edition writes the ID, that target. On a bare word or dotted name,
-`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
-one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
-and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
-pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
-([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
-there alone, since the source has no literal to correct.
+`axis=x` for a state). An `X` holding a backtick is in double quotes in its place, and one holding
+a double quote as well is fenced, as Markdown fences a code span, by runs of backticks one longer
+than the longest it holds, with a space inside each when it starts or ends with a backtick.
+`E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
+writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names the member
+form within the cap of it when the value is a slot's and one is, and otherwise the value written as
+a token: `text_dispaly` is answered with `text_display`, and `oak_planks` with `@oak_planks`. The
+nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
+`data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering derived,
+`E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A

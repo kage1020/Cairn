@@ -60,10 +60,10 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
         .collect();
     if let Some((first, second, name)) = shared_name(&args.structures, &names) {
         errln!(
-            "error: `{}` and `{}` would both install as `{}:{name}`",
-            first.display(),
-            second.display(),
-            args.namespace,
+            "error: {} and {} would both install as {}",
+            path_span(first),
+            path_span(second),
+            code_span(&format!("{}:{name}", args.namespace)),
         );
         errln!("  fix: install one of them in a run of its own, with `--name`");
         return ExitCode::from(NOT_LOCATED);
@@ -156,8 +156,8 @@ fn check_structure(
     let id = checked_id(path, name, namespace, args);
     let bytes = fs::read(path).map_err(|err| {
         errln!(
-            "error[E_STRUCTURE_UNREADABLE]: `{}` cannot be read: {err}",
-            path.display(),
+            "error[E_STRUCTURE_UNREADABLE]: {} cannot be read: {err}",
+            path_span(path),
         );
         errln!("  fix: {}", unreadable_fix(path));
         if is_absent(&err) {
@@ -197,8 +197,8 @@ fn unreadable_fix(path: &Path) -> String {
     let file = path.components().as_path();
     if ends_in_separator && file.is_file() {
         format!(
-            "name it `{}`: a path ending in a separator asks for a directory",
-            file.display()
+            "name it {}: a path ending in a separator asks for a directory",
+            path_span(file)
         )
     } else {
         "name a structure file `cairn compile --edition java` wrote".to_owned()
@@ -233,22 +233,22 @@ fn checked_id(
 /// Whether installing `id` at `target` replaces a file there, `None` once the reason the world
 /// cannot take it there is reported.
 fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs) -> Option<bool> {
-    let shown = path.display();
+    let shown = path_span(path);
     let replacing = match fs::symlink_metadata(target) {
         Ok(meta) if meta.is_dir() => {
             errln!(
-                "error[E_STRUCTURE_EXISTS]: `{shown}` would install as `{id}`, at `{}`, which is \
-                 a folder",
-                target.display(),
+                "error[E_STRUCTURE_EXISTS]: {shown} would install as `{id}`, at {}, which is a \
+                 folder",
+                path_span(target),
             );
             errln!("  fix: move that folder aside, or install under another id");
             return None;
         }
         Ok(_) if !args.replace => {
             errln!(
-                "error[E_STRUCTURE_EXISTS]: `{shown}` would install as `{id}`, and the world \
-                 already has a structure file at `{}`",
-                target.display(),
+                "error[E_STRUCTURE_EXISTS]: {shown} would install as `{id}`, and the world \
+                 already has a structure file at {}",
+                path_span(target),
             );
             if args.structures.len() == 1 {
                 errln!(
@@ -267,10 +267,10 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
         Err(err) if is_absent(&err) => {
             if let Some(blocked) = target.parent().and_then(entry_in_the_way) {
                 errln!(
-                    "error[E_WORLD_UNWRITABLE]: `{shown}` would install as `{id}`, at `{}`, and \
-                     `{}` is a file, not the folder that path goes through",
-                    target.display(),
-                    blocked.display(),
+                    "error[E_WORLD_UNWRITABLE]: {shown} would install as `{id}`, at {}, and \
+                     {} is a file, not the folder that path goes through",
+                    path_span(target),
+                    path_span(blocked),
                 );
                 errln!("  fix: move that file aside, or install under another id");
                 return None;
@@ -287,9 +287,9 @@ fn check_target(path: &Path, id: &StructureId, target: &Path, args: &InstallArgs
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Ok(_) => {
                 errln!(
-                    "error[E_STRUCTURE_EXISTS]: `{shown}` would install as `{id}`, and the world \
-                     has a file at `{}`, which the install writes through",
-                    scratch.display(),
+                    "error[E_STRUCTURE_EXISTS]: {shown} would install as `{id}`, and the world \
+                     has a file at {}, which the install writes through",
+                    path_span(scratch),
                 );
                 errln!(
                     "  note: the file is written beside its path with `.tmp` added, and one it \
@@ -318,11 +318,11 @@ fn report_first_entry(path: &Path, id: &StructureId, target: &Path, failed: &Fir
         FirstEntry::Unremoved(entry, err) => (entry, err, "was made but cannot be removed"),
     };
     errln!(
-        "error[E_WORLD_UNWRITABLE]: `{}` would install as `{id}`, at `{}`, and `{}`, the first \
-         entry the install makes, {outcome}: {err}",
-        path.display(),
-        target.display(),
-        entry.display(),
+        "error[E_WORLD_UNWRITABLE]: {} would install as `{id}`, at {}, and {}, the first entry \
+         the install makes, {outcome}: {err}",
+        path_span(path),
+        path_span(target),
+        path_span(entry),
     );
     let folder = entry
         .parent()
@@ -330,9 +330,9 @@ fn report_first_entry(path: &Path, id: &StructureId, target: &Path, failed: &Fir
     match failed {
         FirstEntry::Unmade(..) => errln!("  fix: {}", unwritable_fix(folder, err.kind())),
         FirstEntry::Unremoved(..) => errln!(
-            "  fix: remove `{}`, and make `{}` writable, then install again",
-            entry.display(),
-            folder.display(),
+            "  fix: remove {}, and make {} writable, then install again",
+            path_span(entry),
+            path_span(folder),
         ),
     }
 }
@@ -391,28 +391,27 @@ fn try_first_entry(target: &Path) -> Result<(), FirstEntry> {
 
 /// How to let the install write into `folder`, after a write there failed with `kind`.
 fn unwritable_fix(folder: &Path, kind: io::ErrorKind) -> String {
-    let shown = folder.display();
+    let shown = path_span(folder);
     match kind {
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
-            format!("free space on the disk that holds `{shown}`, then install again")
+            format!("free space on the disk that holds {shown}, then install again")
         }
         io::ErrorKind::InvalidFilename => {
             "install under a shorter id, since the file system refuses a name this long".to_owned()
         }
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-            format!("make `{shown}` writable, then install again")
+            format!("make {shown} writable, then install again")
         }
-        _ => format!("make `{shown}` writable, with room for the files, then install again"),
+        _ => format!("make {shown} writable, with room for the files, then install again"),
     }
 }
 
 /// The refusal of a path in the world that cannot be looked at.
 fn report_unlookable(path: &Path, id: &StructureId, at: &Path, err: &io::Error) {
     errln!(
-        "error[E_WORLD_UNWRITABLE]: `{}` would install as `{id}`, and `{}` cannot be looked at: \
-         {err}",
-        path.display(),
-        at.display(),
+        "error[E_WORLD_UNWRITABLE]: {} would install as `{id}`, and {} cannot be looked at: {err}",
+        path_span(path),
+        path_span(at),
     );
     errln!("  fix: make the world's folder readable and writable, then install again");
 }
@@ -428,8 +427,8 @@ fn holds_to_world(
 ) -> bool {
     let world_dv = world.version.data_version;
     let built = format!(
-        "`{}` is built for {}",
-        path.display(),
+        "{} is built for {}",
+        path_span(path),
         structure_version(pack, stamp)
     );
     let worlds = world_version(&world.version);
@@ -590,7 +589,7 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
 }
 
 fn report_world(world: &Path, err: &LevelDatError) {
-    let shown = code_span(&world.display().to_string());
+    let shown = path_span(world);
     match err {
         LevelDatError::Bedrock { last_opened_with } => {
             let last_opened = last_opened_with
@@ -628,7 +627,7 @@ fn report_world(world: &Path, err: &LevelDatError) {
             errln!("error[E_WORLD_UNREADABLE]: {shown} {err}");
             errln!(
                 "  fix: make {} readable, then install again",
-                code_span(&world.join(LEVEL_DAT).display().to_string()),
+                path_span(&world.join(LEVEL_DAT)),
             );
         }
         _ => {
@@ -644,10 +643,17 @@ fn report_worlds_near(world: &Path) {
     let inside = worlds_in(world);
     if let Some(first) = inside.first() {
         errln!("  note: it holds the worlds {}", candidate_list(&inside));
-        errln!(
-            "  fix: name the world's own folder, as {}",
-            code_span(&format!("--world {}", shell_argument(&world.join(first)))),
-        );
+        let folder = world.join(first);
+        match shell_argument(&folder) {
+            Some(argument) => errln!(
+                "  fix: name the world's own folder, as {}",
+                code_span(&format!("--world {argument}")),
+            ),
+            None => errln!(
+                "  fix: name the world's own folder, {}, with `--world`",
+                path_span(&folder),
+            ),
+        }
         return;
     }
     let parent = world.parent().unwrap_or(Path::new(""));
@@ -663,10 +669,14 @@ fn report_worlds_near(world: &Path) {
         .as_deref()
         .and_then(|named| nearest_match(named, beside.iter().map(String::as_str)))
     {
-        Some(near) => errln!(
-            "  note: {}",
-            did_you_mean(&format!("--world {}", shell_argument(&parent.join(near))))
-        ),
+        Some(near) => {
+            let folder = parent.join(near);
+            let offered = shell_argument(&folder).map_or_else(
+                || folder.display().to_string(),
+                |argument| format!("--world {argument}"),
+            );
+            errln!("  note: {}", did_you_mean(&offered));
+        }
         None => errln!(
             "  note: a world's folder, inside the game's `saves` folder, holds its `level.dat`"
         ),
@@ -674,28 +684,36 @@ fn report_worlds_near(world: &Path) {
     errln!("  fix: name the folder that holds the world's `level.dat`");
 }
 
-/// `path` as one argument the shell running `cairn` reads back as `path`.
-fn shell_argument(path: &Path) -> String {
+/// `path` in a code span, quoted by [`code_span`].
+fn path_span(path: &Path) -> String {
+    code_span(&path.display().to_string())
+}
+
+/// `path` as one argument the shell running `cairn` reads back as `path`, `None` when no quoting
+/// does.
+fn shell_argument(path: &Path) -> Option<String> {
     shell_word(&path.display().to_string(), cfg!(windows))
 }
 
-/// `text` as one shell word: bare when every character is one no shell reads, otherwise in the
-/// quotes PowerShell and `cmd` share on Windows, and in POSIX single quotes elsewhere.
-fn shell_word(text: &str, windows: bool) -> String {
+/// `text` as one shell word: bare when every character is one no shell reads, otherwise in POSIX
+/// single quotes, or on Windows in the double quotes PowerShell and `cmd` share; `None` on Windows
+/// when it holds a character either of those still reads inside them.
+fn shell_word(text: &str, windows: bool) -> Option<String> {
     let plain = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
-    if windows {
-        // PowerShell still expands `$` inside them and `cmd` `%`; no quoting both read alike
-        // keeps either literal, and a Windows file name cannot hold `"`.
-        if !text.is_empty() && text.chars().all(|c| plain(c) || matches!(c, '\\' | ':')) {
+    if !windows {
+        return Some(if !text.is_empty() && text.chars().all(plain) {
             text.to_owned()
         } else {
-            format!("\"{text}\"")
-        }
-    } else if !text.is_empty() && text.chars().all(plain) {
-        text.to_owned()
-    } else {
-        format!("'{}'", text.replace('\'', r"'\''"))
+            format!("'{}'", text.replace('\'', r"'\''"))
+        });
     }
+    if !text.is_empty() && text.chars().all(|c| plain(c) || matches!(c, '\\' | ':')) {
+        return Some(text.to_owned());
+    }
+    // Inside double quotes PowerShell expands `$` and escapes with a backtick, and ends them at a
+    // curly double quote as at `"`; `cmd` expands `%`. Single quotes are no word to `cmd`.
+    let read_inside = ['$', '`', '%', '"', '\u{201c}', '\u{201d}', '\u{201e}'];
+    (!text.contains(read_inside)).then(|| format!("\"{text}\""))
 }
 
 fn report_structure_file(
@@ -704,10 +722,10 @@ fn report_structure_file(
     world: &World<'_>,
     pack: &RegistryPack,
 ) {
-    let shown = path.display();
+    let shown = path_span(path);
     if matches!(err, StructureFileError::Bedrock) {
         errln!(
-            "error[E_INSTALL_EDITION_UNSUPPORTED]: `{shown}` {err}, and `cairn install` installs \
+            "error[E_INSTALL_EDITION_UNSUPPORTED]: {shown} {err}, and `cairn install` installs \
              Java structure files"
         );
         match recompile_target(pack, world.version.data_version) {
@@ -722,7 +740,7 @@ fn report_structure_file(
         }
         return;
     }
-    errln!("error[E_STRUCTURE_UNREADABLE]: `{shown}` {err}");
+    errln!("error[E_STRUCTURE_UNREADABLE]: {shown} {err}");
     errln!(
         "  note: a Java structure file is gzip NBT whose root holds `size`, `blocks`, a `palette` \
          or `palettes` list and an integer `DataVersion`, as `cairn compile --edition java` \
@@ -733,8 +751,8 @@ fn report_structure_file(
 
 fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
     errln!(
-        "error[E_INVALID_STRUCTURE_ID]: `--namespace {namespace}` names no namespace the game \
-         loads: {err}"
+        "error[E_INVALID_STRUCTURE_ID]: {} names no namespace the game loads: {err}",
+        code_span(&format!("--namespace {namespace}")),
     );
     errln!("  note: {}", rule_broken(err));
     match suggested(IdPart::Namespace, namespace) {
@@ -745,10 +763,10 @@ fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
 
 fn report_invalid_name(path: &Path, name: &str, args: &InstallArgs, err: &StructureIdError) {
     errln!(
-        "error[E_INVALID_STRUCTURE_ID]: `{}` would install as `{}:{name}`, which the game does \
-         not load: {err}",
-        path.display(),
-        args.namespace,
+        "error[E_INVALID_STRUCTURE_ID]: {} would install as {}, which the game does not load: \
+         {err}",
+        path_span(path),
+        code_span(&format!("{}:{name}", args.namespace)),
     );
     errln!("  note: {}", rule_broken(err));
     report_name_fix(suggested(IdPart::Name, name), args);
@@ -756,10 +774,9 @@ fn report_invalid_name(path: &Path, name: &str, args: &InstallArgs, err: &Struct
 
 fn report_nbt_name(path: &Path, name: &str, args: &InstallArgs) {
     errln!(
-        "error[E_INVALID_STRUCTURE_ID]: `{}` would install as `{}:{name}`, whose name ends in \
-         `.nbt`",
-        path.display(),
-        args.namespace,
+        "error[E_INVALID_STRUCTURE_ID]: {} would install as {}, whose name ends in `.nbt`",
+        path_span(path),
+        code_span(&format!("{}:{name}", args.namespace)),
     );
     errln!(
         "  note: the game adds `.nbt` to a name itself, so the file would be `{name}.nbt` and \
@@ -838,74 +855,4 @@ fn suggested(part: IdPart, value: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_word_no_shell_reads_is_given_bare() {
-        for windows in [false, true] {
-            assert_eq!(
-                shell_word("saves/New_World-2.1", windows),
-                "saves/New_World-2.1"
-            );
-            assert_eq!(shell_word("saves/ワールド", windows), "saves/ワールド");
-        }
-        assert_eq!(shell_word(r"C:\saves\World", true), r"C:\saves\World");
-    }
-
-    #[test]
-    fn a_word_a_posix_shell_would_read_is_single_quoted() {
-        for (text, word) in [
-            ("saves/New World", "'saves/New World'"),
-            ("saves/My $HOME World", "'saves/My $HOME World'"),
-            ("saves/a `b", "'saves/a `b'"),
-            (r"saves/a\b", r"'saves/a\b'"),
-            ("saves/it's", r"'saves/it'\''s'"),
-            ("~/saves", "'~/saves'"),
-            (r"C:\saves", r"'C:\saves'"),
-            ("", "''"),
-        ] {
-            assert_eq!(shell_word(text, false), word, "{text}");
-        }
-    }
-
-    #[test]
-    fn a_word_powershell_or_cmd_would_read_is_double_quoted() {
-        for (text, word) in [
-            (r"saves\New World", r#""saves\New World""#),
-            (r"saves\a `b", r#""saves\a `b""#),
-            (r"saves\it's", r#""saves\it's""#),
-            (r"saves\a&b", r#""saves\a&b""#),
-            ("", r#""""#),
-        ] {
-            assert_eq!(shell_word(text, true), word, "{text}");
-        }
-    }
-
-    #[test]
-    fn a_failed_write_removes_the_folders_it_made() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let world = dir.path().join("world");
-        fs::create_dir(&world).expect("mkdir");
-        fs::write(dir.path().join("file"), b"").expect("write");
-        let namespace = Namespace::new(DEFAULT_NAMESPACE).expect("valid");
-        let plan = |name: &str, target: PathBuf| Planned {
-            id: StructureId::new(&namespace, name).expect("valid"),
-            bytes: b"structure".to_vec(),
-            target,
-            replacing: false,
-        };
-        let made = world.join("generated").join("minecraft").join("structures");
-        let planned = [
-            plan("a", made.join("a.nbt")),
-            plan("b", dir.path().join("file").join("b.nbt")),
-        ];
-        assert_eq!(write(&planned, &world), ExitCode::from(REFUSED));
-        assert_eq!(
-            fs::read_dir(&world).expect("read").count(),
-            0,
-            "{:?}",
-            fs::read_dir(&world).expect("read").collect::<Vec<_>>()
-        );
-    }
-}
+mod tests;

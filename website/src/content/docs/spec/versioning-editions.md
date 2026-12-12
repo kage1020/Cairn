@@ -1858,10 +1858,12 @@ no Java structure is `E_STRUCTURE_UNREADABLE`. For a folder with no `level.dat`,
 refusal offers, the first one inside the folder or the one beside it spelled nearly as it is, is
 written as a `--world` argument the shell reads back as that folder: bare when it holds only
 letters, digits and `/._-` (and `\` and `:` on Windows), and otherwise in single quotes, with each
-`'` written `'\''`, or on Windows in the double quotes PowerShell and `cmd` share. Every file is
-checked before any is written, and the run reports each refusal it finds. The files are written
-together, so a run that refuses one installs none, and `--dry-run` checks the same, exits as the run
-would on what the checks find, and installs nothing.
+`'` written `'\''`, or on Windows in double quotes. PowerShell and `cmd` both read a Windows path
+back from double quotes unless it holds `$`, a backtick, `%` or a curly double quote, and no quoting
+they share keeps one that does, so such a path is offered as the folder alone, not as an argument.
+Every file is checked before any is written, and the run reports each refusal it finds. The files
+are written together, so a run that refuses one installs none, and `--dry-run` checks the same,
+exits as the run would on what the checks find, and installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures

@@ -6,14 +6,25 @@ use strsim::damerau_levenshtein;
 use crate::diagnostic::DiagnosticNote;
 
 /// `text` quoted as a message quotes code: in backticks, in double quotes when a backtick in it
-/// would end the span, and as it is when it holds a double quote too.
+/// would end the span, and when it holds a double quote too, between runs of backticks longer
+/// than any it holds, as Markdown fences a code span.
 #[must_use]
 pub fn code_span(text: &str) -> String {
-    match (text.contains('`'), text.contains('"')) {
-        (false, _) => format!("`{text}`"),
-        (true, false) => format!("\"{text}\""),
-        (true, true) => text.to_owned(),
+    if !text.contains('`') {
+        return format!("`{text}`");
     }
+    if !text.contains('"') {
+        return format!("\"{text}\"");
+    }
+    let longest_run = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest_run + 1);
+    // A backtick at either end would otherwise read as part of the fence.
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
 }
 
 /// The sentence every suggestion is phrased as; `suggested` is spelled as the source writes it,
