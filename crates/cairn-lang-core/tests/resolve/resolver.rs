@@ -197,7 +197,7 @@ fn unresolved_slot_lists_what_the_theme_declares() {
 }
 
 #[test]
-fn unresolved_slot_lists_and_suggests_a_sibling_variants_slot_when_unpinned() {
+fn unresolved_slot_suggests_a_slot_one_variant_declares_naming_the_variant_that_lacks_it() {
     let src = [
         "theme t_java:",
         "  slot floor -> @oak_planks",
@@ -220,10 +220,34 @@ fn unresolved_slot_lists_and_suggests_a_sibling_variants_slot_when_unpinned() {
             "floor mat_slot=bedrock_onl",
             "`mat_slot=bedrock_onl` is not declared in any variant of theme `t`",
             vec![
-                "did you mean `bedrock_only`?",
+                "did you mean `bedrock_only`? (only `t_bedrock` declares it, so add it to \
+                 `t_java` too)",
                 "expected one of: floor, bedrock_only",
                 "add `slot bedrock_onl -> @...` to themes `t_java` and `t_bedrock` or correct the \
                  slot name",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn unresolved_slot_prefers_a_slot_every_edition_s_variant_declares() {
+    let src = "theme t_java:\n  slot floor -> @oak_planks\n  slot glob -> @stone\n\n\
+               theme t_bedrock:\n  slot floor -> @oak_planks\n  slot glob -> @stone\n  \
+               slot glow -> @glowstone\n\n\
+               struct s size=4x4\n  floor mat_slot=glox\n";
+    let found = resolved(src, None);
+    assert_eq!(
+        findings_in(src, &found),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            "floor mat_slot=glox",
+            "`mat_slot=glox` is not declared in any variant of theme `t`",
+            vec![
+                "did you mean `glob`?",
+                "expected one of: floor, glob, glow",
+                "add `slot glox -> @...` to themes `t_java` and `t_bedrock` or correct the slot \
+                 name",
             ],
         )],
     );

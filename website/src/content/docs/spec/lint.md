@@ -349,7 +349,10 @@ other error is reported but every edition raises one, as when each variant lacks
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
 them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
 against the logical theme, and its fix names the variant each edition's build binds, since adding
-the slot to only one of them leaves the other edition's build refusing it.
+the slot to only one of them leaves the other edition's build refusing it. For the same reason its
+nearest-match suggestion prefers a slot the variant of every edition declares, and when the nearest
+is one only some declare, the note names those and the variants it still needs adding to:
+``did you mean `glow`? (only `shop_bedrock` declares it, so add it to `shop_java` too)``.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares

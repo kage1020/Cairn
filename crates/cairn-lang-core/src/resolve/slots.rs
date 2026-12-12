@@ -10,7 +10,7 @@ use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
 use crate::prose::{and_list, selector_text};
-use crate::suggest::{did_you_mean_note, nearest_match};
+use crate::suggest::{did_you_mean, did_you_mean_note, nearest_match};
 
 use super::binding::{
     MEMBER_FORMS, ThemeBinding, TokenKind, classify_token, form_word, member_form,
@@ -43,7 +43,7 @@ pub(super) fn unresolved_slot_diag(
         Some(Softening {
             logical, variants, ..
         }) => {
-            let listed: Vec<String> = variants.iter().map(|name| format!("`{name}`")).collect();
+            let listed: Vec<String> = variants.keys().map(|name| format!("`{name}`")).collect();
             (
                 format!("any variant of theme `{logical}`"),
                 format!("themes {}", and_list(&listed).unwrap_or_default()),
@@ -55,7 +55,7 @@ pub(super) fn unresolved_slot_diag(
         ),
     };
     let mut notes = Vec::with_capacity(3);
-    notes.extend(nearest_match(slot, declared.iter().copied()).map(did_you_mean_note));
+    notes.extend(suggested_slot(slot, &declared, softening));
     notes.push(DiagnosticNote {
         span: None,
         message: match (declared.is_empty(), softening) {
@@ -88,6 +88,48 @@ pub(super) fn unresolved_slot_diag(
         notes,
         data: None,
     }
+}
+
+/// The did-you-mean note on `slot` among `declared`, preferring a slot the variant of every edition
+/// declares, and naming the variants that do when only some declare the nearest.
+fn suggested_slot(
+    slot: &str,
+    declared: &[&str],
+    softening: Option<&Softening>,
+) -> Option<DiagnosticNote> {
+    let Some(Softening { variants, .. }) = softening else {
+        return nearest_match(slot, declared.iter().copied()).map(did_you_mean_note);
+    };
+    let held_by = |name: &str, held: bool| -> Vec<String> {
+        variants
+            .iter()
+            .filter(|(_, slots)| slots.contains(name) == held)
+            .map(|(variant, _)| format!("`{variant}`"))
+            .collect()
+    };
+    let everywhere = declared
+        .iter()
+        .copied()
+        .filter(|name| held_by(name, false).is_empty());
+    if let Some(name) = nearest_match(slot, everywhere) {
+        return Some(did_you_mean_note(name));
+    }
+    let name = nearest_match(slot, declared.iter().copied())?;
+    let holding = held_by(name, true);
+    Some(DiagnosticNote {
+        span: None,
+        message: format!(
+            "{} (only {} {} it, so add it to {} too)",
+            did_you_mean(name),
+            and_list(&holding).unwrap_or_default(),
+            if holding.len() == 1 {
+                "declares"
+            } else {
+                "declare"
+            },
+            and_list(&held_by(name, false)).unwrap_or_default(),
+        ),
+    })
 }
 
 /// Slot values that are neither material tokens nor member forms, selector binding values that are
