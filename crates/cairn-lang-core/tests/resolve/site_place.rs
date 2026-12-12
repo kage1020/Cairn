@@ -275,3 +275,26 @@ fn a_theme_with_no_variant_for_the_pin_is_refused_at_its_value() {
         .collect();
     assert_eq!(missing, [(DiagnosticCode::ThemeVariantMissing, "shop")]);
 }
+
+#[test]
+fn an_id_holding_a_format_character_is_refused_and_quoted_escaped() {
+    let advice = "a place id becomes part of the `site::<site>::<place>` scope key and the stem of \
+                  the artifact file written into `--out`, so it must be non-empty and free of \
+                  `.`, `:`, `/`, `\\`, `*`, `|`, `?`, `<`, `>`, `\"`, whitespace, and control and \
+                  format characters; rename it with letters, digits, and `_` (`home1`, \
+                  `north_tower`)";
+    for (id, ch) in [("ev\u{202e}il", "\\u{202e}"), ("ev\u{200b}il", "\\u{200b}")] {
+        let row = format!("place id=\"{id}\" use=d theme=t at=origin");
+        let source = site(&[&row]);
+        let shown = format!("ev{ch}il");
+        assert_eq!(
+            found(&source, None),
+            [(
+                DiagnosticCode::InvalidPlaceId,
+                row.as_str(),
+                format!("`place id={shown}` in site `v` is not a usable id: it contains `{ch}`"),
+                vec![(None, advice.to_owned())],
+            )],
+        );
+    }
+}

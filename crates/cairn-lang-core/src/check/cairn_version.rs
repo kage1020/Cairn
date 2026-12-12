@@ -6,6 +6,7 @@ use crate::ast::{Header, Module};
 use crate::calver::parse_language_version;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::error::Span;
+use crate::ids::shown_text;
 
 use super::DiagnosticSink;
 
@@ -23,7 +24,8 @@ pub(super) fn run(module: &Module, sink: &mut DiagnosticSink) {
             code: DiagnosticCode::InvalidCairnVersion,
             span: span.clone(),
             primary: format!(
-                "`@cairn {declared}` does not name a Cairn language version: {error}",
+                "`@cairn {}` does not name a Cairn language version: {error}",
+                shown_text(declared),
             ),
             notes: vec![DiagnosticNote {
                 span: None,

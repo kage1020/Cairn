@@ -217,20 +217,26 @@ fn the_device_names_listed_are_the_ones_refused() {
 }
 
 #[test]
-fn an_illegible_forbidden_character_is_quoted_as_its_escape() {
+fn an_illegible_forbidden_character_is_quoted_as_its_escape_in_the_identifier_too() {
     for (ch, shown) in [
         ('\u{1}', "\\u{1}"),
         ('\u{7f}', "\\u{7f}"),
         ('\t', "\\t"),
+        ('\n', "\\n"),
         ('\u{a0}', "\\u{a0}"),
         ('\u{2007}', "\\u{2007}"),
         ('\u{3000}', "\\u{3000}"),
+        ('\u{ad}', "\\u{ad}"),
+        ('\u{200b}', "\\u{200b}"),
+        ('\u{202e}', "\\u{202e}"),
+        ('\u{2066}', "\\u{2066}"),
+        ('\u{feff}', "\\u{feff}"),
+        ('\u{e0041}', "\\u{e0041}"),
     ] {
-        let ident = format!("a{ch}b");
-        let err = PlaceId::new(ident.as_str()).unwrap_err();
+        let err = PlaceId::new(format!("a{ch}b").as_str()).unwrap_err();
         assert_eq!(
             err.to_string(),
-            format!("identifier `{ident}` contains forbidden character `{shown}`"),
+            format!("identifier `a{shown}b` contains forbidden character `{shown}`"),
         );
     }
     for (ident, shown) in [("a\\b", "\\"), ("a b", " ")] {

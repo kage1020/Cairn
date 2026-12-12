@@ -6,6 +6,8 @@ use std::ops::Range;
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::ids::is_format_char;
+
 /// Byte range into the original source text.
 pub type Span = Range<usize>;
 
@@ -95,7 +97,7 @@ fn render_nesting_too_deep(limit: usize) -> String {
 
 /// Name a character the lexer could not place, by codepoint alone when it shows no glyph.
 fn render_unexpected_char(ch: char) -> String {
-    if ch.is_control() || ch.is_whitespace() || ch == '\u{feff}' {
+    if ch.is_control() || ch.is_whitespace() || is_format_char(ch) {
         format!("unexpected character U+{:04X}", ch as u32)
     } else {
         format!("unexpected character `{ch}` (U+{:04X})", ch as u32)

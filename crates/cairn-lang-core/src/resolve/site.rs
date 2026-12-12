@@ -9,7 +9,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNo
 use crate::edition::Edition;
 use crate::error::Span;
 use crate::furniture;
-use crate::ids::{FORBIDDEN_IDENT_PUNCTUATION, IdError, PlaceId, shown_char};
+use crate::ids::{FORBIDDEN_IDENT_PUNCTUATION, IdError, PlaceId, shown_char, shown_text};
 use crate::intent::{DefIr, Member, MemberRole, SiteIr};
 use crate::prose::{and_list, windows_device_name_note};
 
@@ -440,10 +440,10 @@ fn incomplete_place_diag(member: &Member, site_name: &str) -> Option<Diagnostic>
     let quoted: Vec<String> = missing.iter().map(|(key, _)| format!("`{key}=`")).collect();
     // `and_list`'s `None` is the "nothing missing" exit.
     let listed = and_list(&quoted)?;
-    let subject = member
-        .id
-        .as_deref()
-        .map_or_else(|| "`place`".to_owned(), |id| format!("`place id={id}`"));
+    let subject = member.id.as_deref().map_or_else(
+        || "`place`".to_owned(),
+        |id| format!("`place id={}`", shown_text(id)),
+    );
     Some(Diagnostic {
         code: DiagnosticCode::IncompletePlace,
         span: member.span.clone(),
@@ -473,7 +473,10 @@ fn duplicate_place_id_diag(
     Diagnostic {
         code: DiagnosticCode::DuplicatePlaceId,
         span: second.clone(),
-        primary: format!("duplicate `id={place_id}` in site `{site_name}`"),
+        primary: format!(
+            "duplicate `id={}` in site `{site_name}`",
+            shown_text(place_id)
+        ),
         notes: vec![DiagnosticNote {
             span: Some(first.clone()),
             message: "first declared here".to_owned(),
@@ -498,7 +501,8 @@ fn invalid_place_id_diag(place_id: &str, site_name: &str, span: Span, err: &IdEr
         code: DiagnosticCode::InvalidPlaceId,
         span,
         primary: format!(
-            "`place id={place_id}` in site `{site_name}` is not a usable id: {reason}"
+            "`place id={}` in site `{site_name}` is not a usable id: {reason}",
+            shown_text(place_id),
         ),
         notes: vec![DiagnosticNote {
             span: None,
@@ -516,7 +520,7 @@ fn forbidden_char_advice() -> String {
     format!(
         "a place id becomes part of the `site::<site>::<place>` scope key and the stem of the \
          artifact file written into `--out`, so it must be non-empty and free of {marks}, \
-         whitespace, and control characters; rename it with letters, digits, and `_` \
+         whitespace, and control and format characters; rename it with letters, digits, and `_` \
          (`home1`, `north_tower`)",
         marks = marks.join(", "),
     )
@@ -550,7 +554,7 @@ fn deferred_place_diag(
 fn invalid_place_origin_diag(place_id: Option<&str>, span: Span, message: &str) -> Diagnostic {
     let subject = place_id.map_or_else(
         || "`place`".to_owned(),
-        |place_id| format!("`place id={place_id}`"),
+        |place_id| format!("`place id={}`", shown_text(place_id)),
     );
     Diagnostic {
         code: DiagnosticCode::InvalidPlaceOrigin,

@@ -232,6 +232,22 @@ fn trailing_tokens_are_refused() {
 }
 
 #[test]
+fn a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    for (header, shown) in [
+        ("@requires version>=1.21 \u{7f}\n", "\\u{7f}"),
+        ("@requires version>=1.21 a\u{202e}b\n", "a\\u{202e}b"),
+    ] {
+        assert_eq!(
+            message(header),
+            format!(
+                "`@requires` declares no version floor: `{shown}` follows the version; a \
+                 requirement is one floor"
+            ),
+        );
+    }
+}
+
+#[test]
 fn an_expression_that_is_not_a_version_requirement_is_refused() {
     for header in ["@requires nonsense\n", "@requires 1.21\n"] {
         let text = message(header);

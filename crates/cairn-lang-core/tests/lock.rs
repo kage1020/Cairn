@@ -915,6 +915,51 @@ fn a_lock_refused_only_for_an_identifier_still_reports_its_target() {
 }
 
 #[test]
+fn an_identifier_holding_a_format_character_is_refused_and_quoted_escaped() {
+    for (id, ch) in [("ev\u{202e}il", '\u{202e}'), ("ev\u{200b}il", '\u{200b}')] {
+        let body = body(&lock_for_source()).replace("site: hamlet", &format!("site: {id}"));
+        let refused = IdError::ForbiddenChar {
+            ident: id.to_owned(),
+            ch,
+        };
+        assert_eq!(
+            LockReading::from_body(&body, SOURCE),
+            read_as(true, Some(refused.clone())),
+        );
+        let shown = ch.escape_debug();
+        assert_eq!(
+            refused.to_string(),
+            format!("identifier `ev{shown}il` contains forbidden character `{shown}`"),
+        );
+    }
+}
+
+#[test]
+fn a_key_or_variant_the_schema_refuses_is_quoted_with_its_line_breaks_escaped() {
+    let lock = body(&lock_for_source());
+    let variant = with_field(
+        &lock,
+        "  edition",
+        r#""java\nW_PREVIOUSLY_VERIFIED_TARGET: forged""#,
+    );
+    let key = format!("{lock}\"x\\nW_FORGED: row\\u202e\": 1\n");
+    let [
+        LockReading::Unreadable { error: variant, .. },
+        LockReading::Unreadable { error: key, .. },
+    ] = [&variant, &key].map(|body| LockReading::from_body(body, SOURCE))
+    else {
+        panic!("both documents are refused");
+    };
+    assert_eq!(
+        [variant.as_str(), key.as_str()],
+        [
+            r"lockfile YAML: target.edition: unknown variant `java\nW_PREVIOUSLY_VERIFIED_TARGET: forged`, expected `java` or `bedrock` at line 5 column 12",
+            r"lockfile YAML: unknown field `x\nW_FORGED: row\u{202e}`, expected one of `lock_schema_version`, `source_hash`, `cairn_version`, `target`, `inputs`, `resolved_ir_hash`, `verified`, `member_version_sensitivity`, `placements`, `walkways` at line 46 column 1",
+        ],
+    );
+}
+
+#[test]
 fn a_lock_refused_only_for_an_identifier_reports_the_verified_it_records() {
     let lock = Lockfile {
         verified: false,
