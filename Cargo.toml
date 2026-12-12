@@ -20,7 +20,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/kage1020/Cairn"
-homepage = "https://github.com/kage1020/Cairn"
+homepage = "https://cairn.kage1020.com/"
 authors = ["kage1020 and the Cairn authors"]
 publish = true
 
