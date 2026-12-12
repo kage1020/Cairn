@@ -12,7 +12,7 @@ use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use crate::dims::{read_extents, saturating_volume};
-use crate::read_stream::{Held, HeldError, next_inside};
+use crate::read_stream::{Held, HeldError, next_inside, stored_name};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
 
@@ -188,13 +188,7 @@ pub fn read_structure<R: Read>(reader: R) -> Result<StoredStructure, StructureRe
     let mut held = Held::new();
     let mut stored: HashSet<String> = HashSet::new();
     while let Some(event) = nbt.next_event()? {
-        let name = match &event {
-            Event::Compound { name } | Event::List { name, .. } | Event::Value { name, .. } => {
-                name.as_deref()
-            }
-            Event::End => None,
-        };
-        if let Some(name) = name
+        if let Some(name) = stored_name(&event)
             && !stored.insert(name.to_owned())
         {
             return Err(StructureReadError::StoredTwice {
