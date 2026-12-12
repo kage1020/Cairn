@@ -281,3 +281,34 @@ fn a_suggestion_is_a_code_span_unless_it_holds_a_backtick() {
         "did you mean \"The `verified target` row\"?",
     );
 }
+
+#[test]
+fn code_is_quoted_so_no_quote_it_holds_ends_the_span() {
+    for (text, span) in [
+        ("tutorial", "`tutorial`"),
+        ("say \"hi\"", "`say \"hi\"`"),
+        ("a `b", "\"a `b\""),
+        ("a `b\" c", "``a `b\" c``"),
+        ("a ``b\"", "```a ``b\"```"),
+        ("`a\"", "`` `a\" ``"),
+        ("a\"`", "`` a\"` ``"),
+    ] {
+        assert_eq!(code_span(text), span, "{text}");
+    }
+}
+
+#[test]
+fn a_suggestion_holding_both_quotes_is_fenced_by_a_longer_run_of_backticks() {
+    assert_eq!(
+        did_you_mean("say \"`hi`\""),
+        "did you mean ``say \"`hi`\"``?",
+    );
+}
+
+#[test]
+fn a_candidate_holding_a_backtick_is_listed_in_double_quotes() {
+    assert_eq!(
+        candidate_list(&["New World".to_owned(), "a `b".to_owned()]),
+        "`New World`, \"a `b\"",
+    );
+}
