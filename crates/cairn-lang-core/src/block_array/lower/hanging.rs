@@ -22,7 +22,7 @@ use super::entity::{
     EVERY_FACE, Hold, Placed, hanging_point, item_of, nbt_of, place, place_one, report_unread,
 };
 use super::fixture::{Fixture, Refusal};
-use super::members::StructCtx;
+use super::members::{RowFit, StructCtx};
 use super::stand::COMPASS_FACES;
 
 /// How a painting's findings name it.
@@ -168,7 +168,8 @@ fn painting_point(
 }
 
 /// The finding on a painting of `variant=name`, `width` by `height` and hung at `placed` under a
-/// `level` `y_offset` rows up, some cells of which leave the struct's block array.
+/// `level` `y_offset` rows up, some cells of which leave the struct's block array: its own line's
+/// fault when they leave the struct as written, a deferral when only an unbuilt member keeps them out.
 fn past_the_array(
     member: &Member,
     name: &str,
@@ -190,7 +191,8 @@ fn past_the_array(
         u64::from(from) + 1
     };
     let columns = u64::from(width.get()).saturating_sub(inside);
-    let rows = (u64::from(y) + u64::from(height.get())).saturating_sub(u64::from(ctx.dims.y));
+    let top = u64::from(y) + u64::from(height.get()) - 1;
+    let rows = (top + 1).saturating_sub(u64::from(ctx.dims.y));
     let mut leaving = Vec::new();
     if columns > 0 {
         leaving.push(match columns {
@@ -217,24 +219,40 @@ fn past_the_array(
         (true, true, false) => ", or move it along the wall with `offset=`",
         (true, false, _) => ", or lower it with `y=`",
     };
-    Box::new(diag_deferred_member_noted(
-        member,
-        &format!(
-            "painting `variant={name}` covers {width} by {height} cells, so {} {} the struct's \
-             block array",
-            leaving.join(" and "),
-            if leaving.len() > 1 || columns > 1 || rows > 1 {
-                "leave"
-            } else {
-                "leaves"
-            },
+    let primary = format!(
+        "painting `variant={name}` covers {width} by {height} cells, so {} {} the struct's block \
+         array",
+        leaving.join(" and "),
+        if leaving.len() > 1 || columns > 1 || rows > 1 {
+            "leave"
+        } else {
+            "leaves"
+        },
+    );
+    // A roof's overhang that is written and not drawn narrows the array on every side.
+    let undrawn_overhang = ctx.written.overhang.saturating_sub(ctx.overhang);
+    let wait = match ctx.row_fit(top, &format!("row {top}"), "the painting hangs") {
+        _ if columns > u64::from(undrawn_overhang) => None,
+        RowFit::Above => None,
+        RowFit::Waits(note) => Some(note),
+        RowFit::Fits => Some(
+            "a `roof` written with an `overhang=` draws nothing, so the struct has no overhang to \
+             hold the painting; it hangs once that roof draws"
+                .to_owned(),
         ),
-        &format!(
+    };
+    if let Some(note) = wait {
+        return Box::new(diag_deferred_member_noted(member, &primary, &note));
+    }
+    Box::new(diag_invalid_member(
+        member,
+        primary,
+        vec![format!(
             "a painting runs right and up from the cell its line names, seen from in front of \
              it, and the struct's block array is {}x{}x{} cells; hang a smaller \
              `variant=`{shift}, so that every cell of it lies inside",
             ctx.dims.x, ctx.dims.y, ctx.dims.z,
-        ),
+        )],
     ))
 }
 
