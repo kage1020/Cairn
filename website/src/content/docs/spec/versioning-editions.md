@@ -1561,6 +1561,10 @@ this way even written bare, and the note names the versions whose maps carry the
 only another version's map holds, as `noteblock[instrument=trumpet]` is before 1.26.60, whose maps
 follow Java releases without it, is outside the block's states there, so it is `E_STATE_DOMAIN`
 naming those versions instead ([§10.4](#a-state-is-checked-against-its-blocks-states-at-the-target)).
+A property or value the block's own Java block lacks but another Java block written under the same
+id holds is in the block's states there, so states that mix the two, as
+`oak_hanging_sign[rotation=0,facing=north]` mixes the standing hanging sign's `rotation` with the
+wall hanging sign's `facing`, are `E_STATE_UNMAPPED`, naming the block that holds the pair.
 
 The canonical vocabulary absorbs only ID, state, and serialization differences. **Concept absence
 and game-behaviour differences are not absorbed.** The cases that cannot be:
