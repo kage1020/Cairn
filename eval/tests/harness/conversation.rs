@@ -62,18 +62,55 @@ fn each_line_of_an_indented_block_loses_up_to_the_fences_indentation() {
         extract_program(listed).as_deref(),
         Some("@cairn 2026.06\n\nstruct hut size=5x5\n  walls mat_slot=wall height=3\n")
     );
-    let shallower = "    ```crn\nstruct a size=3x3\n  floor mat_slot=f\n      walls\n    ```\n";
+    let shallower = "   ```crn\nstruct a size=3x3\n  floor mat_slot=f\n      walls\n   ```\n";
     assert_eq!(
         extract_program(shallower).as_deref(),
-        Some("struct a size=3x3\nfloor mat_slot=f\n  walls\n")
+        Some("struct a size=3x3\nfloor mat_slot=f\n   walls\n")
     );
 }
 
 #[test]
+fn a_block_fenced_inside_a_list_item_or_a_blockquote_is_the_program() {
+    let item = "1. ```cairn\n   struct a size=3x3\n     floor mat_slot=f\n   ```\n";
+    let quoted = "> ```crn\n> struct a size=3x3\n>   floor mat_slot=f\n> ```\n";
+    for reply in [item, quoted] {
+        assert_eq!(
+            extract_program(reply).as_deref(),
+            Some("struct a size=3x3\n  floor mat_slot=f\n"),
+            "{reply:?}",
+        );
+    }
+}
+
+#[test]
+fn a_fence_indented_four_spaces_or_by_a_tab_is_content() {
+    let closing = "```cairn\nstruct a size=3x3\n    ```\n  floor mat_slot=f\n```\n";
+    assert_eq!(
+        extract_program(closing).as_deref(),
+        Some("struct a size=3x3\n    ```\n  floor mat_slot=f\n")
+    );
+    let opening = "    ```cairn\n    struct a size=3x3\n    ```\n";
+    let tabbed = "\t```cairn\nstruct a size=3x3\n```\n";
+    assert_eq!([opening, tabbed].map(extract_program), [None, None]);
+}
+
+#[test]
 fn a_reply_with_no_closed_block_marked_cairn_has_no_program() {
-    assert_eq!(extract_program("```\nstruct a size=3x3\n```\n"), None);
-    assert_eq!(extract_program("```cairn\nstruct a size=3x3\n"), None);
-    assert_eq!(extract_program("No program."), None);
+    for reply in [
+        "```\nstruct a size=3x3\n```\n",
+        "```cairn\nstruct a size=3x3\n",
+        "```cairn\n",
+        "1. ```cairn\n   struct a size=3x3\n2. The rest.\n",
+        "> ```cairn\n> struct a size=3x3\n\nThe rest.\n",
+        "No program.",
+    ] {
+        assert_eq!(extract_program(reply), None, "{reply:?}");
+    }
+    assert_eq!(
+        extract_program("```cairn\n```").as_deref(),
+        Some(""),
+        "an empty block its fence closes"
+    );
 }
 
 #[test]
