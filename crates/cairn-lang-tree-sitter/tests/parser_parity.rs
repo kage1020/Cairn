@@ -3164,23 +3164,32 @@ fn error_rows(node: tree_sitter::Node<'_>, out: &mut Vec<(usize, usize)>) {
     }
 }
 
-/// `_error_sentinel` is valid only in error recovery, where a scanner that answered would rewrite
-/// its layout state for a line the parse has discarded.
+/// `_error_sentinel` is valid only in error recovery, where the scanner answers nothing but the
+/// break of a measured line: any layout token would rewrite its state for a line the parse has
+/// discarded.
 #[test]
 fn a_broken_line_does_not_displace_the_lines_after_it() {
     let mut parser = new_parser();
-    // An unterminated list runs on into the next declaration, where recovery starts.
+    // An unterminated list, whose error ends at its line's break.
     let source = "struct s size=3x3\n  floor a=[1,\nstruct t size=3x3\n  d x=2\n";
     let tree = parser.parse(source, None).expect("parse produced no tree");
+    let root = tree.root_node();
     assert!(
-        tree.root_node().has_error(),
+        root.has_error(),
         "the fixture is supposed to be malformed; it no longer is",
     );
+    let mut cursor = root.walk();
+    let declarations: Vec<_> = root.children(&mut cursor).map(|node| node.kind()).collect();
+    assert_eq!(
+        declarations,
+        ["struct_decl", "struct_decl"],
+        "the declaration after the broken line went down with it",
+    );
     let mut placed = Vec::new();
-    grammar_members(tree.root_node(), source, 0, &mut placed);
+    grammar_members(root, source, 0, &mut placed);
     assert_eq!(
         placed,
-        vec![(1usize, "floor".to_owned())],
+        vec![(1usize, "floor".to_owned()), (1usize, "d".to_owned())],
         "recovery placed a member the source does not have there",
     );
 }

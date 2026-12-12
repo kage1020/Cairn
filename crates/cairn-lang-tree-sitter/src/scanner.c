@@ -31,6 +31,9 @@ typedef struct {
   // Caps a `repeat1($._newline)` at EOF to one zero-width NEWLINE; an EOF-path DEDENT resets it,
   // so each enclosing body gets its own.
   bool eof_newline_used;
+  // Whether a layout token accepted the current line's indentation. Error recovery ends only such
+  // a line at its break, since a refused line's break would end the line above it instead.
+  bool line_measured;
 } Scanner;
 
 static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -43,6 +46,7 @@ void *tree_sitter_cairn_external_scanner_create(void) {
   s->pending_dedents = 0;
   s->line_start_column = 0;
   s->eof_newline_used = false;
+  s->line_measured = false;
   return s;
 }
 
@@ -72,9 +76,9 @@ unsigned tree_sitter_cairn_external_scanner_serialize(void *payload, char *buffe
   memcpy(buffer + size, &s->line_start_column, sizeof(s->line_start_column));
   size += sizeof(s->line_start_column);
   if (size + sizeof(uint8_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
-  uint8_t eof_flag = s->eof_newline_used ? 1 : 0;
-  memcpy(buffer + size, &eof_flag, sizeof(eof_flag));
-  size += sizeof(eof_flag);
+  uint8_t flags = (s->eof_newline_used ? 1u : 0u) | (s->line_measured ? 2u : 0u);
+  memcpy(buffer + size, &flags, sizeof(flags));
+  size += sizeof(flags);
   return size;
 }
 
@@ -85,6 +89,7 @@ static void reset_to_sentinel(Scanner *s) {
   s->pending_dedents = 0;
   s->line_start_column = 0;
   s->eof_newline_used = false;
+  s->line_measured = false;
 }
 
 void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {
@@ -97,6 +102,7 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
   s->pending_dedents = 0;
   s->line_start_column = 0;
   s->eof_newline_used = false;
+  s->line_measured = false;
   unsigned offset = 0;
   uint16_t len;
   if (offset + sizeof(len) > length) {
@@ -128,10 +134,11 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
     offset += sizeof(s->line_start_column);
   }
   if (offset + sizeof(uint8_t) <= length) {
-    uint8_t eof_flag;
-    memcpy(&eof_flag, buffer + offset, sizeof(eof_flag));
-    offset += sizeof(eof_flag);
-    s->eof_newline_used = eof_flag != 0;
+    uint8_t flags;
+    memcpy(&flags, buffer + offset, sizeof(flags));
+    offset += sizeof(flags);
+    s->eof_newline_used = (flags & 1u) != 0;
+    s->line_measured = (flags & 2u) != 0;
   }
 }
 
@@ -143,6 +150,7 @@ static bool at_line_break(TSLexer *lexer) {
 static bool emit_dedent(Scanner *s, TSLexer *lexer) {
   (void)array_pop(&s->indent_stack);
   if (s->pending_dedents > 0) s->pending_dedents--;
+  s->line_measured = true;
   lexer->result_symbol = DEDENT;
   return true;
 }
@@ -156,6 +164,7 @@ static bool emit_newline(Scanner *s, TSLexer *lexer) {
     advance(lexer);
   }
   s->line_start_column = lexer->get_column(lexer);
+  s->line_measured = false;
   lexer->result_symbol = NEWLINE;
   return true;
 }
@@ -163,9 +172,15 @@ static bool emit_newline(Scanner *s, TSLexer *lexer) {
 bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
   Scanner *s = (Scanner *)payload;
 
-  // Error recovery offers every external token at once, `_error_sentinel` among them; answering
-  // would describe a line the parse has abandoned.
-  if (valid_symbols[ERROR_SENTINEL]) return false;
+  // Error recovery offers every external token at once, `_error_sentinel` among them. Only the
+  // break of a measured line is answered, so its error ends with it; any other answer would
+  // describe a line the parse has abandoned.
+  if (valid_symbols[ERROR_SENTINEL]) {
+    if (!s->line_measured) return false;
+    while (lexer->lookahead == ' ') skip(lexer);
+    if (lexer->lookahead != '\n' && lexer->lookahead != '\r') return false;
+    return emit_newline(s, lexer);
+  }
 
   // The `x` of `9x7`: `word` would lex `x7` as an identifier. Taken before any space is skipped,
   // and only with a digit behind it, as core's `scan_number` reads a size; returning false after
@@ -361,6 +376,7 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
     if (!valid_symbols[INDENT]) return false;
     if (s->indent_stack.size >= MAX_INDENT_DEPTH) return false;
     array_push(&s->indent_stack, level);
+    s->line_measured = true;
     lexer->result_symbol = INDENT;
     return true;
   }
@@ -373,6 +389,7 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
   }
 
   if (valid_symbols[LINE_START]) {
+    s->line_measured = true;
     lexer->result_symbol = LINE_START;
     return true;
   }

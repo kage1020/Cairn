@@ -115,6 +115,111 @@ struct s size=3x3
 ---
 
 ==================
+A member line holding an address keeps its error on its own line (field labels)
+==================
+
+struct s size=5x5
+  floor mat_slot=a
+  window@front[0] y=2
+  door side=front at=center
+
+---
+
+(source_file
+  (struct_decl
+    name: (identifier)
+    args: (attribute_list
+      (attribute
+        key: (identifier)
+        value: (size_literal
+          (integer)
+          (integer))))
+    body: (struct_body
+      (member_stmt
+        keyword: (member_keyword)
+        args: (command_arg_list
+          (command_arg
+            (attribute
+              key: (identifier)
+              value: (identifier)))))
+      (member_stmt
+        keyword: (member_keyword)
+        args: (command_arg_list
+          (command_arg
+            (material_ref
+              (identifier)
+              (state_literal
+                (ERROR)
+                (state_property
+                  key: (identifier)
+                  value: (integer))
+                (MISSING "]"))))))
+      (member_stmt
+        keyword: (member_keyword)
+        args: (command_arg_list
+          (command_arg
+            (attribute
+              key: (identifier)
+              value: (identifier)))
+          (command_arg
+            (attribute
+              key: (identifier)
+              value: (identifier))))))))
+
+==================
+An indented edit by an address keeps its error on its own line (field labels)
+==================
+
+struct s size=5x5
+  floor mat_slot=a
+  edit window@front[0] set y=2
+  door side=front at=center
+
+---
+
+(source_file
+  (struct_decl
+    name: (identifier)
+    args: (attribute_list
+      (attribute
+        key: (identifier)
+        value: (size_literal
+          (integer)
+          (integer))))
+    body: (struct_body
+      (member_stmt
+        keyword: (member_keyword)
+        args: (command_arg_list
+          (command_arg
+            (attribute
+              key: (identifier)
+              value: (identifier)))))
+      (ERROR)
+      (member_stmt
+        keyword: (member_keyword)
+        args: (command_arg_list
+          (command_arg
+            (material_ref
+              (identifier)
+              (state_literal
+                (ERROR)
+                (state_property
+                  key: (identifier)
+                  value: (integer))
+                (MISSING "]"))))))
+      (member_stmt
+        keyword: (member_keyword)
+        args: (command_arg_list
+          (command_arg
+            (attribute
+              key: (identifier)
+              value: (identifier)))
+          (command_arg
+            (attribute
+              key: (identifier)
+              value: (identifier))))))))
+
+==================
 A bare edit opening a body line is rejected
 :error
 ==================
