@@ -4,8 +4,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use cairn_lang_core::Edition;
+use cairn_lang_core::ast::Item;
 use cairn_lang_core::lock::{HashHex, Lockfile};
+use cairn_lang_core::{Edition, parse};
 use tempfile::TempDir;
 
 use crate::common::{
@@ -630,25 +631,36 @@ fn compile_all_examples_exit_zero() {
     }
 }
 
-/// `(example, the artifact its one struct writes)` for every example with no `W_DEFERRED_MEMBER`.
-const DEFER_FREE_EXAMPLES: &[(&str, &str)] = &[
-    ("cottage.crn", "cottage.nbt"),
-    ("themed-tower.crn", "keep.nbt"),
-    ("redstone-door.crn", "gatehouse.nbt"),
-    ("control-room.crn", "control_room.nbt"),
-    ("roof-shed.crn", "roof_shed.nbt"),
-    ("roof-hip.crn", "roof_hip.nbt"),
-    ("roof-flat.crn", "roof_flat.nbt"),
-    ("tavern.crn", "tavern.nbt"),
-    ("cloister.crn", "cloister.nbt"),
-    ("mailroom.crn", "mailroom.nbt"),
-    ("gallery.crn", "gallery.nbt"),
-    ("townhouse.crn", "townhouse.nbt"),
-];
+/// `(example, the artifact its one struct writes)` for every example that builds one `struct` and
+/// no `site`.
+fn one_struct_examples() -> Vec<(PathBuf, String)> {
+    crn_examples()
+        .into_iter()
+        .filter_map(|path| {
+            let source = fs::read_to_string(&path).expect("read example");
+            let module = parse(&source).expect("an example parses");
+            let mut structs = module.items.iter().filter_map(|item| match item {
+                Item::Struct { name, .. } => Some(name),
+                _ => None,
+            });
+            let has_site = module
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Site { .. }));
+            match (structs.next(), structs.next(), has_site) {
+                (Some(name), None, false) => Some((path, format!("{name}.nbt"))),
+                _ => None,
+            }
+        })
+        .collect()
+}
 
 #[test]
-fn covered_examples_compile_without_deferred_warnings() {
-    for (name, artifact) in DEFER_FREE_EXAMPLES {
+fn every_one_struct_example_compiles_without_deferred_warnings() {
+    let examples = one_struct_examples();
+    assert!(!examples.is_empty(), "the examples hold one-struct sources");
+    for (path, artifact) in &examples {
+        let name = path.file_name().unwrap().to_str().unwrap();
         let (_tmp_src, src) = example_in_tempdir(name);
         let out_dir = TempDir::new().expect("out tempdir");
         let result = cairn(
