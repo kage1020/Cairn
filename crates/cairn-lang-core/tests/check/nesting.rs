@@ -232,7 +232,10 @@ fn an_empty_level_inside_a_level_is_reported_at_its_line_whatever_its_y() {
         let at: Vec<_> = found.iter().map(|d| (d.code, slice(&src, d))).collect();
         assert_eq!(
             at,
-            [(DiagnosticCode::UnsupportedNesting, format!("level{y}").as_str())],
+            [(
+                DiagnosticCode::UnsupportedNesting,
+                format!("level{y}").as_str()
+            )],
             "for `level{y}`",
         );
         let d = &found[0];
@@ -242,7 +245,10 @@ fn an_empty_level_inside_a_level_is_reported_at_its_line_whatever_its_y() {
              under this one: the line produces no blocks",
         );
         assert_eq!(
-            d.notes.iter().map(|n| (n.span.clone(), n.message.as_str())).collect::<Vec<_>>(),
+            d.notes
+                .iter()
+                .map(|n| (n.span.clone(), n.message.as_str()))
+                .collect::<Vec<_>>(),
             [(
                 None,
                 "delete the line, or move it out to the enclosing body as a `level y=N` with the \
