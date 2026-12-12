@@ -642,7 +642,7 @@ the author to a line that is correct.
 
 | Code | Meaning |
 |---|---|
-| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block because only a sibling variant of its theme binds the member's slot. |
+| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block, or does not build, because only a sibling variant of its theme binds the member's slot. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
 | `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
@@ -691,9 +691,11 @@ whose line writes what the pass does not lower yet: a `floor` or `roof` under a 
 whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
 a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
 door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
-`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block
-because only a sibling variant of its theme binds the slot its `mat_slot=` names; under the
-softening in [Materials and targets](#materials-and-targets) no other finding reports it. A check
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block,
+or not built at all, because only a sibling variant of its theme binds the slot its `mat_slot=`
+names: a `walls` that takes up no rows, a `floor`, `fill` or `window` that paints nothing, or a
+display that is not placed. Under the softening in [Materials and targets](#materials-and-targets)
+no other finding reports it. A check
 with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
 raise it. A member that falls back after its slot's own finding, or under the scope's
 `W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in

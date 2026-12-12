@@ -45,6 +45,7 @@ mod roof_kind;
 mod sign;
 mod site_floor;
 mod sizing;
+mod softened;
 mod stair;
 mod stand;
 mod standing;

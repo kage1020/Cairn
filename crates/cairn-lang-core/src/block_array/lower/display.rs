@@ -16,6 +16,7 @@ use super::entity::{
 use super::fixture::{Fixture, Refusal};
 use super::members::{MemberState, StructCtx, resolve_member_state};
 use super::sign::fill_sign;
+use super::softened::softened_hologram;
 
 /// How a text display's findings name it.
 const TEXT_DISPLAY: Fixture = Fixture {
@@ -305,7 +306,8 @@ pub(super) fn fill_hologram(
     if ctx.theme_missing {
         return;
     }
-    // INVARIANT(upstream-diagnosed): a slot that binds nothing is reported where it is resolved.
+    // INVARIANT(upstream-diagnosed): a slot that binds nothing is reported where it is resolved,
+    // but one only a sibling variant binds.
     let Some(binding) = ctx
         .scope
         .and_then(|scope| scope.members.get(&member.span.start))
@@ -313,6 +315,7 @@ pub(super) fn fill_hologram(
         return;
     };
     let Some(value) = binding.slot_value.as_ref() else {
+        diagnostics.extend(softened_hologram(member, ctx.scope));
         return;
     };
     let role = match &value.value.kind {

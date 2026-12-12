@@ -93,6 +93,21 @@ impl MemberFallback {
             }
         }
     }
+
+    /// What the build does instead, as a clause that follows a `;`.
+    pub(super) fn consequence(self) -> &'static str {
+        match self {
+            Self::Air => "the floor is not laid, and its cells stay air",
+            Self::Unpainted => "the fill paints none of its box",
+            Self::Absent => {
+                "the walls are not built and take up no rows, so a door or window cut into them, \
+                 or a beam laid on them, is deferred"
+            }
+            Self::WallStays => "the window is not cut, and the wall stays",
+            Self::DefaultBlock => "the member is built from its default block",
+            Self::Unplaced => "no block display is placed",
+        }
+    }
 }
 
 /// Where an `@token` was read from, for the prose of the abstract-token diagnostics.
@@ -123,19 +138,7 @@ impl TokenSite {
             Self::WalkwayPath => "the walkway falls back to air",
             Self::Binding(BindingKey::Trim) => "no corner posts are laid",
             Self::Binding(BindingKey::Frame) => "no frame is laid",
-            Self::MemberSlot(MemberFallback::Air) => "the cell falls back to air",
-            Self::MemberSlot(MemberFallback::Unpainted) => "the fill paints none of its box",
-            Self::MemberSlot(MemberFallback::Absent) => {
-                "the walls are not built and take up no rows, so a door or window cut into them, \
-                 or a beam laid on them, is deferred"
-            }
-            Self::MemberSlot(MemberFallback::WallStays) => {
-                "the window is not cut, and the wall stays"
-            }
-            Self::MemberSlot(MemberFallback::DefaultBlock) => {
-                "the member is built from its default block"
-            }
-            Self::MemberSlot(MemberFallback::Unplaced) => "no block display is placed",
+            Self::MemberSlot(fallback) => fallback.consequence(),
             Self::LibrarySlot => "the library's def builds no block from it",
         }
     }

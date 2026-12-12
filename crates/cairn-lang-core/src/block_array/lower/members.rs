@@ -21,6 +21,7 @@ use super::canvas::ScopePalette;
 use super::phase::Phase;
 use super::repeat::{Repeat, Repeats, diag_empty_repeat, read_repeat};
 use super::roof_kind::roof_line_refused;
+use super::softened::softened_unbuilt;
 use super::token_diag::{
     IdSite, MemberFallback, NamedBy, TokenSite, check_state_literal, diag_abstract_token,
     diag_state_unmapped, diag_undeclared_id, diag_unknown_abstract_token,
@@ -539,9 +540,12 @@ pub(super) fn resolve_slot_state(
         return MemberState::Unbound;
     };
     // INVARIANT(upstream-diagnosed): the resolver reports every reason `slot_value` is `None` but
-    // a slot only a sibling variant binds, which `softened_fallback` reports for a member built
-    // from a default block.
+    // a slot only a sibling variant binds, which `softened_unbuilt` reports, or `softened_fallback`
+    // for a member built from its default block.
     let Some(slot_value) = binding.slot_value.as_ref() else {
+        if matches!(reader, SlotReader::Line) {
+            diagnostics.extend(softened_unbuilt(member, scope));
+        }
         return MemberState::Unbound;
     };
     let raised = diagnostics.len();
