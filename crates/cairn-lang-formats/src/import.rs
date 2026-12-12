@@ -30,7 +30,6 @@ use crate::registry::{
 };
 use crate::schem::{SchemReadError, read_schem};
 use crate::volume::StoredBlockEntity;
-use cairn_lang_core::block_array::TargetRegistry as _;
 
 pub(crate) use stamp::stamps_of_a_file_written_at;
 pub use stamp::{ImportStamp, SavedVersion, StampFit, UnshippedVersion};
@@ -705,9 +704,7 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
             .states_at(&version)
             .expect("the loader refuses a pack without a state map for a targetable version");
         let view = pack.view(Some(&version));
-        let ids = view.block_ids();
-        let declares = |id: &str| ids.is_none_or(|ids| ids.contains(id));
-        let grid = grid::bedrock_grid(volume, &states, &declares)
+        let grid = grid::bedrock_grid(volume, &states, &view)
             .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
         let stamp = ImportStamp::new(Edition::Bedrock, version.clone(), saved);
         if grid.unspelled.is_empty() {

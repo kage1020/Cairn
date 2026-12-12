@@ -502,17 +502,18 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   4096 sets in that order are tried, and past them a line keeps every one. A cell whose connection
   states the rules would derive otherwise is written with every one of them, and the check is run
   again until every cell agrees. A Bedrock block with no canonical state is written by its id alone,
-  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). An id the target does
-  not declare, or whose form alone the state map refuses, leaves a line the target does not build,
-  so the import is refused with the error compile raises, which says why
-  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any other such line
-  builds its block's default states, and the block has no canonical state because no state of a Java
-  block mapped onto its id is written as it, nor, with none mapped, is its id alone; because the
-  state written as it is of a Java block mapped onto its id that the target does not declare, and
-  that state spelled with the block's own id is not written as it; because it stores a state as a
-  tag other than a byte, an int or a string, which no state map reads; or because the values a Java
-  block mapped onto its id reads its states from take more than 65536 combinations, past which its
-  states are not searched.
+  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). The check compares its
+  cell without the connection states the rules derive for that line, since the line writes none of
+  the file's states. An id the target does not declare, or whose form alone the state map refuses,
+  leaves a line the target does not build, so the import is refused with the error compile raises,
+  which says why ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any
+  other such line builds its block's default states, and the block has no canonical state because no
+  state of a Java block mapped onto its id is written as it, nor, with none mapped, is its id alone;
+  because the state written as it is of a Java block mapped onto its id that the target does not
+  declare, and that state spelled with the block's own id is not written as it; because it stores a
+  state as a tag other than a byte, an int or a string, which no state map reads; or because the
+  values a Java block mapped onto its id reads its states from take more than 65536 combinations,
+  past which its states are not searched.
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
   along `x` and `z`. The `site` places them edge to edge, each where it stood, with `east_of=`,

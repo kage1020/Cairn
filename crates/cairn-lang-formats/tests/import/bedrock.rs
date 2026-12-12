@@ -706,6 +706,46 @@ fn what_no_raw_member_writes_is_reported_lost() {
 }
 
 #[test]
+fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_compile_derives() {
+    let walls = array(
+        "walls",
+        Dims { x: 2, y: 1, z: 1 },
+        &[
+            "minecraft:andesite_wall",
+            "minecraft:andesite_wall[east=low,up=true]",
+        ],
+    );
+    let import = imported(&root(&walls, "1.21.0"), "walls.mcstructure");
+    assert_eq!(
+        body(&import.transliteration.source),
+        "struct walls size=2x1\n  \
+           raw_fill mat=minecraft:cobblestone_wall from=0,0,0 to=1,0,0 origin=imported\n"
+    );
+    let lost = |east: &str, java_east: &str| {
+        loss(
+            "walls",
+            LossKind::Unspelled,
+            &format!(
+                "`minecraft:cobblestone_wall[wall_block_type=andesite,\
+                 wall_connection_type_east={east},wall_connection_type_north=none,\
+                 wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]` \
+                 (1 cell) is a state of `minecraft:andesite_wall`, which bedrock 1.21.0 does not \
+                 declare, and the state map writes `minecraft:cobblestone_wall[east={java_east},\
+                 north=none,south=none,up=true,waterlogged=false,west=none]` as \
+                 `minecraft:cobblestone_wall[wall_block_type=cobblestone,\
+                 wall_connection_type_east={east},wall_connection_type_north=none,\
+                 wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]`; \
+                 so it is written by its id alone and builds that block's default states"
+            ),
+        )
+    };
+    assert_eq!(
+        import.decoded.losses[1..],
+        [lost("none", "none"), lost("short", "low")]
+    );
+}
+
+#[test]
 fn a_block_that_always_stands_in_water_is_reported_where_the_file_holds_none() {
     let mut root = root(
         &array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:seagrass"]),
