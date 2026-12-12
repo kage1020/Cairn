@@ -290,12 +290,12 @@ struct PaletteEntry<'a> {
     raw: bool,
 }
 
-/// Every non-air palette entry across the IR's structures, walkways included.
+/// Every palette entry but `minecraft:air` across the IR's structures, walkways included.
 fn non_air_entries(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
     palette_entries(ir).map(|entry| entry.state)
 }
 
-/// Each non-air palette entry across the IR's structures, walkways included.
+/// Each palette entry but `minecraft:air` across the IR's structures, walkways included.
 fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> {
     ir.structures
         .iter()
@@ -318,7 +318,7 @@ fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> 
                     raw: raw.contains(&state),
                 })
         })
-        .filter(|entry| !is_air(entry.state))
+        .filter(|entry| !is_palette_air(entry.state))
 }
 
 /// Whether the tables prove no version has this block; a pack without tables proves nothing.
@@ -326,6 +326,8 @@ fn absent_from_edition(blocks: &BlocksIndex, state: &BlockState) -> bool {
     blocks.declared_by_some_version(&state.id) == Some(false)
 }
 
-fn is_air(state: &BlockState) -> bool {
+/// Whether `state` is the air every palette starts with; cave and void air are blocks a member
+/// wrote, which the edition has to write too.
+fn is_palette_air(state: &BlockState) -> bool {
     state.id == BlockState::AIR_ID
 }

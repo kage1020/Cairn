@@ -397,8 +397,3 @@ pub fn diff(input: &DiffInput<'_>) -> DiffReport {
         patch,
     }
 }
-
-/// Whether `id` names air.
-fn is_air(id: &str) -> bool {
-    BlockState::AIR_IDS.contains(&id)
-}
