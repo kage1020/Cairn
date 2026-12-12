@@ -3,6 +3,7 @@
 
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
+use crate::ids::shown_text;
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
@@ -297,7 +298,7 @@ fn read_trade(
         .find(|known| known.id.as_deref() == Some(villager))
     else {
         let mut notes: Vec<String> = nearest_match(villager, ids.iter().copied())
-            .map(|near| did_you_mean(&format!("villager={near}")))
+            .map(|near| did_you_mean(&format!("villager={}", shown_text(near))))
             .into_iter()
             .collect();
         notes.push(if ctx.villagers.is_empty() {
@@ -307,7 +308,8 @@ fn read_trade(
                 "no villager of this body has an `id=`: give the one that trades `id={villager}`"
             )
         } else {
-            format!("this body's villagers are {}", ids.join(", "))
+            let shown: Vec<String> = ids.iter().map(|id| shown_text(id)).collect();
+            format!("this body's villagers are {}", shown.join(", "))
         });
         return Err(Box::new(diag_invalid_member(
             member,

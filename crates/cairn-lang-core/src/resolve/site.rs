@@ -293,7 +293,10 @@ fn validate_place_origin(
                 .collect();
             let mut diag = unresolved_ref_diag(
                 DiagnosticCode::UnresolvedPlaceRef,
-                &format!("`{key}={target}` in site `{site_name}` does not name a prior place id"),
+                &format!(
+                    "`{key}={}` in site `{site_name}` does not name a prior place id",
+                    shown_text(target),
+                ),
                 value.span.clone(),
                 target,
                 prior.iter().copied(),
@@ -339,6 +342,7 @@ pub(super) fn check_unused_defs(
 
 /// The note at `row`, the row further down the site that declares the `target` a `key=` names.
 fn declared_below_note(key: &str, target: &str, row: &Span) -> DiagnosticNote {
+    let target = shown_text(target);
     DiagnosticNote {
         span: Some(row.clone()),
         message: format!(
@@ -520,8 +524,8 @@ fn forbidden_char_advice() -> String {
     format!(
         "a place id becomes part of the `site::<site>::<place>` scope key and the stem of the \
          artifact file written into `--out`, so it must be non-empty and free of {marks}, \
-         whitespace, and control and format characters; rename it with letters, digits, and `_` \
-         (`home1`, `north_tower`)",
+         whitespace, control characters, and format characters; rename it with letters, digits, \
+         and `_` (`home1`, `north_tower`)",
         marks = marks.join(", "),
     )
 }
@@ -538,8 +542,9 @@ fn deferred_place_diag(
         code: DiagnosticCode::DeferredPlace,
         span,
         primary: format!(
-            "`{key}={target}` in site `{site_name}` names a `place` row refused for its id, \
-             so this row is not placed"
+            "`{key}={}` in site `{site_name}` names a `place` row refused for its id, so this \
+             row is not placed",
+            shown_text(target),
         ),
         notes: vec![DiagnosticNote {
             span: Some(refused.clone()),

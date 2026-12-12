@@ -916,21 +916,27 @@ fn a_lock_refused_only_for_an_identifier_still_reports_its_target() {
 
 #[test]
 fn an_identifier_holding_a_format_character_is_refused_and_quoted_escaped() {
-    for (id, ch) in [("ev\u{202e}il", '\u{202e}'), ("ev\u{200b}il", '\u{200b}')] {
+    for (id, ch, message) in [
+        (
+            "ev\u{202e}il",
+            '\u{202e}',
+            "identifier `ev\\u{202e}il` contains forbidden character `\\u{202e}`",
+        ),
+        (
+            "ev\u{200b}il",
+            '\u{200b}',
+            "identifier `ev\\u{200b}il` contains forbidden character `\\u{200b}`",
+        ),
+    ] {
         let body = body(&lock_for_source()).replace("site: hamlet", &format!("site: {id}"));
+        let reading = LockReading::from_body(&body, SOURCE);
         let refused = IdError::ForbiddenChar {
             ident: id.to_owned(),
             ch,
         };
-        assert_eq!(
-            LockReading::from_body(&body, SOURCE),
-            read_as(true, Some(refused.clone())),
-        );
-        let shown = ch.escape_debug();
-        assert_eq!(
-            refused.to_string(),
-            format!("identifier `ev{shown}il` contains forbidden character `{shown}`"),
-        );
+        assert_eq!(reading, read_as(true, Some(refused)));
+        let carried = serde_json::to_value(&reading).expect("serialise");
+        assert_eq!(carried["refused_identifier"], message);
     }
 }
 

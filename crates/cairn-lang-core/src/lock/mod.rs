@@ -24,7 +24,8 @@ pub enum LockError {
     /// Underlying filesystem I/O failure.
     #[error("lockfile I/O: {0}")]
     Io(#[from] std::io::Error),
-    /// YAML encoder/decoder rejected the contents; the message quotes what the document holds.
+    /// YAML encoder/decoder rejected the contents; its message, which may quote the document's keys
+    /// and values, is escaped.
     #[error("lockfile YAML: {}", shown_text(&.0.to_string()))]
     Yaml(#[from] serde_norway::Error),
     /// The document declares a schema revision newer than this build reads.

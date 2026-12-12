@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 
 use crate::ast::{Arg, Value, ValueKind};
-use crate::ids::windows_device_names_listed;
+use crate::ids::{shown_text, windows_device_names_listed};
 use crate::intent::ValueWithSpan;
 
 /// Render `items` as an English list — `a`, `a and b`, `a, b, and c` — or `None` when empty.
@@ -70,7 +70,7 @@ fn bracketed<'a>(keyword: &str, attrs: impl Iterator<Item = (&'a str, &'a Value)
     format!("{keyword}[{}]", rendered.join(","))
 }
 
-/// Render a value as the surface grammar spells it; a string literal has no escapes to re-quote.
+/// Render a value as the surface grammar spells it, a string literal's unshown characters escaped.
 fn value_text(value: &Value) -> String {
     match &value.kind {
         ValueKind::Ident(name) => name.clone(),
@@ -81,7 +81,7 @@ fn value_text(value: &Value) -> String {
         ValueKind::Token(token) => format!("@{token}"),
         ValueKind::Decimal(text) | ValueKind::BlockId(text) | ValueKind::Nbt(text) => text.clone(),
         ValueKind::DotRef(reference) => reference.to_string(),
-        ValueKind::Str(text) => format!("\"{text}\""),
+        ValueKind::Str(text) => format!("\"{}\"", shown_text(text)),
         ValueKind::List(items) => {
             let rendered: Vec<String> = items.iter().map(value_text).collect();
             format!("[{}]", rendered.join(","))
@@ -151,6 +151,18 @@ mod tests {
             selector_text(&rule.keyword, &rule.attrs),
             "window[id=front,class=\"small\",y=2,sym=true,size=2x2,\
              mat_slot=@oak_planks,tags=[a,b],port=inside.front]",
+        );
+    }
+
+    #[test]
+    fn a_string_value_quotes_what_would_not_read_as_itself_as_its_escape() {
+        let module = parse("theme t:\n  door[id=\"ev\u{202e}il\",class=\"a b\"] -> frame=@a\n")
+            .expect("parses");
+        let ir = lower(&module);
+        let rule = &ir.themes[0].selectors[0];
+        assert_eq!(
+            selector_text(&rule.keyword, &rule.attrs),
+            "door[id=\"ev\\u{202e}il\",class=\"a b\"]",
         );
     }
 

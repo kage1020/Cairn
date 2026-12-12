@@ -139,9 +139,9 @@ calver.org's `YYYY.0M` and the second the `YYYY.M` a Cargo `version` field can c
 covers a value that is not two or three components, a component that is empty or not digits, a year
 that is not four digits, a month outside the calendar, a patch past `u32`, and a second word after
 the version. The header value is a whole line, so `@cairn 2026.6 draft` names a version and then
-something else. Both codes quote the line's text with each control, format and whitespace
-character other than a space written as its escape, `\u{7f}`, so a character that prints as
-nothing still shows in the message.
+something else. `E_INVALID_REQUIRES` and `W_INVALID_CAIRN_VERSION` quote what the line holds with
+each control, format and whitespace character other than a space written as its escape, such as
+`\u{7f}`, so a character that prints as nothing still shows in the message.
 
 This is deliberately stricter than `@requires`, which reads a Minecraft label out of Mojang's
 namespace and only has to order it, so a component there need only *begin* with a digit and a
@@ -487,11 +487,11 @@ that applies those rules opens `CON.nbt` as the console rather than as a file. B
 every platform, so whether an id is accepted does not depend on the host that checks it. The other
 control characters, U+007F to U+009F, are legal in a Windows file name and are refused on their own
 ground: they print as nothing or move the terminal cursor, so a finding that quotes the id could
-not show it. So are the format characters, Unicode's category `Cf`, such as U+200B ZERO WIDTH SPACE
-and U+202E RIGHT-TO-LEFT OVERRIDE, which print as nothing or reorder the line around them. `id=`
-accepts a string literal, which is what let the value through. A finding that quotes such an id
-writes each control, format and whitespace character other than a space as its escape, `\u{202e}`
-or `\n`.
+not show it. The format characters, Unicode's category `Cf`, such as U+200B ZERO WIDTH SPACE and
+U+202E RIGHT-TO-LEFT OVERRIDE, are refused on the same ground: many print as nothing, and some
+reorder the text around them. `id=` accepts a string literal, which is what let the value through.
+A finding that quotes such an id writes each control, format and whitespace character other than a
+space as its escape, such as `\u{202e}` or `\n`.
 
 A `struct` is written under its own name ([§9.3.4](/spec/components-editing-sites/#934-output-naming)),
 so one named after a device is `E_INVALID_STRUCT_NAME`, for the same reason and in any letter case.
@@ -1031,6 +1031,14 @@ widens the array by that many cells past each side of the footprint along x and 
 counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
 outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
 and `W_EDIT_RIPPLE` both name cells this way.
+
+### Quoting an id
+
+A finding that quotes a member's `id=`, a value that names one, or a string value of a selector
+writes each control, format and whitespace character other than a space in it as its escape, such
+as `\u{202e}` or `\u{a0}`. `id=` accepts a string literal, so an id may hold a character that prints
+as nothing or reorders the text around it, and the escape keeps the finding legible and on one
+line. A `place id=` holding such a character is refused besides, as "Sites and placements" says.
 
 ## 11.2 Machine-readable payload
 

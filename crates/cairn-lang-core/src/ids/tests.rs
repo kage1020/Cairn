@@ -117,6 +117,51 @@ fn assert_refused_by_every_newtype(ch: char) {
 }
 
 #[test]
+fn ident_new_rejects_every_bidirectional_control() {
+    let marks = ['\u{61c}', '\u{200e}', '\u{200f}'];
+    for ch in marks
+        .into_iter()
+        .chain('\u{202a}'..='\u{202e}')
+        .chain('\u{2066}'..='\u{2069}')
+    {
+        assert_refused_by_every_newtype(ch);
+    }
+}
+
+#[test]
+fn the_format_table_holds_the_170_characters_of_cf_in_ascending_disjoint_ranges() {
+    let total: u32 = FORMAT_CHARS
+        .iter()
+        .map(|&(first, last)| u32::from(last) - u32::from(first) + 1)
+        .sum();
+    assert_eq!(total, 170);
+    for pair in FORMAT_CHARS.windows(2) {
+        assert!(pair[0].0 <= pair[0].1 && pair[0].1 < pair[1].0, "{pair:?}");
+    }
+}
+
+#[test]
+fn every_format_character_has_an_escape_that_reads_as_itself() {
+    for ch in FORMAT_CHARS.iter().flat_map(|&(first, last)| first..=last) {
+        let escaped = ch.escape_debug().to_string();
+        assert!(
+            escaped.is_ascii() && escaped.starts_with("\\u{"),
+            "U+{:04X}",
+            u32::from(ch)
+        );
+        assert_eq!(shown_char(ch), escaped);
+    }
+}
+
+#[test]
+fn shown_text_escapes_only_what_would_not_read_as_itself() {
+    assert_eq!(
+        shown_text("a b\\\"'é塔\u{202e}\n\t\u{a0}"),
+        "a b\\\"'é塔\\u{202e}\\n\\t\\u{a0}",
+    );
+}
+
+#[test]
 fn every_listed_punctuation_mark_is_refused() {
     for ch in FORBIDDEN_IDENT_PUNCTUATION {
         assert_refused_by_every_newtype(ch);

@@ -108,6 +108,19 @@ fn a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
 }
 
 #[test]
+fn a_component_holding_a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    let found = only(
+        "@cairn 2026.\u{202e}6\n",
+        DiagnosticCode::InvalidCairnVersion,
+    );
+    assert_eq!(
+        found.primary,
+        "`@cairn 2026.\\u{202e}6` does not name a Cairn language version: `\\u{202e}6` is not a \
+         run of decimal digits",
+    );
+}
+
+#[test]
 fn the_finding_lands_on_the_directive_that_carries_it() {
     let header = "@cairn banana\n";
     let found = only(header, DiagnosticCode::InvalidCairnVersion);

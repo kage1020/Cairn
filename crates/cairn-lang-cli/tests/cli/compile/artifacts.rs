@@ -1203,8 +1203,8 @@ fn a_reference_to_a_refused_id_declared_twice_points_at_the_first_row() {
     );
 }
 
-/// `place id=` `a`, `ch` and `b` refused by `check` for `ch`, which a message writes as `shown`,
-/// and by `compile`, which writes nothing.
+/// `place id=a{ch}b` refused by `check` for `ch`, which a message writes as `shown`, and by
+/// `compile`, which writes nothing.
 fn assert_place_id_refused(ch: char, shown: &str) {
     assert_place_id_refused_because(
         &format!("a{ch}b"),
@@ -1287,7 +1287,8 @@ fn a_place_id_carrying_a_control_windows_reserves_is_refused_and_escaped() {
     assert_place_id_refused('\u{1}', "\\u{1}");
 }
 
-// Controls past U+001F and whitespace other than a space print wrongly, so they are refused too.
+// Controls past U+001F, format characters and whitespace other than a space print wrongly, so they
+// are refused too.
 
 #[test]
 fn a_place_id_carrying_a_control_windows_allows_is_refused_as_illegible() {

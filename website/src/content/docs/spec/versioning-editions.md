@@ -1492,11 +1492,11 @@ Every version table spells its labels in printable ASCII. A lock is often receiv
 written locally, and `cairn info` prints both versions inside one row of its report, where a line
 break would let the lock add a row of its own and a bidirectional control would reorder what the
 row shows. For the same reason, the note `cairn info` and the warning `cairn compile` print for a
-document the schema refuses quote the key or value it names with each control, format and
-whitespace character other than a space written as its escape, `\n` or `\u{202e}`. An identifier
-the lock records is refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in
-a source. `source_hash` is compared as text, so one spelled in upper case would read as a source
-that changed.
+document the schema refuses quote the key or value they name with each control, format and
+whitespace character other than a space written as its escape, such as `\n` or `\u{202e}`. An
+identifier the lock records is refused when it holds a format character, as `E_INVALID_PLACE_ID`
+refuses one in a source. `source_hash` is compared as text, so one spelled in upper case would read
+as a source that changed.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 

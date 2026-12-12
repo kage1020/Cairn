@@ -50,7 +50,7 @@ fn is_forbidden_ident_char(c: char) -> bool {
         || is_format_char(c)
 }
 
-/// Unicode 15.1's format characters, general category `Cf`, as inclusive ranges.
+/// Unicode 18.0's format characters, general category `Cf`, as inclusive ranges.
 const FORMAT_CHARS: [(char, char); 21] = [
     ('\u{ad}', '\u{ad}'),
     ('\u{600}', '\u{605}'),
@@ -75,8 +75,8 @@ const FORMAT_CHARS: [(char, char); 21] = [
     ('\u{e0020}', '\u{e007f}'),
 ];
 
-/// Whether `c` is a format character: one that shows no glyph, and may hide, join or reorder the
-/// text around it, such as U+200B ZERO WIDTH SPACE or U+202E RIGHT-TO-LEFT OVERRIDE.
+/// Whether `c` is a format character, Unicode's general category `Cf`, such as U+200B ZERO WIDTH
+/// SPACE or U+202E RIGHT-TO-LEFT OVERRIDE.
 #[must_use]
 pub(crate) fn is_format_char(c: char) -> bool {
     FORMAT_CHARS
@@ -85,7 +85,8 @@ pub(crate) fn is_format_char(c: char) -> bool {
 }
 
 /// Whether `c` would not read as itself in a message.
-fn is_unshown(c: char) -> bool {
+#[must_use]
+pub(crate) fn is_unshown(c: char) -> bool {
     c.is_control() || is_format_char(c) || (c.is_whitespace() && c != ' ')
 }
 
@@ -102,7 +103,7 @@ pub(crate) fn shown_char(c: char) -> String {
 /// `text` as a message quotes it, each character that would not read as itself escaped, so no
 /// line break, control or format character in it changes the line the message prints.
 #[must_use]
-pub(crate) fn shown_text(text: &str) -> String {
+pub fn shown_text(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     for c in text.chars() {
         if is_unshown(c) {
