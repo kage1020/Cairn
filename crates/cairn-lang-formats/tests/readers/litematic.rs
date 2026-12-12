@@ -467,6 +467,35 @@ fn an_index_past_the_palette_is_refused_at_its_voxel() {
     );
 }
 
+/// A one-voxel region whose palette is air alone and whose one long is `states`.
+fn air_alone_reading(states: i64) -> Compound {
+    let mut region = region([0; 3], [1; 3], vec![states]);
+    region.insert(
+        "BlockStatePalette",
+        Tag::List(List::of_compounds(vec![named("minecraft:air")])),
+    );
+    region
+}
+
+#[test]
+fn an_index_past_the_palette_is_refused_naming_the_indices_that_are_valid() {
+    assert_eq!(
+        [
+            read_error(&litematic_with(7, region([0; 3], [2, 1, 1], vec![0b11_00]))).to_string(),
+            read_error(&litematic_with(7, region([0; 3], [32, 1, 1], vec![-1]))).to_string(),
+            read_error(&litematic_with(7, air_alone_reading(0b10))).to_string(),
+        ],
+        [
+            "region `r` has palette index 3 at voxel 1, past the palette's end; an index is 0 to \
+             1, one of the palette's 2 entries",
+            "region `r` has palette index 3 at voxel 0, past the palette's end; an index is 0 to \
+             1, one of the palette's 2 entries",
+            "region `r` has palette index 2 at voxel 0, past the palette's end; an index is 0, \
+             the palette's one entry",
+        ],
+    );
+}
+
 #[test]
 fn a_region_past_the_block_array_budget_is_refused_before_its_states_are_decoded() {
     let err = read_error(&litematic_with(7, region([0; 3], [257, 256, 256], vec![])));
