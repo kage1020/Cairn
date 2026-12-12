@@ -482,7 +482,9 @@ which alone helps a door. So is a `piston` looking down, which would push into t
 and an actuator whose riser would drive another component as well. The cell the riser's torch
 powers, the actuator itself in the floor row or the block under it at `y = 1`, powers whatever
 stands beside it in the floor row or over it, so no other actuator or block that power moves, and no
-Tier 0 part or raw member, may stand there. A sensor may, since power moves no sensor.
+Tier 0 part or raw member, may stand there. A sensor may, since power moves no sensor. Under an
+actuator at `y = 1`, that cell is a floor block, and it may not be one of them either, whatever
+member lays it: a `fill` of `@note_block` there would ring each time the riser drives the actuator.
 
 ```text
 room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it

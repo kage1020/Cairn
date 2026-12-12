@@ -1043,6 +1043,115 @@ fn an_actuator_beside_a_block_that_only_gives_power_or_that_power_does_not_move_
     }
 }
 
+/// A room with a lamp and a door at `y=1`, and `under` the line of a member, bound to `@{token}`
+/// through the slot `b`, that lays the floor block under one of them.
+fn over_floor_block(token: &str, under: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @oak_planks\n  slot b -> @{token}\n\n\
+         struct room size=15x11\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+         door id=d side=front at=center\n  \
+         lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
+         lamp id=m at=inside.left offset=4 y=1 lit_by=sig.a\n  \
+         door[id=d] opened_by=sig.a\n  {under}\n  circuit region=floor void=3\n"
+    )
+}
+
+#[test]
+fn an_actuator_over_a_floor_block_the_riser_would_drive_too_is_refused_whatever_member_lays_it() {
+    const LAMP: &str = "lamp id=m at=inside.left offset=4 y=1 lit_by=sig.a";
+    const DOOR: &str = "door id=d side=front at=center";
+    let both = [Edition::Java, Edition::Bedrock].as_slice();
+    let cases = [
+        (
+            "note_block",
+            "fill mat_slot=b from=1,0,4 to=1,0,4",
+            LAMP,
+            both,
+        ),
+        (
+            "redstone_lamp",
+            "fill mat_slot=b from=1,0,4 to=1,0,4",
+            LAMP,
+            both,
+        ),
+        (
+            "stone",
+            "raw_block mat=minecraft:stone at=1,0,4",
+            LAMP,
+            both,
+        ),
+        (
+            "note_block",
+            "fill mat_slot=b from=7,0,10 to=7,0,10",
+            DOOR,
+            both,
+        ),
+        (
+            "noteblock",
+            "fill mat_slot=b from=1,0,4 to=1,0,4",
+            LAMP,
+            [Edition::Bedrock].as_slice(),
+        ),
+    ];
+    for (token, under, refused, editions) in cases {
+        let source = over_floor_block(token, under);
+        let (named, fix) = if refused == LAMP {
+            (
+                "the lamp `m`",
+                "Fix: set `y=0` on it, or build the floor under it of a block that passes power \
+                 and that power does not move, such as `@stone`",
+            )
+        } else {
+            (
+                "the door `d`",
+                "Fix: build the floor under the door of a block that passes power and that power \
+                 does not move, such as `@stone`",
+            )
+        };
+        for &edition in editions {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [(
+                    "E_ROUTE_UNREACHABLE_COMPONENT",
+                    refused,
+                    format!(
+                        "struct=room: {named} at y=1 cannot reach the circuit under the floor: the \
+                         floor block that drives it from under the floor is one power moves, a \
+                         Tier 0 part or a raw member, which the riser would drive too"
+                    ),
+                    vec![
+                        (
+                            Some(under),
+                            "this member lays the floor block under it, which the riser would \
+                             drive too"
+                                .to_owned(),
+                        ),
+                        (None, fix.to_owned()),
+                    ],
+                )],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+#[test]
+fn an_actuator_over_a_floor_block_power_does_not_move_is_placed() {
+    for (token, editions) in [
+        ("stone", [Edition::Java, Edition::Bedrock].as_slice()),
+        ("noteblock", &[Edition::Java]),
+    ] {
+        let source = over_floor_block(token, "fill mat_slot=b from=1,0,4 to=1,0,4");
+        for &edition in editions {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
 /// A room floored with `floor`, with a plate, a lamp and a door standing on it at `y=1`.
 fn floored(floor: &str) -> String {
     format!(
@@ -1490,36 +1599,41 @@ fn multiple_scopes_place_independently() {
 #[test]
 fn an_actuator_over_a_floor_of_a_block_that_power_moves_is_refused_and_a_sensor_is_placed() {
     let source = floored("@command_block");
-    let refused = |line: &'static str, named: &str| -> Finding<'static> {
+    let refused = |line: &'static str, named: &str, fix: &str| -> Finding<'static> {
         (
             "E_ROUTE_UNREACHABLE_COMPONENT",
             line,
             format!(
-                "struct=room: {named} at y=1 cannot reach the circuit under the floor: the block \
-                 that drives it from under the floor would power what stands beside that block too"
+                "struct=room: {named} at y=1 cannot reach the circuit under the floor: the floor \
+                 block that drives it from under the floor is one power moves, a Tier 0 part or a \
+                 raw member, which the riser would drive too"
             ),
             vec![
                 (
                     Some("floor mat_slot=fl"),
-                    "the block that drives it touches this member, which it would power too"
+                    "this member lays the floor block under it, which the riser would drive too"
                         .to_owned(),
                 ),
-                (
-                    None,
-                    "Fix: move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block".to_owned(),
-                ),
+                (None, format!("Fix: {fix}")),
             ],
         )
     };
+    let floor = "build the floor under";
+    let block = "of a block that passes power and that power does not move, such as `@stone`";
     for edition in [Edition::Java, Edition::Bedrock] {
         assert_eq!(
             findings(&source, &placement_of(&source, edition).diagnostics),
             [
                 refused(
                     "lamp id=m at=inside.left offset=4 y=1 lit_by=sig.b",
-                    "the lamp `m`"
+                    "the lamp `m`",
+                    &format!("set `y=0` on it, or {floor} it {block}"),
                 ),
-                refused("door id=d side=front at=center", "the door `d`"),
+                refused(
+                    "door id=d side=front at=center",
+                    "the door `d`",
+                    &format!("{floor} the door {block}"),
+                ),
             ],
             "{edition:?}",
         );
