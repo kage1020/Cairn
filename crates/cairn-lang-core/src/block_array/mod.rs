@@ -522,10 +522,19 @@ impl BlockState {
     /// Canonical Minecraft id for water, which a water `fill` pours.
     pub const WATER_ID: &'static str = "minecraft:water";
 
+    /// The id of a cell a structure file leaves as the world has it when the file is placed.
+    pub const STRUCTURE_VOID_ID: &'static str = "minecraft:structure_void";
+
     /// The [`Self::AIR_ID`] state, with no properties.
     #[must_use]
     pub fn air() -> Self {
         Self::bare(Self::AIR_ID)
+    }
+
+    /// Whether this is [`Self::STRUCTURE_VOID_ID`], whatever its properties.
+    #[must_use]
+    pub fn is_structure_void(&self) -> bool {
+        self.id == Self::STRUCTURE_VOID_ID
     }
 
     /// A state with no properties, such as a bare `@cobblestone`'s.

@@ -127,7 +127,7 @@ fn village_emits_zero_walkway_blocked_warnings() {
     assert_eq!(id_at(5, 14), "minecraft:gravel");
     assert_eq!(id_at(5, 0), "minecraft:gravel");
     // Inside home1's floor, on the straight route the detour avoids.
-    assert_eq!(id_at(0, 7), "minecraft:air");
+    assert_eq!(id_at(0, 7), "minecraft:structure_void");
 }
 
 #[test]

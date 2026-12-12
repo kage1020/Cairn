@@ -4,11 +4,14 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::java_structure::{
-    JavaStructureError, OutputExt, build_structure_tag, output_filename, write_structure_gzip,
+    JavaStructureError, OutputExt, build_structure_tag, output_filename, read_structure,
+    write_structure_gzip,
 };
 use cairn_lang_nbt::tag::{Compound, Tag};
 
-use crate::common::{comparator_array, latest, lower_example};
+use crate::common::{
+    comparator_array, latest, lower_example, lower_source, row_with_a_structure_void,
+};
 
 fn target_1_21_4() -> JavaTarget {
     resolve_java_target("1.21.4").expect("known target")
@@ -276,6 +279,129 @@ fn blocks_entries_walk_yzx_order() {
         (1, 1, 1),
     ];
     assert_eq!(positions, expected);
+}
+
+#[test]
+fn a_structure_void_is_left_out_of_blocks_and_out_of_the_palette() {
+    let array = row_with_a_structure_void();
+    assert_eq!(
+        array.palette.entries[2],
+        BlockState::bare(BlockState::STRUCTURE_VOID_ID)
+    );
+    let root = build_structure_tag(&array, &target_1_21_4()).expect("build");
+    let Tag::List(palette) = &root.entries["palette"] else {
+        unreachable!()
+    };
+    let names: Vec<&Tag> = palette
+        .items
+        .iter()
+        .map(|entry| match entry {
+            Tag::Compound(c) => &c.entries["Name"],
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            &Tag::String("minecraft:air".to_owned()),
+            &Tag::String("minecraft:stone".to_owned()),
+            &Tag::String("minecraft:tnt".to_owned()),
+        ]
+    );
+    let Tag::List(blocks) = &root.entries["blocks"] else {
+        unreachable!()
+    };
+    let cells: Vec<(i32, i32)> = blocks
+        .items
+        .iter()
+        .map(|block| match block {
+            Tag::Compound(c) => match (&c.entries["state"], &c.entries["pos"]) {
+                (Tag::Int(state), Tag::List(pos)) => (*state, int_at(&pos.items, 0)),
+                other => panic!("not a state and a pos: {other:?}"),
+            },
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    assert_eq!(cells, [(2, 0), (1, 2), (0, 3)]);
+}
+
+#[test]
+fn a_structure_void_reads_back_as_a_cell_the_file_leaves_as_the_world_has_it() {
+    let mut bytes = Vec::new();
+    write_structure_gzip(&mut bytes, &row_with_a_structure_void(), &target_1_21_4())
+        .expect("write");
+    let stored = read_structure(bytes.as_slice()).expect("read");
+    assert_eq!(stored.void_cells, 1);
+    assert_eq!(
+        stored.volume.palette(),
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:stone"),
+            BlockState::bare("minecraft:tnt"),
+        ]
+    );
+    assert_eq!(
+        stored.volume.voxels(),
+        [
+            PaletteIndex(2),
+            PaletteIndex::AIR,
+            PaletteIndex(1),
+            PaletteIndex::AIR
+        ]
+    );
+}
+
+#[test]
+fn a_walkway_that_detours_round_a_building_writes_only_the_cells_its_strip_lays() {
+    let source = "theme t:\n  slot floor -> @oak_planks\n  slot wall  -> @cobblestone\n\n\
+         def pad size=3x3:\n  floor id=floor mat_slot=floor\n\n\
+         def floored_hut size=3x3:\n  floor id=floor mat_slot=floor\n  \
+         walls id=walls mat_slot=wall height=4\n  level y=1\n    \
+         door id=east side=right at=center\n    door id=west side=left  at=center\n\n\
+         site s:\n  place id=a use=pad         theme=t at=origin\n  \
+         place id=b use=floored_hut theme=t east_of=a gap=2\n  \
+         place id=c use=floored_hut theme=t north_of=b gap=2\n  \
+         connect b.east to c.west path=@cobblestone\n";
+    let ir = lower_source(source, Edition::Java, Some(latest(Edition::Java)));
+    assert_eq!(ir.diagnostics, []);
+    let walkway = &ir.structures["walkway::s::b.east__c.west"];
+    assert_eq!(ir.walkways["walkway::s::b.east__c.west"].origin, (4, 1, -4));
+    let root = build_structure_tag(walkway, &target_1_21_4()).expect("build");
+    let Tag::List(blocks) = &root.entries["blocks"] else {
+        unreachable!()
+    };
+    let laid: Vec<(i32, i32, i32, i32)> = blocks
+        .items
+        .iter()
+        .map(|block| match block {
+            Tag::Compound(c) => match (&c.entries["state"], &c.entries["pos"]) {
+                (Tag::Int(state), Tag::List(pos)) => (
+                    *state,
+                    int_at(&pos.items, 0),
+                    int_at(&pos.items, 1),
+                    int_at(&pos.items, 2),
+                ),
+                other => panic!("not a state and a pos: {other:?}"),
+            },
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    // From `c`'s west door, along the row between `c` and `b`, to `b`'s east door.
+    assert_eq!(
+        laid,
+        [
+            (1, 0, 0, 0),
+            (1, 0, 0, 1),
+            (1, 0, 0, 2),
+            (1, 1, 0, 2),
+            (1, 2, 0, 2),
+            (1, 3, 0, 2),
+            (1, 4, 0, 2),
+            (1, 4, 0, 3),
+            (1, 4, 0, 4),
+            (1, 4, 0, 5),
+        ]
+    );
 }
 
 fn int_at(items: &[Tag], i: usize) -> i32 {

@@ -374,8 +374,8 @@ every row of a site, two rows whose boxes share a cell are `E_PLACEMENT_OVERLAP`
 strip lays inside the box of a placement other than the two it joins is the same error. Its two ends
 are left out: the strip starts one block outside each port's wall, which an `overhang=` puts inside
 that placement's box. So a strip that runs on under the eaves of a placement it joins is not
-reported, though that placement's file writes air there too. Nor are the cells of the walkway's box
-that its strip does not lay, which its own file writes as air
+reported, though that placement's file writes air there too. The cells of the walkway's box that
+its strip does not lay are structure voids, which placing its file leaves as the world has them
 ([Lint](/spec/lint/#sites-and-placements)).
 
 Neighbour-dependent blockstate (stairs, fences) breaks when overwritten without interference

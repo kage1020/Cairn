@@ -3477,7 +3477,7 @@ fn walkway_routes_around_obstructed_l_path_without_warning() {
     for dz in 1..=3 {
         assert_eq!(
             block_id(ba, 5, 0, dz),
-            BlockState::AIR_ID,
+            BlockState::STRUCTURE_VOID_ID,
             "floor cell at local (5, 0, {dz}) must stay untouched",
         );
     }
@@ -3579,15 +3579,15 @@ fn walkway_blocked_cells_skip_with_w_walkway_blocked_count() {
     for dx in 0..=1 {
         assert_eq!(
             block_id(ba, dx, 0, 0),
-            BlockState::AIR_ID,
-            "blocked cell at local ({dx}, 0, 0) should stay air",
+            BlockState::STRUCTURE_VOID_ID,
+            "blocked cell at local ({dx}, 0, 0) should be left as the world has it",
         );
     }
     for dz in 1..=3 {
         assert_eq!(
             block_id(ba, 5, 0, dz),
-            BlockState::AIR_ID,
-            "blocked cell at local (5, 0, {dz}) should stay air",
+            BlockState::STRUCTURE_VOID_ID,
+            "blocked cell at local (5, 0, {dz}) should be left as the world has it",
         );
     }
     assert_eq!(block_id(ba, 5, 0, 4), "minecraft:gravel");

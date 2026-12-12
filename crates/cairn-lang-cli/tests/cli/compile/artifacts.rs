@@ -1667,8 +1667,8 @@ fn a_connect_pair_is_lost_once_and_only_when_no_row_laid_it() {
 }
 
 #[test]
-fn a_walkway_whose_every_cell_is_blocked_is_lost_rather_than_written_as_air() {
-    // Two huts touching, each door port buried under the other's floor: the walkway is all air.
+fn a_walkway_whose_every_cell_is_blocked_is_lost_rather_than_written_empty() {
+    // Two huts touching, each door port buried under the other's floor: the walkway lays no cell.
     let fixture = Fixture::new(concat!(
         "theme t:\n",
         "  slot wall -> @cobblestone\n",

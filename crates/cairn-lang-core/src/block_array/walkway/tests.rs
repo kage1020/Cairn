@@ -1,4 +1,5 @@
 use super::*;
+use crate::block_array::PaletteIndex;
 
 fn manhattan(a: (i32, i32, i32), b: (i32, i32, i32)) -> usize {
     usize::try_from((a.0 - b.0).abs() + (a.2 - b.2).abs()).expect("non-negative")
@@ -368,7 +369,7 @@ fn sample_key() -> WalkwayScopeKey {
 }
 
 #[test]
-fn build_walkway_array_fills_unblocked_cells() {
+fn a_walkway_array_lays_its_path_and_leaves_every_other_cell_of_its_box_a_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (1, 0, 1)];
     let blocked: HashSet<(i32, i32, i32)> = HashSet::new();
     let layout = build_walkway_array(
@@ -388,11 +389,35 @@ fn build_walkway_array_fills_unblocked_cells() {
     assert_eq!(palette_id_at(0, 0), "minecraft:gravel");
     assert_eq!(palette_id_at(1, 0), "minecraft:gravel");
     assert_eq!(palette_id_at(1, 1), "minecraft:gravel");
-    assert_eq!(palette_id_at(0, 1), "minecraft:air");
+    assert_eq!(palette_id_at(0, 1), "minecraft:structure_void");
+    assert_eq!(
+        layout.array.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:gravel"),
+            BlockState::bare("minecraft:structure_void"),
+        ],
+    );
 }
 
 #[test]
-fn build_walkway_array_skips_blocked_cells() {
+fn a_walkway_array_that_lays_its_whole_box_holds_no_structure_void() {
+    let path = vec![(0, 0, 0), (1, 0, 0), (2, 0, 0)];
+    let layout = build_walkway_array(
+        &path,
+        BlockState::bare("minecraft:gravel"),
+        &HashSet::new(),
+        &sample_key(),
+    );
+    assert_eq!(
+        layout.array.palette.entries,
+        [BlockState::air(), BlockState::bare("minecraft:gravel")],
+    );
+    assert_eq!(layout.array.voxels, [PaletteIndex(1); 3]);
+}
+
+#[test]
+fn a_walkway_array_leaves_a_blocked_cell_a_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (2, 0, 0)];
     let mut blocked: HashSet<(i32, i32, i32)> = HashSet::new();
     blocked.insert((1, 0, 0));
@@ -403,6 +428,16 @@ fn build_walkway_array_skips_blocked_cells() {
         &sample_key(),
     );
     assert_eq!(layout.blocked_count, 1);
-    let mid = layout.array.dims.index(1, 0, 0).unwrap();
-    assert_eq!(layout.array.voxels[mid], PaletteIndex::AIR);
+    assert_eq!(
+        layout.array.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:gravel"),
+            BlockState::bare("minecraft:structure_void"),
+        ],
+    );
+    assert_eq!(
+        layout.array.voxels,
+        [PaletteIndex(1), PaletteIndex(2), PaletteIndex(1)],
+    );
 }

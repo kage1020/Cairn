@@ -87,7 +87,12 @@ pub use without_target::{findings_under_guards, findings_without_target};
 /// Block ids lowering can put in a palette that no pack can redirect.
 ///
 /// Each must exist on every supported target; a pack-side test holds them to that.
-pub const BUILTIN_BLOCK_IDS: &[&str] = &[BlockState::AIR_ID, STAIR_BASE_ID, FLAT_BASE_ID];
+pub const BUILTIN_BLOCK_IDS: &[&str] = &[
+    BlockState::AIR_ID,
+    BlockState::STRUCTURE_VOID_ID,
+    STAIR_BASE_ID,
+    FLAT_BASE_ID,
+];
 
 /// Lower `intent`'s structs, placements and walkways into block arrays, keeping the members of the
 /// `@edition` guards for `resolution`'s edition and none without one.

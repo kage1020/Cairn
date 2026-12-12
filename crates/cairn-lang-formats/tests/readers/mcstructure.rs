@@ -137,22 +137,26 @@ fn every_shipped_example_reads_back_as_the_bedrock_blocks_its_arrays_translate_t
             let (root, _) =
                 build_mcstructure_tag(array, &target, &states).expect("the array writes");
             let read = read_mcstructure(bytes(&root).as_slice()).expect("the file reads back");
-            let read_blocks: Vec<(String, Compound)> = read
+            let read_blocks: Vec<Option<(String, Compound)>> = read
                 .volume
                 .blocks()
                 .iter()
                 .map(|slot| {
-                    let block = &read.volume.palette()[usize::from(slot.expect("no void").0)];
-                    (block.name.clone(), block.states.clone())
+                    slot.map(|slot| {
+                        let block = &read.volume.palette()[usize::from(slot.0)];
+                        (block.name.clone(), block.states.clone())
+                    })
                 })
                 .collect();
-            let mut translated: Vec<(String, Compound)> = array
+            let mut translated: Vec<Option<(String, Compound)>> = array
                 .voxels
                 .iter()
                 .map(|slot| {
                     let state = &array.palette.entries[usize::from(slot.0)];
-                    let form = translate_states(&states, state, &[]).expect("the state maps");
-                    (form.id, form.states)
+                    (!state.is_structure_void()).then(|| {
+                        let form = translate_states(&states, state, &[]).expect("the state maps");
+                        (form.id, form.states)
+                    })
                 })
                 .collect();
             // Bedrock builds an item frame as a block in the frame's cell, which no voxel holds.
@@ -164,7 +168,8 @@ fn every_shipped_example_reads_back_as_the_bedrock_blocks_its_arrays_translate_t
                 };
                 let (x, y, z) = entity.block_pos;
                 let at = array.dims.index(x, y, z).expect("a cell of the array");
-                translated[at] = (frame.to_owned(), read_blocks[at].1.clone());
+                let states = read_blocks[at].as_ref().map(|(_, states)| states.clone());
+                translated[at] = Some((frame.to_owned(), states.expect("a frame's block")));
             }
             assert_eq!(read_blocks, translated, "{name}");
         }

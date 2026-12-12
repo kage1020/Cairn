@@ -1009,7 +1009,8 @@ start at X and end at Y`, after the two that set them.
 
 ### The `edition portability` row
 
-The row counts palette entries. An entry is `unsupported` for one of two reasons:
+The row counts palette entries other than air and structure voids. An entry is `unsupported` for
+one of two reasons:
 
 | Reason | The repair |
 |---|---|

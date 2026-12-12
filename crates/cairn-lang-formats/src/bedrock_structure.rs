@@ -368,6 +368,12 @@ pub fn prepare_mcstructure<'a>(
                 id: entry.id.clone(),
             });
         }
+        if entry.is_structure_void() {
+            slots.push(-1);
+            waterlogged.push(false);
+            held.push(None);
+            continue;
+        }
         let derived = block_array.derived.get(slot).map_or(&[][..], Vec::as_slice);
         let translated = translate_states(states, entry, derived)?;
         check_palette_strings(&translated.id, &translated.states)?;
@@ -473,14 +479,12 @@ fn hang_frames(
             .get(index)
             .copied()
             .unwrap_or(PaletteIndex::AIR);
+        let entry = entries.get(usize::from(voxel.0));
         let holder = match hung.get(&index) {
             Some(other) => Some(other.clone()),
             None if voxel == PaletteIndex::AIR => None,
-            None => Some(
-                entries
-                    .get(usize::from(voxel.0))
-                    .map_or_else(String::new, |entry| entry.id.clone()),
-            ),
+            None if entry.is_some_and(BlockState::is_structure_void) => None,
+            None => Some(entry.map_or_else(String::new, |entry| entry.id.clone())),
         };
         if let Some(block) = holder {
             return Err(BedrockStructureError::FrameCellTaken {

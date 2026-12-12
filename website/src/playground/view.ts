@@ -12,6 +12,9 @@ export interface ViewState {
 const COS30 = Math.cos(Math.PI / 6);
 const PAD = 12;
 
+/** The block a placed structure file leaves the world's block in, as it leaves air. */
+const STRUCTURE_VOID = "minecraft:structure_void";
+
 /** Blocks the light passes through, drawn faint and hiding nothing behind them. */
 const SEE_THROUGH = /glass|pane|leaves|bars|fence|door|trapdoor|torch|lantern|button|lever|rail|redstone_wire|repeater|comparator|sign|carpet|flower|sapling|ladder|chain/;
 
@@ -65,6 +68,11 @@ export function colourOf(state: BlockState): string {
   return SPARE[Math.abs(hash) % SPARE.length];
 }
 
+/** Whether a cell holding palette entry `index` of `array` shows no block: air or a structure void. */
+export function showsNothing(array: BlockArray, index: number): boolean {
+  return index === 0 || array.palette[index]?.id === STRUCTURE_VOID;
+}
+
 /** Draw `state` into `canvas`, sized to the canvas's CSS box. */
 export function draw(canvas: HTMLCanvasElement, state: ViewState, background: string): void {
   const { array, layers, turns } = state;
@@ -111,12 +119,13 @@ export function draw(canvas: HTMLCanvasElement, state: ViewState, background: st
     originY + ((vx + vz) / 2 - y) * size,
   ];
 
+  const nothing = array.palette.map((_, index) => showsNothing(array, index));
   const seeThrough = array.palette.map((entry) => SEE_THROUGH.test(entry.id));
   const colours = array.palette.map(colourOf);
   const solid = (vx: number, y: number, vz: number): boolean => {
     if (vx >= VX || vz >= VZ || y >= shown) return false;
     const index = cell(vx, y, vz);
-    return index !== 0 && !seeThrough[index];
+    return !nothing[index] && !seeThrough[index];
   };
   const face = (corners: [number, number, number][], fill: string, alpha: number): void => {
     context.beginPath();
@@ -141,7 +150,7 @@ export function draw(canvas: HTMLCanvasElement, state: ViewState, background: st
       for (let vx = Math.max(0, sum - y - VZ + 1); vx <= Math.min(VX - 1, sum - y); vx += 1) {
         const vz = sum - y - vx;
         const index = cell(vx, y, vz);
-        if (index === 0) continue;
+        if (nothing[index]) continue;
         const colour = colours[index];
         const alpha = seeThrough[index] ? 0.45 : 1;
         if (!solid(vx, y + 1, vz)) {

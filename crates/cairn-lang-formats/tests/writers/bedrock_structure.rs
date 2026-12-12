@@ -16,8 +16,8 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
 use crate::common::{
-    block_palette, comparator_array, default_palette, dropped_shape, note_fields, states_for,
-    structure_compound,
+    block_palette, comparator_array, default_palette, dropped_shape, note_fields,
+    row_with_a_structure_void, states_for, structure_compound,
 };
 
 fn target_1_21_60() -> BedrockTarget {
@@ -49,6 +49,29 @@ fn streamed_at(ba: &BlockArray, target: &BedrockTarget) -> Vec<u8> {
 /// The `-1`-or-slot water layer of `block_indices`, as integers.
 fn water_layer(root: &Compound) -> Vec<i32> {
     layer(root, 1)
+}
+
+#[test]
+fn a_structure_void_is_minus_one_in_the_first_layer_and_no_palette_entry() {
+    let (root, notes) = build(&row_with_a_structure_void()).expect("build");
+    assert_eq!(notes, []);
+    let names: Vec<&Tag> = block_palette(&root)
+        .iter()
+        .map(|entry| match entry {
+            Tag::Compound(c) => &c.entries["name"],
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            &Tag::String("minecraft:air".to_owned()),
+            &Tag::String("minecraft:stone".to_owned()),
+            &Tag::String("minecraft:tnt".to_owned()),
+        ]
+    );
+    assert_eq!(layer(&root, 0), [2, -1, 1, 0]);
+    assert_eq!(water_layer(&root), [-1; 4]);
 }
 
 /// The packed palette `version`: a byte each of major, minor, patch and revision.

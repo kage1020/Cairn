@@ -6,7 +6,7 @@ use std::hash::BuildHasher;
 
 use crate::ids::WalkwayScopeKey;
 
-use super::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
+use super::{BlockArray, BlockState, Dims, Palette};
 
 /// Output of [`build_walkway_array`].
 #[derive(Debug, Clone, PartialEq)]
@@ -331,7 +331,8 @@ pub fn route_path<S: BuildHasher>(
     Ok(cells)
 }
 
-/// Lay `material` along `voxel_world` in an array over its bounding box; `blocked` cells stay air.
+/// Lay `material` along `voxel_world` in an array over its bounding box, every other cell of which,
+/// `blocked` ones among them, is a structure void.
 ///
 /// # Panics
 ///
@@ -370,7 +371,7 @@ pub fn build_walkway_array<S: BuildHasher>(
 
     let mut palette = Palette::new_with_air();
     let mat_idx = palette.intern(material);
-    let mut voxels = vec![PaletteIndex::AIR; dims.volume()];
+    let mut laid = vec![false; dims.volume()];
     let mut blocked_count: usize = 0;
     for &(wx, wy, wz) in voxel_world {
         if blocked.contains(&(wx, wy, wz)) {
@@ -378,9 +379,19 @@ pub fn build_walkway_array<S: BuildHasher>(
             continue;
         }
         if let Some(i) = dims.index(wx.abs_diff(min_x), 0, wz.abs_diff(min_z)) {
-            voxels[i] = mat_idx;
+            laid[i] = true;
         }
     }
+    let void_idx = laid
+        .contains(&false)
+        .then(|| palette.intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID)));
+    let voxels = laid
+        .into_iter()
+        .map(|laid| match (laid, void_idx) {
+            (false, Some(void_idx)) => void_idx,
+            _ => mat_idx,
+        })
+        .collect();
     let mut array = BlockArray {
         dims,
         palette,
@@ -390,7 +401,6 @@ pub fn build_walkway_array<S: BuildHasher>(
         source_scope: scope_key.as_str().to_owned(),
         derived: Vec::new(),
     };
-    // A no-op for one material; it keeps the documented palette order should walkways gain more.
     array.canonicalize_palette();
     WalkwayLayout {
         array,
