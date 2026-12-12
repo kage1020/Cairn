@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use cairn_lang_core::Edition;
-use cairn_lang_redstone::geometry::Voxel;
+use cairn_lang_redstone::geometry::{Rel, Voxel};
 use cairn_lang_redstone::{EditionCell, LayoutStage, PadKind, PlacementOutput, TileKind};
 
 use crate::common::{EXAMPLES, Finding, findings, load_example, placed, placement_of};
@@ -1037,6 +1037,44 @@ fn an_actuator_beside_a_block_that_only_gives_power_or_that_power_does_not_move_
             assert_eq!(
                 findings(&source, &placement_of(&source, edition).diagnostics),
                 [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// The column of the block that the riser of `source`'s one actuator hangs its upper torch on.
+fn upper_block_column(source: &str, edition: Edition) -> (i32, i32) {
+    let scoped = placed(source, edition);
+    let riser = scoped.scopes[0]
+        .ir
+        .tiles
+        .iter()
+        .find(|tile| tile.kind == TileKind::Riser)
+        .expect("the actuator's riser");
+    let at = riser.at(Rel::new(-1, 0, 0));
+    (at.x, at.z)
+}
+
+/// The lamp's riser turns towards the reservation's middle, its upper block under `2,0,4`, when
+/// that cell lets it. A block that power moves there refuses the lamp itself.
+#[test]
+fn a_riser_hangs_its_upper_torch_only_under_a_cell_holding_no_component_and_no_block_giving_power()
+{
+    let block = "fill mat_slot=b from=2,0,4 to=2,0,4";
+    let sensor = "lever id=k at=inside.left offset=5 y=0 -> sig.unread";
+    let cases = [
+        ("stone", block.to_owned(), (2, 4)),
+        ("redstone_block", block.to_owned(), (1, 5)),
+        ("lever", block.to_owned(), (1, 5)),
+        ("redstone_block", format!("{block}\n  {sensor}"), (1, 3)),
+    ];
+    for (token, beside, column) in cases {
+        let source = lamp_beside(token, &beside);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                upper_block_column(&source, edition),
+                column,
                 "{edition:?}\n{source}",
             );
         }
