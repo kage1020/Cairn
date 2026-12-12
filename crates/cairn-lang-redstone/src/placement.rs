@@ -100,10 +100,14 @@ pub fn compile_placement(
                 }
                 _ => None,
             });
-            out.diagnostics.push(match rejected {
-                Some(rejected) => rejected_region_diagnostic(rejected),
-                None => missing_region_diagnostic(entry.kind, ir),
-            });
+            match rejected {
+                // Block-array lowering refuses the line as `E_INVALID_MEMBER`, in every scope.
+                Some(rejected) if rejected.defect.is_in_its_arguments() => {}
+                Some(rejected) => out.diagnostics.push(rejected_region_diagnostic(rejected)),
+                None => out
+                    .diagnostics
+                    .push(missing_region_diagnostic(entry.kind, ir)),
+            }
             continue;
         };
         if let Some(diagnostic) = refusal(&scope, ir, region) {
@@ -942,26 +946,9 @@ fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diag
     )
 }
 
-/// `E_NO_CIRCUIT_REGION` on the `circuit` line that reserves nothing, with core's reason clause.
+/// `E_NO_CIRCUIT_REGION` on the `circuit` line that reserves nothing where it stands, with core's
+/// reason clause and fix.
 fn rejected_region_diagnostic(rejected: &intent::RejectedCircuitRegion) -> Diagnostic {
-    use intent::CircuitRegionDefect as Defect;
-    let fix = match &rejected.defect {
-        Defect::NestedUnderLevel { .. } => "Fix: move the `circuit` line out of the `level` to the scope's top level. That changes nothing else about it: a reservation lies under the scope's base plane, and no pass reads a `level`'s `y=` for a `circuit` line".to_owned(),
-        Defect::NoSize { .. } => "Fix: give the enclosing scope a `size=WxH` header".to_owned(),
-        Defect::RegionMissing { .. } => {
-            "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)"
-                .to_owned()
-        }
-        Defect::RegionNotLabel { .. } => {
-            "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)"
-                .to_owned()
-        }
-        Defect::RegionEmpty { .. } => {
-            "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)".to_owned()
-        }
-        Defect::Void { defect, .. } => defect.fix(),
-        _ => format!("Fix: write the line as `circuit region=<label> void=<N>` at the top level of a `struct` or `def` with a `size=WxH` header, with a non-empty label and `void={MIN_VOID}`, or `void={MIN_COUNTER_VOID}` when the logic holds a `counter`"),
-    };
     error_with_footer(
         DiagnosticCode::NoCircuitRegion,
         rejected.span.clone(),
@@ -969,7 +956,7 @@ fn rejected_region_diagnostic(rejected: &intent::RejectedCircuitRegion) -> Diagn
             "this `circuit` line reserves no room for the scope's redstone cells or actuators: {reason}",
             reason = rejected.defect,
         ),
-        fix,
+        rejected.defect.fix(),
     )
 }
 

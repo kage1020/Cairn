@@ -1124,17 +1124,54 @@ fn assert_each_refused_once(head: &str, rows: &[OneRefusal]) {
 
 #[test]
 fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
-    assert_each_refused_once(
-        theme_t!("f", "\nstruct s size=3x3\n  floor mat_slot=f\n"),
-        &[
-            OneRefusal::says("  circuit void=2\n", &["region="]),
-            OneRefusal::says("  circuit region=\"\" void=2\n", &["non-empty"]),
-            OneRefusal::says(
-                "  circuit region=42 void=2\n",
-                &["identifier or string label", "integer"],
-            ),
-        ],
-    );
+    for (line, reason, fix) in [
+        (
+            "circuit void=2",
+            "it has no `region=`",
+            "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=\"\" void=2",
+            "its `region=` is an empty label",
+            "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=42 void=2",
+            "its `region=` must be an identifier or string label, got integer",
+            "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=floor void=0",
+            "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves \
+             under the base plane, not integer `0`",
+            "Fix: set `void=3`, or `void=4` when the logic holds a `counter`",
+        ),
+    ] {
+        let primary = format!("this `circuit` line reserves nothing: {reason}");
+        for scope in ["struct s size=3x3", "def d size=3x3"] {
+            let src =
+                format!("theme t:\n  slot f -> @stone\n\n{scope}\n  floor mat_slot=f\n  {line}\n");
+            let out = lowered(&src);
+            let found: Vec<_> = out
+                .diagnostics
+                .iter()
+                .map(|d| {
+                    let notes: Vec<&str> = d.notes.iter().map(|n| n.message.as_str()).collect();
+                    (d.code, &src[d.span.clone()], d.primary.clone(), notes)
+                })
+                .collect();
+            assert_eq!(
+                found,
+                [(
+                    DiagnosticCode::InvalidMember,
+                    line,
+                    primary.clone(),
+                    vec![fix]
+                )],
+                "{scope}: {line}",
+            );
+        }
+    }
 }
 
 #[test]

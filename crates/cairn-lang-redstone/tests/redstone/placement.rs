@@ -1327,8 +1327,11 @@ fn gate_with_lines(keyword: &str, size: &str, lines: &str) -> String {
 
 /// Each case runs under a `struct` and a `def`, since the walk reads the two in separate loops.
 #[test]
-fn each_circuit_line_that_reserves_nothing_is_refused_on_that_line_with_its_reason() {
-    for case in &rejected_lines() {
+fn each_circuit_line_that_reserves_nothing_where_it_stands_is_refused_on_that_line() {
+    for case in rejected_lines()
+        .iter()
+        .filter(|case| reserves_nothing_where_it_stands(case))
+    {
         for keyword in ["struct", "def"] {
             let mut lines = String::new();
             let mut indent = String::from("  ");
@@ -1357,20 +1360,43 @@ fn each_circuit_line_that_reserves_nothing_is_refused_on_that_line_with_its_reas
     }
 }
 
+/// Block-array lowering refuses such a line as `E_INVALID_MEMBER`, in a `def` no `place` reaches
+/// too, and a build it refuses never places.
+#[test]
+fn a_circuit_line_whose_own_arguments_reserve_nothing_is_left_to_lowering() {
+    for case in rejected_lines()
+        .iter()
+        .filter(|case| !reserves_nothing_where_it_stands(case))
+    {
+        for keyword in ["struct", "def"] {
+            let source = gate_with_lines(keyword, case.size, &format!("  {}\n", case.line));
+            let out = java(&source);
+            assert!(out.scoped.scopes.is_empty(), "{source}");
+            assert_eq!(out.diagnostics, [], "{source}");
+        }
+    }
+}
+
+/// Whether `case` is refused for where its line stands rather than for what its line writes.
+fn reserves_nothing_where_it_stands(case: &RejectedLine) -> bool {
+    case.levels > 0 || case.size.is_empty()
+}
+
 #[test]
 fn the_first_of_two_rejected_lines_is_the_one_reported() {
     let source = gate_with_lines(
         "struct",
-        " size=15x11",
-        "  circuit void=3\n  circuit region=floor void=0\n",
+        "",
+        "  circuit region=floor void=3\n  circuit region=basement void=3\n",
     );
     let (code, line, primary, _) = only_finding(&source, &java(&source));
     assert_eq!(
         (code, line, primary.as_str()),
         (
             "E_NO_CIRCUIT_REGION",
-            "circuit void=3",
-            "this `circuit` line reserves no room for the scope's redstone cells or actuators: it has no `region=`",
+            "circuit region=floor void=3",
+            "this `circuit` line reserves no room for the scope's redstone cells or actuators: \
+             the enclosing scope has no `size=WxH` header for it to reserve within",
         ),
     );
 }
