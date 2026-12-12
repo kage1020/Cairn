@@ -508,7 +508,7 @@ struct Unreachable {
 }
 
 /// Sensors that stand where no pad under the floor reaches them.
-fn sensors_out_of_reach() -> [Unreachable; 5] {
+fn sensors_out_of_reach() -> [Unreachable; 9] {
     [
         Unreachable {
             body: "  lever id=l at=inside.back offset=4 y=2 -> sig.a\n  door[id=d] opened_by=sig.a\n",
@@ -553,7 +553,44 @@ fn sensors_out_of_reach() -> [Unreachable; 5] {
                 "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
                 &[],
             )],
+            fix: "Fix: write `facing=up` on the observer",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=0 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=0 facing=out -> sig.a",
+                "the observer `o` at y=0 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=2 facing=up -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=2 facing=up -> sig.a",
+                "the observer `o` at y=2 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: set `y=0` on it, or `y=1` over a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=2 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=2 facing=out -> sig.a",
+                "the observer `o` at y=2 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
             fix: "Fix: write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:glass at=1,0,4\n",
+            refused: &[(
+                "observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a",
+                "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`",
         },
     ]
 }
@@ -683,6 +720,11 @@ fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason()
     }
 }
 
+/// Where an observer reaches the layer under the floor from, as a refusal gives it.
+const OBSERVER_REACH: &str = "an observer reaches the layer under the floor only looking up, so \
+                              that its back powers the cell under it, from the floor row `y = 0` \
+                              or from `y = 1` over a block that passes power";
+
 /// The refusal of `named` on `line`, standing at `row` under `level y={lift}`, with `reason`,
 /// the notes `laid` and `fix`.
 fn lifted(
@@ -715,12 +757,13 @@ fn a_component_a_level_lifts_out_of_reach_is_moved_out_of_the_level() {
          button id=b at=inside.back offset=8 y=0 -> sig.b\n    \
          daylight id=s at=inside.back offset=11 y=0 -> sig.s\n    \
          pressure_plate id=p at=inside.front offset=3 y=0 -> sig.c\n    \
+         observer id=q at=inside.front offset=11 y=0 facing=out -> sig.f\n    \
          lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a\n  \
          level y=1\n    \
          observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d\n    \
          door id=d side=front at=center\n    \
          lamp id=n at=inside.left offset=8 y=0 lit_by=sig.a\n  \
-         logic sig.e = sig.b or sig.c or sig.d or sig.s\n  \
+         logic sig.e = sig.b or sig.c or sig.d or sig.f or sig.s\n  \
          door[id=d] opened_by=sig.e\n  \
          circuit region=floor void=3\n",
     );
@@ -752,14 +795,20 @@ fn a_component_a_level_lifts_out_of_reach_is_moved_out_of_the_level() {
              `y=1` over a floor block that passes power",
         ),
         lifted(
-            "observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d",
-            ("the observer `o`", 2, 1),
-            "an observer reaches the layer under the floor only looking up, so that its back \
-             powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block \
-             that passes power",
+            "observer id=q at=inside.front offset=11 y=0 facing=out -> sig.f",
+            ("the observer `q`", 2, 2),
+            OBSERVER_REACH,
             None,
             "write `facing=up` on the observer, move it out of the `level` to the scope's top \
              level, and set `y=0` on it, or `y=1` over a floor block that passes power",
+        ),
+        lifted(
+            "observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d",
+            ("the observer `o`", 2, 1),
+            OBSERVER_REACH,
+            None,
+            "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` \
+             over a floor block that passes power",
         ),
         lifted(
             "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
@@ -822,28 +871,25 @@ fn a_component_level_y_1_stands_over_the_floor_is_offered_first_what_that_row_ne
          circuit region=floor void=3\n",
     );
     let out_of_level = "move it out of the `level` to the scope's top level, and set `y=0` on it";
-    let observer = "an observer reaches the layer under the floor only looking up, so that its back \
-                    powers the cell under it, from the floor row `y = 0` or from `y = 1` over a \
-                    block that passes power";
     let raised =
         |line, named: &str, reason: &str, fix: &str| lifted(line, (named, 1, 1), reason, None, fix);
     let expected = [
         raised(
             "observer id=a at=inside.front offset=3 y=0 facing=down -> sig.a",
             "the observer `a`",
-            observer,
+            OBSERVER_REACH,
             "write `facing=up` on the observer",
         ),
         raised(
             "observer id=b at=inside.front offset=6 y=0 facing=up -> sig.b",
             "the observer `b`",
-            observer,
+            OBSERVER_REACH,
             &format!("stand the observer on a floor block that passes power, or {out_of_level}"),
         ),
         raised(
             "observer id=c at=inside.front offset=10 y=0 facing=down -> sig.c",
             "the observer `c`",
-            observer,
+            OBSERVER_REACH,
             &format!(
                 "write `facing=up` on the observer, and stand it on a floor block that passes \
                  power, or {out_of_level}"
@@ -852,7 +898,7 @@ fn a_component_level_y_1_stands_over_the_floor_is_offered_first_what_that_row_ne
         raised(
             "observer id=e at=inside.back offset=3 y=0 facing=down -> sig.e",
             "the observer `e`",
-            observer,
+            OBSERVER_REACH,
             &format!(
                 "write `facing=up` on the observer, and build the floor under it of a block that \
                  passes power, such as `@stone`, or {out_of_level}"

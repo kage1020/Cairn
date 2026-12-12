@@ -586,13 +586,29 @@ fn pad_for<'a>(
                     "write `facing=up` on the observer, and stand it on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
                 }
             };
+            let looks_up = sensor.facing == Some(Face::Up);
+            // Only what the line gets wrong: its facing, its row, or the floor under it.
+            let fix = match under {
+                _ if looks_up => "set `y=0` on it, or `y=1` over a floor block that passes power",
+                Some(Floor::Passes) => "write `facing=up` on the observer",
+                _ if y == 0 => "write `facing=up` on the observer",
+                Some(Floor::Insulates(_)) => {
+                    "write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`"
+                }
+                _ => {
+                    "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power"
+                }
+            };
+            let lifted = if looks_up {
+                "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
+            } else {
+                "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
+            };
             return Err(Unreachable::new(
                 "an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
-                "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power",
+                fix,
             )
-            .under_level(
-                "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power",
-            )
+            .under_level(lifted)
             .raised(raised));
         }
     };
