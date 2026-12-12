@@ -16,8 +16,8 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
 use crate::common::{
-    block_palette, comparator_array, default_palette, dropped_shape, note_fields, states_for,
-    structure_compound,
+    block_palette, comparator_array, default_palette, dropped_shape, note_fields,
+    on_a_2x3x4_air_grid, states_for, structure_compound,
 };
 
 fn target_1_21_60() -> BedrockTarget {
@@ -514,19 +514,14 @@ fn write_mcstructure_is_uncompressed_little_endian() {
 
 #[test]
 fn a_block_entity_on_no_voxel_of_the_grid_is_refused() {
-    let mut ba = comparator_array("minecraft:powered_comparator");
-    ba.block_entities[0].pos = (1, 2, 1);
+    let mut ba = on_a_2x3x4_air_grid(comparator_array("minecraft:powered_comparator"));
+    ba.block_entities[0].pos = (1, 3, 1);
     let err = build(&ba).expect_err("off the grid");
-    assert!(
-        matches!(
-            &err,
-            BedrockStructureError::BlockEntityOutsideGrid {
-                id,
-                pos: (1, 2, 1),
-                dims: (2, 2, 3),
-            } if id == "minecraft:comparator"
-        ),
-        "unexpected error: {err}"
+    assert_eq!(
+        err.to_string(),
+        "block entity `minecraft:comparator` at (1, 3, 1) lies outside the 2x3x4 grid, so no \
+         block holds it; the grid's cells run from (0, 0, 0) to (1, 2, 3). Fix: move it onto one \
+         of those cells, or widen the grid to hold it"
     );
 }
 
