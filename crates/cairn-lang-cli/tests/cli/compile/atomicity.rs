@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use crate::check::parity::all_fixtures;
+use crate::check::parity::{all_fixtures, compile_target};
 use crate::common::{
     BEDROCK_ONLY_THEME, Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries,
     examples_dir, folds_case, nbt_body, snapshot, stderr_of,
@@ -796,13 +796,14 @@ fn a_refused_compile_writes_nothing() {
         .map(|&(label, source, edition, target, code)| {
             (label.to_owned(), source.to_owned(), edition, target, code)
         })
-        .chain(all_fixtures().map(|(code, source)| {
+        .chain(all_fixtures().map(|(code, pin, source)| {
+            let (edition, target) = compile_target(pin);
             (
                 format!("the check fixture for {code}"),
                 source.text(),
-                "java",
-                "latest",
-                *code,
+                edition,
+                target,
+                code,
             )
         }));
     for (label, source, edition, target, code) in rows {
