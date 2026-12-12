@@ -36,11 +36,6 @@ items:
         value:
           kind: Token
           value: white_carpet
-      - kind: Slot
-        slot: fireplace_hearth
-        value:
-          kind: Token
-          value: mud_bricks
   - kind: Struct
     name: tavern
     args:
@@ -162,6 +157,27 @@ items:
             value:
               kind: Int
               value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: wall_torch
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 7
+          - key: y
+            value:
+              kind: Int
+              value: 2
       - kind: Generic
         keyword: place
         args:
