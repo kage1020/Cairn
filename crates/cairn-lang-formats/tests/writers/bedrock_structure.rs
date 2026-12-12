@@ -528,6 +528,12 @@ fn a_block_entity_on_no_voxel_of_the_grid_is_refused() {
         ),
         "unexpected error: {err}"
     );
+    assert_eq!(
+        err.to_string(),
+        "block entity `minecraft:comparator` at (1, 2, 1) lies outside the 2x2x3 grid, so no \
+         block holds it: the grid's cells run from (0, 0, 0) to (1, 1, 2); move it onto one of \
+         those cells, or widen the grid to hold it"
+    );
 }
 
 #[test]

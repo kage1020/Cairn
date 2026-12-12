@@ -403,8 +403,9 @@ fn a_block_entity_on_no_voxel_of_the_grid_is_refused() {
     let err = build_structure_tag(&ba, &target_1_21_4()).expect_err("off the grid");
     assert_eq!(
         err.to_string(),
-        "block entity `minecraft:comparator` at (2, 0, 0) lies outside the (2, 2, 3) grid, so no \
-         block holds it"
+        "block entity `minecraft:comparator` at (2, 0, 0) lies outside the 2x2x3 grid, so no \
+         block holds it: the grid's cells run from (0, 0, 0) to (1, 1, 2); move it onto one of \
+         those cells, or widen the grid to hold it"
     );
 }
 

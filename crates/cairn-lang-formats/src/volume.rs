@@ -6,6 +6,7 @@ use indexmap::IndexMap;
 use thiserror::Error;
 
 use crate::block_id::namespaced;
+use crate::dims::cells_of;
 
 /// The most memory, by the readers' estimate, that the NBT a reader holds whole of one file may
 /// take: its entities, its block entities' data, its palettes and its metadata
@@ -45,7 +46,13 @@ pub enum VolumeError {
         len: usize,
     },
     /// A block entity on no voxel of the box.
-    #[error("block entity {index} sits at {pos:?}, outside the {dims:?} box")]
+    #[error(
+        "block entity {index} sits at {pos:?}, outside the {}x{}x{} box: {}",
+        .dims.x,
+        .dims.y,
+        .dims.z,
+        cells_of((.dims.x, .dims.y, .dims.z), "box")
+    )]
     BlockEntityOutside {
         /// Its position in the list.
         index: usize,

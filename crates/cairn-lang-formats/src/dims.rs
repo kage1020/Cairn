@@ -24,6 +24,18 @@ pub(crate) fn dims_to_i32(dims: &Dims) -> Result<[i32; 3], DimensionOverflow> {
     ])
 }
 
+/// The cells a `noun` of `(x, y, z)` holds and how to bring a position outside them in, for a
+/// message refusing one.
+pub(crate) fn cells_of((x, y, z): (u32, u32, u32), noun: &str) -> String {
+    match (x.checked_sub(1), y.checked_sub(1), z.checked_sub(1)) {
+        (Some(x), Some(y), Some(z)) => format!(
+            "the {noun}'s cells run from (0, 0, 0) to ({x}, {y}, {z}); move it onto one of those \
+             cells, or widen the {noun} to hold it"
+        ),
+        _ => format!("the {noun} holds no cell; widen the {noun} to hold it"),
+    }
+}
+
 /// Why a grid's voxel count cannot be the declared length of its per-voxel lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VolumeError {
