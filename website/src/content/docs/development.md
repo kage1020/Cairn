@@ -93,7 +93,9 @@ crate alone carries a copy of the workspace lints with `unsafe_code` at `deny`, 
 with `#![expect(unsafe_code)]`. `cargo xtask lint` keeps the exception that narrow:
 
 - its `manifest` rule fails if the workspace level is anything but `forbid`, if a crate does not
-  inherit the workspace lints, or if the tree-sitter copy differs from them in anything else;
+  inherit the workspace lints, or if the tree-sitter copy differs from them in anything else. It
+  also holds every published crate to the workspace `homepage`, the documentation site, which
+  cargo would flag as redundant if it named the repository;
 - its `unsafe-code` rule fails if an `allow`, `expect`, `warn` or `cfg_attr` attribute names
   `unsafe_code` outside that module.
 
