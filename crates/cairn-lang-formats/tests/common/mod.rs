@@ -434,6 +434,7 @@ pub fn grid(dims: Dims, voxels: usize) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::grid".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -498,6 +499,7 @@ pub fn array_of(name: &str, dims: Dims, ids: &[&str], slots: &[u16]) -> BlockArr
         block_entities: vec![],
         entities: vec![],
         source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -539,6 +541,7 @@ pub fn comparator_array(id: &str) -> BlockArray {
         }],
         entities: vec![],
         source_scope: "struct::comparator".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -563,6 +566,7 @@ pub fn wide_array(len: usize, slots: &[u16]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::wide".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }

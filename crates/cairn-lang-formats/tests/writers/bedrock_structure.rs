@@ -2,7 +2,7 @@
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    BlockArray, BlockEntityData, BlockState, Dims, PALETTE_CAPACITY, Palette, PaletteIndex,
+    AtCell, BlockArray, BlockEntityData, BlockState, Dims, PALETTE_CAPACITY, Palette, PaletteIndex,
 };
 use cairn_lang_core::resolve::DroppedIntent;
 use cairn_lang_formats::bedrock_state::BedrockStateError;
@@ -72,6 +72,7 @@ fn asymmetric_array() -> (BlockArray, PaletteIndex) {
             block_entities: vec![],
             entities: vec![],
             source_scope: "struct::asym".to_owned(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
         planks,
@@ -185,6 +186,7 @@ fn single_stateful_array(state: BlockState) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::stateful".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -486,6 +488,7 @@ fn abstract_palette_entry_fails_loud() {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::abstract".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let err = build(&ba).expect_err("abstract entry");
@@ -570,6 +573,7 @@ fn row_of(states: &[BlockState]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::row".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -755,6 +759,7 @@ fn capacity_blocks_then<const N: usize>(rest: [BlockState; N]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::capacity_blocks".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -916,20 +921,27 @@ fn a_block_entity_is_written_in_block_position_data_under_its_voxels_index() {
 }
 
 #[test]
-fn a_block_entity_without_a_bedrock_form_is_refused() {
-    let mut array = comparator_array("minecraft:powered_comparator");
-    array.block_entities[0].data = BlockEntityData::Fields {
-        id: "minecraft:chest".to_owned(),
-        fields: IndexMap::new(),
-    };
-    match build(&array) {
-        Err(BedrockStructureError::UnmappedBlockEntity { id, pos, known }) => {
-            assert_eq!(
-                (id.as_str(), pos, known.as_str()),
-                ("minecraft:chest", (1, 1, 1), "minecraft:comparator")
-            );
+fn a_block_entity_without_a_bedrock_form_is_refused_at_the_cell_at_names() {
+    for (origin, cell) in [
+        ((0, 0, 0), AtCell { x: 1, y: 1, z: 1 }),
+        ((1, 2, 1), AtCell { x: 0, y: -1, z: 0 }),
+    ] {
+        let mut array = comparator_array("minecraft:powered_comparator");
+        array.at_origin = origin;
+        array.block_entities[0].data = BlockEntityData::Fields {
+            id: "minecraft:chest".to_owned(),
+            fields: IndexMap::new(),
+        };
+        match build(&array) {
+            Err(BedrockStructureError::UnmappedBlockEntity { id, at, known }) => {
+                assert_eq!(
+                    (id.as_str(), at, known.as_str()),
+                    ("minecraft:chest", cell, "minecraft:comparator"),
+                    "{origin:?}",
+                );
+            }
+            other => panic!("expected UnmappedBlockEntity from {origin:?}, got {other:?}"),
         }
-        other => panic!("expected UnmappedBlockEntity, got {other:?}"),
     }
 }
 

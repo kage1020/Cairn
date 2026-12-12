@@ -26,7 +26,7 @@ pub use constraint::{Constraint, Contents, EntityBox, Support, Vertical};
 pub use entity::{
     Billboard, Enchantment, Entity, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
 };
-pub use geometry::{Bbox, MemberGeometry};
+pub use geometry::{AtCell, Bbox, MemberGeometry};
 pub use joins::{Compass, Covers, Face, Faces, JoinKind, Joins};
 pub use lower::{
     BUILTIN_BLOCK_IDS, findings_under_guards, findings_without_target, lower_to_block_array,
@@ -142,6 +142,10 @@ pub struct BlockArray {
     pub entities: Vec<Entity>,
     /// The [`crate::resolve::Resolution`] key this volume was lowered from (`struct::cottage`).
     pub source_scope: String,
+    /// The cell `at=0,0,0` names: in by the largest roof `overhang=` along x and z, and up by the
+    /// `void=` layers a `circuit` line reserves.
+    #[serde(skip)]
+    pub at_origin: (u32, u32, u32),
     /// Per palette slot, the state keys the lowering derived at every cell that holds it, which
     /// no member wrote there (`spec/blockstate` "Connections"); a slot past the end derived none.
     #[serde(skip)]
@@ -337,6 +341,12 @@ impl PaletteIndex {
 }
 
 impl BlockArray {
+    /// `cell` as an `at=` on a line directly in this array's body writes it.
+    #[must_use]
+    pub fn at_cell(&self, (x, y, z): (u32, u32, u32)) -> AtCell {
+        AtCell::from_origin((i64::from(x), i64::from(y), i64::from(z)), self.at_origin)
+    }
+
     /// Put the palette in canonical order and renumber the grid and [`Self::derived`] onto it.
     ///
     /// A voxel outside the palette keeps its index, for [`Self::first_index_outside_palette`].

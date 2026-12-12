@@ -62,8 +62,9 @@ pub fn compile_delay(routed: &ScopedCircuitLayout) -> DelayOutput {
 
 fn buffer_layout(scope: &str, routed: &CircuitLayout) -> Result<CircuitLayout, Diagnostic> {
     let mut layout = routed.clone();
-    let mut grid = Grid::of(&layout)
-        .map_err(|Collision { at }| overlapping(scope, layout.region.span.clone(), at))?;
+    let mut grid = Grid::of(&layout).map_err(|Collision { at }| {
+        overlapping(scope, layout.region.span.clone(), layout.region.at_cell(at))
+    })?;
     let mut ports: HashMap<(usize, usize), u8> = HashMap::new();
     for net in 0..layout.nets.len() {
         loop {

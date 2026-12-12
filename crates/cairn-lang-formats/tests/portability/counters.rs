@@ -160,6 +160,7 @@ fn one_block_array(scope: &str, states: Vec<BlockState>) -> BlockArray {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: scope.to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }

@@ -12,7 +12,7 @@ mod read;
 use std::collections::HashMap;
 
 use cairn_lang_core::block_array::{
-    BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex, SignText,
+    AtCell, BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex, SignText,
 };
 use cairn_lang_core::resolve::DroppedIntent;
 pub use cairn_lang_nbt::Compound;
@@ -118,26 +118,26 @@ pub enum BedrockStructureError {
     },
     /// A block entity Bedrock has no counterpart for in this writer.
     #[error(
-        "block entity `{id}` at {pos:?} has no Bedrock form this writer knows; it writes `{known}` \
+        "block entity `{id}` at {at} has no Bedrock form this writer knows; it writes `{known}` \
          only. Fix: compile with `--edition java`"
     )]
     UnmappedBlockEntity {
         /// The block entity's id.
         id: String,
-        /// Its voxel.
-        pos: (u32, u32, u32),
+        /// Its cell.
+        at: AtCell,
         /// The ids it maps, comma-joined.
         known: String,
     },
     /// A sign's text the NBT encoder cannot write.
     #[error(
-        "the sign at {pos:?} has the text `{}`, which cannot be written as NBT: {source}. Fix: \
+        "the sign at {at} has the text `{}`, which cannot be written as NBT: {source}. Fix: \
          shorten the sign's text",
         excerpt(text)
     )]
     UnencodableSignText {
-        /// The sign's voxel.
-        pos: (u32, u32, u32),
+        /// The sign's cell.
+        at: AtCell,
         /// The face's text, its lines joined by newlines.
         text: String,
         /// The encoder's refusal.
@@ -160,38 +160,38 @@ pub enum BedrockStructureError {
     /// An entity the Bedrock pack lists as lacking, as a display, reachable only through the
     /// public fields, since lowering refuses one for a Bedrock target.
     #[error(
-        "the `{id}` at {pos:?} is an entity Bedrock does not have. Fix: compile with \
+        "the `{id}` at {at} is an entity Bedrock does not have. Fix: compile with \
          `--edition java`, or build it of what Bedrock has"
     )]
     UnmappedEntity {
         /// The entity's id.
         id: String,
         /// Its cell.
-        pos: (u32, u32, u32),
+        at: AtCell,
     },
     /// A painting no table spells for Bedrock, whose `Motive` names its painting in a spelling of
     /// its own, reachable only through the public fields, since every Bedrock pack ships a table.
     #[error(
-        "the painting at {pos:?} names `{variant}`, which no painting table spells as Bedrock \
+        "the painting at {at} names `{variant}`, which no painting table spells as Bedrock \
          saves it. Fix: build with a registry pack whose `paintings` table has it"
     )]
     UnspelledPainting {
         /// Its cell.
-        pos: (u32, u32, u32),
+        at: AtCell,
         /// The variant its line names.
         variant: String,
     },
     /// An item frame whose cell holds a block or another frame, where Bedrock builds the frame as
     /// a block.
     #[error(
-        "the `{id}` at {pos:?} hangs in a cell that holds `{block}`, and Bedrock builds an item \
+        "the `{id}` at {at} hangs in a cell that holds `{block}`, and Bedrock builds an item \
          frame as a block of its cell. Fix: move the frame, or the block, to a cell of its own"
     )]
     FrameCellTaken {
         /// The frame's entity id.
         id: String,
         /// Its cell.
-        pos: (u32, u32, u32),
+        at: AtCell,
         /// The block the cell holds, or the entity id of the frame that hangs there first.
         block: String,
     },
@@ -205,7 +205,7 @@ pub enum BedrockStructureError {
     },
     /// An enchantment Bedrock saves by a number this writer does not know.
     #[error(
-        "the `{holder}` at {pos:?} holds or trades an item enchanted with `{id}`, which has no \
+        "the `{holder}` at {at} holds or trades an item enchanted with `{id}`, which has no \
          Bedrock number this writer knows; it writes {known}. Fix: compile with `--edition java`, \
          or write another enchantment"
     )]
@@ -213,7 +213,7 @@ pub enum BedrockStructureError {
         /// The id of the entity that holds or trades the item.
         holder: String,
         /// The entity's cell.
-        pos: (u32, u32, u32),
+        at: AtCell,
         /// The enchantment's id.
         id: String,
         /// The enchantments it maps, comma-joined.
@@ -221,7 +221,7 @@ pub enum BedrockStructureError {
     },
     /// A string of an entity, or one its `nbt=` writes, the NBT encoder cannot write.
     #[error(
-        "the `{id}` at {pos:?} holds the string `{}`, which cannot be written as NBT: {source}. \
+        "the `{id}` at {at} holds the string `{}`, which cannot be written as NBT: {source}. \
          Fix: shorten that string",
         excerpt(text)
     )]
@@ -229,17 +229,17 @@ pub enum BedrockStructureError {
         /// The entity's id.
         id: String,
         /// The entity's cell.
-        pos: (u32, u32, u32),
+        at: AtCell,
         /// The string.
         text: String,
         /// The encoder's refusal.
         source: NbtIoError,
     },
     /// An `nbt={...}` compound the lexer would refuse, reachable only through the public fields.
-    #[error("the `nbt=` compound at {pos:?}, `{text}`, is not one an `nbt=` value holds")]
+    #[error("the `nbt=` compound at {at}, `{text}`, is not one an `nbt=` value holds")]
     MalformedNbt {
         /// The cell of the entity or block entity it fills.
-        pos: (u32, u32, u32),
+        at: AtCell,
         /// The compound's text.
         text: String,
     },
@@ -389,7 +389,7 @@ pub fn prepare_mcstructure<'a>(
         slots.push(palette.slot(compound)?);
         waterlogged.push(translated.waterlogged);
     }
-    let (hung, entities) = entities::bedrock_entities(&block_array.entities)?;
+    let (hung, entities) = entities::bedrock_entities(block_array)?;
     if !fits_list_limit(entities.len()) {
         return Err(BedrockStructureError::ListTooLong {
             list: "entities",
@@ -485,7 +485,7 @@ fn hang_frames(
         if let Some(block) = holder {
             return Err(BedrockStructureError::FrameCellTaken {
                 id: frame.entity,
-                pos: frame.pos,
+                at: block_array.at_cell(frame.pos),
                 block,
             });
         }
@@ -526,7 +526,7 @@ fn position_data(
     };
     let mut data = Compound::new();
     for entity in &block_array.block_entities {
-        let nbt = member_entity(&entity.data, entity.pos)?;
+        let nbt = member_entity(&entity.data, block_array.at_cell(entity.pos))?;
         data.insert(index(entity.pos).to_string(), placed(nbt, entity.pos)?);
     }
     for (pos, nbt) in frames {
@@ -624,18 +624,15 @@ fn take_written(data: &mut Compound, key: &str) -> Option<Compound> {
     }
 }
 
-/// One of the IR's block entities as Bedrock saves it, without its position.
-fn member_entity(
-    data: &BlockEntityData,
-    pos: (u32, u32, u32),
-) -> Result<Compound, BedrockStructureError> {
+/// One of the IR's block entities, at `at`, as Bedrock saves it, without its position.
+fn member_entity(data: &BlockEntityData, at: AtCell) -> Result<Compound, BedrockStructureError> {
     let mut nbt = Compound::new();
     match data {
         BlockEntityData::Fields { id: java, fields } => {
             let Some(&(_, id)) = BLOCK_ENTITY_IDS.iter().find(|(known, _)| known == java) else {
                 return Err(BedrockStructureError::UnmappedBlockEntity {
                     id: java.clone(),
-                    pos,
+                    at,
                     known: BLOCK_ENTITY_IDS.map(|(known, _)| known).join(", "),
                 });
             };
@@ -646,8 +643,8 @@ fn member_entity(
         }
         BlockEntityData::Sign { front, back } => {
             nbt.insert("id", Tag::String("Sign".to_owned()));
-            nbt.insert("FrontText", Tag::Compound(sign_face(front, pos)?));
-            nbt.insert("BackText", Tag::Compound(sign_face(back, pos)?));
+            nbt.insert("FrontText", Tag::Compound(sign_face(front, at)?));
+            nbt.insert("BackText", Tag::Compound(sign_face(back, at)?));
             nbt.insert("IsWaxed", Tag::Byte(0));
         }
         BlockEntityData::Bed { color } => {
@@ -665,13 +662,13 @@ fn member_entity(
         }
         BlockEntityData::Nbt { compound } => {
             nbt = compound_of(compound).ok_or_else(|| BedrockStructureError::MalformedNbt {
-                pos,
+                at,
                 text: compound.clone(),
             })?;
             if let Some((text, source)) = first_unencodable(&nbt, check_bedrock_string) {
                 return Err(BedrockStructureError::UnencodableEntity {
                     id: "raw_block".to_owned(),
-                    pos,
+                    at,
                     text,
                     source,
                 });
@@ -681,11 +678,12 @@ fn member_entity(
     Ok(nbt)
 }
 
-/// One face of a sign as Bedrock saves it: its lines as one text, black and glowing or not.
-fn sign_face(text: &SignText, pos: (u32, u32, u32)) -> Result<Compound, BedrockStructureError> {
+/// One face of the sign at `at` as Bedrock saves it: its lines as one text, black and glowing or
+/// not.
+fn sign_face(text: &SignText, at: AtCell) -> Result<Compound, BedrockStructureError> {
     let joined = text.lines().join("\n");
     check_bedrock_string(&joined).map_err(|source| BedrockStructureError::UnencodableSignText {
-        pos,
+        at,
         text: joined.clone(),
         source,
     })?;

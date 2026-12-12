@@ -15,7 +15,9 @@ use cairn_lang_formats::schem::{prepare_schem, schem_files};
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{NbtIoError, read_bedrock_uncompressed, read_java_gzip};
 
-use crate::common::{lower_source, position_data, snbt, states_for, written_palette};
+use crate::common::{
+    compile_source, example_source, lower_source, position_data, snbt, states_for, written_palette,
+};
 
 /// A 5x5 room with a sign on the inside of its front wall at (2, 1, 3) and a blue bed against its
 /// back wall, its head at (2, 1, 1) and its foot at (2, 1, 2).
@@ -405,32 +407,90 @@ fn sign_text_outside_ascii_reads_back_from_both_writers_as_it_was_built() {
 }
 
 #[test]
-fn sign_text_longer_than_an_nbt_string_holds_is_refused_by_both_writers_with_its_fix() {
+fn sign_text_longer_than_an_nbt_string_holds_is_refused_by_both_writers_at_the_cell_at_names() {
     let back = "a".repeat(usize::from(u16::MAX) + 1);
-    let source = ROOM.replace(r#"back="Closed""#, &format!("back={back:?}"));
+    let room = ROOM.replace(r#"back="Closed""#, &format!("back={back:?}"));
+    let roofed = format!("{room}  roof kind=gable mat_slot=roof overhang=1\n").replace(
+        "slot sheet -> @bed.blue",
+        "slot sheet -> @bed.blue\n  slot roof -> @roof.dark_wood",
+    );
     let shown = "a".repeat(32);
-    let java = lowered(&source, Edition::Java, "26.3");
+    for (label, source) in [("flat", room), ("roofed", roofed)] {
+        let java = lowered(&source, Edition::Java, "26.3");
+        let target = resolve_java_target("26.3").expect("a shipped target");
+        match build_structure_tag(&java, &target) {
+            Err(err @ JavaStructureError::UnencodableSignText { .. }) => assert_eq!(
+                err.to_string(),
+                format!(
+                    "the sign at 2,1,3 has the line `{shown}…`, which cannot be written as NBT: \
+                     nbt: the string takes 65536 bytes of Modified UTF-8, past the 65535 an NBT \
+                     string holds. Fix: shorten the sign's text"
+                ),
+                "{label}",
+            ),
+            other => panic!("expected UnencodableSignText, got {other:?}"),
+        }
+        let bedrock = lowered(&source, Edition::Bedrock, "1.21.60");
+        let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+        match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
+            Err(err @ BedrockStructureError::UnencodableSignText { .. }) => assert_eq!(
+                err.to_string(),
+                format!(
+                    "the sign at 2,1,3 has the text `{shown}…`, which cannot be written as NBT: \
+                     nbt: the string takes 65536 bytes of UTF-8, past the 65535 an NBT string \
+                     holds. Fix: shorten the sign's text"
+                ),
+                "{label}",
+            ),
+            other => panic!("expected UnencodableSignText, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_sign_over_a_circuit_is_refused_at_the_cell_at_names() {
+    let back = "a".repeat(usize::from(u16::MAX) + 1);
+    let source = example_source("redstone-door.crn").replace(
+        "  circuit region=floor void=3\n",
+        &format!(
+            "  sign at=inside.back offset=3 y=1 back={back:?}\n  circuit region=floor void=3\n"
+        ),
+    );
+    let shown = "a".repeat(32);
+    let built = |edition, mc_version| {
+        let mut ir = compile_source(&source, edition, mc_version)
+            .unwrap_or_else(|codes| panic!("the gatehouse builds: {codes:?}"));
+        let gatehouse = ir
+            .structures
+            .swap_remove("struct::gatehouse")
+            .expect("struct gatehouse");
+        assert_eq!(gatehouse.at_origin, (1, 3, 1), "{edition:?}");
+        gatehouse
+    };
     let target = resolve_java_target("26.3").expect("a shipped target");
-    match build_structure_tag(&java, &target) {
+    match build_structure_tag(&built(Edition::Java, "26.3"), &target) {
         Err(err @ JavaStructureError::UnencodableSignText { .. }) => assert_eq!(
             err.to_string(),
             format!(
-                "the sign at (2, 1, 3) has the line `{shown}…`, which cannot be written as NBT: \
-                 nbt: the string takes 65536 bytes of Modified UTF-8, past the 65535 an NBT \
-                 string holds. Fix: shorten the sign's text"
+                "the sign at 3,1,1 has the line `{shown}…`, which cannot be written as NBT: nbt: \
+                 the string takes 65536 bytes of Modified UTF-8, past the 65535 an NBT string \
+                 holds. Fix: shorten the sign's text"
             ),
         ),
         other => panic!("expected UnencodableSignText, got {other:?}"),
     }
-    let bedrock = lowered(&source, Edition::Bedrock, "1.21.60");
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
-    match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
+    match build_mcstructure_tag(
+        &built(Edition::Bedrock, "1.21.60"),
+        &target,
+        &states_for(&target),
+    ) {
         Err(err @ BedrockStructureError::UnencodableSignText { .. }) => assert_eq!(
             err.to_string(),
             format!(
-                "the sign at (2, 1, 3) has the text `{shown}…`, which cannot be written as NBT: \
-                 nbt: the string takes 65536 bytes of UTF-8, past the 65535 an NBT string holds. \
-                 Fix: shorten the sign's text"
+                "the sign at 3,1,1 has the text `{shown}…`, which cannot be written as NBT: nbt: \
+                 the string takes 65536 bytes of UTF-8, past the 65535 an NBT string holds. Fix: \
+                 shorten the sign's text"
             ),
         ),
         other => panic!("expected UnencodableSignText, got {other:?}"),
@@ -455,7 +515,7 @@ fn a_line_saved_as_a_json_string_is_measured_with_its_quotes() {
         Err(err @ JavaStructureError::UnencodableSignText { .. }) => assert_eq!(
             err.to_string(),
             format!(
-                "the sign at (2, 1, 3) has the line `{}…`, saved as a JSON string with its \
+                "the sign at 2,1,3 has the line `{}…`, saved as a JSON string with its \
                  quotes and escapes, which cannot be written as NBT: nbt: the string takes 65537 \
                  bytes of Modified UTF-8, past the 65535 an NBT string holds. Fix: shorten the \
                  sign's text",

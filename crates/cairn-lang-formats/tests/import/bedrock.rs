@@ -52,6 +52,7 @@ fn array(name: &str, dims: Dims, cells: &[&str]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }

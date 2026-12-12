@@ -62,7 +62,11 @@ fn route_layout(scope: &str, placed: &CircuitLayout) -> Result<CircuitLayout, Di
         Ok(routed) => return Ok(routed),
         Err(Unrouted::Net(net)) => net,
         Err(Unrouted::Overlap(Collision { at })) => {
-            return Err(overlapping(scope, placed.region.span.clone(), at));
+            return Err(overlapping(
+                scope,
+                placed.region.span.clone(),
+                placed.region.at_cell(at),
+            ));
         }
     };
     for margin in MARGINS
@@ -77,7 +81,11 @@ fn route_layout(scope: &str, placed: &CircuitLayout) -> Result<CircuitLayout, Di
             Ok(routed) => return Ok(routed),
             Err(Unrouted::Net(net)) => failed = net,
             Err(Unrouted::Overlap(Collision { at })) => {
-                return Err(overlapping(scope, placed.region.span.clone(), at));
+                return Err(overlapping(
+                    scope,
+                    placed.region.span.clone(),
+                    placed.region.at_cell(at),
+                ));
             }
         }
     }

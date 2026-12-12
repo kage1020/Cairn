@@ -25,7 +25,7 @@ use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::cell_box::Cell;
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
 use super::connections::derive_connections;
-use super::constraints::{Built, Grid, PlacedEntity, constraint_findings, entity_findings};
+use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
 use super::diag::{VoxelSource, diag_no_theme_bound_generic};
 use super::door::{doors_holding, hang_doors};
 use super::fill::pour_fluids;
@@ -76,9 +76,6 @@ pub(super) struct LoweredBody {
     pub(super) cut: HashSet<Span>,
     /// Whether the constraint checks judged the body.
     pub(super) judged: bool,
-    /// How many cells the array reaches past each side of the `size=` footprint along x and z, the
-    /// largest roof `overhang=`.
-    pub(super) overhang: u32,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
@@ -172,19 +169,14 @@ pub(super) fn lower_body_to_block_array<'a>(
         body.scope_label,
     );
 
-    let mut array = finished_array(dims, palette, voxels, body.source_scope, &derived);
+    let mut array = finished_array(dims, palette, voxels, body.source_scope, overhang, &derived);
     array.block_entities = canvas.block_entities();
-    let grid = Grid {
-        array: &array,
-        overhang,
-    };
-    let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
+    let placed = kept_entities(&canvas, &flattened, &array, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
     let built = Built {
         members: &members,
         array: &array,
-        overhang,
     };
     let judged = target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
 
@@ -194,23 +186,22 @@ pub(super) fn lower_body_to_block_array<'a>(
         walls: ctx.wall_column,
         cut,
         judged,
-        overhang,
     })
 }
 
 /// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
-/// cells of `grid`, where the body's findings start at `raised`.
+/// cells of `array`, where the body's findings start at `raised`.
 fn kept_entities(
     canvas: &Canvas,
     flattened: &[(u32, &Member)],
-    grid: &Grid<'_>,
+    array: &BlockArray,
     bodies: BodyInputs<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<(u32, Entity)> {
     let mut placed = canvas.entities();
     if bodies.edition == Some(Edition::Bedrock) {
-        refuse_taken_frame_cells(flattened, canvas, grid, &mut placed, raised, diagnostics);
+        refuse_taken_frame_cells(flattened, canvas, array, &mut placed, raised, diagnostics);
     }
     placed
 }
@@ -378,12 +369,14 @@ fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
 }
 
 /// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
-/// `derived` set at its cells.
+/// `derived` set at its cells and `at=0,0,0` naming the footprint corner `overhang` cells in along
+/// x and z.
 fn finished_array(
     dims: Dims,
     palette: Palette,
     voxels: Vec<PaletteIndex>,
     source_scope: String,
+    overhang: u32,
     derived: &HashMap<Cell, Vec<String>>,
 ) -> BlockArray {
     let mut array = BlockArray {
@@ -393,6 +386,7 @@ fn finished_array(
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope,
+        at_origin: (overhang, 0, overhang),
         derived: Vec::new(),
     };
     // After the prune, so dropped entries are not sorted and the grid is renumbered once.

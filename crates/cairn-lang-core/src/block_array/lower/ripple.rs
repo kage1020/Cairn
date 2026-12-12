@@ -10,25 +10,19 @@ use crate::error::Span;
 use crate::intent::{EditIr, IntentModule, Member};
 
 use super::super::material::is_stand_in;
-use super::super::{BlockArrayIr, BlockState, ResolvedMember};
-use super::constraints::at_text;
+use super::super::{AtCell, BlockArrayIr, BlockState, ResolvedMember};
 
 /// A cell, `(x, y, z)`, in the edited build's coordinates.
 type Cell = (i64, i64, i64);
 
 /// One finding per structure for each member no edit selected whose cells resolve differently in
 /// `edited` than in `written`, `as_written` built without its edits, naming the first such cell
-/// in block-array order as an `at=` writes it, by the overhang `overhangs` holds for the body.
-///
-/// # Panics
-///
-/// When `overhangs` holds no overhang for a body `edited` holds members of.
+/// in block-array order as an `at=` writes it.
 pub(super) fn edit_ripples(
     edits: &[EditIr],
     as_written: &IntentModule,
     edited: &BlockArrayIr,
     written: &BlockArrayIr,
-    overhangs: &IndexMap<String, u32>,
 ) -> Vec<Diagnostic> {
     let bodies = body_lines(as_written);
     let selected = selected_lines(edits, as_written);
@@ -41,7 +35,6 @@ pub(super) fn edit_ripples(
         ) else {
             continue;
         };
-        let overhang = overhangs[key];
         // An `overhang=` an edit changes widens the box on each side alike.
         let shift = (
             (i64::from(after_array.dims.x) - i64::from(before_array.dims.x)) / 2,
@@ -86,7 +79,7 @@ pub(super) fn edit_ripples(
                 .collect();
             if let Some(first) = changed.first() {
                 let first = Changed {
-                    at: at_text(first.0, overhang),
+                    at: AtCell::from_origin(first.0, after_array.at_origin),
                     was: first.1,
                     is: first.2,
                 };
@@ -184,7 +177,7 @@ fn state_text(state: Option<&BlockState>) -> String {
 
 /// The first cell a ripple changed, as an `at=` names it, and what it holds in either build.
 struct Changed<'a> {
-    at: String,
+    at: AtCell,
     was: Option<&'a BlockState>,
     is: Option<&'a BlockState>,
 }

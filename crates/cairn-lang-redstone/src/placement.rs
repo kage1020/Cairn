@@ -127,7 +127,7 @@ pub fn compile_placement(
                 extend_unique(&mut out.diagnostics, vec![too_large(&scope, region)]);
                 continue;
             }
-            let region = Reservation::new(region, array.dims.x, array.dims.z);
+            let region = Reservation::new(region, array);
             let (coupled, findings) = coupling::couple(
                 ir,
                 members,
