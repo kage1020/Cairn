@@ -154,14 +154,15 @@ fn sources(
 }
 
 /// The dust from `at` back to what last restored the signal `reach` carries, or to the part
-/// driving the net, nearest first.
+/// driving the net, nearest first. A repeater only another source group powers restores nothing
+/// here, so the way runs on through it.
 fn way_back(graph: &NetGraph, reach: &Reach, at: Voxel) -> Vec<Voxel> {
     let mut way = vec![at];
     let mut cursor = at;
     while let Some(&from) = reach.came.get(&cursor) {
         way.push(from);
         cursor = from;
-        if graph.restorers.contains(&from) {
+        if graph.restores(reach, from) {
             break;
         }
     }
@@ -193,8 +194,8 @@ pub(crate) struct NetGraph {
     links: HashMap<Voxel, Vec<Voxel>>,
     /// The net's repeaters, by the dust each reads: its voxel and the dust it drives.
     buffers: HashMap<Voxel, Vec<(Voxel, Voxel)>>,
-    /// The voxels a repeater drives.
-    restorers: HashSet<Voxel>,
+    /// The voxels a repeater drives, each with the dust every repeater driving it reads.
+    restorers: HashMap<Voxel, Vec<Voxel>>,
     /// The wire's own dust, where a repeater may go.
     wire: HashSet<Voxel>,
 }
@@ -242,12 +243,12 @@ impl NetGraph {
             links.insert(at, joined);
         }
         let mut buffers: HashMap<Voxel, Vec<(Voxel, Voxel)>> = HashMap::new();
-        let mut restorers = HashSet::new();
+        let mut restorers: HashMap<Voxel, Vec<Voxel>> = HashMap::new();
         for buffer in &layout.nets[net].wire.buffers {
             let rear = buffer.at.step(buffer.facing.opposite());
             let front = buffer.at.step(buffer.facing);
             buffers.entry(rear).or_default().push((buffer.at, front));
-            restorers.insert(front);
+            restorers.entry(front).or_default().push(rear);
         }
         let wire = layout.nets[net]
             .wire
@@ -266,6 +267,15 @@ impl NetGraph {
 
     fn links_of(&self, at: Voxel) -> usize {
         self.links.get(&at).map_or(0, Vec::len)
+    }
+
+    /// Whether a repeater the signal `reach` carries powers drives `at`, restoring it there.
+    fn restores(&self, reach: &Reach, at: Voxel) -> bool {
+        self.restorers.get(&at).is_some_and(|rears| {
+            rears
+                .iter()
+                .any(|rear| reach.power.get(rear).is_some_and(|level| *level >= 1))
+        })
     }
 
     /// Each repeater reading the dust at `at`, with the dust it drives.
@@ -389,7 +399,7 @@ impl Shortfall {
             reads: way.first().map_or(0, strength),
             leaves: way.last().map_or(0, strength),
             blocks: u32::try_from(way.len()).unwrap_or(u32::MAX),
-            buffered: way.last().is_some_and(|at| graph.restorers.contains(at)),
+            buffered: way.last().is_some_and(|at| graph.restores(reach, *at)),
         }
     }
 }
