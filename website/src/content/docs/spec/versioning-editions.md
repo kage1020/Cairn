@@ -569,10 +569,12 @@ other end of the `place use=` that inherited it.
 ### The declared floor is enforced
 
 A module's floors compose by intersection. `cairn compile --target` is held to every `@requires`
-line that applies to the build, and a target below any of them is `E_VERSION_CAP`. The refusal comes
-before any artifact is prepared, so a refused build leaves no structure file and no lock. That
-ordering matters: a lock records what was verified, and it must never say `verified: true` for a
-target the source itself rules out.
+line that applies to the build, and a target below any of them is `E_VERSION_CAP`. The refusal names
+the first floor in source order that the target is below. When no supported target meets every
+floor, it names the first floor no supported target meets instead, since lowering any other would
+leave the build refused. The refusal comes before any artifact is prepared, so a refused build
+leaves no structure file and no lock. That ordering matters: a lock records what was verified, and
+it must never say `verified: true` for a target the source itself rules out.
 
 A target below a floor usually also lacks a block the file uses, since a block introduced after the
 target is the common reason to declare one. So `cairn compile` pins no version for a target the
