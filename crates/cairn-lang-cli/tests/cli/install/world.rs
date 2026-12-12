@@ -5,6 +5,17 @@ use std::path::Path;
 
 use crate::install::{Saves, bedrock_level_dat, java_level_dat};
 
+/// `path` as the `--world` argument a note quotes it as on this platform, for a path holding a
+/// character a shell reads.
+fn quoted_world(path: &Path) -> String {
+    let shown = path.display();
+    if cfg!(windows) {
+        format!("\"{shown}\"")
+    } else {
+        format!("'{shown}'")
+    }
+}
+
 /// The note and fix of a `level.dat` that does not decode.
 const RESTORE: &str = "  note: a Java world's `level.dat` is gzip NBT, and the save before the \
      last is kept beside it as `level.dat_old`\n  fix: restore `level.dat` from `level.dat_old`, \
@@ -24,8 +35,8 @@ fn a_folder_of_worlds_names_the_ones_inside_it() {
         format!(
             "error[E_WORLD_UNREADABLE]: `saves` holds no `level.dat`, so it is no world's \
              folder\n  note: it holds the worlds `New World`, `Second`\n  fix: name the world's \
-             own folder, as `--world \"{}\"`\n",
-            Path::new("saves").join("New World").display(),
+             own folder, as `--world {}`\n",
+            quoted_world(&Path::new("saves").join("New World")),
         )
     );
 }
@@ -42,9 +53,51 @@ fn a_misspelled_world_is_matched_to_the_one_beside_it() {
         run.stderr,
         format!(
             "error[E_WORLD_UNREADABLE]: `saves/New Wrld` holds no `level.dat`, so it is no \
-             world's folder\n  note: did you mean `--world \"{}\"`?\n  fix: name the folder that \
+             world's folder\n  note: did you mean `--world {}`?\n  fix: name the folder that \
              holds the world's `level.dat`\n",
-            Path::new("saves").join("New World").display(),
+            quoted_world(&Path::new("saves").join("New World")),
+        )
+    );
+}
+
+#[test]
+fn a_world_beside_is_suggested_as_the_argument_a_shell_reads_back_as_its_folder() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    saves.java_world("My $HOME World", 3700, "1.20.4");
+    let run = saves.install(&[&structure, "--world", "saves/My $HOME Wrld"]);
+    assert_eq!(run.code, Some(2));
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error[E_WORLD_UNREADABLE]: `saves/My $HOME Wrld` holds no `level.dat`, so it is no \
+             world's folder\n  note: did you mean `--world {}`?\n  fix: name the folder that \
+             holds the world's `level.dat`\n",
+            quoted_world(&Path::new("saves").join("My $HOME World")),
+        )
+    );
+}
+
+#[test]
+fn a_world_path_holding_a_backtick_is_quoted_so_no_quote_ends_early() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    saves.java_world("a `b", 3700, "1.20.4");
+    let run = saves.install(&[&structure, "--world", "saves/a `c"]);
+    assert_eq!(run.code, Some(2));
+    let argument = format!("--world {}", quoted_world(&Path::new("saves").join("a `b")));
+    // On Windows the argument holds both quotes, so the note gives it bare.
+    let suggestion = if cfg!(windows) {
+        argument
+    } else {
+        format!("\"{argument}\"")
+    };
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error[E_WORLD_UNREADABLE]: \"saves/a `c\" holds no `level.dat`, so it is no world's \
+             folder\n  note: did you mean {suggestion}?\n  fix: name the folder that holds the \
+             world's `level.dat`\n",
         )
     );
 }

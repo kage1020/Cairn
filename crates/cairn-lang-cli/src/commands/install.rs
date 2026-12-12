@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::suggest::{candidate_list, did_you_mean, nearest_match};
+use cairn_lang_core::suggest::{candidate_list, code_span, did_you_mean, nearest_match};
 use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use cairn_lang_formats::world::{
@@ -590,16 +590,14 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
 }
 
 fn report_world(world: &Path, err: &LevelDatError) {
-    let shown = world.display();
+    let shown = code_span(&world.display().to_string());
     match err {
         LevelDatError::Bedrock { last_opened_with } => {
             let last_opened = last_opened_with
                 .as_ref()
                 .map(|release| format!(", last opened with {release}"))
                 .unwrap_or_default();
-            errln!(
-                "error[E_INSTALL_EDITION_UNSUPPORTED]: `{shown}` is a Bedrock world{last_opened}"
-            );
+            errln!("error[E_INSTALL_EDITION_UNSUPPORTED]: {shown} is a Bedrock world{last_opened}");
             errln!(
                 "  note: `cairn install` installs into Java worlds; a Bedrock world keeps the \
                  structures it saves in its database, and loads none from files in its folder"
@@ -610,11 +608,11 @@ fn report_world(world: &Path, err: &LevelDatError) {
             );
         }
         LevelDatError::Missing => {
-            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}, so it is no world's folder");
+            errln!("error[E_WORLD_UNREADABLE]: {shown} {err}, so it is no world's folder");
             report_worlds_near(world);
         }
         LevelDatError::NotGzip | LevelDatError::Nbt(_) => {
-            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!("error[E_WORLD_UNREADABLE]: {shown} {err}");
             errln!(
                 "  note: a Java world's `level.dat` is gzip NBT, and the save before the last is \
                  kept beside it as `level.dat_old`"
@@ -622,19 +620,19 @@ fn report_world(world: &Path, err: &LevelDatError) {
             errln!("  fix: restore `level.dat` from `level.dat_old`, then install again");
         }
         LevelDatError::NoDataVersion => {
-            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!("error[E_WORLD_UNREADABLE]: {shown} {err}");
             errln!("  note: a world last saved before 1.9 records none");
             errln!("  fix: open the world in a current release and save it, then install again");
         }
         LevelDatError::Io(_) => {
-            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!("error[E_WORLD_UNREADABLE]: {shown} {err}");
             errln!(
-                "  fix: make `{}` readable, then install again",
-                world.join(LEVEL_DAT).display(),
+                "  fix: make {} readable, then install again",
+                code_span(&world.join(LEVEL_DAT).display().to_string()),
             );
         }
         _ => {
-            errln!("error[E_WORLD_UNREADABLE]: `{shown}` {err}");
+            errln!("error[E_WORLD_UNREADABLE]: {shown} {err}");
             errln!("  fix: name the folder of a world a Java release saved");
         }
     }
@@ -647,8 +645,8 @@ fn report_worlds_near(world: &Path) {
     if let Some(first) = inside.first() {
         errln!("  note: it holds the worlds {}", candidate_list(&inside));
         errln!(
-            "  fix: name the world's own folder, as `--world {}`",
-            quoted(&world.join(first)),
+            "  fix: name the world's own folder, as {}",
+            code_span(&format!("--world {}", shell_argument(&world.join(first)))),
         );
         return;
     }
@@ -667,7 +665,7 @@ fn report_worlds_near(world: &Path) {
     {
         Some(near) => errln!(
             "  note: {}",
-            did_you_mean(&format!("--world {}", quoted(&parent.join(near))))
+            did_you_mean(&format!("--world {}", shell_argument(&parent.join(near))))
         ),
         None => errln!(
             "  note: a world's folder, inside the game's `saves` folder, holds its `level.dat`"
@@ -676,13 +674,27 @@ fn report_worlds_near(world: &Path) {
     errln!("  fix: name the folder that holds the world's `level.dat`");
 }
 
-/// `path` as a shell takes it in one argument: in double quotes when it holds whitespace.
-fn quoted(path: &Path) -> String {
-    let shown = path.display().to_string();
-    if shown.contains(char::is_whitespace) {
-        format!("\"{shown}\"")
+/// `path` as one argument the shell running `cairn` reads back as `path`.
+fn shell_argument(path: &Path) -> String {
+    shell_word(&path.display().to_string(), cfg!(windows))
+}
+
+/// `text` as one shell word: bare when every character is one no shell reads, otherwise in the
+/// quotes PowerShell and `cmd` share on Windows, and in POSIX single quotes elsewhere.
+fn shell_word(text: &str, windows: bool) -> String {
+    let plain = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
+    if windows {
+        // PowerShell still expands `$` inside them and `cmd` `%`; no quoting both read alike
+        // keeps either literal, and a Windows file name cannot hold `"`.
+        if !text.is_empty() && text.chars().all(|c| plain(c) || matches!(c, '\\' | ':')) {
+            text.to_owned()
+        } else {
+            format!("\"{text}\"")
+        }
+    } else if !text.is_empty() && text.chars().all(plain) {
+        text.to_owned()
     } else {
-        shown
+        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }
 
@@ -828,6 +840,47 @@ fn suggested(part: IdPart, value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_no_shell_reads_is_given_bare() {
+        for windows in [false, true] {
+            assert_eq!(
+                shell_word("saves/New_World-2.1", windows),
+                "saves/New_World-2.1"
+            );
+            assert_eq!(shell_word("saves/ワールド", windows), "saves/ワールド");
+        }
+        assert_eq!(shell_word(r"C:\saves\World", true), r"C:\saves\World");
+    }
+
+    #[test]
+    fn a_word_a_posix_shell_would_read_is_single_quoted() {
+        for (text, word) in [
+            ("saves/New World", "'saves/New World'"),
+            ("saves/My $HOME World", "'saves/My $HOME World'"),
+            ("saves/a `b", "'saves/a `b'"),
+            (r"saves/a\b", r"'saves/a\b'"),
+            ("saves/it's", r"'saves/it'\''s'"),
+            ("~/saves", "'~/saves'"),
+            (r"C:\saves", r"'C:\saves'"),
+            ("", "''"),
+        ] {
+            assert_eq!(shell_word(text, false), word, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_word_powershell_or_cmd_would_read_is_double_quoted() {
+        for (text, word) in [
+            (r"saves\New World", r#""saves\New World""#),
+            (r"saves\a `b", r#""saves\a `b""#),
+            (r"saves\it's", r#""saves\it's""#),
+            (r"saves\a&b", r#""saves\a&b""#),
+            ("", r#""""#),
+        ] {
+            assert_eq!(shell_word(text, true), word, "{text}");
+        }
+    }
 
     #[test]
     fn a_failed_write_removes_the_folders_it_made() {

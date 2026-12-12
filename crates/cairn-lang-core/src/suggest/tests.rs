@@ -281,3 +281,19 @@ fn a_suggestion_is_a_code_span_unless_it_holds_a_backtick() {
         "did you mean \"The `verified target` row\"?",
     );
 }
+
+#[test]
+fn a_suggestion_holding_both_quotes_is_given_as_it_is() {
+    assert_eq!(
+        did_you_mean(r#"--world "saves\a `b""#),
+        r#"did you mean --world "saves\a `b"?"#,
+    );
+}
+
+#[test]
+fn a_candidate_holding_a_backtick_is_listed_in_double_quotes() {
+    assert_eq!(
+        candidate_list(&["New World".to_owned(), "a `b".to_owned()]),
+        "`New World`, \"a `b\"",
+    );
+}

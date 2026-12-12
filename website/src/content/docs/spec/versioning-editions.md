@@ -1854,10 +1854,14 @@ folder the install may not write; an entry they make but cannot remove again is 
 write that fails once they pass, as on a full disk, is found by the write alone, and is
 `E_WORLD_UNWRITABLE` as well. A world folder with no `level.dat`, or one whose `level.dat` cannot
 be read, does not decode or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is
-no Java structure is `E_STRUCTURE_UNREADABLE`. Every file is checked before any is written, and the
-run reports each refusal it finds. The files are written together, so a run that refuses one
-installs none, and `--dry-run` checks the same, exits as the run would on what the checks find, and
-installs nothing.
+no Java structure is `E_STRUCTURE_UNREADABLE`. For a folder with no `level.dat`, the world the
+refusal offers, the first one inside the folder or the one beside it spelled nearly as it is, is
+written as a `--world` argument the shell reads back as that folder: bare when it holds only
+letters, digits and `/._-` (and `\` and `:` on Windows), and otherwise in single quotes, with each
+`'` written `'\''`, or on Windows in the double quotes PowerShell and `cmd` share. Every file is
+checked before any is written, and the run reports each refusal it finds. The files are written
+together, so a run that refuses one installs none, and `--dry-run` checks the same, exits as the run
+would on what the checks find, and installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures
