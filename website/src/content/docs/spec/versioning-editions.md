@@ -1494,11 +1494,17 @@ break would let the lock add a row of its own and a bidirectional control would 
 row shows. `source_hash` is compared as text, so one spelled in upper case would read as a source
 that changed.
 
-A refusal names the value it refuses by its path in the document, such as `target.data_version` or
-`placements[0].origin[1]`, and the line and column where the value starts. It says what the field
-holds in the terms of this section: an edition is `java` or `bedrock`, a hash is `sha256:` and 64
-lower-case hex digits, a `lock_schema_version` or `data_version` is a whole number, and an `origin`
-or `dims` is three whole numbers, each number with the range it is read in.
+When the reader refuses a document for one of its values, the refusal names that value by its path
+in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and
+column where the value starts. A value under one of YAML's own tags is read as the tag types it, so
+`!!int "5"` is a whole number and `!!str 5` is text, and a tag the value cannot carry, such as
+`!!bool 5`, is refused as YAML refuses it. Any other value of the wrong kind, one under a tag of the
+document's own such as `!foo 5` included, is refused saying what the field holds in the terms of
+this section: an edition is `java` or `bedrock`, a hash `sha256:` followed by 64 lower-case hex
+digits, a `cairn_version` a release, an `mc_version` printable ASCII, a `lock_schema_version` or
+`data_version` a whole number, and an `origin` or `dims` three whole numbers, each number with the
+range it is read in. A hash, which is read as text, is refused for the first thing it breaks: the
+prefix, the count of digits, or the first digit that is not lower-case hex.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 

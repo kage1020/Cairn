@@ -120,7 +120,7 @@ impl<'de> Deserialize<'de> for HashHex {
     }
 }
 
-/// Reads a [`HashHex`], refusing it while `serde_norway` can still name its field and position.
+/// Reads a [`HashHex`] from a string.
 struct HashVisitor;
 
 impl Visitor<'_> for HashVisitor {

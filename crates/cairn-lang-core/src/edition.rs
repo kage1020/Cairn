@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::de::{self, EnumAccess, VariantAccess, Visitor};
+use serde::de::{self, EnumAccess, Unexpected, VariantAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// A Minecraft edition Cairn can target.
@@ -90,7 +90,7 @@ impl<'de> Deserialize<'de> for Edition {
     }
 }
 
-/// Reads an [`Edition`] from its lowercase name, naming both names whatever else it is given.
+/// Reads an [`Edition`] from its lowercase name, plain or as a YAML tag on no value.
 struct EditionVisitor;
 
 impl<'de> Visitor<'de> for EditionVisitor {
@@ -106,9 +106,18 @@ impl<'de> Visitor<'de> for EditionVisitor {
             .map_err(|_| E::unknown_variant(value, &["java", "bedrock"]))
     }
 
+    fn visit_unit<E: de::Error>(self) -> Result<Edition, E> {
+        Err(E::invalid_type(Unexpected::Other("null"), &self))
+    }
+
     fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<Edition, A::Error> {
-        let (edition, variant) = data.variant()?;
-        variant.unit_variant()?;
+        let (edition, variant): (Edition, _) = data.variant()?;
+        variant.unit_variant().map_err(|_: A::Error| {
+            de::Error::invalid_value(
+                Unexpected::Other(&format!("`!{edition}` tagging a value")),
+                &self,
+            )
+        })?;
         Ok(edition)
     }
 }
@@ -172,17 +181,42 @@ mod tests {
             serde_norway::from_str::<Edition>("!bedrock").unwrap(),
             Edition::Bedrock
         );
+        for (yaml, refusal) in [
+            (
+                "1",
+                "invalid type: integer `1`, expected `java` or `bedrock`",
+            ),
+            ("~", "invalid type: null, expected `java` or `bedrock`"),
+            (
+                "!jav",
+                "unknown variant `jav`, expected `java` or `bedrock`",
+            ),
+            (
+                "!java x",
+                "invalid value: `!java` tagging a value, expected `java` or `bedrock`",
+            ),
+            (
+                "!java {}",
+                "invalid value: `!java` tagging a value, expected `java` or `bedrock`",
+            ),
+        ] {
+            assert_eq!(
+                serde_norway::from_str::<Edition>(yaml)
+                    .unwrap_err()
+                    .to_string(),
+                refusal,
+                "{yaml}",
+            );
+        }
+    }
+
+    #[test]
+    fn json_reads_the_name_alone() {
         assert_eq!(
-            serde_norway::from_str::<Edition>("1")
+            serde_json::from_str::<Edition>(r#"{"java": null}"#)
                 .unwrap_err()
                 .to_string(),
-            "invalid type: integer `1`, expected `java` or `bedrock`",
-        );
-        assert_eq!(
-            serde_norway::from_str::<Edition>("!jav")
-                .unwrap_err()
-                .to_string(),
-            "unknown variant `jav`, expected `java` or `bedrock`",
+            "invalid type: map, expected `java` or `bedrock` at line 1 column 1",
         );
     }
 }

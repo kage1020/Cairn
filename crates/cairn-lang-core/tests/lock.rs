@@ -730,12 +730,18 @@ fn a_string_where_a_mapping_goes_is_refused_naming_the_keys_it_should_have() {
 #[test]
 fn a_schema_version_of_0_names_no_revision_and_is_refused() {
     let body = with_field(&body(&lock_for_source()), "lock_schema_version", "0");
+    assert_refused_at(
+        &body,
+        "lock_schema_version",
+        (1, 22),
+        "invalid value: integer `0`, expected a whole `lock_schema_version` from 1 to 4294967295",
+    );
     assert_eq!(
-        LockReading::from_body(&body, SOURCE),
-        invalid(
-            "lockfile YAML: lock_schema_version: invalid value: integer `0`, expected a whole \
-             `lock_schema_version` from 1 to 4294967295 at line 1 column 22"
-        ),
+        serde_norway::from_str::<Lockfile>(&body)
+            .expect_err("the schema refuses 0 without the gate")
+            .to_string(),
+        "lock_schema_version: invalid value: integer `0`, expected a whole `lock_schema_version` \
+         from 1 to 4294967295 at line 1 column 22",
     );
 }
 
@@ -890,11 +896,20 @@ fn with_text(body: &str, from: &str, to: &str) -> String {
     body.replace(from, to)
 }
 
-/// The reading of a lock whose value at `field`, starting at `line` and `column`, is refused.
-fn refused_at(field: &str, (line, column): (usize, usize), refusal: &str) -> LockReading {
-    invalid(&format!(
-        "lockfile YAML: {field}: {refusal} at line {line} column {column}"
-    ))
+/// Asserts that the reading `cairn info` reports and the strict schema both refuse `body` for
+/// `refusal` of its value at `field`, which starts at `line` and `column`.
+fn assert_refused_at(body: &str, field: &str, (line, column): (usize, usize), refusal: &str) {
+    let error = format!("lockfile YAML: {field}: {refusal} at line {line} column {column}");
+    assert_eq!(
+        LockReading::from_body(body, SOURCE),
+        invalid(&error),
+        "reading"
+    );
+    assert_eq!(
+        Lockfile::from_yaml(body).expect_err("refused").to_string(),
+        error,
+        "schema",
+    );
 }
 
 #[test]
@@ -922,11 +937,7 @@ fn a_refused_hash_is_named_by_its_field_and_position() {
                 "invalid type: sequence, expected a hash, `sha256:` and 64 lower-case hex digits",
             ),
         ] {
-            assert_eq!(
-                LockReading::from_body(&with_field(&lock, key, &value), SOURCE),
-                refused_at(field, at, refusal),
-                "{field}: {value}",
-            );
+            assert_refused_at(&with_field(&lock, key, &value), field, at, refusal);
         }
     }
 }
@@ -1001,11 +1012,7 @@ fn a_number_the_lock_cannot_hold_is_refused_saying_what_the_field_holds() {
             format!("invalid value: integer `100000000000000000000`, expected {data_version}"),
         ),
     ] {
-        assert_eq!(
-            LockReading::from_body(&with_field(&lock, key, value), SOURCE),
-            refused_at(field, at, &refusal),
-            "{field}: {value}",
-        );
+        assert_refused_at(&with_field(&lock, key, value), field, at, &refusal);
     }
 }
 
@@ -1067,11 +1074,7 @@ fn an_origin_or_dims_that_is_not_three_whole_numbers_is_refused_at_its_value() {
             "invalid type: null, expected `dims` of three whole numbers".to_owned(),
         ),
     ] {
-        assert_eq!(
-            LockReading::from_body(&with_text(&lock, from, to), SOURCE),
-            refused_at(field, at, &refusal),
-            "{field}: {to}",
-        );
+        assert_refused_at(&with_text(&lock, from, to), field, at, &refusal);
     }
 }
 
@@ -1088,13 +1091,150 @@ fn an_edition_that_is_no_name_is_refused_naming_both_editions() {
             "{java: 1}",
             "invalid type: map, expected `java` or `bedrock`",
         ),
+        ("~", "invalid type: null, expected `java` or `bedrock`"),
+        (
+            "!java x",
+            "invalid value: `!java` tagging a value, expected `java` or `bedrock`",
+        ),
     ] {
-        assert_eq!(
-            LockReading::from_body(&with_field(&lock, "  edition", value), SOURCE),
-            refused_at("target.edition", (5, 12), refusal),
-            "{value}",
+        assert_refused_at(
+            &with_field(&lock, "  edition", value),
+            "target.edition",
+            (5, 12),
+            refusal,
         );
     }
+}
+
+#[test]
+fn a_tag_decides_what_kind_of_value_a_number_is() {
+    let lock = body(&lock_for_source());
+    let schema = "a whole `lock_schema_version` from 1 to 4294967295";
+    let data_version = "a whole `data_version` from -2147483648 to 2147483647";
+    for (key, field, at, value, refusal) in [
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "!!str 1",
+            format!("invalid type: string \"1\", expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "!!str 5",
+            format!("invalid type: string \"5\", expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "!foo 1",
+            format!("invalid type: value tagged `!foo`, expected {schema}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "!!float 4189",
+            format!("invalid type: floating point `4189.0`, expected {data_version}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "!foo 4189",
+            format!("invalid type: value tagged `!foo`, expected {data_version}"),
+        ),
+    ] {
+        assert_refused_at(&with_field(&lock, key, value), field, at, &refusal);
+    }
+    assert_refused_at(
+        &with_text(
+            &lock,
+            "  origin:\n  - 5\n  - 0\n  - 8\n",
+            "  origin: !foo [5, 0, 8]\n",
+        ),
+        "walkways[0].origin",
+        (38, 11),
+        "invalid type: value tagged `!foo`, expected an `origin` of three whole numbers",
+    );
+    assert_eq!(
+        LockReading::from_body(&with_field(&lock, "  data_version", "!!int '4189'"), SOURCE),
+        read_as(true, None),
+    );
+    assert_eq!(
+        LockReading::from_body(
+            &with_field(&lock, "lock_schema_version", "!!int \"5\""),
+            SOURCE
+        ),
+        LockReading::NewerSchema {
+            lock_schema_version: 5,
+            supported: LOCK_SCHEMA_VERSION,
+        },
+    );
+}
+
+#[test]
+fn a_number_at_either_end_of_its_range_is_read_as_written() {
+    let lock = body(&lock_for_source());
+    for (data_version, origin, dims) in [
+        (i32::MAX, [i32::MIN, i32::MAX, 0], [0, u32::MAX, 0]),
+        (i32::MIN, [i32::MAX, 0, i32::MIN], [u32::MAX, 0, 0]),
+    ] {
+        let written = with_field(&lock, "  data_version", &data_version.to_string());
+        let written = with_text(
+            &written,
+            "  origin:\n  - 0\n  - 0\n  - 0\n",
+            &format!("  origin: {origin:?}\n"),
+        );
+        let written = with_text(
+            &written,
+            "  dims:\n  - 9\n  - 5\n  - 7\n",
+            &format!("  dims: {dims:?}\n"),
+        );
+        let read = Lockfile::from_yaml(&written).expect("both ends are in range");
+        assert_eq!(read.target.data_version, data_version);
+        assert_eq!(
+            (read.placements[0].origin, read.placements[0].dims),
+            (origin, dims)
+        );
+    }
+    let negative_zero = with_text(
+        &lock,
+        "  dims:\n  - 9\n  - 5\n  - 7\n",
+        "  dims: [-0, 5, 7]\n",
+    );
+    assert_eq!(
+        Lockfile::from_yaml(&negative_zero)
+            .expect("-0 is the whole number 0")
+            .placements[0]
+            .dims,
+        [0, 5, 7],
+    );
+    assert_eq!(
+        LockReading::from_body(
+            &with_field(&lock, "lock_schema_version", &u32::MAX.to_string()),
+            SOURCE
+        ),
+        LockReading::NewerSchema {
+            lock_schema_version: u32::MAX,
+            supported: LOCK_SCHEMA_VERSION,
+        },
+    );
+}
+
+#[test]
+fn an_unquoted_cairn_version_or_mc_version_is_read_as_the_text_written() {
+    let lock = body(&lock_for_source());
+    let written = with_field(&lock, "cairn_version", "2026.10");
+    let written = with_field(&written, "  mc_version", "26.3");
+    let read = Lockfile::from_yaml(&written).expect("both read as text");
+    assert_eq!(
+        (read.cairn_version.as_str(), read.target.mc_version.as_str()),
+        ("2026.10", "26.3"),
+    );
 }
 
 #[test]

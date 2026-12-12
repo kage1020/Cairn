@@ -1,14 +1,16 @@
-//! Readers for the lockfile's scalar values, worded as `spec/versioning-editions` "Provenance and
-//! lock" words them. `serde_norway` names the field path and position only of a refusal raised
-//! while a visitor holds the value, so each value is checked inside its visitor.
+//! Readers for the lockfile's values, refusing in the words of `spec/versioning-editions`
+//! "Provenance and lock". `serde_norway` puts a refusal raised after a value's visitor returns on
+//! the mapping holding the value, so each value is checked inside its visitor.
 
 use std::fmt;
 
-use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, SeqAccess, Unexpected, Visitor};
+use serde::de::{
+    self, DeserializeSeed, Deserializer, EnumAccess, IgnoredAny, SeqAccess, Unexpected, Visitor,
+};
 
 use crate::calver::parse_language_version;
 
-/// A string `accepts` admits, which `expecting` describes.
+/// Reads a string that `accepts` admits, described to a refusal as `expecting`.
 struct Text {
     expecting: &'static str,
     accepts: fn(&str) -> bool,
@@ -35,7 +37,7 @@ trait Integer: Copy + PartialOrd + TryFrom<i128> + fmt::Display {}
 
 impl<T: Copy + PartialOrd + TryFrom<i128> + fmt::Display> Integer for T {}
 
-/// A whole number from `least` to `most`, which `what` names.
+/// Reads a whole number from `least` to `most`, described to a refusal as `what`.
 #[derive(Clone, Copy)]
 struct Whole<T> {
     what: &'static str,
@@ -52,7 +54,7 @@ impl<T: Integer> Whole<T> {
     }
 }
 
-impl<T: Integer> Visitor<'_> for Whole<T> {
+impl<'de, T: Integer> Visitor<'de> for Whole<T> {
     type Value = T;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -81,6 +83,20 @@ impl<T: Integer> Visitor<'_> for Whole<T> {
     fn visit_unit<E: de::Error>(self) -> Result<T, E> {
         Err(E::invalid_type(Unexpected::Other("null"), &self))
     }
+
+    fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
+        tagged(data, &self)
+    }
+}
+
+/// Refuses a value under a tag of the document's own, such as `!foo 1`, which `serde_norway` hands
+/// a visitor as an enum.
+fn tagged<'de, A: EnumAccess<'de>, V>(data: A, expected: &dyn de::Expected) -> Result<V, A::Error> {
+    let (tag, _) = data.variant::<String>()?;
+    Err(de::Error::invalid_type(
+        Unexpected::Other(&format!("value tagged `!{tag}`")),
+        expected,
+    ))
 }
 
 impl<'de, T: Integer> DeserializeSeed<'de> for Whole<T> {
@@ -91,7 +107,7 @@ impl<'de, T: Integer> DeserializeSeed<'de> for Whole<T> {
     }
 }
 
-/// Three whole numbers, each one `each` reads, which `what` names.
+/// Reads three whole numbers, each with `each`, described to a refusal as `what`.
 struct Triple<T> {
     what: &'static str,
     each: Whole<T>,
@@ -105,12 +121,11 @@ impl<'de, T: Integer> Visitor<'de> for Triple<T> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<[T; 3], A::Error> {
-        let mut values = [self.each.least; 3];
-        for (len, value) in values.iter_mut().enumerate() {
-            *value = seq
-                .next_element_seed(self.each)?
-                .ok_or_else(|| de::Error::invalid_length(len, &self))?;
-        }
+        let mut next = |len: usize| -> Result<T, A::Error> {
+            seq.next_element_seed(self.each)?
+                .ok_or_else(|| de::Error::invalid_length(len, &self))
+        };
+        let values = [next(0)?, next(1)?, next(2)?];
         let mut len = values.len();
         while seq.next_element::<IgnoredAny>()?.is_some() {
             len += 1;
@@ -124,6 +139,10 @@ impl<'de, T: Integer> Visitor<'de> for Triple<T> {
 
     fn visit_unit<E: de::Error>(self) -> Result<[T; 3], E> {
         Err(E::invalid_type(Unexpected::Other("null"), &self))
+    }
+
+    fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<[T; 3], A::Error> {
+        tagged(data, &self)
     }
 }
 
