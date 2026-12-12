@@ -67,6 +67,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     let mut applied_themes: HashSet<String> = HashSet::new();
     let mut reported_missing: HashSet<String> = HashSet::new();
     let mut diagnosed = HashMap::new();
+    let mut form_slots = HashSet::new();
 
     let (auto_picked, auto_softening) = match single_logical.as_deref() {
         Some(logical) => {
@@ -102,6 +103,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
         diagnostics: &mut diagnostics,
         reported_missing: &mut reported_missing,
         diagnosed: &mut diagnosed,
+        form_slots: &mut form_slots,
     };
 
     for s in &ir.structs {
@@ -141,7 +143,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     check_unused_defs(&ir.defs, &used_defs, &mut diagnostics);
     check_output_names(ir, &scopes, &connects, &mut diagnostics);
 
-    check_slot_targets(&declared, &mut diagnostics);
+    check_slot_targets(&declared, &form_slots, &mut diagnostics);
     check_unmatched_selectors(&themes, &applied_themes, &mut diagnostics);
 
     Resolution {

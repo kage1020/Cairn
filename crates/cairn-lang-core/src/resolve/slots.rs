@@ -16,6 +16,7 @@ use super::binding::{
     MEMBER_FORMS, ThemeBinding, TokenKind, classify_token, form_word, member_form,
 };
 use super::theme_reference::Softening;
+use super::theme_variant::strip_edition_suffix;
 
 /// The `E_UNRESOLVED_SLOT` for `slot`, listing every slot resolution accepts: the bound variant's,
 /// then the sibling variants' that an unpinned build also takes.
@@ -92,9 +93,15 @@ pub(super) fn unresolved_slot_diag(
 
 /// Slot values that are neither material tokens nor member forms, selector binding values that are
 /// not material tokens, and member form arguments the form does not take, in every declared theme,
-/// shadowed ones included; a key its keyword does not bind is `check::arguments`' to report.
-pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<Diagnostic>) {
+/// shadowed ones included; a key its keyword does not bind is `check::arguments`' to report. Only a
+/// slot of `form_slots`, by its theme's logical name, is offered a member form.
+pub(super) fn check_slot_targets(
+    themes: &[ThemeBinding],
+    form_slots: &HashSet<(String, String)>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     for theme in themes {
+        let logical = strip_edition_suffix(&theme.name).0;
         for (slot_name, v) in &theme.slots {
             if let Some(keys) = member_form(&v.value) {
                 let arguments = theme.slot_arguments.get(slot_name);
@@ -106,22 +113,21 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                 continue;
             }
             if classify_token(&v.value) == TokenKind::NotAToken {
+                let read_by_hologram =
+                    form_slots.contains(&(logical.to_owned(), slot_name.clone()));
+                let forms: Vec<&str> = MEMBER_FORMS
+                    .iter()
+                    .filter(|_| read_by_hologram)
+                    .map(|(form, _)| *form)
+                    .collect();
                 diagnostics.push(not_a_material_token(
                     format!(
                         "slot `{slot_name}` in theme `{}` does not bind to a canonical or abstract material token",
                         theme.name,
                     ),
                     v,
-                    meant_value(&v.value, MEMBER_FORMS.iter().map(|(form, _)| *form)).as_deref(),
-                    format!(
-                        "expected a `@canonical_block` or `@abstract.material` value, or the \
-                         member form {}, which a `hologram` is built as",
-                        MEMBER_FORMS
-                            .iter()
-                            .map(|(form, _)| format!("`{form}`"))
-                            .collect::<Vec<_>>()
-                            .join(" or ")
-                    ),
+                    meant_value(&v.value, forms.iter().copied()).as_deref(),
+                    expected_value(&forms),
                 ));
             }
         }
@@ -139,12 +145,26 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                         ),
                         v,
                         meant_value(&v.value, []).as_deref(),
-                        "expected a `@canonical_block` or `@abstract.material` value".to_owned(),
+                        expected_value(&[]),
                     ));
                 }
             }
         }
     }
+}
+
+/// What a value bound where a material token belongs may be: a token, or one of `forms`, the member
+/// forms a `hologram` reading it is built as.
+fn expected_value(forms: &[&str]) -> String {
+    let token = "expected a `@canonical_block` or `@abstract.material` value";
+    if forms.is_empty() {
+        return token.to_owned();
+    }
+    let forms: Vec<String> = forms.iter().map(|form| format!("`{form}`")).collect();
+    format!(
+        "{token}, or the member form {}, which a `hologram` is built as",
+        forms.join(" or ")
+    )
 }
 
 /// What a bare word or dotted name written where a material token belongs most likely meant: the
