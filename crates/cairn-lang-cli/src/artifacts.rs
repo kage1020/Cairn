@@ -10,7 +10,7 @@ use cairn_lang_formats::build::run_level::{
     RunLevelMessage, RunLevelNote, artifact_collision, backend_refusal,
 };
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
-use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified};
+use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
 use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
@@ -583,7 +583,8 @@ fn entry_location(path: &Path, case: NameCase) -> std::io::Result<EntryLocation>
 
 /// How `dir`, or the current directory when it is empty, is told apart from every other.
 ///
-/// Only `NotFound` falls back; an identity computed another way would read as "no collision".
+/// Only a `dir` that [`is_absent`] says is not there falls back; an identity computed another
+/// way would read as "no collision".
 fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     let dir = if dir.as_os_str().is_empty() {
         Path::new(".")
@@ -592,9 +593,7 @@ fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     };
     match FileIdentity::of(dir) {
         Ok(identity) => Ok(DirIdentity::Existing(identity)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            std::path::absolute(dir).map(DirIdentity::Absent)
-        }
+        Err(err) if is_absent(&err) => std::path::absolute(dir).map(DirIdentity::Absent),
         Err(err) => Err(err),
     }
 }

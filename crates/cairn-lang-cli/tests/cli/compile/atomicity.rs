@@ -692,24 +692,24 @@ fn two_artifacts_differing_only_in_case_are_refused_on_every_host() {
     );
 }
 
-#[cfg(unix)]
+/// A lock whose directory runs through a file is absent on every host, as a missing one is, so it is
+/// refused for that file before anything is written, with no warning that it went unchecked.
 #[test]
-fn a_lock_whose_location_cannot_be_resolved_is_reported_not_passed() {
-    // A parent that runs through a regular file leaves the guard no key; it must say so.
+fn a_lock_below_a_file_is_refused_for_that_file_on_every_host() {
     let build = first_successful_build();
     let dir = build.source.parent().expect("source has a parent");
     change_the_source(&build.source);
     let before = snapshot(&build.out_dir);
 
     let (code, stderr) = compile_in(dir, Some("out"), "village.crn/sub/v.lock");
-    assert!(
-        stderr.contains("could not check that it is not one of this build's artifacts"),
-        "an unresolvable lock location must be reported; got {stderr}",
-    );
     assert_eq!(
-        code,
-        Some(1),
-        "the lock cannot be written there; stderr={stderr}"
+        (code, stderr.as_str()),
+        (
+            Some(1),
+            "error: lockfile `village.crn/sub/v.lock` would be written in `village.crn/sub`, and \
+             `village.crn` is not a directory\n  \
+             note: give `--lock` a path in a directory, or leave it out to write `village.crn.lock`\n",
+        ),
     );
     assert_eq!(
         snapshot(&build.out_dir),
