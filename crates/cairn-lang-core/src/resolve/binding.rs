@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{Value, ValueKind};
+use crate::ast::{Arg, Value, ValueKind};
 use crate::error::Span;
 use crate::intent::ValueWithSpan;
 
@@ -90,6 +90,9 @@ pub struct SelectorMatch {
     pub keyword: String,
     /// `[attr=value]` selector attributes in source order.
     pub attrs: IndexMap<String, ValueWithSpan>,
+    /// Every `[attr=value]` the row writes, in source order, a repeated key each time.
+    #[serde(skip)]
+    pub written_attrs: Vec<Arg>,
     /// `key=value` bindings on the RHS of the arrow.
     pub bindings: IndexMap<String, ValueWithSpan>,
     /// Byte ranges of every member this selector matched.

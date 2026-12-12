@@ -7,7 +7,7 @@ use crate::intent::{
     BodyKind, EditIr, IntentModule, MemberRole, SelectorKeys, ValueWithSpan, edit_may_set,
     names_an_unknown_keyword, role_of, selector_keys,
 };
-use crate::prose::{and_list, written_selector_text};
+use crate::prose::{and_list, selector_text};
 use crate::suggest::{did_you_mean_note, nearest_match};
 
 use super::DiagnosticSink;
@@ -48,7 +48,7 @@ pub(super) fn run(ir: &IntentModule, sink: &mut DiagnosticSink) {
 /// The edit's target as its line spells it, every attribute it writes in one bracket.
 fn target_text(target: &EditTarget) -> String {
     match target {
-        EditTarget::Selector { keyword, attrs, .. } => written_selector_text(keyword, attrs),
+        EditTarget::Selector { keyword, attrs, .. } => selector_text(keyword, attrs),
         EditTarget::Address { address, .. } => address.to_string(),
     }
 }
