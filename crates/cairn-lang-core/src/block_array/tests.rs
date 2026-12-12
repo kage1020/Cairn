@@ -40,6 +40,7 @@ fn try_intern_refuses_a_state_held_only_past_the_last_slot() {
     let mut palette = filled(PALETTE_CAPACITY);
     let past = BlockState::bare("test:past");
     palette.entries.push(past.clone());
+    // Looked up unbounded, `past` panics; catching it lets the assertions report the failure.
     let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         palette.try_intern(past.clone())
     }));
@@ -48,6 +49,16 @@ fn try_intern_refuses_a_state_held_only_past_the_last_slot() {
         Some(Err(PaletteFull {
             capacity: PALETTE_CAPACITY
         })),
+    );
+    let clamped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        palette.try_intern_within(past.clone(), PALETTE_CAPACITY + 1)
+    }));
+    assert_eq!(
+        clamped.ok(),
+        Some(Err(PaletteFull {
+            capacity: PALETTE_CAPACITY
+        })),
+        "the capacity is clamped before `past` is looked up",
     );
     assert_eq!(palette.entries.len(), PALETTE_CAPACITY + 1);
     assert_eq!(

@@ -387,10 +387,12 @@ impl BlockArray {
 /// The most entries one [`Palette`] holds, air included.
 pub const PALETTE_CAPACITY: usize = u16::MAX as usize + 1;
 
-/// A new block state was refused because the palette already held [`Self::capacity`] entries.
+/// A block state no slot an index can name holds was refused, the palette already holding
+/// [`Self::capacity`] entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "the palette already holds {capacity} entries, its capacity, and refuses a new block state"
+    "the palette already holds {capacity} entries, its capacity, and refuses a block state no \
+     slot an index can name holds"
 )]
 #[non_exhaustive]
 pub struct PaletteFull {
@@ -421,7 +423,8 @@ impl Palette {
     ///
     /// # Panics
     ///
-    /// When `state` is new and the palette already holds [`PALETTE_CAPACITY`] entries.
+    /// When no slot an index can name holds `state` and the palette already holds
+    /// [`PALETTE_CAPACITY`] entries.
     pub fn intern(&mut self, state: BlockState) -> PaletteIndex {
         self.try_intern(state)
             .expect("palette grew past PALETTE_CAPACITY entries; widen PaletteIndex first")

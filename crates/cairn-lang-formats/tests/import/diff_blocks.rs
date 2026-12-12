@@ -537,8 +537,6 @@ fn frames_as_blocks_leaves_an_array_whose_grid_disagrees_with_its_dims_as_it_is(
     assert_eq!(tried, ["short", "long"]);
 }
 
-/// A palette with `minecraft:frame` only past the last slot an index can name leaves the frame's
-/// cell as a full palette leaves it.
 #[test]
 fn frames_as_blocks_leaves_a_frame_held_only_past_the_last_slot_as_it_is() {
     let mut array = array_of("framed", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
