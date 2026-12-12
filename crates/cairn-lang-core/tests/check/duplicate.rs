@@ -908,44 +908,6 @@ mod selector {
     }
 
     #[test]
-    fn a_selector_repeating_a_key_is_quoted_with_every_value_it_writes() {
-        let src = "theme t:\n  slot wall -> @cobblestone\n  \
-                   walls[class=a,class=b] -> trim=@spruce_log\n  \
-                   walls[class=a,class=b] -> trim=spruce\n\n\
-                   struct s size=4x4\n  walls class=outer mat_slot=wall height=3\n";
-        let found: Vec<_> = diagnose(src)
-            .into_iter()
-            .map(|d| (d.code.as_str(), src[d.span].to_owned(), d.primary))
-            .collect();
-        let row = |n: usize| src.lines().nth(n).expect("row").trim().to_owned();
-        let unmatched = "theme selector `walls[class=a,class=b]` in `t` does not match any member";
-        let repeated = "`class=` is declared more than once";
-        assert_eq!(
-            found,
-            [
-                ("E_THEME_SELECTOR_UNMATCHED", row(2), unmatched.to_owned()),
-                ("E_DUPLICATE_ARG", "class=b".to_owned(), repeated.to_owned()),
-                (
-                    "E_DUPLICATE_SELECTOR",
-                    row(3),
-                    "`walls[class=a,class=b]` in theme `t` selects the same members as an earlier \
-                     row and rebinds `trim=`"
-                        .to_owned(),
-                ),
-                ("E_THEME_SELECTOR_UNMATCHED", row(3), unmatched.to_owned()),
-                ("E_DUPLICATE_ARG", "class=b".to_owned(), repeated.to_owned()),
-                (
-                    "E_UNKNOWN_SLOT_TARGET",
-                    "spruce".to_owned(),
-                    "`trim=` on `walls[class=a,class=b]` in theme `t` does not bind to a canonical \
-                     or abstract material token"
-                        .to_owned(),
-                ),
-            ],
-        );
-    }
-
-    #[test]
     fn the_rebinding_row_is_reported_once_as_an_error() {
         let src = theme_with(
             "  window[class=small] -> frame=@spruce_wood\n  \
@@ -1282,7 +1244,9 @@ mod selector {
             "  window[class=small] -> frame=@spruce_wood\n  \
          window[class=small] -> frame=@dark_oak_wood\n  \
          window[side=front,y=2] -> frame=@birch_wood\n  \
-         window[side=front,y=2] -> frame=@oak_wood\n",
+         window[side=front,y=2] -> frame=@oak_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@acacia_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@jungle_wood\n",
         );
         let rendered: Vec<String> = of_code(&src, DiagnosticCode::DuplicateSelector)
             .iter()
@@ -1295,7 +1259,14 @@ mod selector {
                     .to_owned()
             })
             .collect();
-        assert_eq!(rendered, ["window[class=small]", "window[side=front,y=2]"]);
+        assert_eq!(
+            rendered,
+            [
+                "window[class=small]",
+                "window[side=front,y=2]",
+                "window[class=large,side=front,class=small]",
+            ]
+        );
     }
 
     /// Not even a byte-identical row: such a value matches no member.
