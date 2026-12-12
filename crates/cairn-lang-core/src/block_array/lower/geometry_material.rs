@@ -13,6 +13,8 @@ use crate::block_array::material::{StateDomain, UnknownId, is_stand_in, validate
 use crate::block_array::roof::is_stair;
 use crate::block_array::{BlockState, TargetRegistry};
 
+use super::token_diag::IdReading;
+
 /// A block family a member's material must belong to: one whose blockstates its geometry derives,
 /// or the pressure plates a `pressure_plate` senses through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,17 +108,17 @@ fn is_trapdoor(id: &str) -> bool {
     path == "trapdoor" || path.ends_with("_trapdoor")
 }
 
-/// Whether `id` names a pillar block: one whose `axis` takes `x`, `y` and `z` at the pinned
-/// target, or, where the target cannot say, any block (`spec/blockstate` "Derive by default,
-/// promote on override").
-fn is_pillar(id: &str, registry: Option<&dyn TargetRegistry>) -> bool {
+/// Whether `id`, read as `reading`, names a pillar block: one whose `axis` takes `x`, `y` and `z`
+/// at the pinned target, or, where the target cannot say, any block (`spec/blockstate` "Derive by
+/// default, promote on override").
+fn is_pillar(id: &str, registry: Option<&dyn TargetRegistry>, reading: IdReading) -> bool {
     let Some(registry) = registry else {
         return true;
     };
     ["x", "y", "z"].into_iter().all(|axis| {
         let mut state = BlockState::bare(id);
         state.properties.insert("axis".to_owned(), axis.to_owned());
-        match registry.state_domain(&state) {
+        match reading.domain(&state, registry) {
             StateDomain::Checked(faults) => faults.is_empty(),
             StateDomain::Unpinned | StateDomain::Unrecorded | StateDomain::AnsweredElsewhere => {
                 true
@@ -145,15 +147,20 @@ enum Misfit {
 }
 
 impl Family {
-    /// Why `id` is not a block of this family, or `None` when it is one.
-    fn misfit(self, id: &str, registry: Option<&dyn TargetRegistry>) -> Option<Misfit> {
+    /// Why `id`, read as `reading`, is not a block of this family, or `None` when it is one.
+    fn misfit(
+        self,
+        id: &str,
+        registry: Option<&dyn TargetRegistry>,
+        reading: IdReading,
+    ) -> Option<Misfit> {
         let admitted = match self {
             Self::Stair => is_stair(id),
             Self::Door => is_door(id),
             Self::Chest => is_chest(id, registry),
             Self::Button => is_button(id),
             Self::Trapdoor => is_trapdoor(id),
-            Self::Pillar => is_pillar(id, registry),
+            Self::Pillar => is_pillar(id, registry, reading),
             Self::Sign => return sign_misfit(id, registry),
             Self::Bed => is_bed(id),
             Self::PressurePlate => is_pressure_plate(id),
@@ -347,10 +354,11 @@ pub(super) fn incompatible_material(
     if is_stand_in(state) {
         return None;
     }
-    let misfit = family.misfit(&state.id, registry)?;
     let slot_value = scope
         .and_then(|scope| scope.members.get(&member.span.start))
         .and_then(|binding| binding.slot_value.as_ref());
+    let reading = slot_value.map_or(IdReading::Entry, IdReading::of_binding);
+    let misfit = family.misfit(&state.id, registry, reading)?;
     Some(diag_incompatible_material(
         member, state, family, &misfit, shape, slot_value,
     ))

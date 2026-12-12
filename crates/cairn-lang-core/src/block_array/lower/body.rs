@@ -13,7 +13,7 @@ use crate::prose::and_list;
 use crate::resolve::ScopeResolution;
 
 use crate::block_array::geometry::Declared;
-use crate::block_array::material::TargetRegistry;
+use crate::block_array::material::{TargetRegistry, resolve_block_state};
 use crate::block_array::wall_column::WallColumn;
 use crate::block_array::{
     Bbox, BlockArray, Dims, Entity, MAX_STRUCTURE_VOLUME, Palette, PaletteFull, PaletteIndex,
@@ -37,7 +37,7 @@ use super::phase::Phase;
 use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
-use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
+use super::token_diag::{IdReading, NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -230,7 +230,7 @@ fn target_findings(
     let Some(registry) = ctx.registry else {
         return false;
     };
-    diagnostics.extend(state_findings(built.members, registry));
+    diagnostics.extend(state_findings(built.members, ctx.scope, registry));
     let refused = flattened.iter().any(|(_, member)| {
         ctx.scope
             .is_some_and(|scope| scope.refuses(member.span.start))
@@ -443,15 +443,27 @@ fn cut_openings(flattened: &[(u32, &Member)], wrote: &[bool]) -> HashSet<Span> {
 /// outside the block's states, or a state its state map has no form for.
 fn state_findings<'a>(
     members: &'a [ResolvedMember],
+    scope: Option<&'a ScopeResolution>,
     registry: &'a dyn TargetRegistry,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     members.iter().flat_map(move |member| {
+        let token_id = scope
+            .and_then(|scope| scope.members.get(&member.span.start))
+            .and_then(|binding| binding.slot_value.as_ref())
+            .filter(|binding| IdReading::of_binding(binding) == IdReading::Token)
+            .and_then(|binding| resolve_block_state(binding, Some(registry)).ok())
+            .map(|state| state.id);
+        let named_by = match role_of(&member.role) {
+            MemberRole::RawBlock | MemberRole::RawFill => NamedBy::RawMat,
+            _ => NamedBy::Binding,
+        };
         member.resolved_state.iter().flat_map(move |block| {
-            let outside = diag_derived_state_domain(&member.span, &block.state, registry);
-            let named_by = match role_of(&member.role) {
-                MemberRole::RawBlock | MemberRole::RawFill => NamedBy::RawMat,
-                _ => NamedBy::Binding,
+            let reading = if token_id.as_ref() == Some(&block.state.id) {
+                IdReading::Token
+            } else {
+                IdReading::Entry
             };
+            let outside = diag_derived_state_domain(&member.span, &block.state, registry, reading);
             let unmapped =
                 diag_state_unmapped(member.span.clone(), &block.state, registry, named_by);
             outside.into_iter().chain(unmapped)

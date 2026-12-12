@@ -255,14 +255,43 @@ pub(super) fn check_state_literal(
     }
 }
 
+/// Which blocks a block id is read as, where the target writes several under one id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IdReading {
+    /// Its canonical token's own block, for an id a canonical token's binding names.
+    Token,
+    /// Every block written under it, for an id that names a palette entry: a raw member's, a Tier 0
+    /// part's, or a registry pack material's.
+    Entry,
+}
+
+impl IdReading {
+    /// How the block that `binding`, a member's `mat_slot=` value, resolves to is read.
+    pub(super) fn of_binding(binding: &ValueWithSpan) -> Self {
+        match classify_token(&binding.value) {
+            TokenKind::Canonical => Self::Token,
+            TokenKind::Abstract | TokenKind::NotAToken => Self::Entry,
+        }
+    }
+
+    /// What the pinned target's tables say about `state`'s properties, read this way.
+    pub(super) fn domain(self, state: &BlockState, registry: &dyn TargetRegistry) -> StateDomain {
+        match self {
+            Self::Token => registry.token_state_domain(state),
+            Self::Entry => registry.state_domain(state),
+        }
+    }
+}
+
 /// Report each pair of `state`, which lowering built for the member at `span`, outside its
-/// block's states at the pinned target.
+/// block's states at the pinned target, its block id read as `reading`.
 pub(super) fn diag_derived_state_domain(
     span: &Span,
     state: &BlockState,
     registry: &dyn TargetRegistry,
+    reading: IdReading,
 ) -> Vec<Diagnostic> {
-    let StateDomain::Checked(faults) = registry.state_domain(state) else {
+    let StateDomain::Checked(faults) = reading.domain(state, registry) else {
         return Vec::new();
     };
     let target = target_label(registry);
