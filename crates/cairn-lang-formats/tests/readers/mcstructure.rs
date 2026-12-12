@@ -12,7 +12,9 @@ use cairn_lang_formats::volume::StoredBlockEntity;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{CompoundStream, NbtReadError, stream_bedrock_uncompressed};
 
-use crate::common::{comparator_array, examples, latest, lower_example, states_for};
+use crate::common::{
+    comparator_array, examples, latest, lower_example, states_for, stream_storing_twice,
+};
 
 fn target(version: &str) -> BedrockTarget {
     resolve_bedrock_target(version).expect("a targetable version")
@@ -392,7 +394,9 @@ fn one_stone_storing_position_data(entries: &[(&str, Tag)]) -> Vec<u8> {
     let stone = one_stone();
     let with_entries = |default: &Compound, stream: &mut CompoundStream<'_, Vec<u8>>| {
         for (name, tag) in &default.entries {
-            stream.tag(name, tag)?;
+            if name != "block_position_data" {
+                stream.tag(name, tag)?;
+            }
         }
         stream.compound("block_position_data", |data| {
             entries
@@ -474,6 +478,42 @@ fn a_position_key_stored_twice_is_refused() {
              holds each name once"
         );
     }
+}
+
+#[test]
+fn a_field_stored_twice_is_refused_by_its_path() {
+    let root = one_stone();
+    let storing_twice = |again: &str| {
+        let mut bytes = Vec::new();
+        stream_bedrock_uncompressed(&mut bytes, "", |stream| {
+            stream_storing_twice(stream, &root, "", again)
+        })
+        .expect("the root writes");
+        bytes
+    };
+    read_mcstructure(storing_twice("").as_slice()).expect("each field stored once reads");
+    let paths = [
+        "format_version",
+        "size",
+        "structure",
+        "structure.block_indices",
+        "structure.entities",
+        "structure.palette",
+        "structure.palette.default",
+        "structure.palette.default.block_palette",
+        "structure.palette.default.block_position_data",
+        "structure_world_origin",
+    ];
+    let refused: Vec<String> = paths
+        .iter()
+        .map(
+            |again| match read_mcstructure(storing_twice(again).as_slice()) {
+                Err(McStructureReadError::StoredTwice { path }) => path,
+                other => format!("not refused as stored twice: {other:?}"),
+            },
+        )
+        .collect();
+    assert_eq!(refused, paths);
 }
 
 #[test]

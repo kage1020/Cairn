@@ -11,7 +11,7 @@ use indexmap::IndexMap;
 use thiserror::Error;
 
 use crate::dims::{read_extents, saturating_volume};
-use crate::read_stream::{Held, HeldError, next_inside};
+use crate::read_stream::{Held, HeldError, ReadOnce, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{StoredBlockEntity, VolumeError};
 
@@ -220,10 +220,11 @@ pub enum McStructureReadError {
         /// The palette's length.
         len: usize,
     },
-    /// A `block_position_data` key stored a second time.
+    /// A field the reader reads, or a `block_position_data` key, stored a second time.
     #[error("`{path}` is stored twice, where a compound holds each name once")]
     StoredTwice {
-        /// The key's path, as `structure.palette.default.block_position_data.7`.
+        /// The field, as `structure.palette.default.block_palette`, or the key, as
+        /// `structure.palette.default.block_position_data.7`.
         path: String,
     },
 }
@@ -244,6 +245,10 @@ fn off_palette(index: i32, len: usize) -> String {
             len - 1
         ),
     }
+}
+
+fn stored_twice(path: String) -> McStructureReadError {
+    McStructureReadError::StoredTwice { path }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> McStructureReadError {
@@ -286,7 +291,16 @@ pub fn read_mcstructure<R: Read>(reader: R) -> Result<StoredMcStructure, McStruc
     nbt.next_event()?;
     let mut fields = Fields::default();
     let mut held = Held::new();
+    let mut stored = ReadOnce::new([
+        "format_version",
+        "size",
+        "structure_world_origin",
+        "structure",
+    ]);
     while let Some(event) = nbt.next_event()? {
+        if let Some(field) = stored.again(&event) {
+            return Err(stored_twice(field.to_owned()));
+        }
         match event {
             Event::Value {
                 name: Some(name),
@@ -338,11 +352,16 @@ fn read_structure<R: Read>(
     held: &mut Held,
     fields: &mut Fields,
 ) -> Result<(), McStructureReadError> {
+    let mut stored = ReadOnce::new(["block_indices", "entities", "palette"]);
     loop {
-        match nbt.next_event()? {
-            Some(Event::List {
+        let event = next_inside(nbt)?;
+        if let Some(field) = stored.again(&event) {
+            return Err(stored_twice(format!("structure.{field}")));
+        }
+        match event {
+            Event::List {
                 name: Some(name), ..
-            }) => match name.as_str() {
+            } => match name.as_str() {
                 "block_indices" => fields.layers = Some(read_layers(nbt)?),
                 "entities" => {
                     let path = "structure.entities";
@@ -361,43 +380,41 @@ fn read_structure<R: Read>(
                 }
                 _ => nbt.skip_rest()?,
             },
-            Some(Event::Compound { name: Some(name) }) if name == "palette" => {
+            Event::Compound { name: Some(name) } if name == "palette" => {
                 fields.default = read_palettes(nbt, held)?;
             }
-            Some(Event::Compound { .. } | Event::List { .. }) => nbt.skip_rest()?,
-            Some(Event::Value { .. }) => {}
-            Some(Event::End) | None => return Ok(()),
+            Event::Compound { .. } | Event::List { .. } => nbt.skip_rest()?,
+            Event::Value { .. } => {}
+            Event::End => return Ok(()),
         }
     }
 }
 
-/// The open `structure.palette` compound's last `default` palette, `None` when none is stored or
-/// the last is no compound.
+/// The open `structure.palette` compound's `default` palette, `None` when none is stored or it is
+/// no compound.
 fn read_palettes<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
 ) -> Result<Option<DefaultPalette>, McStructureReadError> {
     let mut default = None;
+    let mut stored = ReadOnce::new(["default"]);
     loop {
-        let name = match next_inside(nbt)? {
+        let event = next_inside(nbt)?;
+        if let Some(field) = stored.again(&event) {
+            return Err(stored_twice(format!("structure.palette.{field}")));
+        }
+        match event {
             Event::Compound { name: Some(name) } if name == "default" => {
                 default = Some(read_default(nbt, held)?);
-                continue;
             }
-            Event::Compound { name } | Event::List { name, .. } => {
-                nbt.skip_rest()?;
-                name
-            }
-            Event::Value { name, .. } => name,
+            Event::Compound { .. } | Event::List { .. } => nbt.skip_rest()?,
+            Event::Value { .. } => {}
             Event::End => return Ok(default),
-        };
-        if name.is_some_and(|name| name == "default") {
-            default = None;
         }
     }
 }
 
-/// A `default` palette's fields, each the last stored of its name.
+/// A `default` palette's fields.
 #[derive(Default)]
 struct DefaultPalette {
     /// `block_palette` as stored, or a stand-in for a value `decode` refuses.
@@ -421,8 +438,13 @@ fn read_default<R: Read>(
     held: &mut Held,
 ) -> Result<DefaultPalette, McStructureReadError> {
     let mut default = DefaultPalette::default();
+    let mut stored = ReadOnce::new(["block_palette", "block_position_data"]);
     loop {
-        match next_inside(nbt)? {
+        let event = next_inside(nbt)?;
+        if let Some(field) = stored.again(&event) {
+            return Err(stored_twice(format!("structure.palette.default.{field}")));
+        }
+        match event {
             Event::List {
                 name: Some(name),
                 len,

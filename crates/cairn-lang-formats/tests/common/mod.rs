@@ -19,6 +19,7 @@ use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_lite
 use cairn_lang_formats::registry::{RegistryPack, VersionStates, builtin_pack};
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, Tag};
+use cairn_lang_nbt::{CompoundStream, NbtIoError};
 use indexmap::IndexMap;
 
 /// The repository's `examples/` directory.
@@ -616,6 +617,39 @@ pub fn volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
         block_entities,
     )
     .expect("a written array is a volume")
+}
+
+/// Streams `compound`, whose entries sit at the dotted path `at`, in order into `stream`, the
+/// entry at the dotted path `again` stored a second time right after the first.
+///
+/// # Errors
+///
+/// What `stream` refuses to write.
+pub fn stream_storing_twice<W: std::io::Write>(
+    stream: &mut CompoundStream<'_, W>,
+    compound: &Compound,
+    at: &str,
+    again: &str,
+) -> Result<(), NbtIoError> {
+    for (name, tag) in &compound.entries {
+        let path = if at.is_empty() {
+            name.clone()
+        } else {
+            format!("{at}.{name}")
+        };
+        match tag {
+            Tag::Compound(entries) if again.starts_with(&format!("{path}.")) => {
+                stream.compound(name, |inner| {
+                    stream_storing_twice(inner, entries, &path, again)
+                })?;
+            }
+            _ => stream.tag(name, tag)?,
+        }
+        if path == again {
+            stream.tag(name, tag)?;
+        }
+    }
+    Ok(())
 }
 
 /// `bytes` as one gzip member.

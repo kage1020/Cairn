@@ -11,9 +11,11 @@ use cairn_lang_formats::litematic::{
 };
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
-use cairn_lang_nbt::{NbtReadError, write_java_uncompressed};
+use cairn_lang_nbt::{NbtReadError, stream_java_uncompressed, write_java_uncompressed};
 
-use crate::common::{array_of, comparator_array, gzip, ir_of, latest, lower_example, volume_of};
+use crate::common::{
+    array_of, comparator_array, gzip, ir_of, latest, lower_example, stream_storing_twice, volume_of,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -267,6 +269,119 @@ fn a_second_tile_entity_at_one_voxel_is_refused_by_its_path() {
         err.to_string(),
         "`Regions.r.TileEntities[2]` is at block entity 0's position too, where a voxel holds \
          one block entity"
+    );
+}
+
+/// A root holding every field the reader reads, its one region `r` included.
+fn every_field() -> Compound {
+    let mut stored = region([0; 3], [1; 3], vec![0]);
+    stored.insert("TileEntities", Tag::List(List::of_compounds(Vec::new())));
+    stored.insert("Entities", Tag::List(List::of_compounds(Vec::new())));
+    let mut metadata = Compound::new();
+    for (name, tag) in [
+        ("Name", Tag::String("r".to_owned())),
+        ("Author", Tag::String("Cairn".to_owned())),
+        ("Description", Tag::String(String::new())),
+        ("RegionCount", Tag::Int(1)),
+        ("TotalVolume", Tag::Int(1)),
+        ("TotalBlocks", Tag::Int(0)),
+        ("EnclosingSize", xyz([1; 3])),
+    ] {
+        metadata.insert(name, tag);
+    }
+    let mut root = Compound::new();
+    root.insert("MinecraftDataVersion", Tag::Int(4189));
+    root.insert("Version", Tag::Int(7));
+    root.insert("SubVersion", Tag::Int(1));
+    root.insert("Metadata", Tag::Compound(metadata));
+    root.insert("Regions", regions_of(stored));
+    root
+}
+
+/// `root`, gzip-wrapped, with the entry at the dotted path `again` stored twice.
+fn storing_twice(root: &Compound, again: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    stream_java_uncompressed(&mut bytes, "", |stream| {
+        stream_storing_twice(stream, root, "", again)
+    })
+    .expect("the root writes");
+    gzip(&bytes)
+}
+
+#[test]
+fn a_field_or_region_stored_twice_is_refused_by_its_path() {
+    let root = every_field();
+    read_litematic(storing_twice(&root, "").as_slice()).expect("each field stored once reads");
+    let paths = [
+        "MinecraftDataVersion",
+        "Version",
+        "SubVersion",
+        "Metadata",
+        "Metadata.Name",
+        "Metadata.Author",
+        "Metadata.Description",
+        "Metadata.RegionCount",
+        "Metadata.TotalVolume",
+        "Metadata.TotalBlocks",
+        "Metadata.EnclosingSize",
+        "Regions",
+        "Regions.r",
+        "Regions.r.BlockStates",
+        "Regions.r.Position",
+        "Regions.r.BlockStatePalette",
+        "Regions.r.Size",
+        "Regions.r.TileEntities",
+        "Regions.r.Entities",
+    ];
+    let refused: Vec<String> = paths
+        .iter()
+        .map(|again| match read_error(&storing_twice(&root, again)) {
+            LitematicReadError::StoredTwice { path } => path,
+            other => format!("not refused as stored twice: {other:?}"),
+        })
+        .collect();
+    assert_eq!(refused, paths);
+    let message = LitematicReadError::StoredTwice {
+        path: "Regions.r".to_owned(),
+    }
+    .to_string();
+    assert_eq!(
+        message,
+        "`Regions.r` is stored twice, where a compound holds each name once"
+    );
+}
+
+/// Litematica keeps the last entry of a name, so a list after a region would leave it no region.
+#[test]
+fn a_region_name_stored_again_as_another_type_is_refused() {
+    let mut bytes = Vec::new();
+    stream_java_uncompressed(&mut bytes, "", |root| {
+        root.tag("MinecraftDataVersion", &Tag::Int(4189))?;
+        root.tag("Version", &Tag::Int(7))?;
+        root.tag("Metadata", &Tag::Compound(Compound::new()))?;
+        root.compound("Regions", |regions| {
+            regions.tag("r", &Tag::Compound(region([0; 3], [1; 3], vec![0])))?;
+            regions.tag("r", &Tag::List(List::empty()))
+        })
+    })
+    .expect("the root writes");
+    let err = read_error(&gzip(&bytes));
+    assert!(
+        matches!(&err, LitematicReadError::StoredTwice { path } if path == "Regions.r"),
+        "got {err:?}"
+    );
+}
+
+/// A region stored twice stands in for the regions, as one that does not decode does.
+#[test]
+fn an_unsupported_version_is_reported_over_a_region_stored_twice() {
+    let mut root = every_field();
+    root.entries.shift_remove("Version");
+    root.insert("Version", Tag::Int(99));
+    let err = read_error(&storing_twice(&root, "Regions.r"));
+    assert!(
+        matches!(err, LitematicReadError::UnsupportedVersion { version: 99 }),
+        "got {err:?}"
     );
 }
 

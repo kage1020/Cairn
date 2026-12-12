@@ -157,7 +157,13 @@ its path, an entry at a voxel an earlier one takes, which the game would load as
 `blocks` entry at an earlier one's `pos`, whether or not it holds a block entity; a `.litematic`
 `TileEntities` entry at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier
 one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key
-stored twice, whatever its entries hold.
+stored twice, whatever its entries hold. A compound holds each name once, and the game keeps one of
+two entries of a name, so each reader also refuses, by its path, an entry stored twice: any name in
+a `.nbt`'s root; in a `.litematic`, a field it reads of the root, of its `Metadata` or of a region,
+and a name in `Regions`, as `Regions.home1`, whatever either entry holds; a field of a `.schem` it
+reads ([§12.1.2](#1212-sponge-schematic)); and in a `.mcstructure`, a field it reads of the root, of
+its `structure`, of `structure.palette` or of `structure.palette.default`, as
+`structure.palette.default.block_palette`.
 
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so
