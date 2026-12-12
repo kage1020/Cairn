@@ -160,7 +160,8 @@ one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_po
 stored twice, whatever its entries hold.
 
 The source is checked before it is written. It is compiled against the target it is stamped with
-([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so
+([§12.4](#124-import-stamping-and-pitfalls)), a scope that lowers to air alone refused as
+`cairn compile` refuses it, and compared with the file cell by cell, so
 `cairn compile` at that target builds the blocks the file holds; the note `cairn import` prints last
 names the `--edition` and `--target` that do. Two blocks compare as the target builds them: a state
 the target builds the same at any value is not compared, and on Bedrock a block compares as the
@@ -170,7 +171,9 @@ that saving the file in that release renames a block an older one spelled otherw
 member builds as the file holds it refuses the import rather than writing it wrong. So does a
 structure whose blocks take more palette entries than a block array holds, counting a block that
 stands in water apart from the same block dry, and so does a block whose id or state no `mat=` value
-can spell, such as an id with a `-` in it, which the refusal names. A file whose every body holds no
+can spell, such as an id with a `-` in it, which the refusal names. So does a body cut into chunks
+whose chunks of air alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it
+stood ([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no
 block other than `minecraft:air` is refused too, naming each, since an import does not write such a
 body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader refuses
 included, is exit 1, and nothing is written.
@@ -515,10 +518,19 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   states are not searched.
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
-  along `x` and `z`. The `site` places them edge to edge, each where it stood, with `east_of=`,
-  `north_of=` and `gap=0`, under a `theme imported` that binds nothing, since a `place` names a
-  theme and no raw member reads one. Each chunk can be lifted alone
-  ([§12.4](#124-import-stamping-and-pitfalls)).
+  along `x` and `z`. A chunk that holds no block other than `minecraft:air` is not written, as such
+  a body is not, and is reported lost ([§12.4](#124-import-stamping-and-pitfalls)). The `site`
+  places each other chunk where it stood beside the rest, under a `theme imported` that binds
+  nothing, since a `place` names a theme and no raw member reads one: `east_of=` the nearest chunk
+  written west of it in its row, else `north_of=` the nearest written south of it in its column,
+  with the `gap=` of the cells between, `0` where the two touch, and the one with neither at
+  `at=origin`. When every chunk of the west column or of the north row is left out, the site's
+  lowest corner is not the file's, and a diff against the file ([§12.2.1](#1221-diffing-a-lift)),
+  which lays a site from its lowest corner, compares the two that far apart. When more than one
+  chunk has neither, no `site` stands every chunk where it stood, and the import is refused,
+  naming the chunk at `at=origin` and one no row places
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Each chunk can be
+  lifted alone ([§12.4](#124-import-stamping-and-pitfalls)).
 
 ## 12.4 Import stamping and pitfalls
 
@@ -567,6 +579,9 @@ that the source does not carry, by the body it is in:
 - a body that holds no block other than `minecraft:air`, such as a Litematica region drawn over
   empty space, which is not written, reported in place of its structure voids and the water over
   them ([§12.3.1](#1231-what-an-import-writes));
+- the chunks of a body that hold no block other than `minecraft:air`, which are not written,
+  reported in one line naming each after the body's other losses
+  ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block with no canonical state, written by its id alone and built with its block's
   default states, and why it has none ([§12.3.1](#1231-what-an-import-writes)); water at a block
   that cannot hold it as `waterlogged`, which is not written; water over a structure void, which the

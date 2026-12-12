@@ -139,7 +139,8 @@ pub enum LossKind {
     StructureVoids,
     /// The palettes of a `.nbt` past the first.
     ExtraPalettes,
-    /// A body that holds no block other than `minecraft:air`, which is not written.
+    /// A body, or chunks of one, that hold no block other than `minecraft:air`, which are not
+    /// written.
     AirOnly,
     /// A Bedrock block with no canonical state at the stamped target, written by its id alone.
     Unspelled,
@@ -452,13 +453,42 @@ fn air_only_loss(name: &str) -> SemanticLoss {
     }
 }
 
-/// `unit`, unless its grid holds no block other than `minecraft:air`, which `losses` then records.
+/// `unit`, unless its grid holds no block other than `minecraft:air`, which `losses` then records,
+/// as it records the chunks of `unit` that hold none.
 fn written_unit(unit: GridUnit, losses: &mut Vec<SemanticLoss>) -> Option<GridUnit> {
     if unit.grid.holds_block() {
+        lose_air_chunks(losses, &unit);
         return Some(unit);
     }
     losses.push(air_only_loss(&unit.name));
     None
+}
+
+/// The loss of the chunks of `unit` that hold no block other than `minecraft:air`, which are not
+/// written, when it has any.
+fn lose_air_chunks(losses: &mut Vec<SemanticLoss>, unit: &GridUnit) {
+    let named: Vec<String> = unit
+        .air_chunks()
+        .iter()
+        .map(|chunk| format!("`{chunk}`"))
+        .collect();
+    let (subject, object) = match named.as_slice() {
+        [] => return,
+        [one] => (format!("its chunk {one} holds"), "it is"),
+        [rest @ .., last] => (
+            format!("its chunks {} and {last} hold", rest.join(", ")),
+            "they are",
+        ),
+    };
+    losses.push(SemanticLoss {
+        unit: Some(unit.name.clone()),
+        kind: LossKind::AirOnly,
+        what: format!(
+            "{subject} no block other than `minecraft:air`, and a scope that lowers to air alone \
+             does not build (`E_PARTIAL_BUILD`), so {object} not written; the `site` places each \
+             other chunk where it stands"
+        ),
+    });
 }
 
 /// `grid` with each entry given the default state `view` gives its block, where it gives one.
@@ -624,6 +654,9 @@ fn decode_mcstructure<R: Read>(
         comment,
     };
     let held = unit.grid.holds_block();
+    if held {
+        lose_air_chunks(losses, &unit);
+    }
     Ok((stamp, held.then_some(unit).into_iter().collect()))
 }
 

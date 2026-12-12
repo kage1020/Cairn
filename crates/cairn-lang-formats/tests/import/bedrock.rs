@@ -798,6 +798,48 @@ fn a_block_written_alike_in_water_and_out_of_it_takes_one_palette_slot() {
 }
 
 #[test]
+fn a_chunk_of_air_reports_itself_unwritten_after_its_bodys_position_data_and_the_rest_builds() {
+    let mut cells = vec!["."; 49];
+    cells[48] = "minecraft:stone";
+    let mut root = root(
+        &array("edge", Dims { x: 49, y: 1, z: 1 }, &cells),
+        "1.21.60",
+    );
+    let mut ticks = Compound::new();
+    ticks.insert("tick_queue_data", Tag::List(List::of_compounds(Vec::new())));
+    let mut data = Compound::new();
+    data.insert("48", Tag::Compound(ticks));
+    default_palette(&mut root).insert("block_position_data", Tag::Compound(data));
+    let import = imported(&root, "edge.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [
+            loss(
+                "edge",
+                LossKind::PositionData,
+                "`block_position_data` holds `tick_queue_data` at 1 cell, which no raw member \
+                 carries; it is not written"
+            ),
+            loss(
+                "edge",
+                LossKind::AirOnly,
+                "its chunk `edge_x0_z0` holds no block other than `minecraft:air`, and a scope \
+                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
+                 written; the `site` places each other chunk where it stands"
+            ),
+        ]
+    );
+    let built = compile_source(&import.transliteration.source, Edition::Bedrock, "1.21.60")
+        .expect("the import builds");
+    let placed: Vec<(&str, (i32, i32, i32))> = built
+        .placements
+        .iter()
+        .map(|(key, placement)| (key.as_str(), placement.origin))
+        .collect();
+    assert_eq!(placed, [("site::edge::edge_x1_z0", (0, 0, 0))]);
+}
+
+#[test]
 fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_position_data() {
     let mut root = root(
         &array("still", Dims { x: 2, y: 1, z: 1 }, &[".", "."]),
