@@ -4,7 +4,7 @@
 use cairn_lang_core::ast::Module;
 use cairn_lang_core::{Edition, Severity, lower};
 
-use super::circuits::{CircuitStage, check_circuits};
+use super::circuits::{CircuitStage, EditionCircuits};
 use super::every_edition::refused_by_every_edition;
 use super::finding::{Finding, Found};
 use super::gate::build_diagnostics;
@@ -49,19 +49,20 @@ pub fn check_source(
             .map(Found::Core)
             .collect();
     // A member that failed to lower is not there for the circuit to wire.
-    if !findings.iter().any(|d| d.severity() == Severity::Error) {
-        let built = check_circuits(&ir, edition, target, circuits);
-        findings.extend(built.into_iter().map(Found::Circuit));
-    }
-    if edition.is_none() {
-        let refused = refused_by_every_edition(
-            module,
-            &ir,
-            findings.iter().map(Found::severity),
-            circuits,
-            raised,
-        );
-        findings.extend(refused);
+    let built = (!findings.iter().any(|d| d.severity() == Severity::Error))
+        .then(|| EditionCircuits::build(&ir, edition, target, circuits));
+    if let Some(built) = &built {
+        findings.extend(built.reported(&ir).into_iter().map(Found::Circuit));
+        if edition.is_none() {
+            let refused = refused_by_every_edition(
+                module,
+                &ir,
+                findings.iter().map(Found::severity),
+                built,
+                raised,
+            );
+            findings.extend(refused);
+        }
     }
     Checked {
         findings,
