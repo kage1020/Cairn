@@ -493,9 +493,10 @@ fn a_lock_value_that_would_break_its_row_adds_no_row_to_the_report() {
     assert_eq!(
         run.stderr,
         format!(
-            "note: {}: the lockfile could not be read (lockfile YAML: invalid value: string \
-             \"x\\nsemantic-sensitive:      fake\", expected a `cairn_version` naming a Cairn \
-             release, `YYYY.M` or `YYYY.M.PATCH`); the next `cairn compile` replaces it\n",
+            "note: {}: the lockfile could not be read (lockfile YAML: cairn_version: invalid \
+             value: string \"x\\nsemantic-sensitive:      fake\", expected a `cairn_version` \
+             naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH` at line 3 column 16); the next \
+             `cairn compile` replaces it\n",
             display(&fixture.lock()),
         ),
     );
@@ -517,9 +518,9 @@ fn a_lock_value_that_would_break_its_row_adds_no_row_to_the_report() {
             "status": "unreadable",
             "path": display(&fixture.lock()),
             "kind": "invalid",
-            "error": "lockfile YAML: target: invalid value: string \"1.21.4\\nfake: row\", \
-                      expected an `mc_version` of printable ASCII characters, such as `1.21.4` \
-                      at line 5 column 3",
+            "error": "lockfile YAML: target.mc_version: invalid value: string \
+                      \"1.21.4\\nfake: row\", expected an `mc_version` of printable ASCII \
+                      characters, such as `1.21.4` at line 6 column 15",
         }),
     );
 }

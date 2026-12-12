@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use serde::de::Error as _;
+use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -116,8 +116,22 @@ impl<'de> Deserialize<'de> for HashHex {
     where
         D: Deserializer<'de>,
     {
-        let raw = String::deserialize(deserializer)?;
-        Self::parse(&raw).map_err(D::Error::custom)
+        deserializer.deserialize_str(HashVisitor)
+    }
+}
+
+/// Reads a [`HashHex`], refusing it while `serde_norway` can still name its field and position.
+struct HashVisitor;
+
+impl Visitor<'_> for HashVisitor {
+    type Value = HashHex;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a hash, `{PREFIX}` and {HEX_LEN} lower-case hex digits")
+    }
+
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<HashHex, E> {
+        HashHex::parse(value).map_err(E::custom)
     }
 }
 

@@ -1494,6 +1494,12 @@ break would let the lock add a row of its own and a bidirectional control would 
 row shows. `source_hash` is compared as text, so one spelled in upper case would read as a source
 that changed.
 
+A refusal names the value it refuses by its path in the document, such as `target.data_version` or
+`placements[0].origin[1]`, and the line and column where the value starts. It says what the field
+holds in the terms of this section: an edition is `java` or `bedrock`, a hash is `sha256:` and 64
+lower-case hex digits, a `lock_schema_version` or `data_version` is a whole number, and an `origin`
+or `dims` is three whole numbers, each number with the range it is read in.
+
 Recompiling for a different target shows the difference from the verified one loudly:
 
 ```text

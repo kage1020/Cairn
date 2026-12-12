@@ -3,13 +3,14 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
+use serde::de::{self, EnumAccess, VariantAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// A Minecraft edition Cairn can target.
 ///
 /// Java sorts first: it is the base and Bedrock the diff (`spec/versioning-editions` "Backend =
 /// data tables").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Edition {
     /// Java Edition, written as `.nbt`.
@@ -83,6 +84,35 @@ impl FromStr for Edition {
     }
 }
 
+impl<'de> Deserialize<'de> for Edition {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(EditionVisitor)
+    }
+}
+
+/// Reads an [`Edition`] from its lowercase name, naming both names whatever else it is given.
+struct EditionVisitor;
+
+impl<'de> Visitor<'de> for EditionVisitor {
+    type Value = Edition;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("`java` or `bedrock`")
+    }
+
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<Edition, E> {
+        value
+            .parse()
+            .map_err(|_| E::unknown_variant(value, &["java", "bedrock"]))
+    }
+
+    fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<Edition, A::Error> {
+        let (edition, variant) = data.variant()?;
+        variant.unit_variant()?;
+        Ok(edition)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +160,29 @@ mod tests {
             assert_eq!(serde_json::from_str::<Edition>(&json).unwrap(), edition);
         }
         assert!(serde_json::from_str::<Edition>("\"Java\"").is_err());
+    }
+
+    #[test]
+    fn yaml_reads_the_name_plain_or_as_a_tag_and_names_both_otherwise() {
+        assert_eq!(
+            serde_norway::from_str::<Edition>("java").unwrap(),
+            Edition::Java
+        );
+        assert_eq!(
+            serde_norway::from_str::<Edition>("!bedrock").unwrap(),
+            Edition::Bedrock
+        );
+        assert_eq!(
+            serde_norway::from_str::<Edition>("1")
+                .unwrap_err()
+                .to_string(),
+            "invalid type: integer `1`, expected `java` or `bedrock`",
+        );
+        assert_eq!(
+            serde_norway::from_str::<Edition>("!jav")
+                .unwrap_err()
+                .to_string(),
+            "unknown variant `jav`, expected `java` or `bedrock`",
+        );
     }
 }
