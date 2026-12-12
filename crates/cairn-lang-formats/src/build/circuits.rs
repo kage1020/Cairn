@@ -85,24 +85,67 @@ pub fn check_circuits(
     target: Option<&str>,
     stage: CircuitStage,
 ) -> Vec<CircuitDiagnostic> {
-    let resolved = edition
-        .zip(target)
-        .and_then(|(edition, target)| resolve_target(edition, target).ok());
-    let pinned = resolved.as_ref().map(ResolvedTarget::mc_version);
-    let editions = Edition::weighed(edition);
-    let runs: Vec<Vec<CircuitDiagnostic>> = editions
-        .iter()
-        .map(|&edition| {
-            let registry = builtin_pack(edition).view(pinned);
-            let mut built = lower_to_block_array(ir, &resolve(ir, Some(edition)), Some(&registry));
-            stage.build(ir, &mut built, edition, &registry)
-        })
-        .collect();
-    let own_lines: Vec<Vec<&Span>> = editions
-        .iter()
-        .map(|&edition| ir.lines_read_only_by(edition))
-        .collect();
-    kept_findings(&runs, |run, finding| finding.touches(&own_lines[run]))
+    EditionCircuits::build(ir, edition, target, stage).reported(ir)
+}
+
+/// What building each struct's circuit finds for each edition a check weighs, kept so that the
+/// findings it reports and each edition's own errors are read from one build.
+#[derive(Debug, Clone)]
+pub struct EditionCircuits {
+    /// Each weighed edition.
+    editions: Vec<Edition>,
+    /// The findings of each edition's build, in the order of `editions`.
+    runs: Vec<Vec<CircuitDiagnostic>>,
+}
+
+impl EditionCircuits {
+    /// Each struct's circuit built as far as `stage` goes for `edition`, or for each edition
+    /// without one, at the version `target` pins when that edition ships it.
+    #[must_use]
+    pub fn build(
+        ir: &IntentModule,
+        edition: Option<Edition>,
+        target: Option<&str>,
+        stage: CircuitStage,
+    ) -> Self {
+        let resolved = edition
+            .zip(target)
+            .and_then(|(edition, target)| resolve_target(edition, target).ok());
+        let pinned = resolved.as_ref().map(ResolvedTarget::mc_version);
+        let editions = Edition::weighed(edition);
+        let runs = editions
+            .iter()
+            .map(|&edition| {
+                let registry = builtin_pack(edition).view(pinned);
+                let mut built =
+                    lower_to_block_array(ir, &resolve(ir, Some(edition)), Some(&registry));
+                stage.build(ir, &mut built, edition, &registry)
+            })
+            .collect();
+        Self { editions, runs }
+    }
+
+    /// The findings `cairn check` reports of these builds, as [`check_circuits`] says.
+    #[must_use]
+    pub fn reported(&self, ir: &IntentModule) -> Vec<CircuitDiagnostic> {
+        let own_lines: Vec<Vec<&Span>> = self
+            .editions
+            .iter()
+            .map(|&edition| ir.lines_read_only_by(edition))
+            .collect();
+        kept_findings(&self.runs, |run, finding| finding.touches(&own_lines[run]))
+    }
+
+    /// Each distinct finding of `edition`'s build, as a check pinned to it with no version reports
+    /// them when these builds pin none, or `None` when `edition` was not weighed.
+    #[must_use]
+    pub fn of(&self, edition: Edition) -> Option<Vec<CircuitDiagnostic>> {
+        let run = self
+            .editions
+            .iter()
+            .position(|&weighed| weighed == edition)?;
+        Some(kept_findings(&self.runs[run..=run], |_, _| true))
+    }
 }
 
 /// Each distinct finding of `runs` that every other run raises with the same code at the same span.

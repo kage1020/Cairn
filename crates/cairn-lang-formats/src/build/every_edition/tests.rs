@@ -1,5 +1,6 @@
 use cairn_lang_core::{Severity, lower, parse};
 
+use super::super::circuits::{CircuitStage, check_circuits};
 use super::*;
 
 /// An `item_display` with no `item=`, which Java refuses for the missing item and Bedrock for the
@@ -29,21 +30,17 @@ fn refused_beside(
     circuits: CircuitStage,
 ) -> Vec<(&'static str, usize, String)> {
     let module = parse(source).expect("the source parses");
+    let ir = lower(&module);
     let raised = |edition| format!("raised for `--edition {edition}`");
-    refused_by_every_edition(
-        &module,
-        &lower(&module),
-        reported.iter().copied(),
-        circuits,
-        &raised,
-    )
-    .iter()
-    .map(|d| {
-        let line = source[..d.span_start()].matches('\n').count() + 1;
-        let note = d.notes().last().expect("a note").message.clone();
-        (d.code_str(), line, note)
-    })
-    .collect()
+    let built = EditionCircuits::build(&ir, None, None, circuits);
+    refused_by_every_edition(&module, &ir, reported.iter().copied(), &built, &raised)
+        .iter()
+        .map(|d| {
+            let line = source[..d.span_start()].matches('\n').count() + 1;
+            let note = d.notes().last().expect("a note").message.clone();
+            (d.code_str(), line, note)
+        })
+        .collect()
 }
 
 /// [`refused_beside`] with nothing else reported.
@@ -171,4 +168,24 @@ fn a_slot_only_the_other_editions_variant_declares_refuses_each_edition_where_it
             ("E_UNRESOLVED_SLOT", 8, raised_for("bedrock")),
         ],
     );
+}
+
+#[test]
+fn an_unpinned_build_holds_each_editions_circuit_findings_as_a_check_pinned_to_it_reports_them() {
+    let ir = lower(&parse(DISPENSER).expect("the source parses"));
+    let built = EditionCircuits::build(&ir, None, None, CircuitStage::Laid);
+    for (edition, code) in [
+        (Edition::Java, "E_NO_PORTABLE_IMPL"),
+        (Edition::Bedrock, "E_ROUTE_UNREACHABLE_COMPONENT"),
+    ] {
+        let pinned = check_circuits(&ir, Some(edition), None, CircuitStage::Laid);
+        assert_eq!(
+            pinned.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(),
+            [code],
+            "{edition}",
+        );
+        assert_eq!(built.of(edition), Some(pinned), "{edition}");
+    }
+    let java = EditionCircuits::build(&ir, Some(Edition::Java), None, CircuitStage::Laid);
+    assert_eq!(java.of(Edition::Bedrock), None);
 }
