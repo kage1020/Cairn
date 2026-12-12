@@ -13,7 +13,7 @@ use cairn_lang_core::block_array::{
     UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
-use cairn_lang_core::lock::HashHex;
+use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
     SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
 };
@@ -921,7 +921,10 @@ pub enum RegistryError {
     #[error("registry pack `data_versions.versions` is empty")]
     EmptyVersionTable,
     /// `data_versions.latest` named no targetable row.
-    #[error("registry pack `data_versions.latest` = `{latest}` is not a targetable version")]
+    #[error(
+        "registry pack `data_versions.latest` = `{}` is not a targetable version",
+        .latest.escape_debug()
+    )]
     LatestNotInTable {
         /// The `latest` value.
         latest: String,
@@ -954,9 +957,9 @@ pub enum RegistryError {
     },
     /// A row's label holds a character outside printable ASCII, which a lock cannot record.
     #[error(
-        "registry pack `data_versions` row `{}` holds `{}`, which is not printable ASCII; spell the label in printable ASCII, the space to `~`, as a lock records it",
+        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; a lock records the label and refuses one outside printable ASCII, so spell it with characters from the space to `~`",
         .mc_version.escape_debug(),
-        .found.escape_debug()
+        quoted_char(*.found)
     )]
     LabelNotPrintable {
         /// The row.
@@ -2696,6 +2699,16 @@ fn validate_manifest(manifest: &PackManifest, expected: Edition) -> Result<(), R
     Ok(())
 }
 
+/// `c` quoted with its code point, or by code point alone when it would not read as itself.
+fn quoted_char(c: char) -> String {
+    let code = u32::from(c);
+    if c.escape_debug().eq([c]) {
+        format!("`{c}` (U+{code:04X})")
+    } else {
+        format!("U+{code:04X}")
+    }
+}
+
 fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<(), RegistryError> {
     if table.schema_version > SUPPORTED_DATA_VERSIONS_SCHEMA {
         return Err(RegistryError::UnsupportedSchemaVersion {
@@ -2708,11 +2721,7 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
         return Err(RegistryError::EmptyVersionTable);
     }
     for entry in &table.versions {
-        if let Some(found) = entry
-            .mc_version
-            .chars()
-            .find(|&c| c != ' ' && !c.is_ascii_graphic())
-        {
+        if let Some(found) = unrecordable_label_char(&entry.mc_version) {
             return Err(RegistryError::LabelNotPrintable {
                 mc_version: entry.mc_version.clone(),
                 found,
