@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::io::Write;
 
-use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState};
+use cairn_lang_core::block_array::{BlockArray, BlockArrayIr};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{CompoundStream, NbtIoError, check_java_string, stream_java_uncompressed};
 use indexmap::IndexMap;
@@ -237,7 +237,7 @@ fn count_blocks(block_array: &BlockArray) -> i64 {
         .palette
         .entries
         .iter()
-        .map(|state| !BlockState::AIR_IDS.contains(&state.id.as_str()))
+        .map(|state| !state.is_air())
         .collect();
     let blocks = block_array
         .voxels

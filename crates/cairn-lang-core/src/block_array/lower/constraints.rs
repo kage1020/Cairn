@@ -85,8 +85,8 @@ fn neighbour<'a>(
         cell.2.checked_add_signed(dz)?,
     );
     let state = around.state_at(next)?;
-    // No pack need say what `air` is.
-    let contents = if state.id == BlockState::AIR_ID {
+    // No pack need say what air is.
+    let contents = if state.is_air() {
         Contents::Air
     } else {
         registry.contents(state)?
@@ -746,7 +746,7 @@ fn diag_entity_unheld(
     (behind, state): (Cell, &BlockState),
     count: usize,
 ) -> Diagnostic {
-    let holds = if state.id == BlockState::AIR_ID {
+    let holds = if state.is_air() {
         "air".to_owned()
     } else {
         format!("`{}`", written(state))

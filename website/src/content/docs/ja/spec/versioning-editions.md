@@ -441,7 +441,9 @@ note: hut.crn:5:17: java's inferred range starts at 1.21.4, the first java targe
 
 ### `edition portability` の行
 
-この行はパレットのエントリを数えます。エントリが `unsupported` になる理由は 2 つあります。
+この行はパレットのエントリを数えます。どのパレットにも最初からある `minecraft:air` は数えません。
+`minecraft:cave_air` と `minecraft:void_air` は数えます。メンバーが書いたブロックであり、これらを持たない
+エディションには書けないからです。エントリが `unsupported` になる理由は 2 つあります。
 
 | 理由 | 直し方 |
 |---|---|

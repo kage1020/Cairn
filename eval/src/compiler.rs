@@ -168,7 +168,7 @@ impl Cells {
                 .palette
                 .iter()
                 .map(|entry| {
-                    (!BlockState::AIR_IDS.contains(&entry.id.as_str())).then(|| {
+                    (!BlockState::is_air_id(&entry.id)).then(|| {
                         let properties: Vec<String> = entry
                             .properties
                             .iter()

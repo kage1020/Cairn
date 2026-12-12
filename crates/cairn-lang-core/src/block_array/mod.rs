@@ -528,6 +528,18 @@ impl BlockState {
         Self::bare(Self::AIR_ID)
     }
 
+    /// Whether `id` is one of [`Self::AIR_IDS`], which hold no block.
+    #[must_use]
+    pub fn is_air_id(id: &str) -> bool {
+        Self::AIR_IDS.contains(&id)
+    }
+
+    /// Whether the state is air, cave air or void air, which hold no block.
+    #[must_use]
+    pub fn is_air(&self) -> bool {
+        Self::is_air_id(&self.id)
+    }
+
     /// A state with no properties, such as a bare `@cobblestone`'s.
     #[must_use]
     pub fn bare(id: impl Into<String>) -> Self {
