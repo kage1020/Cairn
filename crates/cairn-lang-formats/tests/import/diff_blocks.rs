@@ -1,7 +1,7 @@
 //! `cairn diff-blocks`' library half: the document a lift compared at its structure's stamp
 //! gives, and which refusal ends a run that compares nothing.
 
-use cairn_lang_core::block_array::{BlockState, Dims};
+use cairn_lang_core::block_array::{BlockState, Dims, PALETTE_CAPACITY};
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
 use cairn_lang_formats::bedrock_structure::frames_as_blocks;
@@ -535,6 +535,21 @@ fn frames_as_blocks_leaves_an_array_whose_grid_disagrees_with_its_dims_as_it_is(
         assert_eq!(frames_as_blocks(&ir), expected, "{label} grid");
     }
     assert_eq!(tried, ["short", "long"]);
+}
+
+/// A palette with `minecraft:frame` only past the last slot an index can name leaves the frame's
+/// cell as a full palette leaves it.
+#[test]
+fn frames_as_blocks_leaves_a_frame_held_only_past_the_last_slot_as_it_is() {
+    let mut array = array_of("framed", Dims { x: 1, y: 1, z: 1 }, &[], &[0]);
+    array.palette.entries.extend(
+        (1..PALETTE_CAPACITY)
+            .map(|i| BlockState::bare(format!("minecraft:b{i}")))
+            .chain([BlockState::bare("minecraft:frame")]),
+    );
+    array.entities.push(item_frame_at((0, 0, 0)));
+    let ir = ir_of(array);
+    assert_eq!(frames_as_blocks(&ir), ir);
 }
 
 #[test]

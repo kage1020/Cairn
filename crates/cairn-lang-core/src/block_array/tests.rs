@@ -35,6 +35,27 @@ fn try_intern_refuses_only_a_new_state_once_every_index_is_taken() {
     assert_eq!(palette.try_intern(BlockState::air()), Ok(PaletteIndex::AIR));
 }
 
+#[test]
+fn try_intern_refuses_a_state_held_only_past_the_last_slot() {
+    let mut palette = filled(PALETTE_CAPACITY);
+    let past = BlockState::bare("test:past");
+    palette.entries.push(past.clone());
+    let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        palette.try_intern(past.clone())
+    }));
+    assert_eq!(
+        answered.ok(),
+        Some(Err(PaletteFull {
+            capacity: PALETTE_CAPACITY
+        })),
+    );
+    assert_eq!(palette.entries.len(), PALETTE_CAPACITY + 1);
+    assert_eq!(
+        palette.try_intern(BlockState::bare("test:b65535")),
+        Ok(PaletteIndex(u16::MAX)),
+    );
+}
+
 // Unclamped, this panics; catching it lets the assertion report the failure.
 #[test]
 fn try_intern_within_clamps_a_capacity_past_what_an_index_can_name() {

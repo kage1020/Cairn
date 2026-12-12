@@ -431,11 +431,7 @@ impl Palette {
     ///
     /// # Errors
     ///
-    /// [`PaletteFull`] when `state` is new and the palette is full.
-    ///
-    /// # Panics
-    ///
-    /// If the first entry equal to `state` sits past index `u16::MAX`.
+    /// [`PaletteFull`] when no slot an index can name holds `state` and the palette is full.
     pub fn try_intern(&mut self, state: BlockState) -> Result<PaletteIndex, PaletteFull> {
         self.try_intern_within(state, PALETTE_CAPACITY)
     }
@@ -446,12 +442,13 @@ impl Palette {
         state: BlockState,
         capacity: usize,
     ) -> Result<PaletteIndex, PaletteFull> {
-        if let Some(i) = self.entries.iter().position(|s| s == &state) {
+        let capacity = capacity.min(PALETTE_CAPACITY);
+        // Entries are public, so a hand-built palette can hold `state` past the last slot.
+        if let Some(i) = self.entries.iter().take(capacity).position(|s| s == &state) {
             return Ok(PaletteIndex(
-                u16::try_from(i).expect("palette index fits in u16 by construction"),
+                u16::try_from(i).expect("a slot below PALETTE_CAPACITY fits in u16"),
             ));
         }
-        let capacity = capacity.min(PALETTE_CAPACITY);
         if self.entries.len() >= capacity {
             return Err(PaletteFull { capacity });
         }
