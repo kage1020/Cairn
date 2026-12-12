@@ -13,6 +13,7 @@ mod keyword_reference;
 mod logic_highlights;
 mod manifest;
 mod module_cycles;
+mod parity_fixtures;
 mod readme;
 mod session_refs;
 mod site_parity;
@@ -59,9 +60,11 @@ pub const RULES: &[Rule] = &[
     state_keys::RULE,
     bedrock_conductors::RULE,
     furniture_library::RULE,
+    parity_fixtures::RULE,
 ];
 
 /// A fault a rule found, at a file and, when it has one, a line.
+#[derive(Debug)]
 pub struct Finding {
     path: PathBuf,
     line: Option<usize>,
