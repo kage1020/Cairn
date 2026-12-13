@@ -1016,7 +1016,10 @@ one in the namespace the line wrote is named. Under the edition-variant softenin
 [Materials and targets](#materials-and-targets), a `mat_slot=` name is offered only from the slots
 the variant of some edition declares, and of two equally near, one the variant of every edition
 declares is named. The note reads ``did you mean `X`?``, with `X` written as the line would be
-(`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state).
+(`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state). An
+`X` holding a backtick is in double quotes in its place, and one holding a double quote as well is
+fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
+with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
 writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names the member
 form within the cap of it when the value is a slot's and one is, and otherwise the value written as

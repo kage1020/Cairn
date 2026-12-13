@@ -19,10 +19,12 @@ Bedrock has no DataVersion, so its table keys each release by the release's own 
 one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
 releases can share one, as `1.21.60` and `1.26.60` do.
 Two labels are the same version when they differ only in ways that carry no information: a missing
-trailing component is zero, and a leading zero in a numeric component is padding rather than a
-digit. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is
-Bedrock's `1.21.0`). `@requires` and `@intended_targets` read a label by the same rule. The build
-and its lockfile name the version as the table spells it.
+trailing component is zero, a leading zero in a numeric component is padding rather than a digit,
+and inside a pre-release tag neither the `.` or `-` between its runs nor the point where its
+letters meet its digits marks anything. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0`
+is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`), and so are `1.21.4-rc1`, `1.21.4-rc-1` and
+`1.21.4-rc.1`, since Mojang has spelled a tag both ways. `@requires` and `@intended_targets` read a
+label by the same rule. The build and its lockfile name the version as the table spells it.
 
 ## 10.2 Language contract: recompile, don't transcode
 
@@ -1871,10 +1873,16 @@ folder the install may not write; an entry they make but cannot remove again is 
 write that fails once they pass, as on a full disk, is found by the write alone, and is
 `E_WORLD_UNWRITABLE` as well. A world folder with no `level.dat`, or one whose `level.dat` cannot
 be read, does not decode or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is
-no Java structure is `E_STRUCTURE_UNREADABLE`. Every file is checked before any is written, and the
-run reports each refusal it finds. The files are written together, so a run that refuses one
-installs none, and `--dry-run` checks the same, exits as the run would on what the checks find, and
-installs nothing.
+no Java structure is `E_STRUCTURE_UNREADABLE`. For a folder with no `level.dat`, the world the
+refusal offers, the first one inside the folder or the one beside it spelled nearly as it is, is
+written as a `--world` argument the shell reads back as that folder: bare when it holds only
+letters, digits and `/._-` (and `\` and `:` on Windows), and otherwise in single quotes, with each
+`'` written `'\''`, or on Windows in double quotes. PowerShell and `cmd` both read a Windows path
+back from double quotes unless it holds `$`, a backtick, `%` or a curly double quote, and no quoting
+they share keeps one that does, so such a path is offered as the folder alone, not as an argument.
+Every file is checked before any is written, and the run reports each refusal it finds. The files
+are written together, so a run that refuses one installs none, and `--dry-run` checks the same,
+exits as the run would on what the checks find, and installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures
