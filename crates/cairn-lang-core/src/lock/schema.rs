@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::hash::HashHex;
 use crate::edition::Edition;
 use crate::ids::{IdError, PlaceId, PortId, SiteName, WalkwayEndpoint};
+pub use value::unrecordable_label_char;
 use value::{data_version, dims, origin, release_version, schema_revision, version_label};
 
 /// The lockfile schema this build reads and writes; a document without the field is version 1.

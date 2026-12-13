@@ -13,7 +13,7 @@ use cairn_lang_core::block_array::{
     UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
-use cairn_lang_core::lock::HashHex;
+use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
     SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
 };
@@ -921,7 +921,10 @@ pub enum RegistryError {
     #[error("registry pack `data_versions.versions` is empty")]
     EmptyVersionTable,
     /// `data_versions.latest` named no targetable row.
-    #[error("registry pack `data_versions.latest` = `{latest}` is not a targetable version")]
+    #[error(
+        "registry pack `data_versions.latest` = `{}` is not a targetable version",
+        .latest.escape_debug()
+    )]
     LatestNotInTable {
         /// The `latest` value.
         latest: String,
@@ -951,6 +954,18 @@ pub enum RegistryError {
     BlockVersionMisplaced {
         /// The row.
         mc_version: String,
+    },
+    /// A row's label holds a character outside printable ASCII, which a lock cannot record.
+    #[error(
+        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; a lock records the label and refuses one outside printable ASCII, so spell it with characters from the space to `~`",
+        .mc_version.escape_debug(),
+        quoted_char(*.found)
+    )]
+    LabelNotPrintable {
+        /// The row.
+        mc_version: String,
+        /// The first character outside printable ASCII.
+        found: char,
     },
     /// The manifest's edition is not the one the pack was loaded as.
     #[error("registry pack edition `{got:?}` does not match expected `{expected:?}`")]
@@ -2684,6 +2699,16 @@ fn validate_manifest(manifest: &PackManifest, expected: Edition) -> Result<(), R
     Ok(())
 }
 
+/// `c` quoted with its code point, or by code point alone when it would not read as itself.
+fn quoted_char(c: char) -> String {
+    let code = u32::from(c);
+    if c.escape_debug().eq([c]) {
+        format!("`{c}` (U+{code:04X})")
+    } else {
+        format!("U+{code:04X}")
+    }
+}
+
 fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<(), RegistryError> {
     if table.schema_version > SUPPORTED_DATA_VERSIONS_SCHEMA {
         return Err(RegistryError::UnsupportedSchemaVersion {
@@ -2694,6 +2719,14 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
     }
     if table.versions.is_empty() {
         return Err(RegistryError::EmptyVersionTable);
+    }
+    for entry in &table.versions {
+        if let Some(found) = unrecordable_label_char(&entry.mc_version) {
+            return Err(RegistryError::LabelNotPrintable {
+                mc_version: entry.mc_version.clone(),
+                found,
+            });
+        }
     }
     if !table
         .versions

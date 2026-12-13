@@ -202,6 +202,13 @@ pub(super) fn release_version<'de, D: Deserializer<'de>>(
     })
 }
 
+/// The first character of version label `label` that a lock cannot record, one outside printable
+/// ASCII from the space to `~`.
+#[must_use]
+pub fn unrecordable_label_char(label: &str) -> Option<char> {
+    label.chars().find(|&c| c != ' ' && !c.is_ascii_graphic())
+}
+
 /// An `mc_version`, which every version table spells in printable ASCII and `cairn info` prints
 /// inside one line of its report.
 pub(super) fn version_label<'de, D: Deserializer<'de>>(
@@ -209,6 +216,6 @@ pub(super) fn version_label<'de, D: Deserializer<'de>>(
 ) -> Result<String, D::Error> {
     deserializer.deserialize_str(Text {
         expecting: "an `mc_version` of printable ASCII characters, such as `1.21.4`",
-        accepts: |label| label.chars().all(|c| c == ' ' || c.is_ascii_graphic()),
+        accepts: |label| unrecordable_label_char(label).is_none(),
     })
 }
