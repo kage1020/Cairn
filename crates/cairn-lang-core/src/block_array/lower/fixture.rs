@@ -4,6 +4,7 @@
 
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
+use crate::ids::shown_text;
 use crate::intent::{Member, SENSOR_HOSTS};
 use crate::suggest::{did_you_mean, nearest_match};
 
@@ -69,9 +70,10 @@ fn binding_note(fixture: Fixture, member: &Member, ctx: &StructCtx<'_>) -> Optio
         .as_deref()
         .filter(|_| ctx.patched.contains(&member.span.start))?;
     Some(format!(
-        "the `{key}=` binding the `{}[id={id}]` patch gives it still reaches the netlist, with no \
+        "the `{key}=` binding the `{}[id={}]` patch gives it still reaches the netlist, with no \
          {noun} placed for it to drive",
         actuator.keyword(),
+        shown_text(id),
     ))
 }
 

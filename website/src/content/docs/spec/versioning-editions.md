@@ -1427,10 +1427,11 @@ the file system cannot answer for refuses it the same way.
 A compile never writes over the source it compiles. No path it writes a file through, the file's
 own or either scratch path, may name the source, and every path that reaches the source's file
 names it: relative or absolute, through a symbolic link or a hard link, or spelled in another case
-where the directory folds case. The file system says which file a path reaches, by its device and
-inode, or on Windows by its volume and file index, so every link to one file is that file. A path
-names the source by name when it is the source's own entry in the source's directory, however it is
-spelled, and through a link when it is another entry for the same file.
+or another Unicode normalization where the directory takes it as the same name. The file system
+says which file a path reaches, by its device and inode, or on Windows by its volume and file index,
+so every link to one file is that file. A path names the source by name when it is the source's own
+entry in the source's directory, however it is spelled, and through a link when it is another entry
+for the same file.
 
 A `--lock` one of whose paths names the source, such as the source itself, or `notes` when the
 source is `notes.tmp`, is a usage error, exit 2, refused before the source is read. Where each
@@ -1491,8 +1492,12 @@ character outside printable ASCII (the space to `~`), or a hash whose hex digits
 Every version table spells its labels in printable ASCII. A lock is often received rather than
 written locally, and `cairn info` prints both versions inside one row of its report, where a line
 break would let the lock add a row of its own and a bidirectional control would reorder what the
-row shows. `source_hash` is compared as text, so one spelled in upper case would read as a source
-that changed.
+row shows. For the same reason, the note `cairn info` and the warning `cairn compile` print for a
+document the schema refuses quote the key or value they name with each control, format and
+whitespace character other than a space written as its escape, such as `\n` or `\u{202e}`. An
+identifier the lock records is refused when it holds a format character, as `E_INVALID_PLACE_ID`
+refuses one in a source. `source_hash` is compared as text, so one spelled in upper case would read
+as a source that changed.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 

@@ -126,7 +126,7 @@ fn lower_to_block_array_within(
         // A `None` is diagnosed, unless its palette is one only a target's pack can size.
         if let Some(lowered) = lower_struct(s, scope, bodies, &mut diagnostics) {
             // First write wins on a duplicate name, as `resolution.scopes` bound the first body.
-            built.keep_first(lowered.array, lowered.members, lowered.overhang);
+            built.keep_first(lowered.array, lowered.members);
         }
     }
 
@@ -143,12 +143,10 @@ fn lower_to_block_array_within(
             &mut diagnostics,
         );
     }
-    let (mut structures, mut members, mut overhangs) =
-        (IndexMap::new(), IndexMap::new(), IndexMap::new());
+    let (mut structures, mut members) = (IndexMap::new(), IndexMap::new());
     for (key, body) in built.0 {
         structures.insert(key.clone(), body.array);
-        members.insert(key.clone(), body.members);
-        overhangs.insert(key, body.overhang);
+        members.insert(key, body.members);
     }
     report_placement_overlaps(&placed, &mut diagnostics);
     lower_connects(
@@ -196,8 +194,7 @@ fn lower_to_block_array_within(
             registry,
             palette_capacity,
         );
-        let ripples =
-            ripple::edit_ripples(&intent.edits, as_written, &lowered, &written, &overhangs);
+        let ripples = ripple::edit_ripples(&intent.edits, as_written, &lowered, &written);
         lowered.diagnostics.extend(ripples);
         sort_by_position(&mut lowered.diagnostics);
     }
@@ -345,16 +342,14 @@ fn lower_site<'a>(
                     dims,
                 },
             });
-        built.keep_first(lowered.array, lowered.members, lowered.overhang);
+        built.keep_first(lowered.array, lowered.members);
     }
 }
 
-/// A struct or place body as lowering keeps it: its array, the members that built it, and how
-/// many cells the array reaches past each side of the `size=` footprint along x and z.
+/// A struct or place body as lowering keeps it: its array and the members that built it.
 struct BuiltBody {
     array: BlockArray,
     members: Vec<ResolvedMember>,
-    overhang: u32,
 }
 
 /// The struct and place bodies lowered, each under its scope key.
@@ -363,14 +358,10 @@ struct BuiltBodies(IndexMap<String, BuiltBody>);
 
 impl BuiltBodies {
     /// Keep `array` under its scope key, unless an earlier body holds the key.
-    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>, overhang: u32) {
+    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>) {
         self.0
             .entry(array.source_scope.clone())
-            .or_insert(BuiltBody {
-                array,
-                members,
-                overhang,
-            });
+            .or_insert(BuiltBody { array, members });
     }
 }
 
