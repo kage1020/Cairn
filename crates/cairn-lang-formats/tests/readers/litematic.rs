@@ -351,38 +351,54 @@ fn a_field_or_region_stored_twice_is_refused_by_its_path() {
     );
 }
 
-/// Litematica keeps the last entry of a name, so a list after a region would leave it no region.
+/// Litematica keeps the last entry of a name, whichever type comes first. The `Version` after them
+/// is no root field, as the rest of `Regions` is skipped.
 #[test]
 fn a_region_name_stored_again_as_another_type_is_refused() {
-    let mut bytes = Vec::new();
-    stream_java_uncompressed(&mut bytes, "", |root| {
-        root.tag("MinecraftDataVersion", &Tag::Int(4189))?;
-        root.tag("Version", &Tag::Int(7))?;
-        root.tag("Metadata", &Tag::Compound(Compound::new()))?;
-        root.compound("Regions", |regions| {
-            regions.tag("r", &Tag::Compound(region([0; 3], [1; 3], vec![0])))?;
-            regions.tag("r", &Tag::List(List::empty()))
+    let compound = Tag::Compound(region([0; 3], [1; 3], vec![0]));
+    let list = Tag::List(List::empty());
+    for (first, second) in [(&compound, &list), (&list, &compound)] {
+        let mut bytes = Vec::new();
+        stream_java_uncompressed(&mut bytes, "", |root| {
+            root.tag("MinecraftDataVersion", &Tag::Int(4189))?;
+            root.tag("Version", &Tag::Int(7))?;
+            root.tag("Metadata", &Tag::Compound(Compound::new()))?;
+            root.compound("Regions", |regions| {
+                regions.tag("r", first)?;
+                regions.tag("r", second)?;
+                regions.tag("Version", &Tag::Int(99))
+            })
         })
-    })
-    .expect("the root writes");
-    let err = read_error(&gzip(&bytes));
-    assert!(
-        matches!(&err, LitematicReadError::StoredTwice { path } if path == "Regions.r"),
-        "got {err:?}"
-    );
+        .expect("the root writes");
+        let err = read_error(&gzip(&bytes));
+        assert!(
+            matches!(&err, LitematicReadError::StoredTwice { path } if path == "Regions.r"),
+            "{first:?} then {second:?}: got {err:?}"
+        );
+    }
 }
 
-/// A region stored twice stands in for the regions, as one that does not decode does.
+/// An entry stored twice is refused only once the `Version` that would explain it reads.
 #[test]
-fn an_unsupported_version_is_reported_over_a_region_stored_twice() {
+fn an_unsupported_version_is_reported_over_an_entry_stored_twice() {
     let mut root = every_field();
     root.entries.shift_remove("Version");
     root.insert("Version", Tag::Int(99));
-    let err = read_error(&storing_twice(&root, "Regions.r"));
-    assert!(
-        matches!(err, LitematicReadError::UnsupportedVersion { version: 99 }),
-        "got {err:?}"
-    );
+    for again in [
+        "MinecraftDataVersion",
+        "SubVersion",
+        "Metadata",
+        "Metadata.Name",
+        "Metadata.EnclosingSize",
+        "Regions.r",
+        "Regions.r.Size",
+    ] {
+        let err = read_error(&storing_twice(&root, again));
+        assert!(
+            matches!(err, LitematicReadError::UnsupportedVersion { version: 99 }),
+            "{again}: got {err:?}"
+        );
+    }
 }
 
 #[test]

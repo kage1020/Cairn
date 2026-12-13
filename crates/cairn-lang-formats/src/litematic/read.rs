@@ -179,10 +179,11 @@ pub enum LitematicReadError {
         /// The earlier entry's index in `TileEntities`.
         first: usize,
     },
-    /// A field the reader reads, or a region, stored a second time.
+    /// A field the reader reads of the root, `Metadata` or a region, or any name in `Regions`,
+    /// stored a second time.
     #[error("`{path}` is stored twice, where a compound holds each name once")]
     StoredTwice {
-        /// The field, as `Regions.house` or `Regions.house.BlockStates`.
+        /// The entry, as `Regions.house` or `Regions.house.BlockStates`.
         path: String,
     },
 }
@@ -206,6 +207,7 @@ pub fn read_litematic<R: Read>(reader: R) -> Result<LitematicSchematic, Litemati
     let (mut data_version, mut version, mut sub_version) = (None, None, None);
     let mut metadata = None;
     let mut regions = None;
+    let mut repeated = None;
     let mut stored = ReadOnce::new([
         "MinecraftDataVersion",
         "Version",
@@ -215,7 +217,11 @@ pub fn read_litematic<R: Read>(reader: R) -> Result<LitematicSchematic, Litemati
     ]);
     while let Some(event) = nbt.next_event()? {
         if let Some(field) = stored.again(&event) {
-            return Err(stored_twice(field.to_owned()));
+            repeated.get_or_insert_with(|| stored_twice(field.to_owned()));
+            if matches!(event, Event::Compound { .. } | Event::List { .. }) {
+                nbt.skip_rest()?;
+            }
+            continue;
         }
         match event {
             Event::Value {
@@ -242,8 +248,11 @@ pub fn read_litematic<R: Read>(reader: R) -> Result<LitematicSchematic, Litemati
     if !VERSIONS.contains(&version) {
         return Err(LitematicReadError::UnsupportedVersion { version });
     }
+    if let Some(fault) = repeated {
+        return Err(fault);
+    }
     let data_version = data_version.ok_or_else(|| malformed("MinecraftDataVersion", "an int"))?;
-    let metadata = metadata.ok_or_else(|| malformed("Metadata", "a compound"))?;
+    let metadata = metadata.ok_or_else(|| malformed("Metadata", "a compound"))??;
     let regions = regions.ok_or_else(|| malformed("Regions", "a compound"))??;
     Ok(LitematicSchematic {
         data_version,
@@ -301,11 +310,13 @@ fn passing_compound<R: Read>(
     Ok(compound)
 }
 
-/// The fields of the open `Metadata` compound that [`LitematicMetadata`] keeps.
+/// The fields of the open `Metadata` compound that [`LitematicMetadata`] keeps, or a field stored
+/// twice, the rest of `Metadata` skipped so a `Version` after it is still weighed first.
 fn read_metadata<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &Held,
-) -> Result<LitematicMetadata, LitematicReadError> {
+) -> Result<Result<LitematicMetadata, LitematicReadError>, LitematicReadError> {
+    let depth = nbt.depth();
     let mut metadata = LitematicMetadata::default();
     let mut stored = ReadOnce::new([
         "Name",
@@ -319,10 +330,13 @@ fn read_metadata<R: Read>(
     loop {
         let event = next_inside(nbt)?;
         if let Some(field) = stored.again(&event) {
-            return Err(stored_twice(format!("Metadata.{field}")));
+            while nbt.depth() >= depth {
+                nbt.skip_rest()?;
+            }
+            return Ok(Err(stored_twice(format!("Metadata.{field}"))));
         }
         match event {
-            Event::End => return Ok(metadata),
+            Event::End => return Ok(Ok(metadata)),
             Event::Value {
                 name: Some(name),
                 tag,
@@ -346,9 +360,9 @@ fn read_metadata<R: Read>(
 }
 
 /// The regions of the open `Regions` compound, each read and decoded in turn. A region that does
-/// not decode, or whose name is stored twice, stands in for them all, the rest of `Regions` skipped,
-/// so a `Version` after it is still weighed first; NBT that does not read, or that the reader
-/// cannot hold, stops it at once.
+/// not decode, or a name `Regions` stores twice, stands in for them all, the rest of `Regions`
+/// skipped, so a `Version` after it is still weighed first; NBT that does not read, or that the
+/// reader cannot hold, its names included, stops it at once.
 fn read_regions<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
@@ -358,11 +372,15 @@ fn read_regions<R: Read>(
     let mut names = HashSet::new();
     loop {
         let event = next_inside(nbt)?;
-        if let Some(name) = stored_name(&event)
-            && !names.insert(name.to_owned())
-        {
-            let fault = stored_twice(format!("Regions.{name}"));
-            return skip_regions(nbt, depth, fault);
+        if let Some(name) = stored_name(&event) {
+            if names.contains(name) {
+                let fault = stored_twice(format!("Regions.{name}"));
+                return skip_regions(nbt, depth, fault);
+            }
+            held.charge(REGION_NAME_BYTES.saturating_add(name.len()), || {
+                "Regions".to_owned()
+            })?;
+            names.insert(name.to_owned());
         }
         match event {
             Event::Compound { name: Some(name) } => match read_region(nbt, held, name) {
@@ -381,6 +399,10 @@ fn read_regions<R: Read>(
         }
     }
 }
+
+/// An estimate of the memory a name of `Regions` takes beside its bytes: two slots of the set the
+/// names are kept in, each a `String` and a control byte.
+const REGION_NAME_BYTES: usize = 2 * (size_of::<String>() + 1);
 
 /// `fault` in place of every region, once the rest of `Regions`, open at `depth`, is skipped.
 fn skip_regions<R: Read>(

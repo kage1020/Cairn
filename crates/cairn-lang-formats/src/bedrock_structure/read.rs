@@ -220,7 +220,8 @@ pub enum McStructureReadError {
         /// The palette's length.
         len: usize,
     },
-    /// A field the reader reads, or a `block_position_data` key, stored a second time.
+    /// A field the reader reads of the root, `structure`, `structure.palette` or its `default`, or
+    /// a `block_position_data` key, stored a second time.
     #[error("`{path}` is stored twice, where a compound holds each name once")]
     StoredTwice {
         /// The field, as `structure.palette.default.block_palette`, or the key, as

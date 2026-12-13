@@ -604,10 +604,11 @@ Other rules:
   grid rather than the NBT that encodes it. Of the NBT a reader does hold whole, its entities, its
   block entities' data, its palettes and its metadata, it holds at most 64 MiB of one file, counting
   each tag at an estimate of the memory it takes, and refuses a file past that by the path of the
-  field that passes it. A `.nbt`, `.mcstructure` or `.litematic` palette longer than a block array
-  holds is refused at the length its list declares, before an entry of it is read. So a small file
-  that unpacks to more than 64 MiB of such NBT is refused with exit 1 by `cairn import` and
-  `cairn diff-blocks`, and by `cairn-lsp`, which reads the file in its own process, instead of
-  running out of memory.
+  field that passes it. The names in a `.litematic`'s `Regions`, which its reader keeps to refuse
+  one stored twice, count toward it too. A `.nbt`, `.mcstructure` or `.litematic` palette longer
+  than a block array holds is refused at the length its list declares, before an entry of it is
+  read. So a small file that unpacks to more than 64 MiB of such NBT is refused with exit 1 by
+  `cairn import` and `cairn diff-blocks`, and by `cairn-lsp`, which reads the file in its own
+  process, instead of running out of memory.
 - Legacy numeric-ID `.schematic` files from before 1.13 flattening are not supported in v1 ([Purpose
   and Scope](/spec/overview/)): `cairn import` refuses one as an extension it does not read.

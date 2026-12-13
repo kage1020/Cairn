@@ -516,6 +516,49 @@ fn a_field_stored_twice_is_refused_by_its_path() {
     assert_eq!(refused, paths);
 }
 
+/// The game keeps the last of two `default`s, whichever type comes first.
+#[test]
+fn a_default_palette_stored_again_as_another_type_is_refused() {
+    let mut root = one_stone();
+    let default = Tag::Compound(default_mut(&mut root).clone());
+    let scalar = Tag::Int(0);
+    for (first, second) in [(&default, &scalar), (&scalar, &default)] {
+        let mut bytes = Vec::new();
+        stream_bedrock_uncompressed(&mut bytes, "", |stream| {
+            for (name, tag) in &root.entries {
+                let Tag::Compound(structure) = tag else {
+                    stream.tag(name, tag)?;
+                    continue;
+                };
+                stream.compound(name, |stream| {
+                    for (name, tag) in &structure.entries {
+                        if name == "palette" {
+                            stream.compound(name, |palette| {
+                                palette.tag("default", first)?;
+                                palette.tag("default", second)
+                            })?;
+                        } else {
+                            stream.tag(name, tag)?;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+        .expect("the root writes");
+        match read_mcstructure(bytes.as_slice()) {
+            Err(McStructureReadError::StoredTwice { path }) => {
+                assert_eq!(
+                    path, "structure.palette.default",
+                    "{first:?} then {second:?}"
+                );
+            }
+            other => panic!("{first:?} then {second:?} is not refused: {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn a_position_key_the_game_would_not_write_is_refused() {
     for key in ["00", "+0"] {

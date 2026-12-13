@@ -633,7 +633,8 @@ pub fn volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
 }
 
 /// Streams `compound`, whose entries sit at the dotted path `at`, in order into `stream`, the
-/// entry at the dotted path `again` stored a second time right after the first.
+/// entry at the dotted path `again` stored a second time at the end of its compound, after the
+/// entries that follow the first.
 ///
 /// # Errors
 ///
@@ -644,12 +645,15 @@ pub fn stream_storing_twice<W: std::io::Write>(
     at: &str,
     again: &str,
 ) -> Result<(), NbtIoError> {
-    for (name, tag) in &compound.entries {
-        let path = if at.is_empty() {
-            name.clone()
+    let path = |name: &str| {
+        if at.is_empty() {
+            name.to_owned()
         } else {
             format!("{at}.{name}")
-        };
+        }
+    };
+    for (name, tag) in &compound.entries {
+        let path = path(name);
         match tag {
             Tag::Compound(entries) if again.starts_with(&format!("{path}.")) => {
                 stream.compound(name, |inner| {
@@ -658,9 +662,13 @@ pub fn stream_storing_twice<W: std::io::Write>(
             }
             _ => stream.tag(name, tag)?,
         }
-        if path == again {
-            stream.tag(name, tag)?;
-        }
+    }
+    if let Some((name, tag)) = compound
+        .entries
+        .iter()
+        .find(|(name, _)| path(name) == again)
+    {
+        stream.tag(name, tag)?;
     }
     Ok(())
 }
