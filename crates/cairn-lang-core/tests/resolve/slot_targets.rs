@@ -140,21 +140,34 @@ fn a_slot_value_that_is_no_word_is_offered_no_value() {
 
 #[test]
 fn a_selector_binding_is_answered_only_with_a_token_since_it_takes_no_member_form() {
-    const PRIMARY: &str = "`trim=` on `walls[class=outer]` in theme `t` does not bind to a \
-                           canonical or abstract material token";
     const EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value";
-    for (value, notes) in [
-        (
-            "Spruce_Planks",
-            vec!["did you mean `@spruce_planks`?", EXPECTED],
-        ),
-        ("sing", vec![EXPECTED]),
+    for selector in [
+        "walls[class=outer]",
+        "walls[class=inner,mat_slot=w,class=outer]",
     ] {
-        let src = themed(&format!("  walls[class=outer] -> trim={value}\n"));
-        let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
-        assert_eq!(
-            findings_in(&src, &found),
-            [(DiagnosticCode::UnknownSlotTarget, value, PRIMARY, notes)],
+        let primary = format!(
+            "`trim=` on `{selector}` in theme `t` does not bind to a canonical or abstract \
+             material token"
         );
+        for (value, notes) in [
+            (
+                "Spruce_Planks",
+                vec!["did you mean `@spruce_planks`?", EXPECTED],
+            ),
+            ("sing", vec![EXPECTED]),
+        ] {
+            let src = themed(&format!("  {selector} -> trim={value}\n"));
+            let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
+            assert_eq!(
+                findings_in(&src, &found),
+                [(
+                    DiagnosticCode::UnknownSlotTarget,
+                    value,
+                    primary.as_str(),
+                    notes
+                )],
+                "{selector} -> trim={value}",
+            );
+        }
     }
 }
