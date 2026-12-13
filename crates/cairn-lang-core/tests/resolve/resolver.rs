@@ -108,7 +108,8 @@ fn unmatched_selector_emits_warning() {
 fn unmatched_selector_names_the_attributes_it_filtered_on() {
     let src = "theme t:\n  slot wall -> @cobblestone\n  \
              walls[class=does_not_exist] -> trim=@a\n  \
-             walls[class=\"nor_this\",side=front] -> trim=@b\n\n\
+             walls[class=\"nor_this\",side=front] -> trim=@b\n  \
+             walls[class=a,side=front,class=b] -> trim=@c\n\n\
              struct s size=4x4\n  walls class=outer mat_slot=wall height=3\n";
     let r = resolve(&ir(src), None);
     let primaries: Vec<&str> = r
@@ -122,6 +123,7 @@ fn unmatched_selector_names_the_attributes_it_filtered_on() {
         [
             "theme selector `walls[class=does_not_exist]` in `t` does not match any member",
             "theme selector `walls[class=\"nor_this\",side=front]` in `t` does not match any member",
+            "theme selector `walls[class=a,side=front,class=b]` in `t` does not match any member",
         ],
     );
 }
