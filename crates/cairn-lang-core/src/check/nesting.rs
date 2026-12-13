@@ -1,7 +1,7 @@
 //! The `nesting` pass: an indented body that never reaches the build. Only a `level y=N` directly
 //! in a `struct` or `def` body, and the `raw_block` and `raw_fill` lines under a `raw_repeat`, have
-//! a reader; every other body is dropped before any block lands. A `level` inside a `level` is
-//! reported even with nothing under it, since it groups nothing either way.
+//! a reader; every other body is dropped before any block lands. A `level` inside a `level` whose
+//! body holds nothing is reported too, since it groups nothing either way.
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
@@ -35,7 +35,11 @@ fn walk(members: &[Member], scope: BodyKind, inside_level: bool, sink: &mut Diag
             member.children.members.first(),
             member.children.members.last(),
         ) else {
-            if inside_level && matches!(member.role, MemberRole::Level) {
+            // A `logic` or `assert` line under it still reaches synthesis.
+            if inside_level
+                && matches!(member.role, MemberRole::Level)
+                && member.children.is_empty()
+            {
                 report_empty_level(member, sink);
             }
             continue;
@@ -183,13 +187,13 @@ fn report(
     });
 }
 
-/// Reports a `level` inside a `level` with nothing under it, at its own line.
+/// Reports a `level` inside a `level` whose body holds nothing, at its own line.
 fn report_empty_level(level: &Member, sink: &mut DiagnosticSink) {
     sink.push(Diagnostic {
         code: DiagnosticCode::UnsupportedNesting,
         span: level.span.clone(),
-        primary: "a `level` inside another `level` does not group members, and nothing is \
-                  indented under this one: the line produces no blocks"
+        primary: "a `level` inside another `level` does not group members: the line produces no \
+                  blocks"
             .to_owned(),
         notes: vec![DiagnosticNote {
             span: None,

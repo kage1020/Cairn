@@ -55,7 +55,8 @@ pub enum DiagnosticCode {
     DuplicateHeader,
     /// A `struct` or `def` body holds more than one `circuit` line.
     DuplicateCircuit,
-    /// A member carries an indented body that nothing reads.
+    /// A member carries an indented body that nothing reads, or a `level` with nothing under it
+    /// stands inside another `level`.
     UnsupportedNesting,
     /// A known statement keyword whose enclosing body has no reader for it, or a `circuit` line
     /// under a `level`.
