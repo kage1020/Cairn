@@ -134,7 +134,7 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                     diagnostics.push(not_a_material_token(
                         format!(
                             "`{key}=` on `{selector}` in theme `{theme}` does not bind to a canonical or abstract material token",
-                            selector = selector_text(&sel.keyword, &sel.attrs),
+                            selector = selector_text(&sel.keyword, &sel.written_attrs),
                             theme = theme.name,
                         ),
                         v,
@@ -234,7 +234,7 @@ pub(super) fn check_unmatched_selectors(
                     span: sel.source_span.clone(),
                     primary: format!(
                         "theme selector `{selector}` in `{theme}` does not match any member",
-                        selector = selector_text(&sel.keyword, &sel.attrs),
+                        selector = selector_text(&sel.keyword, &sel.written_attrs),
                         theme = theme.name,
                     ),
                     notes: vec![DiagnosticNote {
