@@ -18,7 +18,7 @@ use std::num::NonZeroU32;
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{DottedRef, Expr, Header, TruthRow, ValueKind};
+use crate::ast::{Arg, DottedRef, Expr, Header, TruthRow, ValueKind};
 use crate::error::Span;
 
 pub use self::edit::EditIr;
@@ -171,6 +171,9 @@ pub struct SelectorRule {
     pub keyword: String,
     /// `[attr=...]` selector attributes in source order; a repeated key keeps its last value.
     pub attrs: IndexMap<String, ValueWithSpan>,
+    /// Every `[attr=...]` the row writes, in source order, a repeated key each time.
+    #[serde(skip)]
+    pub written_attrs: Vec<Arg>,
     /// `key=value` bindings on the RHS of the arrow; a repeated key keeps its last value.
     pub bindings: IndexMap<String, ValueWithSpan>,
     /// Byte range of the originating selector rule line.
@@ -199,6 +202,28 @@ pub struct DefIr {
     /// Byte range of the originating `def NAME ...` block.
     #[serde(skip)]
     pub span: Span,
+}
+
+impl DefIr {
+    /// The members of the body and those directly under its `level`s, each with that `level`: the
+    /// places a port's member stands (`spec/components-editing-sites` "Ports and `connect`").
+    fn port_places(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.members.iter().flat_map(|member| {
+            let under: &[Member] = if matches!(member.role, MemberRole::Level) {
+                &member.children.members
+            } else {
+                &[]
+            };
+            std::iter::once((None, member))
+                .chain(under.iter().map(move |child| (Some(member), child)))
+        })
+    }
+
+    /// The members a port can name: the doors and windows of [`Self::port_places`].
+    pub(crate) fn port_candidates(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.port_places()
+            .filter(|(_, member)| member.role.is_opening())
+    }
 }
 
 /// Lifted form of `struct NAME[ ARGS]` (single-building structural composition).

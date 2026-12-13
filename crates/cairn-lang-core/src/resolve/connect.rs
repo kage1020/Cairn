@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
-use crate::ids::{PlaceId, PortId, SiteName};
+use crate::ids::{PlaceId, PortId, SiteName, shown_text};
 use crate::intent::{ConnectEnd, DefIr, Member, MemberRole};
 use crate::prose::or_list;
 use crate::suggest::{did_you_mean_note, nearest_match};
@@ -51,9 +51,7 @@ pub(super) fn resolve_connect_row(
     let from_member = validate_port(&from, defs, place_def, diagnostics);
     let to_member = validate_port(&to, defs, place_def, diagnostics);
     let mut joins_two_ports = from_member.is_some() && to_member.is_some();
-    // Any other member is no port, which lowering refuses saying what it is.
-    if let Some((def, port_member)) = from_member
-        && port_member.role.is_opening()
+    if let Some((def, _)) = from_member
         && from.place == to.place
         && from.port == to.port
     {
@@ -181,8 +179,8 @@ fn deferred_connect_to_refused_id_diag(endpoint: &str, span: Span, refused: &Spa
     }
 }
 
-/// The def `port.place` places and its member that carries `port.port`, when exactly one member
-/// of its body, or of a `level` directly in it, does; if not, pushes why.
+/// The def `port.place` places and its member that carries `port.port`, when exactly one door or
+/// window of its body, or of a `level` directly in it, does; if not, pushes why.
 fn validate_port<'d>(
     port: &PortRef,
     defs: &'d [DefIr],
@@ -223,7 +221,6 @@ fn validate_port<'d>(
         return None;
     };
 
-    // `block_array::ports` finds the member in the same two places.
     let carrying: Vec<&Member> = port_candidates(def)
         .filter(|m| m.id.as_deref() == Some(port.port.as_str()))
         .collect();
@@ -234,9 +231,10 @@ fn validate_port<'d>(
                 .iter()
                 .filter(|m| matches!(m.role, MemberRole::Level))
                 .find_map(|level| level_holding(&level.children.members, port.port.as_str()));
-            let refusal = match nested {
-                Some(scoped) => diag_nested_level_port(port, def, scoped),
-                None => diag_undeclared_port(port, def),
+            let refusal = match (nested, no_opening(&def.members, port.port.as_str())) {
+                (Some(scoped), _) => diag_nested_level_port(port, def, scoped),
+                (None, Some(member)) => diag_no_opening_port(port, def, member),
+                (None, None) => diag_undeclared_port(port, def),
             };
             diagnostics.push(refusal);
             None
@@ -248,7 +246,7 @@ fn validate_port<'d>(
                 code: DiagnosticCode::AmbiguousPort,
                 span: port.span.clone(),
                 primary: format!(
-                    "port `{port_id}` matches {n} members of `def {def_name}`; the reference is ambiguous",
+                    "port `{port_id}` matches {n} doors or windows of `def {def_name}`; the reference is ambiguous",
                     port_id = port.port,
                     def_name = def_name,
                 ),
@@ -264,16 +262,9 @@ fn validate_port<'d>(
     }
 }
 
-/// The members a port can name: those of `def`'s body, and those directly under its `level`s.
+/// The members a port can name, as [`DefIr::port_candidates`] gives them.
 fn port_candidates(def: &DefIr) -> impl Iterator<Item = &Member> {
-    def.members.iter().flat_map(|member| {
-        let under = if matches!(member.role, MemberRole::Level) {
-            member.children.members.as_slice()
-        } else {
-            &[]
-        };
-        std::iter::once(member).chain(under)
-    })
+    def.port_candidates().map(|(_, member)| member)
 }
 
 /// How many of a def's other ports an `E_SELF_CONNECT` names before it counts the rest.
@@ -284,14 +275,13 @@ fn diag_self_connect(port: &PortRef, def: &DefIr, site_name: &str, span: Span) -
     let ids: Vec<&str> = port_candidates(def)
         .filter_map(|m| m.id.as_deref())
         .collect();
-    // An id two members carry is `E_AMBIGUOUS_PORT` at either end, so it is no fix.
+    // An id two doors or windows carry is `E_AMBIGUOUS_PORT` at either end, so it is no fix.
     let others: Vec<String> = port_candidates(def)
-        .filter(|m| m.role.is_opening())
         .filter_map(|m| m.id.as_deref())
         .filter(|&id| {
             id != port.port.as_str() && ids.iter().filter(|&&other| other == id).count() == 1
         })
-        .map(|id| format!("`{}.{id}`", port.place))
+        .map(|id| format!("`{}.{}`", port.place, shown_text(id)))
         .collect();
     let shown = &others[..others.len().min(PORT_SAMPLE)];
     let listed = match others.len() - shown.len() {
@@ -327,13 +317,15 @@ fn diag_undeclared_port(port: &PortRef, def: &DefIr) -> Diagnostic {
         .collect();
     let mut notes = Vec::with_capacity(2);
     notes.extend(
-        nearest_match(port.port.as_str(), pool.iter().copied())
-            .map(|suggested| did_you_mean_note(&format!("{}.{suggested}", port.place))),
+        nearest_match(port.port.as_str(), pool.iter().copied()).map(|suggested| {
+            did_you_mean_note(&format!("{}.{}", port.place, shown_text(suggested)))
+        }),
     );
     notes.push(DiagnosticNote {
         span: None,
         message: format!(
-            "add `id={port_id}` to a member of `def {def_name}` (e.g. `door id={port_id} ...`)",
+            "add `id={port_id}` to a `door` or `window` of `def {def_name}` (e.g. `door id={port_id} \
+             ...`)",
             port_id = port.port,
             def_name = def.name,
         ),
@@ -352,6 +344,46 @@ fn diag_undeclared_port(port: &PortRef, def: &DefIr) -> Diagnostic {
     }
 }
 
+/// The member of `members`, or under a `level` in them at any depth, that carries `port_id` but is
+/// no door or window.
+fn no_opening<'m>(members: &'m [Member], port_id: &str) -> Option<&'m Member> {
+    members.iter().find_map(|member| {
+        if member.id.as_deref() == Some(port_id) && !member.role.is_opening() {
+            Some(member)
+        } else if matches!(member.role, MemberRole::Level) {
+            no_opening(&member.children.members, port_id)
+        } else {
+            None
+        }
+    })
+}
+
+/// `E_UNRESOLVED_PORT` for a port whose `id=` only `member`, which is no door or window, carries.
+fn diag_no_opening_port(port: &PortRef, def: &DefIr, member: &Member) -> Diagnostic {
+    Diagnostic {
+        code: DiagnosticCode::UnresolvedPort,
+        span: port.span.clone(),
+        primary: format!(
+            "port `{port_id}` of `def {def_name}` (used by `place {place_id}`) names a `{role}`, \
+             and only a door or window is a port",
+            port_id = port.port,
+            def_name = def.name,
+            place_id = port.place,
+            role = member.role.keyword(),
+        ),
+        notes: vec![DiagnosticNote {
+            span: Some(member.span.clone()),
+            message: format!(
+                "a walkway enters through a wall the source opened: put `id={port_id}` on a \
+                 `door` or `window` of `def {def_name}` instead",
+                port_id = port.port,
+                def_name = def.name,
+            ),
+        }],
+        data: None,
+    }
+}
+
 /// A port's member indented under a `level` inside a `level`.
 #[derive(Clone, Copy)]
 struct LevelScoped<'m> {
@@ -362,11 +394,10 @@ struct LevelScoped<'m> {
 }
 
 fn diag_nested_level_port(port: &PortRef, def: &DefIr, scoped: LevelScoped<'_>) -> Diagnostic {
-    let level_label = scoped
-        .level
-        .id
-        .as_deref()
-        .map_or_else(|| "a `level`".to_owned(), |id| format!("`level id={id}`"));
+    let level_label = scoped.level.id.as_deref().map_or_else(
+        || "a `level`".to_owned(),
+        |id| format!("`level id={}`", shown_text(id)),
+    );
     Diagnostic {
         code: DiagnosticCode::UnresolvedPort,
         span: port.span.clone(),
@@ -389,8 +420,8 @@ fn diag_nested_level_port(port: &PortRef, def: &DefIr, scoped: LevelScoped<'_>) 
     }
 }
 
-/// A member carrying `id=port_id` under a `level` in `members`, with the innermost such `level`,
-/// the one `E_UNSUPPORTED_NESTING` also points at.
+/// A door or window carrying `id=port_id` under a `level` in `members`, with the innermost such
+/// `level`, the one `E_UNSUPPORTED_NESTING` also points at.
 fn level_holding<'m>(members: &'m [Member], port_id: &str) -> Option<LevelScoped<'m>> {
     members
         .iter()
@@ -401,7 +432,7 @@ fn level_holding<'m>(members: &'m [Member], port_id: &str) -> Option<LevelScoped
                     .children
                     .members
                     .iter()
-                    .find(|m| m.id.as_deref() == Some(port_id))
+                    .find(|m| m.id.as_deref() == Some(port_id) && m.role.is_opening())
                     .map(|member| LevelScoped { level, member })
             })
         })
