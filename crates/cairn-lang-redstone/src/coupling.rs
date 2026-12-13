@@ -574,25 +574,49 @@ fn pad_for<'a>(
         }
         "observer" if sensor.facing == Some(Face::Up) && (y == 0 || on_floor) => PadKind::Observer,
         _ => {
+            // spec/redstone "Place-and-route": each fix names only what the line gets wrong.
+            let looks_up = sensor.facing == Some(Face::Up);
             let raised = match under {
                 Some(Floor::Passes) => "write `facing=up` on the observer",
                 Some(Floor::Insulates(_)) => {
                     "write `facing=up` on the observer, and build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it"
                 }
-                _ if sensor.facing == Some(Face::Up) => {
+                _ if looks_up => {
                     "stand the observer on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
                 }
                 _ => {
                     "write `facing=up` on the observer, and stand it on a floor block that passes power, or move it out of the `level` to the scope's top level, and set `y=0` on it"
                 }
             };
+            let fix = match under {
+                Some(Floor::Passes) => "write `facing=up` on the observer",
+                _ if y == 0 => "write `facing=up` on the observer",
+                Some(Floor::Insulates(_)) => {
+                    "write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`"
+                }
+                Some(Floor::Air) if looks_up => {
+                    "set `y=0` on it, or stand it on a floor block that passes power"
+                }
+                Some(Floor::Air) => {
+                    "write `facing=up` on the observer, and set `y=0` on it, or stand it on a floor block that passes power"
+                }
+                None if looks_up => {
+                    "set `y=0` on it, or `y=1` over a floor block that passes power"
+                }
+                None => {
+                    "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power"
+                }
+            };
+            let lifted = if looks_up {
+                "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
+            } else {
+                "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power"
+            };
             return Err(Unreachable::new(
                 "an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
-                "write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power",
+                fix,
             )
-            .under_level(
-                "write `facing=up` on the observer, move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` over a floor block that passes power",
-            )
+            .under_level(lifted)
             .raised(raised));
         }
     };
