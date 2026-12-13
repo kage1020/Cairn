@@ -10,6 +10,7 @@ use cairn_lang_core::block_array::{
     BlockArray, BlockState, Face, ResolvedBlock, ResolvedMember, TargetRegistry,
 };
 use cairn_lang_core::error::Span;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::intent::{Actuator, Member, MemberRole, SENSOR_HOSTS};
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
@@ -449,7 +450,7 @@ fn component<'a>(
         .and_then(|name| Face::from_name(name));
     let keyword = member.role.keyword();
     let named = match &member.id {
-        Some(id) => format!("the {keyword} `{id}`"),
+        Some(id) => format!("the {keyword} `{}`", shown_text(id)),
         None => format!("the {keyword}"),
     };
     Some(Component {

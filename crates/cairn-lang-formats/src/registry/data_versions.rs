@@ -18,7 +18,8 @@ pub struct DataVersionTable {
     /// Where the rows came from, for a human reader; the compiler ignores it.
     #[serde(default)]
     pub source: Option<String>,
-    /// The versions, oldest first, with `data_version` and label both strictly ascending.
+    /// The versions, oldest first, with `data_version` and label both strictly ascending and each
+    /// label in printable ASCII.
     pub versions: Vec<DataVersionEntry>,
 }
 
