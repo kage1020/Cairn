@@ -344,25 +344,63 @@ fn a_floor_no_target_of_either_edition_meets_offers_only_lowering_it() {
     );
 }
 
+/// `@requires` lines of `floors`, in order, over the fixture build.
+fn requiring(floors: &[&str]) -> String {
+    floors.iter().fold(String::new(), |source, floor| {
+        source + "@requires " + floor + "\n"
+    }) + BUILD
+}
+
 #[test]
-fn with_no_target_meeting_every_floor_the_one_no_target_meets_is_named() {
-    for first in ["@requires version>=1.21", "@requires java version>=1.21.4"] {
-        let source = format!("{first}\n@requires java version>=99.0\n{BUILD}");
-        let d = weighed(&source, "1.20.4").expect("1.20.4 is below both floors");
+fn with_no_target_meeting_every_floor_the_first_one_no_target_meets_is_named() {
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &["version>=1.21", "java version>=100.0", "java version>=99.0"],
+            "java version>=100.0",
+        ),
+        (
+            &[
+                "java version>=1.21.4",
+                "java version>=100.0",
+                "java version>=99.0",
+            ],
+            "java version>=100.0",
+        ),
+        (
+            &["java version>=99.0", "java version>=100.0"],
+            "java version>=99.0",
+        ),
+    ];
+    for (floors, named) in cases {
+        let source = requiring(floors);
+        let d = weighed(&source, "1.20.4").expect("1.20.4 is below every floor");
         assert_eq!(
-            (slice(&source, &d), d.primary.as_str(), notes(&d)),
+            (slice(&source, &d), d.primary.clone(), notes(&d)),
             (
-                "@requires java version>=99.0",
-                "this file requires java version>=99.0 (target 1.20.4)",
+                format!("@requires {named}").as_str(),
+                format!("this file requires {named} (target 1.20.4)"),
                 vec![
                     "supported java targets: 1.20.4, 1.21, 1.21.4, 26.3, latest; none meets \
                      every floor this build is held to",
                     "fix: lower the `@requires` floor, or build against bedrock",
                 ],
             ),
-            "{first}",
+            "{floors:?}",
         );
     }
+}
+
+#[test]
+fn a_floor_the_target_meets_is_not_named_though_no_target_of_the_edition_meets_it() {
+    let source = requiring(&["java version>=26.4", "java version>=99.0"]);
+    let d = weighed(&source, "26.4").expect("26.4 is below 99.0");
+    assert_eq!(
+        (slice(&source, &d), d.primary.as_str()),
+        (
+            "@requires java version>=99.0",
+            "this file requires java version>=99.0 (target 26.4)",
+        ),
+    );
 }
 
 /// The fix note a Java build at `26.3` of `source` ends on, below a floor no Java target meets.
@@ -489,10 +527,21 @@ fn an_unscoped_floor_beside_the_scoped_one_keeps_the_other_edition_from_being_of
 
 #[test]
 fn the_first_floor_in_source_order_that_refuses_the_target_is_named() {
-    let source = format!("@requires version>=1.21\n@requires version>=1.21.4\n{BUILD}");
-    let d = weighed(&source, "1.20.4").expect("both floors refuse 1.20.4");
-    assert_eq!(slice(&source, &d), "@requires version>=1.21");
-    assert_eq!(notes(&d)[0], "valid java targets: 1.21.4, 26.3");
+    for floors in [
+        ["version>=1.21", "version>=1.21.4"],
+        ["version>=1.21.4", "version>=1.21"],
+    ] {
+        let source = requiring(&floors);
+        let d = weighed(&source, "1.20.4").expect("both floors refuse 1.20.4");
+        assert_eq!(
+            (slice(&source, &d), notes(&d)[0]),
+            (
+                format!("@requires {}", floors[0]).as_str(),
+                "valid java targets: 1.21.4, 26.3",
+            ),
+            "{floors:?}",
+        );
+    }
 }
 
 #[test]
