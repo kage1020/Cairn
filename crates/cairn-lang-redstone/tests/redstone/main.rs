@@ -18,6 +18,7 @@ mod netlist;
 mod placement;
 mod portable;
 mod primitives;
+mod quoted_ids;
 mod routing;
 mod signal_drivers;
 mod source_order;
