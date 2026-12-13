@@ -35,6 +35,38 @@ fn try_intern_refuses_only_a_new_state_once_every_index_is_taken() {
     assert_eq!(palette.try_intern(BlockState::air()), Ok(PaletteIndex::AIR));
 }
 
+#[test]
+fn try_intern_refuses_a_state_held_only_past_the_last_slot() {
+    let mut palette = filled(PALETTE_CAPACITY);
+    let past = BlockState::bare("test:past");
+    palette.entries.push(past.clone());
+    // Looked up unbounded, `past` panics; catching it lets the assertions report the failure.
+    let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        palette.try_intern(past.clone())
+    }));
+    assert_eq!(
+        answered.ok(),
+        Some(Err(PaletteFull {
+            capacity: PALETTE_CAPACITY
+        })),
+    );
+    let clamped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        palette.try_intern_within(past.clone(), PALETTE_CAPACITY + 1)
+    }));
+    assert_eq!(
+        clamped.ok(),
+        Some(Err(PaletteFull {
+            capacity: PALETTE_CAPACITY
+        })),
+        "the capacity is clamped before `past` is looked up",
+    );
+    assert_eq!(palette.entries.len(), PALETTE_CAPACITY + 1);
+    assert_eq!(
+        palette.try_intern(BlockState::bare("test:b65535")),
+        Ok(PaletteIndex(u16::MAX)),
+    );
+}
+
 // Unclamped, this panics; catching it lets the assertion report the failure.
 #[test]
 fn try_intern_within_clamps_a_capacity_past_what_an_index_can_name() {
@@ -202,6 +234,7 @@ fn canonicalizing_a_block_array_renumbers_the_grid_onto_the_new_slots() {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: "struct::t".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     array.canonicalize_palette();
@@ -230,6 +263,7 @@ fn canonicalizing_leaves_an_index_the_palette_does_not_have_alone() {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: "struct::t".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     array.canonicalize_palette();
