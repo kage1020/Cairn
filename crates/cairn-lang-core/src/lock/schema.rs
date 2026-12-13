@@ -1,13 +1,14 @@
 //! The lockfile's YAML schema. Fields are written in declaration order, which matches the
 //! sample in `spec/versioning-editions` "Provenance and lock".
 
-use serde::de::{Error as _, Unexpected};
-use serde::{Deserialize, Deserializer, Serialize};
+mod value;
+
+use serde::{Deserialize, Serialize};
 
 use super::hash::HashHex;
-use crate::calver::parse_language_version;
 use crate::edition::Edition;
 use crate::ids::{IdError, PlaceId, PortId, SiteName, WalkwayEndpoint};
+use value::{data_version, dims, origin, release_version, schema_revision, version_label};
 
 /// The lockfile schema this build reads and writes; a document without the field is version 1.
 pub const LOCK_SCHEMA_VERSION: u32 = 1;
@@ -15,46 +16,6 @@ pub const LOCK_SCHEMA_VERSION: u32 = 1;
 /// The literal `1`, not [`LOCK_SCHEMA_VERSION`]: an unversioned document stays version 1 forever.
 fn assume_unversioned_schema() -> u32 {
     1
-}
-
-/// A `lock_schema_version`, refusing `0`, which names no revision.
-fn schema_revision<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
-    let version = u32::deserialize(deserializer)?;
-    if version == 0 {
-        return Err(D::Error::invalid_value(
-            Unexpected::Unsigned(0),
-            &"a `lock_schema_version` from 1, the first revision",
-        ));
-    }
-    Ok(version)
-}
-
-/// A `cairn_version`, which is a release as `cairn --version` prints it.
-fn release_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let version = String::deserialize(deserializer)?;
-    // `parse_language_version` accepts trailing whitespace, which the report would print.
-    if !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-        || parse_language_version(&version).is_err()
-    {
-        return Err(D::Error::invalid_value(
-            Unexpected::Str(&version),
-            &"a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`",
-        ));
-    }
-    Ok(version)
-}
-
-/// An `mc_version`, which every version table spells in printable ASCII and `cairn info` prints
-/// inside one line of its report.
-fn version_label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let label = String::deserialize(deserializer)?;
-    if !label.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
-        return Err(D::Error::invalid_value(
-            Unexpected::Str(&label),
-            &"an `mc_version` of printable ASCII characters, such as `1.21.4`",
-        ));
-    }
-    Ok(label)
 }
 
 /// The version alone, read before `deny_unknown_fields` can call a newer format malformed.
@@ -126,7 +87,9 @@ struct PlacementProbe {
     id: String,
     def: String,
     theme: String,
+    #[serde(deserialize_with = "origin")]
     origin: [i32; 3],
+    #[serde(deserialize_with = "dims")]
     dims: [u32; 3],
 }
 
@@ -141,7 +104,9 @@ struct WalkwayProbe {
     from: EndpointProbe,
     to: EndpointProbe,
     path_material: String,
+    #[serde(deserialize_with = "origin")]
     origin: [i32; 3],
+    #[serde(deserialize_with = "dims")]
     dims: [u32; 3],
 }
 
@@ -238,8 +203,10 @@ pub struct LockPlacement {
     /// The theme bound, which under an `--edition` pin can be a variant of the `theme=` name.
     pub theme: String,
     /// Absolute `(x, y, z)` origin in world voxels.
+    #[serde(deserialize_with = "origin")]
     pub origin: [i32; 3],
     /// Voxel extents of the placement's block array, roof `overhang=` included.
+    #[serde(deserialize_with = "dims")]
     pub dims: [u32; 3],
 }
 
@@ -259,8 +226,10 @@ pub struct LockWalkway {
     /// Canonical id of the path material, e.g. `minecraft:gravel`.
     pub path_material: String,
     /// Absolute `(x, y, z)` origin in world voxels.
+    #[serde(deserialize_with = "origin")]
     pub origin: [i32; 3],
     /// Voxel extents of the walkway block array.
+    #[serde(deserialize_with = "dims")]
     pub dims: [u32; 3],
 }
 
@@ -277,6 +246,7 @@ pub struct LockTarget {
     #[serde(deserialize_with = "version_label")]
     pub mc_version: String,
     /// Java `DataVersion`, or Bedrock block-palette `version`.
+    #[serde(deserialize_with = "data_version")]
     pub data_version: i32,
 }
 
