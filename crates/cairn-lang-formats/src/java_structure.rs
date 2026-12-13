@@ -20,7 +20,9 @@ use thiserror::Error;
 
 use crate::block_id::is_concrete_id;
 use crate::data_version::JavaTarget;
-use crate::dims::{VolumeError, dim_to_i32, dims_to_i32, fits_list_limit, list_volume};
+use crate::dims::{
+    VolumeError, cell_span, dim_to_i32, dims_to_i32, fits_list_limit, list_volume, outside_fix,
+};
 use crate::nbt_text::{compound_of, excerpt, first_unencodable};
 
 pub use read::{StoredStructure, StructureReadError, read_structure};
@@ -47,7 +49,15 @@ pub enum JavaStructureError {
         len: usize,
     },
     /// A block entity on no voxel of the grid, reachable only through the public fields.
-    #[error("block entity `{id}` at {pos:?} lies outside the {dims:?} grid, so no block holds it")]
+    #[error(
+        "block entity `{id}` at {pos:?} lies outside the {}x{}x{} grid, so no block holds it; {}. \
+         Fix: {}",
+        .dims.0,
+        .dims.1,
+        .dims.2,
+        cell_span(*.dims, "grid"),
+        outside_fix(*.dims, "grid")
+    )]
     BlockEntityOutsideGrid {
         /// Its id.
         id: String,

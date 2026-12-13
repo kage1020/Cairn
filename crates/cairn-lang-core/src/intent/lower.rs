@@ -108,6 +108,7 @@ fn lower_theme(name: &str, body: &[ThemeRule], span: crate::error::Span) -> Them
                 selectors.push(SelectorRule {
                     keyword: keyword.clone(),
                     attrs: args_to_map(attrs),
+                    written_attrs: attrs.clone(),
                     bindings: args_to_map(bindings),
                     span: rule_span.clone(),
                 });

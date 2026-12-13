@@ -387,10 +387,12 @@ impl BlockArray {
 /// The most entries one [`Palette`] holds, air included.
 pub const PALETTE_CAPACITY: usize = u16::MAX as usize + 1;
 
-/// A new block state was refused because the palette already held [`Self::capacity`] entries.
+/// A block state no slot an index can name holds was refused, the palette already holding
+/// [`Self::capacity`] entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "the palette already holds {capacity} entries, its capacity, and refuses a new block state"
+    "the palette already holds {capacity} entries, its capacity, and refuses a block state no \
+     slot an index can name holds"
 )]
 #[non_exhaustive]
 pub struct PaletteFull {
@@ -421,7 +423,8 @@ impl Palette {
     ///
     /// # Panics
     ///
-    /// When `state` is new and the palette already holds [`PALETTE_CAPACITY`] entries.
+    /// When no slot an index can name holds `state` and the palette already holds
+    /// [`PALETTE_CAPACITY`] entries.
     pub fn intern(&mut self, state: BlockState) -> PaletteIndex {
         self.try_intern(state)
             .expect("palette grew past PALETTE_CAPACITY entries; widen PaletteIndex first")
@@ -431,11 +434,7 @@ impl Palette {
     ///
     /// # Errors
     ///
-    /// [`PaletteFull`] when `state` is new and the palette is full.
-    ///
-    /// # Panics
-    ///
-    /// If the first entry equal to `state` sits past index `u16::MAX`.
+    /// [`PaletteFull`] when no slot an index can name holds `state` and the palette is full.
     pub fn try_intern(&mut self, state: BlockState) -> Result<PaletteIndex, PaletteFull> {
         self.try_intern_within(state, PALETTE_CAPACITY)
     }
@@ -446,12 +445,13 @@ impl Palette {
         state: BlockState,
         capacity: usize,
     ) -> Result<PaletteIndex, PaletteFull> {
-        if let Some(i) = self.entries.iter().position(|s| s == &state) {
+        let capacity = capacity.min(PALETTE_CAPACITY);
+        // Entries are public, so a hand-built palette can hold `state` past the last slot.
+        if let Some(i) = self.entries.iter().take(capacity).position(|s| s == &state) {
             return Ok(PaletteIndex(
-                u16::try_from(i).expect("palette index fits in u16 by construction"),
+                u16::try_from(i).expect("a slot below PALETTE_CAPACITY fits in u16"),
             ));
         }
-        let capacity = capacity.min(PALETTE_CAPACITY);
         if self.entries.len() >= capacity {
             return Err(PaletteFull { capacity });
         }

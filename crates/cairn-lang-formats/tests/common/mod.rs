@@ -543,6 +543,15 @@ pub fn comparator_array(id: &str) -> BlockArray {
     }
 }
 
+/// `array` with its voxels replaced by a 2x3x4 grid of air, whose three sizes differ, keeping its
+/// palette and block entities.
+#[must_use]
+pub fn on_a_2x3x4_air_grid(mut array: BlockArray) -> BlockArray {
+    array.dims = Dims { x: 2, y: 3, z: 4 };
+    array.voxels = vec![PaletteIndex::AIR; array.dims.volume()];
+    array
+}
+
 /// A row of one voxel per entry of `slots`, under `struct::wide`, whose palette after air is
 /// `minecraft:b1` up to `minecraft:b<len - 1>`.
 ///
