@@ -587,8 +587,9 @@ the row that names it. One naming no row of the site has no row to move, and one
 has no order to move it into: following each row's `east_of=` / `north_of=` on from the row it
 names comes back to the row naming it, as naming its own row does at once. Both carry only the
 suggestion, when one fits. These findings point at the value they are about, as do
-`E_UNRESOLVED_PLACE_REF` on a row's `use=` and `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING`
-and `W_THEME_VARIANT_REBOUND` on its `theme=`.
+`E_UNRESOLVED_PLACE_REF` on the `use=` of a `place` row, in a site or in a body, and
+`E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and `W_THEME_VARIANT_REBOUND` on a site row's
+`theme=`.
 
 ### Connections and walkways
 
