@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
-use crate::ids::{PlaceId, PortId, SiteName};
+use crate::ids::{PlaceId, PortId, SiteName, shown_text};
 use crate::intent::{ConnectEnd, DefIr, Member, MemberRole};
 use crate::prose::or_list;
 use crate::suggest::{did_you_mean_note, nearest_match};
@@ -291,7 +291,7 @@ fn diag_self_connect(port: &PortRef, def: &DefIr, site_name: &str, span: Span) -
         .filter(|&id| {
             id != port.port.as_str() && ids.iter().filter(|&&other| other == id).count() == 1
         })
-        .map(|id| format!("`{}.{id}`", port.place))
+        .map(|id| format!("`{}.{}`", port.place, shown_text(id)))
         .collect();
     let shown = &others[..others.len().min(PORT_SAMPLE)];
     let listed = match others.len() - shown.len() {
@@ -327,8 +327,9 @@ fn diag_undeclared_port(port: &PortRef, def: &DefIr) -> Diagnostic {
         .collect();
     let mut notes = Vec::with_capacity(2);
     notes.extend(
-        nearest_match(port.port.as_str(), pool.iter().copied())
-            .map(|suggested| did_you_mean_note(&format!("{}.{suggested}", port.place))),
+        nearest_match(port.port.as_str(), pool.iter().copied()).map(|suggested| {
+            did_you_mean_note(&format!("{}.{}", port.place, shown_text(suggested)))
+        }),
     );
     notes.push(DiagnosticNote {
         span: None,
@@ -362,11 +363,10 @@ struct LevelScoped<'m> {
 }
 
 fn diag_nested_level_port(port: &PortRef, def: &DefIr, scoped: LevelScoped<'_>) -> Diagnostic {
-    let level_label = scoped
-        .level
-        .id
-        .as_deref()
-        .map_or_else(|| "a `level`".to_owned(), |id| format!("`level id={id}`"));
+    let level_label = scoped.level.id.as_deref().map_or_else(
+        || "a `level`".to_owned(),
+        |id| format!("`level id={}`", shown_text(id)),
+    );
     Diagnostic {
         code: DiagnosticCode::UnresolvedPort,
         span: port.span.clone(),

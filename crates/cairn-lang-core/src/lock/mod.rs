@@ -16,7 +16,7 @@ pub use schema::{
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
-use crate::ids::IdError;
+use crate::ids::{IdError, shown_text};
 
 /// Errors raised while reading or writing a lockfile.
 #[derive(Debug, Error)]
@@ -24,8 +24,9 @@ pub enum LockError {
     /// Underlying filesystem I/O failure.
     #[error("lockfile I/O: {0}")]
     Io(#[from] std::io::Error),
-    /// YAML encoder/decoder rejected the contents.
-    #[error("lockfile YAML: {0}")]
+    /// YAML encoder/decoder rejected the contents; its message, which may quote the document's keys
+    /// and values, is escaped.
+    #[error("lockfile YAML: {}", shown_text(&.0.to_string()))]
     Yaml(#[from] serde_norway::Error),
     /// The document declares a schema revision newer than this build reads.
     #[error("lockfile declares schema version {found}; this build reads {supported}")]
