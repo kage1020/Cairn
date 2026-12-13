@@ -143,10 +143,12 @@ fn lower_to_block_array_within(
             &mut diagnostics,
         );
     }
-    // Placement reads the `circuit` line of a `def` no `place` lowers too; a placed one repeats
-    // its body's finding, which the dedup below drops.
-    for def in &intent.defs {
-        for line in def.members.iter().filter(|m| m.role == MemberRole::Circuit) {
+    // Placement leaves these faults to lowering, so a body lowering skips is read here too; a
+    // lowered one repeats its own finding, which the dedup below drops.
+    let in_structs = intent.structs.iter().flat_map(|s| &s.members);
+    let in_defs = intent.defs.iter().flat_map(|d| &d.members);
+    for line in in_structs.chain(in_defs) {
+        if line.role == MemberRole::Circuit {
             circuit::recognize_circuit_region(line, &mut diagnostics);
         }
     }

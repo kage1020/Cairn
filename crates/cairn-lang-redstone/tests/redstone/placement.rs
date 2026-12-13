@@ -1323,7 +1323,7 @@ fn a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor() {
     }
 }
 
-/// One `circuit` line that reserves nothing, and the finding the pass makes of it.
+/// One `circuit` line that reserves nothing where it stands, and the finding the pass makes of it.
 struct RejectedLine {
     /// `size=` header of the scope, or empty for none.
     size: &'static str,
@@ -1335,12 +1335,11 @@ struct RejectedLine {
     fix: &'static str,
 }
 
-/// One case per `CircuitRegionDefect` variant and per `VoidDefect` one, plus a second `level` for
+/// One case per `CircuitRegionDefect` variant of where the line stands, plus a second `level` for
 /// the nesting one.
-fn rejected_lines() -> [RejectedLine; 8] {
-    let sized = " size=15x11";
+fn rejected_lines() -> [RejectedLine; 3] {
     let nested = RejectedLine {
-        size: sized,
+        size: " size=15x11",
         levels: 1,
         line: "circuit region=floor void=3",
         reason: "it is written under a `level`, and only a `circuit` line at the scope's top level is read as a reservation",
@@ -1359,43 +1358,18 @@ fn rejected_lines() -> [RejectedLine; 8] {
             reason: "the enclosing scope has no `size=WxH` header for it to reserve within",
             fix: "Fix: give the enclosing scope a `size=WxH` header",
         },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit void=3",
-            reason: "it has no `region=`",
-            fix: "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=3 void=3",
-            reason: "its `region=` must be an identifier or string label, got integer",
-            fix: "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=\"\" void=3",
-            reason: "its `region=` is an empty label",
-            fix: "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor",
-            reason: "it has no `void=<N>`, the layers it reserves under the base plane, a whole number from 1 to 4294967295",
-            fix: "Fix: add `void=3`, or `void=4` when the logic holds a `counter`",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor void=deep",
-            reason: "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves under the base plane, not identifier `deep`",
-            fix: "Fix: set `void=3`, or `void=4` when the logic holds a `counter`",
-        },
     ]
 }
+
+/// One `circuit` line per `CircuitRegionDefect` and `VoidDefect` variant of the line's own
+/// `region=` or `void=`.
+const LINES_THAT_RESERVE_NOTHING_AS_WRITTEN: [&str; 5] = [
+    "circuit void=3",
+    "circuit region=3 void=3",
+    "circuit region=\"\" void=3",
+    "circuit region=floor",
+    "circuit region=floor void=deep",
+];
 
 /// [`gate`]'s members in `keyword s{size}`, then `lines` at the body's top level.
 fn gate_with_lines(keyword: &str, size: &str, lines: &str) -> String {
@@ -1411,10 +1385,7 @@ fn gate_with_lines(keyword: &str, size: &str, lines: &str) -> String {
 /// Each case runs under a `struct` and a `def`, since the walk reads the two in separate loops.
 #[test]
 fn each_circuit_line_that_reserves_nothing_where_it_stands_is_refused_on_that_line() {
-    for case in rejected_lines()
-        .iter()
-        .filter(|case| reserves_nothing_where_it_stands(case))
-    {
+    for case in &rejected_lines() {
         for keyword in ["struct", "def"] {
             let mut lines = String::new();
             let mut indent = String::from("  ");
@@ -1443,26 +1414,18 @@ fn each_circuit_line_that_reserves_nothing_where_it_stands_is_refused_on_that_li
     }
 }
 
-/// Block-array lowering refuses such a line as `E_INVALID_MEMBER`, in a `def` no `place` reaches
-/// too, and a build it refuses never places.
+/// Block-array lowering refuses such a line as `E_INVALID_MEMBER` in every scope, and a build it
+/// refuses never places.
 #[test]
 fn a_circuit_line_whose_own_arguments_reserve_nothing_is_left_to_lowering() {
-    for case in rejected_lines()
-        .iter()
-        .filter(|case| !reserves_nothing_where_it_stands(case))
-    {
+    for line in LINES_THAT_RESERVE_NOTHING_AS_WRITTEN {
         for keyword in ["struct", "def"] {
-            let source = gate_with_lines(keyword, case.size, &format!("  {}\n", case.line));
+            let source = gate_with_lines(keyword, " size=15x11", &format!("  {line}\n"));
             let out = java(&source);
             assert!(out.scoped.scopes.is_empty(), "{source}");
             assert_eq!(out.diagnostics, [], "{source}");
         }
     }
-}
-
-/// Whether `case` is refused for where its line stands rather than for what its line writes.
-fn reserves_nothing_where_it_stands(case: &RejectedLine) -> bool {
-    case.levels > 0 || case.size.is_empty()
 }
 
 #[test]

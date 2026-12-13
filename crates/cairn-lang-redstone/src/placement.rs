@@ -61,7 +61,8 @@ pub struct PlacementOutput {
 }
 
 /// Lays each scope of `scoped` under every struct `built` holds for it, `registry` saying which
-/// blocks pass power, leaving out a scope that fails to place.
+/// blocks pass power, leaving out a scope that fails to place, with no finding when the fault is
+/// its `circuit` line's own `region=` or `void=`, which lowering reports in `built.diagnostics`.
 #[must_use]
 pub fn compile_placement(
     scoped: &ScopedEditionNetlistIr,
