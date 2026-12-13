@@ -13,12 +13,7 @@ fn port_at(
     id: &PortId,
     walls: &WallColumn,
 ) -> Result<(i32, i32, i32), PortRejection> {
-    let cut: HashSet<Span> = def
-        .members
-        .iter()
-        .filter(|m| matches!(m.role, MemberRole::Door | MemberRole::Window))
-        .map(|m| m.span.clone())
-        .collect();
+    let cut: HashSet<Span> = def.port_candidates().map(|(_, m)| m.span.clone()).collect();
     port_world_position(origin, dims, def, id, walls, &cut)
 }
 
@@ -352,8 +347,7 @@ fn a_member_that_is_no_door_or_window_carries_no_port() {
 
 #[test]
 fn a_door_is_the_port_its_id_names_beside_a_wall_carrying_that_id() {
-    let body = "  walls mat_slot=w height=3\n  door id=entry side=front at=center\n  level y=3\n    \
-                walls id=entry mat_slot=w height=3\n";
+    let body = "  walls id=entry mat_slot=w height=3\n  level y=0\n    door id=entry side=front at=center\n";
     assert_eq!(port_in(body, "entry"), Ok((1, 0, 3)));
 }
 

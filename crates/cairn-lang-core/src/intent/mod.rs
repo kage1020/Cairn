@@ -204,7 +204,7 @@ pub struct DefIr {
 impl DefIr {
     /// The members of the body and those directly under its `level`s, each with that `level`: the
     /// places a port's member stands (`spec/components-editing-sites` "Ports and `connect`").
-    pub(crate) fn port_places(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+    fn port_places(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
         self.members.iter().flat_map(|member| {
             let under: &[Member] = if matches!(member.role, MemberRole::Level) {
                 &member.children.members

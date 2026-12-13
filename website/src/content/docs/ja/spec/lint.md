@@ -206,7 +206,7 @@ title: "11. Lint と制約検証"
 | コード | 意味 |
 |---|---|
 | `E_UNRESOLVED_PORT` | `connect A.PORT to B.PORT` が、参照先の def の本体の door と window も、その直下の `level` の door と window も持たないポート id を指している。`level` の中の `level` の下のメンバーは何も組み上げず、ほかのメンバーはポートではないので、id がそうしたメンバーのものであれば、診断にそのことが示される。 |
-| `E_AMBIGUOUS_PORT` | そのポート id が、参照先の def の複数のメンバーにマッチする。 |
+| `E_AMBIGUOUS_PORT` | そのポート id が、参照先の def の本体とその直下の `level` にある door と window のうち、複数にマッチする。 |
 | `E_SELF_CONNECT` | `connect a.door to a.door` のように、`connect` が両端で同じポートを指しており、その通路は何もつながない。 |
 | `E_MISSING_PATH_MATERIAL` | `connect` 行に `path=` がない、または `path=` の値がマテリアルトークンではない (`path=@gravel` のつもりの `path=gravel` など) ので、通路を敷くマテリアルがない。 |
 | `W_DUPLICATE_WALKWAY` | 同じ site の先行する行がすでに通路を敷いた 2 つのポートを、`connect` が向きを問わずもう一度つないでいる。 |
