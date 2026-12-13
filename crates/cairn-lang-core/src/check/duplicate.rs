@@ -10,6 +10,7 @@ use crate::ast::{
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::intent::{IntentModule, MemberRole, SelectorRule, ThemeIr, guarded_lines, role_of};
 use crate::prose::{and_list, selector_text};
 use crate::resolve::select_the_same_members;
@@ -380,7 +381,10 @@ fn check_body(body: &[Statement], place_ids: PlaceIdOwner, sink: &mut Diagnostic
                     sink.push(Diagnostic {
                         code: DiagnosticCode::DuplicateId,
                         span: id_span.clone(),
-                        primary: format!("`id={id}` is declared more than once in this scope"),
+                        primary: format!(
+                            "`id={}` is declared more than once in this scope",
+                            shown_text(&id)
+                        ),
                         notes: vec![
                             first_declaration_note(&first.span),
                             DiagnosticNote {
