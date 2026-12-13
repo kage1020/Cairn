@@ -1018,14 +1018,19 @@ reference, a token and a block id print no such list.
 
 ### Naming a cell
 
-A finding of block-array lowering that names a cell of the array a `struct` or `place` body lowers
-to writes it as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted
-from the low corner of the `size=` footprint and `y` up from the base plane
+A finding or an error that names a cell of the array a `struct` or `place` body lowers to writes it
+as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted from the low
+corner of the `size=` footprint and `y` up from the base plane
 ([§5.1.1](/spec/syntax/#511-literals-and-separators)). The largest `overhang=` of the body's roofs
 widens the array by that many cells past each side of the footprint along x and z, and the array
 counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
-outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
-and `W_EDIT_RIPPLE` both name cells this way.
+outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. A circuit's layers lie
+under the base plane ([Redstone §14.5](/spec/redstone/#145-place-and-route)), so a cell of the
+circuit has a `y` below 0, the layer right under the base plane `-1`. The constraint checks,
+`W_EDIT_RIPPLE`, place-and-route's findings, and a structure writer's refusal of a sign, block
+entity, entity or `nbt=` compound it cannot write all name cells this way. A writer's refusal of a
+block entity or item frame outside the grid, which only an array built by hand reaches, names its
+position in the array's own coordinates instead.
 
 ## 11.2 Machine-readable payload
 

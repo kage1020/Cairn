@@ -28,6 +28,7 @@ fn unit_ir(palette: Palette) -> BlockArrayIr {
             block_entities: vec![],
             entities: vec![],
             source_scope: "struct::unit".to_owned(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
     );
