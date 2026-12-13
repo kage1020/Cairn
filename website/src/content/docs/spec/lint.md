@@ -698,13 +698,13 @@ whose line writes what the pass does not lower yet: a `floor` or `roof` under a 
 whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
 a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
 door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
-`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block,
-or not built at all, because only a sibling variant of its theme binds the slot its `mat_slot=`
-names: a `walls` that takes up no rows, a `floor`, `fill` or `window` that paints nothing, or a
-display that is not placed. Under the softening in [Materials and targets](#materials-and-targets)
-no other finding reports it. A check
-with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
-raise it. A member that falls back after its slot's own finding, or under the scope's
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block, or
+not built at all, because only a sibling variant of its theme binds the slot its `mat_slot=` names:
+a `walls` that takes up no rows, a `floor` or `fill` that paints nothing, a `window` that is not
+cut, or a `block_display` or `hologram` that is not placed. Under the softening in
+[Materials and targets](#materials-and-targets) no other finding reports it. A check with no pin
+lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not raise it. A
+member that falls back or is left unbuilt after its slot's own finding, or under the scope's
 `W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
 refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect` in

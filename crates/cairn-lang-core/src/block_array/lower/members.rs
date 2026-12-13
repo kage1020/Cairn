@@ -543,9 +543,7 @@ pub(super) fn resolve_slot_state(
     // a slot only a sibling variant binds, which `softened_unbuilt` reports, or `softened_fallback`
     // for a member built from its default block.
     let Some(slot_value) = binding.slot_value.as_ref() else {
-        if matches!(reader, SlotReader::Line) {
-            diagnostics.extend(softened_unbuilt(member, scope));
-        }
+        diagnostics.extend(softened_unbuilt(member, scope));
         return MemberState::Unbound;
     };
     let raised = diagnostics.len();

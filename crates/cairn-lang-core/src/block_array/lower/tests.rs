@@ -2164,7 +2164,7 @@ fn a_member_its_sibling_only_slot_leaves_unbuilt_says_what_it_does_instead() {
                 that binds it";
     for (line, primary) in [
         (
-            "walls mat_slot=g height=3",
+            "walls mat_slot=g height=6",
             "`mat_slot=g` did not resolve to a block id under theme `t_java`; the walls are not \
              built and take up no rows, so a door or window cut into them, or a beam laid on \
              them, is deferred",
@@ -2217,6 +2217,46 @@ fn a_member_its_sibling_only_slot_leaves_unbuilt_says_what_it_does_instead() {
         );
         let without = lowered(&src.replace(&format!("  {line}\n"), ""));
         assert_eq!(out.structures, without.structures, "{line} builds nothing");
+    }
+}
+
+#[test]
+fn a_member_whose_own_line_is_at_fault_draws_no_finding_for_its_sibling_only_slot() {
+    for line in [
+        "block_display at=20,1,2 mat_slot=g",
+        "hologram at=20,1,2 text=\"Inn\" mat_slot=h",
+    ] {
+        let src = format!(
+            "theme t_java:\n  slot w -> @cobblestone\n\n\
+             theme t_bedrock:\n  slot w -> @cobblestone\n  slot g -> @glass\n  \
+             slot h -> text_display\n\n\
+             struct s size=7x7\n  walls mat_slot=w height=4\n  {line}\n"
+        );
+        let out = lowered(&src);
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+                (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        let keyword = line
+            .split(' ')
+            .next()
+            .expect("a line opens with its keyword");
+        let primary =
+            format!("{keyword} `at=20,1,2` lies outside the struct's `size=7x7` footprint");
+        assert_eq!(
+            found,
+            [(
+                DiagnosticCode::InvalidMember,
+                line,
+                primary.as_str(),
+                vec!["the cell's `x` runs from 0 to 6 and its `z` from 0 to 6"],
+            )],
+            "{line}",
+        );
     }
 }
 

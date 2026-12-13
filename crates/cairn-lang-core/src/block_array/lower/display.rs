@@ -9,14 +9,16 @@ use crate::block_array::args::{diag_invalid_member, read_or_ignore, strings_or_i
 use crate::block_array::{Billboard, EntityData, Item, StackCount};
 
 use super::canvas::{MemberCanvas, ScopePalette};
+use super::cell_box::Cell;
 use super::entity::{
     AN_ID, Hold, diag_absent_entity, facing_left, id_value, place, place_one, report_unread,
     scale_of, standing_point,
 };
-use super::fixture::{Fixture, Refusal};
+use super::fixture::{Fixture, Refusal, fixture_cell};
 use super::members::{MemberState, StructCtx, resolve_member_state};
 use super::sign::fill_sign;
 use super::softened::softened_hologram;
+use super::stand::{Stand, stand_of, triple_cell};
 
 /// How a text display's findings name it.
 const TEXT_DISPLAY: Fixture = Fixture {
@@ -34,6 +36,12 @@ const BLOCK_DISPLAY: Fixture = Fixture {
 const ITEM_DISPLAY: Fixture = Fixture {
     keyword: "item_display",
     noun: "item display",
+};
+
+/// How a hologram's findings name it before its slot says which member form it is.
+const HOLOGRAM: Fixture = Fixture {
+    keyword: "hologram",
+    noun: "hologram",
 };
 
 /// What becomes of an unread argument of an entity that is not built.
@@ -160,44 +168,42 @@ pub(super) fn fill_block_display(
         return;
     }
     let mut unread = Vec::new();
-    let block = match resolve_member_state(
-        member,
-        ctx.scope,
-        ctx.registry,
-        diagnostics,
-        ctx.theme_missing,
-    ) {
-        MemberState::Bound(state) => Some(state),
-        MemberState::Unbound | MemberState::Refused => None,
-    };
     let scale = scale_of(member, &mut unread);
-    let placed = place(
+    // The cell is asked before the slot, so a line at fault draws its own finding alone.
+    let built = match place(
         BLOCK_DISPLAY,
         Hold::Stands,
         member,
         y_offset,
         ctx,
         &mut unread,
-    );
-    let built = match (placed, block) {
-        (Ok(placed), Some(block)) => {
-            place_one(
-                member,
-                canvas,
-                placed,
-                ID,
-                standing_point(placed.cell),
-                EntityData::BlockDisplay {
-                    facing: placed.compass(),
-                    block,
-                    scale,
-                },
-                &mut unread,
-            );
-            Some(placed)
-        }
-        (Ok(_), None) => None,
-        (Err(refusal), _) => {
+    ) {
+        Ok(placed) => match resolve_member_state(
+            member,
+            ctx.scope,
+            ctx.registry,
+            diagnostics,
+            ctx.theme_missing,
+        ) {
+            MemberState::Bound(block) => {
+                place_one(
+                    member,
+                    canvas,
+                    placed,
+                    ID,
+                    standing_point(placed.cell),
+                    EntityData::BlockDisplay {
+                        facing: placed.compass(),
+                        block,
+                        scale,
+                    },
+                    &mut unread,
+                );
+                Some(placed)
+            }
+            MemberState::Unbound | MemberState::Refused => None,
+        },
+        Err(refusal) => {
             diagnostics.push(*refusal);
             None
         }
@@ -315,7 +321,11 @@ pub(super) fn fill_hologram(
         return;
     };
     let Some(value) = binding.slot_value.as_ref() else {
-        diagnostics.extend(softened_hologram(member, ctx.scope));
+        if let Some(softened) = softened_hologram(member, ctx.scope) {
+            // The cell is asked first, so a line at fault draws its own finding in its place.
+            diagnostics
+                .push(hologram_cell(member, y_offset, ctx).map_or_else(|r| *r, |_| softened));
+        }
         return;
     };
     let role = match &value.value.kind {
@@ -356,5 +366,14 @@ pub(super) fn fill_hologram(
             HOLOGRAM_INSTEAD,
         ),
         _ => fill_sign(&realized, y_offset, ctx, palette, canvas, diagnostics),
+    }
+}
+
+/// The cell a hologram's `at=` names, where either member form it is built as stands, or the
+/// refusal of its line.
+fn hologram_cell(member: &Member, y_offset: u32, ctx: &StructCtx<'_>) -> Result<Cell, Refusal> {
+    match stand_of(HOLOGRAM, HOLOGRAM.noun, member)? {
+        Stand::Triple => triple_cell(HOLOGRAM, HOLOGRAM.noun, member, y_offset, ctx),
+        Stand::ByWall => fixture_cell(HOLOGRAM, member, y_offset, ctx).map(|(_, cell)| cell),
     }
 }
