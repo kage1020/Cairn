@@ -792,7 +792,7 @@ fn a_painting_hangs_at_the_size_its_edition_s_tables_give_it() {
         (
             vec![("E_INVALID_MEMBER", line)],
             "painting `variant=pointer` covers 4 by 4 cells, so its last column and its top row \
-             leave the struct's block array",
+             leave the struct",
         ),
         "a 4x4 painting from y=1 reaches above the 4-row array",
     );
@@ -800,9 +800,9 @@ fn a_painting_hangs_at_the_size_its_edition_s_tables_give_it() {
         notes(&java[0]),
         [
             "a painting runs right and up from the cell its line names, seen from in front of \
-             it, and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, or move \
-             it along the wall with `offset=` and lower it with `y=`, so that every cell of it \
-             lies inside"
+             it, and the struct as written is 7x4x5 cells; hang a smaller `variant=`, or move it \
+             along the wall with `offset=` and lower it with `y=`, so that every cell of it lies \
+             inside"
         ],
     );
     let bedrock = without_target_hanging(&source, Some(Edition::Bedrock));
@@ -810,11 +810,8 @@ fn a_painting_hangs_at_the_size_its_edition_s_tables_give_it() {
     // Each edition refuses the line, so neither passes it as the other's to judge.
     let unpinned = without_target_hanging(&source, None);
     assert_eq!(
-        unpinned
-            .iter()
-            .map(|d| d.primary.as_str())
-            .collect::<Vec<_>>(),
-        [java[0].primary.as_str(), bedrock[0].primary.as_str()],
+        worded(&source, &unpinned),
+        [worded(&source, &java), worded(&source, &bedrock)].concat(),
     );
     let kebab = room_with("painting at=inside.front offset=2 y=1 variant=kebab");
     assert_eq!(without_target_hanging(&kebab, None), []);
@@ -831,11 +828,11 @@ fn a_painting_at_a_triple_that_leaves_the_array_is_moved_with_at() {
             "E_INVALID_MEMBER",
             line,
             "painting `variant=pointer` covers 4 by 4 cells, so its last 3 columns and its top \
-             row leave the struct's block array",
+             row leave the struct",
             vec![
                 "a painting runs right and up from the cell its line names, seen from in front \
-                 of it, and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, \
-                 or move it with `at=`, so that every cell of it lies inside",
+                 of it, and the struct as written is 7x4x5 cells; hang a smaller `variant=`, or \
+                 move it with `at=`, so that every cell of it lies inside",
             ],
         )],
     );
@@ -846,8 +843,8 @@ fn a_painting_says_which_of_its_columns_and_rows_leave_and_how_to_move_it() {
     let move_it = |shift: &str| {
         format!(
             "a painting runs right and up from the cell its line names, seen from in front of it, \
-             and the struct's block array is 7x4x5 cells; hang a smaller `variant=`, or {shift}, \
-             so that every cell of it lies inside"
+             and the struct as written is 7x4x5 cells; hang a smaller `variant=`, or {shift}, so \
+             that every cell of it lies inside"
         )
     };
     for (line, leaving, shift) in [
@@ -874,11 +871,8 @@ fn a_painting_says_which_of_its_columns_and_rows_leave_and_how_to_move_it() {
             [(
                 "E_INVALID_MEMBER",
                 line,
-                format!(
-                    "painting `variant=pointer` covers 4 by 4 cells, so {leaving} the struct's \
-                     block array"
-                )
-                .as_str(),
+                format!("painting `variant=pointer` covers 4 by 4 cells, so {leaving} the struct")
+                    .as_str(),
                 vec![move_it(shift).as_str()],
             )],
             "{line}",
@@ -902,68 +896,389 @@ fn a_painting_no_move_can_fit_is_told_only_to_hang_a_smaller_variant() {
         [(
             "E_INVALID_MEMBER",
             line,
-            "painting `variant=pointer` covers 4 by 4 cells, so its top row leaves the struct's \
-             block array",
+            "painting `variant=pointer` covers 4 by 4 cells, so its top row leaves the struct",
             vec![
                 "a painting runs right and up from the cell its line names, seen from in front \
-                 of it, and the struct's block array is 7x3x5 cells; hang a smaller `variant=`, \
-                 so that every cell of it lies inside",
+                 of it, and the struct as written is 7x3x5 cells; hang a smaller `variant=`, so \
+                 that every cell of it lies inside",
             ],
         )],
     );
 }
 
+/// A 7x5 struct whose `walls` and `roof` lines `members` writes, `line` after them, with a theme
+/// binding `wall` when `themed`.
+fn painted_room(themed: bool, members: &str, line: &str) -> String {
+    let theme = if themed {
+        "theme t:\n  slot wall -> @cobblestone\n\n"
+    } else {
+        ""
+    };
+    format!("{theme}struct s size=7x5\n  {members}\n  {line}\n")
+}
+
+/// The note on a painting whose own line puts it past the struct as written, `size` cells.
+fn smaller_or(size: &str, shift: &str) -> String {
+    format!(
+        "a painting runs right and up from the cell its line names, seen from in front of it, and \
+         the struct as written is {size} cells; hang a smaller `variant=`{shift}, so that every \
+         cell of it lies inside"
+    )
+}
+
+/// The note on the rows that wait on `walls` that paint nothing.
+fn waiting_rows(rows: &str) -> String {
+    format!("{rows} on a `walls` member that paints nothing")
+}
+
 /// The struct as written holds the painting, so the repair is on the member that did not build.
 #[test]
 fn a_painting_only_an_unbuilt_member_keeps_out_is_deferred_to_that_member() {
-    let line = "painting at=1,0,1 facing=south variant=pointer";
-    let unthemed = format!("struct s size=7x5\n  walls mat_slot=wall height=3\n  {line}\n");
-    let found = without_target_hanging(&unthemed, Some(Edition::Java));
-    assert_eq!(
-        worded(&unthemed, &found),
-        [
+    let walls_note = |row: u32, outcome: &str| {
+        format!(
+            "a `walls` member that would reach row {row} paints nothing; {outcome} once that \
+             member's material resolves to a block"
+        )
+    };
+    let walls = "walls mat_slot=wall height=3";
+    let shed = "walls mat_slot=wall height=3\n  roof kind=shed overhang=1 mat_slot=wall";
+    let two_roofs = "walls mat_slot=wall height=3\n  roof kind=flat overhang=1 mat_slot=wall\n  \
+                     roof kind=shed overhang=2 mat_slot=wall";
+    let pointer = |leaving: &str| {
+        format!(
+            "painting `variant=pointer` covers 4 by 4 cells, so {leaving} the struct's block array"
+        )
+    };
+    let roof_note = "a `roof` written with an `overhang=` wide enough to hold the painting draws \
+                     nothing; it hangs once that roof draws";
+    for (themed, members, line, leaving, expected_notes, roof) in [
+        (
+            false,
+            walls,
+            "painting at=1,0,1 facing=south variant=pointer",
+            "its top 3 rows leave",
+            vec![walls_note(3, "the painting hangs")],
+            None,
+        ),
+        (
+            true,
+            shed,
+            "painting at=4,0,1 facing=south variant=pointer",
+            "its last column leaves",
+            vec![roof_note.to_owned()],
+            Some(1),
+        ),
+        (
+            false,
+            shed,
+            "painting at=4,0,1 facing=south variant=pointer",
+            "its last column and its top 3 rows leave",
+            vec![
+                walls_note(3, "its top row lies inside"),
+                "a `roof` written with an `overhang=` wide enough to hold the painting draws \
+                 nothing too; it hangs once that roof draws as well"
+                    .to_owned(),
+            ],
+            Some(1),
+        ),
+        (
+            true,
+            two_roofs,
+            "painting at=5,0,1 facing=south variant=pointer",
+            "its last column leaves",
+            vec![roof_note.to_owned()],
+            Some(2),
+        ),
+    ] {
+        let source = painted_room(themed, members, line);
+        let found = without_target_hanging(&source, Some(Edition::Java));
+        let roof_line =
+            roof.map(|overhang| format!("roof kind=shed overhang={overhang} mat_slot=wall"));
+        let mut expected = Vec::new();
+        if !themed {
+            expected.push(("W_NO_THEME_BOUND", source.trim_end()));
+        }
+        expected.extend(roof_line.as_deref().map(|text| ("E_INVALID_MEMBER", text)));
+        expected.push(("W_DEFERRED_MEMBER", line));
+        assert_eq!(located(&source, &found), expected, "{line} under {members}");
+        let painting = found.last().expect("the painting's finding is the last");
+        assert_eq!(
+            (painting.primary.as_str(), notes(painting)),
             (
-                "W_NO_THEME_BOUND",
-                unthemed.trim_end(),
-                found[0].primary.as_str(),
-                notes(&found[0])
+                pointer(leaving).as_str(),
+                expected_notes
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
             ),
-            (
+            "{line} under {members}",
+        );
+    }
+}
+
+/// A `walls` member under a `level` that is not placed may reach the painting's rows.
+#[test]
+fn a_painting_a_level_that_is_not_placed_may_hold_is_deferred_to_that_level() {
+    let line = "painting at=1,0,1 facing=south variant=pointer";
+    let source = format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size=7x5\n  floor mat_slot=wall\n  level\n    walls mat_slot=wall height=4\n  \
+         {line}\n"
+    );
+    let found = without_target_hanging(&source, Some(Edition::Java));
+    let painting: Vec<_> = worded(&source, &found)
+        .into_iter()
+        .filter(|(_, text, ..)| *text == line)
+        .collect();
+    assert_eq!(
+        (located(&source, &found), painting),
+        (
+            vec![("W_DEFERRED_MEMBER", line)],
+            vec![(
                 "W_DEFERRED_MEMBER",
                 line,
                 "painting `variant=pointer` covers 4 by 4 cells, so its top 3 rows leave the \
                  struct's block array",
                 vec![
-                    "a `walls` member that would reach row 3 paints nothing; the painting hangs \
-                     once that member's material resolves to a block",
+                    "a `level` that is not placed holds a `walls` member that may reach row 3; \
+                     the painting hangs once that `level` is placed",
                 ],
+            )],
+        ),
+    );
+}
+
+/// The struct as written does not hold the painting, so its own line is at fault whatever else
+/// is unbuilt, and the repair it is given fits that struct.
+#[test]
+fn a_painting_its_own_line_puts_past_the_struct_as_written_is_refused_beside_unbuilt_members() {
+    let unpainted = "walls mat_slot=wall height=3";
+    let shed = "walls mat_slot=wall height=3\n  roof kind=shed overhang=1 mat_slot=wall";
+    let flat = "walls mat_slot=wall height=3\n  roof kind=flat overhang=1 mat_slot=wall";
+    for (themed, members, line, leaving, expected_notes) in [
+        (
+            false,
+            unpainted,
+            "painting at=5,0,1 facing=south variant=pointer",
+            "its last 2 columns leave",
+            vec![
+                smaller_or("7x4x5", ", or move it with `at=`"),
+                waiting_rows("rows 1 to 3 wait"),
+            ],
+        ),
+        (
+            true,
+            shed,
+            "painting at=5,0,1 facing=south variant=pointer",
+            "its last column leaves",
+            vec![smaller_or("9x4x7", ", or move it with `at=`")],
+        ),
+        (
+            true,
+            flat,
+            "painting at=5,0,1 facing=south variant=pointer",
+            "its last column leaves",
+            vec![smaller_or("9x5x7", ", or move it with `at=`")],
+        ),
+    ] {
+        let source = painted_room(themed, members, line);
+        let found = without_target_hanging(&source, Some(Edition::Java));
+        let painting = found
+            .iter()
+            .find(|d| slice(&source, d) == line)
+            .expect("the painting is refused");
+        assert_eq!(
+            (
+                painting.code.as_str(),
+                painting.primary.as_str(),
+                notes(painting)
             ),
-        ],
-    );
-    let line = "painting at=4,0,1 facing=south variant=pointer";
-    let undrawn = format!(
-        "theme t:\n  slot wall -> @cobblestone\n\n\
-         struct s size=7x5\n  walls mat_slot=wall height=3\n  \
-         roof kind=shed overhang=1 mat_slot=wall\n  {line}\n"
-    );
-    let found = without_target_hanging(&undrawn, Some(Edition::Java));
-    let painting: Vec<_> = worded(&undrawn, &found)
+            (
+                "E_INVALID_MEMBER",
+                format!("painting `variant=pointer` covers 4 by 4 cells, so {leaving} the struct")
+                    .as_str(),
+                expected_notes
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+            ),
+            "{line} under {members}",
+        );
+    }
+}
+
+/// Every cell of the painting is judged against the struct as written before the deferral of
+/// its first cell's row, which only an unbuilt member keeps out.
+#[test]
+fn a_painting_whose_first_row_waits_is_refused_for_its_own_line_first() {
+    let room = |line: &str| {
+        format!(
+            "struct room size=9x9\n  walls mat_slot=wall height=4\n  \
+             raw_block at=0,0,0 mat=minecraft:stone\n  {line}\n"
+        )
+    };
+    let pointer = |leaving: &str| {
+        format!("painting `variant=pointer` covers 4 by 4 cells, so {leaving} the struct")
+    };
+    for (line, primary, expected_notes) in [
+        (
+            "painting at=inside.back offset=1 y=1 variant=pointer",
+            pointer("its last 2 columns leave"),
+            vec![
+                smaller_or("9x5x9", ", or move it along the wall with `offset=`"),
+                waiting_rows("rows 1 to 4 wait"),
+            ],
+        ),
+        (
+            "painting at=1,2,1 facing=south variant=pointer",
+            pointer("its top row leaves"),
+            vec![
+                smaller_or("9x5x9", ", or move it with `at=`"),
+                waiting_rows("rows 1 to 4 wait"),
+            ],
+        ),
+        (
+            "painting at=1,1,1 facing=south variant=nosuch",
+            "painting `variant=nosuch` is no painting `java` has".to_owned(),
+            vec!["`java` has the paintings kebab, pointer".to_owned()],
+        ),
+    ] {
+        let source = room(line);
+        let found = without_target_hanging(&source, Some(Edition::Java));
+        assert_eq!(
+            worded(&source, &found),
+            [
+                (
+                    "W_NO_THEME_BOUND",
+                    source.trim_end(),
+                    found[0].primary.as_str(),
+                    notes(&found[0]),
+                ),
+                (
+                    "E_INVALID_MEMBER",
+                    line,
+                    primary.as_str(),
+                    expected_notes.iter().map(String::as_str).collect(),
+                ),
+            ],
+            "{line}",
+        );
+    }
+}
+
+/// With nothing built above row 0, the numbers and the move a refusal gives are the struct's as
+/// written.
+#[test]
+fn a_painting_refused_beside_unbuilt_walls_is_given_the_struct_as_written() {
+    for (size, height, line, primary, expected_notes) in [
+        (
+            "9x9",
+            2,
+            "painting at=1,0,1 facing=south variant=pointer",
+            "its top row leaves",
+            vec![smaller_or("9x3x9", ""), waiting_rows("rows 1 to 2 wait")],
+        ),
+        (
+            "5x9",
+            6,
+            "painting at=3,0,1 facing=south variant=pointer",
+            "its last 2 columns leave",
+            vec![
+                smaller_or("5x7x9", ", or move it with `at=`"),
+                waiting_rows("rows 1 to 3 wait"),
+            ],
+        ),
+    ] {
+        let source =
+            format!("struct s size={size}\n  walls mat_slot=wall height={height}\n  {line}\n");
+        let found = without_target_hanging(&source, Some(Edition::Java));
+        assert_eq!(
+            (
+                located(&source, &found),
+                found[1].primary.as_str(),
+                notes(&found[1])
+            ),
+            (
+                vec![
+                    ("W_NO_THEME_BOUND", source.trim_end()),
+                    ("E_INVALID_MEMBER", line)
+                ],
+                format!("painting `variant=pointer` covers 4 by 4 cells, so {primary} the struct")
+                    .as_str(),
+                expected_notes
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+            ),
+            "{line}",
+        );
+    }
+}
+
+/// An `at=<side>.outside` painting too wide for its wall is refused though the roof whose
+/// overhang it would hang in draws nothing.
+#[test]
+fn an_outside_painting_too_wide_for_its_wall_is_refused_beside_a_roof_that_draws_nothing() {
+    let line = "painting at=front.outside offset=5 variant=pointer";
+    let source = room_with(&format!(
+        "roof kind=shed overhang=1 mat_slot=wall\n  {line}"
+    ));
+    let found = without_target_hanging(&source, Some(Edition::Java));
+    let painting: Vec<_> = worded(&source, &found)
         .into_iter()
         .filter(|(_, text, ..)| *text == line)
         .collect();
     assert_eq!(
-        painting,
-        [(
-            "W_DEFERRED_MEMBER",
-            line,
+        (located(&source, &found), painting),
+        (
+            vec![
+                (
+                    "E_INVALID_MEMBER",
+                    "roof kind=shed overhang=1 mat_slot=wall"
+                ),
+                ("E_INVALID_MEMBER", line),
+            ],
+            vec![(
+                "E_INVALID_MEMBER",
+                line,
+                "painting `variant=pointer` covers 4 by 4 cells, so its last column leaves the \
+                 struct",
+                vec![smaller_or("9x4x7", ", or move it along the wall with `offset=`").as_str()],
+            )],
+        ),
+    );
+    let roof_note = "a `roof` written with an `overhang=` wide enough to hold the painting draws \
+                     nothing; it hangs once that roof draws";
+    for (line, primary) in [
+        (
+            "painting at=front.outside offset=4 variant=pointer",
             "painting `variant=pointer` covers 4 by 4 cells, so its last column leaves the \
              struct's block array",
-            vec![
-                "a `roof` written with an `overhang=` draws nothing, so the struct has no \
-                 overhang to hold the painting; it hangs once that roof draws",
-            ],
-        )],
-    );
+        ),
+        (
+            "painting at=front.outside offset=0 variant=pointer",
+            "painting `at=front.outside` at y=0 has no exterior voxel to sit on",
+        ),
+    ] {
+        let source = room_with(&format!(
+            "roof kind=shed overhang=1 mat_slot=wall\n  {line}"
+        ));
+        let found = without_target_hanging(&source, Some(Edition::Java));
+        assert_eq!(
+            (located(&source, &found), &worded(&source, &found)[1..]),
+            (
+                vec![
+                    (
+                        "E_INVALID_MEMBER",
+                        "roof kind=shed overhang=1 mat_slot=wall"
+                    ),
+                    ("W_DEFERRED_MEMBER", line),
+                ],
+                &[("W_DEFERRED_MEMBER", line, primary, vec![roof_note])][..],
+            ),
+            "{line}",
+        );
+    }
 }
 
 /// What a text display is on Bedrock, which has none.
