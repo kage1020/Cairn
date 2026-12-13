@@ -222,8 +222,7 @@ fn unresolved_slot_suggests_a_slot_one_variant_declares_naming_the_variant_that_
             "floor mat_slot=bedrock_onl",
             "`mat_slot=bedrock_onl` is not declared in any variant of theme `t`",
             vec![
-                "did you mean `bedrock_only`? (only `t_bedrock` declares it, so add it to \
-                 `t_java` too)",
+                "did you mean `bedrock_only`? (`t_bedrock` declares it, so add it to `t_java` too)",
                 "expected one of: floor, bedrock_only",
                 "add `slot bedrock_onl -> @...` to themes `t_java` and `t_bedrock` or correct the \
                  slot name",
@@ -232,27 +231,131 @@ fn unresolved_slot_suggests_a_slot_one_variant_declares_naming_the_variant_that_
     );
 }
 
-#[test]
-fn unresolved_slot_prefers_a_slot_every_edition_s_variant_declares() {
-    let src = "theme t_java:\n  slot floor -> @oak_planks\n  slot glob -> @stone\n\n\
-               theme t_bedrock:\n  slot floor -> @oak_planks\n  slot glob -> @stone\n  \
-               slot glow -> @glowstone\n\n\
-               struct s size=4x4\n  floor mat_slot=glox\n";
-    let found = resolved(src, None);
+/// The finding on `floor mat_slot={slot}` under `themes`, an unpinned build of logical theme `t`
+/// whose notes after the first are `expected` and `add_to`.
+fn unpinned_slot_notes(themes: &str, slot: &str) -> Vec<String> {
+    let src = format!("{themes}\nstruct s size=4x4\n  floor mat_slot={slot}\n");
+    let found = resolved(&src, None);
+    let line = format!("floor mat_slot={slot}");
+    let findings = findings_in(&src, &found);
     assert_eq!(
-        findings_in(src, &found),
+        findings
+            .iter()
+            .map(|&(code, text, primary, _)| (code, text, primary))
+            .collect::<Vec<_>>(),
         [(
             DiagnosticCode::UnresolvedSlot,
-            "floor mat_slot=glox",
-            "`mat_slot=glox` is not declared in any variant of theme `t`",
-            vec![
-                "did you mean `glob`?",
-                "expected one of: floor, glob, glow",
-                "add `slot glox -> @...` to themes `t_java` and `t_bedrock` or correct the slot \
-                 name",
-            ],
+            line.as_str(),
+            format!("`mat_slot={slot}` is not declared in any variant of theme `t`").as_str(),
         )],
+        "source:\n{src}",
     );
+    findings[0]
+        .3
+        .iter()
+        .map(|note| (*note).to_owned())
+        .collect()
+}
+
+#[test]
+fn unresolved_slot_prefers_a_slot_every_edition_s_variant_declares_between_equally_near_ones() {
+    let themes = "theme t_java:\n  slot floor -> @oak_planks\n  slot glow -> @glowstone\n  \
+                  slot glob -> @stone\n\n\
+                  theme t_bedrock:\n  slot floor -> @oak_planks\n  slot glob -> @stone\n";
+    assert_eq!(
+        unpinned_slot_notes(themes, "glox"),
+        [
+            "did you mean `glob`?",
+            "expected one of: floor, glow, glob",
+            "add `slot glox -> @...` to themes `t_java` and `t_bedrock` or correct the slot name",
+        ],
+    );
+}
+
+#[test]
+fn unresolved_slot_suggests_a_nearer_slot_one_variant_declares_over_a_shared_one() {
+    let themes = "theme t_java:\n  slot floor -> @oak_planks\n  slot wall_lower -> @stone\n\n\
+                  theme t_bedrock:\n  slot floor -> @oak_planks\n  slot wall_lower -> @stone\n  \
+                  slot wall_tower -> @cobblestone\n";
+    assert_eq!(
+        unpinned_slot_notes(themes, "wall_towr"),
+        [
+            "did you mean `wall_tower`? (`t_bedrock` declares it, so add it to `t_java` too)",
+            "expected one of: floor, wall_lower, wall_tower",
+            "add `slot wall_towr -> @...` to themes `t_java` and `t_bedrock` or correct the slot \
+             name",
+        ],
+    );
+}
+
+#[test]
+fn unresolved_slot_suggests_only_a_slot_the_variant_of_some_edition_declares() {
+    let theme = |name: &str, glow: bool| {
+        let glow = if glow {
+            "  slot glow -> @glowstone\n"
+        } else {
+            ""
+        };
+        format!("theme {name}:\n  slot floor -> @oak_planks\n{glow}\n")
+    };
+    let add_to = |variants: &str| {
+        format!("add `slot glo -> @...` to themes {variants} or correct the slot name")
+    };
+    for (themes, suggestion, expected, variants) in [
+        (
+            [
+                theme("t", true),
+                theme("t_java", false),
+                theme("t_bedrock", false),
+            ]
+            .concat(),
+            None,
+            "expected one of: floor, glow",
+            "`t_java` and `t_bedrock`",
+        ),
+        (
+            [
+                theme("t", false),
+                theme("t_java", true),
+                theme("t_bedrock", false),
+            ]
+            .concat(),
+            Some("did you mean `glow`? (`t_java` declares it, so add it to `t_bedrock` too)"),
+            "expected one of: floor, glow",
+            "`t_java` and `t_bedrock`",
+        ),
+        (
+            [
+                theme("t", true),
+                theme("t_java", true),
+                theme("t_bedrock", false),
+            ]
+            .concat(),
+            Some("did you mean `glow`? (`t_java` declares it, so add it to `t_bedrock` too)"),
+            "expected one of: floor, glow",
+            "`t_java` and `t_bedrock`",
+        ),
+        (
+            [theme("t", false), theme("t_java", true)].concat(),
+            Some("did you mean `glow`? (`t_java` declares it, so add it to `t` too)"),
+            "expected one of: floor, glow",
+            "`t_java` and `t`",
+        ),
+        (
+            [theme("t", true), theme("t_java", true)].concat(),
+            Some("did you mean `glow`?"),
+            "expected one of: floor, glow",
+            "`t_java` and `t`",
+        ),
+    ] {
+        let mut notes: Vec<String> = suggestion.map(str::to_owned).into_iter().collect();
+        notes.extend([expected.to_owned(), add_to(variants)]);
+        assert_eq!(
+            unpinned_slot_notes(&themes, "glo"),
+            notes,
+            "themes:\n{themes}"
+        );
+    }
 }
 
 const SHOP_VARIANTS: &str = "theme shop_java:\n  slot floor -> @oak_planks\n  \

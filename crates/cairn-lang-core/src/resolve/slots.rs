@@ -90,8 +90,8 @@ pub(super) fn unresolved_slot_diag(
     }
 }
 
-/// The did-you-mean note on `slot` among `declared`, preferring a slot the variant of every edition
-/// declares, and naming the variants that do when only some declare the nearest.
+/// The did-you-mean note on `slot`: the nearest of `declared`, a slot every edition's variant
+/// declares first on a tie, else with the variants that declare it and those that lack it.
 fn suggested_slot(
     slot: &str,
     declared: &[&str],
@@ -100,34 +100,37 @@ fn suggested_slot(
     let Some(Softening { variants, .. }) = softening else {
         return nearest_match(slot, declared.iter().copied()).map(did_you_mean_note);
     };
-    let held_by = |name: &str, held: bool| -> Vec<String> {
+    let declaring = |name: &str| {
+        variants
+            .values()
+            .filter(|slots| slots.contains(name))
+            .count()
+    };
+    // A slot no edition's variant declares is refused by each edition's build, so none is offered.
+    let (shared, partial): (Vec<&str>, Vec<&str>) = declared
+        .iter()
+        .copied()
+        .filter(|name| declaring(name) > 0)
+        .partition(|name| declaring(name) == variants.len());
+    // `nearest_match` keeps the first of equally near candidates, so a shared slot wins a tie.
+    let name = nearest_match(slot, shared.iter().chain(&partial).copied())?;
+    if shared.contains(&name) {
+        return Some(did_you_mean_note(name));
+    }
+    let named = |held: bool| -> Vec<String> {
         variants
             .iter()
             .filter(|(_, slots)| slots.contains(name) == held)
             .map(|(variant, _)| format!("`{variant}`"))
             .collect()
     };
-    let everywhere = declared
-        .iter()
-        .copied()
-        .filter(|name| held_by(name, false).is_empty());
-    if let Some(name) = nearest_match(slot, everywhere) {
-        return Some(did_you_mean_note(name));
-    }
-    let name = nearest_match(slot, declared.iter().copied())?;
-    let holding = held_by(name, true);
     Some(DiagnosticNote {
         span: None,
         message: format!(
-            "{} (only {} {} it, so add it to {} too)",
+            "{} ({} declares it, so add it to {} too)",
             did_you_mean(name),
-            and_list(&holding).unwrap_or_default(),
-            if holding.len() == 1 {
-                "declares"
-            } else {
-                "declare"
-            },
-            and_list(&held_by(name, false)).unwrap_or_default(),
+            and_list(&named(true)).unwrap_or_default(),
+            and_list(&named(false)).unwrap_or_default(),
         ),
     })
 }
