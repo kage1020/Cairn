@@ -93,6 +93,7 @@ fn one_placed_row(
             block_entities: Vec::new(),
             entities: Vec::new(),
             source_scope: key.clone(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
     );

@@ -1,10 +1,7 @@
 //! Sentence fragments shared by the diagnostic builders in `check` and `resolve`.
 
-use indexmap::IndexMap;
-
 use crate::ast::{Arg, Value, ValueKind};
-use crate::ids::windows_device_names_listed;
-use crate::intent::ValueWithSpan;
+use crate::ids::{shown_text, windows_device_names_listed};
 
 /// Render `items` as an English list — `a`, `a and b`, `a, b, and c` — or `None` when empty.
 pub(crate) fn and_list(items: &[String]) -> Option<String> {
@@ -44,33 +41,17 @@ pub(crate) fn windows_device_name_note(subject: &str, noun: &str, name: &str) ->
     )
 }
 
-/// Render a `KEYWORD[attrs]` selector from its attributes, one value per key, in source order.
-pub(crate) fn selector_text(keyword: &str, attrs: &IndexMap<String, ValueWithSpan>) -> String {
-    bracketed(
-        keyword,
-        attrs
-            .iter()
-            .map(|(key, value)| (key.as_str(), &value.value)),
-    )
-}
-
 /// Render a `KEYWORD[attrs]` selector with every attribute its line writes, a repeated key each
 /// time, in one bracket.
-pub(crate) fn written_selector_text(keyword: &str, attrs: &[Arg]) -> String {
-    bracketed(
-        keyword,
-        attrs.iter().map(|arg| (arg.key.as_str(), &arg.value)),
-    )
-}
-
-fn bracketed<'a>(keyword: &str, attrs: impl Iterator<Item = (&'a str, &'a Value)>) -> String {
+pub(crate) fn selector_text(keyword: &str, attrs: &[Arg]) -> String {
     let rendered: Vec<String> = attrs
-        .map(|(key, value)| format!("{key}={}", value_text(value)))
+        .iter()
+        .map(|arg| format!("{}={}", arg.key, value_text(&arg.value)))
         .collect();
     format!("{keyword}[{}]", rendered.join(","))
 }
 
-/// Render a value as the surface grammar spells it; a string literal has no escapes to re-quote.
+/// Render a value as the surface grammar spells it, a string literal's unshown characters escaped.
 fn value_text(value: &Value) -> String {
     match &value.kind {
         ValueKind::Ident(name) => name.clone(),
@@ -81,7 +62,7 @@ fn value_text(value: &Value) -> String {
         ValueKind::Token(token) => format!("@{token}"),
         ValueKind::Decimal(text) | ValueKind::BlockId(text) | ValueKind::Nbt(text) => text.clone(),
         ValueKind::DotRef(reference) => reference.to_string(),
-        ValueKind::Str(text) => format!("\"{text}\""),
+        ValueKind::Str(text) => format!("\"{}\"", shown_text(text)),
         ValueKind::List(items) => {
             let rendered: Vec<String> = items.iter().map(value_text).collect();
             format!("[{}]", rendered.join(","))
@@ -91,7 +72,7 @@ fn value_text(value: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{and_list, or_list, selector_text, value_text};
+    use super::{and_list, or_list, selector_text};
     use crate::{lower, parse};
 
     fn of(items: &[&str]) -> Option<String> {
@@ -129,28 +110,22 @@ mod tests {
         let module = parse(written).expect("parses");
         let ir = lower(&module);
         let rule = &ir.themes[0].selectors[0];
-        let rendered: Vec<String> = rule
-            .attrs
-            .iter()
-            .map(|(key, value)| format!("{key}={}", value_text(&value.value)))
-            .collect();
         assert_eq!(
-            rendered,
-            [
-                "id=front",
-                "class=\"small\"",
-                "y=2",
-                "sym=true",
-                "size=2x2",
-                "mat_slot=@oak_planks",
-                "tags=[a,b]",
-                "port=inside.front",
-            ],
-        );
-        assert_eq!(
-            selector_text(&rule.keyword, &rule.attrs),
+            selector_text(&rule.keyword, &rule.written_attrs),
             "window[id=front,class=\"small\",y=2,sym=true,size=2x2,\
              mat_slot=@oak_planks,tags=[a,b],port=inside.front]",
+        );
+    }
+
+    #[test]
+    fn a_string_value_quotes_what_would_not_read_as_itself_as_its_escape() {
+        let module = parse("theme t:\n  door[id=\"ev\u{202e}il\",class=\"a b\"] -> frame=@a\n")
+            .expect("parses");
+        let ir = lower(&module);
+        let rule = &ir.themes[0].selectors[0];
+        assert_eq!(
+            selector_text(&rule.keyword, &rule.written_attrs),
+            "door[id=\"ev\\u{202e}il\",class=\"a b\"]",
         );
     }
 
@@ -159,6 +134,9 @@ mod tests {
         let module = parse("theme t:\n  window[] -> frame=@a\n").expect("parses");
         let ir = lower(&module);
         let rule = &ir.themes[0].selectors[0];
-        assert_eq!(selector_text(&rule.keyword, &rule.attrs), "window[]");
+        assert_eq!(
+            selector_text(&rule.keyword, &rule.written_attrs),
+            "window[]"
+        );
     }
 }

@@ -54,7 +54,7 @@ struct s size=5x5
     assert_eq!(
         evaluation.checked,
         Checked::Compile(format!(
-            "error: checking `struct::s`: the sign at (2, 1, 3) has the line `{}…`, saved as a \
+            "error: checking `struct::s`: the sign at 2,1,3 has the line `{}…`, saved as a \
              JSON string with its quotes and escapes, which cannot be written as NBT: nbt: the \
              string takes 65538 bytes of Modified UTF-8, past the 65535 an NBT string holds. Fix: \
              shorten the sign's text\n",
