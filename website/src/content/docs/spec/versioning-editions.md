@@ -19,10 +19,12 @@ Bedrock has no DataVersion, so its table keys each release by the release's own 
 one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
 releases can share one, as `1.21.60` and `1.26.60` do.
 Two labels are the same version when they differ only in ways that carry no information: a missing
-trailing component is zero, and a leading zero in a numeric component is padding rather than a
-digit. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is
-Bedrock's `1.21.0`). `@requires` and `@intended_targets` read a label by the same rule. The build
-and its lockfile name the version as the table spells it.
+trailing component is zero, a leading zero in a numeric component is padding rather than a digit,
+and inside a pre-release tag neither the `.` or `-` between its runs nor the point where its
+letters meet its digits marks anything. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0`
+is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`), and so are `1.21.4-rc1`, `1.21.4-rc-1` and
+`1.21.4-rc.1`, since Mojang has spelled a tag both ways. `@requires` and `@intended_targets` read a
+label by the same rule. The build and its lockfile name the version as the table spells it.
 
 ## 10.2 Language contract: recompile, don't transcode
 
