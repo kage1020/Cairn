@@ -51,6 +51,14 @@ fn declared_below(key: &str, target: &str) -> String {
     )
 }
 
+/// The note a `connect` endpoint naming `target` carries at the row further down declaring it.
+fn connect_declared_below(target: &str) -> String {
+    format!(
+        "`{target}` is declared here, below the `connect` row that names it: a `connect` joins \
+         only places declared above it, so move the `connect` row below this one"
+    )
+}
+
 #[test]
 fn a_reference_to_a_row_further_down_is_noted_at_that_row_in_place_of_the_nearest_match() {
     let later = "place id=tower use=d theme=t east_of=towers";
@@ -278,13 +286,13 @@ fn a_theme_with_no_variant_for_the_pin_is_refused_at_its_value() {
 
 #[test]
 fn a_connect_endpoint_naming_a_row_further_down_is_noted_at_that_row() {
-    let later = "place id=b use=cottage theme=t east_of=a gap=2";
-    let source = format!(
-        "theme t:\n  slot wall -> @cobblestone\n\ndef cottage size=3x3:\n  walls mat_slot=wall \
-         height=2\n  door id=entry side=front at=center\n\nsite s:\n  place id=a use=cottage \
-         theme=t at=origin\n  connect a.entry to b.entry path=@gravel\n  connect c.entry to \
-         a.entry path=@gravel\n  {later}\n"
-    );
+    let later = "place id=b use=d theme=t east_of=a";
+    let source = site(&[
+        "place id=a use=d theme=t at=origin",
+        "connect a.entry to b.entry path=@gravel",
+        "connect c.entry to a.entry path=@gravel",
+        later,
+    ]);
     assert_eq!(
         found(&source, None),
         [
@@ -292,19 +300,58 @@ fn a_connect_endpoint_naming_a_row_further_down_is_noted_at_that_row() {
                 DiagnosticCode::UnresolvedPlaceRef,
                 "b.entry",
                 "the `to` endpoint `b.entry` does not name a prior place in this site".to_owned(),
-                vec![(
-                    Some(later),
-                    "`b` is declared here, below the `connect` row that names it: a `connect` \
-                     joins only places declared above it, so move the `connect` row below this \
-                     one"
-                    .to_owned(),
-                )],
+                vec![(Some(later), connect_declared_below("b"))],
             ),
             (
                 DiagnosticCode::UnresolvedPlaceRef,
                 "c.entry",
                 "the `from` endpoint `c.entry` does not name a prior place in this site".to_owned(),
                 vec![(None, "did you mean `a`?".to_owned())],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_connect_endpoint_naming_a_row_refused_for_its_id_further_down_is_noted_at_that_row() {
+    let later = "place id=con use=d theme=t east_of=a";
+    let source = site(&[
+        "place id=a use=d theme=t at=origin",
+        "connect a.entry to con.entry path=@gravel",
+        later,
+    ]);
+    let found = found(&source, None);
+    let codes: Vec<(DiagnosticCode, &str)> =
+        found.iter().map(|(code, at, ..)| (*code, *at)).collect();
+    assert_eq!(
+        codes,
+        [
+            (DiagnosticCode::UnresolvedPlaceRef, "con.entry"),
+            (DiagnosticCode::InvalidPlaceId, later),
+        ],
+    );
+    assert_eq!(found[0].3, [(Some(later), connect_declared_below("con"))]);
+}
+
+#[test]
+fn a_connect_whose_endpoints_both_name_rows_further_down_is_noted_at_each_row() {
+    let first = "place id=a use=d theme=t at=origin";
+    let second = "place id=b use=d theme=t east_of=a";
+    let source = site(&["connect a.entry to b.entry path=@gravel", first, second]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "a.entry",
+                "the `from` endpoint `a.entry` does not name a prior place in this site".to_owned(),
+                vec![(Some(first), connect_declared_below("a"))],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "b.entry",
+                "the `to` endpoint `b.entry` does not name a prior place in this site".to_owned(),
+                vec![(Some(second), connect_declared_below("b"))],
             ),
         ],
     );
