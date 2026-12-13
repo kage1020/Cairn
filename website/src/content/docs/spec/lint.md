@@ -139,7 +139,9 @@ calver.org's `YYYY.0M` and the second the `YYYY.M` a Cargo `version` field can c
 covers a value that is not two or three components, a component that is empty or not digits, a year
 that is not four digits, a month outside the calendar, a patch past `u32`, and a second word after
 the version. The header value is a whole line, so `@cairn 2026.6 draft` names a version and then
-something else.
+something else. `E_INVALID_REQUIRES` and `W_INVALID_CAIRN_VERSION` quote what the line holds with
+each control, format and whitespace character other than a space written as its escape, such as
+`\u{7f}`, so a character that prints as nothing still shows in the message.
 
 This is deliberately stricter than `@requires`, which reads a Minecraft label out of Mojang's
 namespace and only has to order it, so a component there need only *begin* with a digit and a
@@ -458,7 +460,7 @@ as the roof that taller walls lift.
 
 | Code | Meaning |
 |---|---|
-| `E_INVALID_PLACE_ID` | A `site`'s `place id=` is empty, carries `.`, `:`, `/`, `\`, `*`, `\|`, `?`, `<`, `>`, `"`, whitespace or a control character, or is a device name Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
+| `E_INVALID_PLACE_ID` | A `site`'s `place id=` is empty, carries `.`, `:`, `/`, `\`, `*`, `\|`, `?`, `<`, `>`, `"`, whitespace, a control character or a format character, or is a device name Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_INVALID_STRUCT_NAME` | A `struct` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_INVALID_SITE_NAME` | A `site` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. |
@@ -485,7 +487,11 @@ that applies those rules opens `CON.nbt` as the console rather than as a file. B
 every platform, so whether an id is accepted does not depend on the host that checks it. The other
 control characters, U+007F to U+009F, are legal in a Windows file name and are refused on their own
 ground: they print as nothing or move the terminal cursor, so a finding that quotes the id could
-not show it. `id=` accepts a string literal, which is what let the value through.
+not show it. The format characters, Unicode's category `Cf`, such as U+200B ZERO WIDTH SPACE and
+U+202E RIGHT-TO-LEFT OVERRIDE, are refused on the same ground: many print as nothing, and some
+reorder the text around them. `id=` accepts a string literal, which is what let the value through.
+A finding that quotes such an id writes each control, format and whitespace character other than a
+space as its escape, such as `\u{202e}` or `\n`.
 
 A `struct` is written under its own name ([§9.3.4](/spec/components-editing-sites/#934-output-naming)),
 so one named after a device is `E_INVALID_STRUCT_NAME`, for the same reason and in any letter case.
@@ -587,15 +593,16 @@ the row that names it. One naming no row of the site has no row to move, and one
 has no order to move it into: following each row's `east_of=` / `north_of=` on from the row it
 names comes back to the row naming it, as naming its own row does at once. Both carry only the
 suggestion, when one fits. These findings point at the value they are about, as do
-`E_UNRESOLVED_PLACE_REF` on a row's `use=` and `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING`
-and `W_THEME_VARIANT_REBOUND` on its `theme=`.
+`E_UNRESOLVED_PLACE_REF` on the `use=` of a `place` row, in a site or in a body, and
+`E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and `W_THEME_VARIANT_REBOUND` on a site row's
+`theme=`.
 
 ### Connections and walkways
 
 | Code | Meaning |
 |---|---|
-| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no member of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and the finding says so when the id is on one. |
-| `E_AMBIGUOUS_PORT` | The port id matches more than one member of the referenced def. |
+| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. |
+| `E_AMBIGUOUS_PORT` | The port id matches more than one door or window of the referenced def's body or of a `level` directly in it. |
 | `E_SELF_CONNECT` | A `connect` names one port at both ends, as `connect a.door to a.door`, so its walkway joins nothing. |
 | `E_MISSING_PATH_MATERIAL` | A `connect` row carries no `path=`, or a `path=` that is not a material token (`path=gravel` for `path=@gravel`), so the walkway has no material to lay. |
 | `W_DUPLICATE_WALKWAY` | A `connect` joins the same two ports, in either order, as an earlier row in the same site that already laid them. |
@@ -1002,14 +1009,16 @@ and a `--target` version. A block id is measured by its path, the part after `na
 edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
 one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
 as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
-`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
-target of the edition writes the ID, that target. On a bare word or dotted name,
-`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
-one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
-and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
-pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
-([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
-there alone, since the source has no literal to correct.
+`axis=x` for a state). An `X` holding a backtick is in double quotes in its place, and one holding
+a double quote as well is fenced, as Markdown fences a code span, by runs of backticks one longer
+than the longest it holds, with a space inside each when it starts or ends with a backtick.
+`E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
+writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names the member
+form within the cap of it when the value is a slot's and one is, and otherwise the value written as
+a token: `text_dispaly` is answered with `text_display`, and `oak_planks` with `@oak_planks`. The
+nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
+`data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering derived,
+`E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A
@@ -1017,14 +1026,27 @@ reference, a token and a block id print no such list.
 
 ### Naming a cell
 
-A finding of block-array lowering that names a cell of the array a `struct` or `place` body lowers
-to writes it as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted
-from the low corner of the `size=` footprint and `y` up from the base plane
+A finding or an error that names a cell of the array a `struct` or `place` body lowers to writes it
+as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted from the low
+corner of the `size=` footprint and `y` up from the base plane
 ([§5.1.1](/spec/syntax/#511-literals-and-separators)). The largest `overhang=` of the body's roofs
 widens the array by that many cells past each side of the footprint along x and z, and the array
 counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
-outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
-and `W_EDIT_RIPPLE` both name cells this way.
+outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. A circuit's layers lie
+under the base plane ([Redstone §14.5](/spec/redstone/#145-place-and-route)), so a cell of the
+circuit has a `y` below 0, the layer right under the base plane `-1`. The constraint checks,
+`W_EDIT_RIPPLE`, place-and-route's findings, and a structure writer's refusal of a sign, block
+entity, entity or `nbt=` compound it cannot write all name cells this way. A writer's refusal of a
+block entity or item frame outside the grid, which only an array built by hand reaches, names its
+position in the array's own coordinates instead.
+
+### Quoting an id
+
+A finding that quotes a member's `id=`, a value that names one, or a string value of a selector
+writes each control, format and whitespace character other than a space in it as its escape, such
+as `\u{202e}` or `\u{a0}`. `id=` accepts a string literal, so an id may hold a character that prints
+as nothing or reorders the text around it, and the escape keeps the finding legible and on one
+line. A `place id=` holding such a character is refused besides, as "Sites and placements" says.
 
 ## 11.2 Machine-readable payload
 

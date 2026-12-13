@@ -26,7 +26,7 @@ pub use constraint::{Constraint, Contents, EntityBox, Support, Vertical};
 pub use entity::{
     Billboard, Enchantment, Entity, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
 };
-pub use geometry::{Bbox, MemberGeometry};
+pub use geometry::{AtCell, Bbox, MemberGeometry};
 pub use joins::{Compass, Covers, Face, Faces, JoinKind, Joins};
 pub use lower::{
     BUILTIN_BLOCK_IDS, findings_under_guards, findings_without_target, lower_to_block_array,
@@ -142,6 +142,10 @@ pub struct BlockArray {
     pub entities: Vec<Entity>,
     /// The [`crate::resolve::Resolution`] key this volume was lowered from (`struct::cottage`).
     pub source_scope: String,
+    /// The cell `at=0,0,0` names: in by the largest roof `overhang=` along x and z, and up by the
+    /// `void=` layers a `circuit` line reserves.
+    #[serde(skip)]
+    pub at_origin: (u32, u32, u32),
     /// Per palette slot, the state keys the lowering derived at every cell that holds it, which
     /// no member wrote there (`spec/blockstate` "Connections"); a slot past the end derived none.
     #[serde(skip)]
@@ -337,6 +341,12 @@ impl PaletteIndex {
 }
 
 impl BlockArray {
+    /// `cell` as an `at=` on a line directly in this array's body writes it.
+    #[must_use]
+    pub fn at_cell(&self, (x, y, z): (u32, u32, u32)) -> AtCell {
+        AtCell::from_origin((i64::from(x), i64::from(y), i64::from(z)), self.at_origin)
+    }
+
     /// Put the palette in canonical order and renumber the grid and [`Self::derived`] onto it.
     ///
     /// A voxel outside the palette keeps its index, for [`Self::first_index_outside_palette`].
@@ -387,10 +397,12 @@ impl BlockArray {
 /// The most entries one [`Palette`] holds, air included.
 pub const PALETTE_CAPACITY: usize = u16::MAX as usize + 1;
 
-/// A new block state was refused because the palette already held [`Self::capacity`] entries.
+/// A block state no slot an index can name holds was refused, the palette already holding
+/// [`Self::capacity`] entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "the palette already holds {capacity} entries, its capacity, and refuses a new block state"
+    "the palette already holds {capacity} entries, its capacity, and refuses a block state no \
+     slot an index can name holds"
 )]
 #[non_exhaustive]
 pub struct PaletteFull {
@@ -421,7 +433,8 @@ impl Palette {
     ///
     /// # Panics
     ///
-    /// When `state` is new and the palette already holds [`PALETTE_CAPACITY`] entries.
+    /// When no slot an index can name holds `state` and the palette already holds
+    /// [`PALETTE_CAPACITY`] entries.
     pub fn intern(&mut self, state: BlockState) -> PaletteIndex {
         self.try_intern(state)
             .expect("palette grew past PALETTE_CAPACITY entries; widen PaletteIndex first")
@@ -431,11 +444,7 @@ impl Palette {
     ///
     /// # Errors
     ///
-    /// [`PaletteFull`] when `state` is new and the palette is full.
-    ///
-    /// # Panics
-    ///
-    /// If the first entry equal to `state` sits past index `u16::MAX`.
+    /// [`PaletteFull`] when no slot an index can name holds `state` and the palette is full.
     pub fn try_intern(&mut self, state: BlockState) -> Result<PaletteIndex, PaletteFull> {
         self.try_intern_within(state, PALETTE_CAPACITY)
     }
@@ -446,12 +455,13 @@ impl Palette {
         state: BlockState,
         capacity: usize,
     ) -> Result<PaletteIndex, PaletteFull> {
-        if let Some(i) = self.entries.iter().position(|s| s == &state) {
+        let capacity = capacity.min(PALETTE_CAPACITY);
+        // Entries are public, so a hand-built palette can hold `state` past the last slot.
+        if let Some(i) = self.entries.iter().take(capacity).position(|s| s == &state) {
             return Ok(PaletteIndex(
-                u16::try_from(i).expect("palette index fits in u16 by construction"),
+                u16::try_from(i).expect("a slot below PALETTE_CAPACITY fits in u16"),
             ));
         }
-        let capacity = capacity.min(PALETTE_CAPACITY);
         if self.entries.len() >= capacity {
             return Err(PaletteFull { capacity });
         }

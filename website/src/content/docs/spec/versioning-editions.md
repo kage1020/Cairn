@@ -19,10 +19,12 @@ Bedrock has no DataVersion, so its table keys each release by the release's own 
 one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
 releases can share one, as `1.21.60` and `1.26.60` do.
 Two labels are the same version when they differ only in ways that carry no information: a missing
-trailing component is zero, and a leading zero in a numeric component is padding rather than a
-digit. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is
-Bedrock's `1.21.0`). `@requires` and `@intended_targets` read a label by the same rule. The build
-and its lockfile name the version as the table spells it.
+trailing component is zero, a leading zero in a numeric component is padding rather than a digit,
+and inside a pre-release tag neither the `.` or `-` between its runs nor the point where its
+letters meet its digits marks anything. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0`
+is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`), and so are `1.21.4-rc1`, `1.21.4-rc-1` and
+`1.21.4-rc.1`, since Mojang has spelled a tag both ways. `@requires` and `@intended_targets` read a
+label by the same rule. The build and its lockfile name the version as the table spells it.
 
 ## 10.2 Language contract: recompile, don't transcode
 
@@ -1429,10 +1431,11 @@ the file system cannot answer for refuses it the same way.
 A compile never writes over the source it compiles. No path it writes a file through, the file's
 own or either scratch path, may name the source, and every path that reaches the source's file
 names it: relative or absolute, through a symbolic link or a hard link, or spelled in another case
-where the directory folds case. The file system says which file a path reaches, by its device and
-inode, or on Windows by its volume and file index, so every link to one file is that file. A path
-names the source by name when it is the source's own entry in the source's directory, however it is
-spelled, and through a link when it is another entry for the same file.
+or another Unicode normalization where the directory takes it as the same name. The file system
+says which file a path reaches, by its device and inode, or on Windows by its volume and file index,
+so every link to one file is that file. A path names the source by name when it is the source's own
+entry in the source's directory, however it is spelled, and through a link when it is another entry
+for the same file.
 
 A `--lock` one of whose paths names the source, such as the source itself, or `notes` when the
 source is `notes.tmp`, is a usage error, exit 2, refused before the source is read. Where each
@@ -1490,11 +1493,27 @@ appear.
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes:
 a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
 character outside printable ASCII (the space to `~`), or a hash whose hex digits are not lower case.
-Every version table spells its labels in printable ASCII. A lock is often received rather than
-written locally, and `cairn info` prints both versions inside one row of its report, where a line
-break would let the lock add a row of its own and a bidirectional control would reorder what the
-row shows. `source_hash` is compared as text, so one spelled in upper case would read as a source
-that changed.
+Every version table spells its labels in printable ASCII, and the registry pack loader refuses a
+table with a label that does not. A lock is often received rather than written locally, and
+`cairn info` prints both versions inside one row of its report, where a line break would let the
+lock add a row of its own and a bidirectional control would reorder what the row shows. For the same
+reason, the note `cairn info` and the warning `cairn compile` print for a document the schema
+refuses quote the key or value they name with each control, format and whitespace character other
+than a space written as its escape, such as `\n` or `\u{202e}`. An identifier the lock records is
+refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in a source.
+`source_hash` is compared as text, so one spelled in upper case would read as a source that changed.
+
+When the reader refuses a document for one of its values, the refusal names that value by its path
+in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and
+column where the value starts. A value under one of YAML's own tags is read as the tag types it, so
+`!!int "5"` is a whole number and `!!str 5` is text, and a tag the value cannot carry, such as
+`!!bool 5`, is refused as YAML refuses it. Any other value of the wrong kind, one under a tag of the
+document's own such as `!foo 5` included, is refused saying what the field holds in the terms of
+this section: an edition is `java` or `bedrock`, a hash `sha256:` followed by 64 lower-case hex
+digits, a `cairn_version` a release, an `mc_version` printable ASCII, a `lock_schema_version` or
+`data_version` a whole number, and an `origin` or `dims` three whole numbers, each number with the
+range it is read in. A hash, which is read as text, is refused for the first thing it breaks: the
+prefix, the count of digits, or the first digit that is not lower-case hex.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 
@@ -1856,10 +1875,16 @@ folder the install may not write; an entry they make but cannot remove again is 
 write that fails once they pass, as on a full disk, is found by the write alone, and is
 `E_WORLD_UNWRITABLE` as well. A world folder with no `level.dat`, or one whose `level.dat` cannot
 be read, does not decode or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is
-no Java structure is `E_STRUCTURE_UNREADABLE`. Every file is checked before any is written, and the
-run reports each refusal it finds. The files are written together, so a run that refuses one
-installs none, and `--dry-run` checks the same, exits as the run would on what the checks find, and
-installs nothing.
+no Java structure is `E_STRUCTURE_UNREADABLE`. For a folder with no `level.dat`, the world the
+refusal offers, the first one inside the folder or the one beside it spelled nearly as it is, is
+written as a `--world` argument the shell reads back as that folder: bare when it holds only
+letters, digits and `/._-` (and `\` and `:` on Windows), and otherwise in single quotes, with each
+`'` written `'\''`, or on Windows in double quotes. PowerShell and `cmd` both read a Windows path
+back from double quotes unless it holds `$`, a backtick, `%` or a curly double quote, and no quoting
+they share keeps one that does, so such a path is offered as the folder alone, not as an argument.
+Every file is checked before any is written, and the run reports each refusal it finds. The files
+are written together, so a run that refuses one installs none, and `--dry-run` checks the same,
+exits as the run would on what the checks find, and installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures
