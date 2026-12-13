@@ -8,7 +8,7 @@ use cairn_lang_formats::java_structure::{
 };
 use cairn_lang_nbt::tag::{Compound, Tag};
 
-use crate::common::{comparator_array, latest, lower_example};
+use crate::common::{comparator_array, latest, lower_example, on_a_2x3x4_air_grid};
 
 fn target_1_21_4() -> JavaTarget {
     resolve_java_target("1.21.4").expect("known target")
@@ -26,6 +26,7 @@ fn unit_air() -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::unit_air".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -50,6 +51,7 @@ fn synthetic_cottage() -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::cottage".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -173,6 +175,7 @@ fn palette_entry_with_properties_keeps_them() {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::stairs".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let root = build_structure_tag(&ba, &target_1_21_4()).expect("build");
@@ -212,6 +215,7 @@ fn a_palette_entry_names_its_block_and_properties_in_lower_case_from_data_versio
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::stairs".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let keys_of = |data_version: i32| {
@@ -304,6 +308,7 @@ fn abstract_palette_id_rejected() {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::abs".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let err = build_structure_tag(&ba, &target_1_21_4()).expect_err("abstract");
@@ -398,13 +403,14 @@ fn cottage_end_to_end_size_matches_overhang_inflated_dims() {
 
 #[test]
 fn a_block_entity_on_no_voxel_of_the_grid_is_refused() {
-    let mut ba = comparator_array("minecraft:comparator");
+    let mut ba = on_a_2x3x4_air_grid(comparator_array("minecraft:comparator"));
     ba.block_entities[0].pos = (2, 0, 0);
     let err = build_structure_tag(&ba, &target_1_21_4()).expect_err("off the grid");
     assert_eq!(
         err.to_string(),
-        "block entity `minecraft:comparator` at (2, 0, 0) lies outside the (2, 2, 3) grid, so no \
-         block holds it"
+        "block entity `minecraft:comparator` at (2, 0, 0) lies outside the 2x3x4 grid, so no \
+         block holds it; the grid's cells run from (0, 0, 0) to (1, 2, 3). Fix: move it onto one \
+         of those cells, or widen the grid to hold it"
     );
 }
 

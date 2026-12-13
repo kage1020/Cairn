@@ -87,19 +87,28 @@ fn a_slot_value_that_is_no_word_is_offered_no_value() {
 
 #[test]
 fn a_selector_binding_is_answered_as_a_token_since_it_takes_no_member_form() {
-    let src = themed("  walls[class=outer] -> trim=sing\n");
-    let found = resolve(&ir(&src), None).diagnostics;
-    assert_eq!(
-        findings_in(&src, &found),
-        [(
-            DiagnosticCode::UnknownSlotTarget,
-            "sing",
-            "`trim=` on `walls[class=outer]` in theme `t` does not bind to a canonical or abstract \
-             material token",
-            vec![
-                "did you mean `@sing`?",
-                "expected a `@canonical_block` or `@abstract.material` value",
-            ],
-        )],
-    );
+    for selector in [
+        "walls[class=outer]",
+        "walls[class=inner,mat_slot=w,class=outer]",
+    ] {
+        let src = themed(&format!("  {selector} -> trim=sing\n"));
+        let found = resolve(&ir(&src), None).diagnostics;
+        let primary = format!(
+            "`trim=` on `{selector}` in theme `t` does not bind to a canonical or abstract \
+             material token"
+        );
+        assert_eq!(
+            findings_in(&src, &found),
+            [(
+                DiagnosticCode::UnknownSlotTarget,
+                "sing",
+                primary.as_str(),
+                vec![
+                    "did you mean `@sing`?",
+                    "expected a `@canonical_block` or `@abstract.material` value",
+                ],
+            )],
+            "{selector}",
+        );
+    }
 }
