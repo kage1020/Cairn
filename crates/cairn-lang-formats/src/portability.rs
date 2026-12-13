@@ -113,7 +113,7 @@ impl PortabilityReport {
 }
 
 impl PortabilityCounts {
-    /// Every non-air palette entry counted.
+    /// Every palette entry counted, all but `minecraft:air`.
     #[must_use]
     pub fn total(self) -> u32 {
         self.portable
@@ -131,7 +131,7 @@ pub fn portability_for_java(
     absent: &AbsentIndex,
 ) -> PortabilityReport {
     let mut report = PortabilityReport::default();
-    for entry in non_air_entries(ir) {
+    for entry in counted_states(ir) {
         if absent_from_edition(blocks, entry) {
             report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
             continue;
@@ -281,7 +281,7 @@ fn absent_entry(
     }
 }
 
-/// One non-air palette entry of a structure, as portability weighs it.
+/// One palette entry of a structure but `minecraft:air`, as portability weighs it.
 struct PaletteEntry<'a> {
     state: &'a BlockState,
     /// The keys the structure's array says the lowering derived for it.
@@ -291,7 +291,7 @@ struct PaletteEntry<'a> {
 }
 
 /// Every palette entry but `minecraft:air` across the IR's structures, walkways included.
-fn non_air_entries(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
+fn counted_states(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
     palette_entries(ir).map(|entry| entry.state)
 }
 
@@ -326,8 +326,8 @@ fn absent_from_edition(blocks: &BlocksIndex, state: &BlockState) -> bool {
     blocks.declared_by_some_version(&state.id) == Some(false)
 }
 
-/// Whether `state` is the air every palette starts with; cave and void air are blocks a member
-/// wrote, which the edition has to write too.
+/// Whether `state` is the air every palette starts with; cave and void air are there only where
+/// the source names them, and an edition may lack them.
 fn is_palette_air(state: &BlockState) -> bool {
     state.id == BlockState::AIR_ID
 }

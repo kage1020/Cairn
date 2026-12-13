@@ -137,10 +137,10 @@ impl Grid<'_> {
             })
     }
 
-    /// Whether `cell` holds no block: air, or a cell outside the body.
+    /// Whether `cell` holds no block: air of any kind, or a cell outside the body.
     fn holds_nothing(&self, cell: Option<Cell>) -> bool {
         cell.and_then(|cell| self.canvas.slot_at(cell))
-            .is_none_or(|slot| slot == PaletteIndex::AIR)
+            .is_none_or(|slot| self.palette.state(usize::from(slot.0)).is_air())
     }
 
     /// Whether `cell` holds redstone dust.

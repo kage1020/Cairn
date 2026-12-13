@@ -273,10 +273,8 @@ fn air_slot_is_skipped_by_both_editions() {
     );
 }
 
-/// Unlike the air every palette starts with, cave and void air are entries a member wrote, which
-/// an edition lacking them cannot write.
 #[test]
-fn cave_and_void_air_are_checked_like_any_entry_a_member_wrote() {
+fn cave_and_void_air_are_checked_like_any_other_entry() {
     let ir = one_state_ir(vec![
         BlockState::bare("minecraft:cave_air"),
         BlockState::bare("minecraft:void_air"),
