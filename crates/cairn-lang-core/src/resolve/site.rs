@@ -48,6 +48,7 @@ pub(super) fn resolve_site_placements(
                 PlaceIds {
                     seen: &seen_place_ids,
                     refused: &refused_place_ids,
+                    declared: &declared,
                 },
                 &place_def,
                 connects,
