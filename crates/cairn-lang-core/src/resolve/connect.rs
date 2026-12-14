@@ -14,13 +14,16 @@ use crate::suggest::{did_you_mean_note, nearest_match};
 use super::resolution::{PortRef, ValidatedConnect};
 use super::unresolved_ref::unresolved_ref_diag;
 
-/// The place ids of a site's rows above a `connect`, each with its first row.
+/// The place ids a `connect` row's endpoints are looked up in, each with its first row.
 #[derive(Clone, Copy)]
 pub(super) struct PlaceIds<'a> {
-    /// Ids that passed the id rule.
+    /// Ids above the `connect` that passed the id rule.
     pub(super) seen: &'a IndexMap<String, Span>,
-    /// Ids refused with `E_INVALID_PLACE_ID`.
+    /// Ids above the `connect` refused with `E_INVALID_PLACE_ID`.
     pub(super) refused: &'a IndexMap<String, Span>,
+    /// Each `id=` the site's `place` rows write, with the first row to write it, those below the
+    /// `connect` included.
+    pub(super) declared: &'a IndexMap<&'a str, &'a Member>,
 }
 
 /// Records a [`ValidatedConnect`] for `member` when it joins two different ports and its `path=`
@@ -138,7 +141,7 @@ fn port_ref_from_value(
     }
     if !place_ids.seen.contains_key(place_str) {
         let prior: Vec<&str> = place_ids.seen.keys().map(String::as_str).collect();
-        diagnostics.push(unresolved_ref_diag(
+        let mut diag = unresolved_ref_diag(
             DiagnosticCode::UnresolvedPlaceRef,
             &format!(
                 "the `{end}` endpoint `{place_str}.{port_str}` does not name a prior place in this site",
@@ -147,7 +150,20 @@ fn port_ref_from_value(
             raw.span.clone(),
             place_str,
             prior.iter().copied(),
-        ));
+        );
+        // Replaces the nearest-match note: the id is spelled as that row writes it. Every row
+        // above left its id in `seen` or `refused`, so a row declaring it is below.
+        if let Some(row) = place_ids.declared.get(place_str) {
+            diag.notes = vec![DiagnosticNote {
+                span: Some(row.span.clone()),
+                message: format!(
+                    "`{place_str}` is declared here, below the `connect` row that names it: a \
+                     `connect` joins only places declared above it, so move the `connect` row \
+                     below this one"
+                ),
+            }];
+        }
+        diagnostics.push(diag);
         return None;
     }
     // INVARIANT(structural): `seen` holds only ids `PlaceId::new` accepted.
