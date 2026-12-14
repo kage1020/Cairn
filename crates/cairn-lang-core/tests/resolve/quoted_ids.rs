@@ -56,7 +56,8 @@ fn an_undeclared_port_suggests_a_port_with_its_id_escaped() {
             format!("port `evil` is not declared by `def hut` (used by `place {place}`)"),
             vec![
                 format!("did you mean `{place}.ev\\u{{202e}}il`?"),
-                "add `id=evil` to a member of `def hut` (e.g. `door id=evil ...`)".to_owned(),
+                "add `id=evil` to a `door` or `window` of `def hut` (e.g. `door id=evil ...`)"
+                    .to_owned(),
             ],
         )
     };
