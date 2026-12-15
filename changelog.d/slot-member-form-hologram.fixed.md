@@ -1,5 +1,6 @@
-- *(core)* `E_UNKNOWN_SLOT_TARGET` offers a member form, such as `text_display`, only for a slot a
-  `hologram` reads in a scope its theme binds. A slot that a `fill`, a furniture library def or no
-  line reads was offered the nearest member form, and taking it traded the finding for
-  `E_INVALID_MEMBER`. Such a slot is now answered with the value written as a token, and its note
-  names only material tokens as valid.
+- *(core)* `E_UNKNOWN_SLOT_TARGET` now answers a slot by the lines that read it in a scope bound to
+  its theme. The note names the member forms `text_display` and `sign` as valid only on a slot a
+  `hologram` reads. It named them on every slot, and on one only other members read, such as a
+  `fill` or a line of a furniture library def, taking one traded the finding for `E_INVALID_MEMBER`.
+  On a slot only a `hologram` reads, the note names the member forms alone, and a value no form is
+  near is offered no token, which a `hologram` refuses as well.

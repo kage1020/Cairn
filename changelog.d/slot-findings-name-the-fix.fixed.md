@@ -6,6 +6,7 @@
   still name the one theme bound. So does a `place` that names one variant, unless the same line is
   also resolved under the softening, as a def's own scope is in a module with one logical theme;
   the softened finding is then the one kept, whatever order the `place` rows come in.
-- *(core)* `E_UNKNOWN_SLOT_TARGET` on a bare word or dotted name now says what it most likely
-  meant: a slot written `text_dispaly` or `sing` is answered with the member form `text_display` or
-  `sign`, and a slot or selector binding written `oak_planks` with `@oak_planks`.
+- *(core)* `E_UNKNOWN_SLOT_TARGET` on a bare word or dotted name now says what it most likely meant:
+  on a slot a `hologram` reads, `text_dispaly` or `sing` is answered with the member form
+  `text_display` or `sign`, and any other slot or selector binding value with the value written as a
+  token, as `oak_planks` with `@oak_planks`.

@@ -13,9 +13,9 @@ use super::binding::{SelectorMatch, ThemeBinding};
 use super::body_place::resolve_body_places;
 use super::output_names::check_output_names;
 use super::resolution::{Resolution, ScopeResolution, ValidatedConnect, struct_key};
-use super::scope::{ResolveCtx, resolve_struct_or_def};
+use super::scope::{ResolveCtx, record_slot_readers, resolve_struct_or_def};
 use super::site::{check_unused_defs, resolve_site_placements};
-use super::slots::{check_slot_targets, check_unmatched_selectors};
+use super::slots::{SlotReaders, check_slot_targets, check_unmatched_selectors, join_readers};
 use super::theme_reference::{
     any_member_reads_a_slot, pick_variant, single_logical_theme, softening,
     theme_variant_missing_diag,
@@ -28,7 +28,9 @@ use super::theme_reference::{
 /// INVARIANT(upstream-diagnosed): `check::duplicate` reports the others.
 #[must_use]
 pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
-    resolve_branch(ir.branch_for(edition).as_ref(), edition)
+    let mut branch = resolve_branch(ir.branch_for(edition).as_ref(), edition);
+    let readers = std::mem::take(&mut branch.readers);
+    branch.finish(&readers)
 }
 
 /// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
@@ -38,11 +40,20 @@ pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> 
     if edition.is_some() || !ir.has_edition_guards() {
         return resolve(ir, edition).diagnostics;
     }
+    let editions = [Edition::Java, Edition::Bedrock];
+    let branches =
+        editions.map(|edition| resolve_branch(ir.branch_for(Some(edition)).as_ref(), None));
+    // A row is judged by every line that reads it, so each edition answers it alike.
+    let mut readers = SlotReaders::new();
+    for branch in &branches {
+        join_readers(&mut readers, &branch.readers);
+    }
     agreed(
-        [Edition::Java, Edition::Bedrock]
+        editions
             .into_iter()
-            .map(|edition| EditionFindings {
-                found: resolve_branch(ir.branch_for(Some(edition)).as_ref(), None).diagnostics,
+            .zip(branches)
+            .map(|(edition, branch)| EditionFindings {
+                found: branch.finish(&readers).diagnostics,
                 own_lines: ir.lines_read_only_by(edition),
                 themes: Vec::new(),
             })
@@ -50,11 +61,31 @@ pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> 
     )
 }
 
-/// [`resolve`] of a module already branched, with `edition` picking only the theme variants.
-fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
+/// One branch resolved up to the checks of the themes' own rows, with what those rows need.
+struct Branch {
+    resolution: Resolution,
+    /// Every declared theme, shadowed ones too, so a shadowed theme's bad slot value is reported.
+    declared: Vec<ThemeBinding>,
+    applied_themes: HashSet<String>,
+    /// The lines of this branch that read each slot.
+    readers: SlotReaders,
+}
+
+impl Branch {
+    /// The resolution with the themes' rows checked, each slot judged by `readers`.
+    fn finish(mut self, readers: &SlotReaders) -> Resolution {
+        let diagnostics = &mut self.resolution.diagnostics;
+        check_slot_targets(&self.declared, readers, diagnostics);
+        check_unmatched_selectors(&self.resolution.themes, &self.applied_themes, diagnostics);
+        self.resolution
+    }
+}
+
+/// [`resolve`] of a module already branched, with `edition` picking only the theme variants, short
+/// of the checks [`Branch::finish`] runs.
+fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Branch {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut themes: IndexMap<String, ThemeBinding> = IndexMap::new();
-    // Every declared body, shadowed ones too, so a shadowed theme's bad slot value is reported.
     let mut declared: Vec<ThemeBinding> = Vec::with_capacity(ir.themes.len());
     for theme in &ir.themes {
         let binding = build_theme_binding(theme);
@@ -67,7 +98,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     let mut applied_themes: HashSet<String> = HashSet::new();
     let mut reported_missing: HashSet<String> = HashSet::new();
     let mut diagnosed = HashMap::new();
-    let mut form_slots = HashSet::new();
+    let mut readers = SlotReaders::new();
 
     let (auto_picked, auto_softening) = match single_logical.as_deref() {
         Some(logical) => {
@@ -103,10 +134,13 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
         diagnostics: &mut diagnostics,
         reported_missing: &mut reported_missing,
         diagnosed: &mut diagnosed,
-        form_slots: &mut form_slots,
+        readers: &mut readers,
     };
 
     for s in &ir.structs {
+        if let Some(logical) = single_logical.as_deref() {
+            record_slot_readers(&s.members, &ir.defs, logical, true, ctx.readers);
+        }
         let resolution = resolve_struct_or_def(
             &s.members,
             auto_picked.as_deref(),
@@ -118,6 +152,9 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     // Each `place` walks its def again, but a file with no `site` is still worth checking;
     // `diagnosed` drops the repeats.
     for d in &ir.defs {
+        if let Some(logical) = single_logical.as_deref() {
+            record_slot_readers(&d.members, &ir.defs, logical, true, ctx.readers);
+        }
         let resolution = resolve_struct_or_def(
             &d.members,
             auto_picked.as_deref(),
@@ -143,15 +180,17 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
     check_unused_defs(&ir.defs, &used_defs, &mut diagnostics);
     check_output_names(ir, &scopes, &connects, &mut diagnostics);
 
-    check_slot_targets(&declared, &form_slots, &mut diagnostics);
-    check_unmatched_selectors(&themes, &applied_themes, &mut diagnostics);
-
-    Resolution {
-        themes,
-        scopes,
-        connects,
-        diagnostics,
-        edition,
+    Branch {
+        resolution: Resolution {
+            themes,
+            scopes,
+            connects,
+            diagnostics,
+            edition,
+        },
+        declared,
+        applied_themes,
+        readers,
     }
 }
 
