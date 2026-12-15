@@ -10,7 +10,7 @@ use cairn_lang_formats::build::run_level::{
     RunLevelMessage, RunLevelNote, artifact_collision, backend_refusal,
 };
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
-use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified};
+use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
 use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
@@ -533,17 +533,17 @@ pub(crate) fn check_lock_path_is_free(
         }
     }
     for reserved in write_path::reserved_paths(lock_path) {
-        let location = match entry_location(&reserved, case) {
-            Ok(location) => location,
-            Err(err) => {
-                errln!(
-                    "warning: cannot resolve where lockfile path `{}` would be written ({err}); \
-                     could not check that it is not one of this build's artifacts",
-                    reserved.display(),
-                );
-                return Ok(());
-            }
-        };
+        let location = entry_location(&reserved, case).map_err(|err| {
+            errln!(
+                "error: cannot resolve where lockfile path `{}` would be written: {err}",
+                reserved.display(),
+            );
+            errln!(
+                "  note: check that `{}` can be read, or give `--lock` a path elsewhere",
+                reserved.display(),
+            );
+            ExitCode::from(1)
+        })?;
         if let Some(artifact) = reserved_paths.get(&location) {
             errln!(
                 "error: lockfile path `{}` collides with an artifact this build writes (`{}`)",
@@ -583,7 +583,8 @@ fn entry_location(path: &Path, case: NameCase) -> std::io::Result<EntryLocation>
 
 /// How `dir`, or the current directory when it is empty, is told apart from every other.
 ///
-/// Only `NotFound` falls back; an identity computed another way would read as "no collision".
+/// Only a `dir` that [`is_absent`] says is not there falls back; an identity computed another
+/// way would read as "no collision".
 fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     let dir = if dir.as_os_str().is_empty() {
         Path::new(".")
@@ -592,9 +593,7 @@ fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     };
     match FileIdentity::of(dir) {
         Ok(identity) => Ok(DirIdentity::Existing(identity)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            std::path::absolute(dir).map(DirIdentity::Absent)
-        }
+        Err(err) if is_absent(&err) => std::path::absolute(dir).map(DirIdentity::Absent),
         Err(err) => Err(err),
     }
 }
