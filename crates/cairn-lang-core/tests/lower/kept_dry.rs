@@ -6,8 +6,8 @@ use cairn_lang_core::block_array::{BlockIdSet, BlockState, StateDomain, TargetRe
 
 use crate::common::{Wet, duo_with, findings, lowered_with, only_structure, state_at};
 
-/// [`Wet`], on which a `sea_pickle` also holds water, and is built waterlogged where its state
-/// leaves `waterlogged` out.
+/// [`Wet`], on which a `sea_pickle` also holds water, and is built waterlogged by default, read
+/// by its id alone so lowering must not dry one whose state writes `waterlogged`.
 struct Briny;
 
 impl TargetRegistry for Briny {
@@ -35,7 +35,7 @@ impl TargetRegistry for Briny {
     }
 
     fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
-        Some(state.id == "minecraft:sea_pickle" && !state.properties.contains_key("waterlogged"))
+        Some(state.id == "minecraft:sea_pickle")
     }
 }
 
