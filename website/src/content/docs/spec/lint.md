@@ -67,7 +67,7 @@ second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
 | `E_MISPLACED_BINDING` | A `-> value` tail on a member whose keyword cannot emit a signal ([§14.2](/spec/redstone/#142-signal-binding)). |
 | `E_MISPLACED_MEMBER` | The keyword is known, but the enclosing body has no reader for it, or it is a `circuit` line under a `level`. |
 | `E_UNEXPECTED_POSITIONAL` | A bare value on a line that reads none ([§5.1](/spec/syntax/#51-lexical)). |
-| `E_UNSUPPORTED_NESTING` | A member carries an indented body that nothing reads. |
+| `E_UNSUPPORTED_NESTING` | A member carries an indented body that nothing reads, or a `level` with nothing under it stands inside another `level`. |
 | `E_SEMANTIC_IN_EDITION_GUARD` | A known member outside the escape-hatch layer under an `@edition` guard, one other than a raw member, a `raw_repeat`, a `spawn`, a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)) or an entity's line that writes `nbt=`, or a `logic` or `assert` line under one, directly or under a guarded line of that layer ([§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). |
 | `E_NBT_OUTSIDE_EDITION_GUARD` | An `nbt={...}` compound on a line that reads one, an entity's or a `raw_block`'s, that no `@edition` guard holds ([Entities §8.1](/spec/entities/#81-two-tiers)). |
 | `E_TYPE_MISMATCH_LABEL` | A label-typed key's value is not an identifier or string. |
@@ -97,7 +97,12 @@ Reported once per dropped subtree, at its root. A `level` directly in a `struct`
 whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
 reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
 draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
-to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
+to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)). A `level` inside
+another `level` with no member, `logic` or `assert` line under it groups nothing and builds nothing.
+When the outer `level` groups its members, the inner one is `E_UNSUPPORTED_NESTING` at its own
+line, whatever its `y=`; when the outer one is dropped too, the inner one is among the members that
+finding reports. A line under it that an `@edition` guard refuses counts as none, since no other
+check reads a refused line.
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
@@ -713,8 +718,9 @@ a `struct` or `def` body, is not deferred: lowering builds nothing for it and ad
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
-member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` with
-nothing under it whose `y=` is not a non-negative integer, `walls` with no positive `height=`, a
+member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` written
+directly in a `struct` or `def` body with nothing under it whose `y=` is not a non-negative
+integer, `walls` with no positive `height=`, a
 `raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
 member under it), a value
 outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
