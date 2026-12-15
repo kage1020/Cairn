@@ -67,7 +67,7 @@ second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
 | `E_MISPLACED_BINDING` | A `-> value` tail on a member whose keyword cannot emit a signal ([§14.2](/spec/redstone/#142-signal-binding)). |
 | `E_MISPLACED_MEMBER` | The keyword is known, but the enclosing body has no reader for it, or it is a `circuit` line under a `level`. |
 | `E_UNEXPECTED_POSITIONAL` | A bare value on a line that reads none ([§5.1](/spec/syntax/#51-lexical)). |
-| `E_UNSUPPORTED_NESTING` | A member carries an indented body that nothing reads. |
+| `E_UNSUPPORTED_NESTING` | A member carries an indented body that nothing reads, or a `level` with nothing under it stands inside another `level`. |
 | `E_SEMANTIC_IN_EDITION_GUARD` | A known member outside the escape-hatch layer under an `@edition` guard, one other than a raw member, a `raw_repeat`, a `spawn`, a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)) or an entity's line that writes `nbt=`, or a `logic` or `assert` line under one, directly or under a guarded line of that layer ([§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). |
 | `E_NBT_OUTSIDE_EDITION_GUARD` | An `nbt={...}` compound on a line that reads one, an entity's or a `raw_block`'s, that no `@edition` guard holds ([Entities §8.1](/spec/entities/#81-two-tiers)). |
 | `E_TYPE_MISMATCH_LABEL` | A label-typed key's value is not an identifier or string. |
@@ -97,7 +97,12 @@ Reported once per dropped subtree, at its root. A `level` directly in a `struct`
 whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
 reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
 draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
-to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
+to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)). A `level` inside
+another `level` with no member, `logic` or `assert` line under it groups nothing and builds nothing.
+When the outer `level` groups its members, the inner one is `E_UNSUPPORTED_NESTING` at its own
+line, whatever its `y=`; when the outer one is dropped too, the inner one is among the members that
+finding reports. A line under it that an `@edition` guard refuses counts as none, since no other
+check reads a refused line.
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
@@ -592,17 +597,19 @@ so the finding carries no nearest-match suggestion but a note at that row, sayin
 the row that names it. One naming no row of the site has no row to move, and one closing a cycle
 has no order to move it into: following each row's `east_of=` / `north_of=` on from the row it
 names comes back to the row naming it, as naming its own row does at once. Both carry only the
-suggestion, when one fits. These findings point at the value they are about, as do
-`E_UNRESOLVED_PLACE_REF` on the `use=` of a `place` row, in a site or in a body, and
-`E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and `W_THEME_VARIANT_REBOUND` on a site row's
-`theme=`.
+suggestion, when one fits. A `connect` endpoint naming the id of a `place` row further down is
+`E_UNRESOLVED_PLACE_REF` too, with a note at that row in place of the suggestion: a `connect` joins
+only places declared above it, so the note says to move the `connect` row below that row. These
+findings point at the value they are about, as do `E_UNRESOLVED_PLACE_REF` on the `use=` of a
+`place` row, in a site or in a body, and `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and
+`W_THEME_VARIANT_REBOUND` on a site row's `theme=`.
 
 ### Connections and walkways
 
 | Code | Meaning |
 |---|---|
-| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no member of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and the finding says so when the id is on one. |
-| `E_AMBIGUOUS_PORT` | The port id matches more than one member of the referenced def. |
+| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. |
+| `E_AMBIGUOUS_PORT` | The port id matches more than one door or window of the referenced def's body or of a `level` directly in it. |
 | `E_SELF_CONNECT` | A `connect` names one port at both ends, as `connect a.door to a.door`, so its walkway joins nothing. |
 | `E_MISSING_PATH_MATERIAL` | A `connect` row carries no `path=`, or a `path=` that is not a material token (`path=gravel` for `path=@gravel`), so the walkway has no material to lay. |
 | `W_DUPLICATE_WALKWAY` | A `connect` joins the same two ports, in either order, as an earlier row in the same site that already laid them. |
@@ -711,8 +718,9 @@ a `struct` or `def` body, is not deferred: lowering builds nothing for it and ad
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
-member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` with
-nothing under it whose `y=` is not a non-negative integer, `walls` with no positive `height=`, a
+member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` written
+directly in a `struct` or `def` body with nothing under it whose `y=` is not a non-negative
+integer, `walls` with no positive `height=`, a
 `raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
 member under it), a value
 outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
