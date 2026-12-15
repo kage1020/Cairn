@@ -455,15 +455,20 @@ fn bits_set_past_the_last_voxel_are_refused() {
 }
 
 #[test]
-fn an_index_past_the_palette_is_refused_at_its_voxel() {
-    let err = read_error(&litematic_with(7, region([0; 3], [2, 1, 1], vec![0b11_00])));
-    assert!(
-        matches!(
-            &err,
-            LitematicReadError::PaletteIndexOutOfRange { region, voxel: 1, index: 3, len: 2 }
-                if region == "r"
-        ),
-        "got {err:?}"
+fn an_index_past_the_palette_is_refused_at_its_voxel_naming_the_indices_that_are_valid() {
+    let mut one_entry = region_with_palette(1);
+    one_entry.insert("BlockStates", Tag::LongArray(vec![0b10]));
+    assert_eq!(
+        [
+            read_error(&litematic_with(7, region([0; 3], [2, 1, 1], vec![0b11_00]))).to_string(),
+            read_error(&litematic_with(7, one_entry)).to_string(),
+        ],
+        [
+            "region `r` has palette index 3 at voxel 1, past the palette's end; an index is 0 to \
+             1, one of the palette's 2 entries",
+            "region `r` has palette index 2 at voxel 0, past the palette's end; an index is 0, \
+             the palette's one entry",
+        ],
     );
 }
 

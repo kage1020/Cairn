@@ -13,6 +13,7 @@ use crate::block_array::material::{StateDomain, UnknownId, is_stand_in, validate
 use crate::block_array::roof::is_stair;
 use crate::block_array::{BlockState, TargetRegistry};
 
+use super::softened::softened_fallback;
 use super::token_diag::IdReading;
 
 /// A block family a member's material must belong to: one whose blockstates its geometry derives,
@@ -302,36 +303,6 @@ pub(super) fn geometry_material_id<E>(
         ));
     }
     Ok(state.id.clone())
-}
-
-/// The `W_DEFERRED_MEMBER` on `member`, named `subject` and built from `fallback`, when only a
-/// sibling variant of its theme binds its slot, or `None` when another finding says why it falls
-/// back: the slot's own, or the scope's `W_NO_THEME_BOUND`.
-pub(super) fn softened_fallback(
-    member: &Member,
-    scope: Option<&ScopeResolution>,
-    subject: &str,
-    fallback: &str,
-) -> Option<Diagnostic> {
-    let scope = scope?;
-    let binding = scope.members.get(&member.span.start)?;
-    let theme = scope.bound_theme.as_deref()?;
-    let softened = member.read_slot().is_some() && binding.slot_value.is_none() && !binding.refused;
-    // Names the theme, so two placements under two themes write two findings.
-    softened.then(|| {
-        diag_deferred_member_noted(
-            member,
-            &format!(
-                "{subject}'s `mat_slot=` did not resolve to a block id under theme `{theme}`; it \
-                 falls back to `{fallback}`",
-            ),
-            &format!(
-                "only a sibling variant of theme `{theme}` binds this slot, and with no \
-                 `--edition` pin it is not judged; bind it in `{theme}` too, or pin the edition \
-                 of the variant that binds it",
-            ),
-        )
-    })
 }
 
 /// The note on a `mat_slot=` binding to `id` whose bracketed states are not applied.

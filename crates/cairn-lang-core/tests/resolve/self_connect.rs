@@ -5,7 +5,7 @@ use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::resolve::{Resolution, resolve};
 use cairn_lang_core::{lower, parse};
 
-use crate::common::{code_spans, findings, lowered_with_resolver_diagnostics, span_of};
+use crate::common::{code_spans, span_of};
 
 /// A finding as its code, the text it points at, its primary and its notes.
 type Found<'a> = (DiagnosticCode, &'a str, &'a str, Vec<&'a str>);
@@ -124,24 +124,28 @@ fn a_self_connect_through_a_port_that_does_not_resolve_is_only_the_port_finding(
 }
 
 #[test]
-fn a_connect_naming_one_id_of_no_opening_at_both_ends_is_left_to_lowering() {
+fn a_connect_naming_one_id_of_no_opening_at_both_ends_is_a_port_finding_at_each() {
     let source = site(FOUR_PORTS, "connect a.eave to a.eave path=@gravel");
     let resolution = resolved(&source);
-    assert_eq!(found(&source, &resolution), []);
-    assert_eq!(resolution.connects.len(), 1);
-    let out = lowered_with_resolver_diagnostics(&source);
-    let stair = "`a.eave` is a `stair`, and only a `door` or a `window` can anchor a port — declare \
-                 the port on a door or window instead";
-    assert_eq!(
-        findings(&source, &out),
-        [(
-            DiagnosticCode::DeferredMember,
-            "connect a.eave to a.eave path=@gravel",
-            "walkway `a.eave ↔ a.eave` was skipped because ports `a.eave` and `a.eave` could not \
-             be placed",
-            vec![stair, stair],
-        )],
+    let refusal = (
+        DiagnosticCode::UnresolvedPort,
+        "a.eave",
+        "port `eave` of `def hut` (used by `place a`) names a `stair`, and only a door or window \
+         is a port",
+        vec![
+            "a walkway enters through a wall the source opened: put `id=eave` on a `door` or \
+             `window` of `def hut` instead",
+        ],
     );
+    assert_eq!(found(&source, &resolution), [refusal.clone(), refusal]);
+    assert_eq!(
+        code_spans(&resolution.diagnostics),
+        [
+            ("E_UNRESOLVED_PORT", span_of(&source, "a.eave", 0)),
+            ("E_UNRESOLVED_PORT", span_of(&source, "a.eave", 1)),
+        ],
+    );
+    assert_eq!(resolution.connects, []);
 }
 
 #[test]

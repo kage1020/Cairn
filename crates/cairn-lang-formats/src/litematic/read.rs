@@ -155,7 +155,10 @@ pub enum LitematicReadError {
         limit: usize,
     },
     /// A packed index past the end of its region's palette.
-    #[error("region `{region}` has palette index {index} at voxel {voxel}, past its {len} entries")]
+    #[error(
+        "region `{region}` has palette index {index} at voxel {voxel}, past the palette's end; {}",
+        valid_indices(*.len)
+    )]
     PaletteIndexOutOfRange {
         /// The region's name.
         region: String,
@@ -233,6 +236,18 @@ pub fn read_litematic<R: Read>(reader: R) -> Result<LitematicSchematic, Litemati
         metadata,
         regions,
     })
+}
+
+/// The indices that name an entry of a palette of `len` entries.
+fn valid_indices(len: usize) -> String {
+    match len {
+        0 => "the palette has no entries for an index to name".to_owned(),
+        1 => "an index is 0, the palette's one entry".to_owned(),
+        len => format!(
+            "an index is 0 to {}, one of the palette's {len} entries",
+            len - 1
+        ),
+    }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> LitematicReadError {
