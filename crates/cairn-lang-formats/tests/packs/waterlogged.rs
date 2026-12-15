@@ -310,3 +310,34 @@ fn a_bedrock_block_built_waterlogged_by_default_holds_water_only_where_water_rea
         "the coral the water fill reaches, and the coral a raw line lays at the game's default",
     );
 }
+
+#[test]
+fn bedrock_builds_waterlogged_by_default_the_blocks_java_does() {
+    let java = builtin_pack(Edition::Java);
+    let defaults = java.defaults();
+    let mut ids: Vec<(&str, bool)> = defaults
+        .versions()
+        .flat_map(|version| defaults.states_at(version).into_iter().flatten())
+        .map(|(id, state)| {
+            let wet = state
+                .get("waterlogged")
+                .is_some_and(|value| value == "true");
+            (id, wet)
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.iter().filter(|(_, wet)| *wet).count(), 32);
+    let bedrock = builtin_pack(Edition::Bedrock);
+    for version in [Some("1.21.0"), Some("1.21.60"), None] {
+        let view = bedrock.view(version);
+        let unlike: Vec<(&str, bool, Option<bool>)> = ids
+            .iter()
+            .map(|&(id, wet)| (id, wet, view.waterlogged_by_default(&BlockState::bare(id))))
+            .filter(|&(_, wet, said)| {
+                said.is_some_and(|said| said != wet) || (wet && said.is_none())
+            })
+            .collect();
+        assert_eq!(unlike, [], "bedrock {version:?}");
+    }
+}
