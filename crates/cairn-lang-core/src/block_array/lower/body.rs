@@ -531,8 +531,9 @@ fn resolved_members(
 }
 
 /// Paint one body's members onto a fresh canvas, phase by phase in `spec/compilation` "Phase
-/// evaluation" order, then set the connection states the painted blocks derive; with the `door`
-/// members left holding one of their two cells, and the keys derived at each cell.
+/// evaluation" order, then set the connection states the painted blocks derive and dry what no
+/// water reaches; with the `door` members left holding one of their two cells, and the keys
+/// derived at each cell.
 fn paint_phases(
     buckets: PhaseBuckets<'_>,
     ctx: &StructCtx<'_>,

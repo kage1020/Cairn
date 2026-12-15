@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 
 use crate::ast::ValueKind;
-use crate::block_array::{PaletteIndex, TargetRegistry};
+use crate::block_array::{BlockState, PaletteIndex, TargetRegistry};
 use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 
@@ -76,16 +76,40 @@ pub(super) fn keep_waterlogged(properties: &mut IndexMap<String, String>, kept: 
     }
 }
 
-/// Write `waterlogged=false` onto each block a member other than a raw one painted whose state
-/// leaves `waterlogged` out where the target builds it waterlogged by default, repainted under the
-/// member that painted it.
+/// `state` with `waterlogged=false` written, where it leaves `waterlogged` out and `registry` says
+/// the target builds it waterlogged so; `None` where it stays as it is.
+pub(super) fn dried(registry: &dyn TargetRegistry, state: &BlockState) -> Option<BlockState> {
+    if state.properties.contains_key(WATERLOGGED)
+        || registry.waterlogged_by_default(state) != Some(true)
+    {
+        return None;
+    }
+    let mut dry = state.clone();
+    dry.properties
+        .insert(WATERLOGGED.to_owned(), "false".to_owned());
+    Some(dry)
+}
+
+/// Write `waterlogged=false` onto each block a member other than a raw one painted that [`dried`]
+/// dries, repainted under the member that painted it.
 pub(super) fn keep_dry(
     registry: &dyn TargetRegistry,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
 ) {
-    let mut wet: HashMap<PaletteIndex, bool> = HashMap::new();
-    let cells: Vec<_> = canvas.cells().collect();
+    let dry: HashMap<PaletteIndex, BlockState> = (0..palette.len())
+        .filter_map(|slot| {
+            let index = PaletteIndex(u16::try_from(slot).ok()?);
+            Some((index, dried(registry, palette.state(slot))?))
+        })
+        .collect();
+    if dry.is_empty() {
+        return;
+    }
+    let cells: Vec<_> = canvas
+        .cells()
+        .filter(|(_, slot)| dry.contains_key(slot))
+        .collect();
     for (cell, slot) in cells {
         let Some(owner) = canvas.owner_at(cell) else {
             continue;
@@ -94,17 +118,9 @@ pub(super) fn keep_dry(
         if canvas.phase_of(owner) == Some(Phase::Raw) {
             continue;
         }
-        let state = palette.state(usize::from(slot.0));
-        let wet_by_default = *wet.entry(slot).or_insert_with(|| {
-            !state.properties.contains_key(WATERLOGGED)
-                && registry.waterlogged_by_default(state) == Some(true)
-        });
-        if !wet_by_default {
-            continue;
-        }
-        let mut dry = state.clone();
-        dry.properties
-            .insert(WATERLOGGED.to_owned(), "false".to_owned());
-        canvas.for_member(owner).paint(cell, || palette.intern(dry));
+        let state = dry[&slot].clone();
+        canvas
+            .for_member(owner)
+            .paint(cell, || palette.intern(state));
     }
 }

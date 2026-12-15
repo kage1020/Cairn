@@ -13,7 +13,8 @@ use crate::common::{bin, findings, lowered_with};
 
 /// A target whose catalog constrains levers, torches, lanterns and sand, and whose cobblestone,
 /// stone and roof faces are whole, a glass pane a post, a bottom slab whole below and a bottom
-/// stair facing north whole below and behind; it cannot say what `mystery` is.
+/// stair facing north whole below and behind; it builds a `sea_pickle` that leaves `waterlogged`
+/// out waterlogged, and cannot say what `mystery` is.
 pub(crate) struct Catalog;
 
 impl Catalog {
@@ -101,6 +102,10 @@ impl TargetRegistry for Catalog {
 
     fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
         Self::whole(state, face)
+    }
+
+    fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
+        Some(state.id == "minecraft:sea_pickle" && !state.properties.contains_key("waterlogged"))
     }
 }
 
@@ -374,6 +379,24 @@ fn a_waterlogged_block_spills_through_the_faces_that_are_not_whole() {
             vec![SPILL_VALID, SPILL_FIX],
         )],
     );
+}
+
+#[test]
+fn a_raw_block_built_waterlogged_by_default_spills_unless_it_writes_waterlogged_false() {
+    let source = floored("raw_block mat=minecraft:sea_pickle at=2,1,1");
+    let out = lowered_with(&source, &Catalog);
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::WaterSpill,
+            "raw_block mat=minecraft:sea_pickle at=2,1,1",
+            "`raw_block` holds water that flows into 3 cells of air: the first, at 3,1,1, from \
+             `minecraft:sea_pickle` at 2,1,1",
+            vec![SPILL_VALID, SPILL_FIX],
+        )],
+    );
+    let dry = floored("raw_block mat=minecraft:sea_pickle[waterlogged=false] at=2,1,1");
+    assert_eq!(findings(&dry, &lowered_with(&dry, &Catalog)), []);
 }
 
 #[test]

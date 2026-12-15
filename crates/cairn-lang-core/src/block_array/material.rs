@@ -126,9 +126,9 @@ pub trait TargetRegistry {
         None
     }
 
-    /// Whether the game builds `state` waterlogged where its palette entry leaves `waterlogged` out,
-    /// at the pinned target or at every version alike unpinned, or `None` when the registry cannot
-    /// say.
+    /// Whether the game builds `state` waterlogged because it leaves `waterlogged` out, where
+    /// `waterlogged=false` would build it dry, at the pinned target or at every version alike
+    /// unpinned, or `None` when the registry cannot say.
     fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
         let _ = state;
         None

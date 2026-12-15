@@ -2211,6 +2211,40 @@ fn a_pinned_view_reads_a_block_s_default_state_from_its_version_s_table() {
 }
 
 #[test]
+fn a_block_is_built_waterlogged_by_default_where_its_version_s_default_state_says_so() {
+    let pack = defaults_pack(&connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "true" }} }},
+           {{ "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}{LEVER_DEFAULT}"#
+    )))
+    .expect("loads");
+    let mut written_wet = slab(None);
+    written_wet
+        .properties
+        .insert("waterlogged".to_owned(), "true".to_owned());
+    let wet = |version, state: &BlockState| pack.view(version).waterlogged_by_default(state);
+    assert_eq!(
+        [
+            wet(Some("1.20.4"), &slab(None)),
+            wet(Some("1.21.4"), &slab(None)),
+            wet(None, &slab(None)),
+            wet(Some("1.20.4"), &written_wet),
+            wet(None, &BlockState::bare("minecraft:lever")),
+            wet(Some("1.21.4"), &BlockState::bare("minecraft:stone")),
+        ],
+        [
+            Some(true),
+            Some(false),
+            None,
+            Some(false),
+            Some(false),
+            None
+        ],
+    );
+}
+
+#[test]
 fn a_defaults_table_for_each_targetable_version_and_no_other_is_required() {
     let err = defaults_pack(&connections(
         r#"{ "mc_versions": ["1.20.4", "9.9"], "ids": ["oak_slab"],

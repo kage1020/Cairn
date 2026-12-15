@@ -305,18 +305,19 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
-        let wet_at = |version: &str| {
-            let defaults = self.defaults.default_state(version, &state.id)?;
-            Some(
-                defaults
-                    .get(WATER_LAYER_STATE)
-                    .is_some_and(|value| value == "true"),
-            )
-        };
         if let Some(version) = self.mc_version {
-            return wet_at(version);
+            return self.waterlogged_by_default_at(version, state);
         }
-        let mut said = self.defaults.versions().filter_map(wet_at);
+        // Unpinned, a block is read only as every version that answers for it agrees on it.
+        let versions: Vec<&str> = match self.edition {
+            Edition::Java => self.defaults.versions().collect(),
+            Edition::Bedrock => self
+                .state_maps
+                .map_or_else(Vec::new, |maps| maps.versions().collect()),
+        };
+        let mut said = versions
+            .into_iter()
+            .filter_map(|version| self.waterlogged_by_default_at(version, state));
         let first = said.next()?;
         said.all(|wet| wet == first).then_some(first)
     }
@@ -743,6 +744,37 @@ impl<'a> PackView<'a> {
                     })
                     .collect()
             })
+    }
+
+    /// Whether `version` places `state`, which leaves `waterlogged` out, waterlogged where
+    /// `waterlogged=false` would place it dry: Java at the block's default state, Bedrock at its
+    /// family's default in the state map; `None` when the version's tables do not give the block.
+    fn waterlogged_by_default_at(&self, version: &str, state: &BlockState) -> Option<bool> {
+        if state.properties.contains_key(WATER_LAYER_STATE) {
+            return Some(false);
+        }
+        match self.edition {
+            Edition::Java => {
+                let defaults = self.defaults.default_state(version, &state.id)?;
+                Some(
+                    defaults
+                        .get(WATER_LAYER_STATE)
+                        .is_some_and(|value| value == "true"),
+                )
+            }
+            Edition::Bedrock => {
+                let map = self.state_maps?.at(version)?;
+                // An id the map has no form for is still written bare, which says nothing of it.
+                map.canonical_domain(&state.id)?;
+                let left_out = map.resolve(state).ok()?;
+                let mut dry = state.clone();
+                dry.properties
+                    .insert(WATER_LAYER_STATE.to_owned(), "false".to_owned());
+                // A block that always stands in water takes no `waterlogged=false` to keep it dry.
+                let written_dry = map.resolve(&dry).is_ok_and(|form| !form.waterlogged);
+                Some(left_out.waterlogged && written_dry)
+            }
+        }
     }
 
     /// What `ask` answers of each canonical state `state` is read as, or `None` when they disagree

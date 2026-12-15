@@ -1,7 +1,7 @@
 //! The `defaults` component of a Java registry pack: each block's default state per version, the
 //! value the game builds for a property a structure's palette entry leaves out
 //! (`spec/versioning-editions` "Backend = data tables"), which `cairn diff-blocks` reads such a
-//! property at (`spec/ecosystem-interop` "Diffing a lift").
+//! property at and lowering reads a block's `waterlogged` at (`spec/blockstate` "`waterlogged`").
 
 use indexmap::IndexMap;
 use serde::Deserialize;
