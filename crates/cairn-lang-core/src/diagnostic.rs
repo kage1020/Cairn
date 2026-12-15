@@ -99,7 +99,8 @@ pub enum DiagnosticCode {
     /// A member no `edit` selected whose resolved state the edits change.
     EditRipple,
     /// A member, or part of one, the block-array pass leaves out because another member did not
-    /// build or because the pass does not lower what its line writes yet.
+    /// build, because the pass does not lower what its line writes yet, or, with no edition
+    /// pinned, because only a sibling variant of its theme binds its slot.
     DeferredMember,
     /// A member its own line keeps the block-array pass from building, whatever else builds.
     InvalidMember,
