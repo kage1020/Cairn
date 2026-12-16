@@ -4,6 +4,8 @@ use std::fmt;
 
 use indexmap::IndexMap;
 
+use crate::ids::shown_text;
+
 use super::{Actuator, Member, MemberRole, ValueWithSpan};
 
 /// The actuator a line patches, with the selector that picks the member it acts on: the selector
@@ -102,8 +104,9 @@ impl fmt::Display for PatchTargetError {
             } => {
                 write!(
                     f,
-                    "{keyword} actuator patch selects `id={id}` but no physical {keyword} with \
+                    "{keyword} actuator patch selects `id={}` but no physical {keyword} with \
                      that id exists (",
+                    shown_text(id),
                 )?;
                 match (known.is_empty(), *unlabelled) {
                     (true, 0) => write!(
@@ -119,6 +122,7 @@ impl fmt::Display for PatchTargetError {
                         "{n} physical {keyword}s are declared in this scope, none with an `id=`"
                     )?,
                     (false, n) => {
+                        let known: Vec<String> = known.iter().map(|id| shown_text(id)).collect();
                         write!(f, "known {keyword} ids: {}", known.join(", "))?;
                         if n > 0 {
                             write!(f, "; {n} more without an `id=`")?;
@@ -129,8 +133,9 @@ impl fmt::Display for PatchTargetError {
             }
             Self::Ambiguous { keyword, id, count } => write!(
                 f,
-                "{keyword} actuator patch selects `id={id}` but the same id is declared on \
+                "{keyword} actuator patch selects `id={}` but the same id is declared on \
                  {count} physical {keyword}s in this scope",
+                shown_text(id),
             ),
         }
     }

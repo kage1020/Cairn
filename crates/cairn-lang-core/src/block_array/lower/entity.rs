@@ -13,9 +13,10 @@ use crate::block_array::material::AbsentEntity;
 use crate::block_array::{Entity, EntityData, Item, StackCount};
 
 use super::canvas::MemberCanvas;
-use super::fixture::{Fixture, Refusal, fixture_cell};
+use super::cell_box::Named;
+use super::fixture::{Fixture, Refusal, fixture_spot};
 use super::members::StructCtx;
-use super::stand::{COMPASS_FACES, Stand, stand_of, triple_cell};
+use super::stand::{COMPASS_FACES, Stand, stand_of, triple_spot};
 
 /// How far a hanging entity's point sits from its cell's middle toward the face it hangs on, in
 /// blocks: the game's own inset, 15/32.
@@ -80,6 +81,43 @@ pub(super) fn place(
     ctx: &StructCtx<'_>,
     unread: &mut Vec<UnreadArgument>,
 ) -> Result<Placed, Refusal> {
+    spot(fixture, hold, member, y_offset, ctx, unread)?.placed(ctx)
+}
+
+/// Where a line places an entity in the struct as written, before the struct as built is asked
+/// whether it holds the cell.
+#[derive(Debug)]
+pub(super) struct Spot {
+    /// The cell, with the deferral it takes while the struct as built does not hold it.
+    pub(super) cell: Named,
+    /// The way it faces.
+    pub(super) facing: Face,
+    /// The face it is set against, as `spec/entities` "Anchor conventions" names one.
+    pub(super) host_face: Option<Face>,
+}
+
+impl Spot {
+    /// Where it is placed in the block array, or the deferral of a cell the struct as built does
+    /// not hold.
+    pub(super) fn placed(self, ctx: &StructCtx<'_>) -> Result<Placed, Refusal> {
+        Ok(Placed {
+            cell: self.cell.built(ctx)?,
+            facing: self.facing,
+            host_face: self.host_face,
+        })
+    }
+}
+
+/// [`place`] in the struct as written, or the refusal of a line that places the entity nowhere
+/// there; a `facing=` of another kind than a word joins `unread`.
+pub(super) fn spot(
+    fixture: Fixture,
+    hold: Hold,
+    member: &Member,
+    y_offset: u32,
+    ctx: &StructCtx<'_>,
+    unread: &mut Vec<UnreadArgument>,
+) -> Result<Spot, Refusal> {
     let stand = stand_of(fixture, fixture.noun, member)?;
     let written = read_or_ignore(
         member,
@@ -110,15 +148,15 @@ pub(super) fn place(
                 vec!["drop `facing=`, or place it at a coordinate triple, which takes one".into()],
             )));
         }
-        let (anchor, cell) = fixture_cell(fixture, member, y_offset, ctx)?;
+        let (anchor, cell) = fixture_spot(fixture, member, y_offset, ctx)?;
         let away = anchor.host_face();
-        return Ok(Placed {
+        return Ok(Spot {
             cell,
             facing: away,
             host_face: Some(away),
         });
     }
-    let cell = triple_cell(fixture, fixture.noun, member, y_offset, ctx)?;
+    let cell = triple_spot(fixture, fixture.noun, member, y_offset, ctx)?;
     let faces: &[Face] = match hold {
         Hold::Hangs { faces } => faces,
         Hold::Stands => &COMPASS_FACES,
@@ -161,7 +199,7 @@ pub(super) fn place(
             )));
         }
     };
-    Ok(Placed {
+    Ok(Spot {
         cell,
         facing,
         host_face: match hold {

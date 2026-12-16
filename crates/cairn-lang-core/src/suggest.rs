@@ -5,15 +5,33 @@ use strsim::damerau_levenshtein;
 
 use crate::diagnostic::DiagnosticNote;
 
+/// `text` quoted as a message quotes code: in backticks, in double quotes when a backtick in it
+/// would end the span, and when it holds a double quote too, between runs of backticks longer
+/// than any it holds, as Markdown fences a code span.
+#[must_use]
+pub fn code_span(text: &str) -> String {
+    if !text.contains('`') {
+        return format!("`{text}`");
+    }
+    if !text.contains('"') {
+        return format!("\"{text}\"");
+    }
+    let longest_run = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest_run + 1);
+    // A backtick at either end would otherwise read as part of the fence.
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
 /// The sentence every suggestion is phrased as; `suggested` is spelled as the source writes it,
-/// in a code span unless a backtick in it would end the span.
+/// quoted by [`code_span`].
 #[must_use]
 pub fn did_you_mean(suggested: &str) -> String {
-    if suggested.contains('`') {
-        format!("did you mean \"{suggested}\"?")
-    } else {
-        format!("did you mean `{suggested}`?")
-    }
+    format!("did you mean {}?", code_span(suggested))
 }
 
 /// [`did_you_mean`] as a diagnostic note.
@@ -151,7 +169,7 @@ pub fn candidate_list(candidates: &[String]) -> String {
     let listed = candidates
         .iter()
         .take(CANDIDATES_SHOWN)
-        .map(|c| format!("`{c}`"))
+        .map(|c| code_span(c))
         .collect::<Vec<_>>()
         .join(", ");
     match candidates.len().saturating_sub(CANDIDATES_SHOWN) {

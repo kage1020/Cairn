@@ -51,6 +51,14 @@ fn declared_below(key: &str, target: &str) -> String {
     )
 }
 
+/// The note a `connect` endpoint naming `target` carries at the row further down declaring it.
+fn connect_declared_below(target: &str) -> String {
+    format!(
+        "`{target}` is declared here, below the `connect` row that names it: a `connect` joins \
+         only places declared above it, so move the `connect` row below this one"
+    )
+}
+
 #[test]
 fn a_reference_to_a_row_further_down_is_noted_at_that_row_in_place_of_the_nearest_match() {
     let later = "place id=tower use=d theme=t east_of=towers";
@@ -274,4 +282,225 @@ fn a_theme_with_no_variant_for_the_pin_is_refused_at_its_value() {
         .map(|(code, at, _, _)| (code, at))
         .collect();
     assert_eq!(missing, [(DiagnosticCode::ThemeVariantMissing, "shop")]);
+}
+
+/// A finding as [`found`] gives it, every text owned.
+type OwnedFinding = (
+    DiagnosticCode,
+    String,
+    String,
+    Vec<(Option<String>, String)>,
+);
+
+/// The note `E_INVALID_PLACE_ID` carries on a forbidden character.
+const FORBIDDEN_CHAR_ADVICE: &str = "a place id becomes part of the `site::<site>::<place>` scope \
+    key and the stem of the artifact file written into `--out`, so it must be non-empty and free \
+    of `.`, `:`, `/`, `\\`, `*`, `|`, `?`, `<`, `>`, `\"`, whitespace, control characters, and \
+    format characters; rename it with letters, digits, and `_` (`home1`, `north_tower`)";
+
+/// `E_INVALID_PLACE_ID` at `row`, whose id a message writes as `shown`, for holding `ch`.
+fn refused_for(row: &str, shown: &str, ch: &str) -> OwnedFinding {
+    (
+        DiagnosticCode::InvalidPlaceId,
+        row.to_owned(),
+        format!("`place id={shown}` in site `v` is not a usable id: it contains `{ch}`"),
+        vec![(None, FORBIDDEN_CHAR_ADVICE.to_owned())],
+    )
+}
+
+/// [`found`] with every text owned, to compare against rows built at run time.
+fn found_owned(source: &str) -> Vec<OwnedFinding> {
+    found(source, None)
+        .into_iter()
+        .map(|(code, at, primary, notes)| {
+            let notes = notes
+                .into_iter()
+                .map(|(at, message)| (at.map(str::to_owned), message))
+                .collect();
+            (code, at.to_owned(), primary, notes)
+        })
+        .collect()
+}
+
+#[test]
+fn an_id_holding_a_format_character_is_refused_and_quoted_escaped() {
+    for (id, ch) in [("ev\u{202e}il", "\\u{202e}"), ("ev\u{200b}il", "\\u{200b}")] {
+        let row = format!("place id=\"{id}\" use=d theme=t at=origin");
+        assert_eq!(
+            found_owned(&site(&[&row])),
+            [refused_for(&row, &format!("ev{ch}il"), ch)],
+        );
+    }
+}
+
+#[test]
+fn a_reference_to_an_id_holding_a_format_character_quotes_it_escaped() {
+    let refused = "place id=\"ev\u{202e}il\" use=d theme=t at=origin";
+    let deferred = found_owned(&site(&[
+        refused,
+        "place id=b use=d theme=t east_of=\"ev\u{202e}il\"",
+    ]));
+    assert_eq!(
+        deferred,
+        [
+            refused_for(refused, "ev\\u{202e}il", "\\u{202e}"),
+            (
+                DiagnosticCode::DeferredPlace,
+                "\"ev\u{202e}il\"".to_owned(),
+                "`east_of=ev\\u{202e}il` in site `v` names a `place` row refused for its id, so \
+                 this row is not placed"
+                    .to_owned(),
+                vec![(
+                    Some(refused.to_owned()),
+                    "that row carries its own diagnostic saying what is wrong with its id; \
+                     renaming it, and this reference with it, places this row too"
+                        .to_owned(),
+                )],
+            ),
+        ],
+    );
+    let unresolved = found_owned(&site(&[
+        "place id=home use=d theme=t at=origin",
+        "place id=c use=d theme=t east_of=\"zz\u{200b}q\"",
+    ]));
+    assert_eq!(
+        unresolved,
+        [(
+            DiagnosticCode::UnresolvedPlaceRef,
+            "\"zz\u{200b}q\"".to_owned(),
+            "`east_of=zz\\u{200b}q` in site `v` does not name a prior place id".to_owned(),
+            vec![],
+        )],
+    );
+    let below = found_owned(&site(&[
+        "place id=home use=d theme=t at=origin",
+        "place id=b use=d theme=t north_of=\"ev\u{202e}il\"",
+        refused,
+    ]));
+    assert_eq!(
+        below,
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "\"ev\u{202e}il\"".to_owned(),
+                "`north_of=ev\\u{202e}il` in site `v` does not name a prior place id".to_owned(),
+                vec![(
+                    Some(refused.to_owned()),
+                    declared_below("north_of", "ev\\u{202e}il")
+                )],
+            ),
+            refused_for(refused, "ev\\u{202e}il", "\\u{202e}"),
+        ],
+    );
+}
+
+#[test]
+fn a_row_whose_id_holds_a_format_character_is_named_escaped_when_incomplete_or_repeated() {
+    let incomplete = "place id=\"ev\u{202e}il\" theme=t at=origin";
+    let [missing_use, refused, _unused_def] =
+        <[_; 3]>::try_from(found_owned(&site(&[incomplete]))).expect("three findings");
+    assert_eq!(
+        [missing_use, refused],
+        [
+            (
+                DiagnosticCode::IncompletePlace,
+                incomplete.to_owned(),
+                "`place id=ev\\u{202e}il` in site `v` is missing `use=`, so no placement is \
+                 built for it"
+                    .to_owned(),
+                vec![(
+                    None,
+                    "`use=DEF` names the `def` this placement instantiates".to_owned()
+                )],
+            ),
+            refused_for(incomplete, "ev\\u{202e}il", "\\u{202e}"),
+        ],
+    );
+    let row = "place id=\"ev\u{202e}il\" use=d theme=t at=origin";
+    assert_eq!(
+        found_owned(&site(&[row, row])),
+        [
+            refused_for(row, "ev\\u{202e}il", "\\u{202e}"),
+            refused_for(row, "ev\\u{202e}il", "\\u{202e}"),
+            (
+                DiagnosticCode::DuplicatePlaceId,
+                row.to_owned(),
+                "duplicate `id=ev\\u{202e}il` in site `v`".to_owned(),
+                vec![(Some(row.to_owned()), "first declared here".to_owned())],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_connect_endpoint_naming_a_row_further_down_is_noted_at_that_row() {
+    let later = "place id=b use=d theme=t east_of=a";
+    let source = site(&[
+        "place id=a use=d theme=t at=origin",
+        "connect a.entry to b.entry path=@gravel",
+        "connect c.entry to a.entry path=@gravel",
+        later,
+    ]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "b.entry",
+                "the `to` endpoint `b.entry` does not name a prior place in this site".to_owned(),
+                vec![(Some(later), connect_declared_below("b"))],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "c.entry",
+                "the `from` endpoint `c.entry` does not name a prior place in this site".to_owned(),
+                vec![(None, "did you mean `a`?".to_owned())],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_connect_endpoint_naming_a_row_refused_for_its_id_further_down_is_noted_at_that_row() {
+    let later = "place id=con use=d theme=t east_of=a";
+    let source = site(&[
+        "place id=a use=d theme=t at=origin",
+        "connect a.entry to con.entry path=@gravel",
+        later,
+    ]);
+    let found = found(&source, None);
+    let codes: Vec<(DiagnosticCode, &str)> =
+        found.iter().map(|(code, at, ..)| (*code, *at)).collect();
+    assert_eq!(
+        codes,
+        [
+            (DiagnosticCode::UnresolvedPlaceRef, "con.entry"),
+            (DiagnosticCode::InvalidPlaceId, later),
+        ],
+    );
+    assert_eq!(found[0].3, [(Some(later), connect_declared_below("con"))]);
+}
+
+#[test]
+fn a_connect_whose_endpoints_both_name_rows_further_down_is_noted_at_each_row() {
+    let first = "place id=a use=d theme=t at=origin";
+    let second = "place id=b use=d theme=t east_of=a";
+    let source = site(&["connect a.entry to b.entry path=@gravel", first, second]);
+    assert_eq!(
+        found(&source, None),
+        [
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "a.entry",
+                "the `from` endpoint `a.entry` does not name a prior place in this site".to_owned(),
+                vec![(Some(first), connect_declared_below("a"))],
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "b.entry",
+                "the `to` endpoint `b.entry` does not name a prior place in this site".to_owned(),
+                vec![(Some(second), connect_declared_below("b"))],
+            ),
+        ],
+    );
 }
