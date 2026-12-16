@@ -241,11 +241,10 @@ fn an_unplaced_def_whose_void_reserves_nothing_gets_the_same_reason_and_fix() {
                 ],
             ),
             (
-                "E_NO_CIRCUIT_REGION",
+                "E_INVALID_MEMBER",
                 "circuit region=floor void=3.5",
-                "this `circuit` line reserves no room for the scope's redstone cells or \
-                 actuators: its `void=` must be a whole number from 1 to 4294967295, the layers \
-                 it reserves under the base plane, not decimal `3.5`"
+                "this `circuit` line reserves nothing: its `void=` must be a whole number from 1 \
+                 to 4294967295, the layers it reserves under the base plane, not decimal `3.5`"
                     .to_owned(),
                 vec![VOID_FIX.to_owned()],
             ),

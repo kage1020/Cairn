@@ -320,7 +320,7 @@ struct の回路を組み上げるどのコマンドも、これらを報告し�
 | `E_LOGIC_UNKNOWN_BINDING_KEY` | メンバーが読むキーのうち、アクチュエーターのキーでないものの下に `sig.` の値がある。 |
 | `E_LOGIC_UNRESOLVED_PATCH` | `cairn synth` のときに、アクチュエーターのパッチのセレクタが、そのキーワードの部品をちょうど 1 つ選んでいない。struct を lowering するコマンドは、先にそのパッチを `E_INVALID_MEMBER` として拒否する。 |
 | `E_LOGIC_DUPLICATE_BINDING` | 部品が、すでに持つアクチュエーターのキーで 2 つ目のバインディングを持っている。 |
-| `E_NO_CIRCUIT_REGION` | 組み立てるセルか駆動するアクチュエーターを持つスコープに、それらのための層を確保する `circuit` 行がない ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。 |
+| `E_NO_CIRCUIT_REGION` | 組み立てるセルか駆動するアクチュエーターを持つスコープに、それらのための層を確保する `circuit` 行がない ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。自身の `region=` か `void=` が何も確保しない行は、どのスコープでも代わりに `E_INVALID_MEMBER` になる。 |
 | `E_ROUTE_CONGESTION` | スコープの回路が `circuit` 行の確保した層に収まらない。またはその層で、struct が 1 つの構造物が持てる量を超える。または前の段階が回路を誤って敷いたと、ある段階が分かる ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))。 |
 | `E_ROUTE_UNREACHABLE_COMPONENT` | 回路がつなぐセンサーかアクチュエーターが、床下の回路の届かない場所に立っている。 |
 | `E_ATTENUATION_LIMIT` | マクロの段数がそのダストで運べる数を超えている。または入力への配線が弱すぎ、バッファのリピーターを置く場所がない。 |
