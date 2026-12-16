@@ -10,7 +10,7 @@ use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
 use crate::prose::{and_list, selector_text};
-use crate::suggest::{did_you_mean_note, nearest_match};
+use crate::suggest::{did_you_mean, did_you_mean_note, nearest_match};
 
 use super::binding::{
     MEMBER_FORMS, ThemeBinding, TokenKind, classify_token, form_word, member_form,
@@ -43,7 +43,7 @@ pub(super) fn unresolved_slot_diag(
         Some(Softening {
             logical, variants, ..
         }) => {
-            let listed: Vec<String> = variants.iter().map(|name| format!("`{name}`")).collect();
+            let listed: Vec<String> = variants.keys().map(|name| format!("`{name}`")).collect();
             (
                 format!("any variant of theme `{logical}`"),
                 format!("themes {}", and_list(&listed).unwrap_or_default()),
@@ -55,7 +55,7 @@ pub(super) fn unresolved_slot_diag(
         ),
     };
     let mut notes = Vec::with_capacity(3);
-    notes.extend(nearest_match(slot, declared.iter().copied()).map(did_you_mean_note));
+    notes.extend(suggested_slot(slot, &declared, softening));
     notes.push(DiagnosticNote {
         span: None,
         message: match (declared.is_empty(), softening) {
@@ -88,6 +88,51 @@ pub(super) fn unresolved_slot_diag(
         notes,
         data: None,
     }
+}
+
+/// The did-you-mean note on `slot`: the nearest of `declared`, a slot every edition's variant
+/// declares first on a tie, else with the variants that declare it and those that lack it.
+fn suggested_slot(
+    slot: &str,
+    declared: &[&str],
+    softening: Option<&Softening>,
+) -> Option<DiagnosticNote> {
+    let Some(Softening { variants, .. }) = softening else {
+        return nearest_match(slot, declared.iter().copied()).map(did_you_mean_note);
+    };
+    let declaring = |name: &str| {
+        variants
+            .values()
+            .filter(|slots| slots.contains(name))
+            .count()
+    };
+    // A slot no edition's variant declares is refused by each edition's build, so none is offered.
+    let (shared, partial): (Vec<&str>, Vec<&str>) = declared
+        .iter()
+        .copied()
+        .filter(|name| declaring(name) > 0)
+        .partition(|name| declaring(name) == variants.len());
+    // `nearest_match` keeps the first of equally near candidates, so a shared slot wins a tie.
+    let name = nearest_match(slot, shared.iter().chain(&partial).copied())?;
+    if shared.contains(&name) {
+        return Some(did_you_mean_note(name));
+    }
+    let named = |held: bool| -> Vec<String> {
+        variants
+            .iter()
+            .filter(|(_, slots)| slots.contains(name) == held)
+            .map(|(variant, _)| format!("`{variant}`"))
+            .collect()
+    };
+    Some(DiagnosticNote {
+        span: None,
+        message: format!(
+            "{} ({} declares it, so add it to {} too)",
+            did_you_mean(name),
+            and_list(&named(true)).unwrap_or_default(),
+            and_list(&named(false)).unwrap_or_default(),
+        ),
+    })
 }
 
 /// Slot values that are neither material tokens nor member forms, selector binding values that are
@@ -134,7 +179,7 @@ pub(super) fn check_slot_targets(themes: &[ThemeBinding], diagnostics: &mut Vec<
                     diagnostics.push(not_a_material_token(
                         format!(
                             "`{key}=` on `{selector}` in theme `{theme}` does not bind to a canonical or abstract material token",
-                            selector = selector_text(&sel.keyword, &sel.attrs),
+                            selector = selector_text(&sel.keyword, &sel.written_attrs),
                             theme = theme.name,
                         ),
                         v,
@@ -234,7 +279,7 @@ pub(super) fn check_unmatched_selectors(
                     span: sel.source_span.clone(),
                     primary: format!(
                         "theme selector `{selector}` in `{theme}` does not match any member",
-                        selector = selector_text(&sel.keyword, &sel.attrs),
+                        selector = selector_text(&sel.keyword, &sel.written_attrs),
                         theme = theme.name,
                     ),
                     notes: vec![DiagnosticNote {

@@ -107,34 +107,31 @@ pub fn wall_local_to_grid(
     interior_h: u32,
     dims: Dims,
 ) -> Option<(u32, u32, u32)> {
-    let length = wall_length(side, interior_w, interior_h);
-    if u >= length || v >= dims.y {
+    if v >= dims.y {
         return None;
     }
-    match side {
-        WallSide::Front => {
-            let x = overhang.saturating_add(u);
-            let z = overhang.saturating_add(interior_h).saturating_sub(1);
-            Some((x, v, z))
-        }
-        WallSide::Back => {
-            let mirrored = interior_w.saturating_sub(1).saturating_sub(u);
-            let x = overhang.saturating_add(mirrored);
-            let z = overhang;
-            Some((x, v, z))
-        }
-        WallSide::Left => {
-            let x = overhang;
-            let z = overhang.saturating_add(u);
-            Some((x, v, z))
-        }
-        WallSide::Right => {
-            let mirrored = interior_h.saturating_sub(1).saturating_sub(u);
-            let x = overhang.saturating_add(interior_w).saturating_sub(1);
-            let z = overhang.saturating_add(mirrored);
-            Some((x, v, z))
-        }
+    let (x, z) = wall_cell(side, u, interior_w, interior_h)?;
+    Some((overhang.saturating_add(x), v, overhang.saturating_add(z)))
+}
+
+/// The `(x, z)` of the wall cell `u` along `side`, measured from the low corner of the `size=`
+/// footprint, or `None` past the wall's end.
+pub(super) fn wall_cell(
+    side: WallSide,
+    u: u32,
+    interior_w: u32,
+    interior_h: u32,
+) -> Option<(u32, u32)> {
+    if u >= wall_length(side, interior_w, interior_h) {
+        return None;
     }
+    let (last_x, last_z) = (interior_w.saturating_sub(1), interior_h.saturating_sub(1));
+    Some(match side {
+        WallSide::Front => (u, last_z),
+        WallSide::Back => (last_x - u, 0),
+        WallSide::Left => (0, u),
+        WallSide::Right => (last_x, last_z - u),
+    })
 }
 
 /// How an argument its reader cannot use was written.

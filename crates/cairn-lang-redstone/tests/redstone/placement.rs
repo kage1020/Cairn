@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use cairn_lang_core::Edition;
-use cairn_lang_redstone::geometry::Voxel;
+use cairn_lang_redstone::geometry::{Rel, Voxel};
 use cairn_lang_redstone::{EditionCell, LayoutStage, PadKind, PlacementOutput, TileKind};
 
 use crate::common::{EXAMPLES, Finding, findings, load_example, placed, placement_of};
@@ -507,8 +507,9 @@ struct Unreachable {
     fix: &'static str,
 }
 
-/// Sensors that stand where no pad under the floor reaches them.
-fn sensors_out_of_reach() -> [Unreachable; 5] {
+/// Levers, buttons, daylight detectors and pressure plates written where no pad under the floor
+/// reaches them.
+fn sensors_out_of_reach() -> [Unreachable; 4] {
     [
         Unreachable {
             body: "  lever id=l at=inside.back offset=4 y=2 -> sig.a\n  door[id=d] opened_by=sig.a\n",
@@ -546,6 +547,12 @@ fn sensors_out_of_reach() -> [Unreachable; 5] {
             )],
             fix: "Fix: set `y=0` on the plate, or `y=1` over a floor block that passes power",
         },
+    ]
+}
+
+/// Observers written where or as no pad under the floor reaches them.
+fn observers_out_of_reach() -> [Unreachable; 8] {
+    [
         Unreachable {
             body: "  observer id=o at=inside.back offset=4 y=1 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n",
             refused: &[(
@@ -553,7 +560,73 @@ fn sensors_out_of_reach() -> [Unreachable; 5] {
                 "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
                 &[],
             )],
+            fix: "Fix: write `facing=up` on the observer",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=0 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=0 facing=out -> sig.a",
+                "the observer `o` at y=0 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=2 facing=up -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=2 facing=up -> sig.a",
+                "the observer `o` at y=2 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: set `y=0` on it, or `y=1` over a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=2 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=2 facing=out -> sig.a",
+                "the observer `o` at y=2 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
             fix: "Fix: write `facing=up` on the observer, and set `y=0`, or `y=1` over a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:glass at=1,0,4\n",
+            refused: &[(
+                "observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a",
+                "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer, and set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:air at=1,0,4\n",
+            refused: &[(
+                "observer id=o at=inside.left offset=4 y=1 facing=out -> sig.a",
+                "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer, and set `y=0` on it, or stand it on a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.left offset=4 y=1 facing=up -> sig.a\n  door[id=d] opened_by=sig.a\n  \
+                   raw_block mat=minecraft:air at=1,0,4\n",
+            refused: &[(
+                "observer id=o at=inside.left offset=4 y=1 facing=up -> sig.a",
+                "the observer `o` at y=1 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: set `y=0` on it, or stand it on a floor block that passes power",
+        },
+        Unreachable {
+            body: "  observer id=o at=inside.back offset=4 y=0 facing=down -> sig.a\n  door[id=d] opened_by=sig.a\n",
+            refused: &[(
+                "observer id=o at=inside.back offset=4 y=0 facing=down -> sig.a",
+                "the observer `o` at y=0 cannot reach the circuit under the floor: an observer reaches the layer under the floor only looking up, so that its back powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block that passes power",
+                &[],
+            )],
+            fix: "Fix: write `facing=up` on the observer",
         },
     ]
 }
@@ -648,6 +721,7 @@ fn actuators_out_of_reach() -> [Unreachable; 7] {
 fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason() {
     for case in sensors_out_of_reach()
         .into_iter()
+        .chain(observers_out_of_reach())
         .chain(actuators_out_of_reach())
     {
         let source = room(&format!(
@@ -683,6 +757,11 @@ fn a_component_the_circuit_cannot_reach_is_refused_on_its_line_with_its_reason()
     }
 }
 
+/// The reason a refusal gives for an observer out of reach of the circuit.
+const OBSERVER_REACH: &str = "an observer reaches the layer under the floor only looking up, so \
+                              that its back powers the cell under it, from the floor row `y = 0` \
+                              or from `y = 1` over a block that passes power";
+
 /// The refusal of `named` on `line`, standing at `row` under `level y={lift}`, with `reason`,
 /// the notes `laid` and `fix`.
 fn lifted(
@@ -715,12 +794,13 @@ fn a_component_a_level_lifts_out_of_reach_is_moved_out_of_the_level() {
          button id=b at=inside.back offset=8 y=0 -> sig.b\n    \
          daylight id=s at=inside.back offset=11 y=0 -> sig.s\n    \
          pressure_plate id=p at=inside.front offset=3 y=0 -> sig.c\n    \
+         observer id=q at=inside.front offset=11 y=0 facing=out -> sig.f\n    \
          lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a\n  \
          level y=1\n    \
          observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d\n    \
          door id=d side=front at=center\n    \
          lamp id=n at=inside.left offset=8 y=0 lit_by=sig.a\n  \
-         logic sig.e = sig.b or sig.c or sig.d or sig.s\n  \
+         logic sig.e = sig.b or sig.c or sig.d or sig.f or sig.s\n  \
          door[id=d] opened_by=sig.e\n  \
          circuit region=floor void=3\n",
     );
@@ -752,14 +832,20 @@ fn a_component_a_level_lifts_out_of_reach_is_moved_out_of_the_level() {
              `y=1` over a floor block that passes power",
         ),
         lifted(
-            "observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d",
-            ("the observer `o`", 2, 1),
-            "an observer reaches the layer under the floor only looking up, so that its back \
-             powers the cell under it, from the floor row `y = 0` or from `y = 1` over a block \
-             that passes power",
+            "observer id=q at=inside.front offset=11 y=0 facing=out -> sig.f",
+            ("the observer `q`", 2, 2),
+            OBSERVER_REACH,
             None,
             "write `facing=up` on the observer, move it out of the `level` to the scope's top \
              level, and set `y=0` on it, or `y=1` over a floor block that passes power",
+        ),
+        lifted(
+            "observer id=o at=inside.front offset=8 y=1 facing=up -> sig.d",
+            ("the observer `o`", 2, 1),
+            OBSERVER_REACH,
+            None,
+            "move it out of the `level` to the scope's top level, and set `y=0` on it, or `y=1` \
+             over a floor block that passes power",
         ),
         lifted(
             "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
@@ -822,28 +908,25 @@ fn a_component_level_y_1_stands_over_the_floor_is_offered_first_what_that_row_ne
          circuit region=floor void=3\n",
     );
     let out_of_level = "move it out of the `level` to the scope's top level, and set `y=0` on it";
-    let observer = "an observer reaches the layer under the floor only looking up, so that its back \
-                    powers the cell under it, from the floor row `y = 0` or from `y = 1` over a \
-                    block that passes power";
     let raised =
         |line, named: &str, reason: &str, fix: &str| lifted(line, (named, 1, 1), reason, None, fix);
     let expected = [
         raised(
             "observer id=a at=inside.front offset=3 y=0 facing=down -> sig.a",
             "the observer `a`",
-            observer,
+            OBSERVER_REACH,
             "write `facing=up` on the observer",
         ),
         raised(
             "observer id=b at=inside.front offset=6 y=0 facing=up -> sig.b",
             "the observer `b`",
-            observer,
+            OBSERVER_REACH,
             &format!("stand the observer on a floor block that passes power, or {out_of_level}"),
         ),
         raised(
             "observer id=c at=inside.front offset=10 y=0 facing=down -> sig.c",
             "the observer `c`",
-            observer,
+            OBSERVER_REACH,
             &format!(
                 "write `facing=up` on the observer, and stand it on a floor block that passes \
                  power, or {out_of_level}"
@@ -852,7 +935,7 @@ fn a_component_level_y_1_stands_over_the_floor_is_offered_first_what_that_row_ne
         raised(
             "observer id=e at=inside.back offset=3 y=0 facing=down -> sig.e",
             "the observer `e`",
-            observer,
+            OBSERVER_REACH,
             &format!(
                 "write `facing=up` on the observer, and build the floor under it of a block that \
                  passes power, such as `@stone`, or {out_of_level}"
@@ -1037,6 +1120,44 @@ fn an_actuator_beside_a_block_that_only_gives_power_or_that_power_does_not_move_
             assert_eq!(
                 findings(&source, &placement_of(&source, edition).diagnostics),
                 [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// The column of the block that the riser of `source`'s one actuator hangs its upper torch on.
+fn upper_block_column(source: &str, edition: Edition) -> (i32, i32) {
+    let scoped = placed(source, edition);
+    let riser = scoped.scopes[0]
+        .ir
+        .tiles
+        .iter()
+        .find(|tile| tile.kind == TileKind::Riser)
+        .expect("the actuator's riser");
+    let at = riser.at(Rel::new(-1, 0, 0));
+    (at.x, at.z)
+}
+
+/// The lamp's riser turns towards the reservation's middle, its upper block under `2,0,4`, when
+/// that cell lets it. A block that power moves there refuses the lamp itself.
+#[test]
+fn a_riser_hangs_its_upper_torch_only_under_a_cell_holding_no_component_and_no_block_giving_power()
+{
+    let block = "fill mat_slot=b from=2,0,4 to=2,0,4";
+    let sensor = "lever id=k at=inside.left offset=5 y=0 -> sig.unread";
+    let cases = [
+        ("stone", block.to_owned(), (2, 4)),
+        ("redstone_block", block.to_owned(), (1, 5)),
+        ("lever", block.to_owned(), (1, 5)),
+        ("redstone_block", format!("{block}\n  {sensor}"), (1, 3)),
+    ];
+    for (token, beside, column) in cases {
+        let source = lamp_beside(token, &beside);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                upper_block_column(&source, edition),
+                column,
                 "{edition:?}\n{source}",
             );
         }
@@ -1240,7 +1361,7 @@ fn a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor() {
     }
 }
 
-/// One `circuit` line that reserves nothing, and the finding the pass makes of it.
+/// One `circuit` line that reserves nothing where it stands, and the finding the pass makes of it.
 struct RejectedLine {
     /// `size=` header of the scope, or empty for none.
     size: &'static str,
@@ -1252,12 +1373,11 @@ struct RejectedLine {
     fix: &'static str,
 }
 
-/// One case per `CircuitRegionDefect` variant and per `VoidDefect` one, plus a second `level` for
+/// One case per `CircuitRegionDefect` variant of where the line stands, plus a second `level` for
 /// the nesting one.
-fn rejected_lines() -> [RejectedLine; 8] {
-    let sized = " size=15x11";
+fn rejected_lines() -> [RejectedLine; 3] {
     let nested = RejectedLine {
-        size: sized,
+        size: " size=15x11",
         levels: 1,
         line: "circuit region=floor void=3",
         reason: "it is written under a `level`, and only a `circuit` line at the scope's top level is read as a reservation",
@@ -1276,43 +1396,18 @@ fn rejected_lines() -> [RejectedLine; 8] {
             reason: "the enclosing scope has no `size=WxH` header for it to reserve within",
             fix: "Fix: give the enclosing scope a `size=WxH` header",
         },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit void=3",
-            reason: "it has no `region=`",
-            fix: "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=3 void=3",
-            reason: "its `region=` must be an identifier or string label, got integer",
-            fix: "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=\"\" void=3",
-            reason: "its `region=` is an empty label",
-            fix: "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor",
-            reason: "it has no `void=<N>`, the layers it reserves under the base plane, a whole number from 1 to 4294967295",
-            fix: "Fix: add `void=3`, or `void=4` when the logic holds a `counter`",
-        },
-        RejectedLine {
-            size: sized,
-            levels: 0,
-            line: "circuit region=floor void=deep",
-            reason: "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves under the base plane, not identifier `deep`",
-            fix: "Fix: set `void=3`, or `void=4` when the logic holds a `counter`",
-        },
     ]
 }
+
+/// One `circuit` line per `CircuitRegionDefect` and `VoidDefect` variant of the line's own
+/// `region=` or `void=`.
+const LINES_THAT_RESERVE_NOTHING_AS_WRITTEN: [&str; 5] = [
+    "circuit void=3",
+    "circuit region=3 void=3",
+    "circuit region=\"\" void=3",
+    "circuit region=floor",
+    "circuit region=floor void=deep",
+];
 
 /// [`gate`]'s members in `keyword s{size}`, then `lines` at the body's top level.
 fn gate_with_lines(keyword: &str, size: &str, lines: &str) -> String {
@@ -1327,7 +1422,7 @@ fn gate_with_lines(keyword: &str, size: &str, lines: &str) -> String {
 
 /// Each case runs under a `struct` and a `def`, since the walk reads the two in separate loops.
 #[test]
-fn each_circuit_line_that_reserves_nothing_is_refused_on_that_line_with_its_reason() {
+fn each_circuit_line_that_reserves_nothing_where_it_stands_is_refused_on_that_line() {
     for case in &rejected_lines() {
         for keyword in ["struct", "def"] {
             let mut lines = String::new();
@@ -1357,20 +1452,35 @@ fn each_circuit_line_that_reserves_nothing_is_refused_on_that_line_with_its_reas
     }
 }
 
+/// Block-array lowering refuses such a line as `E_INVALID_MEMBER` in every scope, and a build it
+/// refuses never places.
+#[test]
+fn a_circuit_line_whose_own_arguments_reserve_nothing_is_left_to_lowering() {
+    for line in LINES_THAT_RESERVE_NOTHING_AS_WRITTEN {
+        for keyword in ["struct", "def"] {
+            let source = gate_with_lines(keyword, " size=15x11", &format!("  {line}\n"));
+            let out = java(&source);
+            assert!(out.scoped.scopes.is_empty(), "{source}");
+            assert_eq!(out.diagnostics, [], "{source}");
+        }
+    }
+}
+
 #[test]
 fn the_first_of_two_rejected_lines_is_the_one_reported() {
     let source = gate_with_lines(
         "struct",
-        " size=15x11",
-        "  circuit void=3\n  circuit region=floor void=0\n",
+        "",
+        "  circuit region=floor void=3\n  circuit region=basement void=3\n",
     );
     let (code, line, primary, _) = only_finding(&source, &java(&source));
     assert_eq!(
         (code, line, primary.as_str()),
         (
             "E_NO_CIRCUIT_REGION",
-            "circuit void=3",
-            "this `circuit` line reserves no room for the scope's redstone cells or actuators: it has no `region=`",
+            "circuit region=floor void=3",
+            "this `circuit` line reserves no room for the scope's redstone cells or actuators: \
+             the enclosing scope has no `size=WxH` header for it to reserve within",
         ),
     );
 }

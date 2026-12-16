@@ -968,17 +968,75 @@ fn empty_version_table_is_error() {
 }
 
 #[test]
-fn latest_not_in_table_is_error() {
+fn a_version_label_outside_printable_ascii_is_refused_naming_its_row() {
+    for (escape, row, found) in [
+        (r"\u202e", r"1.21.4\u{202e}", "U+202E"),
+        (r"\t", r"1.21.4\t", "U+0009"),
+        (r"\u0000", r"1.21.4\0", "U+0000"),
+        (r"\u001b", r"1.21.4\u{1b}", "U+001B"),
+        (r"\u007f", r"1.21.4\u{7f}", "U+007F"),
+        (r"\u00a0", r"1.21.4\u{a0}", "U+00A0"),
+        ("\u{ff11}", "1.21.4\u{ff11}", "`\u{ff11}` (U+FF11)"),
+    ] {
+        let table = format!(
+            r#"{{
+                "schema_version": 1,
+                "latest": "1.20.4",
+                "versions": [
+                    {{ "mc_version": "1.20.4", "data_version": 3700 }},
+                    {{ "mc_version": "1.21.4{escape}", "data_version": 4189 }}
+                ]
+            }}"#
+        );
+        let err = load_from_dir_err("label", |dir| write_pack(dir, good_manifest(), &table));
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "registry pack `data_versions` row `{row}` holds {found}, which is not printable \
+                 ASCII; a lock records the label and refuses one outside printable ASCII, so \
+                 spell it with characters from the space to `~`"
+            ),
+            "{escape}",
+        );
+    }
+}
+
+#[test]
+fn a_version_label_of_printable_ascii_from_the_space_to_the_tilde_loads() {
     let dir = pack_dir();
-    let tmp = dir.path();
-    let dangling = r#"{
+    let table = r#"{
         "schema_version": 1,
-        "latest": "9.9.9",
-        "versions": [ { "mc_version": "1.21.4", "data_version": 4189 } ]
+        "latest": " 1.21.5-pre1~",
+        "versions": [ { "mc_version": " 1.21.5-pre1~", "data_version": 4189 } ]
     }"#;
-    write_pack(tmp, good_manifest(), dangling);
-    let err = load_from_dir(tmp).expect_err("dangling latest");
-    assert!(matches!(err, RegistryError::LatestNotInTable { ref latest } if latest == "9.9.9"));
+    write_pack(dir.path(), good_manifest(), table);
+    let pack = load_from_dir(dir.path()).expect("a printable label loads");
+    let labels: Vec<&str> = pack
+        .data_versions()
+        .versions
+        .iter()
+        .map(|entry| entry.mc_version.as_str())
+        .collect();
+    assert_eq!(labels, [" 1.21.5-pre1~"]);
+}
+
+#[test]
+fn latest_not_in_table_is_error() {
+    for (latest, shown) in [("9.9.9", "9.9.9"), (r"1.21.4\u202e", r"1.21.4\u{202e}")] {
+        let table = format!(
+            r#"{{
+                "schema_version": 1,
+                "latest": "{latest}",
+                "versions": [ {{ "mc_version": "1.21.4", "data_version": 4189 }} ]
+            }}"#
+        );
+        let err = load_from_dir_err("latest", |dir| write_pack(dir, good_manifest(), &table));
+        assert_eq!(
+            err.to_string(),
+            format!("registry pack `data_versions.latest` = `{shown}` is not a targetable version"),
+            "{latest}",
+        );
+    }
 }
 
 #[test]

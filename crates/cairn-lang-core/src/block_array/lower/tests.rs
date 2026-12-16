@@ -93,6 +93,7 @@ fn one_placed_row(
             block_entities: Vec::new(),
             entities: Vec::new(),
             source_scope: key.clone(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
     );
@@ -1124,17 +1125,54 @@ fn assert_each_refused_once(head: &str, rows: &[OneRefusal]) {
 
 #[test]
 fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
-    assert_each_refused_once(
-        theme_t!("f", "\nstruct s size=3x3\n  floor mat_slot=f\n"),
-        &[
-            OneRefusal::says("  circuit void=2\n", &["region="]),
-            OneRefusal::says("  circuit region=\"\" void=2\n", &["non-empty"]),
-            OneRefusal::says(
-                "  circuit region=42 void=2\n",
-                &["identifier or string label", "integer"],
-            ),
-        ],
-    );
+    for (line, reason, fix) in [
+        (
+            "circuit void=2",
+            "it has no `region=`",
+            "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=\"\" void=2",
+            "its `region=` is an empty label",
+            "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=42 void=2",
+            "its `region=` must be an identifier or string label, got integer",
+            "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=floor void=0",
+            "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves \
+             under the base plane, not integer `0`",
+            "Fix: set `void=3`, or `void=4` when the logic holds a `counter`",
+        ),
+    ] {
+        let primary = format!("this `circuit` line reserves nothing: {reason}");
+        for scope in ["struct s size=3x3", "def d size=3x3"] {
+            let src =
+                format!("theme t:\n  slot f -> @stone\n\n{scope}\n  floor mat_slot=f\n  {line}\n");
+            let out = lowered(&src);
+            let found: Vec<_> = out
+                .diagnostics
+                .iter()
+                .map(|d| {
+                    let notes: Vec<&str> = d.notes.iter().map(|n| n.message.as_str()).collect();
+                    (d.code, &src[d.span.clone()], d.primary.clone(), notes)
+                })
+                .collect();
+            assert_eq!(
+                found,
+                [(
+                    DiagnosticCode::InvalidMember,
+                    line,
+                    primary.clone(),
+                    vec![fix]
+                )],
+                "{scope}: {line}",
+            );
+        }
+    }
 }
 
 #[test]
@@ -1741,7 +1779,7 @@ fn abstract_token_deferral_says_what_each_member_does_instead() {
         },
         DeferralArm {
             members: "walls mat_slot=wall height=3\n  floor mat_slot=trim",
-            consequence: Some("the cell falls back to air"),
+            consequence: Some("the floor is not laid, and its cells stay air"),
             voxels: |out| assert_eq!(block_id(struct_s(out), 1, 0, 1), BlockState::AIR_ID),
         },
         DeferralArm {
@@ -2154,6 +2192,109 @@ fn a_plate_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_
             .any(|e| e.id == "minecraft:oak_pressure_plate"),
         "the plate wears the fallback",
     );
+}
+
+#[test]
+fn a_member_its_sibling_only_slot_leaves_unbuilt_says_what_it_does_instead() {
+    let note = "only a sibling variant of theme `t_java` binds this slot, and with no `--edition` \
+                pin it is not judged; bind it in `t_java` too, or pin the edition of the variant \
+                that binds it";
+    for (line, primary) in [
+        (
+            "walls mat_slot=g height=6",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the walls are not \
+             built and take up no rows, so a door or window cut into them, or a beam laid on \
+             them, is deferred",
+        ),
+        (
+            "floor mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the floor is not \
+             laid, and its cells stay air",
+        ),
+        (
+            "fill from=1,1,1 to=2,1,2 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the fill paints \
+             none of its box",
+        ),
+        (
+            "window side=front offset=2 y=1 size=1x1 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the window is not \
+             cut, and the wall stays",
+        ),
+        (
+            "block_display at=2,1,2 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; no block display is \
+             placed",
+        ),
+        (
+            "hologram at=2,1,2 text=\"Inn\" mat_slot=h",
+            "`mat_slot=h` did not resolve to a member form under theme `t_java`; no hologram is \
+             built",
+        ),
+    ] {
+        let src = format!(
+            "theme t_java:\n  slot w -> @cobblestone\n\n\
+             theme t_bedrock:\n  slot w -> @cobblestone\n  slot g -> @glass\n  \
+             slot h -> text_display\n\n\
+             struct s size=7x7\n  walls mat_slot=w height=4\n  {line}\n"
+        );
+        let out = lowered(&src);
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+                (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(DiagnosticCode::DeferredMember, line, primary, vec![note])],
+            "{line}",
+        );
+        let without = lowered(&src.replace(&format!("  {line}\n"), ""));
+        assert_eq!(out.structures, without.structures, "{line} builds nothing");
+    }
+}
+
+#[test]
+fn a_member_whose_own_line_is_at_fault_draws_no_finding_for_its_sibling_only_slot() {
+    for line in [
+        "block_display at=20,1,2 mat_slot=g",
+        "hologram at=20,1,2 text=\"Inn\" mat_slot=h",
+    ] {
+        let src = format!(
+            "theme t_java:\n  slot w -> @cobblestone\n\n\
+             theme t_bedrock:\n  slot w -> @cobblestone\n  slot g -> @glass\n  \
+             slot h -> text_display\n\n\
+             struct s size=7x7\n  walls mat_slot=w height=4\n  {line}\n"
+        );
+        let out = lowered(&src);
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+                (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        let keyword = line
+            .split(' ')
+            .next()
+            .expect("a line opens with its keyword");
+        let primary =
+            format!("{keyword} `at=20,1,2` lies outside the struct's `size=7x7` footprint");
+        assert_eq!(
+            found,
+            [(
+                DiagnosticCode::InvalidMember,
+                line,
+                primary.as_str(),
+                vec!["the cell's `x` runs from 0 to 6 and its `z` from 0 to 6"],
+            )],
+            "{line}",
+        );
+    }
 }
 
 #[test]
