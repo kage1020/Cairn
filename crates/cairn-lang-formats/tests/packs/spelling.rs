@@ -181,3 +181,15 @@ fn a_state_mixing_two_blocks_written_under_one_bedrock_id_is_refused_naming_the_
         );
     }
 }
+
+#[test]
+fn a_token_mixing_two_blocks_written_under_one_bedrock_id_is_outside_its_own_blocks_states() {
+    let pack = builtin_pack(Edition::Bedrock);
+    let source = "theme t:\n  slot sign -> @oak_hanging_sign[rotation=0,facing=north]\n\
+                  struct s size=3x3\n  floor mat_slot=sign\n";
+    for version in supported_versions(pack) {
+        let refused = lower_source(source, Edition::Bedrock, Some(version));
+        let codes: Vec<DiagnosticCode> = refused.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, [DiagnosticCode::StateDomain], "at {version}");
+    }
+}

@@ -1293,6 +1293,73 @@ fn a_value_outside_the_blocks_states_is_refused_as_one_wherever_it_stands() {
 }
 
 #[test]
+fn a_pair_no_block_written_under_the_id_holds_is_refused_before_one_another_block_holds() {
+    for pairs in [
+        [("facing", "north"), ("bogus", "1")],
+        [("bogus", "1"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownProperty {
+                key: "bogus".to_owned(),
+                valid: names(&["lit", "powered"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+    for pairs in [
+        [("facing", "north"), ("powered", "true")],
+        [("powered", "true"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "powered".to_owned(),
+                value: "true".to_owned(),
+                valid: names(&["false"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+}
+
+#[test]
+fn every_other_block_holding_the_property_is_named_whatever_value_it_holds_it_at() {
+    let mut catalog = states();
+    catalog["families"]
+        .as_array_mut()
+        .expect("the fixture lists families")
+        .push(json!({
+            "mc_versions": both(), "ids": ["lamp=ceiling_lamp"],
+            "java": { "facing": ["south"], "lit": ["true"] },
+            "defaults": { "facing": "south", "lit": "true" },
+            "states": { "lit_bit": { "value": true }, "facing_direction": { "value": 0 } }
+        }));
+    let index = load(catalog, sensitivity()).expect("the catalog loads");
+    assert_eq!(
+        resolve_in(
+            &index,
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "north")]
+        ),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `facing`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
+    assert_eq!(
+        resolve_in(&index, "1.0", "minecraft:lamp", &[("lit", "true")]),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `lit=true`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
+}
+
+#[test]
 fn a_version_writing_the_state_is_not_named_where_this_one_holds_the_pair_under_another_id() {
     let mut catalog = states();
     let families = catalog["families"]
