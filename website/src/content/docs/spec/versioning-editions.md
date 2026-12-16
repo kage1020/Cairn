@@ -1013,7 +1013,10 @@ start at X and end at Y`, after the two that set them.
 
 ### The `edition portability` row
 
-The row counts palette entries. An entry is `unsupported` for one of two reasons:
+The row counts palette entries, all but `minecraft:air`, which every palette starts with.
+`minecraft:cave_air` and `minecraft:void_air` are counted: a palette holds them only where the
+source names them, and an edition without them cannot write them. An entry is `unsupported` for
+one of two reasons:
 
 | Reason | The repair |
 |---|---|

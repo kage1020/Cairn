@@ -274,6 +274,27 @@ fn air_slot_is_skipped_by_both_editions() {
 }
 
 #[test]
+fn cave_and_void_air_are_checked_like_any_other_entry() {
+    let ir = one_state_ir(vec![
+        BlockState::bare("minecraft:cave_air"),
+        BlockState::bare("minecraft:void_air"),
+    ]);
+    let unsupported = PortabilityCounts {
+        portable: 0,
+        degraded: 0,
+        unsupported: 2,
+    };
+    assert_eq!(
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty()).counts(),
+        unsupported,
+    );
+    assert_eq!(
+        bedrock_report(&ir, &table(), &no_aliases()).counts(),
+        unsupported,
+    );
+}
+
+#[test]
 fn an_id_the_edition_never_declares_is_unsupported_on_both_sides() {
     let ir = one_state_ir(vec![
         BlockState::bare("minecraft:oak_planks"),
