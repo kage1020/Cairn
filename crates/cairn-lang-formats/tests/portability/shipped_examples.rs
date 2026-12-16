@@ -23,8 +23,7 @@ fn extents(ir: &BlockArrayIr) -> BTreeMap<&str, (u32, u32, u32)> {
         .collect()
 }
 
-/// How many palette entries of `ir`'s structures are neither air nor a structure void.
-fn block_entries(ir: &BlockArrayIr) -> usize {
+fn counted_states(ir: &BlockArrayIr) -> usize {
     ir.structures
         .values()
         .flat_map(|ba| ba.palette.entries.iter())
@@ -103,10 +102,10 @@ fn the_reported_entry_count_matches_what_a_pinned_build_emits() {
                 );
                 assert_eq!(
                     reported as usize,
-                    block_entries(&built),
+                    counted_states(&built),
                     "{name}: `info` reports {reported} palette entries for {edition} but a build \
                      pinned to {version} emits {}",
-                    block_entries(&built),
+                    counted_states(&built),
                 );
                 assert_eq!(
                     extents(&unpinned),

@@ -398,7 +398,8 @@ pub fn diff(input: &DiffInput<'_>) -> DiffReport {
     }
 }
 
-/// Whether a cell holding `id` holds no block: air, or a structure void, which keeps the world's.
-fn holds_no_block(id: &str) -> bool {
-    BlockState::AIR_IDS.contains(&id) || id == BlockState::STRUCTURE_VOID_ID
+/// Whether a cell holding `state` holds no block: air, or a structure void, which keeps the
+/// world's.
+fn holds_no_block(state: &BlockState) -> bool {
+    state.is_air() || state.is_structure_void()
 }

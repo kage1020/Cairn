@@ -4,16 +4,17 @@
 
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
+use crate::ids::shown_text;
 use crate::intent::{Member, SENSOR_HOSTS};
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 use crate::block_array::joins::Face;
-use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
+use crate::block_array::openings::{WallSide, wall_cell, wall_length};
 
+use super::cell_box::Named;
 use super::circuit::names_a_signal;
 use super::members::{RowFit, StructCtx, side_name};
-use super::stair::shift_outward;
 
 /// A member set against a wall, as its findings name it.
 #[derive(Debug, Clone, Copy)]
@@ -69,9 +70,10 @@ fn binding_note(fixture: Fixture, member: &Member, ctx: &StructCtx<'_>) -> Optio
         .as_deref()
         .filter(|_| ctx.patched.contains(&member.span.start))?;
     Some(format!(
-        "the `{key}=` binding the `{}[id={id}]` patch gives it still reaches the netlist, with no \
+        "the `{key}=` binding the `{}[id={}]` patch gives it still reaches the netlist, with no \
          {noun} placed for it to drive",
         actuator.keyword(),
+        shown_text(id),
     ))
 }
 
@@ -241,12 +243,6 @@ const SIDE_NAMES: [&str; 4] = ["front", "back", "left", "right"];
 /// The words that say which face of the wall an anchor sits on.
 const PLACE_NAMES: [&str; 2] = ["outside", "inside"];
 
-/// Shift a wall voxel's `(x, z)` one voxel toward the interior, saturating at 0 and unchecked.
-fn shift_inward(side: WallSide, x: u32, z: u32) -> (u32, u32) {
-    let (dx, dz) = side.outward_normal();
-    (x.saturating_add_signed(-dx), z.saturating_add_signed(-dz))
-}
-
 /// Which side of the wall a fixture's `at=<side>.outside | inside.<side>` sets it on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Anchor {
@@ -406,15 +402,27 @@ pub(super) fn coordinate(
 
 /// The anchor a fixture's line names and the cell it takes there, or the finding that leaves it
 /// unplaced.
-///
-/// `<side>.outside` lands only in the overhang ring, and `inside.<side>` only strictly inside the
-/// wall ring.
 pub(super) fn fixture_cell(
     fixture: Fixture,
     member: &Member,
     y_offset: u32,
     ctx: &StructCtx<'_>,
 ) -> Result<(Anchor, (u32, u32, u32)), Refusal> {
+    let (anchor, cell) = fixture_spot(fixture, member, y_offset, ctx)?;
+    Ok((anchor, cell.built(ctx)?))
+}
+
+/// The anchor a fixture's line names and the cell it takes there in the struct as written, or the
+/// refusal of its line.
+///
+/// `<side>.outside` lands only in the overhang ring, and `inside.<side>` only strictly inside the
+/// wall ring.
+pub(super) fn fixture_spot(
+    fixture: Fixture,
+    member: &Member,
+    y_offset: u32,
+    ctx: &StructCtx<'_>,
+) -> Result<(Anchor, Named), Refusal> {
     let anchor = anchor_of(fixture, member)?;
     let side = anchor.side();
     let offset = coordinate(
@@ -466,37 +474,18 @@ pub(super) fn fixture_cell(
         )));
     }
     // From here the repair is on another member, so the fixture only defers.
-    if let Some((primary, note)) = displaced(fixture, side, row, outside, fit, ctx) {
-        return Err(Box::new(diag_deferred_member_noted(
-            member, &primary, &note,
-        )));
-    }
-    let Some((wx, _wy, wz)) = wall_local_to_grid(
-        side,
-        offset,
-        y_world,
-        ctx.overhang,
-        ctx.interior_w,
-        ctx.interior_h,
-        ctx.dims,
-    ) else {
-        // INVARIANT(wall-grid-validated): the `offset` and `dims.y` refusals above are every
-        // rejection `wall_local_to_grid` makes.
-        debug_assert!(
-            false,
-            "{} cell u={offset} y={y_world} on the {} wall is outside the wall grid; the \
-             `offset < wall_length` / `y_world < dims.y` checks stopped agreeing with \
-             `wall_local_to_grid`",
-            fixture.keyword,
-            side_name(side),
-        );
-        return Err(Box::new(outside_the_array(fixture, member, ctx)));
-    };
-    let (sx, sz) = match anchor {
-        Anchor::Outside(_) => shift_outward(side, wx, wz),
-        Anchor::Inside(_) => shift_inward(side, wx, wz),
-    };
-    Ok((anchor, (sx, y_world, sz)))
+    let waits = displaced(fixture, side, row, outside, fit, ctx)
+        .map(|(primary, note)| Box::new(diag_deferred_member_noted(member, &primary, &note)));
+    let (wall_x, wall_z) = wall_cell(side, offset, ctx.interior_w, ctx.interior_h)
+        .expect("the offset lies on the wall");
+    let (dx, dz) = side.outward_normal();
+    let step = if outside { 1 } else { -1 };
+    let local = (
+        i64::from(wall_x) + i64::from(dx) * step,
+        u64::from(y_world),
+        i64::from(wall_z) + i64::from(dz) * step,
+    );
+    Ok((anchor, Named { local, waits }))
 }
 
 /// The primary and note of the deferral that leaves a fixture unplaced until another member is

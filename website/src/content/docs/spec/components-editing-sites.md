@@ -446,10 +446,12 @@ exposed on `door` and `window` members declared in the body of the referenced `d
 under one of its `level`s. Every such member is a candidate, so one `id=` carried by two of them is
 `E_AMBIGUOUS_PORT`, whether the two are a member of the body and one under a `level` or members
 under two `level`s. A member under a `level` inside a `level` is no port: that nesting builds
-nothing (`E_UNSUPPORTED_NESTING`). A `stair` or a `roof` is never a port. A port is where a strip
-enters a building, through a wall the source opened, and neither member opens one: an eave `stair`
-is a band along the top of a wall, and a roof is reached only by climbing, which a walkway does not
-do.
+nothing (`E_UNSUPPORTED_NESTING`). A member that is no `door` or `window` is no port either: an
+`id=` that only such a member carries, a `walls`, a `stair` or a `roof` say, is `E_UNRESOLVED_PORT`,
+naming what that member is, and the member is no candidate beside a door or window carrying the same
+`id=`. A port is where a strip enters a building, through a wall the source opened, and no other
+member opens one: an eave `stair` is a band along the top of a wall, and a roof is reached only by
+climbing, which a walkway does not do.
 
 **Where a port sits.** One block outside the member's `side=` wall, on the base row of the `level`
 it stands under: `place_origin.1 + N` under `level y=N`, and the placement's ground row
@@ -507,10 +509,10 @@ not resolve paints nothing, so the cut is deferred and the port is refused with 
 declared inside a `level` paints its rows, so the cut happens and the port stands on it.
 
 A port that cannot be placed drops its row with a `W_DEFERRED_MEMBER` carrying one note per refused
-endpoint, naming the one rule that endpoint broke: a role that cannot anchor a port, the `side=` or
-`at=` it was written with, the window argument it lacks or wrote in the wrong shape, how far its
-rectangle runs past the wall, which rows the masonry does and does not cover, that the openings pass
-did not cut it, or that the `level` it stands under has a `y=` that does not read. The note points
+endpoint, naming the one rule that endpoint broke: the `side=` or `at=` it was written with, the
+window argument it lacks or wrote in the wrong shape, how far its rectangle runs past the wall,
+which rows the masonry does and does not cover, that the openings pass did not cut it, or that the
+`level` it stands under has a `y=` that does not read. The note points
 at the member's line, or for that last rule at the `level`'s line; the `E_UNSUPPORTED_NESTING` on
 the `level`'s members says why its `y=` does not read. When the fault is `side=`, an argument or
 the masonry, that line carries the member's own finding too, worded from the same reading of the
@@ -599,11 +601,11 @@ adds a note to `E_PARTIAL_BUILD` and one to the count of scopes that did not low
 | Code | Cause |
 |---|---|
 | `E_CONNECT_ARITY` | The row's shape is not `FROM.PORT to TO.PORT`. Enforced before resolution, since an unreadable endpoint costs the row its walkway. |
-| `E_UNRESOLVED_PORT` | The right-of-dot port id names no member of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap, or, when the id belongs to a member under a `level` inside a `level`, says so instead, with a note at that member. |
-| `E_AMBIGUOUS_PORT` | The def exposes the same `id=` on more than one member. Rename the collision. |
-| `E_SELF_CONNECT` | Both ends name one port, which joins nothing. The note names up to three other ports the placement's def exposes, leaving out an id two members carry, or asks for a port of another placement when it exposes no other. |
+| `E_UNRESOLVED_PORT` | The right-of-dot port id names no door or window of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap. When the id belongs to a door or window under a `level` inside a `level`, or to another member of the body or of a `level` in it at any depth, the finding says so instead, with a note at that member. |
+| `E_AMBIGUOUS_PORT` | The def exposes the same `id=` on more than one door or window of its body or of a `level` directly in it. Rename the collision. |
+| `E_SELF_CONNECT` | Both ends name one port, which joins nothing. The note names up to three other ports the placement's def exposes, leaving out an id two doors or windows carry, or asks for a port of another placement when it exposes no other. |
 | `E_MISSING_PATH_MATERIAL` | The row omits `path=`, or gives it a value that is not a `@TOKEN` (`path=gravel`), so walkway lowering has nothing to lay. |
-| `E_UNRESOLVED_PLACE_REF` | The head place id does not name a prior place in this site (shared with [§9.3.3](#933-cross-scope-references)). |
+| `E_UNRESOLVED_PLACE_REF` | The head place id does not name a prior place in this site (shared with [§9.3.3](#933-cross-scope-references)). When a `place` row further down declares the id, the finding notes that row in place of a nearest-match suggestion, saying to move the `connect` row below it. |
 | `W_WALKWAY_BLOCKED` | No unobstructed route exists; the row falls back to the straight L and the rest of the strip still lays. When every cell of the straight L overlaps a placement, or the straight L alone is past the router's search-area cap, nothing is laid and the walkway is lost. |
 | `W_DUPLICATE_WALKWAY` | The same two ports, in either order, already have a walkway laid in this site; the duplicate row is dropped. |
 | `E_PLACEMENT_OVERLAP` | The strip lays a cell inside the box of a placement other than the two it joins, as under that placement's eaves: the router keeps a strip off the cells placements take up on its row only, which leave out the overhang under their eaves ([Lint](/spec/lint/#sites-and-placements)). |

@@ -234,6 +234,7 @@ fn canonicalizing_a_block_array_renumbers_the_grid_onto_the_new_slots() {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: "struct::t".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     array.canonicalize_palette();
@@ -262,6 +263,7 @@ fn canonicalizing_leaves_an_index_the_palette_does_not_have_alone() {
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: "struct::t".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     array.canonicalize_palette();
@@ -277,4 +279,33 @@ fn properties_text_joins_the_pairs_in_insertion_order() {
         .properties
         .insert("facing".to_owned(), "east".to_owned());
     assert_eq!(state.properties_text(), "half=top,facing=east");
+}
+
+#[test]
+fn air_cave_air_and_void_air_alone_are_air() {
+    let ids = [
+        "minecraft:air",
+        "minecraft:cave_air",
+        "minecraft:void_air",
+        "minecraft:structure_void",
+        "minecraft:water",
+        "minecraft:stone",
+        "air",
+    ];
+    let air: Vec<(&str, bool)> = ids
+        .into_iter()
+        .map(|id| (id, BlockState::bare(id).is_air()))
+        .collect();
+    assert_eq!(
+        air,
+        [
+            ("minecraft:air", true),
+            ("minecraft:cave_air", true),
+            ("minecraft:void_air", true),
+            ("minecraft:structure_void", false),
+            ("minecraft:water", false),
+            ("minecraft:stone", false),
+            ("air", false),
+        ],
+    );
 }

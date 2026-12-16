@@ -108,6 +108,34 @@ impl Shape {
     }
 }
 
+/// A cell measured from the low corner of the body's `size=` footprint, so a cell of the overhang
+/// before it is negative.
+pub(super) type Local = (i64, u64, i64);
+
+/// The cell a line names in the struct as written, with the deferral it takes while the struct as
+/// built does not hold it.
+#[derive(Debug)]
+pub(super) struct Named {
+    pub(super) local: Local,
+    pub(super) waits: Option<Box<Diagnostic>>,
+}
+
+impl Named {
+    /// The cell in the block array, or the deferral of one the struct as built does not hold.
+    pub(super) fn built(self, ctx: &StructCtx<'_>) -> Result<Cell, Box<Diagnostic>> {
+        if let Some(deferral) = self.waits {
+            return Err(deferral);
+        }
+        let (x, y, z) = self.local;
+        let across = |v: i64| {
+            u32::try_from(v + i64::from(ctx.overhang))
+                .expect("a cell that takes no deferral lies inside the block array")
+        };
+        let y = u32::try_from(y).expect("a row that takes no deferral lies inside the block array");
+        Ok((across(x), y, across(z)))
+    }
+}
+
 /// The cells of a box in the block array, both corners included.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct CellBox {
@@ -181,6 +209,64 @@ pub(super) fn repeated_cells(
     repeat: Repeat,
     ctx: &StructCtx<'_>,
 ) -> Result<CellBox, Box<Diagnostic>> {
+    let Judged { corners, waits } = judged(member, shape, y_offset, repeat, ctx)?;
+    if let Some(deferral) = waits {
+        return Err(deferral);
+    }
+    // The footprint and row checks bound every component to the array.
+    let cell = |(x, y, z): Corner| {
+        let grid = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
+        (
+            grid(x).saturating_add(ctx.overhang),
+            grid(y).saturating_add(y_offset),
+            grid(z).saturating_add(ctx.overhang),
+        )
+    };
+    let mut cells = corners.iter().map(|&(_, at)| cell(at));
+    let first = cells.next().expect("a shape names at least one corner");
+    let (low, mut high) = cells.fold((first, first), |(low, high), c| {
+        (
+            (low.0.min(c.0), low.1.min(c.1), low.2.min(c.2)),
+            (high.0.max(c.0), high.1.max(c.1), high.2.max(c.2)),
+        )
+    });
+    high.1 = high.1.saturating_add(shape.rise());
+    Ok(CellBox { low, high })
+}
+
+/// The one cell `member`'s `at=` names in the struct as written, or the refusal of a line that
+/// struct does not hold.
+pub(super) fn named_cell(
+    member: &Member,
+    y_offset: u32,
+    ctx: &StructCtx<'_>,
+) -> Result<Named, Box<Diagnostic>> {
+    let Judged { corners, waits } = judged(member, Shape::Cell, y_offset, Repeat::ONCE, ctx)?;
+    let (_, (x, y, z)) = corners[0];
+    let across = |v: u64| i64::try_from(v).expect("the footprint check bounds the cell to it");
+    Ok(Named {
+        local: (across(x), y.saturating_add(u64::from(y_offset)), across(z)),
+        waits,
+    })
+}
+
+/// A line the struct as written holds.
+struct Judged {
+    /// Each corner it writes, with its key.
+    corners: Vec<(&'static str, Corner)>,
+    /// The deferral its rows take while the struct as built does not hold them.
+    waits: Option<Box<Diagnostic>>,
+}
+
+/// `member`'s line judged against the struct as written, or the refusal of a line that struct
+/// does not hold.
+fn judged(
+    member: &Member,
+    shape: Shape,
+    y_offset: u32,
+    repeat: Repeat,
+    ctx: &StructCtx<'_>,
+) -> Result<Judged, Box<Diagnostic>> {
     let mut corners = Vec::with_capacity(2);
     for &key in shape.keys() {
         corners.push((key, corner(member, shape, key)?));
@@ -201,37 +287,17 @@ pub(super) fn repeated_cells(
         .max_by_key(|(_, at)| at.1)
         .expect("a shape names at least one corner");
     let top = Top::of(key, highest, repeat, y_offset, shape.rise());
-    match ctx.row_fit(top.row, shape.rows(), shape.built()) {
-        RowFit::Fits => {}
+    let waits = match ctx.row_fit(top.row, shape.rows(), shape.built()) {
+        RowFit::Fits => None,
         RowFit::Above => return Err(Box::new(above_the_struct(member, shape, top, ctx))),
         // The repair is on another member, so the line only defers.
-        RowFit::Waits(note) => {
-            return Err(Box::new(diag_deferred_member_noted(
-                member,
-                &past_the_struct(member, top, ctx),
-                &note,
-            )));
-        }
-    }
-    // The footprint and row checks above bound every component to the array.
-    let cell = |(x, y, z): Corner| {
-        let grid = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
-        (
-            grid(x).saturating_add(ctx.overhang),
-            grid(y).saturating_add(y_offset),
-            grid(z).saturating_add(ctx.overhang),
-        )
+        RowFit::Waits(note) => Some(Box::new(diag_deferred_member_noted(
+            member,
+            &past_the_struct(member, top, ctx),
+            &note,
+        ))),
     };
-    let mut cells = corners.iter().map(|&(_, at)| cell(at));
-    let first = cells.next().expect("a shape names at least one corner");
-    let (low, mut high) = cells.fold((first, first), |(low, high), c| {
-        (
-            (low.0.min(c.0), low.1.min(c.1), low.2.min(c.2)),
-            (high.0.max(c.0), high.1.max(c.1), high.2.max(c.2)),
-        )
-    });
-    high.1 = high.1.saturating_add(shape.rise());
-    Ok(CellBox { low, high })
+    Ok(Judged { corners, waits })
 }
 
 /// Where the last of `repeat`'s copies puts the corner written `at`.

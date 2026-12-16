@@ -399,6 +399,7 @@ pub fn build_walkway_array<S: BuildHasher>(
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: scope_key.as_str().to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     array.canonicalize_palette();

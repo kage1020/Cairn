@@ -5,9 +5,10 @@ use indexmap::IndexMap;
 
 use crate::ast::{SIGNAL_HEAD, Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
+use crate::ids::shown_text;
 use crate::intent::{
     Actuator, Member, PatchTargetError, SENSOR_HOSTS, ValueWithSpan, actuator_patch_target,
-    reserved_layers,
+    parse_circuit_region_fixture,
 };
 use crate::prose::or_list;
 
@@ -16,34 +17,7 @@ use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 /// Refuse a `circuit region=<label> void=<N>` line that reserves nothing, without emitting
 /// voxels (`spec/redstone` "Place-and-route").
 pub(super) fn recognize_circuit_region(member: &Member, diagnostics: &mut Vec<Diagnostic>) {
-    let Some(raw_region) = member.arguments.get("region") else {
-        diagnostics.push(diag_invalid_member(
-            member,
-            "circuit requires `region=<label>` (e.g. `region=floor`, `region=basement`)".to_owned(),
-            Vec::new(),
-        ));
-        return;
-    };
-    let Some(region) = raw_region.value.as_label_str() else {
-        diagnostics.push(diag_invalid_member(
-            member,
-            format!(
-                "circuit `region=` must be an identifier or string label, got {}",
-                raw_region.value.kind_name(),
-            ),
-            Vec::new(),
-        ));
-        return;
-    };
-    if region.is_empty() {
-        diagnostics.push(diag_invalid_member(
-            member,
-            "circuit `region=` must be a non-empty label".to_owned(),
-            Vec::new(),
-        ));
-        return;
-    }
-    if let Err(defect) = reserved_layers(member) {
+    if let Err(defect) = parse_circuit_region_fixture(member) {
         diagnostics.push(diag_invalid_member(
             member,
             format!("this `circuit` line reserves nothing: {defect}"),
@@ -211,7 +185,8 @@ fn patch_target_fix(reason: &PatchTargetError) -> Option<String> {
             unlabelled,
             ..
         } if known.is_empty() && *unlabelled > 0 => Some(format!(
-            "Fix: add `id={id}` to the `{keyword}` this patch is meant to bind."
+            "Fix: add `id={}` to the `{keyword}` this patch is meant to bind.",
+            shown_text(id),
         )),
         _ => None,
     }
