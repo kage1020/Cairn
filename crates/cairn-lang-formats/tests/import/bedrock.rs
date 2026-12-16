@@ -3,11 +3,9 @@
 
 use cairn_lang_core::CAIRN_VERSION;
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
+use cairn_lang_core::block_array::{BlockArray, Dims, PaletteIndex};
 use cairn_lang_core::transliterate::TransliterateError;
-use cairn_lang_formats::bedrock_structure::{
-    build_mcstructure_tag, read_mcstructure, write_mcstructure,
-};
+use cairn_lang_formats::bedrock_structure::read_mcstructure;
 use cairn_lang_formats::data_version::{BedrockTarget, resolve_bedrock_target};
 use cairn_lang_formats::import::{
     ImportError, ImportFormat, LossKind, RawImport, SavedVersion, SemanticLoss, StampFit,
@@ -16,64 +14,21 @@ use cairn_lang_formats::import::{
 use cairn_lang_formats::registry::builtin_pack;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
-use crate::common::{BedrockCell, bedrock_cells, compile_source, states_for};
+use crate::common::{
+    BedrockCell, bedrock_cells, compile_source, mcstructure_bytes, mcstructure_root, spelled_array,
+};
 
 fn target(version: &str) -> BedrockTarget {
     resolve_bedrock_target(version).expect("a shipped target")
 }
 
-/// An array named `name` of `dims` whose voxels, in `(y, z, x)` order, are the states `cells`
-/// spells, `.` for air.
-fn array(name: &str, dims: Dims, cells: &[&str]) -> BlockArray {
-    let mut palette = Palette::new_with_air();
-    let voxels = cells
-        .iter()
-        .map(|spelled| {
-            if *spelled == "." {
-                return PaletteIndex::AIR;
-            }
-            let (id, rest) = spelled.split_once('[').unwrap_or((spelled, ""));
-            let mut state = BlockState::bare(id);
-            for pair in rest
-                .trim_end_matches(']')
-                .split(',')
-                .filter(|p| !p.is_empty())
-            {
-                let (key, value) = pair.split_once('=').expect("key=value");
-                state.properties.insert(key.to_owned(), value.to_owned());
-            }
-            palette.intern(state)
-        })
-        .collect();
-    BlockArray {
-        dims,
-        palette,
-        voxels,
-        block_entities: vec![],
-        entities: vec![],
-        source_scope: format!("struct::{name}"),
-        at_origin: (0, 0, 0),
-        derived: Vec::new(),
-    }
-}
-
-/// The root `array` writes as at `version`.
-fn root(array: &BlockArray, version: &str) -> Compound {
-    let target = target(version);
-    build_mcstructure_tag(array, &target, &states_for(&target))
-        .expect("the array writes")
-        .0
-}
-
-fn bytes(root: &Compound) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    write_mcstructure(&mut bytes, root).expect("the root writes");
-    bytes
-}
-
 fn imported(root: &Compound, name: &str) -> RawImport {
-    import_raw(bytes(root).as_slice(), ImportFormat::Mcstructure, name)
-        .unwrap_or_else(|error| panic!("{name} does not import: {error}"))
+    import_raw(
+        mcstructure_bytes(root).as_slice(),
+        ImportFormat::Mcstructure,
+        name,
+    )
+    .unwrap_or_else(|error| panic!("{name} does not import: {error}"))
 }
 
 /// The `structure.palette.default` compound of `root`, to edit.
@@ -139,7 +94,7 @@ fn cells(bytes: &[u8]) -> Vec<BedrockCell> {
 
 #[test]
 fn a_bedrock_structure_imports_in_the_canonical_vocabulary_and_builds_the_same_file() {
-    let built = array(
+    let built = spelled_array(
         "stoop",
         Dims { x: 3, y: 2, z: 1 },
         &[
@@ -151,7 +106,7 @@ fn a_bedrock_structure_imports_in_the_canonical_vocabulary_and_builds_the_same_f
             "minecraft:oak_slab[type=double]",
         ],
     );
-    let root = root(&built, "1.21.60");
+    let root = mcstructure_root(&built, "1.21.60");
     let import = imported(&root, "stoop.mcstructure");
     assert_eq!(
         import.transliteration.source,
@@ -175,8 +130,11 @@ fn a_bedrock_structure_imports_in_the_canonical_vocabulary_and_builds_the_same_f
     assert_eq!(kinds, [LossKind::Intent]);
     let compiled = compile_source(&import.transliteration.source, Edition::Bedrock, "1.21.60")
         .expect("the import builds");
-    let again = self::root(&compiled.structures["struct::stoop"], "1.21.60");
-    assert_eq!(cells(&bytes(&again)), cells(&bytes(&root)));
+    let again = mcstructure_root(&compiled.structures["struct::stoop"], "1.21.60");
+    assert_eq!(
+        cells(&mcstructure_bytes(&again)),
+        cells(&mcstructure_bytes(&root))
+    );
 }
 
 /// `source`'s struct `name` built at bedrock `version` as `cairn compile` builds it, written as a
@@ -190,7 +148,7 @@ fn round_trip(
     let scope = format!("struct::{name}");
     let built = compile_source(source, Edition::Bedrock, version)
         .unwrap_or_else(|codes| panic!("the source builds at {version}: {codes:?}"));
-    let file = bytes(&root(&built.structures[&scope], version));
+    let file = mcstructure_bytes(&mcstructure_root(&built.structures[&scope], version));
     let import = import_raw(
         file.as_slice(),
         ImportFormat::Mcstructure,
@@ -200,7 +158,7 @@ fn round_trip(
     let stamp = import.decoded.stamp.mc_version().to_owned();
     let rebuilt = compile_source(&import.transliteration.source, Edition::Bedrock, &stamp)
         .unwrap_or_else(|codes| panic!("the import builds at {stamp}: {codes:?}"));
-    let again = bytes(&root(&rebuilt.structures[&scope], &stamp));
+    let again = mcstructure_bytes(&mcstructure_root(&rebuilt.structures[&scope], &stamp));
     (import, cells(&file), cells(&again))
 }
 
@@ -321,14 +279,14 @@ fn a_pillar_or_head_1_21_0_merges_into_another_block_is_written_with_the_state_t
 
 #[test]
 fn a_shared_block_version_is_stamped_with_the_oldest_target_whose_map_spells_every_block() {
-    let corner = array(
+    let corner = spelled_array(
         "corner",
         Dims { x: 1, y: 1, z: 1 },
         &["minecraft:oak_stairs[shape=outer_left]"],
     );
-    let plain = array("plain", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]);
+    let plain = spelled_array("plain", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]);
     let stamped = |array: &BlockArray| {
-        imported(&root(array, "1.26.60"), "a.mcstructure")
+        imported(&mcstructure_root(array, "1.26.60"), "a.mcstructure")
             .decoded
             .stamp
             .mc_version()
@@ -342,8 +300,8 @@ fn a_shared_block_version_is_stamped_with_the_oldest_target_whose_map_spells_eve
 
 #[test]
 fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_spells_the_most() {
-    let mut root = root(
-        &array(
+    let mut root = mcstructure_root(
+        &spelled_array(
             "corner",
             Dims { x: 2, y: 1, z: 1 },
             &["minecraft:oak_stairs[shape=outer_left]", "minecraft:dirt"],
@@ -371,8 +329,8 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 
 #[test]
 fn a_state_stored_as_a_tag_no_state_map_reads_is_reported_by_its_key() {
-    let mut root = root(
-        &array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+    let mut root = mcstructure_root(
+        &spelled_array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
         "1.21.60",
     );
     let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
@@ -396,8 +354,8 @@ fn a_state_stored_as_a_tag_no_state_map_reads_is_reported_by_its_key() {
 
 #[test]
 fn an_entry_no_canonical_state_writes_counts_its_cells_in_water_and_out_of_it_as_one() {
-    let mut root = root(
-        &array(
+    let mut root = mcstructure_root(
+        &spelled_array(
             "bed",
             Dims { x: 2, y: 1, z: 1 },
             &["minecraft:dirt", "minecraft:dirt"],
@@ -429,8 +387,8 @@ fn an_entry_no_canonical_state_writes_counts_its_cells_in_water_and_out_of_it_as
 #[test]
 fn a_state_of_a_java_block_the_target_does_not_declare_says_what_the_entry_id_spells() {
     let import = imported(
-        &root(
-            &array(
+        &mcstructure_root(
+            &spelled_array(
                 "well",
                 Dims { x: 1, y: 1, z: 1 },
                 &["minecraft:water_cauldron[level=1]"],
@@ -456,8 +414,8 @@ fn a_state_of_a_java_block_the_target_does_not_declare_says_what_the_entry_id_sp
 
 #[test]
 fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
-    let mut root = root(
-        &array("wood", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("wood", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.40",
     );
     let Tag::Compound(block) = &mut block_palette(&mut root)[1] else {
@@ -466,7 +424,7 @@ fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
     block.insert("name", Tag::String("minecraft:cherry_wood".to_owned()));
     block.insert("states", Tag::Compound(Compound::new()));
     let error = import_raw(
-        bytes(&root).as_slice(),
+        mcstructure_bytes(&root).as_slice(),
         ImportFormat::Mcstructure,
         "wood.mcstructure",
     )
@@ -497,8 +455,8 @@ fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
 
 #[test]
 fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
-    let mut root = root(
-        &array("odd", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
+    let mut root = mcstructure_root(
+        &spelled_array("odd", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
         "1.21.60",
     );
     let Tag::Compound(dirt) = &mut block_palette(&mut root)[1] else {
@@ -546,8 +504,8 @@ fn a_state_value_no_state_map_types_is_spelled_in_snbt() {
 
 #[test]
 fn a_block_version_between_shipped_targets_is_stamped_with_the_next() {
-    let mut root = root(
-        &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.40",
     );
     for entry in block_palette(&mut root) {
@@ -579,8 +537,8 @@ fn a_block_version_between_shipped_targets_is_stamped_with_the_next() {
 
 #[test]
 fn a_palette_with_no_version_is_stamped_with_the_latest_target() {
-    let mut root = root(
-        &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.60",
     );
     for entry in block_palette(&mut root) {
@@ -600,8 +558,8 @@ fn a_palette_with_no_version_is_stamped_with_the_latest_target() {
 
 #[test]
 fn a_block_version_past_every_shipped_target_is_refused() {
-    let mut root = root(
-        &array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("one", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.60",
     );
     for entry in block_palette(&mut root) {
@@ -611,7 +569,7 @@ fn a_block_version_past_every_shipped_target_is_refused() {
         entry.insert("version", Tag::Int(0x0140_0000));
     }
     let error = import_raw(
-        bytes(&root).as_slice(),
+        mcstructure_bytes(&root).as_slice(),
         ImportFormat::Mcstructure,
         "one.mcstructure",
     )
@@ -627,8 +585,8 @@ fn a_block_version_past_every_shipped_target_is_refused() {
 
 #[test]
 fn what_no_raw_member_writes_is_reported_lost() {
-    let mut root = root(
-        &array(
+    let mut root = mcstructure_root(
+        &spelled_array(
             "shed",
             Dims { x: 4, y: 1, z: 1 },
             &[
@@ -708,7 +666,7 @@ fn what_no_raw_member_writes_is_reported_lost() {
 
 #[test]
 fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_compile_derives() {
-    let walls = array(
+    let walls = spelled_array(
         "walls",
         Dims { x: 2, y: 1, z: 1 },
         &[
@@ -716,7 +674,7 @@ fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_
             "minecraft:andesite_wall[east=low,up=true]",
         ],
     );
-    let import = imported(&root(&walls, "1.21.0"), "walls.mcstructure");
+    let import = imported(&mcstructure_root(&walls, "1.21.0"), "walls.mcstructure");
     assert_eq!(
         body(&import.transliteration.source),
         "struct walls size=2x1\n  \
@@ -736,7 +694,8 @@ fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_
                  `minecraft:cobblestone_wall[wall_block_type=cobblestone,\
                  wall_connection_type_east={east},wall_connection_type_north=none,\
                  wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]`; \
-                 so it is written by its id alone and builds that block's default states"
+                 so it is written by its id alone and builds that block's default states, its \
+                 connection states as the rules derive them"
             ),
         )
     };
@@ -747,9 +706,47 @@ fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_
 }
 
 #[test]
+fn a_joining_block_with_a_state_no_map_reads_is_written_by_its_id_and_builds_its_connections() {
+    for (block, unit) in [
+        ("minecraft:cobblestone_wall", "walls"),
+        ("minecraft:chest", "chests"),
+    ] {
+        let mut root = mcstructure_root(
+            &spelled_array(unit, Dims { x: 2, y: 1, z: 1 }, &[block, block]),
+            "1.21.60",
+        );
+        let Tag::Compound(entry) = &mut block_palette(&mut root)[1] else {
+            panic!("a compound");
+        };
+        let mut bogus = Compound::new();
+        bogus.insert("bogus", Tag::Int(1));
+        entry.insert("states", Tag::Compound(bogus));
+        let import = imported(&root, &format!("{unit}.mcstructure"));
+        assert_eq!(
+            body(&import.transliteration.source),
+            format!(
+                "struct {unit} size=2x1\n  raw_fill mat={block} from=0,0,0 to=1,0,0 origin=imported\n"
+            ),
+        );
+        assert_eq!(
+            import.decoded.losses[1..],
+            [loss(
+                unit,
+                LossKind::Unspelled,
+                &format!(
+                    "`{block}[bogus=1]` (2 cells) has no canonical state at bedrock 1.21.60, so it \
+                     is written by its id alone and builds that block's default states, its \
+                     connection states as the rules derive them"
+                ),
+            )],
+        );
+    }
+}
+
+#[test]
 fn a_block_that_always_stands_in_water_is_reported_where_the_file_holds_none() {
-    let mut root = root(
-        &array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:seagrass"]),
+    let mut root = mcstructure_root(
+        &spelled_array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:seagrass"]),
         "1.21.60",
     );
     layer(&mut root, 1)[0] = Tag::Int(-1);
@@ -778,8 +775,8 @@ fn water_entry(version: &str) -> Tag {
 
 #[test]
 fn water_over_a_structure_void_is_reported_lost() {
-    let mut root = root(
-        &array(
+    let mut root = mcstructure_root(
+        &spelled_array(
             "pool",
             Dims { x: 2, y: 1, z: 1 },
             &["minecraft:stone", "minecraft:stone"],
@@ -813,8 +810,8 @@ fn water_over_a_structure_void_is_reported_lost() {
 
 #[test]
 fn a_block_written_alike_in_water_and_out_of_it_takes_one_palette_slot() {
-    let mut root = root(
-        &array(
+    let mut root = mcstructure_root(
+        &spelled_array(
             "wet",
             Dims { x: 2, y: 1, z: 1 },
             &["minecraft:stone", "minecraft:stone"],
@@ -840,8 +837,8 @@ fn a_block_written_alike_in_water_and_out_of_it_takes_one_palette_slot() {
 
 #[test]
 fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_position_data() {
-    let mut root = root(
-        &array("still", Dims { x: 2, y: 1, z: 1 }, &[".", "."]),
+    let mut root = mcstructure_root(
+        &spelled_array("still", Dims { x: 2, y: 1, z: 1 }, &[".", "."]),
         "1.21.60",
     );
     let palette = block_palette(&mut root);
@@ -861,7 +858,7 @@ fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_posi
     };
     structure.insert("entities", Tag::List(List::of_compounds(vec![cow])));
     let decoded = decode_structure(
-        bytes(&root).as_slice(),
+        mcstructure_bytes(&root).as_slice(),
         ImportFormat::Mcstructure,
         "still.mcstructure",
     )
@@ -893,8 +890,8 @@ fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_posi
 
 #[test]
 fn position_data_other_than_a_block_entity_is_reported_lost() {
-    let mut root = root(
-        &array("tick", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("tick", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.60",
     );
     let mut ticks = Compound::new();
@@ -916,8 +913,8 @@ fn position_data_other_than_a_block_entity_is_reported_lost() {
 
 #[test]
 fn an_entity_is_named_by_its_identifier_or_its_id_in_either_case() {
-    let mut root = root(
-        &array("pen", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("pen", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.60",
     );
     let entity = |key: &str, id: &str| {
@@ -949,8 +946,8 @@ fn an_entity_is_named_by_its_identifier_or_its_id_in_either_case() {
 #[test]
 fn blocks_past_what_a_palette_holds_once_air_is_added_are_refused() {
     let version = target("1.21.60").block_version;
-    let mut root = root(
-        &array("many", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+    let mut root = mcstructure_root(
+        &spelled_array("many", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
         "1.21.60",
     );
     root.insert("size", Tag::List(List::of_ints([256, 1, 256])));
@@ -967,7 +964,7 @@ fn blocks_past_what_a_palette_holds_once_air_is_added_are_refused() {
     *layer(&mut root, 0) = (0..65_536).map(Tag::Int).collect();
     *layer(&mut root, 1) = vec![Tag::Int(-1); 65_536];
     let error = import_raw(
-        bytes(&root).as_slice(),
+        mcstructure_bytes(&root).as_slice(),
         ImportFormat::Mcstructure,
         "many.mcstructure",
     )

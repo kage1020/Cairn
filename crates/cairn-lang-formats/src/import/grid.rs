@@ -30,9 +30,8 @@ pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
 /// What a Bedrock volume reads as at one version's state map.
 pub(super) struct BedrockGrid {
     pub(super) grid: BlockGrid,
-    /// Each `block_palette` entry no canonical state writes, as `name[states]`, with why and its
-    /// cells.
-    pub(super) unspelled: Vec<(String, Unwritten, usize)>,
+    /// Each `block_palette` entry no canonical state writes.
+    pub(super) unspelled: Vec<Unspelled>,
     /// Cells whose second layer holds water the written block does not stand in.
     pub(super) dried: usize,
     /// Cells whose first layer holds a structure void and whose second holds water.
@@ -43,6 +42,19 @@ pub(super) struct BedrockGrid {
     pub(super) layered: Vec<(String, usize)>,
     /// Cells whose first layer holds a structure void.
     pub(super) void_cells: usize,
+}
+
+/// A `block_palette` entry no canonical state writes, which is written by its id alone.
+#[derive(Debug)]
+pub(super) struct Unspelled {
+    /// The entry, as `name[states]`.
+    pub(super) block: String,
+    /// Why no canonical state writes it.
+    pub(super) why: Unwritten,
+    /// The cells that hold it, in water or not.
+    pub(super) cells: usize,
+    /// Whether the connection rules derive states for its id alone, which no line need match.
+    pub(super) derives_connections: bool,
 }
 
 /// Why no canonical state is written for a `block_palette` entry.
@@ -93,7 +105,7 @@ pub(super) fn bedrock_grid(
     // Per first-layer entry and whether water stands with it: its slot and how it is written.
     // An entry's wet and dry misses share the place in `unspelled` the first one takes.
     let mut slots: HashMap<(usize, bool), (PaletteIndex, Standing)> = HashMap::new();
-    let mut unspelled: IndexMap<String, (Unwritten, usize)> = IndexMap::new();
+    let mut unspelled: IndexMap<String, Unspelled> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
     let (mut dried, mut void_water, mut flooded, mut void_cells) = (0, 0, 0, 0);
     let mut voxels = Vec::with_capacity(volume.blocks().len());
@@ -132,14 +144,20 @@ pub(super) fn bedrock_grid(
                     },
                 ),
                 Err(why) => {
-                    let named = unspelled.entry(spelled(&entry.name, &entry.states));
-                    let place = named.index();
-                    named.or_insert((why, 0));
                     let bare = BlockState::bare(entry.name.clone());
                     let connections = target
                         .joins(&bare)
                         .and_then(|joins| joins.kind)
                         .map_or(&[][..], |kind| kind.connection_keys());
+                    let block = spelled(&entry.name, &entry.states);
+                    let named = unspelled.entry(block.clone());
+                    let place = named.index();
+                    named.or_insert(Unspelled {
+                        block,
+                        why,
+                        cells: 0,
+                        derives_connections: !connections.is_empty(),
+                    });
                     let grid_entry = GridEntry {
                         unread: connections.iter().map(|key| (*key).to_owned()).collect(),
                         ..GridEntry::exact(bare)
@@ -164,7 +182,7 @@ pub(super) fn bedrock_grid(
             (slot, wet)
         };
         match wet {
-            Standing::Unspelled(place) => unspelled[place].1 += 1,
+            Standing::Unspelled(place) => unspelled[place].cells += 1,
             Standing::Spelled { waterlogged: false } if water => dried += 1,
             Standing::Spelled { waterlogged: true } if !water => flooded += 1,
             Standing::Spelled { .. } => {}
@@ -174,10 +192,7 @@ pub(super) fn bedrock_grid(
     Ok(BedrockGrid {
         grid: BlockGrid::new(volume.dims(), palette, voxels)
             .expect("one voxel per cell, each a slot the palette was given"),
-        unspelled: unspelled
-            .into_iter()
-            .map(|(block, (why, cells))| (block, why, cells))
-            .collect(),
+        unspelled: unspelled.into_values().collect(),
         dried,
         void_water,
         flooded,

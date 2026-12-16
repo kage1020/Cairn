@@ -742,10 +742,10 @@ fn bedrock_losses(
             what,
         });
     };
-    for (block, why, cells) in &grid.unspelled {
+    for unspelled in &grid.unspelled {
         lose(
             LossKind::Unspelled,
-            unspelled_loss(block, why, *cells, stamp.mc_version()),
+            unspelled_loss(unspelled, stamp.mc_version()),
         );
     }
     if grid.dried > 0 {
@@ -790,11 +790,22 @@ fn bedrock_losses(
     }
 }
 
-/// What the loss of `block`, which `cells` hold and no canonical state at bedrock `version` writes,
-/// says: why, and that it is written by its id alone.
-fn unspelled_loss(block: &str, why: &grid::Unwritten, cells: usize, version: &str) -> String {
-    let block = format!("`{block}` ({})", cells_word(cells));
-    let builds = "so it is written by its id alone and builds that block's default states";
+/// What the loss of `unspelled`, which no canonical state at bedrock `version` writes, says: why,
+/// and that it is written by its id alone.
+fn unspelled_loss(unspelled: &grid::Unspelled, version: &str) -> String {
+    let grid::Unspelled {
+        block,
+        why,
+        cells,
+        derives_connections,
+    } = unspelled;
+    let block = format!("`{block}` ({})", cells_word(*cells));
+    let builds = if *derives_connections {
+        "so it is written by its id alone and builds that block's default states, its connection \
+         states as the rules derive them"
+    } else {
+        "so it is written by its id alone and builds that block's default states"
+    };
     let unbuilt =
         format!("{block} is written by its id alone, which bedrock {version} does not build");
     match why {

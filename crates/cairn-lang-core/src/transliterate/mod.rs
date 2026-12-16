@@ -139,7 +139,8 @@ pub struct GridEntry {
     /// The value the target builds for a property a line leaves out, which a needed one left out
     /// does not get; a property with none is built only as the line writes it.
     pub defaults: IndexMap<String, String>,
-    /// The properties the target builds the same whatever their value.
+    /// The properties no line need match: those the target builds the same whatever their value,
+    /// and the connection states lowering derives for a block written by its id alone.
     pub unread: Vec<String>,
     /// The properties a line writes even at their default, since a line that leaves one out is not
     /// built as this block; one also unread is compared only by whether a line writes it.
@@ -181,8 +182,8 @@ impl GridEntry {
         out
     }
 
-    /// Every property either side writes or the target gives a default for, but those the target
-    /// does not read and does not need; a key both sides name comes up more than once.
+    /// Every property either side writes or the target gives a default for, but those unread and
+    /// not needed; a key both sides name comes up more than once.
     fn compared_keys<'a>(&'a self, built: &'a BlockState) -> impl Iterator<Item = &'a String> {
         built
             .properties
@@ -193,7 +194,7 @@ impl GridEntry {
     }
 
     /// Whether `built` builds `key` as this entry does: at the same value, or for a needed property
-    /// the target does not read, written by both or by neither.
+    /// also unread, written by both or by neither.
     fn agrees(&self, built: &BlockState, key: &str) -> bool {
         let (expected, got) = (self.read(&self.state, key), self.read(built, key));
         if self.unread.iter().any(|unread| unread == key) {
