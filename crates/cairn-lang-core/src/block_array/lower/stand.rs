@@ -8,7 +8,7 @@ use crate::suggest::{did_you_mean, nearest_match};
 use crate::block_array::args::diag_invalid_member;
 use crate::block_array::joins::Face;
 
-use super::cell_box::{Cell, Shape, written_cells};
+use super::cell_box::{Cell, Named, named_cell};
 use super::fixture::{Fixture, Refusal};
 use super::members::StructCtx;
 
@@ -92,6 +92,18 @@ pub(super) fn triple_cell(
     y_offset: u32,
     ctx: &StructCtx<'_>,
 ) -> Result<Cell, Refusal> {
+    triple_spot(fixture, what, member, y_offset, ctx)?.built(ctx)
+}
+
+/// The cell a line's coordinate triple names in the struct as written, or the refusal of its line;
+/// `what` is what the note calls the member.
+pub(super) fn triple_spot(
+    fixture: Fixture,
+    what: &str,
+    member: &Member,
+    y_offset: u32,
+    ctx: &StructCtx<'_>,
+) -> Result<Named, Refusal> {
     let beside: Vec<String> = ["offset", "y"]
         .into_iter()
         .filter(|key| member.arguments.contains_key(*key))
@@ -113,9 +125,5 @@ pub(super) fn triple_cell(
             )],
         )));
     }
-    let cells = written_cells(member, Shape::Cell, y_offset, ctx)?;
-    Ok(cells
-        .cells()
-        .next()
-        .expect("a cell box holds at least one cell"))
+    named_cell(member, y_offset, ctx)
 }

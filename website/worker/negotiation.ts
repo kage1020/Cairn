@@ -1,8 +1,6 @@
-/** The part of a Cloudflare Pages Functions context the middleware reads. */
-export interface PagesContext {
-  request: Request;
-  next(): Promise<Response>;
-  env: { ASSETS: { fetch(input: Request | string): Promise<Response> } };
+/** The part of the Worker's static assets binding that serving a page uses. */
+export interface Assets {
+  fetch(input: Request | string): Promise<Response>;
 }
 
 /** The pages whose Markdown is `/llms.txt`, since a splash page has no `index.md` of its own. */
@@ -61,19 +59,19 @@ function notFound(url: URL, method: string): Response {
 }
 
 /** Answers a request for a page with its Markdown when the client prefers it, and with the HTML otherwise. */
-export async function onRequest({ request, next, env }: PagesContext): Promise<Response> {
+export async function respond(request: Request, assets: Assets): Promise<Response> {
   const { method } = request;
-  if (method !== "GET" && method !== "HEAD") return next();
+  if (method !== "GET" && method !== "HEAD") return assets.fetch(request);
   const url = new URL(request.url);
   const markdown = prefersMarkdown(request.headers.get("Accept"));
   const isPage = url.pathname.endsWith("/");
 
   if (markdown && isPage) {
     const source = homePages.has(url.pathname) ? "/llms.txt" : `${url.pathname}index.md`;
-    const variant = await env.ASSETS.fetch(new URL(source, url).toString());
+    const variant = await assets.fetch(new URL(source, url).toString());
     if (variant.ok) return asMarkdown(variant, method);
   }
-  const response = await next();
+  const response = await assets.fetch(request);
   if (response.status === 404) return markdown ? notFound(url, method) : varyOnAccept(response);
   return isPage ? varyOnAccept(response) : response;
 }
