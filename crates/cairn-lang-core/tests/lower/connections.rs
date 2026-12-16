@@ -927,6 +927,28 @@ fn dust_climbs_a_block_whose_top_is_whole_unless_a_block_over_it_cuts_the_diagon
 }
 
 #[test]
+fn cave_and_void_air_over_a_dust_hold_nothing_and_leave_its_diagonals_open() {
+    for air in ["cave_air", "void_air"] {
+        let over = format!("raw_block mat=minecraft:{air} at=1,1,1");
+        assert_eq!(
+            wired(&[
+                "redstone_dust at=1,0,1",
+                "redstone_dust at=1,0,2",
+                "raw_block mat=minecraft:cobblestone at=2,0,1",
+                "redstone_dust at=2,1,1",
+                &over,
+            ]),
+            [
+                ((1, 0, 1), dust("none", "up", "side", "none")),
+                ((1, 0, 2), dust("side", "none", "side", "none")),
+                ((2, 1, 1), dust("none", "side", "none", "side")),
+            ],
+            "{air}",
+        );
+    }
+}
+
+#[test]
 fn dust_written_as_a_dot_or_a_cross_or_placed_raw_keeps_its_sides_and_is_still_joined() {
     assert_eq!(
         wired(&[

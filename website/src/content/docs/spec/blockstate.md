@@ -288,12 +288,13 @@ carved pumpkins and jack o'lanterns are never joined by a face.
   block's face toward this dust is sturdy too and `side` when it is not; toward dust a row down in
   the cell beside it, a side is `side`. The game also lets dust climb onto a hopper or a trapdoor,
   whose tops are not sturdy, and that climb is not derived. A diagonal joins only through a cell
-  that holds nothing: the cell above this dust for the one up, the cell beside it for the one down.
-  A block standing there lets the dust past or cuts it off as the game decides by whether the block
-  conducts, which no table records, so the diagonal is derived as if it were cut. A dust joined on
-  neither side of one axis is then joined on both sides of the other, so a lone dust is a cross and
-  one joined once runs straight through. `connect=none` writes all four `none`, a dot, and
-  `connect=all` all four `side`, a cross, whatever stands beside it.
+  that holds nothing, as a cell of `air`, `cave_air` or `void_air` does: the cell above this dust
+  for the one up, the cell beside it for the one down. A block standing there lets the dust past or
+  cuts it off as the game decides by whether the block conducts, which no table records, so the
+  diagonal is derived as if it were cut. A dust joined on neither side of one axis is then joined on
+  both sides of the other, so a lone dust is a cross and one joined once runs straight through.
+  `connect=none` writes all four `none`, a dot, and `connect=all` all four `side`, a cross, whatever
+  stands beside it.
 
 A state the block's material or line writes is kept, and only the others are derived:
 `@glass_pane[north=true]` keeps `north=true` and joins its other sides as above. A raw block keeps
