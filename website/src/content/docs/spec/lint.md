@@ -356,7 +356,12 @@ other error is reported but every edition raises one, as when each variant lacks
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
 them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
 against the logical theme, and its fix names the variant each edition's build binds, since adding
-the slot to only one of them leaves the other edition's build refusing it.
+the slot to only one of them leaves the other edition's build refusing it. For the same reason its
+nearest-match suggestion offers only a slot the variant of some edition declares, not one only the
+logical theme beside its variants does, and of slots equally near prefers one the variant of every
+edition declares. When the slot it offers is one only some of those variants declare, the note names
+them and the variants it still needs adding to:
+``did you mean `glow`? (`shop_bedrock` declares it, so add it to `shop_java` too)``.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -656,7 +661,7 @@ the author to a line that is correct.
 
 | Code | Meaning |
 |---|---|
-| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block because only a sibling variant of its theme binds the member's slot. |
+| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block, or does not build, because only a sibling variant of its theme binds the member's slot. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
 | `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
@@ -705,11 +710,13 @@ whose line writes what the pass does not lower yet: a `floor` or `roof` under a 
 whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
 a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
 door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
-`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block
-because only a sibling variant of its theme binds the slot its `mat_slot=` names; under the
-softening in [Materials and targets](#materials-and-targets) no other finding reports it. A check
-with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
-raise it. A member that falls back after its slot's own finding, or under the scope's
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block, or
+not built at all, because only a sibling variant of its theme binds the slot its `mat_slot=` names:
+a `walls` that takes up no rows, a `floor` or `fill` that paints nothing, a `window` that is not
+cut, or a `block_display` or `hologram` that is not placed. Under the softening in
+[Materials and targets](#materials-and-targets) no other finding reports it. A check with no pin
+lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not raise it. A
+member that falls back or is left unbuilt after its slot's own finding, or under the scope's
 `W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
 refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect` in
@@ -1015,11 +1022,14 @@ port reference, an abstract token, the side in the `at=` of a `pressure_plate`, 
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
 and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
 edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
-one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
-as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
-`axis=x` for a state). An `X` holding a backtick is in double quotes in its place, and one holding
-a double quote as well is fenced, as Markdown fences a code span, by runs of backticks one longer
-than the longest it holds, with a space inside each when it starts or ends with a backtick.
+one in the namespace the line wrote is named. Under the edition-variant softening of
+[Materials and targets](#materials-and-targets), a `mat_slot=` name is offered only from the slots
+the variant of some edition declares, and of two equally near, one the variant of every edition
+declares is named. The note reads ``did you mean `X`?``, with `X` written as the line would be
+(`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state). An
+`X` holding a backtick is in double quotes in its place, and one holding a double quote as well is
+fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
+with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
 writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
 lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
