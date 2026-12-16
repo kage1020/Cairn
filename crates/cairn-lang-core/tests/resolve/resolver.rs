@@ -199,7 +199,7 @@ fn unresolved_slot_lists_what_the_theme_declares() {
 }
 
 #[test]
-fn unresolved_slot_lists_and_suggests_a_sibling_variants_slot_when_unpinned() {
+fn unresolved_slot_suggests_a_slot_one_variant_declares_naming_the_variant_that_lacks_it() {
     let src = [
         "theme t_java:",
         "  slot floor -> @oak_planks",
@@ -222,13 +222,140 @@ fn unresolved_slot_lists_and_suggests_a_sibling_variants_slot_when_unpinned() {
             "floor mat_slot=bedrock_onl",
             "`mat_slot=bedrock_onl` is not declared in any variant of theme `t`",
             vec![
-                "did you mean `bedrock_only`?",
+                "did you mean `bedrock_only`? (`t_bedrock` declares it, so add it to `t_java` too)",
                 "expected one of: floor, bedrock_only",
                 "add `slot bedrock_onl -> @...` to themes `t_java` and `t_bedrock` or correct the \
                  slot name",
             ],
         )],
     );
+}
+
+/// The finding on `floor mat_slot={slot}` under `themes`, an unpinned build of logical theme `t`
+/// whose notes after the first are `expected` and `add_to`.
+fn unpinned_slot_notes(themes: &str, slot: &str) -> Vec<String> {
+    let src = format!("{themes}\nstruct s size=4x4\n  floor mat_slot={slot}\n");
+    let found = resolved(&src, None);
+    let line = format!("floor mat_slot={slot}");
+    let findings = findings_in(&src, &found);
+    assert_eq!(
+        findings
+            .iter()
+            .map(|&(code, text, primary, _)| (code, text, primary))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticCode::UnresolvedSlot,
+            line.as_str(),
+            format!("`mat_slot={slot}` is not declared in any variant of theme `t`").as_str(),
+        )],
+        "source:\n{src}",
+    );
+    findings[0]
+        .3
+        .iter()
+        .map(|note| (*note).to_owned())
+        .collect()
+}
+
+#[test]
+fn unresolved_slot_prefers_a_slot_every_edition_s_variant_declares_between_equally_near_ones() {
+    let themes = "theme t_java:\n  slot floor -> @oak_planks\n  slot glow -> @glowstone\n  \
+                  slot glob -> @stone\n\n\
+                  theme t_bedrock:\n  slot floor -> @oak_planks\n  slot glob -> @stone\n";
+    assert_eq!(
+        unpinned_slot_notes(themes, "glox"),
+        [
+            "did you mean `glob`?",
+            "expected one of: floor, glow, glob",
+            "add `slot glox -> @...` to themes `t_java` and `t_bedrock` or correct the slot name",
+        ],
+    );
+}
+
+#[test]
+fn unresolved_slot_suggests_a_nearer_slot_one_variant_declares_over_a_shared_one() {
+    let themes = "theme t_java:\n  slot floor -> @oak_planks\n  slot wall_lower -> @stone\n\n\
+                  theme t_bedrock:\n  slot floor -> @oak_planks\n  slot wall_lower -> @stone\n  \
+                  slot wall_tower -> @cobblestone\n";
+    assert_eq!(
+        unpinned_slot_notes(themes, "wall_towr"),
+        [
+            "did you mean `wall_tower`? (`t_bedrock` declares it, so add it to `t_java` too)",
+            "expected one of: floor, wall_lower, wall_tower",
+            "add `slot wall_towr -> @...` to themes `t_java` and `t_bedrock` or correct the slot \
+             name",
+        ],
+    );
+}
+
+#[test]
+fn unresolved_slot_suggests_only_a_slot_the_variant_of_some_edition_declares() {
+    let theme = |name: &str, glow: bool| {
+        let glow = if glow {
+            "  slot glow -> @glowstone\n"
+        } else {
+            ""
+        };
+        format!("theme {name}:\n  slot floor -> @oak_planks\n{glow}\n")
+    };
+    let add_to = |variants: &str| {
+        format!("add `slot glo -> @...` to themes {variants} or correct the slot name")
+    };
+    for (themes, suggestion, expected, variants) in [
+        (
+            [
+                theme("t", true),
+                theme("t_java", false),
+                theme("t_bedrock", false),
+            ]
+            .concat(),
+            None,
+            "expected one of: floor, glow",
+            "`t_java` and `t_bedrock`",
+        ),
+        (
+            [
+                theme("t", false),
+                theme("t_java", true),
+                theme("t_bedrock", false),
+            ]
+            .concat(),
+            Some("did you mean `glow`? (`t_java` declares it, so add it to `t_bedrock` too)"),
+            "expected one of: floor, glow",
+            "`t_java` and `t_bedrock`",
+        ),
+        (
+            [
+                theme("t", true),
+                theme("t_java", true),
+                theme("t_bedrock", false),
+            ]
+            .concat(),
+            Some("did you mean `glow`? (`t_java` declares it, so add it to `t_bedrock` too)"),
+            "expected one of: floor, glow",
+            "`t_java` and `t_bedrock`",
+        ),
+        (
+            [theme("t", false), theme("t_java", true)].concat(),
+            Some("did you mean `glow`? (`t_java` declares it, so add it to `t` too)"),
+            "expected one of: floor, glow",
+            "`t_java` and `t`",
+        ),
+        (
+            [theme("t", true), theme("t_java", true)].concat(),
+            Some("did you mean `glow`?"),
+            "expected one of: floor, glow",
+            "`t_java` and `t`",
+        ),
+    ] {
+        let mut notes: Vec<String> = suggestion.map(str::to_owned).into_iter().collect();
+        notes.extend([expected.to_owned(), add_to(variants)]);
+        assert_eq!(
+            unpinned_slot_notes(&themes, "glo"),
+            notes,
+            "themes:\n{themes}"
+        );
+    }
 }
 
 const SHOP_VARIANTS: &str = "theme shop_java:\n  slot floor -> @oak_planks\n  \
@@ -517,6 +644,23 @@ fn unresolved_ports(r: &Resolution) -> Vec<&Diagnostic> {
         .collect()
 }
 
+/// Each walkway `r` records, as its two ends with their spans, and the text of its `path=`.
+fn joined<'s>(src: &'s str, r: &Resolution) -> Vec<(String, Span, String, Span, &'s str)> {
+    r.connects
+        .iter()
+        .map(|c| {
+            let path = &src[c.path.span.clone()];
+            (
+                c.from.to_string(),
+                c.from.span.clone(),
+                c.to.to_string(),
+                c.to.span.clone(),
+                path,
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn a_port_under_a_level_resolves() {
     let src = concat!(
@@ -542,7 +686,16 @@ fn a_port_under_a_level_resolves() {
             .collect::<Vec<_>>(),
         Vec::<&str>::new(),
     );
-    assert_eq!(r.connects.len(), 1);
+    assert_eq!(
+        joined(src, &r),
+        [(
+            "a.entry".to_owned(),
+            span_of(src, "a.entry", 0),
+            "b.front".to_owned(),
+            span_of(src, "b.front", 0),
+            "@gravel",
+        )],
+    );
 }
 
 #[test]
@@ -620,11 +773,11 @@ fn a_port_id_in_the_body_and_under_a_level_is_ambiguous() {
         [
             (
                 "a.front",
-                "port `front` matches 2 members of `def tower`; the reference is ambiguous",
+                "port `front` matches 2 doors or windows of `def tower`; the reference is ambiguous",
             ),
             (
                 "b.front",
-                "port `front` matches 2 members of `def tower`; the reference is ambiguous",
+                "port `front` matches 2 doors or windows of `def tower`; the reference is ambiguous",
             ),
         ],
     );
@@ -662,7 +815,7 @@ fn a_typo_in_a_def_with_a_level_is_still_not_declared() {
         notes,
         [
             "did you mean `a.front`?",
-            "add `id=frnt` to a member of `def tower` (e.g. `door id=frnt ...`)",
+            "add `id=frnt` to a `door` or `window` of `def tower` (e.g. `door id=frnt ...`)",
         ],
     );
     assert!(
@@ -703,10 +856,210 @@ fn a_typo_of_a_member_under_a_level_suggests_that_member() {
         notes,
         [
             "did you mean `a.entry`?",
-            "add `id=entr` to a member of `def tower` (e.g. `door id=entr ...`)",
+            "add `id=entr` to a `door` or `window` of `def tower` (e.g. `door id=entr ...`)",
         ],
     );
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    assert!(r.connects.is_empty(), "{:?}", r.connects);
+}
+
+#[test]
+fn a_door_is_the_port_its_id_names_though_a_wall_carries_that_id_too() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  door id=back side=back at=center\n",
+        "  level y=3\n",
+        "    walls id=entry mat_slot=wall height=3\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.entry to b.back path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    assert_eq!(
+        r.diagnostics
+            .iter()
+            .map(|d| d.code.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new(),
+    );
+    assert_eq!(
+        joined(src, &r),
+        [(
+            "a.entry".to_owned(),
+            span_of(src, "a.entry", 0),
+            "b.back".to_owned(),
+            span_of(src, "b.back", 0),
+            "@gravel",
+        )],
+    );
+}
+
+/// A finding's span and primary, with each note's span and message.
+type Refusal<'a> = (Span, &'a str, Vec<(Option<Span>, &'a str)>);
+
+#[test]
+fn a_port_on_a_member_that_is_no_door_or_window_is_unresolved_naming_that_member() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls id=w mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  level y=3\n",
+        "    stair id=up at=corner\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.w to b.up path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    assert_eq!(
+        refusals(&r),
+        [
+            (
+                span_of(src, "a.w", 0),
+                "port `w` of `def hut` (used by `place a`) names a `walls`, and only a door or \
+                 window is a port",
+                vec![(
+                    Some(span_of(src, "walls id=w mat_slot=wall height=3", 0)),
+                    "a walkway enters through a wall the source opened: put `id=w` on a `door` \
+                     or `window` of `def hut` instead",
+                )],
+            ),
+            (
+                span_of(src, "b.up", 0),
+                "port `up` of `def hut` (used by `place b`) names a `stair`, and only a door or \
+                 window is a port",
+                vec![(
+                    Some(span_of(src, "stair id=up at=corner", 0)),
+                    "a walkway enters through a wall the source opened: put `id=up` on a `door` \
+                     or `window` of `def hut` instead",
+                )],
+            ),
+        ],
+    );
+    assert_eq!(r.diagnostics.len(), 2, "{:?}", r.diagnostics);
+    assert!(r.connects.is_empty(), "{:?}", r.connects);
+}
+
+/// Each `E_UNRESOLVED_PORT` of `r` as its span, primary and notes.
+fn refusals(r: &Resolution) -> Vec<Refusal<'_>> {
+    unresolved_ports(r)
+        .into_iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|n| (n.span.clone(), n.message.as_str()));
+            (d.span.clone(), d.primary.as_str(), notes.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn a_port_on_a_member_that_is_no_door_or_window_under_a_nested_level_names_that_member() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  level y=3\n",
+        "    level y=1\n",
+        "      stair id=up at=corner\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.up to b.entry path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    assert_eq!(
+        refusals(&r),
+        [(
+            span_of(src, "a.up", 0),
+            "port `up` of `def hut` (used by `place a`) names a `stair`, and only a door or \
+             window is a port",
+            vec![(
+                Some(span_of(src, "stair id=up at=corner", 0)),
+                "a walkway enters through a wall the source opened: put `id=up` on a `door` or \
+                 `window` of `def hut` instead",
+            )],
+        )],
+    );
+    assert!(r.connects.is_empty(), "{:?}", r.connects);
+}
+
+#[test]
+fn a_door_under_a_nested_level_is_named_before_a_wall_carrying_its_id() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls id=p mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  level y=3\n",
+        "    level y=1\n",
+        "      door id=p side=back at=center\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.p to b.entry path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    assert_eq!(
+        refusals(&r),
+        [(
+            span_of(src, "a.p", 0),
+            "port `p` of `def hut` (used by `place a`) is declared under a `level`, a `level` \
+             inside another, which builds nothing",
+            vec![(
+                Some(span_of(src, "door id=p side=back at=center", 0)),
+                "a port is a door or window in the body of `def hut` or directly under one of its \
+                 `level`s: move the member out of the inner `level`",
+            )],
+        )],
+    );
+    assert!(r.connects.is_empty(), "{:?}", r.connects);
+}
+
+#[test]
+fn a_typo_of_an_id_only_a_member_that_is_no_door_or_window_carries_suggests_nothing() {
+    let src = concat!(
+        "theme t:\n",
+        "  slot wall -> @cobblestone\n",
+        "\n",
+        "def hut size=5x5:\n",
+        "  walls mat_slot=wall height=3\n",
+        "  door id=entry side=front at=center\n",
+        "  stair id=eave at=corner\n",
+        "\n",
+        "site s:\n",
+        "  place id=a use=hut theme=t at=origin\n",
+        "  place id=b use=hut theme=t east_of=a gap=4\n",
+        "  connect a.eav to b.entry path=@gravel\n",
+    );
+    let r = resolve(&ir(src), None);
+    assert_eq!(
+        refusals(&r),
+        [(
+            span_of(src, "a.eav", 0),
+            "port `eav` is not declared by `def hut` (used by `place a`)",
+            vec![(
+                None,
+                "add `id=eav` to a `door` or `window` of `def hut` (e.g. `door id=eav ...`)",
+            )],
+        )],
+    );
     assert!(r.connects.is_empty(), "{:?}", r.connects);
 }
 
@@ -720,6 +1073,8 @@ fn connect_ambiguous_port_emits_e_ambiguous_port() {
         "  walls mat_slot=wall height=2\n",
         "  door id=entry side=front at=center\n",
         "  window id=entry side=back y=1 offset=1 size=1x1 mat_slot=wall\n",
+        "  level y=2\n",
+        "    walls id=entry mat_slot=wall height=2\n",
         "\n",
         "site s:\n",
         "  place id=a use=cottage theme=t at=origin\n",
@@ -727,13 +1082,24 @@ fn connect_ambiguous_port_emits_e_ambiguous_port() {
         "  connect a.entry to b.entry path=@gravel\n",
     );
     let r = resolve(&ir(src), None);
-    assert!(
-        r.diagnostics
-            .iter()
-            .any(|d| d.code == DiagnosticCode::AmbiguousPort),
-        "expected E_AMBIGUOUS_PORT, got {:?}",
-        r.diagnostics,
-    );
+    let ambiguous: Vec<(Span, &str, Vec<&str>)> = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::AmbiguousPort)
+        .map(|d| {
+            let notes = d.notes.iter().map(|n| n.message.as_str()).collect();
+            (d.span.clone(), d.primary.as_str(), notes)
+        })
+        .collect();
+    let refusal = |endpoint: &str| {
+        (
+            span_of(src, endpoint, 0),
+            "port `entry` matches 2 doors or windows of `def cottage`; the reference is ambiguous",
+            vec!["rename the duplicate `id=` so each port is uniquely addressable"],
+        )
+    };
+    assert_eq!(ambiguous, [refusal("a.entry"), refusal("b.entry")]);
+    assert!(r.connects.is_empty(), "{:?}", r.connects);
 }
 
 #[test]
