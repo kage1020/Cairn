@@ -8,9 +8,9 @@
   binding without them.
 - *(core)* A `beam`, `door`, `window` or fixture whose cells leave the struct's block array gives
   the array's size in cells and asks for a move that keeps every cell inside.
-- *(core)* A `painting` whose cells leave the struct's block array gives its variant's size, how
-  many of its columns and rows leave, and the repair: a smaller `variant=`, or, where the variant
-  fits the array, a move with `offset=` and `y=` by a wall or with `at=` at a coordinate triple.
+- *(core)* A `painting` its own line puts outside the struct gives its variant's size, how many of
+  its columns and rows leave, and the repair: a smaller `variant=`, or, where the variant fits the
+  struct, a move with `offset=` and `y=` by a wall or with `at=` at a coordinate triple.
 - *(core)* A member built from its default block after its slot's own finding, or under the scope's
   `W_NO_THEME_BOUND`, draws no second finding. The `W_DEFERRED_MEMBER` that says it falls back is
   kept, for a `pressure_plate` too, where nothing else reports it: in `cairn info`, and in
