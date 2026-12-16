@@ -5,9 +5,10 @@ use std::path::Path;
 
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic};
-use cairn_lang_core::{Edition, Module, Severity, diagnose_parse_failure};
+use cairn_lang_core::{Edition, Module, Severity};
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::{Found, render_findings};
+use cairn_lang_formats::build::gate;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
 use cairn_lang_formats::build::run_level::{
     RenderedRunLevelMessage, RunLevelMessage, artifact_collision,
@@ -16,7 +17,7 @@ use cairn_lang_formats::data_version::{ResolvedTarget, resolve_target};
 use cairn_lang_formats::info::{
     FailureDocument, InfoDocument, InfoRequest, InfoSink, ReportFormat, RequestedEditions,
 };
-use cairn_lang_formats::registry::{BuiltinEditions, builtin_pack};
+use cairn_lang_formats::registry::builtin_pack;
 use serde::Serialize;
 
 /// One structure file a build writes.
@@ -220,10 +221,6 @@ pub fn targets(edition: Edition) -> Targets {
 
 /// `source` parsed, or its `E_PARSE` finding rendered.
 fn parse(source: &str, lines: &LineStarts) -> Result<Module, Box<RenderedDiagnostic>> {
-    cairn_lang_core::parse(source).map_err(|err| {
-        Box::new(
-            diagnose_parse_failure(source, lines, &err, Some(&BuiltinEditions))
-                .render(source, lines),
-        )
-    })
+    cairn_lang_core::parse(source)
+        .map_err(|err| Box::new(gate::parse_failure(source, lines, &err).render(source, lines)))
 }

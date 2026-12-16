@@ -3,8 +3,8 @@
 
 use cairn_lang_core::ast::{Item, Statement, ValueKind};
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::suggest::TokenVocabulary;
-use cairn_lang_core::{diagnose_parse_failure, parse};
+use cairn_lang_core::suggest::{NoTokens, TokenVocabulary};
+use cairn_lang_core::{Edition, diagnose_parse_failure, parse};
 
 use crate::common::Vocabulary;
 use crate::{member_args, member_refusal};
@@ -155,7 +155,7 @@ fn slot_row_refusal(id: &str, repair: &str) -> String {
 const IN_GENERAL: &str = "write a canonical token, as `@stone`";
 
 /// The `E_PARSE` a slot row binding `id` is refused with, as `vocabulary` answers it.
-fn slot_row_diagnostic(id: &str, vocabulary: Option<&dyn TokenVocabulary>) -> (String, u32) {
+fn slot_row_diagnostic(id: &str, vocabulary: &dyn TokenVocabulary) -> (String, u32) {
     let source = format!("theme t:\n  slot wall -> {id}\n");
     let err = parse(&source).expect_err("a slot row binds no block id");
     let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err, vocabulary);
@@ -163,9 +163,19 @@ fn slot_row_diagnostic(id: &str, vocabulary: Option<&dyn TokenVocabulary>) -> (S
 }
 
 #[test]
-fn a_slot_row_binding_a_block_id_is_offered_the_token_the_vocabulary_names_it_as() {
-    let vocabulary =
-        Vocabulary::of(&["oak_log", "stone"]).mapping(&[("minecraft:brick_block", "bricks")]);
+fn a_slot_row_binding_a_block_id_is_offered_the_token_each_edition_reads_it_as() {
+    let vocabulary = Vocabulary::of(&["oak_log", "snow", "stone"])
+        .reading("minecraft:stone", Edition::Java, "stone")
+        .reading(
+            "minecraft:oak_log[axis=x]",
+            Edition::Java,
+            "oak_log[axis=x]",
+        )
+        .reading("minecraft:brick_block", Edition::Bedrock, "bricks")
+        .reading("minecraft:border_block", Edition::Bedrock, "border_block")
+        .reading("minecraft:snow", Edition::Java, "snow")
+        .reading("minecraft:snow", Edition::Bedrock, "snow_block")
+        .reading("my_mod:stone", Edition::Java, "stone");
     for (id, repair) in [
         ("minecraft:stone", "write its canonical token, `@stone`"),
         (
@@ -177,9 +187,14 @@ fn a_slot_row_binding_a_block_id_is_offered_the_token_the_vocabulary_names_it_as
             "write the canonical token of the block it names, `@bricks`",
         ),
         (
-            "minecraft:brick_block[a=b]",
-            "write the canonical token of the block it names, `@bricks`",
+            "minecraft:border_block",
+            "write its canonical token, `@border_block`",
         ),
+        (
+            "minecraft:snow",
+            "write `@snow` for Java's block of that id or `@snow_block` for Bedrock's",
+        ),
+        ("minecraft:brick_block[a=b]", IN_GENERAL),
         ("minecraft:darkoak_standing_sign", IN_GENERAL),
         ("my_mod:stone", IN_GENERAL),
         ("true:stone", IN_GENERAL),
@@ -187,7 +202,7 @@ fn a_slot_row_binding_a_block_id_is_offered_the_token_the_vocabulary_names_it_as
         ("minecraft:false[a=b]", IN_GENERAL),
     ] {
         assert_eq!(
-            slot_row_diagnostic(id, Some(&vocabulary)),
+            slot_row_diagnostic(id, &vocabulary),
             (slot_row_refusal(id, repair), 16),
             "{id:?}",
         );
@@ -198,7 +213,7 @@ fn a_slot_row_binding_a_block_id_is_offered_the_token_the_vocabulary_names_it_as
 fn without_a_vocabulary_a_slot_row_binding_a_block_id_is_offered_a_canonical_token_in_general() {
     for id in ["minecraft:stone", "minecraft:oak_log[axis=x]"] {
         let expected = (slot_row_refusal(id, IN_GENERAL), 16);
-        assert_eq!(slot_row_diagnostic(id, None), expected, "{id:?}");
+        assert_eq!(slot_row_diagnostic(id, &NoTokens), expected, "{id:?}");
         let source = format!("theme t:\n  slot wall -> {id}\n");
         let err = parse(&source).expect_err("a slot row binds no block id");
         assert_eq!(

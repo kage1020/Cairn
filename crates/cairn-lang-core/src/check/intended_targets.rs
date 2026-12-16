@@ -26,7 +26,7 @@ pub fn check_with_intended_targets(
     tables: &VersionTables<'_>,
     vocabulary: &dyn TokenVocabulary,
 ) -> Vec<Diagnostic> {
-    let mut combined = super::run_passes(module, ir, edition, Some(vocabulary));
+    let mut combined = super::run_passes(module, ir, edition, vocabulary);
     for finding in intended_target_findings(module, asked, tables) {
         let at = combined.partition_point(|kept| {
             (kept.span.start, kept.span.end) <= (finding.span.start, finding.span.end)

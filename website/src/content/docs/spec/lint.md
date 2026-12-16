@@ -1031,16 +1031,24 @@ declares is named. The note reads ``did you mean `X`?``, with `X` written as the
 fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
 with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names a token
-from the built-in packs: the canonical blocks some version of the Java pack writes and the abstract
-tokens either pack's catalog maps. It names the value as a token when the value, as written or in
-lower case, is one; otherwise the member form within the cap of it when the value is a slot's and
-one is; otherwise the nearest token within the cap; and otherwise nothing, since a token that names
-no block only trades the finding for an `E_UNKNOWN_ID`. So `oak_planks` and `Oak_Planks` are
-answered with `@oak_planks`, `text_dispaly` with `text_display`, and `stne` with `@stone`. The
-nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
-`data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering derived,
-`E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
+writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names what the
+value most likely meant, read by the built-in packs of both editions whatever the target, else what
+it misspells. In order, it names the value as a token, as written or in lower case, when it is a
+canonical block some version of the Java pack writes or an abstract token either pack's catalog
+maps, so `oak_planks` and `Oak_Planks` are answered with `@oak_planks`; else the token Bedrock reads
+`minecraft:` and the value as, as it reads a slot row's block id
+([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)), so `acacia_standing_sign` is answered
+with `@acacia_sign` and `lit_furnace` with `@furnace[lit=true]`; else, for a slot's value, the
+member form within the cap of it, so `text_dispaly` is answered with `text_display`; else the
+nearest abstract token within the cap, so `floor.wood.broadleef` is answered with
+`@floor.wood.broadleaf`. No canonical block is offered by distance, since a word that names none may
+be another name for a block rather than a typo of one: the nearest blocks to `grass` and `wood` are
+`glass` and `loom`, which would build without a finding, a meaning-breaking substitution
+[Materials and Themes §7.2](/spec/materials-themes/#72-canonical-vocabulary) forbids, while an
+abstract token is a choice a theme policy may downgrade anyway. So `stne` and `grass` are answered
+with nothing. The nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`,
+are carried as `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering
+derived, `E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A

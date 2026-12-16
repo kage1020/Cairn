@@ -37,7 +37,7 @@ use crate::ast::Module;
 use crate::diagnostic::{drop_repeats_within, note_edits};
 use crate::edition::Edition;
 use crate::intent::IntentModule;
-use crate::suggest::TokenVocabulary;
+use crate::suggest::{NoTokens, TokenVocabulary};
 use crate::version::VersionOrder;
 
 /// Each edition's version table and the versions its pack builds, as a front end's packs give
@@ -55,7 +55,7 @@ pub struct VersionTables<'a> {
 /// (`spec/versioning-editions` "Java / Bedrock portability").
 #[must_use]
 pub fn check(module: &Module, ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
-    run_passes(module, ir, edition, None)
+    run_passes(module, ir, edition, &NoTokens)
 }
 
 /// [`check`], a word bound where a material token belongs answered from `vocabulary`.
@@ -63,7 +63,7 @@ fn run_passes(
     module: &Module,
     ir: &IntentModule,
     edition: Option<Edition>,
-    vocabulary: Option<&dyn TokenVocabulary>,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Vec<Diagnostic> {
     let mut sink = DiagnosticSink::new();
     cairn_version::run(module, &mut sink);

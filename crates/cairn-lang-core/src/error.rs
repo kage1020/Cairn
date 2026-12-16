@@ -269,7 +269,8 @@ pub enum ParseError {
         /// What was expected vs found.
         message: String,
     },
-    /// A slot row binding a block id, which binds a canonical token instead.
+    /// A slot row binding a block id, which binds a canonical token instead. Its message offers a
+    /// canonical token in general; [`crate::diagnose_parse_failure`] names the one a pack reads.
     #[error("{position}: {}", block_id_in_a_slot_row(id, None))]
     BlockIdInSlotRow {
         /// Where the id starts.

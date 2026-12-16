@@ -9,10 +9,11 @@ use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables,
     IdStanding, PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
 };
-use cairn_lang_core::suggest::TokenVocabulary;
+use cairn_lang_core::suggest::{IdReading, NoTokens, TokenVocabulary};
 use cairn_lang_core::{
     Diagnostic, DiagnosticCode, Edition, IntentModule, check, lower, parse, resolve,
 };
+use indexmap::IndexMap;
 
 /// The number of `.crn` files `examples/` ships, pinned so a sweep cannot pass over fewer.
 pub const SHIPPED_EXAMPLES: usize = 22;
@@ -289,8 +290,16 @@ pub struct Tables<'a> {
 }
 
 impl TokenVocabulary for Tables<'_> {
-    fn tokens(&self) -> &[String] {
-        &[]
+    fn names(&self, token: &str) -> bool {
+        NoTokens.names(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        NoTokens.abstract_tokens()
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        NoTokens.readings(id, states)
     }
 }
 
@@ -581,44 +590,59 @@ pub const MIRRORED_SERIES: &str = "mirroring a `repeat=` series is reserved for 
     extension; write `sym=false` to cut the series unmirrored, or one `window` line with \
     `sym=true` for each window of it";
 
-/// The material tokens a test's packs name, and the token each block id of another edition maps to.
+/// The material tokens a test's packs name, and what each edition reads each block id as.
 pub struct Vocabulary {
     tokens: Vec<String>,
-    mapped: Vec<(String, String)>,
+    abstract_tokens: Vec<String>,
+    readings: Vec<(String, IdReading)>,
 }
 
 impl Vocabulary {
-    /// A vocabulary naming each of `tokens`.
+    /// A vocabulary naming each of `tokens`, the dotted ones as abstract tokens.
     pub fn of(tokens: &[&str]) -> Self {
-        let mut tokens: Vec<String> = tokens.iter().map(|token| (*token).to_owned()).collect();
-        tokens.sort_unstable();
+        let tokens: Vec<String> = tokens.iter().map(|token| (*token).to_owned()).collect();
         Self {
+            abstract_tokens: tokens.iter().filter(|t| t.contains('.')).cloned().collect(),
             tokens,
-            mapped: Vec::new(),
+            readings: Vec::new(),
         }
     }
 
-    /// This vocabulary with each `(id, token)` of `mapped` read as the token `id` maps to.
+    /// This vocabulary with `edition` reading the block id `id`, written with its state literal,
+    /// as `token`.
     #[must_use]
-    pub fn mapping(mut self, mapped: &[(&str, &str)]) -> Self {
-        self.mapped.extend(
-            mapped
-                .iter()
-                .map(|(id, token)| ((*id).to_owned(), (*token).to_owned())),
-        );
+    pub fn reading(mut self, id: &str, edition: Edition, token: &str) -> Self {
+        self.readings.push((
+            id.to_owned(),
+            IdReading {
+                edition,
+                token: token.to_owned(),
+            },
+        ));
         self
     }
 }
 
 impl TokenVocabulary for Vocabulary {
-    fn tokens(&self) -> &[String] {
-        &self.tokens
+    fn names(&self, token: &str) -> bool {
+        self.tokens.iter().any(|known| known == token)
     }
 
-    fn mapped_token(&self, id: &str) -> Option<String> {
-        self.mapped
+    fn abstract_tokens(&self) -> &[String] {
+        &self.abstract_tokens
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        let written = if states.is_empty() {
+            id.to_owned()
+        } else {
+            let pairs: Vec<String> = states.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{id}[{}]", pairs.join(","))
+        };
+        self.readings
             .iter()
-            .find(|(mapped, _)| mapped == id)
-            .map(|(_, token)| token.clone())
+            .filter(|(of, _)| *of == written)
+            .map(|(_, reading)| reading.clone())
+            .collect()
     }
 }

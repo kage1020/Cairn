@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::{Diagnostic, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::intent::{DefIr, IntentModule, ThemeIr};
-use crate::suggest::TokenVocabulary;
+use crate::suggest::{NoTokens, TokenVocabulary};
 
 use super::binding::{SelectorMatch, ThemeBinding};
 use super::body_place::resolve_body_places;
@@ -29,18 +29,18 @@ use super::theme_reference::{
 /// INVARIANT(upstream-diagnosed): `check::duplicate` reports the others.
 #[must_use]
 pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
-    resolve_branch(ir.branch_for(edition).as_ref(), edition, None)
+    resolve_branch(ir.branch_for(edition).as_ref(), edition, &NoTokens)
 }
 
-/// [`resolve`], answering a word bound where a material token belongs with the token of
-/// `vocabulary` it most likely means.
+/// [`resolve`], a word bound where a material token belongs answered from `vocabulary` as well as
+/// from the member forms and abstract tokens it may misspell.
 #[must_use]
 pub fn resolve_suggesting(
     ir: &IntentModule,
     edition: Option<Edition>,
     vocabulary: &dyn TokenVocabulary,
 ) -> Resolution {
-    resolve_branch(ir.branch_for(edition).as_ref(), edition, Some(vocabulary))
+    resolve_branch(ir.branch_for(edition).as_ref(), edition, vocabulary)
 }
 
 /// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
@@ -49,7 +49,7 @@ pub fn resolve_suggesting(
 pub(crate) fn resolver_findings(
     ir: &IntentModule,
     edition: Option<Edition>,
-    vocabulary: Option<&dyn TokenVocabulary>,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Vec<Diagnostic> {
     if edition.is_some() || !ir.has_edition_guards() {
         return resolve_branch(ir.branch_for(edition).as_ref(), edition, vocabulary).diagnostics;
@@ -71,7 +71,7 @@ pub(crate) fn resolver_findings(
 fn resolve_branch(
     ir: &IntentModule,
     edition: Option<Edition>,
-    vocabulary: Option<&dyn TokenVocabulary>,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Resolution {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut themes: IndexMap<String, ThemeBinding> = IndexMap::new();

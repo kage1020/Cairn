@@ -3,6 +3,7 @@
 
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::error::{LexError, ParseError};
+use cairn_lang_core::suggest::NoTokens;
 use cairn_lang_core::{Diagnostic, Severity, diagnose_parse_failure, parse};
 
 /// One source per shape a parse can fail in, with the variant it must produce.
@@ -84,7 +85,12 @@ fn refusal(source: &str) -> ParseError {
 }
 
 fn diagnose(source: &str) -> Diagnostic {
-    diagnose_parse_failure(source, &LineStarts::new(source), &refusal(source), None)
+    diagnose_parse_failure(
+        source,
+        &LineStarts::new(source),
+        &refusal(source),
+        &NoTokens,
+    )
 }
 
 #[test]
@@ -124,7 +130,8 @@ fn the_refusals_cover_the_shapes_they_claim() {
 fn the_span_starts_where_the_error_does_and_stays_on_its_line() {
     for (name, source) in rows() {
         let err = refusal(&source);
-        let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err, None);
+        let diagnostic =
+            diagnose_parse_failure(&source, &LineStarts::new(&source), &err, &NoTokens);
         let lines = LineStarts::new(&source);
         assert_eq!(
             lines.position(&source, diagnostic.span.start),
@@ -150,7 +157,8 @@ fn the_span_starts_where_the_error_does_and_stays_on_its_line() {
 fn the_message_is_the_error_without_its_position() {
     for (name, source) in rows() {
         let err = refusal(&source);
-        let diagnostic = diagnose_parse_failure(&source, &LineStarts::new(&source), &err, None);
+        let diagnostic =
+            diagnose_parse_failure(&source, &LineStarts::new(&source), &err, &NoTokens);
         assert_eq!(
             diagnostic.primary,
             err.user_message(),

@@ -15,6 +15,7 @@ use crate::lex::{Lexed, Token, TokenKind, lex, lex_deferring};
 use crate::lines::LineStarts;
 use crate::logic_library::{CallSignature, LogicPrimitive, Notation, StageCount, infix_rank_above};
 use crate::prose::{and_list, or_list};
+use crate::state_literal::split_folded;
 use crate::suggest::{TokenVocabulary, did_you_mean, nearest_match};
 use crate::version::parse_requirement;
 use indexmap::IndexSet;
@@ -316,13 +317,13 @@ fn is_ident_in(kind: Option<&TokenKind>, names: &[&str]) -> bool {
 
 /// Render a parse failure as an `E_PARSE` [`Diagnostic`] running to the end of its line, with a
 /// note when the `@cairn` header names a version later than this build, and a block id a slot row
-/// binds answered with its token where `vocabulary` names it.
+/// binds answered with the token each edition's pack in `vocabulary` reads it as.
 #[must_use]
 pub fn diagnose_parse_failure(
     source: &str,
     lines: &LineStarts,
     err: &ParseError,
-    vocabulary: Option<&dyn TokenVocabulary>,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Diagnostic {
     let start = lines.offset_of(source, err.position());
     let end = lines.line_end(source, start).max(start);
@@ -331,12 +332,9 @@ pub fn diagnose_parse_failure(
         span: start..end,
         // Not `to_string`, which prefixes the position the renderer already prints.
         primary: match err {
-            ParseError::BlockIdInSlotRow { id, .. } => block_id_in_a_slot_row(
-                id,
-                vocabulary
-                    .and_then(|vocabulary| slot_row_repair(id, vocabulary))
-                    .as_deref(),
-            ),
+            ParseError::BlockIdInSlotRow { id, .. } => {
+                block_id_in_a_slot_row(id, slot_row_repair(id, vocabulary).as_deref())
+            }
             _ => err.user_message(),
         },
         notes: future_version_note(source, lines.line_starts())
@@ -346,18 +344,28 @@ pub fn diagnose_parse_failure(
     }
 }
 
-/// Which token a slot row binding the block id `id` is told to write: the path `vocabulary` names
-/// as a canonical token, with the state literal, else the one it maps the id onto.
+/// Which token a slot row binding the `minecraft:` block id `id` is told to write: the one each
+/// edition that reads the id reads it as, or both where Java and Bedrock read different blocks.
 fn slot_row_repair(id: &str, vocabulary: &dyn TokenVocabulary) -> Option<String> {
-    let bare = id.split_once('[').map_or(id, |(bare, _)| bare);
-    match bare.strip_prefix("minecraft:") {
-        Some(path) if vocabulary.names(path) => {
-            let token = &id["minecraft:".len()..];
-            Some(format!("write its canonical token, `@{token}`"))
+    let (bare, mut states) = split_folded(id);
+    states.sort_unstable_keys();
+    let path = bare.strip_prefix("minecraft:")?;
+    match vocabulary.readings(bare, &states).as_slice() {
+        [] => None,
+        [only] if only.token.split('[').next() == Some(path) => {
+            Some(format!("write its canonical token, `@{}`", only.token))
         }
-        _ => vocabulary
-            .mapped_token(bare)
-            .map(|token| format!("write the canonical token of the block it names, `@{token}`")),
+        [only] => Some(format!(
+            "write the canonical token of the block it names, `@{}`",
+            only.token
+        )),
+        [java, bedrock, ..] => Some(format!(
+            "write `@{}` for {}'s block of that id or `@{}` for {}'s",
+            java.token,
+            java.edition.title(),
+            bedrock.token,
+            bedrock.edition.title()
+        )),
     }
 }
 

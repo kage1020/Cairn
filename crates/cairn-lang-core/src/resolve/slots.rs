@@ -11,7 +11,8 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
 use crate::prose::{and_list, selector_text};
 use crate::suggest::{
-    TokenVocabulary, did_you_mean, did_you_mean_note, named_token, nearest_match, nearest_token,
+    TokenVocabulary, did_you_mean, did_you_mean_note, meant_token, nearest_abstract_token,
+    nearest_match,
 };
 
 use super::binding::{
@@ -142,7 +143,7 @@ fn suggested_slot(
 /// shadowed ones included; a key its keyword does not bind is `check::arguments`' to report.
 pub(super) fn check_slot_targets(
     themes: &[ThemeBinding],
-    vocabulary: Option<&dyn TokenVocabulary>,
+    vocabulary: &dyn TokenVocabulary,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for theme in themes {
@@ -204,24 +205,22 @@ pub(super) fn check_slot_targets(
 }
 
 /// What a bare word or dotted name written where a material token belongs most likely meant: the
-/// token `vocabulary` names it as, else the nearest of `forms`, the member forms that value may
-/// take, else the nearest token of `vocabulary`; `None` for a value of another kind.
+/// token `vocabulary` means by it, else the nearest of `forms`, the member forms that value may
+/// take, else the nearest abstract token; `None` for a word near none of them, or a value of
+/// another kind.
 fn meant_value<'a>(
     value: &Value,
     forms: impl IntoIterator<Item = &'a str>,
-    vocabulary: Option<&dyn TokenVocabulary>,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Option<String> {
     let word = match &value.kind {
         ValueKind::Ident(word) => word.clone(),
         ValueKind::DotRef(dotted) => dotted.to_string(),
         _ => return None,
     };
-    if let Some(token) = vocabulary.and_then(|vocabulary| named_token(&word, vocabulary)) {
-        return Some(token);
-    }
-    nearest_match(&word, forms)
-        .map(str::to_owned)
-        .or_else(|| nearest_token(&word, vocabulary?))
+    meant_token(&word, vocabulary)
+        .or_else(|| nearest_match(&word, forms).map(str::to_owned))
+        .or_else(|| nearest_abstract_token(&word, vocabulary))
 }
 
 /// The `E_UNKNOWN_SLOT_TARGET` on `value`, which `primary` says binds no material token, `meant`

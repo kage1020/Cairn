@@ -12,18 +12,18 @@ use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic};
 use cairn_lang_core::lock::{LockReading, UnreadableKind};
 use cairn_lang_core::resolve::{VersionAxes, compute_axes, resolve};
-use cairn_lang_core::{Edition, Severity, diagnose_parse_failure, lower, parse};
+use cairn_lang_core::{Edition, Severity, lower, parse};
 use serde::Serialize;
 
 use crate::build::finding::{Finding, Found};
-use crate::build::gate::build_diagnostics;
+use crate::build::gate::{build_diagnostics, parse_failure};
 use crate::build::run_level::RunLevelMessage;
 use crate::file_identity::{Reach, Unidentified};
 use crate::lock_path::{
     LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_path_refusal,
     suggested_lock_path,
 };
-use crate::registry::{BuiltinEditions, builtin_pack};
+use crate::registry::builtin_pack;
 use crate::write_path::{Reached, WritePath};
 
 pub use requested::{EditionsRefused, RequestedEditions, requested_editions};
@@ -194,14 +194,8 @@ impl FailureDocument {
 pub fn info(request: &InfoRequest<'_>, sink: &mut dyn InfoSink) -> Result<InfoDocument, Refusal> {
     let source = request.source;
     let lines = LineStarts::new(source);
-    let module = parse(source).map_err(|err| {
-        Refusal::findings(vec![Found::Core(diagnose_parse_failure(
-            source,
-            &lines,
-            &err,
-            Some(&BuiltinEditions),
-        ))])
-    })?;
+    let module = parse(source)
+        .map_err(|err| Refusal::findings(vec![Found::Core(parse_failure(source, &lines, &err))]))?;
     let ir = lower(&module);
     let asked = request.editions.as_slice();
 

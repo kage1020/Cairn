@@ -2,6 +2,7 @@
 //! constraint catalog checked against a pair of them.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -17,7 +18,7 @@ use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
     SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
 };
-use cairn_lang_core::suggest::{TokenVocabulary, nearest_match};
+use cairn_lang_core::suggest::{IdReading, TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -1794,20 +1795,27 @@ pub fn builtin_view(edition: Edition, pinned: Option<&str>) -> PackView<'_> {
 pub struct BuiltinEditions;
 
 impl TokenVocabulary for BuiltinEditions {
-    fn tokens(&self) -> &[String] {
+    fn names(&self, token: &str) -> bool {
+        static NAMED: OnceLock<HashSet<String>> = OnceLock::new();
+        NAMED
+            .get_or_init(|| {
+                let blocks = builtin_pack(Edition::Java).blocks();
+                blocks
+                    .declared_ids()
+                    .filter_map(|id| id.strip_prefix("minecraft:"))
+                    .map(str::to_owned)
+                    .chain(self.abstract_tokens().iter().cloned())
+                    .collect()
+            })
+            .contains(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
         static TOKENS: OnceLock<Vec<String>> = OnceLock::new();
         TOKENS.get_or_init(|| {
-            let blocks = builtin_pack(Edition::Java).blocks();
-            let canonical = blocks
-                .versions()
-                .filter_map(|version| blocks.ids_for(version))
-                .flatten()
-                .filter_map(|id| id.strip_prefix("minecraft:"));
-            let abstract_tokens = [Edition::Java, Edition::Bedrock]
+            let mut tokens: Vec<String> = [Edition::Java, Edition::Bedrock]
                 .into_iter()
-                .flat_map(|edition| builtin_pack(edition).materials().tokens());
-            let mut tokens: Vec<String> = canonical
-                .chain(abstract_tokens)
+                .flat_map(|edition| builtin_pack(edition).materials().tokens())
                 .map(str::to_owned)
                 .collect();
             tokens.sort_unstable();
@@ -1816,18 +1824,67 @@ impl TokenVocabulary for BuiltinEditions {
         })
     }
 
-    fn mapped_token(&self, id: &str) -> Option<String> {
-        let states = builtin_pack(Edition::Bedrock).states()?;
-        let versions: Vec<&str> = states.versions().collect();
-        let java = versions.iter().rev().find_map(|version| {
-            let java = states.at(version)?.java_ids(id, &IndexMap::new());
-            (!java.is_empty()).then_some(java)
-        })?;
-        match java.as_slice() {
-            [one] => one.strip_prefix("minecraft:").map(str::to_owned),
-            _ => None,
-        }
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        let Some(path) = id.strip_prefix("minecraft:") else {
+            return Vec::new();
+        };
+        let java = java_takes(id, states).then(|| token_text(path, states));
+        let bedrock = bedrock_reading(id, path, states).filter(|read| java.as_ref() != Some(read));
+        [(Edition::Java, java), (Edition::Bedrock, bedrock)]
+            .into_iter()
+            .filter_map(|(edition, token)| token.map(|token| IdReading { edition, token }))
+            .collect()
     }
+}
+
+/// Whether some version of the built-in Java pack declares `id` with every pair of `states`.
+fn java_takes(id: &str, states: &IndexMap<String, String>) -> bool {
+    let blocks = builtin_pack(Edition::Java).blocks();
+    blocks.versions().any(|version| {
+        blocks
+            .ids_for(version)
+            .is_some_and(|ids| ids.binary_search_by(|known| known.as_str().cmp(id)).is_ok())
+            && states.iter().all(|(key, value)| {
+                blocks
+                    .states_of(version, id)
+                    .and_then(|declared| declared.domain(key))
+                    .is_some_and(|domain| domain.iter().any(|held| held.to_string() == *value))
+            })
+    })
+}
+
+/// The token the built-in Bedrock pack reads `id` with `states` as: the one Java block its newest
+/// state map that maps `id` reads it as, else, with no states, `id` itself where some version
+/// declares it.
+fn bedrock_reading(id: &str, path: &str, states: &IndexMap<String, String>) -> Option<String> {
+    let pack = builtin_pack(Edition::Bedrock);
+    let mapped = pack.states().and_then(|maps| {
+        let versions: Vec<&str> = maps.versions().collect();
+        versions.iter().rev().find_map(|version| {
+            let at = maps.at(version)?;
+            (!at.java_ids(id, &IndexMap::new()).is_empty()).then(|| at.token_states(id, states))
+        })
+    });
+    match mapped.as_deref() {
+        Some([one]) => {
+            let path = one.id.strip_prefix("minecraft:")?;
+            Some(token_text(path, &one.properties))
+        }
+        _ => (states.is_empty() && pack.blocks().declared_by_some_version(id) == Some(true))
+            .then(|| path.to_owned()),
+    }
+}
+
+/// `path` written as a token with `states` as its state literal, without the `@`.
+fn token_text(path: &str, states: &IndexMap<String, String>) -> String {
+    if states.is_empty() {
+        return path.to_owned();
+    }
+    let pairs: Vec<String> = states
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    format!("{path}[{}]", pairs.join(","))
 }
 
 impl EditionTables for BuiltinEditions {

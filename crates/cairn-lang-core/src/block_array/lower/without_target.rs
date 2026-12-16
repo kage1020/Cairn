@@ -8,6 +8,7 @@ use crate::edition::Edition;
 use crate::error::Span;
 use crate::intent::IntentModule;
 use crate::resolve::{Resolution, resolve_suggesting, resolver_findings};
+use crate::suggest::NoTokens;
 
 use crate::block_array::PALETTE_CAPACITY;
 use crate::block_array::material::{EditionTables, NoTarget};
@@ -42,7 +43,7 @@ pub fn findings_without_target(
     }
     let unpinned = edition
         .is_none()
-        .then(|| slot_refusal_spans(resolver_findings(intent, None, None)));
+        .then(|| slot_refusal_spans(resolver_findings(intent, None, &NoTokens)));
     let lowerings: Vec<(Resolution, Vec<Diagnostic>)> = shared
         .into_iter()
         .map(|(editions, resolution)| {
