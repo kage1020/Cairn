@@ -539,7 +539,7 @@ fn a_chunk_with_no_chunk_written_west_of_it_is_placed_north_of_the_nearest_south
 #[test]
 fn a_chunk_no_chunk_written_in_its_row_or_column_reaches_from_the_origin_is_refused() {
     let dims = Dims { x: 97, y: 1, z: 97 };
-    let names = |chunks: &[&str]| -> Vec<String> {
+    let names = |chunks: &[&str]| -> Box<[String]> {
         chunks.iter().map(|chunk| format!("big_{chunk}")).collect()
     };
     let corners = unit(

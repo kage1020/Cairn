@@ -319,12 +319,12 @@ pub enum TransliterateError {
         /// The unit's name.
         unit: String,
         /// The chunks left out.
-        air: Vec<String>,
+        air: Box<[String]>,
         /// The chunk at `at=origin`.
         origin: String,
         /// Each other chunk with no chunk written west of it in its row or south of it in its
         /// column.
-        unplaced: Vec<String>,
+        unplaced: Box<[String]>,
     },
     /// The written source does not build the bodies it writes, a fault of the writer.
     Miswritten {
