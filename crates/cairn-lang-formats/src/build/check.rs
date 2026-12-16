@@ -49,16 +49,15 @@ pub fn check_source(
             .map(Found::Core)
             .collect();
     // A member that failed to lower is not there for the circuit to wire.
-    let built = (!findings.iter().any(|d| d.severity() == Severity::Error))
-        .then(|| EditionCircuits::build(&ir, edition, target, circuits));
-    if let Some(built) = &built {
+    if !findings.iter().any(|d| d.severity() == Severity::Error) {
+        let built = EditionCircuits::build(&ir, edition, target, circuits);
         findings.extend(built.reported(&ir).into_iter().map(Found::Circuit));
-        if edition.is_none() {
+        if let Some(every) = built.every_edition() {
             let refused = refused_by_every_edition(
                 module,
                 &ir,
                 findings.iter().map(Found::severity),
-                built,
+                every,
                 raised,
             );
             findings.extend(refused);

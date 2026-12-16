@@ -88,8 +88,7 @@ pub fn check_circuits(
     EditionCircuits::build(ir, edition, target, stage).reported(ir)
 }
 
-/// What building each struct's circuit finds for each edition a check weighs, kept so that the
-/// findings it reports and each edition's own errors are read from one build.
+/// The findings of building each struct's circuit for each edition a check weighs.
 #[derive(Debug, Clone)]
 pub struct EditionCircuits {
     /// Each weighed edition.
@@ -99,8 +98,8 @@ pub struct EditionCircuits {
 }
 
 impl EditionCircuits {
-    /// Each struct's circuit built as far as `stage` goes for `edition`, or for each edition
-    /// without one, at the version `target` pins when that edition ships it.
+    /// The findings of building each struct's circuit as far as `stage` goes: for `edition` at the
+    /// version `target` pins when it ships it, or for each edition at no version without one.
     #[must_use]
     pub fn build(
         ir: &IntentModule,
@@ -136,15 +135,41 @@ impl EditionCircuits {
         kept_findings(&self.runs, |run, finding| finding.touches(&own_lines[run]))
     }
 
-    /// Each distinct finding of `edition`'s build, as a check pinned to it with no version reports
-    /// them when these builds pin none, or `None` when `edition` was not weighed.
+    /// These builds read one edition at a time, or `None` when they weighed one edition alone.
     #[must_use]
-    pub fn of(&self, edition: Edition) -> Option<Vec<CircuitDiagnostic>> {
-        let run = self
-            .editions
-            .iter()
-            .position(|&weighed| weighed == edition)?;
-        Some(kept_findings(&self.runs[run..=run], |_, _| true))
+    pub fn every_edition(&self) -> Option<EveryEdition<'_>> {
+        let run = |edition: Edition| {
+            self.editions
+                .iter()
+                .position(|&weighed| weighed == edition)
+                .map(|at| &self.runs[at])
+        };
+        Some(EveryEdition {
+            java: run(Edition::Java)?,
+            bedrock: run(Edition::Bedrock)?,
+        })
+    }
+}
+
+/// The findings of building each struct's circuit for every edition at no version.
+#[derive(Debug, Clone, Copy)]
+pub struct EveryEdition<'a> {
+    /// The findings of Java's build.
+    java: &'a Vec<CircuitDiagnostic>,
+    /// The findings of Bedrock's build.
+    bedrock: &'a Vec<CircuitDiagnostic>,
+}
+
+impl EveryEdition<'_> {
+    /// Each distinct finding of `edition`'s build, as a check pinned to it with no version reports
+    /// them.
+    #[must_use]
+    pub fn of(self, edition: Edition) -> Vec<CircuitDiagnostic> {
+        let run = match edition {
+            Edition::Java => self.java,
+            Edition::Bedrock => self.bedrock,
+        };
+        kept_findings(std::slice::from_ref(run), |_, _| true)
     }
 }
 
@@ -180,3 +205,6 @@ fn kept_findings(
 pub(crate) fn same_place(a: &CircuitDiagnostic, b: &CircuitDiagnostic) -> bool {
     a.code == b.code && a.span == b.span
 }
+
+#[cfg(test)]
+mod tests;
