@@ -356,7 +356,12 @@ other error is reported but every edition raises one, as when each variant lacks
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
 them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
 against the logical theme, and its fix names the variant each edition's build binds, since adding
-the slot to only one of them leaves the other edition's build refusing it.
+the slot to only one of them leaves the other edition's build refusing it. For the same reason its
+nearest-match suggestion offers only a slot the variant of some edition declares, not one only the
+logical theme beside its variants does, and of slots equally near prefers one the variant of every
+edition declares. When the slot it offers is one only some of those variants declare, the note names
+them and the variants it still needs adding to:
+``did you mean `glow`? (`shop_bedrock` declares it, so add it to `shop_java` too)``.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -1017,11 +1022,14 @@ port reference, an abstract token, the side in the `at=` of a `pressure_plate`, 
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
 and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
 edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
-one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
-as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
-`axis=x` for a state). An `X` holding a backtick is in double quotes in its place, and one holding
-a double quote as well is fenced, as Markdown fences a code span, by runs of backticks one longer
-than the longest it holds, with a space inside each when it starts or ends with a backtick.
+one in the namespace the line wrote is named. Under the edition-variant softening of
+[Materials and targets](#materials-and-targets), a `mat_slot=` name is offered only from the slots
+the variant of some edition declares, and of two equally near, one the variant of every edition
+declares is named. The note reads ``did you mean `X`?``, with `X` written as the line would be
+(`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state). An
+`X` holding a backtick is in double quotes in its place, and one holding a double quote as well is
+fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
+with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
 writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names the member
 form within the cap of it when the value is a slot's and one is, and otherwise the value written as
