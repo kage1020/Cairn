@@ -84,6 +84,23 @@ fn duplicate_id_in_same_body_scope() {
 }
 
 #[test]
+fn a_duplicate_id_holding_a_format_character_is_quoted_as_its_escape() {
+    let src = "struct s size=3x3\n  door id=\"ev\u{202e}il\"\n  door id=\"ev\u{202e}il\"\n";
+    let diags = diagnose(src);
+    assert_eq!(
+        diags
+            .iter()
+            .map(|d| (d.code, slice(src, d), d.primary.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticCode::DuplicateId,
+            "id=\"ev\u{202e}il\"",
+            "`id=ev\\u{202e}il` is declared more than once in this scope",
+        )],
+    );
+}
+
+#[test]
 fn id_in_nested_scope_does_not_clash_with_outer() {
     let src = "struct s size=3x3\n  door id=front\n  level y=0\n    door id=front\n";
     let diags = diagnose(src);
@@ -1244,7 +1261,9 @@ mod selector {
             "  window[class=small] -> frame=@spruce_wood\n  \
          window[class=small] -> frame=@dark_oak_wood\n  \
          window[side=front,y=2] -> frame=@birch_wood\n  \
-         window[side=front,y=2] -> frame=@oak_wood\n",
+         window[side=front,y=2] -> frame=@oak_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@acacia_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@jungle_wood\n",
         );
         let rendered: Vec<String> = of_code(&src, DiagnosticCode::DuplicateSelector)
             .iter()
@@ -1257,7 +1276,14 @@ mod selector {
                     .to_owned()
             })
             .collect();
-        assert_eq!(rendered, ["window[class=small]", "window[side=front,y=2]"]);
+        assert_eq!(
+            rendered,
+            [
+                "window[class=small]",
+                "window[side=front,y=2]",
+                "window[class=large,side=front,class=small]",
+            ]
+        );
     }
 
     /// Not even a byte-identical row: such a value matches no member.

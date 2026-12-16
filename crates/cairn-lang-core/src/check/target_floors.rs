@@ -44,15 +44,29 @@ pub fn weigh_target(
     let key = order
         .key_of(target)
         .unwrap_or_else(|| panic!("`{target}` is not a row of {edition}'s version table"));
-    let floor = floors
+    let below = floors
         .iter()
         .find(|floor| order.verdict(&floor.version, key) == FloorVerdict::Below)?;
     let targetable = (tables.targetable_of)(edition);
     let valid = versions_satisfying(&order, floors, &targetable);
-    let offer = if valid.is_empty() {
-        edition_meeting(other_floors, edition.other(), tables)
+    let (floor, offer) = if valid.is_empty() {
+        // Lowering a floor some target meets would leave the build refused all the same.
+        // INVARIANT(structural): the floors are lower bounds on one order, so the highest is above
+        // `target` and every target, or the newest target would meet them all.
+        let blocking = floors
+            .iter()
+            .find(|floor| {
+                order.verdict(&floor.version, key) == FloorVerdict::Below
+                    && versions_satisfying(&order, std::slice::from_ref(*floor), &targetable)
+                        .is_empty()
+            })
+            .expect("with no valid target, the highest floor is above the target and every target");
+        (
+            blocking,
+            edition_meeting(other_floors, edition.other(), tables),
+        )
     } else {
-        None
+        (below, None)
     };
     Some(version_cap(
         floor,

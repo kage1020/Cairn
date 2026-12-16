@@ -784,6 +784,58 @@ place id=b use=hut theme=beta east_of=a gap=4\n";
     }
 
     #[test]
+    fn two_sibling_variant_themes_leaving_one_walls_unbuilt_report_both() {
+        const VARIANTS: &str = "theme alpha_java:\n  \
+slot floor -> @cobblestone\n\n\
+theme alpha_bedrock:\n  \
+slot floor -> @cobblestone\n  \
+slot wall -> @cobblestone\n\n\
+theme beta_java:\n  \
+slot floor -> @cobblestone\n\n\
+theme beta_bedrock:\n  \
+slot floor -> @cobblestone\n  \
+slot wall -> @cobblestone\n\n\
+def hut size=9x7:\n  \
+floor mat_slot=floor\n  \
+walls mat_slot=wall height=3\n\n\
+site s:\n  \
+place id=a use=hut theme=alpha at=origin\n  \
+place id=b use=hut theme=beta east_of=a gap=4\n";
+
+        let walls = VARIANTS
+            .find("walls mat_slot=wall height=3")
+            .expect("the def's walls line");
+        let unbuilt = |theme: &str| {
+            format!(
+                "`mat_slot=wall` did not resolve to a block id under theme `{theme}`; the walls \
+                 are not built and take up no rows, so a door or window cut into them, or a beam \
+                 laid on them, is deferred"
+            )
+        };
+        let out = lowered(VARIANTS);
+        let found: Vec<(DiagnosticCode, usize, &str)> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.span.start, d.primary.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    DiagnosticCode::DeferredMember,
+                    walls,
+                    unbuilt("alpha_java").as_str()
+                ),
+                (
+                    DiagnosticCode::DeferredMember,
+                    walls,
+                    unbuilt("beta_java").as_str()
+                ),
+            ],
+        );
+    }
+
+    #[test]
     fn two_phase_conflicts_differing_only_in_a_note_both_survive() {
         let found = of_code(
             "theme t:\n  \
