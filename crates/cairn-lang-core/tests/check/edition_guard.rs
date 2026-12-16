@@ -2,9 +2,8 @@
 //! semantic layer is edition-neutral, and `E_NBT_OUTSIDE_EDITION_GUARD`: an `nbt={...}` compound
 //! stands under one (`spec/versioning-editions` "An `@edition` guard holds the escape hatch").
 
-use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::check::check;
-use cairn_lang_core::{DiagnosticCode, Edition, lower, parse, resolve};
+use cairn_lang_core::{DiagnosticCode, Edition, lower, parse};
 
 use crate::common::{diagnose, notes, slice};
 
@@ -706,7 +705,7 @@ fn an_unguarded_id_clashes_with_the_line_under_each_guard_wherever_it_stands() {
 }
 
 #[test]
-fn one_id_under_two_guards_is_one_port_to_each_edition() {
+fn a_raw_member_under_an_edition_guard_is_no_port() {
     let src = "theme t:\n  slot wall -> @cobblestone\n\n\
                def cottage size=3x3:\n  walls mat_slot=wall height=2\n  \
                door id=entry side=front at=center\n  \
@@ -717,31 +716,29 @@ fn one_id_under_two_guards_is_one_port_to_each_edition() {
                connect a.p to b.entry path=@gravel\n";
     let module = parse(src).expect("parses");
     let ir = lower(&module);
-    for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
-        let found: Vec<(&str, &str)> = check(&module, &ir, edition)
-            .iter()
-            .map(|d| (d.code.as_str(), slice(src, d)))
-            .collect();
-        assert_eq!(found, [], "{edition:?}");
-    }
-    // Lowering reads the same branch: its note names the edition's own `p`.
-    for (edition, line) in [
-        (Edition::Java, "raw_block id=p mat=minecraft:stone at=1,0,1"),
-        (
-            Edition::Bedrock,
-            "raw_block id=p mat=minecraft:stone at=0,0,0",
-        ),
+    let java = "raw_block id=p mat=minecraft:stone at=1,0,1";
+    let bedrock = "raw_block id=p mat=minecraft:stone at=0,0,0";
+    for (edition, lines) in [
+        (None, vec![java, bedrock]),
+        (Some(Edition::Java), vec![java]),
+        (Some(Edition::Bedrock), vec![bedrock]),
     ] {
-        let built = lower_to_block_array(&ir, &resolve(&ir, Some(edition)), None);
-        let noted: Vec<(&str, Vec<&str>)> = built
-            .diagnostics
+        let found: Vec<(&str, &str, Vec<&str>)> = check(&module, &ir, edition)
             .iter()
             .map(|d| {
                 let at = d.notes.iter().filter_map(|n| n.span.clone());
-                (d.code.as_str(), at.map(|span| &src[span]).collect())
+                (
+                    d.code.as_str(),
+                    slice(src, d),
+                    at.map(|span| &src[span]).collect(),
+                )
             })
             .collect();
-        assert_eq!(noted, [("W_DEFERRED_MEMBER", vec![line])], "{edition:?}");
+        let expected: Vec<(&str, &str, Vec<&str>)> = lines
+            .into_iter()
+            .map(|line| ("E_UNRESOLVED_PORT", "a.p", vec![line]))
+            .collect();
+        assert_eq!(found, expected, "{edition:?}");
     }
 }
 
