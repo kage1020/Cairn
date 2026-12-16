@@ -519,16 +519,17 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
   along `x` and `z`. A chunk that holds no block other than `minecraft:air` is not written, as such
-  a body is not, and is reported lost ([§12.4](#124-import-stamping-and-pitfalls)). The `site`
-  places each other chunk where it stood beside the rest, under a `theme imported` that binds
-  nothing, since a `place` names a theme and no raw member reads one: `east_of=` the nearest chunk
-  written west of it in its row, else `north_of=` the nearest written south of it in its column,
-  with the `gap=` of the cells between, `0` where the two touch, and the one with neither at
-  `at=origin`. When every chunk of the west column or of the north row is left out, the site's
-  lowest corner is not the file's, and a diff against the file ([§12.2.1](#1221-diffing-a-lift)),
-  which lays a site from its lowest corner, compares the two that far apart. When more than one
-  chunk has neither, no `site` stands every chunk where it stood, and the import is refused,
-  naming the chunk at `at=origin` and one no row places
+  a body is not, and is reported lost ([§12.4](#124-import-stamping-and-pitfalls)). Each chunk
+  written in the westmost column of those written reaches west over the air before it to the body's
+  west face, and each in the northmost row of them north to its north face, so the `site`'s lowest
+  corner is the file's, from which a diff lays it ([§12.2.1](#1221-diffing-a-lift)); a chunk of air
+  alone that one reaches over is not reported lost. The `site` places each chunk written where it
+  stood beside the rest, under a `theme imported` that binds nothing, since a `place` names a theme
+  and no raw member reads one: `east_of=` the nearest chunk written west of it in its row of chunks,
+  else `north_of=` the nearest written south of it in its column, with the `gap=` of the cells
+  between, `0` where the two touch, and the one with neither at `at=origin`. When more than one
+  chunk has neither, no `site` stands every chunk where it stood, and the import is refused, naming
+  the chunk at `at=origin`, each chunk no `place` row places, and the chunks left out
   ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Each chunk can be
   lifted alone ([§12.4](#124-import-stamping-and-pitfalls)).
 
@@ -580,8 +581,8 @@ that the source does not carry, by the body it is in:
   empty space, which is not written, reported in place of its structure voids and the water over
   them ([§12.3.1](#1231-what-an-import-writes));
 - the chunks of a body that hold no block other than `minecraft:air`, which are not written,
-  reported in one line naming each after the body's other losses
-  ([§12.3.1](#1231-what-an-import-writes));
+  reported in one line naming each after the body's other losses, in place of their structure voids
+  and the water over them ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block with no canonical state, written by its id alone and built with its block's
   default states, and why it has none ([§12.3.1](#1231-what-an-import-writes)); water at a block
   that cannot hold it as `waterlogged`, which is not written; water over a structure void, which the

@@ -798,18 +798,21 @@ fn a_block_written_alike_in_water_and_out_of_it_takes_one_palette_slot() {
     assert_eq!(kinds, [LossKind::Intent, LossKind::Dried]);
 }
 
+/// A 97-block row named `name` of stone at either end and air between, at 1.21.60.
+fn gapped_row(name: &str) -> Compound {
+    let mut cells = vec!["."; 97];
+    cells[0] = "minecraft:stone";
+    cells[96] = "minecraft:stone";
+    root(&array(name, Dims { x: 97, y: 1, z: 1 }, &cells), "1.21.60")
+}
+
 #[test]
 fn a_chunk_of_air_reports_itself_unwritten_after_its_bodys_position_data_and_the_rest_builds() {
-    let mut cells = vec!["."; 49];
-    cells[48] = "minecraft:stone";
-    let mut root = root(
-        &array("edge", Dims { x: 49, y: 1, z: 1 }, &cells),
-        "1.21.60",
-    );
+    let mut root = gapped_row("edge");
     let mut ticks = Compound::new();
     ticks.insert("tick_queue_data", Tag::List(List::of_compounds(Vec::new())));
     let mut data = Compound::new();
-    data.insert("48", Tag::Compound(ticks));
+    data.insert("96", Tag::Compound(ticks));
     default_palette(&mut root).insert("block_position_data", Tag::Compound(data));
     let import = imported(&root, "edge.mcstructure");
     assert_eq!(
@@ -824,7 +827,7 @@ fn a_chunk_of_air_reports_itself_unwritten_after_its_bodys_position_data_and_the
             loss(
                 "edge",
                 LossKind::AirOnly,
-                "its chunk `edge_x0_z0` holds no block other than `minecraft:air`, and a scope \
+                "its chunk `edge_x1_z0` holds no block other than `minecraft:air`, and a scope \
                  that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
                  written; the `site` places each other chunk where it stands"
             ),
@@ -837,7 +840,52 @@ fn a_chunk_of_air_reports_itself_unwritten_after_its_bodys_position_data_and_the
         .iter()
         .map(|(key, placement)| (key.as_str(), placement.origin))
         .collect();
-    assert_eq!(placed, [("site::edge::edge_x1_z0", (0, 0, 0))]);
+    assert_eq!(
+        placed,
+        [
+            ("site::edge::edge_x0_z0", (0, 0, 0)),
+            ("site::edge::edge_x2_z0", (96, 0, 0)),
+        ]
+    );
+}
+
+#[test]
+fn the_voids_and_void_water_of_a_chunk_left_out_are_not_reported_as_written_air() {
+    let mut root = gapped_row("gap");
+    let palette = block_palette(&mut root);
+    palette.push(water_entry("1.21.60"));
+    let water = i32::try_from(palette.len() - 1).expect("a small palette");
+    for x in [10, 50, 60] {
+        layer(&mut root, 0)[x] = Tag::Int(-1);
+    }
+    for x in [10, 50] {
+        layer(&mut root, 1)[x] = Tag::Int(water);
+    }
+    let import = imported(&root, "gap.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [
+            loss(
+                "gap",
+                LossKind::StructureVoids,
+                "1 cell holds a structure void, which a placement leaves as the world has it, \
+                 and the import writes air there, which a placement clears"
+            ),
+            loss(
+                "gap",
+                LossKind::VoidWater,
+                "water stands over a structure void at 1 cell, which the import writes as air; \
+                 the water is not written"
+            ),
+            loss(
+                "gap",
+                LossKind::AirOnly,
+                "its chunk `gap_x1_z0` holds no block other than `minecraft:air`, and a scope \
+                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
+                 written; the `site` places each other chunk where it stands"
+            ),
+        ]
+    );
 }
 
 #[test]

@@ -30,19 +30,25 @@ pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
 /// What a Bedrock volume reads as at one version's state map.
 pub(super) struct BedrockGrid {
     pub(super) grid: BlockGrid,
+    pub(super) lost: BedrockLosses,
+}
+
+/// What a grid read from a Bedrock volume does not hold of it.
+pub(super) struct BedrockLosses {
     /// Each `block_palette` entry no canonical state writes, as `name[states]`, with why and its
     /// cells.
     pub(super) unspelled: Vec<(String, Unwritten, usize)>,
     /// Cells whose second layer holds water the written block does not stand in.
     pub(super) dried: usize,
-    /// Cells whose first layer holds a structure void and whose second holds water.
-    pub(super) void_water: usize,
+    /// Per cell, whether its first layer holds a structure void and its second water; empty when
+    /// none does.
+    pub(super) void_water: Vec<bool>,
     /// Cells whose written block stands in water the file's second layer does not hold.
     pub(super) flooded: usize,
     /// Each block the second layer holds that is not water, with its cells.
     pub(super) layered: Vec<(String, usize)>,
-    /// Cells whose first layer holds a structure void.
-    pub(super) void_cells: usize,
+    /// Per cell, whether its first layer holds a structure void; empty when none does.
+    pub(super) voids: Vec<bool>,
 }
 
 /// Why no canonical state is written for a `block_palette` entry.
@@ -93,17 +99,21 @@ pub(super) fn bedrock_grid(
     let mut slots: HashMap<(usize, bool), (PaletteIndex, Standing)> = HashMap::new();
     let mut unspelled: IndexMap<String, (Unwritten, usize)> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
-    let (mut dried, mut void_water, mut flooded, mut void_cells) = (0, 0, 0, 0);
-    let mut voxels = Vec::with_capacity(volume.blocks().len());
-    for (block, liquid) in volume.blocks().iter().zip(volume.liquids()) {
+    let (mut dried, mut flooded) = (0, 0);
+    let (mut voids, mut void_water): (Vec<bool>, Vec<bool>) = (Vec::new(), Vec::new());
+    let cells = volume.blocks().len();
+    let mut voxels = Vec::with_capacity(cells);
+    for (cell, (block, liquid)) in volume.blocks().iter().zip(volume.liquids()).enumerate() {
         let liquid = liquid.map(|slot| &volume.palette()[usize::from(slot.0)]);
         let water = liquid.is_some_and(|liquid| WATER_IDS.contains(&liquid.name.as_str()));
         if let Some(liquid) = liquid.filter(|_| !water) {
             *layered.entry(liquid.name.clone()).or_default() += 1;
         }
         let Some(block) = block else {
-            void_cells += 1;
-            void_water += usize::from(water);
+            mark(&mut voids, cells, cell);
+            if water {
+                mark(&mut void_water, cells, cell);
+            }
             voxels.push(PaletteIndex::AIR);
             continue;
         };
@@ -166,16 +176,26 @@ pub(super) fn bedrock_grid(
     Ok(BedrockGrid {
         grid: BlockGrid::new(volume.dims(), palette, voxels)
             .expect("one voxel per cell, each a slot the palette was given"),
-        unspelled: unspelled
-            .into_iter()
-            .map(|(block, (why, cells))| (block, why, cells))
-            .collect(),
-        dried,
-        void_water,
-        flooded,
-        layered: layered.into_iter().collect(),
-        void_cells,
+        lost: BedrockLosses {
+            unspelled: unspelled
+                .into_iter()
+                .map(|(block, (why, cells))| (block, why, cells))
+                .collect(),
+            dried,
+            void_water,
+            flooded,
+            layered: layered.into_iter().collect(),
+            voids,
+        },
     })
+}
+
+/// Set `cell` in `marked`, a mask of `cells` cells left empty until a cell is set.
+fn mark(marked: &mut Vec<bool>, cells: usize, cell: usize) {
+    if marked.is_empty() {
+        marked.resize(cells, false);
+    }
+    marked[cell] = true;
 }
 
 /// A grid entry as one palette slot is told from another: its id and each of its lists sorted.

@@ -19,6 +19,7 @@ use indexmap::IndexMap;
 use crate::block_array::{BlockState, Dims, PaletteIndex, TargetRegistry};
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition::Edition;
+use crate::prose::and_list;
 
 pub(crate) use emit::spelled;
 pub use names::unit_names;
@@ -229,11 +230,34 @@ pub struct GridUnit {
 }
 
 impl GridUnit {
-    /// The names of the chunks the grid is cut into that hold no block other than
-    /// `minecraft:air`, which a transliteration does not write; none for a grid written whole.
+    /// The chunks of the grid a transliteration leaves out, as they hold no block other than
+    /// `minecraft:air` and no chunk written reaches over them; none for a grid written whole.
     #[must_use]
-    pub fn air_chunks(&self) -> Vec<String> {
+    pub fn air_chunks(&self) -> Vec<AirChunk> {
         emit::air_chunks(self)
+    }
+}
+
+/// A chunk of a unit's grid that a transliteration leaves out, holding no block other than
+/// `minecraft:air`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AirChunk {
+    /// The name its `def` would take.
+    pub name: String,
+    /// Its lowest cell in the unit's grid.
+    pub origin: (u32, u32, u32),
+    /// Its extents.
+    pub dims: Dims,
+}
+
+impl AirChunk {
+    /// Whether the cell `(x, y, z)` of the unit's grid lies in the chunk.
+    #[must_use]
+    pub fn contains(&self, (x, y, z): (u32, u32, u32)) -> bool {
+        let (ox, oy, oz) = self.origin;
+        (ox..ox + self.dims.x).contains(&x)
+            && (oy..oy + self.dims.y).contains(&y)
+            && (oz..oz + self.dims.z).contains(&z)
     }
 }
 
@@ -294,10 +318,13 @@ pub enum TransliterateError {
     Unplaced {
         /// The unit's name.
         unit: String,
-        /// The chunk no row places.
-        chunk: String,
+        /// The chunks left out.
+        air: Vec<String>,
         /// The chunk at `at=origin`.
         origin: String,
+        /// Each other chunk with no chunk written west of it in its row or south of it in its
+        /// column.
+        unplaced: Vec<String>,
     },
     /// The written source does not build the bodies it writes, a fault of the writer.
     Miswritten {
@@ -345,18 +372,43 @@ impl fmt::Display for TransliterateError {
             ),
             Self::Unplaced {
                 unit,
-                chunk,
+                air,
                 origin,
-            } => write!(
-                f,
-                "`{unit}` is wider or deeper than {CHUNK_FOOTPRINT} blocks, so it is written as a \
-                 `site` of chunks, and a chunk that holds no block other than `minecraft:air` is \
-                 not written, since a scope that lowers to air alone does not build \
-                 (`E_PARTIAL_BUILD`). That leaves no chunk west of `{chunk}` in its row or south \
-                 of it in its column for an `east_of=` or `north_of=` to place it from, and \
-                 `{origin}` takes `at=origin`, so no `site` stands both where they stand. Fix: save \
-                 the structure as parts, a file each, and import each"
-            ),
+                unplaced,
+            } => {
+                let quoted = |names: &[String]| -> String {
+                    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+                    and_list(&names).unwrap_or_default()
+                };
+                let (air_hold, air_are) = if air.len() == 1 {
+                    (
+                        "its chunk",
+                        "holds no block other than `minecraft:air`, so it is",
+                    )
+                } else {
+                    (
+                        "its chunks",
+                        "hold no block other than `minecraft:air`, so they are",
+                    )
+                };
+                let (each, all) = if unplaced.len() == 1 {
+                    ("", "both")
+                } else {
+                    (" each", "them all")
+                };
+                write!(
+                    f,
+                    "`{unit}` is wider or deeper than {CHUNK_FOOTPRINT} blocks, so it is written as a \
+                     `site` of chunks, and {air_hold} {} {air_are} not written, since a scope that \
+                     lowers to air alone does not build (`E_PARTIAL_BUILD`). That leaves {}{each} \
+                     with no chunk west of it in its row or south of it in its column for an \
+                     `east_of=` or `north_of=` to place it from, and `{origin}` takes `at=origin`, \
+                     so no `site` stands {all} where they stand. Fix: save the structure as parts \
+                     no wider or deeper than {CHUNK_FOOTPRINT} blocks, a file each, and import each",
+                    quoted(air),
+                    quoted(unplaced),
+                )
+            }
             Self::Miswritten { reason } => write!(
                 f,
                 "the written source {reason}; the transliteration is refused rather than \
@@ -463,8 +515,8 @@ const ROUNDS: usize = 8;
 ///
 /// # Errors
 ///
-/// [`TransliterateError`] when a unit holds nothing or a block no `mat=` spells, the target
-/// refuses its blocks, or the written source does not build every cell as the grid holds it.
+/// [`TransliterateError`] when a unit holds nothing, a block no `mat=` spells or a chunk no `place`
+/// row places, the target refuses its blocks, or the written source builds a cell otherwise.
 pub fn transliterate(
     units: &[GridUnit],
     stamp: &Stamp,
