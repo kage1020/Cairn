@@ -397,7 +397,7 @@ fn every_structure_file_an_example_writes_agrees_at_every_cell_with_its_import_a
                             let target = builtin_pack(edition)
                                 .resolve_bedrock_target(&version)
                                 .expect("a shipped target");
-                            held = read_back(&held, &target);
+                            held = read_back(&held, &target).block_ir;
                         }
                         let comparison =
                             compare(import.decoded.compared_bodies().as_bodies(), &held);

@@ -4,7 +4,7 @@
 use cairn_lang_core::block_array::{BlockState, Dims, PALETTE_CAPACITY};
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
-use cairn_lang_formats::bedrock_structure::frames_as_blocks;
+use cairn_lang_formats::bedrock_structure::{ReadByIdAlone, frames_as_blocks};
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::render_findings;
 use cairn_lang_formats::build::run_level::{RunLevelKind, RunLevelMessage};
@@ -525,8 +525,9 @@ fn each_block_a_bedrock_target_writes_apart_agrees_with_the_file_it_is_saved_as(
         .blocks()
         .ids_for(latest(Edition::Java))
         .expect("the newest Java target has a block table");
-    let (mut compared, mut differ) = (Vec::new(), Vec::new());
+    let (mut compared, mut differ, mut uncompared) = (Vec::new(), Vec::new(), Vec::new());
     for version in supported_versions(bedrock) {
+        let before = compared.len();
         let declared = bedrock.blocks().ids_for(version).expect("a block table");
         let states = bedrock.states_at(version).expect("a state map");
         for id in canonical
@@ -551,8 +552,12 @@ fn each_block_a_bedrock_target_writes_apart_agrees_with_the_file_it_is_saved_as(
             }
             compared.push(label);
         }
+        if compared.len() == before {
+            uncompared.push(version);
+        }
     }
     assert_eq!(differ, Vec::<String>::new());
+    assert_eq!(uncompared, Vec::<&str>::new());
     for covered in [
         "bricks at 1.21.0",
         "wall_torch at 1.21.60",
@@ -586,13 +591,20 @@ fn a_built_block_bedrock_writes_apart_is_reported_as_an_import_spells_it() {
         "1.21.60",
     );
     let stone = written(&painted("stone"), Edition::Bedrock, "1.21.60");
+    let raw_torch = written(
+        &one_block("torch[facing=south]"),
+        Edition::Bedrock,
+        "1.21.60",
+    );
     assert_eq!(
         [
             regions(&one_block("torch[facing=south]"), &torch),
+            regions(&painted("wall_torch[facing=south]"), &raw_torch),
             regions(&painted("wall_torch"), &torch),
             regions(&painted("bricks"), &stone),
         ],
         [
+            Vec::new(),
             Vec::new(),
             vec![(
                 serde_json::json!("state"),
@@ -607,6 +619,157 @@ fn a_built_block_bedrock_writes_apart_is_reported_as_an_import_spells_it() {
                 serde_json::Value::Null,
             )],
         ],
+    );
+}
+
+/// What a run compares `painted(source)` with the file `painted(file)` saves as at bedrock
+/// `version`: whether it converges, and each block it reads by its id alone.
+fn read_by_id_alone(source: &str, file: &str, version: &str) -> (bool, Vec<ReadByIdAlone>) {
+    let structure = written(&painted(file), Edition::Bedrock, version);
+    let compared = diff_blocks(&painted(source), &structure)
+        .outcome
+        .unwrap_or_else(|refusal| panic!("{source} is not compared: {refusal:?}"));
+    (compared.document.report.converged, compared.by_id_alone)
+}
+
+#[test]
+fn a_built_block_no_canonical_state_writes_is_compared_by_its_id_alone_and_named() {
+    let state_of = |form: &str, java: &str, version: &str, map: &str| {
+        format!(
+            "`minecraft:{form}` (1 cell) is a state of `minecraft:{java}`, which bedrock {version} \
+             does not declare, and the state map {map}; so it is written by its id alone and builds \
+             that block's default states"
+        )
+    };
+    let named = |block: &str, why: String| ReadByIdAlone {
+        block: format!("minecraft:{block}"),
+        why,
+    };
+    let cases = [
+        (
+            "lava_cauldron",
+            "cauldron",
+            "1.21.60",
+            named(
+                "lava_cauldron",
+                state_of(
+                    "cauldron[cauldron_liquid=lava,fill_level=6]",
+                    "lava_cauldron",
+                    "1.21.60",
+                    "writes `minecraft:cauldron` as \
+                     `minecraft:cauldron[cauldron_liquid=water,fill_level=0]`",
+                ),
+            ),
+        ),
+        (
+            "water_cauldron[level=3]",
+            "cauldron",
+            "1.21.60",
+            named(
+                "water_cauldron[level=3]",
+                state_of(
+                    "cauldron[cauldron_liquid=water,fill_level=6]",
+                    "water_cauldron",
+                    "1.21.60",
+                    "refuses `minecraft:cauldron[level=3]`: `minecraft:cauldron` is \
+                     `minecraft:powder_snow_cauldron` or `minecraft:water_cauldron` there, and \
+                     these states do not say which",
+                ),
+            ),
+        ),
+        (
+            "cut_sandstone",
+            "sandstone",
+            "1.21.0",
+            named(
+                "cut_sandstone",
+                state_of(
+                    "sandstone[sand_stone_type=cut]",
+                    "cut_sandstone",
+                    "1.21.0",
+                    "writes `minecraft:sandstone` as `minecraft:sandstone[sand_stone_type=default]`",
+                ),
+            ),
+        ),
+        (
+            "chipped_anvil[facing=east]",
+            "anvil[facing=north]",
+            "1.21.0",
+            named(
+                "chipped_anvil[facing=east]",
+                state_of(
+                    "anvil[damage=slightly_damaged,minecraft:cardinal_direction=east]",
+                    "chipped_anvil",
+                    "1.21.0",
+                    "writes `minecraft:anvil[facing=east]` as \
+                     `minecraft:anvil[damage=undamaged,minecraft:cardinal_direction=east]`",
+                ),
+            ),
+        ),
+        (
+            "mossy_stone_bricks",
+            "stone_bricks",
+            "1.21.0",
+            named(
+                "mossy_stone_bricks",
+                state_of(
+                    "stonebrick[stone_brick_type=mossy]",
+                    "mossy_stone_bricks",
+                    "1.21.0",
+                    "writes `minecraft:stonebrick` as `minecraft:stonebrick`",
+                ),
+            ),
+        ),
+    ];
+    for (source, file, version, read) in cases {
+        // The import reads both files under one id, so the two blocks compare as one.
+        assert_eq!(
+            read_by_id_alone(source, file, version),
+            (true, vec![read.clone()]),
+            "{source} against {file}",
+        );
+        assert_eq!(
+            read_by_id_alone(source, source, version),
+            (true, vec![read]),
+            "{source} against itself",
+        );
+    }
+}
+
+#[test]
+fn a_missing_region_of_a_block_written_apart_is_short_of_its_member_and_patched() {
+    let walled = |height: u32| {
+        format!(
+            "theme t:\n  slot b -> @bricks\n\nstruct s size=3x3\n  walls mat_slot=b height={height}\n"
+        )
+    };
+    let structure = written(&walled(2), Edition::Bedrock, "1.21.0");
+    let lift = walled(1);
+    let document = json(&diff_blocks(&lift, &structure), &lift);
+    let edit = "edit walls[0] set height=2";
+    assert_eq!(
+        serde_json::json!({
+            "regions": document["regions"],
+            "edits": document["patch"]["edits"],
+            "block_iou": document["patch"]["block_iou"],
+        }),
+        serde_json::json!({
+            "regions": [{
+                "body": "s",
+                "kind": "missing",
+                "from": [0, 2, 0],
+                "to": [2, 2, 2],
+                "cells": 8,
+                "mat": "minecraft:brick_block",
+                "cause": {
+                    "kind": "short_of",
+                    "member": { "address": "walls[0]", "keyword": "walls", "line": 5 },
+                },
+                "patch": edit,
+            }],
+            "edits": [edit],
+            "block_iou": 1.0,
+        }),
     );
 }
 
