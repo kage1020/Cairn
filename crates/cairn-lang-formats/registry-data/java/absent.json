@@ -233,7 +233,7 @@
         "info_update",
         "info_update2"
       ],
-      "reason": "an update block, a placeholder Bedrock shows for a block whose id it cannot read, such as one from a newer version; Java has no such block"
+      "reason": "an update block, a placeholder the old Pocket Edition put in place of a block it could not read, unused since; Bedrock still declares it, and Java has no such block"
     },
     {
       "ids": [
@@ -245,7 +245,7 @@
       "ids": [
         "reserved6"
       ],
-      "reason": "a technical block Bedrock's hotbar uses for an empty slot; Java has no such block"
+      "reason": "a reserved block of the old Pocket Edition, unused since; Bedrock still declares it, and Java has no such block"
     },
     {
       "ids": [

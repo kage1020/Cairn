@@ -1373,3 +1373,51 @@ fn a_bedrock_spelling_of_several_java_blocks_is_read_as_each() {
         [sign("oak_sign"), sign("spruce_sign")]
     );
 }
+
+/// The fixture with the unlit redstone wall torch mapped at 1.1 alone.
+fn wall_torch_unlit_from_1_1() -> StateMapIndex {
+    let unlit_wall = "/families/23";
+    let catalog = states();
+    assert_eq!(
+        catalog.pointer(&format!("{unlit_wall}/ids")),
+        Some(&json!(["unlit_redstone_torch=redstone_wall_torch"])),
+    );
+    load(
+        with(
+            catalog,
+            &format!("{unlit_wall}/mc_versions"),
+            json!(["1.1"]),
+        ),
+        sensitivity(),
+    )
+    .expect("the fixture loads")
+}
+
+#[test]
+fn a_bedrock_id_is_written_as_only_the_java_blocks_some_version_has_take_the_states() {
+    let block = |id: &str, pairs: &[(&str, &str)]| BlockState {
+        id: id.to_owned(),
+        properties: state_of(pairs),
+    };
+    let index = wall_torch_unlit_from_1_1();
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("facing", "north")])
+        ),
+        [block(
+            "minecraft:redstone_wall_torch",
+            &[("facing", "north"), ("lit", "false")],
+        )],
+    );
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("torch_facing_direction", "north")]),
+        ),
+        [
+            block("minecraft:redstone_torch", &[("lit", "false")]),
+            block("minecraft:redstone_wall_torch", &[("lit", "false")]),
+        ],
+    );
+}

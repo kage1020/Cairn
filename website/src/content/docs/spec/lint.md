@@ -1177,9 +1177,9 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
-the ID or the Bedrock state map pairs it with a block, either of which makes it no typo. A rename is
-normally past the threshold, and a renamed ID near its replacement carries both only when no version
-of the edition declares it.
+the ID or `mapped` names a block, either of which makes it no typo. A rename is normally past the
+threshold, and a renamed ID near its replacement carries both only when no version of the edition
+declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
@@ -1192,12 +1192,13 @@ and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-versio
 
 `mapped` is the Bedrock state map's word on the same question, with the block's states: each block
 the map pairs with the ID, as a state literal whose ID the target declares, such as
-`minecraft:unlit_redstone_torch[facing=north,lit=false]` for a raw Java wall torch on Bedrock, or
-`minecraft:redstone_torch[lit=false]` and `minecraft:redstone_wall_torch[lit=false]` for a raw
-`unlit_redstone_torch` on Java. It is absent when the map pairs the ID with no block, and for an ID
-the target's pack lists as a block only the other edition has. When it is present, the rendered
-note names it in place of `aliases`, which the payload still carries ([Versioning and
-Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
+`minecraft:unlit_redstone_torch[facing=north,lit=false]` for a raw
+`redstone_wall_torch[facing=north,lit=false]` on Bedrock, or `minecraft:redstone_torch[lit=false]`
+and `minecraft:redstone_wall_torch[lit=false]` for a raw `unlit_redstone_torch` on Java. It is
+absent when the map pairs the ID with no block, and for an ID the target's pack lists as a block
+only the other edition has. When it is present, the rendered note names it in place of `aliases`,
+which the payload still carries
+([Versioning and Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
 
 `since` and `until` are the targets of the edition nearest the pinned one that write the ID, as bare
 version labels: `since` the first after it and `until` the last before it. A target writes an ID
@@ -1236,16 +1237,17 @@ holds `2^130`.
 
 **Quick-fixes** in the language server are built from these payloads and from nothing else:
 `primary` and the notes are prose for a person. An `authored` `E_UNKNOWN_ID` offers each of its
-`mapped`, which replaces the ID with the state literal written after it, or, with no `mapped`, each
-of its `aliases`, which replaces the ID alone, either preferred only when it is the only one, then
-its `suggestion`, which is not preferred; a `catalog` or `builtin` one offers nothing, since the
-repair is in the pack. `E_UNKNOWN_KEYWORD`
-and `E_UNKNOWN_ARGUMENT` offer their `suggestion`, not preferred. `E_VERSION_CAP` offers lowering
-`floor` to `target` on the floor's line and, alongside it, to a client that says it runs the
-`cairn.setTarget` command, pinning the first of `valid`. That command's arguments are the `edition`
-and the version, and the client pins the version only while it still pins that edition. A fix
-rewrites only the text its payload names, spelled as the line spells it, with or without the
-`minecraft:` namespace, so a finding whose span no longer holds that text offers none.
+`mapped`, which replaces the ID together with any state literal written after it, preferred only
+when it is the only one and its own literal holds every pair the written one does, or, with no
+`mapped`, each of its `aliases`, which replaces the ID alone, preferred only when it is the only
+one, then its `suggestion`, which is not preferred; a `catalog` or `builtin` one offers nothing,
+since the repair is in the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
+`suggestion`, not preferred. `E_VERSION_CAP` offers lowering `floor` to `target` on the floor's line
+and, alongside it, to a client that says it runs the `cairn.setTarget` command, pinning the first of
+`valid`. That command's arguments are the `edition` and the version, and the client pins the version
+only while it still pins that edition. A fix rewrites only the text its payload names, spelled as
+the line spells it, with or without the `minecraft:` namespace, so a finding whose span no longer
+holds that text, or holds the ID with only part of a state literal after it, offers none.
 
 ## 11.3 Error vs warning
 

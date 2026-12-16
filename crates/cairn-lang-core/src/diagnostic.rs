@@ -492,7 +492,7 @@ pub enum DiagnosticData {
         token: Option<String>,
         /// Nearest id the target does declare, when one is within the suggestion cap, no other
         /// version of the edition writes the id, the id is not a block only the other edition
-        /// has, and the Bedrock state map pairs it with no block.
+        /// has, and `mapped` is empty.
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion: Option<String>,
         /// Ids the pack's alias table declares for the same block: facts, unlike `suggestion`.

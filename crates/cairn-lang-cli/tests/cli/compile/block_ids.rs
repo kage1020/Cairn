@@ -66,18 +66,7 @@ fn another_editions_spelling_is_answered_with_the_name_the_target_uses() {
     let fixture = Fixture::new(&source_binding("light_block_5"));
     let out = compile_as(&fixture, "java", "1.21.4");
     assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
-    let stderr = stderr_of(&out);
-    assert!(
-        stderr.contains(
-            "`java 1.21.4` spells this block `minecraft:light[level=5]`, per the Bedrock state map"
-        ),
-        "expected the state map's answer, got: {stderr}",
-    );
-    assert!(
-        !stderr.contains("is near enough to suggest") && !stderr.contains("alias table"),
-        "the state map's answer stands in place of the no-candidate and alias notes, got: \
-         {stderr}",
-    );
+    assert_stream(&stderr_of(&out), &[(2, 17, "error", "E_UNKNOWN_ID")]);
 }
 
 #[test]

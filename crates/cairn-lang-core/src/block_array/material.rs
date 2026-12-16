@@ -47,10 +47,10 @@ pub trait TargetRegistry {
         Vec::new()
     }
 
-    /// Each block the Bedrock state map pairs with `state`, whose id the pinned target does not
-    /// declare, spelled with its states as a line for the target writes it
-    /// (`spec/versioning-editions` "Which registry an unknown ID is unknown to"); empty when the
-    /// map pairs it with none.
+    /// For `state`, whose id the pinned target does not declare, each block the Bedrock state map
+    /// pairs with it whose id the target declares, spelled with its states as a line for the
+    /// target writes it (`spec/versioning-editions` "Which registry an unknown ID is unknown to");
+    /// empty when there is none.
     fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
         let _ = state;
         Vec::new()
@@ -515,12 +515,13 @@ pub struct UnknownId {
     /// Whether the author named the id or the pack's catalog did.
     pub origin: IdOrigin,
     /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
-    /// version of the edition writes the id, the id is a block only the other edition has, or the
-    /// Bedrock state map pairs it with a block.
+    /// version of the edition writes the id, the id is a block only the other edition has, or
+    /// [`Self::mapped`] names a block.
     pub suggestion: Option<String>,
     /// The ids this target declares for the same block, from the registry's alias table.
     pub aliases: Vec<String>,
-    /// The blocks the Bedrock state map pairs with the id, spelled for this target.
+    /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
+    /// `absent` is set.
     pub mapped: Vec<BlockState>,
     /// The edition's versions nearest the target that write the id.
     pub elsewhere: Option<DeclaredElsewhere>,

@@ -58,6 +58,15 @@ fn a_java_id_bedrock_writes_under_another_is_answered_with_that_id_and_the_lines
                 "minecraft:redstone_wall_torch",
                 "minecraft:redstone_torch[facing=north,lit=true]",
             ),
+            // A pair outside the Java block's states is left out of the answer.
+            (
+                "minecraft:redstone_wall_torch[facing=up]",
+                "minecraft:redstone_torch[facing=north,lit=true]",
+            ),
+            (
+                "minecraft:redstone_wall_torch[facing=north,lit=false,waterlogged=true]",
+                "minecraft:unlit_redstone_torch[facing=north,lit=false]",
+            ),
         ] {
             let source = on_a_wall(wrote);
             assert_eq!(
@@ -82,6 +91,29 @@ fn a_java_id_bedrock_writes_under_another_is_answered_with_that_id_and_the_lines
             );
         }
     }
+}
+
+#[test]
+fn a_java_id_a_later_bedrock_version_writes_is_answered_with_this_versions_spelling_and_that_one() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:dandelion at=1,0,1\n";
+    assert_eq!(
+        findings(source, Edition::Bedrock, "1.21.0"),
+        [(
+            DiagnosticCode::UnknownId,
+            "minecraft:dandelion",
+            "`minecraft:dandelion` is not a block in `bedrock 1.21.0`".to_owned(),
+            vec![
+                "`bedrock 1.21.0` spells this block `minecraft:yellow_flower`, per the Bedrock \
+                 state map"
+                    .to_owned(),
+                "the first target that writes `minecraft:dandelion` is bedrock 1.21.40: build \
+                 with `--target 1.21.40` or another target that writes it, or declare `@requires \
+                 bedrock version>=V`, with V the first release that writes it (1.21.40 at the \
+                 latest), so a target that does not write it is refused at the floor"
+                    .to_owned(),
+            ],
+        )],
+    );
 }
 
 /// Bedrock keeps a bed's colour in its block entity, so no state of `bed` is the black bed alone.
@@ -128,6 +160,14 @@ fn a_bedrock_id_is_answered_with_each_java_block_the_state_map_writes_as_it() {
             "minecraft:powered_repeater[delay=2,facing=east]",
             "`minecraft:repeater[delay=2,facing=east,powered=true]`",
         ),
+        // States no block takes leave every block the map writes as the ID.
+        (
+            "minecraft:unlit_redstone_torch[torch_facing_direction=north]",
+            "`minecraft:redstone_torch[lit=false]`, `minecraft:redstone_wall_torch[lit=false]`",
+        ),
+        // A bare `water` is the source block, which Bedrock writes as `water`.
+        ("minecraft:flowing_water", "`minecraft:water[level=1]`"),
+        ("minecraft:flowing_lava", "`minecraft:lava[level=1]`"),
     ] {
         let source = format!("struct s size=3x3\n  raw_block mat={wrote} at=1,0,1\n");
         let id = wrote.split('[').next().unwrap_or(wrote);
@@ -144,6 +184,25 @@ fn a_bedrock_id_is_answered_with_each_java_block_the_state_map_writes_as_it() {
             "{wrote}",
         );
     }
+}
+
+#[test]
+fn a_canonical_token_of_a_bedrock_id_is_answered_with_the_java_block_the_state_map_writes_as_it() {
+    let source = "theme t:\n  slot floor -> @light_block_5\nstruct s size=2x2\n  floor \
+                  mat_slot=floor\n";
+    assert_eq!(
+        findings(source, Edition::Java, "1.21.4"),
+        [(
+            DiagnosticCode::UnknownId,
+            "@light_block_5",
+            "`minecraft:light_block_5` is not a block in `java 1.21.4`".to_owned(),
+            vec![
+                "`java 1.21.4` spells this block `minecraft:light[level=5]`, per the Bedrock \
+                 state map"
+                    .to_owned(),
+            ],
+        )],
+    );
 }
 
 #[test]
@@ -197,13 +256,20 @@ fn a_block_java_lists_as_absent_is_answered_with_its_reason_though_a_state_map_p
     let payloads: Vec<_> = refused
         .diagnostics
         .iter()
-        .map(|d| (d.code, d.notes.len(), d.data.clone()))
+        .map(|d| {
+            let notes: Vec<&str> = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, notes, d.data.clone())
+        })
         .collect();
     assert_eq!(
         payloads,
         [(
             DiagnosticCode::UnknownId,
-            1,
+            vec![
+                "`minecraft:underwater_tnt` is a block only Bedrock has: a product of Bedrock's \
+                 Education chemistry; Java has no chemistry; put this line under `@edition \
+                 bedrock`, so that only a Bedrock build keeps it",
+            ],
             Some(DiagnosticData::UnknownId {
                 id: "minecraft:underwater_tnt".to_owned(),
                 registry: format!("java {version}"),

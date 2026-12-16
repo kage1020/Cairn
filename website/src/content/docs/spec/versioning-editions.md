@@ -463,20 +463,25 @@ Another edition's spelling of a block's states needs no row, since the Bedrock s
 ([§10.3](#103-backend--data-tables)) already pairs each Java block with the Bedrock ID it writes
 each of its states as, and the map answers before the rows do. On Bedrock, a Java ID the pinned
 version does not declare is answered with the Bedrock ID that version writes the line's states as,
-spelled with them: `raw_block mat=minecraft:redstone_wall_torch[facing=north,lit=false]` is
-answered with `minecraft:unlit_redstone_torch[facing=north,lit=false]`. Where those states would
-read as another block under that ID, the answer spells every state of the block, so a bare
+spelled with them: `raw_block mat=minecraft:redstone_wall_torch[facing=north,lit=false]` is answered
+with `minecraft:unlit_redstone_torch[facing=north,lit=false]`. Where those states would read as
+another block under that ID, the answer spells every state of the block, so a bare
 `minecraft:redstone_wall_torch` is answered with `minecraft:redstone_torch[facing=north,lit=true]`,
-since a bare `redstone_torch` is the standing torch. A block no state of its Bedrock ID tells apart,
-such as a bed, whose colour Bedrock keeps in its block entity, gets no answer from the map. On Java,
-a Bedrock ID is answered with each Java block the target declares that a Bedrock version's map
-writes as it, keeping those that take the line's states where any does, spelled with the states that
-pick that ID among the block's Bedrock forms and with those of the line's states it takes:
-`minecraft:oak_double_slab` is answered with `minecraft:oak_slab[type=double]`, and
-`minecraft:unlit_redstone_torch` with `minecraft:redstone_torch[lit=false]` and
-`minecraft:redstone_wall_torch[lit=false]`. Java reads the map of the Bedrock pack Cairn ships. The
-map's answer stands in the note in place of an alias row's, which names the same block without its
-states, and, like it, leaves no room for a distance guess.
+since a bare `redstone_torch` is the standing torch. A pair outside the Java block's states is left
+out of the answer, so `minecraft:redstone_wall_torch[facing=up]` is answered as the bare ID is. A
+block no state of its Bedrock ID tells apart, such as a bed, whose colour Bedrock keeps in its block
+entity, gets no answer from the map. On Java, a Bedrock ID is answered with each Java block the
+target declares that a Bedrock version's map writes as it, keeping those that take the line's states
+where any version's does. Each is spelled with the states that pick that ID among the block's
+Bedrock forms, which include a state the block's family holds only away from the block's default,
+and with those of the line's states it takes, and is kept only where that version's map writes the
+spelling as the ID: `minecraft:oak_double_slab` is answered with `minecraft:oak_slab[type=double]`,
+`minecraft:flowing_water` with `minecraft:water[level=1]`, since a bare `water` is the source block
+Bedrock writes as `water`, and `minecraft:unlit_redstone_torch` with
+`minecraft:redstone_torch[lit=false]` and `minecraft:redstone_wall_torch[lit=false]`. Java reads the
+map of the Bedrock pack Cairn ships. The map's answer stands in the note in place of an alias row's,
+which names the same block without its states; unlike an alias, it also keeps the distance guess out
+of the payload.
 
 The third kind is a real block at the wrong version: one a later release adds, or one a later
 release drops. A version **writes** an ID when its table declares the ID and, on Bedrock, its state
@@ -1055,11 +1060,11 @@ it would ask the reader to choose between them. An entry the edition's `absent` 
 answered with that row's reason instead, and none of them runs: the block is the other edition's, so
 the repair is a block this edition has or a build for the other
 ([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is `no_counterpart`, with the
-sentence as `detail`. Both questions are asked of the edition here too: a block or spelling *some*
-supported version declares is an answer, where a pinned build would keep only its own version's, and
-on Bedrock the answer is the newest version's whose map has one. `--format json` carries them as
-`edition_portability[].unsupported_entries`, one element per unit of the count, in palette order,
-the state map's answers as `mapped` beside `aliases` and `suggestion`.
+sentence as `detail`. The map and the `aliases` component are asked of the edition here too: a block
+or spelling *some* supported version declares is an answer, where a pinned build would keep only its
+own version's, and on Bedrock the answer is the newest version's whose map has one. `--format json`
+carries them as `edition_portability[].unsupported_entries`, one element per unit of the count, in
+palette order, the state map's answers as `mapped` beside `aliases` and `suggestion`.
 
 Both questions are asked of the *edition* rather than of a version, because this row reports across
 a whole compatible range. An ID valid for only part of that range is therefore not `unsupported`, as

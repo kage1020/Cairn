@@ -147,10 +147,13 @@ struct Answers<'a> {
 }
 
 /// Each block the state map pairs with an id the author wrote, replacing the id and its state
-/// literal, else each of its aliases, either preferred when it is the only one, then the nearest
-/// spelling.
+/// literal, preferred when it is the only one and keeps every pair of that literal, else each of
+/// its aliases, preferred when it is the only one, then the nearest spelling.
 fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<Fix> {
     let Some(written) = written_id(source, span, id) else {
+        return Vec::new();
+    };
+    let Some(with_literal) = with_state_literal(source, span, &written) else {
         return Vec::new();
     };
     let text = &source[written.clone()];
@@ -168,13 +171,17 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         aliases,
         suggestion,
     } = *answers;
-    let with_literal = with_state_literal(source, span, &written);
+    let pairs_written = state_pairs(&source[written.end..with_literal.end]);
     let mapped_fixes = mapped.iter().map(|block| {
+        let keeps_every_pair = {
+            let taken = state_pairs(block.find('[').map_or("", |start| &block[start..]));
+            pairs_written.iter().all(|pair| taken.contains(pair))
+        };
         let block = spelled(block);
         Fix {
             title: format!("Replace `{}` with `{block}`", &source[with_literal.clone()]),
             change: Change::Replace(with_literal.clone(), block),
-            preferred: mapped.len() == 1,
+            preferred: mapped.len() == 1 && keeps_every_pair,
         }
     });
     let aliases = if mapped.is_empty() { aliases } else { &[] };
@@ -200,14 +207,25 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         .collect()
 }
 
-/// `written`, an id in `span`, with the state literal that follows it to the end of `span`.
-fn with_state_literal(source: &str, span: &Span, written: &Span) -> Span {
+/// `written`, an id in `span`, with the state literal that follows it to the end of `span`, or
+/// `None` when the rest of `span` is not one whole state literal.
+fn with_state_literal(source: &str, span: &Span, written: &Span) -> Option<Span> {
     let rest = &source[written.end..span.end];
-    if rest.starts_with('[') && rest.ends_with(']') {
-        written.start..span.end
-    } else {
-        written.clone()
-    }
+    (rest.is_empty() || rest.starts_with('[') && rest.ends_with(']'))
+        .then_some(written.start..span.end)
+}
+
+/// The `key=value` pairs of a state literal such as `[facing=north, lit=false]`, each trimmed.
+fn state_pairs(literal: &str) -> Vec<(&str, &str)> {
+    let inner = literal
+        .strip_prefix('[')
+        .and_then(|literal| literal.strip_suffix(']'))
+        .unwrap_or_default();
+    inner
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(key, value)| (key.trim(), value.trim()))
+        .collect()
 }
 
 /// Where `span`, a value such as `@grass[snowy=false]`, writes `id`: after any `@` and before any

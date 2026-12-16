@@ -92,7 +92,7 @@ fn a_raw_block_bedrock_only_writes_as_a_token_is_unsupported() {
         [(
             "minecraft:oak_sign",
             &UnsupportedReason::AbsentFromEdition {
-                suggestion: Some("minecraft:oak_log".to_owned()),
+                suggestion: None,
                 aliases: vec!["minecraft:standing_sign".to_owned()],
                 mapped: vec!["minecraft:standing_sign".to_owned()],
             }
@@ -155,5 +155,43 @@ fn a_raw_block_of_the_others_spelling_is_answered_with_the_block_the_state_map_p
                 mapped: vec!["minecraft:unlit_redstone_torch[facing=north,lit=false]".to_owned()],
             },
         ),
+    );
+}
+
+/// Bedrock 1.21.40 split `light_block` into one block per level.
+#[test]
+fn a_raw_block_is_answered_with_the_newest_bedrock_spelling_of_the_block_the_map_pairs_it_with() {
+    let bedrock = builtin_pack(Edition::Bedrock);
+    let java_build = lower_source(
+        "struct s size=3x3\n  raw_block mat=minecraft:light at=1,0,1\n",
+        Edition::Java,
+        None,
+    );
+    let report = portability_for_bedrock(
+        &java_build,
+        bedrock.blocks(),
+        bedrock.aliases(),
+        bedrock.absent(),
+        bedrock.states(),
+    )
+    .expect("the palette carries no blockstate a pack would have refused");
+    let unsupported: Vec<(&str, &UnsupportedReason)> = report
+        .unsupported()
+        .iter()
+        .map(|entry| (entry.id.as_str(), &entry.reason))
+        .collect();
+    let light_blocks = std::iter::once("minecraft:light_block".to_owned())
+        .chain((0..=15).map(|level| format!("minecraft:light_block_{level}")))
+        .collect();
+    assert_eq!(
+        unsupported,
+        [(
+            "minecraft:light",
+            &UnsupportedReason::AbsentFromEdition {
+                suggestion: None,
+                aliases: light_blocks,
+                mapped: vec!["minecraft:light_block_15".to_owned()],
+            }
+        )],
     );
 }

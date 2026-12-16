@@ -184,13 +184,10 @@ pub fn portability_for_bedrock(
         {
             let mapped: Vec<BlockState> = states
                 .into_iter()
-                .flat_map(|maps| {
-                    let newest_first: Vec<&str> = maps.versions().collect();
-                    newest_first
-                        .into_iter()
+                .filter_map(|maps| {
+                    maps.versions()
                         .rev()
-                        .filter_map(|version| maps.at(version)?.spelled_for(entry))
-                        .take(1)
+                        .find_map(|version| maps.at(version)?.spelled_for(entry))
                 })
                 .collect();
             report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
@@ -274,8 +271,8 @@ fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
 }
 
 /// The entry for a block the tables refute: the pack's reason when the block is the other
-/// edition's, or else the edition-wide aliases, `mapped` blocks of the state map and nearest id
-/// `E_UNKNOWN_ID` would offer.
+/// edition's, or else the edition-wide aliases, `mapped` blocks of the state map and, with no
+/// `mapped`, the nearest id, as `E_UNKNOWN_ID` would offer them.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
@@ -288,7 +285,10 @@ fn absent_entry(
             detail: detail.to_owned(),
         },
         None => UnsupportedReason::AbsentFromEdition {
-            suggestion: nearest_namespaced_id(&state.id, blocks.declared_ids()),
+            suggestion: mapped
+                .is_empty()
+                .then(|| nearest_namespaced_id(&state.id, blocks.declared_ids()))
+                .flatten(),
             aliases: aliases
                 .spellings_of(&state.id)
                 .iter()
