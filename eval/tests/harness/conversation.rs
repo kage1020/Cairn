@@ -45,23 +45,24 @@ fn a_report_quotes_what_cairn_printed_under_the_command_that_printed_it() {
 
 #[test]
 fn the_program_is_the_last_block_marked_cairn() {
-    let reply = "First a sketch.\n\n```cairn\nstruct a size=3x3\n```\n\nNot this:\n\n```text\n\
-                 struct b size=3x3\n```\n\nThe program:\n\n~~~~crn title\nstruct c size=3x3\n\
-                 ```\n  floor mat_slot=f\n~~~~\n";
+    let unmarked_between = "First a sketch.\n\n```cairn\nstruct a size=3x3\n```\n\nNot this:\n\n\
+                            ```text\nstruct b size=3x3\n```\n\nThe program:\n\n~~~~crn title\n\
+                            struct c size=3x3\n```\n  floor mat_slot=f\n~~~~\n";
+    let unmarked_after =
+        "```cairn\nstruct a size=3x3\n```\n\nRun:\n\n```sh\ncairn compile main.crn\n```\n";
+    let in_a_paragraph = "The program:\n```cairn\nstruct a size=3x3\n```\nDone.\n";
     assert_eq!(
-        extract_program(reply).as_deref(),
-        Some("struct c size=3x3\n```\n  floor mat_slot=f\n")
+        [unmarked_between, unmarked_after, in_a_paragraph].map(extract_program),
+        [
+            Some("struct c size=3x3\n```\n  floor mat_slot=f\n".to_owned()),
+            Some("struct a size=3x3\n".to_owned()),
+            Some("struct a size=3x3\n".to_owned()),
+        ]
     );
 }
 
 #[test]
 fn each_line_of_an_indented_block_loses_up_to_the_fences_indentation() {
-    let listed = "Here is the build:\n\n1. The hut:\n\n   ```cairn\n   @cairn 2026.06\n\n   \
-                  struct hut size=5x5\n     walls mat_slot=wall height=3\n   ```\n";
-    assert_eq!(
-        extract_program(listed).as_deref(),
-        Some("@cairn 2026.06\n\nstruct hut size=5x5\n  walls mat_slot=wall height=3\n")
-    );
     let shallower = "   ```crn\nstruct a size=3x3\n  floor mat_slot=f\n      walls\n   ```\n";
     assert_eq!(
         extract_program(shallower).as_deref(),
@@ -73,21 +74,31 @@ fn each_line_of_an_indented_block_loses_up_to_the_fences_indentation() {
 fn a_block_fenced_inside_a_list_item_or_a_blockquote_is_the_program() {
     let item = "1. ```cairn\n   struct a size=3x3\n     floor mat_slot=f\n   ```\n";
     let quoted = "> ```crn\n> struct a size=3x3\n>   floor mat_slot=f\n> ```\n";
-    for reply in [item, quoted] {
-        assert_eq!(
-            extract_program(reply).as_deref(),
-            Some("struct a size=3x3\n  floor mat_slot=f\n"),
-            "{reply:?}",
-        );
-    }
+    let listed = "Here is the build:\n\n1. The hut:\n\n   ```cairn\n   @cairn 2026.06\n\n   \
+                  struct hut size=5x5\n     walls mat_slot=wall height=3\n   ```\n";
+    assert_eq!(
+        [item, quoted, listed].map(extract_program),
+        [
+            Some("struct a size=3x3\n  floor mat_slot=f\n".to_owned()),
+            Some("struct a size=3x3\n  floor mat_slot=f\n".to_owned()),
+            Some(
+                "@cairn 2026.06\n\nstruct hut size=5x5\n  walls mat_slot=wall height=3\n"
+                    .to_owned()
+            ),
+        ]
+    );
 }
 
 #[test]
 fn a_fence_indented_four_spaces_or_by_a_tab_is_content() {
     let closing = "```cairn\nstruct a size=3x3\n    ```\n  floor mat_slot=f\n```\n";
+    let tabbed_closing = "```cairn\nstruct a size=3x3\n\t```\n  floor mat_slot=f\n```\n";
     assert_eq!(
-        extract_program(closing).as_deref(),
-        Some("struct a size=3x3\n    ```\n  floor mat_slot=f\n")
+        [closing, tabbed_closing].map(extract_program),
+        [
+            Some("struct a size=3x3\n    ```\n  floor mat_slot=f\n".to_owned()),
+            Some("struct a size=3x3\n\t```\n  floor mat_slot=f\n".to_owned()),
+        ]
     );
     let opening = "    ```cairn\n    struct a size=3x3\n    ```\n";
     let tabbed = "\t```cairn\nstruct a size=3x3\n```\n";
@@ -100,16 +111,40 @@ fn a_reply_with_no_closed_block_marked_cairn_has_no_program() {
         "```\nstruct a size=3x3\n```\n",
         "```cairn\nstruct a size=3x3\n",
         "```cairn\n",
+        "```cairn\nstruct a\n   ",
+        "```cairn\n  ",
         "1. ```cairn\n   struct a size=3x3\n2. The rest.\n",
+        "- ```cairn\n  struct a\n\n  ",
         "> ```cairn\n> struct a size=3x3\n\nThe rest.\n",
+        "> ```cairn\n> struct a\n> ",
+        "> ```cairn\n> struct a\n>",
         "No program.",
     ] {
         assert_eq!(extract_program(reply), None, "{reply:?}");
     }
+}
+
+#[test]
+fn an_empty_block_its_fence_closes_is_an_empty_program() {
+    assert_eq!(extract_program("```cairn\n```").as_deref(), Some(""));
+}
+
+#[test]
+fn a_block_the_reply_stops_inside_leaves_the_closed_block_before_it_the_program() {
+    let reply = "```cairn\nstruct a size=3x3\n```\n\n```cairn\nstruct b\n";
     assert_eq!(
-        extract_program("```cairn\n```").as_deref(),
-        Some(""),
-        "an empty block its fence closes"
+        extract_program(reply).as_deref(),
+        Some("struct a size=3x3\n")
+    );
+}
+
+#[test]
+fn a_reply_with_crlf_line_endings_reads_as_one_with_lf() {
+    let closed = "```cairn\r\nstruct a\r\n```\r\n";
+    let unclosed = "```cairn\r\nstruct a\r\n";
+    assert_eq!(
+        [closed, unclosed].map(extract_program),
+        [Some("struct a\n".to_owned()), None]
     );
 }
 

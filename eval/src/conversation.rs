@@ -170,10 +170,10 @@ pub fn extract_program(reply: &str) -> Option<String> {
                 }
             }
             Event::End(TagEnd::CodeBlock) => {
-                // A block the reply stops inside runs to the end of what holds it, no further than
-                // its text.
+                // A block the reply stops inside ends past its text only in blanks and container
+                // markers; a closing fence leaves its own characters there.
                 if let Some((program, text_end)) = open.take()
-                    && range.end > text_end
+                    && reply[text_end..range.end].contains(['`', '~'])
                 {
                     found = Some(program);
                 }
