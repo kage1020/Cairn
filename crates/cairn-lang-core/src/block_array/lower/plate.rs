@@ -82,6 +82,7 @@ fn plate_id_for_member(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Option<String>, Refusal> {
     let fallback = || {
+        ctx.built_from_default(member);
         default_block_id(
             member,
             ctx.registry,

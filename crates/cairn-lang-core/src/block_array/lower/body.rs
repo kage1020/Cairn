@@ -1,6 +1,7 @@
 //! Lowering one `struct` or `place` body: sizing its volume, then painting
 //! its members phase by phase.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
@@ -13,7 +14,7 @@ use crate::prose::and_list;
 use crate::resolve::ScopeResolution;
 
 use crate::block_array::geometry::Declared;
-use crate::block_array::material::{TargetRegistry, resolve_block_state};
+use crate::block_array::material::{IdReading, TargetRegistry, resolve_block_state};
 use crate::block_array::wall_column::WallColumn;
 use crate::block_array::{
     Bbox, BlockArray, Dims, Entity, MAX_STRUCTURE_VOLUME, Palette, PaletteFull, PaletteIndex,
@@ -37,7 +38,7 @@ use super::phase::Phase;
 use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
-use super::token_diag::{IdReading, NamedBy, diag_derived_state_domain, diag_state_unmapped};
+use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -145,6 +146,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         openings: openings_of(&flattened),
         villagers: villagers_of(&flattened),
         paint_set: flattened.iter().map(|&(_, member)| member).collect(),
+        defaulted: RefCell::default(),
     };
     let (canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
     let stand_in = palette.stand_in();
@@ -221,7 +223,13 @@ fn target_findings(
     let Some(registry) = ctx.registry else {
         return false;
     };
-    diagnostics.extend(state_findings(built.members, ctx.scope, registry));
+    let defaulted = ctx.defaulted.borrow();
+    diagnostics.extend(state_findings(
+        built.members,
+        ctx.scope,
+        &defaulted,
+        registry,
+    ));
     let refused = flattened.iter().any(|(_, member)| {
         ctx.scope
             .is_some_and(|scope| scope.refuses(member.span.start))
@@ -438,13 +446,15 @@ fn cut_openings(flattened: &[(u32, &Member)], wrote: &[bool]) -> HashSet<Span> {
 fn state_findings<'a>(
     members: &'a [ResolvedMember],
     scope: Option<&'a ScopeResolution>,
+    defaulted: &'a HashSet<usize>,
     registry: &'a dyn TargetRegistry,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     members.iter().flat_map(move |member| {
         let token_id = scope
+            .filter(|_| !defaulted.contains(&member.span.start))
             .and_then(|scope| scope.members.get(&member.span.start))
             .and_then(|binding| binding.slot_value.as_ref())
-            .filter(|binding| IdReading::of_binding(binding) == IdReading::Token)
+            .filter(|binding| IdReading::of(&binding.value) == IdReading::Token)
             .and_then(|binding| resolve_block_state(binding, Some(registry)).ok())
             .map(|state| state.id);
         let named_by = match role_of(&member.role) {
@@ -452,6 +462,8 @@ fn state_findings<'a>(
             _ => NamedBy::Binding,
         };
         member.resolved_state.iter().flat_map(move |block| {
+            // A member also lays blocks its binding does not name, such as a hanging sign's wall
+            // sign.
             let reading = if token_id.as_ref() == Some(&block.state.id) {
                 IdReading::Token
             } else {

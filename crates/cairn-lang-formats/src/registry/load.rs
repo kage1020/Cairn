@@ -520,7 +520,7 @@ fn gives(domain: &Domain, properties: &IndexMap<String, String>) -> bool {
 enum Reading {
     /// A palette entry, which may be any block written under its id.
     Entry,
-    /// A canonical token's literal, which names its own Java block where its id is one, with the
+    /// A block a canonical token names, which is its own Java block where its id is one, with the
     /// meaning token and the values it takes.
     Token,
 }

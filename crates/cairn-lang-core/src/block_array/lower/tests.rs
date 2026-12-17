@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::anchor::{PlaceAnchor, PlacementCorner, PlacementOutOfRange};
 use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::connect::edge_pushers;
-use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
+use super::geometry_material::{Family, GeometryMemberDescription, material_id};
 use super::opening::{DOOR_BASE_ID, DOOR_TOKEN};
 use super::phase::Phase;
 use super::plate::{PRESSURE_PLATE_BASE_ID, PRESSURE_PLATE_TOKEN};
@@ -2434,7 +2434,7 @@ fn the_family_is_reported_before_the_properties_it_makes_moot() {
     let resolution = resolve(&ir, None);
     let scope = resolution.scopes.get("struct::s").expect("scope");
     let mut diagnostics = Vec::new();
-    let Ok(id) = geometry_material_id(
+    let Ok(id) = material_id(
         member,
         Some(scope),
         None,

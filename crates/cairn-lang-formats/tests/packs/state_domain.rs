@@ -3,7 +3,7 @@
 //! (`spec/versioning-editions` "A state is checked against its block's states at the target").
 
 use cairn_lang_core::block_array::{
-    BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
+    BlockArrayIr, BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
 };
 use cairn_lang_core::{DiagnosticCode, Edition};
 use cairn_lang_formats::registry::builtin_pack;
@@ -308,30 +308,76 @@ fn an_unpinned_view_leaves_every_state_to_a_pinned_one() {
     }
 }
 
+/// Each finding of `out` as its code, the text of `source` it points at, its message and notes.
+fn findings<'a>(
+    source: &'a str,
+    out: &'a BlockArrayIr,
+) -> Vec<(DiagnosticCode, &'a str, &'a str, Vec<&'a str>)> {
+    out.diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|n| n.message.as_str()).collect();
+            (d.code, &source[d.span.clone()], d.primary.as_str(), notes)
+        })
+        .collect()
+}
+
+/// Each state the palette of `out`'s one structure holds, as the palette prints it.
+fn palette(out: &BlockArrayIr) -> Vec<String> {
+    let [array] = out.structures.values().collect::<Vec<_>>()[..] else {
+        panic!("one structure, got {}", out.structures.len());
+    };
+    array
+        .palette
+        .entries
+        .iter()
+        .map(|entry| {
+            if entry.properties.is_empty() {
+                entry.id.clone()
+            } else {
+                format!("{}[{}]", entry.id, entry.properties_text())
+            }
+        })
+        .collect()
+}
+
 #[test]
-fn a_beam_on_a_block_bedrock_writes_beside_its_pillar_is_no_pillar_on_any_target() {
+fn a_beam_on_a_block_bedrock_writes_beside_its_pillar_is_built_from_the_default_beam() {
     for token in ["quartz_block", "purpur_block"] {
         let source = format!(
             "theme t:\n  slot w -> @stone\n  slot frame -> @{token}\n\nstruct hut size=5x5\n  \
              walls mat_slot=w height=3\n  beam kind=pillar mat_slot=frame at=front.top\n"
         );
+        let binding = format!("@{token}");
+        let refusal = format!(
+            "beam derives `axis` from the wall it lies along and `minecraft:{token}` is not a \
+             pillar, so those states have nowhere to go"
+        );
         for edition in [Edition::Java, Edition::Bedrock] {
             for version in supported_versions(builtin_pack(edition)) {
-                let found: Vec<_> = lower_source(&source, edition, Some(version))
-                    .diagnostics
-                    .into_iter()
-                    .map(|d| (d.code, d.primary))
-                    .collect();
+                let out = lower_source(&source, edition, Some(version));
                 assert_eq!(
-                    found,
+                    findings(&source, &out),
                     [(
                         DiagnosticCode::IncompatibleMaterial,
-                        format!(
-                            "beam derives `axis` from the wall it lies along and \
-                             `minecraft:{token}` is not a pillar, so those states have nowhere \
-                             to go"
-                        ),
+                        binding.as_str(),
+                        refusal.as_str(),
+                        vec![
+                            "bind the slot to a block whose `axis` takes `x`, `y` and `z`, such \
+                             as a log — the registry pack's `beam.default` resolves to one",
+                            "reached through `mat_slot=frame`, so every member reading that slot \
+                             has it too",
+                        ],
                     )],
+                    "{token} at {edition} {version}",
+                );
+                assert_eq!(
+                    palette(&out),
+                    [
+                        "minecraft:air",
+                        "minecraft:oak_log[axis=x]",
+                        "minecraft:stone",
+                    ],
                     "{token} at {edition} {version}",
                 );
             }
@@ -343,9 +389,15 @@ fn a_beam_on_a_block_bedrock_writes_beside_its_pillar_is_no_pillar_on_any_target
 fn a_raw_block_bedrock_writes_beside_its_pillar_takes_the_pillars_axis() {
     let source = "struct s size=2x1\n  raw_block mat=minecraft:quartz_block[axis=x] at=0,0,0\n  \
                   raw_block mat=minecraft:purpur_block[axis=z] at=1,0,0\n";
+    let out = lower_source(source, Edition::Bedrock, Some("1.21.0"));
+    assert_eq!(out.diagnostics, []);
     assert_eq!(
-        lower_source(source, Edition::Bedrock, Some("1.21.0")).diagnostics,
-        []
+        palette(&out),
+        [
+            "minecraft:air",
+            "minecraft:purpur_block[axis=z]",
+            "minecraft:quartz_block[axis=x]",
+        ],
     );
 }
 
@@ -353,11 +405,16 @@ fn a_raw_block_bedrock_writes_beside_its_pillar_takes_the_pillars_axis() {
 fn a_wall_torch_takes_the_facing_its_palette_entry_holds_on_every_target() {
     let source = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
                   walls mat_slot=wall height=3\n  redstone_torch at=inside.back offset=1 y=2\n";
-    for edition in [Edition::Java, Edition::Bedrock] {
+    for (edition, torch) in [
+        (Edition::Java, "minecraft:redstone_wall_torch[facing=south]"),
+        (Edition::Bedrock, "minecraft:redstone_torch[facing=south]"),
+    ] {
         for version in supported_versions(builtin_pack(edition)) {
+            let out = lower_source(source, edition, Some(version));
+            assert_eq!(out.diagnostics, [], "{edition} {version}");
             assert_eq!(
-                lower_source(source, edition, Some(version)).diagnostics,
-                [],
+                palette(&out),
+                ["minecraft:air", "minecraft:cobblestone", torch],
                 "{edition} {version}",
             );
         }

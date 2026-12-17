@@ -5,13 +5,12 @@ use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::error::Span;
 use crate::intent::{BindingKey, Member, MemberRole, ValueWithSpan};
-use crate::resolve::{TokenKind, classify_token};
 use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
 use crate::block_array::BlockState;
 use crate::block_array::material::{
-    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, OutOfDomain, Sides, StateDomain,
-    TargetRegistry, UnknownId, UnmappedState,
+    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain, Sides,
+    StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
 
 /// What becomes of a member whose `mat_slot=` resolves to no material.
@@ -227,12 +226,7 @@ pub(super) fn check_state_literal(
     if state.properties.is_empty() || !text.contains('[') {
         return true;
     }
-    let domain = if classify_token(&value.value) == TokenKind::Canonical {
-        registry.token_state_domain(state)
-    } else {
-        registry.state_domain(state)
-    };
-    match domain {
+    match IdReading::of(&value.value).domain(state, registry) {
         StateDomain::Unpinned | StateDomain::AnsweredElsewhere => true,
         StateDomain::Unrecorded => {
             diagnostics.push(diag_state_literal_unchecked(
@@ -254,34 +248,6 @@ pub(super) fn check_state_literal(
                 )
             }));
             faults.is_empty()
-        }
-    }
-}
-
-/// Which blocks a block id is read as, where the target writes several under one id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum IdReading {
-    /// Its canonical token's own block, for an id a canonical token's binding names.
-    Token,
-    /// Every block written under it, for an id that names a palette entry: a raw member's, a Tier 0
-    /// part's, or a registry pack material's.
-    Entry,
-}
-
-impl IdReading {
-    /// How the block that `binding`, a member's `mat_slot=` value, resolves to is read.
-    pub(super) fn of_binding(binding: &ValueWithSpan) -> Self {
-        match classify_token(&binding.value) {
-            TokenKind::Canonical => Self::Token,
-            TokenKind::Abstract | TokenKind::NotAToken => Self::Entry,
-        }
-    }
-
-    /// What the pinned target's tables say about `state`'s properties, read this way.
-    pub(super) fn domain(self, state: &BlockState, registry: &dyn TargetRegistry) -> StateDomain {
-        match self {
-            Self::Token => registry.token_state_domain(state),
-            Self::Entry => registry.state_domain(state),
         }
     }
 }
