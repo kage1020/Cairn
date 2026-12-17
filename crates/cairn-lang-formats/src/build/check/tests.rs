@@ -254,10 +254,7 @@ fn an_unplaced_def_whose_void_reserves_nothing_gets_the_same_reason_and_fix() {
 
 #[test]
 fn a_word_bound_where_a_token_belongs_is_answered_from_both_editions_built_in_packs() {
-    const SLOT_EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value, or \
-                                 the member form `text_display` or `sign`, which a `hologram` is \
-                                 built as";
-    const SELECTOR_EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value";
+    const EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value";
     let slots = [
         ("Oak_Planks", Some("@oak_planks")),
         ("acacia_standing_sign", Some("@acacia_sign")),
@@ -292,9 +289,9 @@ fn a_word_bound_where_a_token_belongs_is_answered_from_both_editions_built_in_pa
     };
     let mut expected: Vec<(&str, Vec<String>)> = slots
         .iter()
-        .map(|(value, token)| (*value, meant(*token, SLOT_EXPECTED)))
+        .map(|(value, token)| (*value, meant(*token, EXPECTED)))
         .collect();
-    expected.push(("qwrtz", meant(None, SELECTOR_EXPECTED)));
+    expected.push(("qwrtz", meant(None, EXPECTED)));
     for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
         let raised = |edition| format!("raised for `--edition {edition}`");
         let checked = check_source(&module, edition, None, CircuitStage::Synthesized, &raised);

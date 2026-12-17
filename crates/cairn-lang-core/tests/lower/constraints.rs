@@ -3,8 +3,8 @@
 //! (`spec/lint` "Constraint checks").
 
 use cairn_lang_core::block_array::{
-    BlockArrayIr, BlockIdSet, BlockState, Constraint, Face, StateDomain, Support, TargetRegistry,
-    Vertical, lower_to_block_array,
+    BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents, Face, StateDomain, Support,
+    TargetRegistry, Vertical, lower_to_block_array,
 };
 use cairn_lang_core::resolve::resolve;
 use cairn_lang_core::{DiagnosticCode, Edition, lower, parse};
@@ -274,14 +274,87 @@ fn sand_over_air_or_water_falls_and_sand_on_the_floor_stays() {
 }
 
 #[test]
+fn each_canonical_id_holds_what_its_block_is() {
+    let ids = [
+        "minecraft:air",
+        "minecraft:cave_air",
+        "minecraft:void_air",
+        "minecraft:water",
+        "minecraft:lava",
+        "minecraft:stone",
+    ];
+    assert_eq!(
+        ids.map(Contents::of_id),
+        [
+            Contents::Air,
+            Contents::Air,
+            Contents::Air,
+            Contents::Water,
+            Contents::Lava,
+            Contents::Block,
+        ],
+    );
+}
+
+/// [`Catalog`] at a target whose registry says nothing of air.
+struct SilentOnAir;
+
+impl TargetRegistry for SilentOnAir {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        Catalog.lookup(token)
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Catalog.known_tokens()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Catalog.block_ids()
+    }
+
+    fn state_domain(&self, state: &BlockState) -> StateDomain {
+        Catalog.state_domain(state)
+    }
+
+    fn constraint(&self, state: &BlockState) -> Option<Constraint> {
+        Catalog.constraint(state)
+    }
+
+    fn holds(&self, state: &BlockState, host: &BlockState) -> Option<bool> {
+        Catalog.holds(state, host)
+    }
+
+    fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
+        Catalog.keeps_water(state, face)
+    }
+
+    fn contents(&self, state: &BlockState) -> Option<Contents> {
+        Catalog
+            .contents(state)
+            .filter(|&contents| contents != Contents::Air)
+    }
+}
+
+#[test]
 fn air_of_every_kind_reads_as_air_in_every_check() {
+    every_air_reads_as_air(&Catalog);
+}
+
+#[test]
+fn air_of_every_kind_reads_as_air_where_the_registry_says_nothing_of_air() {
+    every_air_reads_as_air(&SilentOnAir);
+}
+
+/// Asserts that `registry`'s checks read cave air under a torch, void air under sand and cave air
+/// beside water as air.
+fn every_air_reads_as_air(registry: &dyn TargetRegistry) {
     let source = floored(
         "raw_block mat=minecraft:cave_air at=1,1,1\n  \
          raw_block mat=minecraft:torch at=1,2,1\n  \
          raw_block mat=minecraft:void_air at=2,1,2\n  \
          raw_block mat=minecraft:sand at=2,2,2",
     );
-    let out = lowered_with(&source, &Catalog);
+    let out = lowered_with(&source, registry);
     assert_eq!(
         findings(&source, &out),
         [
@@ -305,7 +378,7 @@ fn air_of_every_kind_reads_as_air_in_every_check() {
          raw_block mat=minecraft:cave_air at=2,1,1\n  \
          fill fluid=water from=1,1,1 to=1,1,1",
     );
-    let out = lowered_with(&spill, &Catalog);
+    let out = lowered_with(&spill, registry);
     assert_eq!(
         findings(&spill, &out),
         [(
