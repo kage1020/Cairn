@@ -157,7 +157,13 @@ its path, an entry at a voxel an earlier one takes, which the game would load as
 `blocks` entry at an earlier one's `pos`, whether or not it holds a block entity; a `.litematic`
 `TileEntities` entry at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier
 one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key
-stored twice, whatever its entries hold.
+stored twice, whatever its entries hold. A compound holds each name once, and the game keeps one of
+two entries of a name, so each reader also refuses, by its path, an entry stored twice: any name in
+a `.nbt`'s root; in a `.litematic`, a field it reads of the root, of its `Metadata` or of a region,
+and a name in `Regions`, as `Regions.home1`, whatever either entry holds; a field of a `.schem` it
+reads ([§12.1.2](#1212-sponge-schematic)); and in a `.mcstructure`, a field it reads of the root, of
+its `structure`, of `structure.palette` or of `structure.palette.default`, as
+`structure.palette.default.block_palette`.
 
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so
@@ -598,10 +604,11 @@ Other rules:
   grid rather than the NBT that encodes it. Of the NBT a reader does hold whole, its entities, its
   block entities' data, its palettes and its metadata, it holds at most 64 MiB of one file, counting
   each tag at an estimate of the memory it takes, and refuses a file past that by the path of the
-  field that passes it. A `.nbt`, `.mcstructure` or `.litematic` palette longer than a block array
-  holds is refused at the length its list declares, before an entry of it is read. So a small file
-  that unpacks to more than 64 MiB of such NBT is refused with exit 1 by `cairn import` and
-  `cairn diff-blocks`, and by `cairn-lsp`, which reads the file in its own process, instead of
-  running out of memory.
+  field that passes it. The names in a `.litematic`'s `Regions`, which its reader keeps to refuse
+  one stored twice, count toward it too. A `.nbt`, `.mcstructure` or `.litematic` palette longer
+  than a block array holds is refused at the length its list declares, before an entry of it is
+  read. So a small file that unpacks to more than 64 MiB of such NBT is refused with exit 1 by
+  `cairn import` and `cairn diff-blocks`, and by `cairn-lsp`, which reads the file in its own
+  process, instead of running out of memory.
 - Legacy numeric-ID `.schematic` files from before 1.13 flattening are not supported in v1 ([Purpose
   and Scope](/spec/overview/)): `cairn import` refuses one as an extension it does not read.
