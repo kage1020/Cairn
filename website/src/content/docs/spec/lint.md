@@ -1031,9 +1031,17 @@ declares is named. The note reads ``did you mean `X`?``, with `X` written as the
 fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
 with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names the member
-form within the cap of it when the value is a slot's and one is, and otherwise the value written as
-a token: `text_dispaly` is answered with `text_display`, and `oak_planks` with `@oak_planks`. The
+writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
+lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
+edition's variant alike, whether or not the build has a variant of it to bind. A slot only a
+`hologram` reads takes a member form, so the finding names the form within the cap of the value, if
+one is. A slot only members of other keywords read, or none, takes a material token, so it names the
+value written as a token. A slot both read takes either, so it names the form within the cap, else
+the token. So `text_dispaly` is answered with `text_display` on a slot a `hologram` reads and with
+`@text_dispaly` on any other, and `oak_planks` with `@oak_planks` on a slot another member reads and
+with no value on one only a `hologram` reads. Its note lists what the slot takes as the values that
+would be valid, since a member of another keyword whose slot binds a member form is refused, and so
+is a `hologram` whose slot binds a token ([Materials and Themes](/spec/materials-themes/)). The
 nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
 `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering derived,
 `E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
@@ -1321,8 +1329,9 @@ that span, so a slot every edition's variant refuses is reported whether or not 
 Where some line stands under a guard, resolution's findings are kept by the same rule, each
 edition's branch resolved with no variant pinned, so the edition-variant softening of
 `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
-with no guard. A check with `--target` lowers once, against the target, so no finding is reported
-twice.
+with no guard. Each branch judges a slot's value by the lines that read it in either branch, so
+`E_UNKNOWN_SLOT_TARGET` answers a row alike in each. A check with `--target` lowers once, against
+the target, so no finding is reported twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a
