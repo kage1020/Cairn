@@ -32,7 +32,7 @@ use crate::dims::{VolumeError, cell_span, dims_to_i32, fits_list_limit, list_vol
 use crate::java_structure::java_entity_id;
 use crate::nbt_text::{compound_of, excerpt, first_unencodable, put_over};
 use crate::registry::{BedrockForm, NoCanonicalSpelling, VersionStates, builtin_pack};
-use crate::unspelled::{spelled_line, unspelled_form_loss};
+use crate::unspelled::{derived_connections, spelled_line, unspelled_form_loss};
 
 pub use read::{
     BedrockBlock, BedrockVolume, McStructureReadError, StoredMcStructure, read_mcstructure,
@@ -428,7 +428,13 @@ pub fn read_back(block_ir: &BlockArrayIr, target: &BedrockTarget) -> ReadBack {
             .into_iter()
             .map(|(block, form, why, cells)| ReadByIdAlone {
                 block: spelled_line(&block),
-                why: unspelled_form_loss(&form, &why, cells, &target.mc_version),
+                why: unspelled_form_loss(
+                    &form,
+                    &why,
+                    cells,
+                    !derived_connections(&view, &form.id).is_empty(),
+                    &target.mc_version,
+                ),
             })
             .collect(),
     }

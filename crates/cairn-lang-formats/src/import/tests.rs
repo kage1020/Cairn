@@ -2,17 +2,34 @@
 
 use cairn_lang_core::block_array::BlockState;
 
-use super::grid::Unwritten;
+use super::grid::{Unspelled, Unwritten};
 use super::unspelled_loss;
 use crate::registry::{BedrockForm, NoCanonicalSpelling, StateRefusal, StateValue};
 
+/// What the loss of `minecraft:post[kind=1]` in 2 cells says, its connection states derived where
+/// `derives_connections` holds.
+fn said_of(why: NoCanonicalSpelling, derives_connections: bool) -> String {
+    let unspelled = Unspelled {
+        block: "minecraft:post[kind=1]".to_owned(),
+        why: Unwritten::NoSpelling(why),
+        cells: 2,
+        derives_connections,
+    };
+    unspelled_loss(&unspelled, "1.0")
+}
+
 fn said(why: NoCanonicalSpelling) -> String {
-    unspelled_loss(
-        "minecraft:post[kind=1]",
-        &Unwritten::NoSpelling(why),
-        2,
-        "1.0",
-    )
+    said_of(why, false)
+}
+
+#[test]
+fn a_block_whose_connection_states_the_rules_derive_says_they_are_built_as_derived() {
+    assert_eq!(
+        said_of(NoCanonicalSpelling::NoState, true),
+        "`minecraft:post[kind=1]` (2 cells) has no canonical state at bedrock 1.0, so it is \
+         written by its id alone and builds that block's default states, its connection states \
+         as the rules derive them"
+    );
 }
 
 #[test]

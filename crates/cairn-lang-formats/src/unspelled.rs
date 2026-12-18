@@ -1,14 +1,32 @@
 //! What an import warns of a Bedrock block no canonical state writes, which `cairn diff-blocks`
 //! also gives a built block of the same form.
 
-use cairn_lang_core::block_array::BlockState;
+use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 
 use crate::registry::states::MOST_COMBINATIONS;
 use crate::registry::{BedrockForm, NoCanonicalSpelling, StateRefusal, StateValue};
 
-/// The tail of an unspelled block's loss: what an import writes and builds in its place.
-pub(crate) const BUILDS_DEFAULTS: &str =
-    "so it is written by its id alone and builds that block's default states";
+/// The connection states the rules derive for `id` written alone at `target`.
+pub(crate) fn derived_connections(
+    target: &dyn TargetRegistry,
+    id: &str,
+) -> &'static [&'static str] {
+    target
+        .joins(&BlockState::bare(id))
+        .and_then(|joins| joins.kind)
+        .map_or(&[], |kind| kind.connection_keys())
+}
+
+/// The tail of an unspelled block's loss: what an import writes and builds in its place, with its
+/// connection states where the rules derive any.
+pub(crate) const fn builds_by_id_alone(derives_connections: bool) -> &'static str {
+    if derives_connections {
+        "so it is written by its id alone and builds that block's default states, its connection \
+         states as the rules derive them"
+    } else {
+        "so it is written by its id alone and builds that block's default states"
+    }
+}
 
 /// What an import warns of `form`, which `cells` of a build hold and no canonical state at bedrock
 /// `version` writes, for `why`: the warning it gives a file's block of that form.
@@ -16,9 +34,16 @@ pub(crate) fn unspelled_form_loss(
     form: &BedrockForm,
     why: &NoCanonicalSpelling,
     cells: usize,
+    derives_connections: bool,
     version: &str,
 ) -> String {
-    no_spelling_loss(&spelled_form(form), why, cells, version)
+    no_spelling_loss(
+        &spelled_form(form),
+        why,
+        cells,
+        derives_connections,
+        version,
+    )
 }
 
 /// What the loss of `block`, which `cells` hold and no canonical state at bedrock `version` writes
@@ -27,10 +52,11 @@ pub(crate) fn no_spelling_loss(
     block: &str,
     why: &NoCanonicalSpelling,
     cells: usize,
+    derives_connections: bool,
     version: &str,
 ) -> String {
     let block = format!("`{block}` ({})", cells_word(cells));
-    let builds = BUILDS_DEFAULTS;
+    let builds = builds_by_id_alone(derives_connections);
     let unbuilt =
         format!("{block} is written by its id alone, which bedrock {version} does not build");
     match why {

@@ -27,9 +27,8 @@ use crate::litematic::{LitematicReadError, read_litematic};
 use crate::registry::states::and_list;
 use crate::registry::{PackView, builtin_pack};
 use crate::schem::{SchemReadError, read_schem};
-use crate::unspelled::{BUILDS_DEFAULTS, cells_word, no_spelling_loss};
+use crate::unspelled::{builds_by_id_alone, cells_word, no_spelling_loss};
 use crate::volume::StoredBlockEntity;
-use cairn_lang_core::block_array::TargetRegistry as _;
 
 pub(crate) use stamp::stamps_of_a_file_written_at;
 pub use stamp::{ImportStamp, SavedVersion, StampFit, UnshippedVersion};
@@ -749,9 +748,7 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
             .states_at(&version)
             .expect("the loader refuses a pack without a state map for a targetable version");
         let view = pack.view(Some(&version));
-        let ids = view.block_ids();
-        let declares = |id: &str| ids.is_none_or(|ids| ids.contains(id));
-        let grid = grid::bedrock_grid(volume, &states, &declares)
+        let grid = grid::bedrock_grid(volume, &states, &view)
             .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
         let stamp = ImportStamp::new(Edition::Bedrock, version.clone(), saved);
         if grid.lost.unspelled.is_empty() {
@@ -792,10 +789,10 @@ fn bedrock_losses(
             what,
         });
     };
-    for (block, why, cells) in &volume_losses.unspelled {
+    for unspelled in &volume_losses.unspelled {
         lose(
             LossKind::Unspelled,
-            unspelled_loss(block, why, *cells, stamp.mc_version()),
+            unspelled_loss(unspelled, stamp.mc_version()),
         );
     }
     if volume_losses.dried > 0 {
@@ -841,9 +838,15 @@ fn bedrock_losses(
     }
 }
 
-/// What the loss of `block`, which `cells` hold and no canonical state at bedrock `version` writes,
-/// says: why, and that it is written by its id alone.
-fn unspelled_loss(block: &str, why: &grid::Unwritten, cells: usize, version: &str) -> String {
+/// What the loss of `unspelled`, which no canonical state at bedrock `version` writes, says: why,
+/// and that it is written by its id alone.
+fn unspelled_loss(unspelled: &grid::Unspelled, version: &str) -> String {
+    let grid::Unspelled {
+        block,
+        why,
+        cells,
+        derives_connections,
+    } = unspelled;
     match why {
         grid::Unwritten::Untyped { keys } => {
             let quoted: Vec<String> = keys.iter().map(|key| format!("`{key}`")).collect();
@@ -851,12 +854,15 @@ fn unspelled_loss(block: &str, why: &grid::Unwritten, cells: usize, version: &st
             let tags = if keys.len() == 1 { "a tag" } else { "tags" };
             format!(
                 "`{block}` ({}) stores {} as {tags} other than a byte, an int or a string, which \
-                 no state map reads, {BUILDS_DEFAULTS}",
-                cells_word(cells),
-                and_list(&quoted)
+                 no state map reads, {}",
+                cells_word(*cells),
+                and_list(&quoted),
+                builds_by_id_alone(*derives_connections)
             )
         }
-        grid::Unwritten::NoSpelling(why) => no_spelling_loss(block, why, cells, version),
+        grid::Unwritten::NoSpelling(why) => {
+            no_spelling_loss(block, why, *cells, *derives_connections, version)
+        }
     }
 }
 

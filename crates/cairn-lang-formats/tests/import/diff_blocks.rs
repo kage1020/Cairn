@@ -18,7 +18,8 @@ use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
     admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
-    far_corner, ir_of, item_frame_at, latest, litematic_bytes, lower_source, supported_versions,
+    far_corner, ir_of, item_frame_at, latest, litematic_bytes, lower_source, mcstructure_bytes,
+    mcstructure_root, spelled_array, supported_versions,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -528,6 +529,40 @@ fn a_bedrock_property_a_lift_leaves_out_is_compared_at_its_state_map_s_default()
 }
 
 #[test]
+fn a_bedrock_block_with_no_canonical_state_is_compared_without_its_derived_connection_states() {
+    let walls = spelled_array(
+        "walls",
+        Dims { x: 2, y: 1, z: 1 },
+        &[
+            "minecraft:andesite_wall",
+            "minecraft:andesite_wall[east=low,up=true]",
+        ],
+    );
+    let bytes = mcstructure_bytes(&mcstructure_root(&walls, "1.21.0"));
+    let structure = decode_structure(
+        bytes.as_slice(),
+        ImportFormat::Mcstructure,
+        "walls.mcstructure",
+    )
+    .expect("the file decodes");
+    let lift = |wall: &str, origin: &str| {
+        format!(
+            "struct walls size=2x1\n  raw_fill mat=minecraft:{wall} from=0,0,0 to=1,0,0{origin}\n"
+        )
+    };
+    assert_eq!(
+        [
+            state_differences(&lift("cobblestone_wall", " origin=imported"), &structure),
+            state_differences(
+                &lift("cobblestone_wall[east=tall,up=false]", ""),
+                &structure
+            ),
+        ],
+        [(1.0, Vec::new()), (1.0, Vec::new())],
+    );
+}
+
+#[test]
 fn a_java_default_state_is_the_stamped_version_s() {
     let sign = one_block("oak_sign[rotation=0]");
     let bare = one_block("oak_sign");
@@ -796,6 +831,30 @@ fn a_built_block_no_canonical_state_writes_is_compared_by_its_id_alone_and_named
             "{source} against itself",
         );
     }
+}
+
+#[test]
+fn a_built_wall_read_by_its_id_alone_is_named_as_building_its_derived_connection_states() {
+    let read = ReadByIdAlone {
+        block: "minecraft:andesite_wall[east=none,north=none,south=none,up=true,west=none]"
+            .to_owned(),
+        why: "`minecraft:cobblestone_wall[wall_block_type=andesite,wall_connection_type_east=none,\
+              wall_connection_type_north=none,wall_connection_type_south=none,\
+              wall_connection_type_west=none,wall_post_bit=1]` (1 cell) is a state of \
+              `minecraft:andesite_wall`, which bedrock 1.21.0 does not declare, and the state map \
+              writes `minecraft:cobblestone_wall[east=none,north=none,south=none,up=true,\
+              waterlogged=false,west=none]` as `minecraft:cobblestone_wall[\
+              wall_block_type=cobblestone,wall_connection_type_east=none,\
+              wall_connection_type_north=none,wall_connection_type_south=none,\
+              wall_connection_type_west=none,wall_post_bit=1]`; so it is written by its id alone \
+              and builds that block's default states, its connection states as the rules derive \
+              them"
+            .to_owned(),
+    };
+    assert_eq!(
+        read_by_id_alone("andesite_wall", "andesite_wall", "1.21.0"),
+        (true, vec![read]),
+    );
 }
 
 #[test]
