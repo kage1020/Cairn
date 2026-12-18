@@ -1,5 +1,6 @@
 //! What each cell of a unit is written as, and the `.crn` text that writes it.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::CAIRN_VERSION;
@@ -10,7 +11,8 @@ use crate::resolve::place_scope_key;
 use super::boxes::{Cell, Folded, cut, fold};
 use super::names::{chunk_counts, chunk_name};
 use super::{
-    CHUNK_FOOTPRINT, GridEntry, GridUnit, Stamp, TransliterateError, UnspellablePart, WrittenBody,
+    AirChunk, BlockGrid, CHUNK_FOOTPRINT, GridEntry, GridUnit, Stamp, TransliterateError,
+    UnspellablePart, WrittenBody,
 };
 
 /// The theme a chunked unit's `place` rows name; it binds nothing, as no raw member reads a slot.
@@ -29,11 +31,33 @@ struct Spellings {
 struct Chunk {
     /// The `def`'s name, or the unit's for a `struct`.
     name: String,
+    /// Its column along `x` and its row along `z`, `(0, 0)` for the whole grid.
+    grid_index: (u32, u32),
     /// Where its `(0, 0, 0)` cell lies in the unit's grid.
     origin: Cell,
     dims: Dims,
     /// Per cell, whether its line writes its connection states out.
     written: Vec<bool>,
+}
+
+/// One `place` row of the `site` a chunked unit is written as.
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    /// The chunk placed, an index into [`UnitPlan::chunks`].
+    chunk: usize,
+    selector: OriginSelector,
+}
+
+/// Where a `place` row stands its chunk (`spec/components-editing-sites` "Origin selectors"), each
+/// other chunk named by its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OriginSelector {
+    /// `at=origin`.
+    Origin,
+    /// `east_of=` the chunk, `gap=` cells from it.
+    EastOf { chunk: usize, gap: u32 },
+    /// `north_of=` the chunk, `gap=` cells from it.
+    NorthOf { chunk: usize, gap: u32 },
 }
 
 /// A unit, with what each of its cells is written as so far.
@@ -42,7 +66,10 @@ pub(super) struct UnitPlan<'a> {
     unit: &'a GridUnit,
     /// Per grid entry, `None` for air.
     spellings: Vec<Option<Spellings>>,
+    /// The bodies written: the whole grid, or each chunk that holds a block other than air.
     chunks: Vec<Chunk>,
+    /// The rows of the `site` placing [`Self::chunks`], in order; none for a unit written whole.
+    site: Vec<Placed>,
 }
 
 impl<'a> UnitPlan<'a> {
@@ -83,24 +110,42 @@ impl<'a> UnitPlan<'a> {
                 part,
             });
         }
+        let (chunks, left_out) = bodies(&unit.name, grid);
+        let mut site = Vec::new();
+        if chunk_counts(grid.dims()).is_some() {
+            site = layout(&chunks).map_err(|(root, unplaced)| TransliterateError::Unplaced {
+                unit: unit.name.clone(),
+                air: left_out.into_iter().map(|chunk| chunk.name).collect(),
+                origin: chunks[root].name.clone(),
+                unplaced: unplaced
+                    .into_iter()
+                    .map(|chunk| chunks[chunk].name.clone())
+                    .collect(),
+            })?;
+        }
         Ok(Self {
             unit,
             spellings,
-            chunks: chunks(&unit.name, grid.dims()),
+            chunks,
+            site,
         })
     }
 
     /// Whether the unit is written as a `site` of chunks.
     fn chunked(&self) -> bool {
-        self.chunks.len() > 1
+        !self.site.is_empty()
     }
 
-    /// How many chunks lie along `z`.
-    fn rows(&self) -> usize {
-        self.chunks
-            .iter()
-            .filter(|chunk| chunk.origin.0 == 0)
-            .count()
+    /// Where the compile places `chunk` of the `site`: its origin in the unit's grid, less that of
+    /// the chunk at `at=origin`.
+    fn placed_origin(&self, chunk: &Chunk) -> (i32, i32, i32) {
+        let root = &self.chunks[self.site[0].chunk];
+        let to_i32 = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+        (
+            to_i32(chunk.origin.0) - to_i32(root.origin.0),
+            0,
+            to_i32(chunk.origin.2) - to_i32(root.origin.2),
+        )
     }
 
     /// The grid entry at `cell` of `chunk`.
@@ -170,7 +215,7 @@ impl<'a> UnitPlan<'a> {
                     ),
                 })?;
             if self.chunked() {
-                let expected = placed_origin(self.rows(), chunk.origin);
+                let expected = self.placed_origin(chunk);
                 let placed = ir.placements.get(&key).map(|placement| placement.origin);
                 if placed != Some(expected) {
                     return Err(TransliterateError::Miswritten {
@@ -273,12 +318,13 @@ fn spellings(entry: &GridEntry, registry: &dyn TargetRegistry) -> Option<Spellin
     Some(Spellings { derived, written })
 }
 
-/// The bodies `name`'s grid of `dims` is written as: itself, or columns of at most
+/// The chunks `name`'s grid of `dims` is cut into: itself, or columns of at most
 /// [`CHUNK_FOOTPRINT`] each way, the whole height.
 fn chunks(name: &str, dims: Dims) -> Vec<Chunk> {
     let Some((columns, rows)) = chunk_counts(dims) else {
         return vec![Chunk {
             name: name.to_owned(),
+            grid_index: (0, 0),
             origin: (0, 0, 0),
             dims,
             written: vec![false; dims.volume()],
@@ -295,6 +341,7 @@ fn chunks(name: &str, dims: Dims) -> Vec<Chunk> {
             };
             out.push(Chunk {
                 name: chunk_name(name, i, j),
+                grid_index: (i, j),
                 origin,
                 dims,
                 written: vec![false; dims.volume()],
@@ -447,41 +494,170 @@ fn raw_line(out: &mut String, indent: &str, plan: &UnitPlan<'_>, item: &Folded) 
     }
 }
 
-/// The `site` placing a chunked unit's chunks edge to edge: the first column from its last chunk
-/// northward, then each row eastward from it.
-fn site(out: &mut String, plan: &UnitPlan<'_>) {
-    let columns = plan
-        .chunks
-        .iter()
-        .map(|chunk| chunk.origin.0)
-        .max()
-        .map_or(1, |x| x / CHUNK_FOOTPRINT + 1);
-    let rows = plan.rows();
-    let name = |i: usize, j: usize| plan.chunks[i * rows + j].name.as_str();
-    let _ = writeln!(out, "site {}", plan.unit.name);
-    let place = |out: &mut String, id: &str, origin: String| {
-        let _ = writeln!(out, "  place id={id} use={id} theme={CHUNK_THEME} {origin}");
-    };
-    place(out, name(0, rows - 1), "at=origin".to_owned());
-    for j in (0..rows - 1).rev() {
-        place(
-            out,
-            name(0, j),
-            format!("north_of={} gap=0", name(0, j + 1)),
-        );
+/// The bodies `name`'s `grid` is written as, and the chunks left out: the whole grid, or each
+/// chunk that holds a block other than `minecraft:air`, those of the first column and of the first
+/// row that hold one reaching back over the chunks of air before them to the grid's west and north
+/// faces, and left out, each chunk of air alone none of them reaches over.
+fn bodies(name: &str, grid: &BlockGrid) -> (Vec<Chunk>, Vec<Chunk>) {
+    let all = chunks(name, grid.dims());
+    if all.len() < 2 {
+        return (all, Vec::new());
     }
-    for j in 0..rows {
-        for i in 1..columns as usize {
-            place(out, name(i, j), format!("east_of={} gap=0", name(i - 1, j)));
+    let (mut written, air): (Vec<Chunk>, Vec<Chunk>) =
+        all.into_iter().partition(|chunk| holds_block(grid, chunk));
+    // Chunks that stop short of the grid's west or north face would put the site's lowest corner,
+    // which a diff lays the site from, off the file's.
+    let first_column = written.iter().map(|chunk| chunk.grid_index.0).min();
+    let first_row = written.iter().map(|chunk| chunk.grid_index.1).min();
+    for chunk in &mut written {
+        if Some(chunk.grid_index.0) == first_column {
+            chunk.dims.x += chunk.origin.0;
+            chunk.origin.0 = 0;
         }
+        if Some(chunk.grid_index.1) == first_row {
+            chunk.dims.z += chunk.origin.2;
+            chunk.origin.2 = 0;
+        }
+        chunk.written = vec![false; chunk.dims.volume()];
+    }
+    let left_out = air
+        .into_iter()
+        .filter(|chunk| !written.iter().any(|body| body.reaches_over(chunk)))
+        .collect();
+    (written, left_out)
+}
+
+/// The chunks of `unit` a transliteration leaves out, as they hold no block other than
+/// `minecraft:air` and no body written reaches over them; none for a unit written whole.
+pub(super) fn air_chunks(unit: &GridUnit) -> Vec<AirChunk> {
+    let (written, left_out) = bodies(&unit.name, &unit.grid);
+    if written.is_empty() {
+        return Vec::new();
+    }
+    left_out
+        .into_iter()
+        .map(|chunk| AirChunk {
+            name: chunk.name,
+            origin: chunk.origin,
+            dims: chunk.dims,
+        })
+        .collect()
+}
+
+impl Chunk {
+    /// Whether every cell of `other` lies in this chunk.
+    fn reaches_over(&self, other: &Chunk) -> bool {
+        let spans = |low: u32, len: u32, other_low: u32, other_len: u32| {
+            low <= other_low && other_low + other_len <= low + len
+        };
+        spans(self.origin.0, self.dims.x, other.origin.0, other.dims.x)
+            && spans(self.origin.2, self.dims.z, other.origin.2, other.dims.z)
     }
 }
 
-/// Where the compile places a chunk of a site [`site`] writes with `rows` chunks along `z`: its
-/// origin in the unit's grid, moved north by the first column's last chunk.
-fn placed_origin(rows: usize, origin: Cell) -> (i32, i32, i32) {
-    let rows = u32::try_from(rows).unwrap_or(u32::MAX);
-    let shift = (rows - 1) * CHUNK_FOOTPRINT;
-    let to_i32 = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
-    (to_i32(origin.0), 0, to_i32(origin.2) - to_i32(shift))
+/// Whether a cell of `chunk` of `grid` holds a block other than `minecraft:air`.
+fn holds_block(grid: &BlockGrid, chunk: &Chunk) -> bool {
+    let (x0, y0, z0) = chunk.origin;
+    (0..chunk.dims.volume()).any(|i| {
+        let (x, y, z) = chunk.dims.position(i).expect("a chunk's index");
+        let index = grid
+            .dims()
+            .index(x0 + x, y0 + y, z0 + z)
+            .expect("a chunk lies inside its grid");
+        grid.palette()[usize::from(grid.voxels()[index].0)].state.id != BlockState::AIR_ID
+    })
+}
+
+/// The rows of the `site` placing `chunks`, each after the row it names: a chunk east of the
+/// nearest chunk west of it in its row, else north of the nearest south of it in its column, at
+/// the gap that keeps it where it stands, and the one with neither at `at=origin`.
+///
+/// # Errors
+///
+/// The chunk at `at=origin` and every other with neither, as indices into `chunks`.
+fn layout(chunks: &[Chunk]) -> Result<Vec<Placed>, (usize, Vec<usize>)> {
+    let at: HashMap<(u32, u32), usize> = chunks
+        .iter()
+        .enumerate()
+        .map(|(c, chunk)| (chunk.grid_index, c))
+        .collect();
+    let rows = chunks
+        .iter()
+        .map(|chunk| chunk.grid_index.1)
+        .max()
+        .unwrap_or(0);
+    let selectors: Vec<OriginSelector> = chunks
+        .iter()
+        .map(|chunk| {
+            let (i, j) = chunk.grid_index;
+            if let Some(&west) = (0..i).rev().find_map(|i| at.get(&(i, j))) {
+                let prior = &chunks[west];
+                let gap = chunk.origin.0 - (prior.origin.0 + prior.dims.x);
+                return OriginSelector::EastOf { chunk: west, gap };
+            }
+            if let Some(&south) = (j + 1..=rows).find_map(|j| at.get(&(i, j))) {
+                let prior = &chunks[south];
+                let gap = prior.origin.2 - (chunk.origin.2 + chunk.dims.z);
+                return OriginSelector::NorthOf { chunk: south, gap };
+            }
+            OriginSelector::Origin
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..chunks.len()).collect();
+    order.sort_by_key(|&c| {
+        let (i, j) = chunks[c].grid_index;
+        match selectors[c] {
+            OriginSelector::EastOf { .. } => (1, j, i),
+            _ => (0, i, rows - j),
+        }
+    });
+    let mut roots = order
+        .iter()
+        .copied()
+        .filter(|&c| selectors[c] == OriginSelector::Origin);
+    let root = roots
+        .next()
+        .expect("the westmost chunk, southmost in its column, has no selector");
+    let unplaced: Vec<usize> = roots.collect();
+    if !unplaced.is_empty() {
+        return Err((root, unplaced));
+    }
+    let mut placed = vec![false; chunks.len()];
+    let mut out = Vec::with_capacity(chunks.len());
+    while out.len() < chunks.len() {
+        for &c in &order {
+            let ready = match selectors[c] {
+                OriginSelector::Origin => true,
+                OriginSelector::EastOf { chunk, .. } | OriginSelector::NorthOf { chunk, .. } => {
+                    placed[chunk]
+                }
+            };
+            if ready && !placed[c] {
+                placed[c] = true;
+                out.push(Placed {
+                    chunk: c,
+                    selector: selectors[c],
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The `site` placing a chunked unit's chunks where they stand.
+fn site(out: &mut String, plan: &UnitPlan<'_>) {
+    let _ = writeln!(out, "site {}", plan.unit.name);
+    for placed in &plan.site {
+        let id = &plan.chunks[placed.chunk].name;
+        let origin = match placed.selector {
+            OriginSelector::Origin => "at=origin".to_owned(),
+            OriginSelector::EastOf { chunk, gap } => {
+                format!("east_of={} gap={gap}", plan.chunks[chunk].name)
+            }
+            OriginSelector::NorthOf { chunk, gap } => {
+                format!("north_of={} gap={gap}", plan.chunks[chunk].name)
+            }
+        };
+        let _ = writeln!(out, "  place id={id} use={id} theme={CHUNK_THEME} {origin}");
+    }
 }
