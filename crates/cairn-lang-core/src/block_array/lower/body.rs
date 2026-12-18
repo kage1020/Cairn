@@ -38,6 +38,7 @@ use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
+use super::waterlogged::keep_dry;
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -530,8 +531,9 @@ fn resolved_members(
 }
 
 /// Paint one body's members onto a fresh canvas, phase by phase in `spec/compilation` "Phase
-/// evaluation" order, then set the connection states the painted blocks derive; with the `door`
-/// members left holding one of their two cells, and the keys derived at each cell.
+/// evaluation" order, then set the connection states the painted blocks derive and dry what no
+/// water reaches; with the `door` members left holding one of their two cells, and the keys
+/// derived at each cell.
 fn paint_phases(
     buckets: PhaseBuckets<'_>,
     ctx: &StructCtx<'_>,
@@ -586,6 +588,9 @@ fn paint_phases(
     let derived = ctx.registry.map_or_else(HashMap::new, |registry| {
         derive_connections(&mut canvas, palette, registry, &keeps_state)
     });
+    if let Some(registry) = ctx.registry {
+        keep_dry(registry, palette, &mut canvas);
+    }
     let all = doors_holding(&openings.hung, 1, &canvas);
     let later = all
         .iter()

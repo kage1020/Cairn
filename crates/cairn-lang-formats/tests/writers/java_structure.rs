@@ -336,7 +336,7 @@ fn a_structure_void_reads_back_as_a_cell_the_file_leaves_as_the_world_has_it() {
     write_structure_gzip(&mut bytes, &row_with_a_structure_void(), &target_1_21_4())
         .expect("write");
     let stored = read_structure(bytes.as_slice()).expect("read");
-    assert_eq!(stored.void_cells, 1);
+    assert_eq!(stored.voids, [false, true, false, false]);
     assert_eq!(
         stored.volume.palette(),
         [

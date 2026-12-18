@@ -687,13 +687,19 @@ pub fn nbt_volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
     .expect("a written array is a volume")
 }
 
-/// How many cells of `array` hold a structure void.
-pub fn structure_voids(array: &BlockArray) -> usize {
-    array
+/// Per voxel of `array`, whether it holds a structure void, which a `.nbt`'s `blocks` lists
+/// nothing at; empty when none does, as a read-back's `voids` is.
+pub fn structure_voids(array: &BlockArray) -> Vec<bool> {
+    let voids: Vec<bool> = array
         .voxels
         .iter()
-        .filter(|slot| array.palette.entries[usize::from(slot.0)].is_structure_void())
-        .count()
+        .map(|slot| array.palette.entries[usize::from(slot.0)].is_structure_void())
+        .collect();
+    if voids.contains(&true) {
+        voids
+    } else {
+        Vec::new()
+    }
 }
 
 /// Streams `compound`, whose entries sit at the dotted path `at`, in order into `stream`, the

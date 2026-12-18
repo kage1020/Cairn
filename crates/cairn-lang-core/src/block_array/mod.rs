@@ -18,6 +18,8 @@ mod roof;
 mod walkway;
 mod wall_column;
 
+use std::collections::HashSet;
+
 use indexmap::IndexMap;
 use serde::Serialize;
 
@@ -46,6 +48,7 @@ use crate::ids::{
     PlaceId, SiteName, WalkwayEndpoint, WalkwayScopeKey, artifact_stem, walkway_artifact_stem,
 };
 use crate::intent::{MemberAddress, MemberRole, Size, role_of};
+use crate::resolve::Resolution;
 
 /// Lowered block-array IR for a whole [`crate::intent::IntentModule`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,6 +97,43 @@ impl BlockArrayIr {
         self.walkways
             .get(scope)
             .map_or_else(|| artifact_stem(scope), Walkway::artifact_stem)
+    }
+
+    /// The scopes `resolution` asks for that hold no block once lowered, arrays of air and
+    /// structure voids alone included: its struct and place scopes, then one `site::SITE::FROM ↔ TO`
+    /// per `connect` pair that laid none.
+    #[must_use]
+    pub fn dropped_scopes(&self, resolution: &Resolution) -> Vec<String> {
+        let built = |key: &str| {
+            self.structures
+                .get(key)
+                .is_some_and(BlockArray::holds_block)
+        };
+        let mut dropped: Vec<String> = resolution
+            .scopes
+            .keys()
+            .filter(|key| !key.starts_with("def::"))
+            .filter(|key| !built(key))
+            .cloned()
+            .collect();
+        let pair = |site: &str, from: String, to: String| {
+            let (a, b) = if from <= to { (from, to) } else { (to, from) };
+            (site.to_owned(), a, b)
+        };
+        let mut accounted: HashSet<(String, String, String)> = self
+            .walkways
+            .iter()
+            .filter(|(key, _)| built(key.as_str()))
+            .map(|(_, w)| pair(w.site.as_str(), w.from.to_string(), w.to.to_string()))
+            .collect();
+        for connect in &resolution.connects {
+            let (from, to) = (connect.from.to_string(), connect.to.to_string());
+            let key = format!("site::{}::{from} ↔ {to}", connect.site);
+            if accounted.insert(pair(connect.site.as_str(), from, to)) {
+                dropped.push(key);
+            }
+        }
+        dropped
     }
 }
 
@@ -370,6 +410,18 @@ impl BlockArray {
             derived.pop();
         }
         self.derived = derived;
+    }
+
+    /// Whether a voxel holds a block other than `minecraft:air` or a structure void, wherever the
+    /// palette puts them.
+    #[must_use]
+    pub fn holds_block(&self) -> bool {
+        self.voxels.iter().any(|index| {
+            self.palette
+                .entries
+                .get(usize::from(index.0))
+                .is_some_and(|state| state.id != BlockState::AIR_ID && !state.is_structure_void())
+        })
     }
 
     /// The first voxel index that is not a slot of [`Self::palette`], as `(index, palette len)`.

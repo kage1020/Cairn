@@ -27,6 +27,7 @@ mod entity_constraints;
 mod fill;
 mod furniture;
 mod intent;
+mod kept_dry;
 mod l_walkway;
 mod level_ports;
 mod level_scoped_members;
