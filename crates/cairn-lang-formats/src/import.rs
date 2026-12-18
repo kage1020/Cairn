@@ -30,7 +30,6 @@ use crate::registry::{
 };
 use crate::schem::{SchemReadError, read_schem};
 use crate::volume::StoredBlockEntity;
-use cairn_lang_core::block_array::TargetRegistry as _;
 
 pub(crate) use stamp::stamps_of_a_file_written_at;
 pub use stamp::{ImportStamp, SavedVersion, StampFit, UnshippedVersion};
@@ -750,9 +749,7 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
             .states_at(&version)
             .expect("the loader refuses a pack without a state map for a targetable version");
         let view = pack.view(Some(&version));
-        let ids = view.block_ids();
-        let declares = |id: &str| ids.is_none_or(|ids| ids.contains(id));
-        let grid = grid::bedrock_grid(volume, &states, &declares)
+        let grid = grid::bedrock_grid(volume, &states, &view)
             .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
         let stamp = ImportStamp::new(Edition::Bedrock, version.clone(), saved);
         if grid.lost.unspelled.is_empty() {
@@ -793,10 +790,10 @@ fn bedrock_losses(
             what,
         });
     };
-    for (block, why, cells) in &volume_losses.unspelled {
+    for unspelled in &volume_losses.unspelled {
         lose(
             LossKind::Unspelled,
-            unspelled_loss(block, why, *cells, stamp.mc_version()),
+            unspelled_loss(unspelled, stamp.mc_version()),
         );
     }
     if volume_losses.dried > 0 {
@@ -842,11 +839,22 @@ fn bedrock_losses(
     }
 }
 
-/// What the loss of `block`, which `cells` hold and no canonical state at bedrock `version` writes,
-/// says: why, and that it is written by its id alone.
-fn unspelled_loss(block: &str, why: &grid::Unwritten, cells: usize, version: &str) -> String {
-    let block = format!("`{block}` ({})", cells_word(cells));
-    let builds = "so it is written by its id alone and builds that block's default states";
+/// What the loss of `unspelled`, which no canonical state at bedrock `version` writes, says: why,
+/// and that it is written by its id alone.
+fn unspelled_loss(unspelled: &grid::Unspelled, version: &str) -> String {
+    let grid::Unspelled {
+        block,
+        why,
+        cells,
+        derives_connections,
+    } = unspelled;
+    let block = format!("`{block}` ({})", cells_word(*cells));
+    let builds = if *derives_connections {
+        "so it is written by its id alone and builds that block's default states, its connection \
+         states as the rules derive them"
+    } else {
+        "so it is written by its id alone and builds that block's default states"
+    };
     let unbuilt =
         format!("{block} is written by its id alone, which bedrock {version} does not build");
     match why {

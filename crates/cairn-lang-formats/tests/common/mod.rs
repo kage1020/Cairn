@@ -8,11 +8,13 @@ use cairn_lang_core::block_array::{
 };
 use cairn_lang_core::resolve::{DroppedIntent, declared_version_floors, versions_satisfying};
 use cairn_lang_core::{Edition, Severity, lower, parse, resolve};
-use cairn_lang_formats::bedrock_structure::{BedrockVolume, ParityNote};
+use cairn_lang_formats::bedrock_structure::{
+    BedrockVolume, ParityNote, build_mcstructure_tag, write_mcstructure,
+};
 use cairn_lang_formats::build::finding::Finding;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
 use cairn_lang_formats::data_version::{
-    BedrockTarget, JavaTarget, resolve_java_target, resolve_target,
+    BedrockTarget, JavaTarget, resolve_bedrock_target, resolve_java_target, resolve_target,
 };
 use cairn_lang_formats::java_structure::build_structure_tag;
 use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_litematic};
@@ -434,6 +436,68 @@ pub fn row_with_a_structure_void() -> BlockArray {
     };
     array.canonicalize_palette();
     array
+}
+
+/// An array named `name` of `dims` whose voxels, in `(y, z, x)` order, are the states `cells`
+/// spells as `id[key=value,...]`, `.` for air.
+///
+/// # Panics
+///
+/// When a state is not spelled `key=value`.
+pub fn spelled_array(name: &str, dims: Dims, cells: &[&str]) -> BlockArray {
+    let mut palette = Palette::new_with_air();
+    let voxels = cells
+        .iter()
+        .map(|spelled| {
+            if *spelled == "." {
+                return PaletteIndex::AIR;
+            }
+            let (id, rest) = spelled.split_once('[').unwrap_or((spelled, ""));
+            let mut state = BlockState::bare(id);
+            for pair in rest
+                .trim_end_matches(']')
+                .split(',')
+                .filter(|p| !p.is_empty())
+            {
+                let (key, value) = pair.split_once('=').expect("key=value");
+                state.properties.insert(key.to_owned(), value.to_owned());
+            }
+            palette.intern(state)
+        })
+        .collect();
+    BlockArray {
+        dims,
+        palette,
+        voxels,
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    }
+}
+
+/// The `.mcstructure` root `array` writes as at bedrock `version`.
+///
+/// # Panics
+///
+/// When `version` is not a shipped target, or the array does not write.
+pub fn mcstructure_root(array: &BlockArray, version: &str) -> Compound {
+    let target = resolve_bedrock_target(version).expect("a shipped target");
+    build_mcstructure_tag(array, &target, &states_for(&target))
+        .expect("the array writes")
+        .0
+}
+
+/// The bytes of a `.mcstructure` whose root is `root`.
+///
+/// # Panics
+///
+/// When the root does not write.
+pub fn mcstructure_bytes(root: &Compound) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_mcstructure(&mut bytes, root).expect("the root writes");
+    bytes
 }
 
 /// A block-array IR holding `array` alone, under its `source_scope`.
