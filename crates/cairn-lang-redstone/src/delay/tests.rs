@@ -350,3 +350,84 @@ fn no_buffer_stands_where_a_diode_drives_into_the_dust_from_the_side() {
     assert_eq!(buffers.len(), 1, "{buffers:?}");
     assert_ne!(buffers[0].at, first.at, "{buffers:?}");
 }
+
+/// A `mux` lighting a lamp across a 28x24 floor, whose output wire needs two buffers.
+const WIDE_MUX: &str = "\
+theme t:
+  slot wall -> @cobblestone
+
+struct s size=28x24
+  floor mat_slot=wall
+  walls mat_slot=wall height=4
+  roof kind=flat mat_slot=wall overhang=1
+  lever id=in0 at=inside.front offset=1 y=0 -> sig.a
+  lever id=in1 at=inside.front offset=3 y=0 -> sig.b
+  lever id=in2 at=inside.left offset=1 y=0 -> sig.s
+  lamp id=out0 at=inside.back offset=1 y=1 lit_by=sig.o
+  logic sig.o = mux(sel=sig.s, a=sig.a, b=sig.b)
+  circuit region=floor void=4
+";
+
+/// Of the two buffers the `mux`'s output takes, the one only the other `TorchMUX` group's signal
+/// reaches, kept alone, restores nothing of this group's: the way back runs through it to the cell.
+#[test]
+fn a_buffer_only_the_other_part_s_signal_reaches_is_run_through_and_not_counted_as_dust() {
+    let mut routed = routed(WIDE_MUX);
+    let (net, sink) = feeding(&routed.scopes[0].ir, TilePort::Actuator);
+    let foreign = Buffer {
+        at: Voxel { x: 21, y: 1, z: 2 },
+        facing: Face::East,
+    };
+    let buffered = compile_delay(&routed);
+    assert_eq!(buffered.diagnostics, []);
+    assert_eq!(
+        buffered.scoped.scopes[0].ir.nets[net].wire.buffers,
+        [
+            Buffer {
+                at: Voxel { x: 17, y: 1, z: 2 },
+                facing: Face::East,
+            },
+            foreign,
+        ],
+    );
+    routed.scopes[0].ir.nets[net].wire.buffers.push(foreign);
+    strand_beside(&mut routed, net, |_| true);
+    let layout = &routed.scopes[0].ir;
+    assert_eq!(
+        compile_delay(&routed).diagnostics,
+        [refused(
+            layout,
+            sink,
+            "struct=s: the riser under this actuator reads `sig.o` at 0 and needs 2: the signal \
+             leaves the `TorchMUX` cell at 15 and runs over 21 blocks of dust, more than the 15 a \
+             signal runs, and no block of that dust is a spot where a buffer repeater fits",
+            &cell_fix("TorchMUX"),
+        )]
+    );
+}
+
+/// The dust behind a repeater this part's signal does not reach joins a strand beside it, not the
+/// repeater, so the buffer goes one block further back, on dust joining only the two either side.
+#[test]
+fn no_buffer_stands_on_the_dust_behind_a_repeater_that_a_strand_joins_from_the_side() {
+    let mut routed = routed(WIDE_MUX);
+    let (net, _) = feeding(&routed.scopes[0].ir, TilePort::Actuator);
+    let foreign = Buffer {
+        at: Voxel { x: 18, y: 1, z: 2 },
+        facing: Face::East,
+    };
+    routed.scopes[0].ir.nets[net].wire.buffers.push(foreign);
+    strand_beside(&mut routed, net, |at| at == Voxel { x: 17, y: 1, z: 2 });
+    let out = compile_delay(&routed);
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(
+        out.scoped.scopes[0].ir.nets[net].wire.buffers,
+        [
+            Buffer {
+                at: Voxel { x: 16, y: 1, z: 2 },
+                facing: Face::East,
+            },
+            foreign,
+        ],
+    );
+}

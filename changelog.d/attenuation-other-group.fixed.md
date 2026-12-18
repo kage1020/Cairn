@@ -1,4 +1,5 @@
-- *(redstone)* Delay insertion lays a buffer repeater for each part driving a net whose signal runs
-  too weak, such as either output of a `mux`, where a repeater only the other part's signal reaches
-  stood in the way. A larger struct no longer refuses with `E_ATTENUATION_LIMIT`, saying the signal
-  leaves a buffer repeater at 0, what a smaller one lays.
+- *(redstone)* A `mux`, or another cell whose output two of its parts drive, is no longer refused
+  with `E_ATTENUATION_LIMIT` saying the signal leaves a buffer repeater at 0. Delay insertion took
+  a buffer repeater laid for one part's signal, which the other part's signal never reaches, as
+  where that other signal was last restored: a `mux` driving a lamp was refused this way in a
+  struct of 28x24 or more, and laid in a smaller one.

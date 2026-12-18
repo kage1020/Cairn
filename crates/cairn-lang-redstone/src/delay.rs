@@ -153,9 +153,8 @@ fn sources(
         .collect()
 }
 
-/// The dust from `at` back to what last restored the signal `reach` carries, or to the part
-/// driving the net, nearest first. A repeater only another source group powers restores nothing
-/// here, so the way runs on through it.
+/// The voxels from `at` back to where a repeater last restored the signal `reach` carries, or to
+/// the part driving the net, nearest first.
 fn way_back(graph: &NetGraph, reach: &Reach, at: Voxel) -> Vec<Voxel> {
     let mut way = vec![at];
     let mut cursor = at;
@@ -178,7 +177,7 @@ fn site(grid: &Grid, graph: &NetGraph, reach: &Reach, way: &[Voxel]) -> Option<B
         let straight = here.step(face) == next && prev.y == here.y && next.y == here.y;
         let fits = straight
             && graph.wire.contains(&here)
-            && graph.links_of(here) == 2
+            && graph.joins_only(here, [next, prev])
             && reach.power.get(&prev).copied().unwrap_or(0) >= 1
             && !grid.side_driven(here, face);
         fits.then_some(Buffer {
@@ -265,11 +264,14 @@ impl NetGraph {
         }
     }
 
-    fn links_of(&self, at: Voxel) -> usize {
-        self.links.get(&at).map_or(0, Vec::len)
+    /// Whether the dust at `at` links to the two voxels of `pair` and to nothing else.
+    fn joins_only(&self, at: Voxel, pair: [Voxel; 2]) -> bool {
+        self.links
+            .get(&at)
+            .is_some_and(|links| links.len() == 2 && pair.iter().all(|end| links.contains(end)))
     }
 
-    /// Whether a repeater the signal `reach` carries powers drives `at`, restoring it there.
+    /// Whether `reach` powers the dust some repeater driving `at` reads.
     fn restores(&self, reach: &Reach, at: Voxel) -> bool {
         self.restorers.get(&at).is_some_and(|rears| {
             rears
@@ -398,7 +400,12 @@ impl Shortfall {
         Self {
             reads: way.first().map_or(0, strength),
             leaves: way.last().map_or(0, strength),
-            blocks: u32::try_from(way.len()).unwrap_or(u32::MAX),
+            blocks: u32::try_from(
+                way.iter()
+                    .filter(|at| graph.links.contains_key(*at))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX),
             buffered: way.last().is_some_and(|at| graph.restores(reach, *at)),
         }
     }

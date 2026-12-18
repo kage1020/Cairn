@@ -6,7 +6,9 @@ use std::fmt::Write as _;
 use cairn_lang_core::{Edition, lower, parse};
 use cairn_lang_redstone::{Diagnostic, verify_truth_and_temporal};
 
-use crate::common::{EXAMPLES, LONG_WIRE_SOURCE, built, findings, legalized, load_example};
+use crate::common::{
+    EXAMPLES, LONG_WIRE_SOURCE, built, findings, legalized, lit_lamp, load_example,
+};
 
 const EDITIONS: [Edition; 2] = [Edition::Java, Edition::Bedrock];
 
@@ -847,24 +849,49 @@ const NOT_BODY: &str = "  floor mat_slot=wall\n  walls mat_slot=wall height=3\n 
                         door[id=d] opened_by=sig.n\n  \
                         circuit region=floor void=3\n";
 
+/// Each of these cells drives its output from two parts, and on a wire this long the output takes
+/// buffer repeaters that only one part's signal reaches.
 #[test]
-fn a_mux_driving_a_lamp_is_laid_and_meets_its_truth_in_a_struct_of_any_size() {
-    for size in ["16x12", "20x16", "24x20", "28x24", "32x28", "40x36"] {
-        let source = format!(
-            "theme t:\n  slot wall -> @cobblestone\n\n\
-             struct s size={size}\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
-             roof kind=flat mat_slot=wall overhang=1\n  \
-             lever id=in0 at=inside.front offset=1 y=0 -> sig.a\n  \
-             lever id=in1 at=inside.front offset=3 y=0 -> sig.b\n  \
-             lever id=in2 at=inside.left offset=1 y=0 -> sig.s\n  \
-             lamp id=out0 at=inside.back offset=1 y=1 lit_by=sig.o\n  \
-             logic sig.o = mux(sel=sig.s, a=sig.a, b=sig.b)\n  \
-             circuit region=floor void=4\n  \
-             assert truth(sig.s, sig.a, sig.b -> sig.o) \
-             {{ 000 -> 0; 001 -> 0; 010 -> 1; 011 -> 1; 100 -> 0; 101 -> 1; 110 -> 0; 111 -> 1 }}\n"
+fn a_mux_nand_or_xor_meets_its_truth_through_the_buffers_its_long_output_wire_takes() {
+    const MUX: &str = "mux(sel=sig.s, a=sig.a, b=sig.b)";
+    let cases = [
+        (
+            "28x24",
+            MUX,
+            "sig.s, sig.a, sig.b",
+            "000 -> 0; 001 -> 0; 010 -> 1; 011 -> 1; 100 -> 0; 101 -> 1; 110 -> 0; 111 -> 1",
+        ),
+        (
+            "40x36",
+            MUX,
+            "sig.s, sig.a, sig.b",
+            "000 -> 0; 001 -> 0; 010 -> 1; 011 -> 1; 100 -> 0; 101 -> 1; 110 -> 0; 111 -> 1",
+        ),
+        (
+            "40x36",
+            "sig.a nand sig.b",
+            "sig.a, sig.b",
+            "00 -> 1; 01 -> 1; 10 -> 1; 11 -> 0",
+        ),
+        (
+            "40x36",
+            "sig.a xor sig.b",
+            "sig.a, sig.b",
+            "00 -> 0; 01 -> 1; 10 -> 1; 11 -> 0",
+        ),
+    ];
+    for (size, logic, inputs, rows) in cases {
+        let source = lit_lamp(
+            size,
+            logic,
+            &format!("  assert truth({inputs} -> sig.o) {{ {rows} }}\n"),
         );
         for edition in EDITIONS {
-            assert_eq!(verified(&source, edition), [], "{size} on {edition:?}");
+            assert_eq!(
+                verified(&source, edition),
+                [],
+                "{logic} at {size} on {edition:?}"
+            );
         }
     }
 }
