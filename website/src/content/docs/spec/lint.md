@@ -783,7 +783,7 @@ source says.
 |---|---|
 | `W_NO_ATTACHMENT_FACE` | A member or a `connect` row built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
 | `W_UNSUPPORTED_BLOCK` | A member or a `connect` row built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
-| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a block with `waterlogged=true` or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
+| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a waterlogged block or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
 | `W_ENTITY_CLIPPING` | A member placed an entity whose box reaches into a full block, a door's cells or the box of an entity an earlier line places ([§11.4](#entity-aabb)). |
 
 The four are the checks of the constraint catalog ([§11.4](#114-constraint-catalog)). Attachment,
@@ -818,9 +818,11 @@ water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_w
 - **Gravity** (`W_UNSUPPORTED_BLOCK`). A block of the `gravity` table falls where the cell below it
   holds air, water or lava.
 - **Fluid** (`W_WATER_SPILL`). Water flows down and to the four sides, never up. From a cell of
-  water it reaches each such neighbour that holds air, and from a block with `waterlogged=true` each
-  one through a face of the block that is not sturdy. A neighbour holding any other block keeps it
-  out, a glass pane as well as a full block.
+  water it reaches each such neighbour that holds air, and from a waterlogged block each one through
+  a face of the block that is not sturdy. A block is waterlogged when its state writes
+  `waterlogged=true`, or leaves `waterlogged` out where the target places it waterlogged, as a raw
+  member's coral may ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)). A neighbour
+  holding any other block keeps it out, a glass pane as well as a full block.
 
 A cell outside the body's array is not judged: what stands there is the world's, which the build
 does not know. Nor is a neighbour the pack cannot answer for at the target, as when the canonical

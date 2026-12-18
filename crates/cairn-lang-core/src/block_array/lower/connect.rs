@@ -27,6 +27,7 @@ use super::token_diag::{
     IdSite, NamedBy, TokenSite, check_state_literal, diag_abstract_token, diag_state_unmapped,
     diag_undeclared_id, diag_unknown_abstract_token,
 };
+use super::waterlogged::dried;
 
 /// What laying the walkways reads: the whole finished site at once.
 pub(super) struct ConnectInputs<'a> {
@@ -383,7 +384,11 @@ fn walkway_material(
                 diagnostics.push(unmapped);
                 return None;
             }
-            Some(state)
+            Some(
+                registry
+                    .and_then(|registry| dried(registry, &state))
+                    .unwrap_or(state),
+            )
         }
         Err(MaterialDeferred::Abstract(token)) => {
             diagnostics.push(diag_abstract_token(
