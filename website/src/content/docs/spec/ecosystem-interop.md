@@ -231,9 +231,13 @@ write at the value FILE builds. For example, `minecraft:bricks` compares as `min
 `minecraft:wall_torch[facing=south]` as `minecraft:torch[facing=south]`, and
 `minecraft:quartz_pillar` written with no states at 1.21.0 as `minecraft:quartz_block[axis=y]`.
 Where the import writes that Bedrock block by its id alone, since no canonical state at the stamped
-target writes it, the cell holds that id alone, as a cell of STRUCTURE the import writes so does: at
-1.21.0, `minecraft:stone_bricks` and `minecraft:mossy_stone_bricks` both compare as bare
-`minecraft:stonebrick`, and at 1.21.60 `minecraft:lava_cauldron` compares as bare
+target writes it, the cell holds that id, as a cell of STRUCTURE the import writes so does, with
+only the connection states the rules derive for that id
+([Blockstate Model](/spec/blockstate/#connections)) at the values FILE builds, since the import's
+line builds them as the rules derive them: at 1.21.0, `minecraft:stone_bricks` and
+`minecraft:mossy_stone_bricks` both compare as bare `minecraft:stonebrick`, and
+`minecraft:andesite_wall` as `minecraft:cobblestone_wall` with the `north`, `east`, `south`, `west`
+and `up` it is built with, and at 1.21.60 `minecraft:lava_cauldron` compares as bare
 `minecraft:cauldron`, as an empty cauldron does. On either side, then, two blocks no canonical state
 tells apart compare as one, as an import reads them, and the report names each block compared so
 ([§12.2.4](#1224-the-report)). When FILE builds one body, it is compared with the whole of

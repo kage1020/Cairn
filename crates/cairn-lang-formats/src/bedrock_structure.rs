@@ -12,9 +12,9 @@ mod read;
 use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::TargetRegistry as _;
 use cairn_lang_core::block_array::{
-    AtCell, BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex, SignText,
+    AtCell, BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex,
+    SignText, TargetRegistry,
 };
 use cairn_lang_core::resolve::DroppedIntent;
 pub use cairn_lang_nbt::Compound;
@@ -403,7 +403,8 @@ pub fn read_back(block_ir: &BlockArrayIr, target: &BedrockTarget) -> ReadBack {
                         .iter()
                         .filter(|voxel| usize::from(voxel.0) == slot)
                         .count();
-                    let block = std::mem::replace(entry, BlockState::bare(form.id.clone()));
+                    let read = read_by_id_alone(entry, &form.id, &view);
+                    let block = std::mem::replace(entry, read);
                     match by_id_alone.iter_mut().find(|(seen, ..)| *seen == block) {
                         Some((.., counted)) => *counted += cells,
                         None => by_id_alone.push((block, form, why, cells)),
@@ -417,7 +418,9 @@ pub fn read_back(block_ir: &BlockArrayIr, target: &BedrockTarget) -> ReadBack {
         for resolved in &mut member.resolved_state {
             match read_as(&resolved.state) {
                 Some(ReadAs::Spelled(spelled)) => resolved.state = spelled,
-                Some(ReadAs::ByIdAlone(form, _)) => resolved.state = BlockState::bare(form.id),
+                Some(ReadAs::ByIdAlone(form, _)) => {
+                    resolved.state = read_by_id_alone(&resolved.state, &form.id, &view);
+                }
                 None => {}
             }
         }
@@ -447,6 +450,21 @@ enum ReadAs {
     Spelled(BlockState),
     /// By the form's id alone, since no canonical state writes it, for this reason.
     ByIdAlone(BedrockForm, NoCanonicalSpelling),
+}
+
+/// `state` as an import reads back the block written by `id` alone: under `id`, with only the
+/// connection states of `state` the rules at `target` derive for `id`.
+fn read_by_id_alone(state: &BlockState, id: &str, target: &dyn TargetRegistry) -> BlockState {
+    let connections = derived_connections(target, id);
+    BlockState {
+        id: id.to_owned(),
+        properties: state
+            .properties
+            .iter()
+            .filter(|(key, _)| connections.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+    }
 }
 
 /// How an import spells the block `state` is written as: under the spelling's id with the

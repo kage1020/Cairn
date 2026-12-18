@@ -858,6 +858,33 @@ fn a_built_wall_read_by_its_id_alone_is_named_as_building_its_derived_connection
 }
 
 #[test]
+fn a_built_block_read_by_its_id_alone_keeps_the_connection_states_it_is_built_with() {
+    let joined = |wall: &str| {
+        format!("theme t:\n  slot b -> @{wall}\n\nstruct s size=2x1\n  floor mat_slot=b\n")
+    };
+    let apart = "struct s size=2x1\n  raw_fill mat=minecraft:cobblestone_wall[east=none,west=none] \
+                 from=0,0,0 to=1,0,0\n";
+    let file = |source: &str| written(source, Edition::Bedrock, "1.21.0");
+    let some = |value: &str| Some(value.to_owned());
+    assert_eq!(
+        [
+            state_differences(&joined("andesite_wall"), &file(&joined("cobblestone_wall"))),
+            state_differences(&joined("andesite_wall"), &file(apart)),
+        ],
+        [
+            (1.0, Vec::new()),
+            (
+                0.0,
+                vec![
+                    ("east".to_owned(), some("none"), some("low")),
+                    ("west".to_owned(), some("none"), some("low")),
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_missing_region_of_a_block_written_apart_is_short_of_its_member_and_patched() {
     let walled = |height: u32| {
         format!(
