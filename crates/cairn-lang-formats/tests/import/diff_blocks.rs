@@ -18,7 +18,8 @@ use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
     admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
-    far_corner, ir_of, item_frame_at, latest, litematic_bytes, lower_source,
+    far_corner, ir_of, item_frame_at, latest, litematic_bytes, lower_source, mcstructure_bytes,
+    mcstructure_root, spelled_array,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -524,6 +525,40 @@ fn a_bedrock_property_a_lift_leaves_out_is_compared_at_its_state_map_s_default()
                 differing("half", "top", "bottom"),
             ],
         ),
+    );
+}
+
+#[test]
+fn a_bedrock_block_with_no_canonical_state_is_compared_without_its_derived_connection_states() {
+    let walls = spelled_array(
+        "walls",
+        Dims { x: 2, y: 1, z: 1 },
+        &[
+            "minecraft:andesite_wall",
+            "minecraft:andesite_wall[east=low,up=true]",
+        ],
+    );
+    let bytes = mcstructure_bytes(&mcstructure_root(&walls, "1.21.0"));
+    let structure = decode_structure(
+        bytes.as_slice(),
+        ImportFormat::Mcstructure,
+        "walls.mcstructure",
+    )
+    .expect("the file decodes");
+    let lift = |wall: &str, origin: &str| {
+        format!(
+            "struct walls size=2x1\n  raw_fill mat=minecraft:{wall} from=0,0,0 to=1,0,0{origin}\n"
+        )
+    };
+    assert_eq!(
+        [
+            state_differences(&lift("cobblestone_wall", " origin=imported"), &structure),
+            state_differences(
+                &lift("cobblestone_wall[east=tall,up=false]", ""),
+                &structure
+            ),
+        ],
+        [(1.0, Vec::new()), (1.0, Vec::new())],
     );
 }
 
