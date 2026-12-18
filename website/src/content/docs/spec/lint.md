@@ -356,7 +356,12 @@ other error is reported but every edition raises one, as when each variant lacks
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
 them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
 against the logical theme, and its fix names the variant each edition's build binds, since adding
-the slot to only one of them leaves the other edition's build refusing it.
+the slot to only one of them leaves the other edition's build refusing it. For the same reason its
+nearest-match suggestion offers only a slot the variant of some edition declares, not one only the
+logical theme beside its variants does, and of slots equally near prefers one the variant of every
+edition declares. When the slot it offers is one only some of those variants declare, the note names
+them and the variants it still needs adding to:
+``did you mean `glow`? (`shop_bedrock` declares it, so add it to `shop_java` too)``.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -778,7 +783,7 @@ source says.
 |---|---|
 | `W_NO_ATTACHMENT_FACE` | A member or a `connect` row built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
 | `W_UNSUPPORTED_BLOCK` | A member or a `connect` row built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
-| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a block with `waterlogged=true` or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
+| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a waterlogged block or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
 | `W_ENTITY_CLIPPING` | A member placed an entity whose box reaches into a full block, a door's cells or the box of an entity an earlier line places ([§11.4](#entity-aabb)). |
 
 The four are the checks of the constraint catalog ([§11.4](#114-constraint-catalog)). Attachment,
@@ -813,9 +818,11 @@ water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_w
 - **Gravity** (`W_UNSUPPORTED_BLOCK`). A block of the `gravity` table falls where the cell below it
   holds air, water or lava.
 - **Fluid** (`W_WATER_SPILL`). Water flows down and to the four sides, never up. From a cell of
-  water it reaches each such neighbour that holds air, and from a block with `waterlogged=true` each
-  one through a face of the block that is not sturdy. A neighbour holding any other block keeps it
-  out, a glass pane as well as a full block.
+  water it reaches each such neighbour that holds air, and from a waterlogged block each one through
+  a face of the block that is not sturdy. A block is waterlogged when its state writes
+  `waterlogged=true`, or leaves `waterlogged` out where the target places it waterlogged, as a raw
+  member's coral may ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)). A neighbour
+  holding any other block keeps it out, a glass pane as well as a full block.
 
 A cell outside the body's array is not judged: what stands there is the world's, which the build
 does not know. Nor is a neighbour the pack cannot answer for at the target, as when the canonical
@@ -920,7 +927,7 @@ language server, which lays no circuit, reports the ones synthesis raises
 | `E_LOGIC_UNKNOWN_BINDING_KEY` | A `sig.` value under a key the member reads that is not an actuator key. |
 | `E_LOGIC_UNRESOLVED_PATCH` | An actuator patch whose selector picks no single component of its keyword, under `cairn synth`; a command that lowers the struct refuses the patch as `E_INVALID_MEMBER` first. |
 | `E_LOGIC_DUPLICATE_BINDING` | A component carries a second binding under an actuator key it has. |
-| `E_NO_CIRCUIT_REGION` | A scope with a cell to build or an actuator to drive has no `circuit` line that reserves layers for them ([Redstone §14.5](/spec/redstone/#145-place-and-route)). |
+| `E_NO_CIRCUIT_REGION` | A scope with a cell to build or an actuator to drive has no `circuit` line that reserves layers for them ([Redstone §14.5](/spec/redstone/#145-place-and-route)). A line whose own `region=` or `void=` reserves nothing is `E_INVALID_MEMBER` instead, in every scope. |
 | `E_ROUTE_CONGESTION` | A scope's circuit does not fit the layers its `circuit` line reserves, or those layers take the struct past what one structure holds, or a stage finds the circuit laid wrong by one before it ([Redstone §14.5](/spec/redstone/#145-place-and-route)). |
 | `E_ROUTE_UNREACHABLE_COMPONENT` | A sensor or actuator the circuit wires stands where the circuit under the floor cannot reach it. |
 | `E_ATTENUATION_LIMIT` | A macro has more stages than its dust carries, or an input's wire runs too weak with nowhere for a buffer repeater. |
@@ -940,7 +947,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air`, which is not written at all. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing
@@ -1017,15 +1024,26 @@ port reference, an abstract token, the side in the `at=` of a `pressure_plate`, 
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
 and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
 edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
-one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
-as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
-`axis=x` for a state). An `X` holding a backtick is in double quotes in its place, and one holding
-a double quote as well is fenced, as Markdown fences a code span, by runs of backticks one longer
-than the longest it holds, with a space inside each when it starts or ends with a backtick.
+one in the namespace the line wrote is named. Under the edition-variant softening of
+[Materials and targets](#materials-and-targets), a `mat_slot=` name is offered only from the slots
+the variant of some edition declares, and of two equally near, one the variant of every edition
+declares is named. The note reads ``did you mean `X`?``, with `X` written as the line would be
+(`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state). An
+`X` holding a backtick is in double quotes in its place, and one holding a double quote as well is
+fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
+with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` names the member
-form within the cap of it when the value is a slot's and one is, and otherwise the value written as
-a token: `text_dispaly` is answered with `text_display`, and `oak_planks` with `@oak_planks`. The
+writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
+lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
+edition's variant alike, whether or not the build has a variant of it to bind. A slot only a
+`hologram` reads takes a member form, so the finding names the form within the cap of the value, if
+one is. A slot only members of other keywords read, or none, takes a material token, so it names the
+value written as a token. A slot both read takes either, so it names the form within the cap, else
+the token. So `text_dispaly` is answered with `text_display` on a slot a `hologram` reads and with
+`@text_dispaly` on any other, and `oak_planks` with `@oak_planks` on a slot another member reads and
+with no value on one only a `hologram` reads. Its note lists what the slot takes as the values that
+would be valid, since a member of another keyword whose slot binds a member form is refused, and so
+is a `hologram` whose slot binds a token ([Materials and Themes](/spec/materials-themes/)). The
 nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
 `data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering derived,
 `E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
@@ -1313,8 +1331,9 @@ that span, so a slot every edition's variant refuses is reported whether or not 
 Where some line stands under a guard, resolution's findings are kept by the same rule, each
 edition's branch resolved with no variant pinned, so the edition-variant softening of
 `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
-with no guard. A check with `--target` lowers once, against the target, so no finding is reported
-twice.
+with no guard. Each branch judges a slot's value by the lines that read it in either branch, so
+`E_UNKNOWN_SLOT_TARGET` answers a row alike in each. A check with `--target` lowers once, against
+the target, so no finding is reported twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a

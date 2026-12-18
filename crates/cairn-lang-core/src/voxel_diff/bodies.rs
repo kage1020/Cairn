@@ -10,9 +10,7 @@ use crate::error::Span;
 use crate::intent::MemberAddress;
 use crate::transliterate::{GridEntry, GridUnit, spelled, unit_names};
 
-use super::{
-    BodyComparison, Counts, Difference, RegionKind, StateDifference, StructureBodies, is_air,
-};
+use super::{BodyComparison, Counts, Difference, RegionKind, StateDifference, StructureBodies};
 
 /// The state lowering leaves out where no water overlaps a block, read as `false` where the
 /// target gives it no default.
@@ -188,7 +186,7 @@ fn lay(name: String, parts: &[Part<'_>], built: &BlockArrayIr, detail: Detail) -
         );
         let mut remap = Vec::with_capacity(part.array.palette.entries.len());
         for state in &part.array.palette.entries {
-            if is_air(&state.id) {
+            if state.is_air() {
                 remap.push(0);
                 continue;
             }
@@ -247,7 +245,7 @@ fn owned(
 ) -> Owned {
     let mut blocks: Vec<(String, Vec<Cell>)> = Vec::new();
     for resolved in &member.resolved_state {
-        let keep = detail == Detail::Cells && !is_air(&resolved.state.id);
+        let keep = detail == Detail::Cells && !resolved.state.is_air();
         let mut moved = Vec::new();
         for cell in resolved.cells() {
             if let Some(i) = dims.index(cell.0, cell.1, cell.2) {
@@ -354,7 +352,7 @@ impl<'a> StructureBody<'a> {
                 )?;
                 let slot = *grid.voxels().get(index)?;
                 let entry = grid.palette().get(usize::from(slot.0))?;
-                (!is_air(&entry.state.id)).then_some(((i, slot.0), entry))
+                (!entry.state.is_air()).then_some(((i, slot.0), entry))
             })
     }
 }

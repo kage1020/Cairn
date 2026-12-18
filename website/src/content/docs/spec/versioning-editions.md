@@ -299,9 +299,11 @@ not take.
 The Java pack carries a `defaults` component too: each block's default state at each version, the
 value of each of its properties at which the game places a palette entry that leaves the property
 out. It is extracted from the same `--reports` as the block table, which marks one state of each
-block as its default, and `cairn diff-blocks` reads a property a lift leaves out at it ([Ecosystem
-Interop §12.2.1](/spec/ecosystem-interop/#1221-diffing-a-lift)). Blocks that share a default state
-at the same versions share a row, and a block that takes no property has none:
+block as its default. `cairn diff-blocks` reads a property a lift leaves out at it ([Ecosystem
+Interop §12.2.1](/spec/ecosystem-interop/#1221-diffing-a-lift)), and lowering writes
+`waterlogged=false` on a dry block it gives `waterlogged=true` ([Blockstate Model
+§6.3](/spec/blockstate/#63-waterlogged)). Blocks that share a default state at the same versions
+share a row, and a block that takes no property has none:
 
 ```json
 { "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_stairs", "..."],
@@ -1013,7 +1015,10 @@ start at X and end at Y`, after the two that set them.
 
 ### The `edition portability` row
 
-The row counts palette entries. An entry is `unsupported` for one of two reasons:
+The row counts palette entries, all but `minecraft:air`, which every palette starts with.
+`minecraft:cave_air` and `minecraft:void_air` are counted: a palette holds them only where the
+source names them, and an edition without them cannot write them. An entry is `unsupported` for
+one of two reasons:
 
 | Reason | The repair |
 |---|---|

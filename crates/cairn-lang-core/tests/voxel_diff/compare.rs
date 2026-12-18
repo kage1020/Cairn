@@ -188,6 +188,7 @@ fn air_of_any_spelling_holds_no_block() {
     );
     let lift = format!("{THEME}struct s size=3x3\n  raw_block mat=minecraft:stone at=1,0,1\n");
     assert_eq!(report(&units(&structure), &lift).counts, agreeing(1, 1));
+    assert_eq!(report(&units(&lift), &structure).counts, agreeing(1, 1));
 }
 
 #[test]
