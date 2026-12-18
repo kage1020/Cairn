@@ -12,7 +12,7 @@ use crate::intent::{DefIr, Member, MemberBody, MemberRole, ValueWithSpan, levels
 use super::binding::{ThemeBinding, TokenKind, classify_token, member_form};
 use super::resolution::{LibraryRow, ResolvedMemberBinding, ScopeResolution};
 use super::selector::selector_matches;
-use super::slots::unresolved_slot_diag;
+use super::slots::{SlotReaders, record_reader, unresolved_slot_diag};
 use super::theme_reference::Softening;
 
 /// The state every scope resolution reads from and adds to.
@@ -30,6 +30,8 @@ pub(super) struct ResolveCtx<'a> {
     /// `(member position, slot, theme)` triples already reported as `E_UNRESOLVED_SLOT`, each with
     /// where its finding is; another walk of the same body may judge the slot differently.
     pub(super) diagnosed: &'a mut HashMap<(usize, String, String), Said>,
+    /// The lines that read each slot, under the logical theme of the scope they stand in.
+    pub(super) readers: &'a mut SlotReaders,
 }
 
 /// Where in [`ResolveCtx::diagnostics`] an `E_UNRESOLVED_SLOT` is, and whether softening shaped it.
@@ -98,6 +100,34 @@ fn slots_the_file_reads<'a>(
             slots_the_file_reads(&def.members, defs, false, read);
         }
         slots_the_file_reads(&member.children.members, defs, placed, read);
+    }
+}
+
+/// Record in `readers`, under the logical theme `logical`, each line among `members` that reads a
+/// slot, with, when `placed` holds, the lines of each def a `place` among them builds.
+pub(super) fn record_slot_readers(
+    members: &[Member],
+    defs: &[DefIr],
+    logical: &str,
+    placed: bool,
+    readers: &mut SlotReaders,
+) {
+    for member in members {
+        if let Some(slot) = member.read_slot() {
+            record_reader(readers, logical, slot, member);
+        }
+        if placed
+            && matches!(member.role, MemberRole::Place)
+            && let Some(def) = member
+                .used_def()
+                .and_then(|name| furniture::placed(name, defs))
+        {
+            let members = match def {
+                Placed::File(def) | Placed::Library(def) => &def.members,
+            };
+            record_slot_readers(members, defs, logical, false, readers);
+        }
+        record_slot_readers(&member.children.members, defs, logical, placed, readers);
     }
 }
 

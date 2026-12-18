@@ -75,7 +75,7 @@ fn a_struct_reads_back_as_its_block_array_with_its_block_entity() {
         StoredStructure {
             data_version: 3700,
             volume: volume_of(&array, &target("1.20.4")),
-            void_cells: 0,
+            voids: Vec::new(),
             palettes: 1,
             entities: vec![],
         }
@@ -131,7 +131,7 @@ fn a_cell_blocks_lists_nothing_at_reads_as_air_added_to_a_palette_without_it() {
                 }],
             )
             .expect("a volume"),
-            void_cells: 1,
+            voids: vec![false, true, false],
             palettes: 1,
             entities: vec![],
         }
@@ -179,11 +179,11 @@ fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
     let mut log = BlockState::bare("minecraft:oak_log");
     log.properties.insert("axis".to_owned(), "y".to_owned());
     assert_eq!(
-        (read.volume.palette(), read.volume.voxels(), read.void_cells),
+        (read.volume.palette(), read.volume.voxels(), read.voids),
         (
             [BlockState::bare("minecraft:stone"), BlockState::air(), log].as_slice(),
             [PaletteIndex(0), PaletteIndex(1), PaletteIndex(2)].as_slice(),
-            1,
+            vec![false, true, false],
         )
     );
 }

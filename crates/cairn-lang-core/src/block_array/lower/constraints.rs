@@ -80,8 +80,8 @@ fn neighbour<'a>(
         cell.2.checked_add_signed(dz)?,
     );
     let state = around.state_at(next)?;
-    // No pack need say what `air` is.
-    let contents = if state.id == BlockState::AIR_ID {
+    // No pack need say what air is.
+    let contents = if state.is_air() {
         Contents::Air
     } else {
         registry.contents(state)?
@@ -194,13 +194,14 @@ pub(super) fn judged_findings(
     found
 }
 
-/// Whether `state` holds water: a block `registry` reads as water, or one waterlogged.
+/// Whether `state` holds water: a block `registry` reads as water, or one waterlogged, as its state
+/// writes or as the target builds it where its state leaves `waterlogged` out.
 fn holds_water(registry: &dyn TargetRegistry, state: &BlockState) -> bool {
     registry.contents(state) == Some(Contents::Water)
-        || state
-            .properties
-            .get(WATERLOGGED)
-            .is_some_and(|value| value == "true")
+        || state.properties.get(WATERLOGGED).map_or_else(
+            || registry.waterlogged_by_default(state) == Some(true),
+            |value| value == "true",
+        )
 }
 
 /// The block `state` at `cell` as failing, when the cell `host` leads to does not hold it; `None`
@@ -721,7 +722,7 @@ fn diag_entity_unheld(
     (behind, state): (Cell, &BlockState),
     count: usize,
 ) -> Diagnostic {
-    let holds = if state.id == BlockState::AIR_ID {
+    let holds = if state.is_air() {
         "air".to_owned()
     } else {
         format!("`{}`", written(state))
