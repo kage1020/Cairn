@@ -46,7 +46,13 @@ fn report_for(
     name: &str,
 ) -> PortabilityReport {
     match edition {
-        Edition::Java => portability_for_java(ir, pack.blocks(), pack.aliases(), pack.absent()),
+        Edition::Java => portability_for_java(
+            ir,
+            pack.blocks(),
+            pack.aliases(),
+            pack.absent(),
+            builtin_pack(Edition::Bedrock).states(),
+        ),
         Edition::Bedrock => portability_for_bedrock(
             ir,
             pack.blocks(),

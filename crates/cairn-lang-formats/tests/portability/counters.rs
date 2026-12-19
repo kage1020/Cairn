@@ -249,7 +249,8 @@ fn java_reports_every_non_air_entry_as_portable() {
             },
         },
     ]);
-    let counts = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty()).counts();
+    let counts =
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None).counts();
     assert_eq!(
         counts,
         PortabilityCounts {
@@ -264,7 +265,7 @@ fn java_reports_every_non_air_entry_as_portable() {
 fn air_slot_is_skipped_by_both_editions() {
     let ir = one_state_ir(Vec::new());
     assert_eq!(
-        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty()).counts(),
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None).counts(),
         PortabilityCounts::default()
     );
     assert_eq!(
@@ -285,7 +286,7 @@ fn cave_and_void_air_are_checked_like_any_other_entry() {
         unsupported: 2,
     };
     assert_eq!(
-        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty()).counts(),
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None).counts(),
         unsupported,
     );
     assert_eq!(
@@ -310,7 +311,7 @@ fn an_id_the_edition_never_declares_is_unsupported_on_both_sides() {
         },
     );
     assert_eq!(
-        portability_for_java(&ir, &blocks, &no_aliases(), &AbsentIndex::empty()).counts(),
+        portability_for_java(&ir, &blocks, &no_aliases(), &AbsentIndex::empty(), None).counts(),
         PortabilityCounts {
             portable: 1,
             degraded: 0,
@@ -335,7 +336,7 @@ fn an_id_only_part_of_the_range_declares_is_not_unsupported() {
         },
     );
     assert_eq!(
-        portability_for_java(&ir, &blocks, &no_aliases(), &AbsentIndex::empty()).counts(),
+        portability_for_java(&ir, &blocks, &no_aliases(), &AbsentIndex::empty(), None).counts(),
         PortabilityCounts {
             portable: 2,
             degraded: 0,
@@ -389,6 +390,7 @@ fn a_java_pack_with_no_id_tables_refutes_nothing() {
         &BlocksIndex::empty(),
         &no_aliases(),
         &AbsentIndex::empty(),
+        None,
     );
     assert_eq!(
         report.counts(),
@@ -453,6 +455,7 @@ fn a_walkway_strip_is_counted_like_any_other_entry() {
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
     );
 }
@@ -467,7 +470,7 @@ fn empty_ir_produces_zero_counts() {
         diagnostics: Vec::new(),
     };
     assert_eq!(
-        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty()).counts(),
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None).counts(),
         PortabilityCounts::default()
     );
     assert_eq!(
@@ -490,7 +493,7 @@ fn only_reason(report: &PortabilityReport) -> &UnsupportedReason {
 #[test]
 fn an_absent_id_is_named_with_the_nearest_id_the_edition_declares() {
     let ir = one_state_ir(vec![BlockState::bare("minecraft:oak_planck")]);
-    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty());
+    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None);
     assert_eq!(report.counts().unsupported, 1);
     assert_eq!(report.unsupported()[0].id, "minecraft:oak_planck");
     assert_eq!(
@@ -498,6 +501,7 @@ fn an_absent_id_is_named_with_the_nearest_id_the_edition_declares() {
         &UnsupportedReason::AbsentFromEdition {
             suggestion: Some("minecraft:oak_planks".to_owned()),
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
     );
 }
@@ -506,7 +510,7 @@ fn an_absent_id_is_named_with_the_nearest_id_the_edition_declares() {
 fn a_spelling_only_the_other_edition_has_is_named_under_both() {
     let ir = one_state_ir(vec![BlockState::bare("minecraft:standing_sign")]);
     for report in [
-        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty()),
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None),
         bedrock_report(&ir, &table(), &no_aliases()),
     ] {
         assert_eq!(report.counts().unsupported, 1);
@@ -537,7 +541,7 @@ fn a_block_only_the_other_edition_has_is_named_with_the_packs_reason() {
     let expected = UnsupportedReason::NoCounterpart {
         detail: "it is the other edition's".to_owned(),
     };
-    let java = portability_for_java(&ir, &table(), &no_aliases(), &absent);
+    let java = portability_for_java(&ir, &table(), &no_aliases(), &absent, None);
     let bedrock = portability_for_bedrock(&ir, &table(), &no_aliases(), &absent, Some(&states()))
         .expect("the palette carries no blockstate a pack would have refused");
     assert_eq!(
@@ -571,12 +575,14 @@ fn a_renamed_id_is_reported_with_the_name_this_edition_uses() {
         &table_with_oak_sign(),
         &aliases(),
         &AbsentIndex::empty(),
+        None,
     );
     assert_eq!(
         only_reason(&with_table),
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: vec!["minecraft:oak_sign".to_owned()],
+            mapped: Vec::new(),
         },
     );
 }
@@ -595,7 +601,7 @@ fn an_alias_any_version_declares_counts_for_the_edition() {
     )
     .expect("test catalog parses as JSON");
     let index = AliasIndex::from_catalog(catalog).expect("test catalog folds");
-    let report = portability_for_java(&ir, &table(), &index, &AbsentIndex::empty());
+    let report = portability_for_java(&ir, &table(), &index, &AbsentIndex::empty(), None);
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::AbsentFromEdition {
@@ -604,6 +610,7 @@ fn an_alias_any_version_declares_counts_for_the_edition() {
                 "minecraft:stonebrick".to_owned(),
                 "minecraft:stone_bricks".to_owned(),
             ],
+            mapped: Vec::new(),
         },
         "both spellings are the edition's, one version each",
     );
@@ -612,12 +619,13 @@ fn an_alias_any_version_declares_counts_for_the_edition() {
 #[test]
 fn an_alias_this_edition_lacks_is_not_offered() {
     let ir = one_state_ir(vec![BlockState::bare("minecraft:standing_sign")]);
-    let report = portability_for_java(&ir, &table(), &aliases(), &AbsentIndex::empty());
+    let report = portability_for_java(&ir, &table(), &aliases(), &AbsentIndex::empty(), None);
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
         "`oak_sign` is no more in this table than `standing_sign` is",
     );
@@ -694,6 +702,7 @@ fn an_id_nothing_resembles_is_named_without_a_suggestion() {
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
     );
 }
@@ -702,12 +711,13 @@ fn an_id_nothing_resembles_is_named_without_a_suggestion() {
 fn a_suggestion_is_scored_on_the_path_and_not_on_the_whole_id() {
     // `ok_dr` is three edits from `oak_door`: too many for its path, few enough for the whole id.
     let ir = one_state_ir(vec![BlockState::bare("minecraft:ok_dr")]);
-    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty());
+    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None);
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
     );
 }
@@ -726,6 +736,7 @@ fn a_suggestion_can_come_from_any_version_the_edition_declares() {
             &UnsupportedReason::AbsentFromEdition {
                 suggestion: Some(nearest.to_owned()),
                 aliases: Vec::new(),
+                mapped: Vec::new(),
             },
             "for {typo}",
         );
@@ -735,12 +746,13 @@ fn a_suggestion_can_come_from_any_version_the_edition_declares() {
 #[test]
 fn a_namespace_more_edits_away_than_the_paths_cap_gets_no_suggestion() {
     let ir = one_state_ir(vec![BlockState::bare("mod:oak_planck")]);
-    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty());
+    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None);
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
     );
 }
@@ -748,12 +760,13 @@ fn a_namespace_more_edits_away_than_the_paths_cap_gets_no_suggestion() {
 #[test]
 fn a_slip_in_the_namespace_is_answered_with_the_nearest_id() {
     let ir = one_state_ir(vec![BlockState::bare("minecraf:oak_planck")]);
-    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty());
+    let report = portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None);
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::AbsentFromEdition {
             suggestion: Some("minecraft:oak_planks".to_owned()),
             aliases: Vec::new(),
+            mapped: Vec::new(),
         },
     );
 }

@@ -231,7 +231,7 @@ fn the_bedrock_pack_respells_stone_bricks_for_the_version_that_predates_it() {
 }
 
 #[test]
-fn every_id_the_examples_intern_exists_in_its_target() {
+fn every_id_the_examples_intern_is_written_as_one_its_target_declares() {
     let examples = examples();
     for (name, source) in &examples {
         for (pack, pinned_edition) in [
@@ -244,12 +244,26 @@ fn every_id_the_examples_intern_exists_in_its_target() {
                     .blocks()
                     .ids_for(version)
                     .unwrap_or_else(|| panic!("{} {version} has no block table", edition(pack)));
+                let states = pack.states_at(version);
                 for structure in out.structures.values() {
                     for entry in &structure.palette.entries {
+                        // Bedrock writes a canonical block it does not declare under its own ids.
+                        let written = match &states {
+                            Some(states)
+                                if ids.binary_search(&entry.id).is_err()
+                                    && states.writes_apart(&entry.id) =>
+                            {
+                                states.resolve(entry).map_or_else(
+                                    |refusal| panic!("{name} at {version}: {refusal:?}"),
+                                    |form| form.id,
+                                )
+                            }
+                            _ => entry.id.clone(),
+                        };
                         assert!(
-                            ids.binary_search(&entry.id).is_ok(),
-                            "{name} lowered for {edition} {version} interns `{}`, which that \
-                             target does not declare",
+                            ids.binary_search(&written).is_ok(),
+                            "{name} lowered for {edition} {version} interns `{}`, written as \
+                             `{written}`, which that target does not declare",
                             entry.id,
                             edition = edition(pack),
                         );
