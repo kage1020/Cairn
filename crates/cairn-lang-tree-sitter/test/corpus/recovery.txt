@@ -1,0 +1,172 @@
+==================
+A broken top-level line after a body spares the declarations around it
+==================
+
+struct s size=3x3
+  floor a=b
+window@front[0] y=2
+struct t size=3x3
+  d x=2
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (identifier)))))))
+  (ERROR
+    (identifier)
+    (identifier)
+    (integer)
+    (identifier)
+    (integer)
+    (UNEXPECTED '\n'))
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (integer))))))))
+
+==================
+A broken top-level line after a header spares the declarations around it
+==================
+
+struct s size=3x3
+foo bar
+struct t size=3x3
+  d x=2
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer)))))
+  (ERROR
+    (identifier)
+    (identifier)
+    (UNEXPECTED '\n'))
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (integer))))))))
+
+==================
+A broken last line spares the directive and declaration before it
+==================
+
+@cairn 2026.06
+struct s size=3x3
+  floor a=b
+window@front[0] y=2
+
+---
+
+(source_file
+  (directive
+    (directive_name)
+    (directive_literal))
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (identifier)))))))
+  (ERROR
+    (identifier)
+    (identifier)
+    (integer)
+    (identifier)
+    (integer)
+    (UNEXPECTED '\n')))
+
+==================
+A misspelt declaration keyword spares the declaration before it
+==================
+
+struct s size=3x3
+  door x=2
+struc t size=3x3
+  d x=2
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (integer)))))))
+  (ERROR
+    (identifier)
+    (identifier)
+    (identifier)
+    (integer)
+    (identifier)
+    (UNEXPECTED '\n')
+    (identifier)
+    (identifier)
+    (integer)
+    (UNEXPECTED '\n')))
