@@ -1,6 +1,7 @@
 use cairn_lang_core::{DiagnosticCode, lower, parse};
 
 use super::super::circuits::synthesized;
+use super::super::fixtures::DISPENSER;
 
 use super::*;
 
@@ -10,15 +11,6 @@ const MISSPELT: &str = "theme t:\n  slot f -> @oak_planks\n\nstruct s size=12x10
                         pressure_plate id=p at=inside.front offset=2 y=0 -> sig.step\n  \
                         lamp id=l at=inside.back offset=2 y=0 lit_by=sig.open\n  \
                         logic sig.open = sig.step and sig.stpe\n";
-
-/// A dispenser Java refuses because its lever powers only the cell above it, and Bedrock for the
-/// lever no route reaches.
-const DISPENSER: &str = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
-                         floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
-                         roof kind=flat mat_slot=wall overhang=1\n  \
-                         dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n  \
-                         lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
-                         logic sig.p = not sig.a\n  circuit region=floor void=4\n";
 
 /// Each finding [`check_source`] reports on `source` with no target, as its code and the line its
 /// span starts on.
