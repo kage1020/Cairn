@@ -486,7 +486,14 @@ push into the torch under it, and an actuator whose riser would drive another co
 The cell the riser's torch powers, the actuator itself in the floor row or the block under it at
 `y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or
 block that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since
-power moves no sensor.
+power moves no sensor. Under an actuator at `y = 1` that cell is a floor block, which may not be one
+that power moves, whichever member lays it, nor one a Tier 0 part or raw member lays: a `fill` of
+`@note_block` there would ring each time the riser drives the actuator. The message names that
+block, a note points at the member that lays it, and the fix offers `y=0`, which a door lacks, or
+what the floor block needs: a block that power does not move, or a member that is no Tier 0 part or
+raw member to lay it. When what stands beside that floor block is refused too, one finding names
+both, with a note at each member involved, and its fix moves the actuator or rebuilds both, since
+`y=0` or a new floor block alone would leave the other.
 
 ```text
 room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
