@@ -53,6 +53,15 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
         return ExitCode::from(1);
     };
     report_comparison_limits(structure, &decoded);
+    for read in &compared.by_id_alone {
+        errln!(
+            "note: `{}` builds `{}`, which is compared as `cairn import` writes the block it is \
+             saved as: {}",
+            file.display(),
+            read.block,
+            read.why
+        );
+    }
     let report = &compared.document.report;
     if format == DiffFormat::Text {
         print_text(structure, file, &decoded, report);

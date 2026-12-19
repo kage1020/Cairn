@@ -13,7 +13,7 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockState, Dims, PALETTE_CAPACITY};
+use cairn_lang_core::block_array::{Dims, PALETTE_CAPACITY};
 use cairn_lang_core::transliterate::{
     AirChunk, BlockGrid, GridEntry, GridUnit, Stamp, TransliterateError, Transliteration,
     transliterate, unit_names,
@@ -24,11 +24,10 @@ use thiserror::Error;
 use crate::bedrock_structure::{BedrockVolume, McStructureReadError, read_mcstructure};
 use crate::java_structure::{StructureReadError, read_structure};
 use crate::litematic::{LitematicReadError, read_litematic};
-use crate::registry::states::{MOST_COMBINATIONS, and_list};
-use crate::registry::{
-    BedrockForm, NoCanonicalSpelling, PackView, StateRefusal, StateValue, builtin_pack,
-};
+use crate::registry::states::and_list;
+use crate::registry::{PackView, builtin_pack};
 use crate::schem::{SchemReadError, read_schem};
+use crate::unspelled::{builds_by_id_alone, cells_word, no_spelling_loss};
 use crate::volume::StoredBlockEntity;
 
 pub(crate) use stamp::stamps_of_a_file_written_at;
@@ -848,109 +847,22 @@ fn unspelled_loss(unspelled: &grid::Unspelled, version: &str) -> String {
         cells,
         derives_connections,
     } = unspelled;
-    let block = format!("`{block}` ({})", cells_word(*cells));
-    let builds = if *derives_connections {
-        "so it is written by its id alone and builds that block's default states, its connection \
-         states as the rules derive them"
-    } else {
-        "so it is written by its id alone and builds that block's default states"
-    };
-    let unbuilt =
-        format!("{block} is written by its id alone, which bedrock {version} does not build");
     match why {
         grid::Unwritten::Untyped { keys } => {
             let quoted: Vec<String> = keys.iter().map(|key| format!("`{key}`")).collect();
             let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
             let tags = if keys.len() == 1 { "a tag" } else { "tags" };
             format!(
-                "{block} stores {} as {tags} other than a byte, an int or a string, which no state \
-                 map reads, {builds}",
-                and_list(&quoted)
+                "`{block}` ({}) stores {} as {tags} other than a byte, an int or a string, which \
+                 no state map reads, {}",
+                cells_word(*cells),
+                and_list(&quoted),
+                builds_by_id_alone(*derives_connections)
             )
         }
-        grid::Unwritten::NoSpelling(NoCanonicalSpelling::NoState) => {
-            format!("{block} has no canonical state at bedrock {version}, {builds}")
+        grid::Unwritten::NoSpelling(why) => {
+            no_spelling_loss(block, why, *cells, *derives_connections, version)
         }
-        grid::Unwritten::NoSpelling(NoCanonicalSpelling::Unsearched { java }) => format!(
-            "{block} is not searched for a canonical state at bedrock {version}, since the values \
-             `{java}` reads its states from there take more than {MOST_COMBINATIONS} \
-             combinations, {builds}"
-        ),
-        grid::Unwritten::NoSpelling(NoCanonicalSpelling::Undeclared { ids }) => {
-            let spelled = match ids.as_slice() {
-                [id] => format!("`{id}`, which bedrock {version} does not declare"),
-                ids => format!(
-                    "`{}`, neither of which bedrock {version} declares",
-                    ids.join("` or `")
-                ),
-            };
-            format!("{unbuilt}: it is spelled {spelled}")
-        }
-        grid::Unwritten::NoSpelling(NoCanonicalSpelling::JavaUndeclared {
-            java,
-            line,
-            written,
-        }) => {
-            let line = spelled_line(line);
-            let respelled = match written.as_ref() {
-                Ok(form) => format!("writes `{line}` as `{}`", spelled_form(form)),
-                Err(refusal) => format!("refuses `{line}`: {}", refusal_reason(refusal)),
-            };
-            format!(
-                "{block} is a state of `{java}`, which bedrock {version} does not declare, and the \
-                 state map {respelled}; {builds}"
-            )
-        }
-        grid::Unwritten::NoSpelling(NoCanonicalSpelling::Refused(refusal)) => {
-            format!("{unbuilt}: {}", refusal_reason(refusal))
-        }
-    }
-}
-
-/// `line` as a source writes it, `id[key=value,...]`.
-fn spelled_line(line: &BlockState) -> String {
-    if line.properties.is_empty() {
-        line.id.clone()
-    } else {
-        format!("{}[{}]", line.id, line.properties_text())
-    }
-}
-
-/// `form` as a `block_palette` entry spells it, a byte state as 0 or 1.
-fn spelled_form(form: &BedrockForm) -> String {
-    if form.states.is_empty() {
-        return form.id.clone();
-    }
-    let pairs: Vec<String> = form
-        .states
-        .iter()
-        .map(|(key, value)| match value {
-            StateValue::Bool(bit) => format!("{key}={}", u8::from(*bit)),
-            other => format!("{key}={other}"),
-        })
-        .collect();
-    format!("{}[{}]", form.id, pairs.join(","))
-}
-
-/// Why the state map refuses a line, as a clause.
-fn refusal_reason(refusal: &StateRefusal) -> String {
-    match refusal {
-        StateRefusal::Unmapped { reason } => reason.clone(),
-        StateRefusal::UnknownProperty { key, .. } => {
-            format!("its Java block has no `{key}` there")
-        }
-        StateRefusal::UnknownValue { key, value, .. } => {
-            format!("its Java block takes no `{key}={value}` there")
-        }
-    }
-}
-
-/// `1 cell` or `n cells`.
-fn cells_word(cells: usize) -> String {
-    if cells == 1 {
-        "1 cell".to_owned()
-    } else {
-        format!("{cells} cells")
     }
 }
 

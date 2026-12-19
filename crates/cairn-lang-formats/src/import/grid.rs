@@ -10,6 +10,7 @@ use indexmap::IndexMap;
 
 use crate::bedrock_structure::BedrockVolume;
 use crate::registry::{NoCanonicalSpelling, StateValue, VersionStates};
+use crate::unspelled::derived_connections;
 use crate::volume::{BlockVolume, StoredBlockEntity};
 
 /// The Bedrock ids the second layer holds where a block stands in water.
@@ -252,11 +253,7 @@ fn unspelled_entry(
     target: &dyn TargetRegistry,
     unspelled: &mut IndexMap<String, Unspelled>,
 ) -> (GridEntry, Standing) {
-    let bare = BlockState::bare(name);
-    let connections = target
-        .joins(&bare)
-        .and_then(|joins| joins.kind)
-        .map_or(&[][..], |kind| kind.connection_keys());
+    let connections = derived_connections(target, name);
     let block = spelled(name, states);
     let named = unspelled.entry(block.clone());
     let place = named.index();
@@ -268,7 +265,7 @@ fn unspelled_entry(
     });
     let entry = GridEntry {
         unread: connections.iter().map(|key| (*key).to_owned()).collect(),
-        ..GridEntry::exact(bare)
+        ..GridEntry::exact(BlockState::bare(name))
     };
     (entry, Standing::Unspelled(place))
 }

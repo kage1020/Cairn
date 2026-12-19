@@ -222,14 +222,32 @@ laid as one body: its placements and walkways at their positions in the site, a 
 over an earlier one's and its air over nothing, moved so its lowest corner is `(0, 0, 0)`. On
 Bedrock, an item frame takes its cell as the `frame` or `glow_frame` block Bedrock builds it as
 ([Entities §8.1](/spec/entities/#hanging-entities)), by its id alone, as an import reads that block.
-When FILE builds one body, it is compared with the whole of STRUCTURE, whatever either is named:
-with STRUCTURE's one body, or with its regions laid as one body by the same rule, each at its
-corner, in the order the file stores them, or, when STRUCTURE has no body, with a body that holds
-nothing. So the `.litematic` a site compiles to compares with that site cell for cell. Laid regions,
-and the body that holds nothing, are named after STRUCTURE's stem, as the body of a `.nbt` is.
-Otherwise a body pairs with the body of the other side that has its name, and a body with none is
-compared with nothing. Two paired bodies are compared cell by cell from their `(0, 0, 0)` cells,
-over the box that holds both.
+A block FILE builds whose id the stamped target does not declare, which the state map writes as a
+Bedrock block
+([Materials and Themes §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), takes
+its cell as an import spells that Bedrock block ([§12.3.1](#1231-what-an-import-writes)): under the
+id the import's line names, with the states FILE builds it with, and with each state that line must
+write at the value FILE builds. For example, `minecraft:bricks` compares as `minecraft:brick_block`,
+`minecraft:wall_torch[facing=south]` as `minecraft:torch[facing=south]`, and
+`minecraft:quartz_pillar` written with no states at 1.21.0 as `minecraft:quartz_block[axis=y]`.
+Where the import writes that Bedrock block by its id alone, since no canonical state at the stamped
+target writes it, the cell holds that id, as a cell of STRUCTURE the import writes so does, with
+only the connection states the rules derive for that id
+([Blockstate Model](/spec/blockstate/#connections)) at the values FILE builds, since the import's
+line builds them as the rules derive them: at 1.21.0, `minecraft:stone_bricks` and
+`minecraft:mossy_stone_bricks` both compare as bare `minecraft:stonebrick`, and
+`minecraft:andesite_wall` as `minecraft:cobblestone_wall` with the `north`, `east`, `south`, `west`
+and `up` it is built with, and at 1.21.60 `minecraft:lava_cauldron` compares as bare
+`minecraft:cauldron`, as an empty cauldron does. On either side, then, two blocks no canonical state
+tells apart compare as one, as an import reads them, and the report names each block compared so
+([§12.2.4](#1224-the-report)). When FILE builds one body, it is compared with the whole of
+STRUCTURE, whatever either is named: with STRUCTURE's one body, or with its regions laid as one body
+by the same rule, each at its corner, in the order the file stores them, or, when STRUCTURE has no
+body, with a body that holds nothing. So the `.litematic` a site compiles to compares with that site
+cell for cell. Laid regions, and the body that holds nothing, are named after STRUCTURE's stem, as
+the body of a `.nbt` is. Otherwise a body pairs with the body of the other side that has its name,
+and a body with none is compared with nothing. Two paired bodies are compared cell by cell from
+their `(0, 0, 0)` cells, over the box that holds both.
 
 A cell holds a block unless it lies outside its body or holds `minecraft:air`, `minecraft:cave_air`
 or `minecraft:void_air`. Only blocks are compared: the block entity data and entities STRUCTURE
@@ -366,20 +384,22 @@ STRUCTURE is read first, so one that cannot be read as its format refuses the ru
 finding of FILE. FILE is then built, each structure it builds is checked by the target's backend as
 `cairn compile` checks it before writing, and its findings print on stderr as `cairn compile` prints
 them, `W_INTENT_DEGRADED` among them. An error, a `@requires` floor no target declaring the blocks
-the build paints clears (`E_REQUIRES_CONFLICT`, [Versioning and
-Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)), a scope the build
-drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of or one naming no
-release ([Versioning and Editions](/spec/versioning-editions/)), or a structure the backend refuses
-refuses the comparison, in that order. The command takes no `--target`, so an `E_VERSION_CAP`
-refusal on the stamp's floor offers as its fix lowering the floor to the stamp or below, or saving
-STRUCTURE again at the oldest shipped target whose files read back stamped only with targets the
-floors admit, when there is one: a Bedrock file is stamped with one of the targets that save its
-block version ([§12.4](#124-import-stamping-and-pitfalls)), not always the one it was saved at. That
-refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note naming the stamp. When STRUCTURE
-holds block entity data or entities, a note on stderr says they are not compared, in either format.
-A note there also gives, for each Bedrock block its state map has no canonical state for
-([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the block is
-compared as the import writes it, by its id alone.
+the build paints clears (`E_REQUIRES_CONFLICT`,
+[Versioning and Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)), a
+scope the build drops ([Lint §11.1](/spec/lint/#lowering)), a floor the stamp falls short of or one
+naming no release ([Versioning and Editions](/spec/versioning-editions/)), or a structure the
+backend refuses refuses the comparison, in that order. The command takes no `--target`, so an
+`E_VERSION_CAP` refusal on the stamp's floor offers as its fix lowering the floor to the stamp or
+below, or saving STRUCTURE again at the oldest shipped target whose files read back stamped only
+with targets the floors admit, when there is one: a Bedrock file is stamped with one of the targets
+that save its block version ([§12.4](#124-import-stamping-and-pitfalls)), not always the one it was
+saved at. That refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note naming the stamp.
+When STRUCTURE holds block entity data or entities, a note on stderr says they are not compared, in
+either format. A note there also gives, for each Bedrock block its state map has no canonical state
+for ([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the
+block is compared as the import writes it, by its id alone. Likewise, for each block FILE builds
+that is compared by its id alone, a note names the block with the warning an import gives the
+Bedrock block it is saved as.
 
 The text report prints on stdout:
 

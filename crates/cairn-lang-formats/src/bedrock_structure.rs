@@ -11,8 +11,10 @@ mod read;
 
 use std::collections::HashMap;
 
+use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    AtCell, BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex, SignText,
+    AtCell, BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex,
+    SignText, TargetRegistry,
 };
 use cairn_lang_core::resolve::DroppedIntent;
 pub use cairn_lang_nbt::Compound;
@@ -29,7 +31,8 @@ use crate::data_version::BedrockTarget;
 use crate::dims::{VolumeError, cell_span, dims_to_i32, fits_list_limit, list_volume, outside_fix};
 use crate::java_structure::java_entity_id;
 use crate::nbt_text::{compound_of, excerpt, first_unencodable, put_over};
-use crate::registry::VersionStates;
+use crate::registry::{BedrockForm, NoCanonicalSpelling, VersionStates, builtin_pack};
+use crate::unspelled::{derived_connections, spelled_line, unspelled_form_loss};
 
 pub use read::{
     BedrockBlock, BedrockVolume, McStructureReadError, StoredMcStructure, read_mcstructure,
@@ -342,6 +345,156 @@ pub fn frames_as_blocks(block_ir: &BlockArrayIr) -> BlockArrayIr {
         }
     }
     saved
+}
+
+/// What an import reads back of the `.mcstructure` a build saves as.
+#[derive(Debug, Clone)]
+pub struct ReadBack {
+    /// The build, each block as the import spells it.
+    pub block_ir: BlockArrayIr,
+    /// Each block of the build whose Bedrock form the import writes by its id alone, in the order
+    /// of the palette entries first holding it.
+    pub by_id_alone: Vec<ReadByIdAlone>,
+}
+
+/// A block a build holds whose Bedrock form no canonical state at the target writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadByIdAlone {
+    /// The block as the build holds it, spelled as a state literal writes it.
+    pub block: String,
+    /// The warning an import gives a file's block of that form.
+    pub why: String,
+}
+
+/// `block_ir` as an import reads back the `.mcstructure` it saves as for `target`: item frames as
+/// [`frames_as_blocks`] lays them, and each block `target` does not declare, in palettes and
+/// `resolved_state` alike, as the import spells it (`spec/ecosystem-interop` "Diffing a lift").
+///
+/// # Panics
+///
+/// When the built-in Bedrock pack has no state map for `target`'s version.
+#[must_use]
+pub fn read_back(block_ir: &BlockArrayIr, target: &BedrockTarget) -> ReadBack {
+    let pack = builtin_pack(Edition::Bedrock);
+    let states = pack
+        .states_at(&target.mc_version)
+        .expect("the built-in Bedrock pack maps every targetable version");
+    let view = pack.view(Some(&target.mc_version));
+    let ids = view.block_ids();
+    let declares = |id: &str| ids.as_ref().is_none_or(|ids| ids.contains(id));
+    let mut read: Vec<(BlockState, Option<ReadAs>)> = Vec::new();
+    let mut read_as = |state: &BlockState| {
+        if let Some((_, known)) = read.iter().find(|(seen, _)| seen == state) {
+            return known.clone();
+        }
+        let found = spelled_as_read(state, &states, &declares);
+        read.push((state.clone(), found.clone()));
+        found
+    };
+    let mut saved = frames_as_blocks(block_ir);
+    let mut by_id_alone: Vec<(BlockState, BedrockForm, NoCanonicalSpelling, usize)> = Vec::new();
+    for array in saved.structures.values_mut() {
+        for (slot, entry) in array.palette.entries.iter_mut().enumerate() {
+            match read_as(entry) {
+                Some(ReadAs::Spelled(spelled)) => *entry = spelled,
+                Some(ReadAs::ByIdAlone(form, why)) => {
+                    let cells = array
+                        .voxels
+                        .iter()
+                        .filter(|voxel| usize::from(voxel.0) == slot)
+                        .count();
+                    let read = read_by_id_alone(entry, &form.id, &view);
+                    let block = std::mem::replace(entry, read);
+                    match by_id_alone.iter_mut().find(|(seen, ..)| *seen == block) {
+                        Some((.., counted)) => *counted += cells,
+                        None => by_id_alone.push((block, form, why, cells)),
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    for member in saved.members.values_mut().flatten() {
+        for resolved in &mut member.resolved_state {
+            match read_as(&resolved.state) {
+                Some(ReadAs::Spelled(spelled)) => resolved.state = spelled,
+                Some(ReadAs::ByIdAlone(form, _)) => {
+                    resolved.state = read_by_id_alone(&resolved.state, &form.id, &view);
+                }
+                None => {}
+            }
+        }
+    }
+    ReadBack {
+        block_ir: saved,
+        by_id_alone: by_id_alone
+            .into_iter()
+            .map(|(block, form, why, cells)| ReadByIdAlone {
+                block: spelled_line(&block),
+                why: unspelled_form_loss(
+                    &form,
+                    &why,
+                    cells,
+                    !derived_connections(&view, &form.id).is_empty(),
+                    &target.mc_version,
+                ),
+            })
+            .collect(),
+    }
+}
+
+/// How an import spells the block a state is written as.
+#[derive(Debug, Clone)]
+enum ReadAs {
+    /// By a canonical state.
+    Spelled(BlockState),
+    /// By the form's id alone, since no canonical state writes it, for this reason.
+    ByIdAlone(BedrockForm, NoCanonicalSpelling),
+}
+
+/// `state` as an import reads back the block written by `id` alone: under `id`, with only the
+/// connection states of `state` the rules at `target` derive for `id`.
+fn read_by_id_alone(state: &BlockState, id: &str, target: &dyn TargetRegistry) -> BlockState {
+    let connections = derived_connections(target, id);
+    BlockState {
+        id: id.to_owned(),
+        properties: state
+            .properties
+            .iter()
+            .filter(|(key, _)| connections.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+    }
+}
+
+/// How an import spells the block `state` is written as: under the spelling's id with the
+/// properties of `state` and each the spelling needs, or by the written id alone where no
+/// canonical state writes it; `None` when `declares` takes `state.id` or the map does not write
+/// `state`.
+fn spelled_as_read(
+    state: &BlockState,
+    states: &VersionStates<'_>,
+    declares: &dyn Fn(&str) -> bool,
+) -> Option<ReadAs> {
+    if declares(&state.id) {
+        return None;
+    }
+    let form = states.resolve(state).ok()?;
+    let spelling =
+        match states.canonical_spelling(&form.id, &form.states, form.waterlogged, declares) {
+            Ok(spelling) => spelling,
+            Err(why) => return Some(ReadAs::ByIdAlone(form, why)),
+        };
+    let mut properties = state.properties.clone();
+    for key in spelling.needed {
+        if let Some(value) = spelling.state.properties.get(&key) {
+            properties.entry(key).or_insert_with(|| value.clone());
+        }
+    }
+    Some(ReadAs::Spelled(BlockState {
+        id: spelling.state.id,
+        properties,
+    }))
 }
 
 /// Checks that `block_array` writes as a `.mcstructure` for `target`, with the [`ParityNote`]s
