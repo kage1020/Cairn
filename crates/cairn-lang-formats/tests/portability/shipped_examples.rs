@@ -27,7 +27,7 @@ fn counted_states(ir: &BlockArrayIr) -> usize {
     ir.structures
         .values()
         .flat_map(|ba| ba.palette.entries.iter())
-        .filter(|entry| entry.id != BlockState::AIR_ID)
+        .filter(|entry| entry.id != BlockState::AIR_ID && !entry.is_structure_void())
         .count()
 }
 

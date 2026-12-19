@@ -83,6 +83,12 @@ pub(super) fn strip_findings(
     found
 }
 
+/// Whether `slot` of a walkway's `array` is a cell its strip lays, neither air nor a structure
+/// void.
+fn lays(array: &BlockArray, slot: PaletteIndex) -> bool {
+    slot != PaletteIndex::AIR && !entry(array, slot).is_structure_void()
+}
+
 /// The block `array` holds in `slot`.
 fn entry(array: &BlockArray, slot: PaletteIndex) -> &BlockState {
     &array.palette.entries[usize::from(slot.0)]
@@ -143,10 +149,7 @@ impl<'a> SiteLayout<'a> {
         for &(walkway, array) in strips {
             let (x, y, z) = walkway.origin;
             for (index, &slot) in array.voxels.iter().enumerate() {
-                if let Some((dx, dy, dz)) = array
-                    .dims
-                    .position(index)
-                    .filter(|_| slot != PaletteIndex::AIR)
+                if let Some((dx, dy, dz)) = array.dims.position(index).filter(|_| lays(array, slot))
                 {
                     let world = (
                         i64::from(x) + i64::from(dx),
@@ -182,11 +185,7 @@ impl<'a> Strip<'a> {
         let corner = (i64::from(x) - 1, i64::from(y) - 1, i64::from(z) - 1);
         let mut blocks: Vec<ResolvedBlock> = Vec::new();
         for (index, &slot) in array.voxels.iter().enumerate() {
-            let Some((x, y, z)) = array
-                .dims
-                .position(index)
-                .filter(|_| slot != PaletteIndex::AIR)
-            else {
+            let Some((x, y, z)) = array.dims.position(index).filter(|_| lays(array, slot)) else {
                 continue;
             };
             let state = entry(array, slot);
@@ -234,7 +233,7 @@ impl Surroundings for Strip<'_> {
     fn state_at(&self, cell: Cell) -> Option<&BlockState> {
         let world = self.world(cell);
         let own = slot_at(self.array, self.walkway.origin, world);
-        if let Some(slot) = own.filter(|&slot| slot != PaletteIndex::AIR) {
+        if let Some(slot) = own.filter(|&slot| lays(self.array, slot)) {
             return Some(entry(self.array, slot));
         }
         if world.1 < self.site.ground {

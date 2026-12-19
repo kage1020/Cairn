@@ -496,12 +496,15 @@ fn a_raw_member_whose_cells_wait_or_are_refused_is_still_refused_for_its_mat() {
 }
 
 #[test]
-fn a_scope_whose_every_cell_is_minecraft_air_is_dropped_and_one_of_cave_air_is_not() {
+fn a_scope_whose_every_cell_is_minecraft_air_or_a_structure_void_is_dropped_and_one_of_cave_air_is_not()
+ {
     let source = "theme bare\n\
                   struct solid size=1x1\n  \
                     raw_block mat=minecraft:stone at=0,0,0\n\
                   struct hollow size=1x1\n  \
                     raw_block mat=minecraft:air at=0,0,0\n\
+                  struct kept size=1x1\n  \
+                    raw_block mat=minecraft:structure_void at=0,0,0\n\
                   struct cave size=1x1\n  \
                     raw_block mat=minecraft:cave_air at=0,0,0\n\
                   def empty size=1x1\n  \
@@ -514,6 +517,6 @@ fn a_scope_whose_every_cell_is_minecraft_air_is_dropped_and_one_of_cave_air_is_n
     assert_eq!(out.diagnostics, []);
     assert_eq!(
         out.dropped_scopes(&resolution),
-        ["struct::hollow", "site::yard::lot"]
+        ["struct::hollow", "struct::kept", "site::yard::lot"]
     );
 }

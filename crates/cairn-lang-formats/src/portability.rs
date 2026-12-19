@@ -113,7 +113,7 @@ impl PortabilityReport {
 }
 
 impl PortabilityCounts {
-    /// Every palette entry counted, all but `minecraft:air`.
+    /// Every palette entry counted, all but `minecraft:air` and structure voids.
     #[must_use]
     pub fn total(self) -> u32 {
         self.portable
@@ -304,7 +304,8 @@ fn absent_entry(
     }
 }
 
-/// One palette entry of a structure but `minecraft:air`, as portability weighs it.
+/// One palette entry of a structure, neither `minecraft:air` nor a structure void, as portability
+/// weighs it.
 struct PaletteEntry<'a> {
     state: &'a BlockState,
     /// The keys the structure's array says the lowering derived for it.
@@ -313,12 +314,14 @@ struct PaletteEntry<'a> {
     raw: bool,
 }
 
-/// Every palette entry but `minecraft:air` across the IR's structures, walkways included.
+/// Every palette entry but `minecraft:air` and structure voids across the IR's structures,
+/// walkways included.
 fn counted_states(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
     palette_entries(ir).map(|entry| entry.state)
 }
 
-/// Each palette entry but `minecraft:air` across the IR's structures, walkways included.
+/// Each palette entry but `minecraft:air` and structure voids across the IR's structures, walkways
+/// included.
 fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> {
     ir.structures
         .iter()
@@ -341,7 +344,7 @@ fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> 
                     raw: raw.contains(&state),
                 })
         })
-        .filter(|entry| !is_palette_air(entry.state))
+        .filter(|entry| !is_palette_air(entry.state) && !entry.state.is_structure_void())
 }
 
 /// Whether the tables prove no version has this block; a pack without tables proves nothing.

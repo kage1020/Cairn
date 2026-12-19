@@ -417,6 +417,27 @@ pub fn states_for(target: &BedrockTarget) -> VersionStates<'_> {
         .expect("the built-in Bedrock pack maps every targetable version")
 }
 
+/// A 4×1×1 row of `tnt`, a structure void, `stone` and air, the void's palette entry between the
+/// two blocks'.
+pub fn row_with_a_structure_void() -> BlockArray {
+    let mut palette = Palette::new_with_air();
+    let tnt = palette.intern(BlockState::bare("minecraft:tnt"));
+    let void = palette.intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID));
+    let stone = palette.intern(BlockState::bare("minecraft:stone"));
+    let mut array = BlockArray {
+        dims: Dims { x: 4, y: 1, z: 1 },
+        palette,
+        voxels: vec![tnt, void, stone, PaletteIndex::AIR],
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: "struct::row".to_owned(),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    };
+    array.canonicalize_palette();
+    array
+}
+
 /// An array named `name` of `dims` whose voxels, in `(y, z, x)` order, are the states `cells`
 /// spells as `id[key=value,...]`, `.` for air.
 ///
@@ -694,6 +715,55 @@ pub fn volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
         block_entities,
     )
     .expect("a written array is a volume")
+}
+
+/// [`volume_of`] as a `.nbt` reads it back: a structure void, which `blocks` leaves out, reads as
+/// the air every written palette starts with, and its palette entry is gone.
+///
+/// # Panics
+///
+/// As [`volume_of`].
+pub fn nbt_volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
+    let written = volume_of(array, target);
+    let mut kept = 0_u16..;
+    let slots: Vec<Option<PaletteIndex>> = written
+        .palette()
+        .iter()
+        .map(|state| {
+            (!state.is_structure_void()).then(|| PaletteIndex(kept.next().expect("a slot")))
+        })
+        .collect();
+    BlockVolume::new(
+        written.dims(),
+        written
+            .palette()
+            .iter()
+            .filter(|state| !state.is_structure_void())
+            .cloned()
+            .collect(),
+        written
+            .voxels()
+            .iter()
+            .map(|slot| slots[usize::from(slot.0)].unwrap_or(PaletteIndex::AIR))
+            .collect(),
+        written.block_entities().to_vec(),
+    )
+    .expect("a written array is a volume")
+}
+
+/// Per voxel of `array`, whether it holds a structure void, which a `.nbt`'s `blocks` lists
+/// nothing at; empty when none does, as a read-back's `voids` is.
+pub fn structure_voids(array: &BlockArray) -> Vec<bool> {
+    let voids: Vec<bool> = array
+        .voxels
+        .iter()
+        .map(|slot| array.palette.entries[usize::from(slot.0)].is_structure_void())
+        .collect();
+    if voids.contains(&true) {
+        voids
+    } else {
+        Vec::new()
+    }
 }
 
 /// Streams `compound`, whose entries sit at the dotted path `at`, in order into `stream`, the

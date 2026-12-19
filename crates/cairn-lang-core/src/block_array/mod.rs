@@ -99,9 +99,9 @@ impl BlockArrayIr {
             .map_or_else(|| artifact_stem(scope), Walkway::artifact_stem)
     }
 
-    /// The scopes `resolution` asks for that hold no block once lowered, all-air arrays included:
-    /// its struct and place scopes, then one `site::SITE::FROM ↔ TO` per `connect` pair that laid
-    /// none.
+    /// The scopes `resolution` asks for that hold no block once lowered, arrays of air and
+    /// structure voids alone included: its struct and place scopes, then one `site::SITE::FROM ↔ TO`
+    /// per `connect` pair that laid none.
     #[must_use]
     pub fn dropped_scopes(&self, resolution: &Resolution) -> Vec<String> {
         let built = |key: &str| {
@@ -412,14 +412,15 @@ impl BlockArray {
         self.derived = derived;
     }
 
-    /// Whether a voxel holds a block other than `minecraft:air`, wherever the palette puts air.
+    /// Whether a voxel holds a block other than `minecraft:air` or a structure void, wherever the
+    /// palette puts them.
     #[must_use]
     pub fn holds_block(&self) -> bool {
         self.voxels.iter().any(|index| {
             self.palette
                 .entries
                 .get(usize::from(index.0))
-                .is_some_and(|state| state.id != BlockState::AIR_ID)
+                .is_some_and(|state| state.id != BlockState::AIR_ID && !state.is_structure_void())
         })
     }
 
@@ -583,6 +584,9 @@ impl BlockState {
     /// Canonical Minecraft id for water, which a water `fill` pours.
     pub const WATER_ID: &'static str = "minecraft:water";
 
+    /// The id of a cell a structure file leaves as the world has it when the file is placed.
+    pub const STRUCTURE_VOID_ID: &'static str = "minecraft:structure_void";
+
     /// The [`Self::AIR_ID`] state, with no properties.
     #[must_use]
     pub fn air() -> Self {
@@ -599,6 +603,12 @@ impl BlockState {
     #[must_use]
     pub fn is_air(&self) -> bool {
         Self::is_air_id(&self.id)
+    }
+
+    /// Whether this is [`Self::STRUCTURE_VOID_ID`], whatever its properties.
+    #[must_use]
+    pub fn is_structure_void(&self) -> bool {
+        self.id == Self::STRUCTURE_VOID_ID
     }
 
     /// A state with no properties, such as a bare `@cobblestone`'s.
