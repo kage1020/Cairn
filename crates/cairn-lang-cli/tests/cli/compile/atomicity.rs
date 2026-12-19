@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use crate::check::parity::{all_fixtures, compile_target};
 use crate::common::{
-    BEDROCK_ONLY_THEME, Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries,
-    examples_dir, folds_case, nbt_body, snapshot, stderr_of,
+    Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries, examples_dir, folds_case,
+    nbt_body, snapshot, stderr_of,
 };
 
 struct Build {
@@ -716,13 +716,6 @@ const REFUSED: &[(&str, &str, &str, &str, &str)] = &[
         "bedrock",
         "1.21.60",
         "E_OUTPUT_NAME_COLLISION",
-    ),
-    (
-        "a place naming the one theme variant the edition lacks",
-        BEDROCK_ONLY_THEME,
-        "java",
-        "latest",
-        "E_THEME_VARIANT_MISSING",
     ),
     (
         "a sloped roof of a whole block, on Java",

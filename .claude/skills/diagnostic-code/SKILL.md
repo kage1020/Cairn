@@ -31,9 +31,13 @@ a reader with the code in hand looks it up. Both land in the same pull request a
      so a redstone code needs no entry.
    - Pin the finding in the pass's integration tests, under the crate's `tests/`: the exact
      codes, spans and messages for one source that raises it and one near miss that does not.
-   - An `Error` raised by `check` also gets a fixture in
-     `crates/cairn-lang-cli/tests/cli/check/parity.rs`, which shows every build command refuses it.
-5. Run `cargo xtask lint diagnostic-catalog`, then the `verify` skill.
+   - Give a core code an arm in `raised_by`, in the tests of
+     `crates/cairn-lang-core/src/check/mod.rs`, naming the pass that raises it.
+   - An `Error` whose pass `check` runs also gets a row in that pass's `…_FIXTURES` table in
+     `crates/cairn-lang-cli/tests/cli/check/parity.rs`, under the least pin `check` raises it at,
+     which shows every build command refuses it. `NeedsTarget` codes get none.
+5. Run `cargo xtask lint diagnostic-catalog` and `cargo xtask lint parity-fixtures`, then the
+   `verify` skill.
 
 Renaming a code or moving it across the error/warning line breaks consumers. The changelog
 fragment for it is `breaking` (see the `pull-request` skill).

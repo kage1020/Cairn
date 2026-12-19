@@ -36,7 +36,7 @@ impl Source {
     }
 }
 
-/// A fixture's pin: the least flags under which `check` reports its code.
+/// A fixture's pin: flags under which `check` reports its code, none of them to spare.
 pub(crate) type Pin = &'static [&'static str];
 
 const UNPINNED: Pin = &[];
@@ -414,9 +414,9 @@ const RESOLVER_FIXTURES: &[(&str, Pin, Source)] = &[
     ),
 ];
 
-/// One fixture per `Error`-severity code only lowering raises, with the least pin under which
-/// `check` lowers to it: none, an edition only that edition's lowering raises it for, or a target
-/// whose id table or state map it needs.
+/// A fixture for each `Error`-severity code only lowering raises, with a least pin under which
+/// `check` raises it: none, an edition whose lowering alone raises it, or a target whose id table,
+/// state map or token table it needs.
 const LOWERING_FIXTURES: &[(&str, Pin, Source)] = &[
     (
         // Bedrock builds an item frame as a block of its cell, so two frames cannot share one.
@@ -428,13 +428,10 @@ const LOWERING_FIXTURES: &[(&str, Pin, Source)] = &[
         ),
     ),
     (
-        // Whole, so the struct binds the one theme whose `wall` the roof cannot take a stair of.
         "E_INCOMPATIBLE_MATERIAL",
         UNPINNED,
-        Source::Whole(
-            "@cairn 2026.06\n@requires version>=1.20\n\n\
-             theme t:\n  slot wall -> @cobblestone\n\n\
-             struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+        Source::WithPrologue(
+            "struct s size=5x5\n  walls mat_slot=wall height=3\n  \
              roof kind=shed slope_to=front mat_slot=wall\n",
         ),
     ),
@@ -472,7 +469,8 @@ const LOWERING_FIXTURES: &[(&str, Pin, Source)] = &[
         ),
     ),
     (
-        // Bedrock's map has a form for cherry wood's `axis` only from 1.21.60.
+        // Bedrock 1.21.40's palette has no form for cherry wood, which every other shipped version
+        // maps.
         "E_STATE_UNMAPPED",
         BEDROCK_1_21_40,
         Source::Whole(
@@ -687,8 +685,8 @@ fn every_example_still_passes_all_four_commands() {
 }
 
 /// The error codes a check pinned to `edition` and `latest` reports for the fixture of `code`
-/// and `pin`: an edition-only pin reaches its code on that edition alone, a pin to `latest` on
-/// either, and a pin to an older version on neither.
+/// and `pin`: no pin or a pin to `latest` reaches its code on either edition, an edition-only pin
+/// on that edition alone, and a pin to another version on neither.
 fn pinned_errors(code: &'static str, pin: Pin, edition: &str) -> Vec<&'static str> {
     match (code, pin, edition) {
         // `1.20.4` names no Bedrock release, so Bedrock warns of it and caps nothing.
@@ -786,8 +784,9 @@ fn looser(pin: Pin) -> Pin {
     }
 }
 
-/// The `--edition` and `--target` a `compile` reaching a fixture under `pin` takes: the
-/// pin's, else Java and `latest`, `compile`'s default.
+/// The `--edition` and `--target` a `compile` reaching a fixture under `pin` takes: the pin's,
+/// with Java where it names no edition, and `latest`, `compile`'s default, where it names no
+/// target.
 pub(crate) fn compile_target(pin: Pin) -> (&'static str, &'static str) {
     match pin {
         [] => ("java", "latest"),
@@ -797,8 +796,9 @@ pub(crate) fn compile_target(pin: Pin) -> (&'static str, &'static str) {
     }
 }
 
-/// The build commands that reach a fixture under `pin`: `lower` with it, `compile` for
-/// its [`compile_target`], and `info` where it names no target, for its edition alone.
+/// The build commands that reach a fixture under `pin`: `lower` with it; `info` where the pin
+/// names no target, since `info` takes no `--target`, over the pin's edition or both; then
+/// `compile` for its [`compile_target`].
 fn build_commands(path: &str, out_dir: &str, pin: Pin) -> Vec<(&'static str, Vec<String>)> {
     let owned = |flags: &[&str]| {
         flags
@@ -831,8 +831,10 @@ fn build_commands(path: &str, out_dir: &str, pin: Pin) -> Vec<(&'static str, Vec
     commands
 }
 
+/// Reads the diagnostic stream `check --format json` prints; a run-level line on stderr, such as
+/// `E_PARTIAL_BUILD`'s count of lost scopes, is no `DiagnosticCode` and is not compared.
 #[test]
-fn check_refuses_each_fixture_with_its_code_alone_at_its_pin_and_not_looser() {
+fn each_fixture_s_diagnostic_stream_holds_its_code_as_its_one_error_at_its_pin_and_none_looser() {
     let tmp = TempDir::new().expect("tempdir");
     for (index, (code, pin, source)) in all_fixtures().enumerate() {
         let path = write_fixture(tmp.path(), index, source);
@@ -876,6 +878,16 @@ fn build_commands_refuse_each_fixture_replaying_its_check_first() {
                 "{code}: `{}` refuses it and writes nothing to stdout\n  stderr:\n{stderr}",
                 argv.join(" "),
             );
+            // A check pinned to a target lowers there as the build does, so nothing follows.
+            if let [_, _, "--target", _] = pin {
+                assert_eq!(
+                    actual,
+                    expected,
+                    "{code}: `{}` must report the check stream alone\n  stderr:\n{stderr}",
+                    argv.join(" "),
+                );
+                continue;
+            }
             assert!(
                 actual.starts_with(&expected),
                 "{code}: `{}` must replay the check stream first\n  \

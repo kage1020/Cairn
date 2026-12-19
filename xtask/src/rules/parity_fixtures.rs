@@ -6,6 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use syn::spanned::Spanned;
+
 use super::{Finding, Rule};
 use crate::repo::Repo;
 
@@ -58,7 +60,19 @@ struct Code {
 #[derive(Debug)]
 struct Table {
     line: usize,
-    rows: Vec<Row>,
+    /// Its rows, `None` when its value is no `&[…]` array.
+    rows: Option<Vec<Row>>,
+    /// The line of each row that names its code with no string literal.
+    unread: Vec<usize>,
+}
+
+/// Why the arms of a function's `match` could not be read.
+#[derive(Debug, PartialEq, Eq)]
+enum Unread {
+    /// The function is missing, or its body does not end with a `match`.
+    NoMatch,
+    /// An arm's pattern, at this line, is no variant's path.
+    Pattern(usize),
 }
 
 /// A parity table's row: the code it names, at its line.
@@ -93,55 +107,55 @@ fn check(repo: &Repo) -> Vec<Finding> {
 ///
 /// # Errors
 ///
-/// When a match is missing, or misses a variant another one has.
+/// When a match is missing or unreadable, or misses a variant another one has.
 fn codes(diagnostic: &syn::File, raised_by: &syn::File) -> Result<Vec<Code>, Finding> {
+    let refusal = |path: &str, function: &str, error: Unread, missing: String| match error {
+        Unread::NoMatch => Finding::new(path, None, missing),
+        Unread::Pattern(line) => Finding::new(
+            path,
+            Some(line),
+            format!(
+                "an arm of `{function}` matches a pattern other than a variant's path, which this \
+                 rule cannot read; name each variant, joined by `|`"
+            ),
+        ),
+    };
     let in_diagnostic = |name| {
-        method(&diagnostic.items, "DiagnosticCode", name)
-            .and_then(|function| arms(&function.block))
-            .ok_or_else(|| {
-                Finding::new(
+        arms(method(&diagnostic.items, "DiagnosticCode", name).map(|function| &function.block))
+            .map_err(|error| {
+                refusal(
                     DIAGNOSTIC,
-                    None,
+                    name,
+                    error,
                     format!("found no `impl DiagnosticCode {{ fn {name} }}` over `match self`"),
                 )
             })
     };
     let spellings = in_diagnostic("as_str")?;
     let severities = in_diagnostic("severity")?;
-    let passes = function(&raised_by.items, "raised_by")
-        .and_then(|function| arms(&function.block))
-        .ok_or_else(|| {
-            Finding::new(
+    let passes = arms(function(&raised_by.items, "raised_by").map(|function| &*function.block))
+        .map_err(|error| {
+            refusal(
                 RAISED_BY,
-                None,
-                "found no `fn raised_by` over `match code`, in `mod tests`",
+                "raised_by",
+                error,
+                "found no `fn raised_by` over `match code` here or in a module inline here; if it \
+                 moved, point this rule's `RAISED_BY` at its file"
+                    .to_owned(),
             )
         })?;
     spellings
         .into_iter()
         .map(|(variant, spelling)| {
-            let missing = |path: &str, function: &str| {
-                Finding::new(
-                    path,
-                    None,
-                    format!("`{function}` has no arm for `DiagnosticCode::{variant}`"),
-                )
-            };
             let spelling = literal(spelling).ok_or_else(|| {
                 Finding::new(
                     DIAGNOSTIC,
-                    None,
+                    Some(spelling.span().start().line),
                     format!("`as_str` spells `{variant}` with no string literal"),
                 )
             })?;
-            let severity = severities
-                .get(&variant)
-                .and_then(|severity| last_ident(severity))
-                .ok_or_else(|| missing(DIAGNOSTIC, "severity"))?;
-            let pass = passes
-                .get(&variant)
-                .and_then(|pass| last_ident(pass))
-                .ok_or_else(|| missing(RAISED_BY, "raised_by"))?;
+            let severity = arm_path(&severities, DIAGNOSTIC, "severity", &variant)?;
+            let pass = arm_path(&passes, RAISED_BY, "raised_by", &variant)?;
             Ok(Code {
                 spelling,
                 is_error: severity == "Error",
@@ -151,6 +165,36 @@ fn codes(diagnostic: &syn::File, raised_by: &syn::File) -> Result<Vec<Code>, Fin
         .collect()
 }
 
+/// The last segment of the path `function`'s arm for `variant` gives, in the file at `path`.
+///
+/// # Errors
+///
+/// When `function` has no arm for `variant`, or the arm gives no path.
+fn arm_path(
+    arms: &BTreeMap<String, &syn::Expr>,
+    path: &str,
+    function: &str,
+    variant: &str,
+) -> Result<String, Finding> {
+    let Some(body) = arms.get(variant) else {
+        return Err(Finding::new(
+            path,
+            None,
+            format!("`{function}` has no arm for `DiagnosticCode::{variant}`"),
+        ));
+    };
+    last_ident(body).ok_or_else(|| {
+        Finding::new(
+            path,
+            Some(body.span().start().line),
+            format!(
+                "`{function}`'s arm for `DiagnosticCode::{variant}` gives no path, which this \
+                 rule cannot read; make the arm's value the variant it gives"
+            ),
+        )
+    })
+}
+
 /// Each `const …_FIXTURES` array, by its name.
 fn tables(parity: &syn::File) -> BTreeMap<String, Table> {
     parity
@@ -158,9 +202,14 @@ fn tables(parity: &syn::File) -> BTreeMap<String, Table> {
         .iter()
         .filter_map(|item| match item {
             syn::Item::Const(item) if item.ident.to_string().ends_with(TABLE_SUFFIX) => {
+                let (rows, unread) = match rows(&item.expr) {
+                    Some((rows, unread)) => (Some(rows), unread),
+                    None => (None, Vec::new()),
+                };
                 let table = Table {
                     line: item.ident.span().start().line,
-                    rows: rows(&item.expr),
+                    rows,
+                    unread,
                 };
                 Some((item.ident.to_string(), table))
             }
@@ -169,31 +218,32 @@ fn tables(parity: &syn::File) -> BTreeMap<String, Table> {
         .collect()
 }
 
-/// The first string literal of each tuple in a `&[…]` array.
-fn rows(expr: &syn::Expr) -> Vec<Row> {
+/// The first string literal of each tuple in a `&[…]` array, with the line of each element that
+/// is no tuple led by one; `None` for an expression that is no such array.
+fn rows(expr: &syn::Expr) -> Option<(Vec<Row>, Vec<usize>)> {
     let syn::Expr::Reference(reference) = expr else {
-        return Vec::new();
+        return None;
     };
     let syn::Expr::Array(array) = &*reference.expr else {
-        return Vec::new();
+        return None;
     };
-    array
-        .elems
-        .iter()
-        .filter_map(|row| match row {
+    let (mut rows, mut unread) = (Vec::new(), Vec::new());
+    for row in &array.elems {
+        match row {
             syn::Expr::Tuple(tuple) => match tuple.elems.first() {
                 Some(syn::Expr::Lit(syn::ExprLit {
                     lit: syn::Lit::Str(code),
                     ..
-                })) => Some(Row {
+                })) => rows.push(Row {
                     code: code.value(),
                     line: code.span().start().line,
                 }),
-                _ => None,
+                _ => unread.push(row.span().start().line),
             },
-            _ => None,
-        })
-        .collect()
+            _ => unread.push(row.span().start().line),
+        }
+    }
+    Some((rows, unread))
 }
 
 /// The findings of holding `tables` to `codes`.
@@ -234,30 +284,54 @@ fn compare(codes: &[Code], tables: &BTreeMap<String, Table>) -> Vec<Finding> {
             ));
         }
     }
-    for (table, wanted) in &wanted {
-        let Some(Table { rows, .. }) = tables.get(*table) else {
+    for (name, wanted) in &wanted {
+        let Some(table) = tables.get(*name) else {
             findings.push(Finding::new(
                 PARITY,
                 None,
-                format!("found no `const {table}` table of fixtures"),
+                format!("found no `const {name}` table of fixtures"),
             ));
             continue;
         };
+        let Some(rows) = &table.rows else {
+            findings.push(Finding::new(
+                PARITY,
+                Some(table.line),
+                format!(
+                    "`{name}` is no `&[…]` array of rows, which this rule cannot read; write it as \
+                     `&[(\"E_…\", …), …]`"
+                ),
+            ));
+            continue;
+        };
+        for &line in &table.unread {
+            findings.push(Finding::new(
+                PARITY,
+                Some(line),
+                format!(
+                    "a row of `{name}` names its code with no string literal, which this rule \
+                     cannot read; make the row a tuple that starts with the code's string"
+                ),
+            ));
+        }
         for row in rows {
             if !wanted.contains(row.code.as_str())
-                && let Some(message) = misplaced(&row.code, table, codes)
+                && let Some(message) = misplaced(&row.code, name, codes)
             {
                 findings.push(Finding::new(PARITY, Some(row.line), message));
             }
+        }
+        // An unread row may be the one a code lacks.
+        if !table.unread.is_empty() {
+            continue;
         }
         let named: BTreeSet<&str> = rows.iter().map(|row| row.code.as_str()).collect();
         for code in wanted.difference(&named) {
             findings.push(Finding::new(
                 PARITY,
-                None,
+                Some(table.line),
                 format!(
-                    "`{code}` has no row in `{table}`; add a fixture `check` refuses with it \
-                     alone"
+                    "`{code}` has no row in `{name}`; add a fixture `check` refuses with it alone"
                 ),
             ));
         }
@@ -326,11 +400,17 @@ fn function<'a>(items: &'a [syn::Item], name: &str) -> Option<&'a syn::ItemFn> {
     })
 }
 
-/// The arms of the `match` a function body ends with, as each variant a pattern names with the
-/// arm's body.
-fn arms(block: &syn::Block) -> Option<BTreeMap<String, &syn::Expr>> {
-    let Some(syn::Stmt::Expr(syn::Expr::Match(matched), None)) = block.stmts.last() else {
-        return None;
+/// The arms of the `match` that `block` ends with, as each variant a pattern names with the arm's
+/// body.
+///
+/// # Errors
+///
+/// When there is no `block` or it ends with no `match`, or a pattern is no variant's path.
+fn arms(block: Option<&syn::Block>) -> Result<BTreeMap<String, &syn::Expr>, Unread> {
+    let Some(syn::Stmt::Expr(syn::Expr::Match(matched), None)) =
+        block.and_then(|block| block.stmts.last())
+    else {
+        return Err(Unread::NoMatch);
     };
     let mut arms = BTreeMap::new();
     for arm in &matched.arms {
@@ -339,13 +419,17 @@ fn arms(block: &syn::Block) -> Option<BTreeMap<String, &syn::Expr>> {
             pat => vec![pat],
         };
         for case in cases {
-            let syn::Pat::Path(path) = case else {
-                return None;
+            let variant = match case {
+                syn::Pat::Path(path) => path.path.segments.last(),
+                _ => None,
             };
-            arms.insert(path.path.segments.last()?.ident.to_string(), &*arm.body);
+            let Some(variant) = variant else {
+                return Err(Unread::Pattern(case.span().start().line));
+            };
+            arms.insert(variant.ident.to_string(), &*arm.body);
         }
     }
-    Some(arms)
+    Ok(arms)
 }
 
 /// A string literal's value, through a block holding only it.
