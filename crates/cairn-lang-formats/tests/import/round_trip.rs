@@ -4,7 +4,7 @@
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockArray, BlockState, Dims};
-use cairn_lang_core::transliterate::{CHUNK_FOOTPRINT, WrittenBody};
+use cairn_lang_core::transliterate::WrittenBody;
 use cairn_lang_core::voxel_diff::{Metrics, compare};
 use cairn_lang_formats::bedrock_structure::{
     frames_as_blocks, prepare_mcstructure, read_mcstructure,
@@ -152,18 +152,11 @@ fn rebuilt<'a>(
     body.chunks
         .iter()
         .map(|chunk| {
-            let (i, j) = chunk
-                .rsplit_once("_z")
-                .and_then(|(rest, j)| {
-                    let (_, i) = rest.rsplit_once("_x")?;
-                    Some((i.parse::<u32>().ok()?, j.parse::<u32>().ok()?))
-                })
-                .expect("a chunk named `<body>_x<i>_z<j>`");
             let key = format!("site::{}::{chunk}", body.name);
-            (
-                &ir.structures[&key],
-                (i * CHUNK_FOOTPRINT, 0, j * CHUNK_FOOTPRINT),
-            )
+            let at =
+                |axis: i32| u32::try_from(axis).expect("a chunk stands past the site's corner");
+            let (x, y, z) = ir.placements[&key].origin;
+            (&ir.structures[&key], (at(x), at(y), at(z)))
         })
         .collect()
 }

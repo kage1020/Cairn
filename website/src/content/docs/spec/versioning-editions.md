@@ -299,9 +299,11 @@ not take.
 The Java pack carries a `defaults` component too: each block's default state at each version, the
 value of each of its properties at which the game places a palette entry that leaves the property
 out. It is extracted from the same `--reports` as the block table, which marks one state of each
-block as its default, and `cairn diff-blocks` reads a property a lift leaves out at it ([Ecosystem
-Interop §12.2.1](/spec/ecosystem-interop/#1221-diffing-a-lift)). Blocks that share a default state
-at the same versions share a row, and a block that takes no property has none:
+block as its default. `cairn diff-blocks` reads a property a lift leaves out at it ([Ecosystem
+Interop §12.2.1](/spec/ecosystem-interop/#1221-diffing-a-lift)), and lowering writes
+`waterlogged=false` on a dry block it gives `waterlogged=true` ([Blockstate Model
+§6.3](/spec/blockstate/#63-waterlogged)). Blocks that share a default state at the same versions
+share a row, and a block that takes no property has none:
 
 ```json
 { "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_stairs", "..."],
@@ -1614,6 +1616,13 @@ this way even written bare, and the note names the versions whose maps carry the
 only another version's map holds, as `noteblock[instrument=trumpet]` is before 1.26.60, whose maps
 follow Java releases without it, is outside the block's states there, so it is `E_STATE_DOMAIN`
 naming those versions instead ([§10.4](#a-state-is-checked-against-its-blocks-states-at-the-target)).
+On a raw block, a property or value the ID's own Java block lacks but another Java block written
+under the same ID holds is in the block's states there, so states that mix the two blocks', as
+`oak_hanging_sign[rotation=0,facing=north]` mixes the standing hanging sign's `rotation` with the
+wall hanging sign's `facing`, are `E_STATE_UNMAPPED`, naming the blocks that hold that property or
+value. A canonical token's literal is still checked against its own Java block's states
+([§10.4](#a-state-is-checked-against-its-blocks-states-at-the-target)), so
+`@oak_hanging_sign[rotation=0,facing=north]` is `E_STATE_DOMAIN`.
 
 The canonical vocabulary absorbs only ID, state, and serialization differences. **Concept absence
 and game-behaviour differences are not absorbed.** The cases that cannot be:

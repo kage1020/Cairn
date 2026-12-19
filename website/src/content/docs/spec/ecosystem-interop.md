@@ -157,10 +157,17 @@ its path, an entry at a voxel an earlier one takes, which the game would load as
 `blocks` entry at an earlier one's `pos`, whether or not it holds a block entity; a `.litematic`
 `TileEntities` entry at an earlier one's `x`, `y` and `z`; a `.schem` block entity at an earlier
 one's `Pos` ([§12.1.2](#1212-sponge-schematic)); and a `.mcstructure` `block_position_data` key
-stored twice, whatever its entries hold.
+stored twice, whatever its entries hold. A compound holds each name once, and the game keeps one of
+two entries of a name, so each reader also refuses, by its path, an entry stored twice: any name in
+a `.nbt`'s root; in a `.litematic`, a field it reads of the root, of its `Metadata` or of a region,
+and a name in `Regions`, as `Regions.home1`, whatever either entry holds; a field of a `.schem` it
+reads ([§12.1.2](#1212-sponge-schematic)); and in a `.mcstructure`, a field it reads of the root, of
+its `structure`, of `structure.palette` or of `structure.palette.default`, as
+`structure.palette.default.block_palette`.
 
 The source is checked before it is written. It is compiled against the target it is stamped with
-([§12.4](#124-import-stamping-and-pitfalls)) and compared with the file cell by cell, so
+([§12.4](#124-import-stamping-and-pitfalls)), a scope that lowers to air alone refused as
+`cairn compile` refuses it, and compared with the file cell by cell, so
 `cairn compile` at that target builds the blocks the file holds; the note `cairn import` prints last
 names the `--edition` and `--target` that do. Two blocks compare as the target builds them: a state
 the target builds the same at any value is not compared, and on Bedrock a block compares as the
@@ -170,7 +177,9 @@ that saving the file in that release renames a block an older one spelled otherw
 member builds as the file holds it refuses the import rather than writing it wrong. So does a
 structure whose blocks take more palette entries than a block array holds, counting a block that
 stands in water apart from the same block dry, and so does a block whose id or state no `mat=` value
-can spell, such as an id with a `-` in it, which the refusal names. A file whose every body holds no
+can spell, such as an id with a `-` in it, which the refusal names. So does a body cut into chunks
+whose chunks of air alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it
+stood ([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no
 block other than `minecraft:air` is refused too, naming each, since an import does not write such a
 body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader refuses
 included, is exit 1, and nothing is written.
@@ -250,6 +259,11 @@ target builds it:
   keeps in its block entity, is what tells `minecraft:skull` from a wall head, so a build of
   `minecraft:skull[rotation=8]` agrees with the file's floor head and bare `minecraft:skull` does
   not.
+- On Bedrock, a block with no canonical state, which an import writes by its id alone
+  ([§12.3.1](#1231-what-an-import-writes)), is compared without the connection states the rules
+  derive for that id ([Blockstate Model](/spec/blockstate/#connections)), since STRUCTURE spells
+  none of them as the target's states. An andesite wall saved at 1.21.0 agrees with its import's own
+  `minecraft:cobblestone_wall`, and with a lift that writes the wall's connections otherwise.
 
 Over every pair, the diff counts the cells STRUCTURE holds a block at, the cells FILE builds a block
 at, the cells both hold a block at, the cells where both hold the same id, which are *matched*, and
@@ -502,23 +516,34 @@ window id=front_windows side=front mat_slot=glass repeat=5 ...
   4096 sets in that order are tried, and past them a line keeps every one. A cell whose connection
   states the rules would derive otherwise is written with every one of them, and the check is run
   again until every cell agrees. A Bedrock block with no canonical state is written by its id alone,
-  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). An id the target does
-  not declare, or whose form alone the state map refuses, leaves a line the target does not build,
-  so the import is refused with the error compile raises, which says why
-  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any other such line
-  builds its block's default states, and the block has no canonical state because no state of a Java
-  block mapped onto its id is written as it, nor, with none mapped, is its id alone; because the
-  state written as it is of a Java block mapped onto its id that the target does not declare, and
-  that state spelled with the block's own id is not written as it; because it stores a state as a
-  tag other than a byte, an int or a string, which no state map reads; or because the values a Java
-  block mapped onto its id reads its states from take more than 65536 combinations, past which its
-  states are not searched.
+  and `W_SEMANTIC_LOSS` says why ([§12.4](#124-import-stamping-and-pitfalls)). The check compares its
+  cell without the connection states the rules derive for that line, since the line writes none of
+  the file's states. An id the target does not declare, or whose form alone the state map refuses,
+  leaves a line the target does not build, so the import is refused with the error compile raises,
+  which says why ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Any
+  other such line builds its block's default states, with any connection states as the rules derive
+  them. The block has no canonical state because no state of a Java block mapped onto its id is
+  written as it, nor, with none mapped, is its id alone; because the state written as it is of a
+  Java block mapped onto its id that the target does not declare, and that state spelled with the
+  block's own id is not written as it; because it stores a state as a tag other than a byte, an int
+  or a string, which no state map reads; or because the values a Java block mapped onto its id reads
+  its states from take more than 65536 combinations, past which its states are not searched.
 - **Chunks.** A body wider or deeper than 48 blocks is a `site` of `def`s rather than a `struct`:
   columns of at most 48 by 48 at the body's full height, named `<body>_x<i>_z<j>` by their place
-  along `x` and `z`. The `site` places them edge to edge, each where it stood, with `east_of=`,
-  `north_of=` and `gap=0`, under a `theme imported` that binds nothing, since a `place` names a
-  theme and no raw member reads one. Each chunk can be lifted alone
-  ([§12.4](#124-import-stamping-and-pitfalls)).
+  along `x` and `z`. A chunk that holds no block other than `minecraft:air` is not written, as such
+  a body is not, and is reported lost ([§12.4](#124-import-stamping-and-pitfalls)). Each chunk
+  written in the westmost column of those written reaches west over the air before it to the body's
+  west face, and each in the northmost row of them north to its north face, so the `site`'s lowest
+  corner is the file's, from which a diff lays it ([§12.2.1](#1221-diffing-a-lift)); a chunk of air
+  alone that one reaches over is not reported lost. The `site` places each chunk written where it
+  stood beside the rest, under a `theme imported` that binds nothing, since a `place` names a theme
+  and no raw member reads one: `east_of=` the nearest chunk written west of it in its row of chunks,
+  else `north_of=` the nearest written south of it in its column, with the `gap=` of the cells
+  between, `0` where the two touch, and the one with neither at `at=origin`. When more than one
+  chunk has neither, no `site` stands every chunk where it stood, and the import is refused, naming
+  the chunk at `at=origin`, each chunk no `place` row places, and the chunks left out
+  ([§12.2](#122-reverse-direction-the-compiler-transliterates-an-llm-lifts)). Each chunk can be
+  lifted alone ([§12.4](#124-import-stamping-and-pitfalls)).
 
 ## 12.4 Import stamping and pitfalls
 
@@ -567,13 +592,16 @@ that the source does not carry, by the body it is in:
 - a body that holds no block other than `minecraft:air`, such as a Litematica region drawn over
   empty space, which is not written, reported in place of its structure voids and the water over
   them ([§12.3.1](#1231-what-an-import-writes));
+- the chunks of a body that hold no block other than `minecraft:air`, which are not written,
+  reported in one line naming each after the body's other losses, in place of their structure voids
+  and the water over them ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block with no canonical state, written by its id alone and built with its block's
-  default states, and why it has none ([§12.3.1](#1231-what-an-import-writes)); water at a block
-  that cannot hold it as `waterlogged`, which is not written; water over a structure void, which the
-  import writes as air; a block that always stands in water where the file's second layer holds
-  none; a second-layer block other than water, which no raw member writes; and what
-  `block_position_data` holds other than block entity data, such as a tick queue, by its key and
-  with how many cells hold it, which is not written.
+  default states and any connection states the rules derive, and why it has none
+  ([§12.3.1](#1231-what-an-import-writes)); water at a block that cannot hold it as `waterlogged`,
+  which is not written; water over a structure void, which the import writes as air; a block that
+  always stands in water where the file's second layer holds none; a second-layer block other than
+  water, which no raw member writes; and what `block_position_data` holds other than block entity
+  data, such as a tick queue, by its key and with how many cells hold it, which is not written.
 
 Other rules:
 
@@ -598,10 +626,11 @@ Other rules:
   grid rather than the NBT that encodes it. Of the NBT a reader does hold whole, its entities, its
   block entities' data, its palettes and its metadata, it holds at most 64 MiB of one file, counting
   each tag at an estimate of the memory it takes, and refuses a file past that by the path of the
-  field that passes it. A `.nbt`, `.mcstructure` or `.litematic` palette longer than a block array
-  holds is refused at the length its list declares, before an entry of it is read. So a small file
-  that unpacks to more than 64 MiB of such NBT is refused with exit 1 by `cairn import` and
-  `cairn diff-blocks`, and by `cairn-lsp`, which reads the file in its own process, instead of
-  running out of memory.
+  field that passes it. The names in a `.litematic`'s `Regions`, which its reader keeps to refuse
+  one stored twice, count toward it too. A `.nbt`, `.mcstructure` or `.litematic` palette longer
+  than a block array holds is refused at the length its list declares, before an entry of it is
+  read. So a small file that unpacks to more than 64 MiB of such NBT is refused with exit 1 by
+  `cairn import` and `cairn diff-blocks`, and by `cairn-lsp`, which reads the file in its own
+  process, instead of running out of memory.
 - Legacy numeric-ID `.schematic` files from before 1.13 flattening are not supported in v1 ([Purpose
   and Scope](/spec/overview/)): `cairn import` refuses one as an extension it does not read.

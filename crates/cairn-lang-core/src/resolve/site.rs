@@ -15,8 +15,9 @@ use crate::prose::{and_list, windows_device_name_note};
 
 use super::connect::{PlaceIds, resolve_connect_row};
 use super::resolution::{ScopeResolution, ValidatedConnect, place_scope_key};
-use super::scope::{ResolveCtx, resolve_struct_or_def};
+use super::scope::{ResolveCtx, record_slot_readers, resolve_struct_or_def};
 use super::theme_reference::bind_place_theme;
+use super::theme_variant::strip_edition_suffix;
 use super::unresolved_ref::unresolved_ref_diag;
 
 pub(super) fn resolve_site_placements(
@@ -114,6 +115,9 @@ pub(super) fn resolve_site_placements(
         let Some((theme_name, theme_span)) = theme_target else {
             continue;
         };
+        // Whether or not a variant binds, so the theme's rows are judged by what the def reads.
+        let logical = strip_edition_suffix(theme_name).0;
+        record_slot_readers(&def.members, defs, logical, true, ctx.readers);
         let Some((bound_theme, softened)) = bind_place_theme(
             theme_name,
             theme_span,

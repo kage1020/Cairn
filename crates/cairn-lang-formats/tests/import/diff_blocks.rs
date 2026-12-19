@@ -12,12 +12,14 @@ use cairn_lang_formats::data_version::resolve_target;
 use cairn_lang_formats::diff_blocks::{DiffBlocksRefusal, DiffBlocksRun, diff_blocks};
 use cairn_lang_formats::import::{
     DecodeFileError, DecodedStructure, ImportFormat, decode_structure, decode_structure_file,
+    import_raw,
 };
 use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{
     admitted_versions, array_of, compile_source, disagreeing_grids, examples, examples_dir,
-    far_corner, ir_of, item_frame_at, litematic_bytes, lower_source,
+    far_corner, ir_of, item_frame_at, latest, litematic_bytes, lower_source, mcstructure_bytes,
+    mcstructure_root, spelled_array,
 };
 
 /// A struct of stone, which every Java target declares.
@@ -161,6 +163,67 @@ fn a_region_of_only_air_is_no_body_so_its_corner_does_not_move_the_regions_laid_
         ),
         (Vec::new(), &serde_json::json!(1.0), &serde_json::json!(1.0))
     );
+}
+
+#[test]
+fn an_untouched_import_of_a_structure_with_chunks_of_air_agrees_with_it_at_every_cell() {
+    let cases = [
+        (
+            "struct late size=49x1\n  raw_block mat=minecraft:stone at=48,0,0\n",
+            vec!["late_x1_z0"],
+        ),
+        (
+            "struct deep size=1x49\n  raw_block mat=minecraft:stone at=0,0,48\n",
+            vec!["deep_x0_z1"],
+        ),
+        (
+            "struct gap size=97x1\n  raw_block mat=minecraft:stone at=0,0,0\n  \
+             raw_block mat=minecraft:stone at=96,0,0\n",
+            vec!["gap_x0_z0", "gap_x2_z0"],
+        ),
+        (
+            "struct big size=97x97\n  raw_block mat=minecraft:stone at=50,0,50\n  \
+             raw_block mat=minecraft:stone at=96,0,60\n  \
+             raw_block mat=minecraft:stone at=60,0,96\n",
+            vec!["big_x1_z1", "big_x1_z2", "big_x2_z1"],
+        ),
+    ];
+    for (source, chunks) in cases {
+        for (edition, format) in [
+            (Edition::Java, ImportFormat::Nbt),
+            (Edition::Bedrock, ImportFormat::Mcstructure),
+        ] {
+            let version = latest(edition);
+            let (bytes, file_name) = file_bytes(source, edition, version);
+            let import = import_raw(bytes.as_slice(), format, &file_name)
+                .unwrap_or_else(|error| panic!("{file_name} does not import: {error}"));
+            let lift = &import.transliteration.source;
+            let run = diff_blocks(lift, &import.decoded);
+            let document = json(&run, lift);
+            let written: Vec<&str> = import.transliteration.bodies[0]
+                .chunks
+                .iter()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                (
+                    written,
+                    found(&run, lift),
+                    &document["block_iou"],
+                    &document["state_accuracy"],
+                    &document["regions"],
+                ),
+                (
+                    chunks.clone(),
+                    Vec::new(),
+                    &serde_json::json!(1.0),
+                    &serde_json::json!(1.0),
+                    &serde_json::json!([]),
+                ),
+                "{file_name} at {edition} {version}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -462,6 +525,40 @@ fn a_bedrock_property_a_lift_leaves_out_is_compared_at_its_state_map_s_default()
                 differing("half", "top", "bottom"),
             ],
         ),
+    );
+}
+
+#[test]
+fn a_bedrock_block_with_no_canonical_state_is_compared_without_its_derived_connection_states() {
+    let walls = spelled_array(
+        "walls",
+        Dims { x: 2, y: 1, z: 1 },
+        &[
+            "minecraft:andesite_wall",
+            "minecraft:andesite_wall[east=low,up=true]",
+        ],
+    );
+    let bytes = mcstructure_bytes(&mcstructure_root(&walls, "1.21.0"));
+    let structure = decode_structure(
+        bytes.as_slice(),
+        ImportFormat::Mcstructure,
+        "walls.mcstructure",
+    )
+    .expect("the file decodes");
+    let lift = |wall: &str, origin: &str| {
+        format!(
+            "struct walls size=2x1\n  raw_fill mat=minecraft:{wall} from=0,0,0 to=1,0,0{origin}\n"
+        )
+    };
+    assert_eq!(
+        [
+            state_differences(&lift("cobblestone_wall", " origin=imported"), &structure),
+            state_differences(
+                &lift("cobblestone_wall[east=tall,up=false]", ""),
+                &structure
+            ),
+        ],
+        [(1.0, Vec::new()), (1.0, Vec::new())],
     );
 }
 

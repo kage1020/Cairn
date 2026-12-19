@@ -25,6 +25,39 @@ pub(crate) fn next_inside<R: Read>(nbt: &mut NbtReader<R>) -> Result<Event, NbtR
         .expect("an open compound or list closes before the root does"))
 }
 
+/// The name `event` stores its tag under, `None` for an end or a list's item.
+pub(crate) fn stored_name(event: &Event) -> Option<&str> {
+    match event {
+        Event::Compound { name } | Event::List { name, .. } | Event::Value { name, .. } => {
+            name.as_deref()
+        }
+        Event::End => None,
+    }
+}
+
+/// The fields a reader reads of one compound, and which of them the compound has stored so far.
+pub(crate) struct ReadOnce<const N: usize> {
+    fields: [&'static str; N],
+    stored: [bool; N],
+}
+
+impl<const N: usize> ReadOnce<N> {
+    /// None of `fields` stored yet.
+    pub(crate) const fn new(fields: [&'static str; N]) -> Self {
+        Self {
+            fields,
+            stored: [false; N],
+        }
+    }
+
+    /// The field `event` stores, when the compound has stored it before.
+    pub(crate) fn again(&mut self, event: &Event) -> Option<&'static str> {
+        let name = stored_name(event)?;
+        let slot = self.fields.iter().position(|field| *field == name)?;
+        std::mem::replace(&mut self.stored[slot], true).then_some(self.fields[slot])
+    }
+}
+
 /// Why a reader stopped while it read NBT whole.
 #[derive(Debug)]
 pub(crate) enum HeldError {

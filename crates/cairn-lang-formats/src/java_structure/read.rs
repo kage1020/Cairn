@@ -12,7 +12,7 @@ use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use crate::dims::{read_extents, saturating_volume};
-use crate::read_stream::{Held, HeldError, next_inside};
+use crate::read_stream::{Held, HeldError, next_inside, stored_name};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
 
@@ -25,8 +25,9 @@ pub struct StoredStructure {
     /// entity. A cell `blocks` lists nothing at indexes `minecraft:air`, which is added to the
     /// palette when the file's has none.
     pub volume: BlockVolume,
-    /// The cells `blocks` lists nothing at, which a placement leaves as the world has them.
-    pub void_cells: usize,
+    /// Per cell in [`Dims::index`] order, whether `blocks` lists nothing at it, which a placement
+    /// leaves as the world has it; empty when `blocks` lists every cell.
+    pub voids: Vec<bool>,
     /// How many palettes the file holds: `palettes`' length, or 1 for a file with `palette`.
     pub palettes: usize,
     /// `entities`, each as stored.
@@ -188,13 +189,7 @@ pub fn read_structure<R: Read>(reader: R) -> Result<StoredStructure, StructureRe
     let mut held = Held::new();
     let mut stored: HashSet<String> = HashSet::new();
     while let Some(event) = nbt.next_event()? {
-        let name = match &event {
-            Event::Compound { name } | Event::List { name, .. } | Event::Value { name, .. } => {
-                name.as_deref()
-            }
-            Event::End => None,
-        };
-        if let Some(name) = name
+        if let Some(name) = stored_name(&event)
             && !stored.insert(name.to_owned())
         {
             return Err(StructureReadError::StoredTwice {
@@ -421,6 +416,11 @@ fn decode(fields: Fields) -> Result<StoredStructure, StructureReadError> {
         .ok_or_else(|| malformed("blocks", "a list of compounds"))?;
     let Placed { slots, cells } = place(blocks, size, volume, palette.len())?;
     let void_cells = slots.iter().filter(|slot| slot.is_none()).count();
+    let voids = if void_cells == 0 {
+        Vec::new()
+    } else {
+        slots.iter().map(Option::is_none).collect()
+    };
     let air = void_air(&mut palette, void_cells)?;
     let voxels = slots.into_iter().map(|slot| slot.unwrap_or(air)).collect();
     let block_entities = fields
@@ -444,7 +444,7 @@ fn decode(fields: Fields) -> Result<StoredStructure, StructureReadError> {
         data_version,
         volume: BlockVolume::new(size, palette, voxels, block_entities)
             .expect("each part of the structure is checked as it is decoded"),
-        void_cells,
+        voids,
         palettes,
         entities: fields.entities,
     })

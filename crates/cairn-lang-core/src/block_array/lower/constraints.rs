@@ -194,13 +194,14 @@ pub(super) fn judged_findings(
     found
 }
 
-/// Whether `state` holds water: a block `registry` reads as water, or one waterlogged.
+/// Whether `state` holds water: a block `registry` reads as water, or one waterlogged, as its state
+/// writes or as the target builds it where its state leaves `waterlogged` out.
 fn holds_water(registry: &dyn TargetRegistry, state: &BlockState) -> bool {
     registry.contents(state) == Some(Contents::Water)
-        || state
-            .properties
-            .get(WATERLOGGED)
-            .is_some_and(|value| value == "true")
+        || state.properties.get(WATERLOGGED).map_or_else(
+            || registry.waterlogged_by_default(state) == Some(true),
+            |value| value == "true",
+        )
 }
 
 /// The block `state` at `cell` as failing, when the cell `host` leads to does not hold it; `None`

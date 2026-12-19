@@ -1,7 +1,7 @@
 //! Reads a `.litematic` one field at a time, so only the fields it returns are held, and only one
 //! region's `BlockStates` is in memory as NBT at once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use cairn_lang_core::block_array::{
@@ -12,7 +12,7 @@ use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use super::{bits_per_entry, long_count};
-use crate::read_stream::{Held, HeldError, lists_compounds, next_inside};
+use crate::read_stream::{Held, HeldError, ReadOnce, lists_compounds, next_inside, stored_name};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
 
@@ -179,6 +179,13 @@ pub enum LitematicReadError {
         /// The earlier entry's index in `TileEntities`.
         first: usize,
     },
+    /// A field the reader reads of the root, `Metadata` or a region, or any name in `Regions`,
+    /// stored a second time.
+    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    StoredTwice {
+        /// The entry, as `Regions.house` or `Regions.house.BlockStates`.
+        path: String,
+    },
 }
 
 /// Reads a gzip-wrapped `.litematic`, holding one region's NBT in memory at a time.
@@ -200,7 +207,22 @@ pub fn read_litematic<R: Read>(reader: R) -> Result<LitematicSchematic, Litemati
     let (mut data_version, mut version, mut sub_version) = (None, None, None);
     let mut metadata = None;
     let mut regions = None;
+    let mut repeated = None;
+    let mut stored = ReadOnce::new([
+        "MinecraftDataVersion",
+        "Version",
+        "SubVersion",
+        "Metadata",
+        "Regions",
+    ]);
     while let Some(event) = nbt.next_event()? {
+        if let Some(field) = stored.again(&event) {
+            repeated.get_or_insert_with(|| stored_twice(field.to_owned()));
+            if matches!(event, Event::Compound { .. } | Event::List { .. }) {
+                nbt.skip_rest()?;
+            }
+            continue;
+        }
         match event {
             Event::Value {
                 name: Some(name),
@@ -226,8 +248,11 @@ pub fn read_litematic<R: Read>(reader: R) -> Result<LitematicSchematic, Litemati
     if !VERSIONS.contains(&version) {
         return Err(LitematicReadError::UnsupportedVersion { version });
     }
+    if let Some(fault) = repeated {
+        return Err(fault);
+    }
     let data_version = data_version.ok_or_else(|| malformed("MinecraftDataVersion", "an int"))?;
-    let metadata = metadata.ok_or_else(|| malformed("Metadata", "a compound"))?;
+    let metadata = metadata.ok_or_else(|| malformed("Metadata", "a compound"))??;
     let regions = regions.ok_or_else(|| malformed("Regions", "a compound"))??;
     Ok(LitematicSchematic {
         data_version,
@@ -248,6 +273,10 @@ fn valid_indices(len: usize) -> String {
             len - 1
         ),
     }
+}
+
+fn stored_twice(path: String) -> LitematicReadError {
+    LitematicReadError::StoredTwice { path }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> LitematicReadError {
@@ -281,15 +310,33 @@ fn passing_compound<R: Read>(
     Ok(compound)
 }
 
-/// The fields of the open `Metadata` compound that [`LitematicMetadata`] keeps.
+/// The fields of the open `Metadata` compound that [`LitematicMetadata`] keeps, or a field stored
+/// twice, the rest of `Metadata` skipped so a `Version` after it is still weighed first.
 fn read_metadata<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &Held,
-) -> Result<LitematicMetadata, LitematicReadError> {
+) -> Result<Result<LitematicMetadata, LitematicReadError>, LitematicReadError> {
+    let depth = nbt.depth();
     let mut metadata = LitematicMetadata::default();
+    let mut stored = ReadOnce::new([
+        "Name",
+        "Author",
+        "Description",
+        "RegionCount",
+        "TotalVolume",
+        "TotalBlocks",
+        "EnclosingSize",
+    ]);
     loop {
-        match next_inside(nbt)? {
-            Event::End => return Ok(metadata),
+        let event = next_inside(nbt)?;
+        if let Some(field) = stored.again(&event) {
+            while nbt.depth() >= depth {
+                nbt.skip_rest()?;
+            }
+            return Ok(Err(stored_twice(format!("Metadata.{field}"))));
+        }
+        match event {
+            Event::End => return Ok(Ok(metadata)),
             Event::Value {
                 name: Some(name),
                 tag,
@@ -313,16 +360,29 @@ fn read_metadata<R: Read>(
 }
 
 /// The regions of the open `Regions` compound, each read and decoded in turn. A region that does
-/// not decode stands in for them all, the rest of `Regions` skipped, so a `Version` after it is
-/// still weighed first; NBT that does not read, or that the reader cannot hold, stops it at once.
+/// not decode, or a name `Regions` stores twice, stands in for them all, the rest of `Regions`
+/// skipped, so a `Version` after it is still weighed first; NBT that does not read, or that the
+/// reader cannot hold, its names included, stops it at once.
 fn read_regions<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
 ) -> Result<Result<Vec<LitematicReadRegion>, LitematicReadError>, LitematicReadError> {
     let depth = nbt.depth();
     let mut regions = Vec::new();
+    let mut names = HashSet::new();
     loop {
-        match next_inside(nbt)? {
+        let event = next_inside(nbt)?;
+        if let Some(name) = stored_name(&event) {
+            if names.contains(name) {
+                let fault = stored_twice(format!("Regions.{name}"));
+                return skip_regions(nbt, depth, fault);
+            }
+            held.charge(REGION_NAME_BYTES.saturating_add(name.len()), || {
+                "Regions".to_owned()
+            })?;
+            names.insert(name.to_owned());
+        }
+        match event {
             Event::Compound { name: Some(name) } => match read_region(nbt, held, name) {
                 Ok(region) => regions.push(region),
                 Err(
@@ -330,12 +390,7 @@ fn read_regions<R: Read>(
                 ) => {
                     return Err(fault);
                 }
-                Err(fault) => {
-                    while nbt.depth() >= depth {
-                        nbt.skip_rest()?;
-                    }
-                    return Ok(Err(fault));
-                }
+                Err(fault) => return skip_regions(nbt, depth, fault),
             },
             // Litematica passes over an entry of `Regions` that is not a compound.
             Event::List { .. } => nbt.skip_rest()?,
@@ -343,6 +398,22 @@ fn read_regions<R: Read>(
             Event::End => return Ok(Ok(regions)),
         }
     }
+}
+
+/// An estimate of the memory a name of `Regions` takes beside its bytes: two slots of the set the
+/// names are kept in, each a `String` and a control byte.
+const REGION_NAME_BYTES: usize = 2 * (size_of::<String>() + 1);
+
+/// `fault` in place of every region, once the rest of `Regions`, open at `depth`, is skipped.
+fn skip_regions<R: Read>(
+    nbt: &mut NbtReader<R>,
+    depth: usize,
+    fault: LitematicReadError,
+) -> Result<Result<Vec<LitematicReadRegion>, LitematicReadError>, LitematicReadError> {
+    while nbt.depth() >= depth {
+        nbt.skip_rest()?;
+    }
+    Ok(Err(fault))
 }
 
 fn int(compound: &Compound, key: &str) -> Option<i32> {
@@ -375,8 +446,20 @@ fn read_region<R: Read>(
 ) -> Result<LitematicReadRegion, LitematicReadError> {
     let path = format!("Regions.{name}");
     let mut fields = RegionFields::default();
+    let mut stored = ReadOnce::new([
+        "Position",
+        "Size",
+        "BlockStatePalette",
+        "TileEntities",
+        "Entities",
+        "BlockStates",
+    ]);
     loop {
-        match next_inside(nbt)? {
+        let event = next_inside(nbt)?;
+        if let Some(field) = stored.again(&event) {
+            return Err(stored_twice(format!("{path}.{field}")));
+        }
+        match event {
             Event::End => break,
             Event::Compound { name: Some(key) } if key == "Position" => {
                 fields.position = vec3(&passing_compound(nbt, held, &format!("{path}.Position"))?);

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 
-use cairn_lang_core::block_array::{BlockState, PALETTE_CAPACITY, PaletteIndex};
+use cairn_lang_core::block_array::{BlockState, PALETTE_CAPACITY, PaletteIndex, TargetRegistry};
 use cairn_lang_core::transliterate::{BlockGrid, GridEntry};
 use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
@@ -30,19 +30,37 @@ pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
 /// What a Bedrock volume reads as at one version's state map.
 pub(super) struct BedrockGrid {
     pub(super) grid: BlockGrid,
-    /// Each `block_palette` entry no canonical state writes, as `name[states]`, with why and its
-    /// cells.
-    pub(super) unspelled: Vec<(String, Unwritten, usize)>,
+    pub(super) lost: BedrockLosses,
+}
+
+/// What a grid read from a Bedrock volume does not hold of it.
+pub(super) struct BedrockLosses {
+    /// Each `block_palette` entry no canonical state writes.
+    pub(super) unspelled: Vec<Unspelled>,
     /// Cells whose second layer holds water the written block does not stand in.
     pub(super) dried: usize,
-    /// Cells whose first layer holds a structure void and whose second holds water.
-    pub(super) void_water: usize,
+    /// Per cell, whether its first layer holds a structure void and its second water; empty when
+    /// none does.
+    pub(super) void_water: Vec<bool>,
     /// Cells whose written block stands in water the file's second layer does not hold.
     pub(super) flooded: usize,
     /// Each block the second layer holds that is not water, with its cells.
     pub(super) layered: Vec<(String, usize)>,
-    /// Cells whose first layer holds a structure void.
-    pub(super) void_cells: usize,
+    /// Per cell, whether its first layer holds a structure void; empty when none does.
+    pub(super) voids: Vec<bool>,
+}
+
+/// A `block_palette` entry no canonical state writes, which is written by its id alone.
+#[derive(Debug)]
+pub(super) struct Unspelled {
+    /// The entry, as `name[states]`.
+    pub(super) block: String,
+    /// Why no canonical state writes it.
+    pub(super) why: Unwritten,
+    /// The cells that hold it, in water or not.
+    pub(super) cells: usize,
+    /// Whether the connection rules derive states for its id alone, which no line need match.
+    pub(super) derives_connections: bool,
 }
 
 /// Why no canonical state is written for a `block_palette` entry.
@@ -73,8 +91,8 @@ enum Standing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GridPaletteTooLarge;
 
-/// A Bedrock volume as a grid at `states`' version, each block spelled with an id `declares`
-/// takes; a `block_palette` entry no canonical state writes is written by its id alone.
+/// A Bedrock volume as a grid at `states`' version, spelled with ids `target` declares; an entry no
+/// canonical state writes is written by its id alone, its derived connection states not compared.
 ///
 /// # Errors
 ///
@@ -83,27 +101,33 @@ pub(super) struct GridPaletteTooLarge;
 pub(super) fn bedrock_grid(
     volume: &BedrockVolume,
     states: &VersionStates<'_>,
-    declares: &dyn Fn(&str) -> bool,
+    target: &dyn TargetRegistry,
 ) -> Result<BedrockGrid, GridPaletteTooLarge> {
+    let ids = target.block_ids();
+    let declares = |id: &str| ids.as_ref().is_none_or(|ids| ids.contains(id));
     let mut palette = vec![GridEntry::exact(BlockState::air())];
     let mut written: HashMap<EntryKey, PaletteIndex> = HashMap::new();
     written.insert(EntryKey::of(&palette[0]), PaletteIndex::AIR);
     // Per first-layer entry and whether water stands with it: its slot and how it is written.
     // An entry's wet and dry misses share the place in `unspelled` the first one takes.
     let mut slots: HashMap<(usize, bool), (PaletteIndex, Standing)> = HashMap::new();
-    let mut unspelled: IndexMap<String, (Unwritten, usize)> = IndexMap::new();
+    let mut unspelled: IndexMap<String, Unspelled> = IndexMap::new();
     let mut layered: IndexMap<String, usize> = IndexMap::new();
-    let (mut dried, mut void_water, mut flooded, mut void_cells) = (0, 0, 0, 0);
-    let mut voxels = Vec::with_capacity(volume.blocks().len());
-    for (block, liquid) in volume.blocks().iter().zip(volume.liquids()) {
+    let (mut dried, mut flooded) = (0, 0);
+    let (mut voids, mut void_water): (Vec<bool>, Vec<bool>) = (Vec::new(), Vec::new());
+    let cells = volume.blocks().len();
+    let mut voxels = Vec::with_capacity(cells);
+    for (cell, (block, liquid)) in volume.blocks().iter().zip(volume.liquids()).enumerate() {
         let liquid = liquid.map(|slot| &volume.palette()[usize::from(slot.0)]);
         let water = liquid.is_some_and(|liquid| WATER_IDS.contains(&liquid.name.as_str()));
         if let Some(liquid) = liquid.filter(|_| !water) {
             *layered.entry(liquid.name.clone()).or_default() += 1;
         }
         let Some(block) = block else {
-            void_cells += 1;
-            void_water += usize::from(water);
+            mark(&mut voids, cells, cell);
+            if water {
+                mark(&mut void_water, cells, cell);
+            }
             voxels.push(PaletteIndex::AIR);
             continue;
         };
@@ -130,13 +154,7 @@ pub(super) fn bedrock_grid(
                     },
                 ),
                 Err(why) => {
-                    let named = unspelled.entry(spelled(&entry.name, &entry.states));
-                    let place = named.index();
-                    named.or_insert((why, 0));
-                    (
-                        GridEntry::exact(BlockState::bare(entry.name.clone())),
-                        Standing::Unspelled(place),
-                    )
+                    unspelled_entry(&entry.name, &entry.states, why, target, &mut unspelled)
                 }
             };
             let key = EntryKey::of(&grid_entry);
@@ -156,7 +174,7 @@ pub(super) fn bedrock_grid(
             (slot, wet)
         };
         match wet {
-            Standing::Unspelled(place) => unspelled[place].1 += 1,
+            Standing::Unspelled(place) => unspelled[place].cells += 1,
             Standing::Spelled { waterlogged: false } if water => dried += 1,
             Standing::Spelled { waterlogged: true } if !water => flooded += 1,
             Standing::Spelled { .. } => {}
@@ -166,16 +184,23 @@ pub(super) fn bedrock_grid(
     Ok(BedrockGrid {
         grid: BlockGrid::new(volume.dims(), palette, voxels)
             .expect("one voxel per cell, each a slot the palette was given"),
-        unspelled: unspelled
-            .into_iter()
-            .map(|(block, (why, cells))| (block, why, cells))
-            .collect(),
-        dried,
-        void_water,
-        flooded,
-        layered: layered.into_iter().collect(),
-        void_cells,
+        lost: BedrockLosses {
+            unspelled: unspelled.into_values().collect(),
+            dried,
+            void_water,
+            flooded,
+            layered: layered.into_iter().collect(),
+            voids,
+        },
     })
+}
+
+/// Set `cell` in `marked`, a mask of `cells` cells left empty until a cell is set.
+fn mark(marked: &mut Vec<bool>, cells: usize, cell: usize) {
+    if marked.is_empty() {
+        marked.resize(cells, false);
+    }
+    marked[cell] = true;
 }
 
 /// A grid entry as one palette slot is told from another: its id and each of its lists sorted.
@@ -215,6 +240,37 @@ impl EntryKey {
             needed: names(needed),
         }
     }
+}
+
+/// How the `block_palette` entry `name` with `states`, which no canonical state writes for `why`,
+/// is written: by its id alone, its connection states left to the rules. `unspelled` records it
+/// the first time, and the [`Standing`] holds its place there.
+fn unspelled_entry(
+    name: &str,
+    states: &Compound,
+    why: Unwritten,
+    target: &dyn TargetRegistry,
+    unspelled: &mut IndexMap<String, Unspelled>,
+) -> (GridEntry, Standing) {
+    let bare = BlockState::bare(name);
+    let connections = target
+        .joins(&bare)
+        .and_then(|joins| joins.kind)
+        .map_or(&[][..], |kind| kind.connection_keys());
+    let block = spelled(name, states);
+    let named = unspelled.entry(block.clone());
+    let place = named.index();
+    named.or_insert(Unspelled {
+        block,
+        why,
+        cells: 0,
+        derives_connections: !connections.is_empty(),
+    });
+    let entry = GridEntry {
+        unread: connections.iter().map(|key| (*key).to_owned()).collect(),
+        ..GridEntry::exact(bare)
+    };
+    (entry, Standing::Unspelled(place))
 }
 
 /// `states` as the state map types them: a byte of 0 or 1 a bool, an int, a string.

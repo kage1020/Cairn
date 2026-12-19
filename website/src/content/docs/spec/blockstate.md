@@ -12,8 +12,9 @@ and redstone components, pane, fence, wall and redstone dust connections, and ch
 derived today. A `roof` gets its stairs' `facing`, `half` and `shape` from where they sit. An eave
 `stair` gets only its cardinal `facing`, from the side it sits on, and its `half` and `shape` are
 what its line writes, or `top` and `straight`. Connections and pairs are set once every member is
-painted ([Connections](#connections)), and `waterlogged` where a water `fill` overlaps a block
-([§6.3](#63-waterlogged)). Both substitutions below, a torch's and a sign's, are derived.
+painted ([Connections](#connections)), and `waterlogged`, `true` where a water `fill` overlaps a
+block and `false` on a block the target would otherwise place waterlogged ([§6.3](#63-waterlogged)).
+Both substitutions below, a torch's and a sign's, are derived.
 
 A `door` sets a door block two rows tall into the opening it cuts ([Syntax
 §5.4](/spec/syntax/#54-selectors)): `half=lower` on the row it opens at and `half=upper` on the row
@@ -419,6 +420,19 @@ that declares it agrees, as [Connections](#connections) do, and without a pack n
 waterloggable. The derived `waterlogged` is resolved state, never intent. A Bedrock backend holds
 the water of a waterlogged block in the structure's second layer ([Versioning and Editions
 §10.7](/spec/versioning-editions/#107-java--bedrock-portability)).
+
+A block no water fill overlaps stays dry unless its state writes `waterlogged=true`. The game places
+a coral, a coral fan or wall fan, a `conduit` and a `sea_pickle` waterlogged when its palette entry
+leaves the state out, so lowering writes `waterlogged=false` on each block, a `connect` walkway's
+included, whose state does not write `waterlogged` and which the target would otherwise place
+waterlogged. On Java that is a block whose default state at the target, in the registry pack's
+`defaults` ([Versioning and Editions](/spec/versioning-editions/#103-backend--data-tables)), is
+waterlogged, and on Bedrock one that the target's state map
+([Versioning and Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)) writes
+waterlogged with the state left out and dry with `waterlogged=false`. Unpinned, it does so where
+every version that answers for the block agrees. A raw member's block keeps its state as written, so
+one that leaves `waterlogged` out is placed as the game places a palette entry that leaves the state
+out.
 
 `water` is the one fluid and `kind=source` the one kind, which a fill with no `kind=` pours too. A
 `fill` that writes both `mat_slot=` and `fluid=`, another fluid or kind, a `from=` or `to=` that is
