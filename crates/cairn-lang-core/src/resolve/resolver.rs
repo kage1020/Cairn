@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::{Diagnostic, EditionFindings, agreed};
 use crate::edition::Edition;
 use crate::intent::{DefIr, IntentModule, ThemeIr};
+use crate::suggest::{NoTokens, TokenVocabulary};
 
 use super::binding::{SelectorMatch, ThemeBinding};
 use super::body_place::resolve_body_places;
@@ -28,17 +29,32 @@ use super::theme_reference::{
 /// INVARIANT(upstream-diagnosed): `check::duplicate` reports the others.
 #[must_use]
 pub fn resolve(ir: &IntentModule, edition: Option<Edition>) -> Resolution {
+    resolve_suggesting(ir, edition, &NoTokens)
+}
+
+/// [`resolve`], a word bound where a material token belongs answered from `vocabulary` as well as
+/// from the member forms and abstract tokens it may misspell.
+#[must_use]
+pub fn resolve_suggesting(
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: &dyn TokenVocabulary,
+) -> Resolution {
     let mut branch = resolve_branch(ir.branch_for(edition).as_ref(), edition);
     let readers = std::mem::take(&mut branch.readers);
-    branch.finish(&readers)
+    branch.finish(&readers, vocabulary)
 }
 
 /// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
 /// `@edition` guard, those [`agreed`] keeps of each edition's branch resolved with no variant pinned
-/// (`spec/lint` "Error vs warning").
-pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
+/// (`spec/lint` "Error vs warning"), a word bound where a token belongs answered from `vocabulary`.
+pub(crate) fn resolver_findings(
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: &dyn TokenVocabulary,
+) -> Vec<Diagnostic> {
     if edition.is_some() || !ir.has_edition_guards() {
-        return resolve(ir, edition).diagnostics;
+        return resolve_suggesting(ir, edition, vocabulary).diagnostics;
     }
     let editions = [Edition::Java, Edition::Bedrock];
     let branches =
@@ -53,7 +69,7 @@ pub(crate) fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> 
             .into_iter()
             .zip(branches)
             .map(|(edition, branch)| EditionFindings {
-                found: branch.finish(&readers).diagnostics,
+                found: branch.finish(&readers, vocabulary).diagnostics,
                 own_lines: ir.lines_read_only_by(edition),
                 themes: Vec::new(),
             })
@@ -72,10 +88,11 @@ struct Branch {
 }
 
 impl Branch {
-    /// The resolution with the themes' rows checked, each slot judged by `readers`.
-    fn finish(mut self, readers: &SlotReaders) -> Resolution {
+    /// The resolution with the themes' rows checked, each slot judged by `readers` and a word
+    /// answered from `vocabulary`.
+    fn finish(mut self, readers: &SlotReaders, vocabulary: &dyn TokenVocabulary) -> Resolution {
         let diagnostics = &mut self.resolution.diagnostics;
-        check_slot_targets(&self.declared, readers, diagnostics);
+        check_slot_targets(&self.declared, readers, vocabulary, diagnostics);
         check_unmatched_selectors(&self.resolution.themes, &self.applied_themes, diagnostics);
         self.resolution
     }

@@ -2,10 +2,11 @@
 //! pinned target, with each struct's circuit synthesized and not laid.
 
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::{Module, Severity, diagnose_parse_failure, parse};
+use cairn_lang_core::{Module, Severity, parse};
 use cairn_lang_formats::build::check::check_source;
 use cairn_lang_formats::build::circuits::{CircuitStage, synthesized};
 use cairn_lang_formats::build::finding::{Finding, Found};
+use cairn_lang_formats::build::gate::parse_failure;
 use cairn_lang_formats::build::lowering::{Gated, gate_for_target};
 
 use crate::line_index::LineIndex;
@@ -25,7 +26,7 @@ pub fn compute_diagnostics(
         Ok(module) => module,
         Err(err) => {
             let lines = LineStarts::new(source);
-            let diagnostic = Found::Core(diagnose_parse_failure(source, &lines, &err));
+            let diagnostic = Found::Core(parse_failure(source, &lines, &err));
             return vec![to_lsp_diagnostic(uri, source, &index, &diagnostic)];
         }
     };

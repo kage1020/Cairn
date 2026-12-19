@@ -9,9 +9,11 @@ use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArray, BlockArrayIr, BlockIdSet, BlockState, EditionTables,
     IdStanding, PaintingLookup, TargetRegistry, Walkway, lower_to_block_array,
 };
+use cairn_lang_core::suggest::{IdReading, NoTokens, TokenVocabulary};
 use cairn_lang_core::{
     Diagnostic, DiagnosticCode, Edition, IntentModule, check, lower, parse, resolve,
 };
+use indexmap::IndexMap;
 
 /// The number of `.crn` files `examples/` ships, pinned so a sweep cannot pass over fewer.
 pub const SHIPPED_EXAMPLES: usize = 22;
@@ -287,6 +289,20 @@ pub struct Tables<'a> {
     pub absent: &'a dyn Fn(Edition, &str) -> Option<AbsentEntity>,
 }
 
+impl TokenVocabulary for Tables<'_> {
+    fn names(&self, token: &str) -> bool {
+        NoTokens.names(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        NoTokens.abstract_tokens()
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        NoTokens.readings(id, states)
+    }
+}
+
 impl EditionTables for Tables<'_> {
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding {
         (self.standing)(edition, id)
@@ -301,7 +317,7 @@ impl EditionTables for Tables<'_> {
     }
 }
 
-/// Tables that declare every id and record no painting and no absent entity.
+/// Tables that declare every id, record no painting and no absent entity, and name no token.
 pub const DECLARED: Tables<'static> = Tables {
     standing: &|_, _| IdStanding::Declared,
     painting: &|_, _| PaintingLookup::Unrecorded,
@@ -573,3 +589,60 @@ pub fn layer(array: &BlockArray, y: u32) -> Vec<String> {
 pub const MIRRORED_SERIES: &str = "mirroring a `repeat=` series is reserved for a later \
     extension; write `sym=false` to cut the series unmirrored, or one `window` line with \
     `sym=true` for each window of it";
+
+/// The material tokens a test's packs name, and what each edition reads each block id as.
+pub struct Vocabulary {
+    tokens: Vec<String>,
+    abstract_tokens: Vec<String>,
+    readings: Vec<(String, IdReading)>,
+}
+
+impl Vocabulary {
+    /// A vocabulary naming each of `tokens`, the dotted ones as abstract tokens.
+    pub fn of(tokens: &[&str]) -> Self {
+        let tokens: Vec<String> = tokens.iter().map(|token| (*token).to_owned()).collect();
+        Self {
+            abstract_tokens: tokens.iter().filter(|t| t.contains('.')).cloned().collect(),
+            tokens,
+            readings: Vec::new(),
+        }
+    }
+
+    /// This vocabulary with `edition` reading the block id `id`, written with its state literal,
+    /// as `token`.
+    #[must_use]
+    pub fn reading(mut self, id: &str, edition: Edition, token: &str) -> Self {
+        self.readings.push((
+            id.to_owned(),
+            IdReading {
+                edition,
+                token: token.to_owned(),
+            },
+        ));
+        self
+    }
+}
+
+impl TokenVocabulary for Vocabulary {
+    fn names(&self, token: &str) -> bool {
+        self.tokens.iter().any(|known| known == token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        &self.abstract_tokens
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        let written = if states.is_empty() {
+            id.to_owned()
+        } else {
+            let pairs: Vec<String> = states.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{id}[{}]", pairs.join(","))
+        };
+        self.readings
+            .iter()
+            .filter(|(of, _)| *of == written)
+            .map(|(_, reading)| reading.clone())
+            .collect()
+    }
+}

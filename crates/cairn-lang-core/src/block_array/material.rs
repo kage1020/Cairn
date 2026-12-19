@@ -3,14 +3,13 @@
 
 use std::num::NonZeroU32;
 
-use indexmap::IndexMap;
-
 use crate::Edition;
 use crate::ast::ValueKind;
 use crate::error::Span;
 use crate::intent::{BindingKey, ValueWithSpan};
 use crate::resolve::{Resolution, TokenKind, classify_token};
-use crate::suggest::{nearest_match, nearest_namespaced_id};
+use crate::state_literal::split_folded;
+use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 
 use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
@@ -286,8 +285,8 @@ pub enum IdStanding {
 }
 
 /// What the shipped versions of each edition answer a lowering that pins none of them
-/// (`spec/lint` "Error vs warning").
-pub trait EditionTables {
+/// (`spec/lint` "Error vs warning"), and the material tokens they name.
+pub trait EditionTables: TokenVocabulary {
     /// What the versions of `edition` make of block `id`.
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding;
 
@@ -825,49 +824,25 @@ pub(crate) fn block_id_state(id: &str) -> BlockState {
 
 /// Turn a canonical token body (`oak_planks`, `minecraft:oak_log[axis=x]`) into a [`BlockState`].
 fn canonical_to_block_state(inner: &str) -> BlockState {
-    let (head, properties_src) = match inner.find('[') {
-        Some(i) => {
-            let head = &inner[..i];
+    debug_assert!(
+        inner.find('[').is_none_or(|i| {
             let tail = &inner[i + 1..];
-            debug_assert!(
-                tail.ends_with(']')
-                    && tail[..tail.len() - 1]
-                        .split(',')
-                        .all(|pair| !pair.is_empty() && pair.contains('=')),
-                "a state literal reaches the material layer as the parser folds it, \
-                 `[key=value,...]`, got `{inner}`"
-            );
-            let trimmed = tail.strip_suffix(']').unwrap_or(tail);
-            (head, trimmed)
-        }
-        None => (inner, ""),
-    };
+            tail.ends_with(']')
+                && tail[..tail.len() - 1]
+                    .split(',')
+                    .all(|pair| !pair.is_empty() && pair.contains('='))
+        }),
+        "a state literal reaches the material layer as the parser folds it, `[key=value,...]`, \
+         got `{inner}`"
+    );
+    let (head, mut properties) = split_folded(inner);
     let id = if head.contains(':') {
         head.to_owned()
     } else {
         format!("{VANILLA_NAMESPACE}:{head}")
     };
-    let mut properties = parse_state_literal(properties_src);
     properties.sort_unstable_keys();
     BlockState { id, properties }
-}
-
-/// Parse a `k=v,k=v` body into a property map, in written order, skipping malformed pairs.
-fn parse_state_literal(body: &str) -> IndexMap<String, String> {
-    let mut out = IndexMap::new();
-    if body.is_empty() {
-        return out;
-    }
-    for pair in body.split(',') {
-        let pair = pair.trim();
-        if pair.is_empty() {
-            continue;
-        }
-        if let Some((k, v)) = pair.split_once('=') {
-            out.insert(k.trim().to_owned(), v.trim().to_owned());
-        }
-    }
-    out
 }
 
 #[cfg(test)]

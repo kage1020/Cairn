@@ -5,9 +5,10 @@ use std::path::Path;
 
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic};
-use cairn_lang_core::{Edition, Module, Severity, diagnose_parse_failure};
+use cairn_lang_core::{Edition, Module, Severity};
 use cairn_lang_formats::build::artifact::prepare_artifact;
 use cairn_lang_formats::build::finding::{Found, render_findings};
+use cairn_lang_formats::build::gate;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
 use cairn_lang_formats::build::run_level::{
     RenderedRunLevelMessage, RunLevelMessage, artifact_collision,
@@ -221,5 +222,5 @@ pub fn targets(edition: Edition) -> Targets {
 /// `source` parsed, or its `E_PARSE` finding rendered.
 fn parse(source: &str, lines: &LineStarts) -> Result<Module, Box<RenderedDiagnostic>> {
     cairn_lang_core::parse(source)
-        .map_err(|err| Box::new(diagnose_parse_failure(source, lines, &err).render(source, lines)))
+        .map_err(|err| Box::new(gate::parse_failure(source, lines, &err).render(source, lines)))
 }

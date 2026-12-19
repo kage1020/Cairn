@@ -201,9 +201,21 @@ theme binds, and only the `mat=` of a raw member reads one ([Materials and Theme
 takes, touching it, as in `minecraft:light[level=15]`. Like a triple, it is a `key=` value.
 Anywhere else the `:` keeps its own meaning, so the theme rule `slot wall -> minecraft:stone` is
 `E_PARSE`: a theme binds canonical tokens ([Materials and Themes
-§7.2](/spec/materials-themes/#72-canonical-vocabulary)). A space on either side of the `:` is
-`E_PARSE` too, and a key that reads a label, a token or an integer refuses a block id as it refuses
-any value of the wrong kind.
+§7.2](/spec/materials-themes/#72-canonical-vocabulary)). Its fix offers the canonical token each
+edition's built-in pack reads a `minecraft:` id as, whatever the target. Java reads the id as its
+path, with the state literal, where some version of the pack declares that block with each of the
+literal's states: `@stone` for `minecraft:stone`. Bedrock reads it through the newest state map that
+maps the id, as the one canonical block that map writes as the id with the literal's states, which a
+token spells as Java does, adding each state every such mapping holds at one value off the block's
+default: `@bricks` for `minecraft:brick_block` and `@furnace[lit=true]` for `minecraft:lit_furnace`.
+With no literal and no one such block, Bedrock reads the id as its path where some version of the
+pack declares it, as `@border_block`. The fix names one token where only one edition reads the id or
+both read it alike, and both where they differ: `minecraft:snow` is answered with `@snow` for Java's
+block of that id, the snow layer, or `@snow_block` for Bedrock's. Otherwise it offers a canonical
+token in general rather than one that would name another block or none, as for `my_mod:stone`, and
+for `minecraft:stone[stone_type=granite]`, a state `stone` takes in no carried version. A space on
+either side of the `:` is `E_PARSE` too, and a key that reads a label, a token or an integer refuses
+a block id as it refuses any value of the wrong kind.
 
 A build that pins a version checks the literal's properties and values against the states its
 block takes there, so `@oak_log[axis=q]` is `E_STATE_DOMAIN` ([Lint](/spec/lint/)), naming `x`, `y`

@@ -23,6 +23,7 @@ use crate::block_array::{
 };
 use crate::diagnostic::{DiagnosticCode, DiagnosticData, Severity};
 use crate::intent::ValueWithSpan;
+use crate::suggest::{IdReading, NoTokens, TokenVocabulary};
 
 // `size=` is a `NonZeroU32`, so only a hand-built zero extent reaches the assertion.
 #[test]
@@ -524,8 +525,21 @@ fn a_place_whose_def_paints_more_states_than_its_palette_holds_is_refused() {
     );
 }
 
-/// Tables that declare every id and record no painting and no absent entity.
+/// Tables that declare every id, record no painting and no absent entity, and name no token.
 struct Declared;
+impl TokenVocabulary for Declared {
+    fn names(&self, token: &str) -> bool {
+        NoTokens.names(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        NoTokens.abstract_tokens()
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        NoTokens.readings(id, states)
+    }
+}
 impl EditionTables for Declared {
     fn id_standing(&self, _: Edition, _: &str) -> IdStanding {
         IdStanding::Declared
