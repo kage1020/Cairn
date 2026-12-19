@@ -1,5 +1,7 @@
 //! Parity between `cairn check` and the commands that build on it: a source `check` rejects
 //! builds nothing, and the build commands report `check`'s findings first and verbatim.
+//! `cargo xtask lint parity-fixtures` holds the `…_FIXTURES` tables to the error codes of the
+//! passes core's `raised_by` gives them.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,7 +36,22 @@ impl Source {
     }
 }
 
-/// One fixture per `Error`-severity code the syntactic passes inside `check` emit.
+/// A fixture's pin: the least flags under which `check` reports its code.
+pub(crate) type Pin = &'static [&'static str];
+
+const UNPINNED: Pin = &[];
+const JAVA: Pin = &["--edition", "java"];
+const BEDROCK: Pin = &["--edition", "bedrock"];
+const JAVA_LATEST: Pin = &["--edition", "java", "--target", "latest"];
+const BEDROCK_1_21_40: Pin = &["--edition", "bedrock", "--target", "1.21.40"];
+
+/// The parser's one code, which every command reports before any pass runs.
+const PARSER_FIXTURES: &[(&str, Source)] = &[(
+    "E_PARSE",
+    Source::WithPrologue("struct s size=5x5\n  floor mat_slot=floor [\n"),
+)];
+
+/// A fixture for each `Error`-severity code the syntactic passes inside `check` emit.
 const SYNTACTIC_FIXTURES: &[(&str, Source)] = &[
     (
         "E_DUPLICATE_SIZE",
@@ -251,10 +268,11 @@ const INTENDED_TARGET_FIXTURES: &[(&str, Source)] = &[(
     ),
 )];
 
-/// Resolver-origin fixtures, which `check` already merges.
-const RESOLVER_FIXTURES: &[(&str, Source)] = &[
+/// Resolver-origin fixtures, which `check` already merges, each with its pin.
+const RESOLVER_FIXTURES: &[(&str, Pin, Source)] = &[
     (
         "E_UNRESOLVED_THEME_REF",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=3x3:\n  floor mat_slot=floor\n\
              \nsite s:\n  place id=a use=hut theme=nosuchtheme at=origin\n",
@@ -262,6 +280,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_DUPLICATE_PLACE_ID",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=3x3:\n  floor mat_slot=floor\n\
              \nsite s:\n  place id=a use=hut theme=t at=origin\n\
@@ -270,6 +289,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_INVALID_PLACE_ORIGIN",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=3x3:\n  floor mat_slot=floor\n\
              \nsite s:\n  place id=a use=hut theme=t\n",
@@ -277,6 +297,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_UNRESOLVED_PORT",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=5x5:\n  walls mat_slot=wall height=3\n\
              \x20\x20door id=entry side=front at=center\n\
@@ -289,6 +310,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
         // An `id=` need only be unique within one body, so the two `entry` lines are no
         // `E_DUPLICATE_ID`.
         "E_AMBIGUOUS_PORT",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=5x5:\n  walls mat_slot=wall height=3\n\
              \x20\x20door id=entry side=front at=center\n\
@@ -301,6 +323,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_MISSING_PATH_MATERIAL",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=5x5:\n  walls mat_slot=wall height=3\n\
              \x20\x20door id=entry side=front at=center\n\
@@ -312,6 +335,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     (
         // Whole, so the slot sits in the one theme the struct binds.
         "E_UNKNOWN_SLOT_TARGET",
+        UNPINNED,
         Source::Whole(
             "@cairn 2026.06\n@requires version>=1.20\n\
              \ntheme t:\n  slot floor -> @oak_planks\n  slot bad -> oak_planks\n\
@@ -320,6 +344,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_UNRESOLVED_PLACE_REF",
+        UNPINNED,
         // Also emits `W_UNUSED_DEF`, a warning ahead of the error in span order.
         Source::WithPrologue(
             "def hut size=4x4:\n  floor mat_slot=floor\n\
@@ -328,6 +353,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_INCOMPLETE_PLACE",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=3x3:\n  floor id=floor mat_slot=floor\n\
              \nsite s:\n  place id=a use=hut theme=t at=origin\n\
@@ -336,10 +362,12 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_UNRESOLVED_SLOT",
+        UNPINNED,
         Source::WithPrologue("struct s size=5x5\n  floor mat_slot=nosuchslot\n"),
     ),
     (
         "E_INVALID_PLACE_ID",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=3x3:\n  floor id=floor mat_slot=floor\n\
              \nsite s:\n  place id=\"home.1\" use=hut theme=t at=origin\n",
@@ -348,6 +376,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     (
         // A `struct hut` and a `place id=hut` both write `hut.nbt`.
         "E_OUTPUT_NAME_COLLISION",
+        UNPINNED,
         Source::WithPrologue(
             "struct hut size=3x3\n  floor mat_slot=floor\n\
              \ndef house size=3x3:\n  floor mat_slot=floor\n\
@@ -356,6 +385,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     ),
     (
         "E_SELF_CONNECT",
+        UNPINNED,
         Source::WithPrologue(
             "def hut size=3x3:\n  floor id=floor mat_slot=floor\n\
              \x20\x20walls id=w mat_slot=wall height=3\n\
@@ -367,6 +397,7 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
     (
         // 240 bytes: one past what a 255-byte file name leaves before `.mcstructure.tmp`.
         "E_OUTPUT_NAME_TOO_LONG",
+        UNPINNED,
         Source::WithPrologue(concat!(
             "struct ",
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -375,14 +406,116 @@ const RESOLVER_FIXTURES: &[(&str, Source)] = &[
             " size=3x3\n  floor mat_slot=floor\n",
         )),
     ),
+    (
+        // Unpinned and on Bedrock, the theme's Bedrock variant binds.
+        "E_THEME_VARIANT_MISSING",
+        JAVA,
+        Source::Whole(BEDROCK_ONLY_THEME),
+    ),
 ];
 
-/// Every fixture, each a source `check` refuses with the one code it names.
-pub(crate) fn all_fixtures() -> impl Iterator<Item = &'static (&'static str, Source)> {
-    SYNTACTIC_FIXTURES
+/// One fixture per `Error`-severity code only lowering raises, with the least pin under which
+/// `check` lowers to it: none, an edition only that edition's lowering raises it for, or a target
+/// whose id table or state map it needs.
+const LOWERING_FIXTURES: &[(&str, Pin, Source)] = &[
+    (
+        // Bedrock builds an item frame as a block of its cell, so two frames cannot share one.
+        "E_FRAME_CELL_TAKEN",
+        BEDROCK,
+        Source::WithPrologue(
+            "struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+             item_frame id=a at=2,1,2 facing=up\n  item_frame id=b at=2,1,2 facing=north\n",
+        ),
+    ),
+    (
+        // Whole, so the struct binds the one theme whose `wall` the roof cannot take a stair of.
+        "E_INCOMPATIBLE_MATERIAL",
+        UNPINNED,
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\n\
+             theme t:\n  slot wall -> @cobblestone\n\n\
+             struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+             roof kind=shed slope_to=front mat_slot=wall\n",
+        ),
+    ),
+    (
+        "E_INVALID_MEMBER",
+        UNPINNED,
+        Source::WithPrologue(
+            "struct s size=5x5\n  walls mat_slot=wall height=3\n  door side=front offset=9\n",
+        ),
+    ),
+    (
+        "E_PARITY_UNSUPPORTED",
+        BEDROCK,
+        Source::WithPrologue(
+            "struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+             spawn at=2,1,2 type=text_display facing=north\n",
+        ),
+    ),
+    (
+        "E_PLACEMENT_OVERLAP",
+        UNPINNED,
+        Source::WithPrologue(
+            "def hut size=3x3:\n  floor mat_slot=floor\n\
+             \nsite s:\n  place id=a use=hut theme=t at=origin\n\
+             \x20\x20place id=b use=hut theme=t at=origin\n",
+        ),
+    ),
+    (
+        "E_STATE_DOMAIN",
+        JAVA_LATEST,
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\n\
+             theme t:\n  slot floor -> @oak_log[axis=q]\n\n\
+             struct s size=5x5\n  floor mat_slot=floor\n",
+        ),
+    ),
+    (
+        // Bedrock's map has a form for cherry wood's `axis` only from 1.21.60.
+        "E_STATE_UNMAPPED",
+        BEDROCK_1_21_40,
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\n\
+             theme t:\n  slot floor -> @cherry_wood[axis=x]\n\n\
+             struct s size=5x5\n  floor mat_slot=floor\n",
+        ),
+    ),
+    (
+        "E_UNKNOWN_ABSTRACT_TOKEN",
+        JAVA_LATEST,
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\n\
+             theme t:\n  slot floor -> @floor.wood.broadlef\n\n\
+             struct s size=5x5\n  floor mat_slot=floor\n",
+        ),
+    ),
+    (
+        "E_UNKNOWN_ID",
+        JAVA_LATEST,
+        Source::Whole(
+            "@cairn 2026.06\n@requires version>=1.20\n\n\
+             theme t:\n  slot floor -> @totally_not_a_block\n\n\
+             struct s size=5x5\n  floor mat_slot=floor\n",
+        ),
+    ),
+];
+
+/// Every fixture, with the one code it names and its pin.
+pub(crate) fn all_fixtures() -> impl Iterator<Item = (&'static str, Pin, &'static Source)> {
+    fn unpinned(row: &'static (&'static str, Source)) -> (&'static str, Pin, &'static Source) {
+        (row.0, UNPINNED, &row.1)
+    }
+    fn pinned(row: &'static (&'static str, Pin, Source)) -> (&'static str, Pin, &'static Source) {
+        (row.0, row.1, &row.2)
+    }
+    PARSER_FIXTURES
         .iter()
-        .chain(INTENDED_TARGET_FIXTURES)
-        .chain(RESOLVER_FIXTURES)
+        .map(unpinned)
+        .chain(SYNTACTIC_FIXTURES.iter().map(unpinned))
+        .chain(INTENDED_TARGET_FIXTURES.iter().map(unpinned))
+        .chain(RESOLVER_FIXTURES.iter().map(pinned))
+        .chain(LOWERING_FIXTURES.iter().map(pinned))
 }
 
 /// Write one fixture into its own directory, numbered so no path contains a code.
@@ -396,108 +529,6 @@ fn write_fixture(root: &Path, index: usize, source: &Source) -> PathBuf {
 
 fn exit_code(out: &std::process::Output) -> i32 {
     out.status.code().expect("process exited via a signal")
-}
-
-/// Diagnostics from `cairn check --format json`, in emission order.
-fn check_stream(path: &Path) -> Vec<Reported> {
-    let out = cairn_argv(&["check", path.to_str().unwrap(), "--format", "json"]);
-    json_stream(&String::from_utf8(out.stdout).expect("utf-8"))
-}
-
-/// The four subcommands, and how to invoke each against a fixture.
-fn build_commands(path: &str, out_dir: &str) -> Vec<(&'static str, Vec<String>)> {
-    vec![
-        ("lower", vec!["lower".into(), path.into()]),
-        ("info", vec!["info".into(), path.into()]),
-        (
-            "compile",
-            vec![
-                "compile".into(),
-                path.into(),
-                "--edition".into(),
-                "java".into(),
-                "--out".into(),
-                out_dir.into(),
-            ],
-        ),
-    ]
-}
-
-#[test]
-fn check_reports_each_fixture_code_exactly_once() {
-    let tmp = TempDir::new().expect("tempdir");
-    for (index, (code, body)) in all_fixtures().enumerate() {
-        let path = write_fixture(tmp.path(), index, body);
-        let stream = check_stream(&path);
-        let errors: Vec<&Reported> = stream.iter().filter(|d| d.2 == "error").collect();
-        assert_eq!(
-            errors.len(),
-            1,
-            "{code}: fixture should trip exactly one error, got {errors:?}",
-        );
-        assert_eq!(errors[0].3, *code, "{code}: wrong code reported");
-        let out = cairn_argv(&["check", path.to_str().unwrap()]);
-        assert_eq!(exit_code(&out), 1, "{code}: check should exit 1");
-    }
-}
-
-#[test]
-fn build_commands_replay_the_check_stream_verbatim() {
-    // A second copy of the resolver's findings keeps the prefix intact; the count catches it.
-    let tmp = TempDir::new().expect("tempdir");
-    for (index, (code, body)) in all_fixtures().enumerate() {
-        let path = write_fixture(tmp.path(), index, body);
-        let expected = check_stream(&path);
-        assert!(!expected.is_empty(), "{code}: fixture reports nothing");
-        let out_dir = path.parent().expect("fixture dir").join("out");
-
-        for (name, args) in build_commands(path.to_str().unwrap(), out_dir.to_str().unwrap()) {
-            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-            let out = cairn_argv(&argv);
-            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-            let actual = stderr_stream(&stderr);
-
-            assert!(
-                actual.starts_with(&expected),
-                "{code}: `{name}` must replay the check stream first\n  \
-                 expected prefix: {expected:?}\n  actual: {actual:?}\n  stderr:\n{stderr}",
-            );
-            for diagnostic in &expected {
-                let seen = actual.iter().filter(|d| *d == diagnostic).count();
-                assert_eq!(
-                    seen, 1,
-                    "{code}: `{name}` reported {diagnostic:?} {seen} times\n  \
-                     actual: {actual:?}\n  stderr:\n{stderr}",
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn build_commands_refuse_every_check_error() {
-    let tmp = TempDir::new().expect("tempdir");
-    for (index, (code, body)) in all_fixtures().enumerate() {
-        let path = write_fixture(tmp.path(), index, body);
-        let out_dir = path.parent().expect("fixture dir").join("out");
-
-        for (name, args) in build_commands(path.to_str().unwrap(), out_dir.to_str().unwrap()) {
-            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-            let out = cairn_argv(&argv);
-            assert_eq!(
-                exit_code(&out),
-                1,
-                "{code}: `{name}` accepted a source check rejects; stderr={}",
-                String::from_utf8_lossy(&out.stderr),
-            );
-            assert!(
-                out.stdout.is_empty(),
-                "{code}: `{name}` wrote {} bytes to stdout while refusing; a redirect \
-                 keeps that file regardless of the exit code",
-                out.stdout.len(),
-            );
-        }
-    }
 }
 
 #[test]
@@ -634,10 +665,10 @@ fn every_example_still_passes_all_four_commands() {
             "{name:?}: check regressed; stderr={}",
             String::from_utf8_lossy(&out.stderr),
         );
-        let expected = check_stream(&work);
+        let (_, expected) = check_stream(&work, UNPINNED);
 
         let out_dir = tmp.path().join(format!("out-{}", name.to_string_lossy()));
-        for (cmd, args) in build_commands(path, out_dir.to_str().unwrap()) {
+        for (cmd, args) in build_commands(path, out_dir.to_str().unwrap(), UNPINNED) {
             let argv: Vec<&str> = args.iter().map(String::as_str).collect();
             let out = cairn_argv(&argv);
             let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -655,12 +686,16 @@ fn every_example_still_passes_all_four_commands() {
     }
 }
 
-/// The error codes a check pinned to `edition` reports for the fixture of `code`.
-fn pinned_errors(code: &'static str, edition: &str) -> Vec<&'static str> {
-    match (code, edition) {
+/// The error codes a check pinned to `edition` and `latest` reports for the fixture of `code`
+/// and `pin`: an edition-only pin reaches its code on that edition alone, a pin to `latest` on
+/// either, and a pin to an older version on neither.
+fn pinned_errors(code: &'static str, pin: Pin, edition: &str) -> Vec<&'static str> {
+    match (code, pin, edition) {
         // `1.20.4` names no Bedrock release, so Bedrock warns of it and caps nothing.
-        ("E_INTENDED_TARGET_CAP", "bedrock") => Vec::new(),
-        _ => vec![code],
+        ("E_INTENDED_TARGET_CAP", _, "bedrock") => Vec::new(),
+        (_, [] | [_, _, "--target", "latest"], _) => vec![code],
+        (_, ["--edition", pinned], _) if *pinned == edition => vec![code],
+        _ => Vec::new(),
     }
 }
 
@@ -668,7 +703,7 @@ fn pinned_errors(code: &'static str, edition: &str) -> Vec<&'static str> {
 fn a_pinned_check_reports_exactly_what_the_compile_reports() {
     // `--target latest` is `compile`'s default, and clears `PROLOGUE`'s only floor.
     let tmp = TempDir::new().expect("tempdir");
-    for (index, (code, body)) in all_fixtures().enumerate() {
+    for (index, (code, pin, body)) in all_fixtures().enumerate() {
         let path = write_fixture(tmp.path(), index, body);
         let source = path.to_str().unwrap();
         let out_dir = path.parent().expect("fixture dir").join("out");
@@ -692,7 +727,7 @@ fn a_pinned_check_reports_exactly_what_the_compile_reports() {
                 .collect();
             assert_eq!(
                 errors,
-                pinned_errors(code, edition),
+                pinned_errors(code, pin, edition),
                 "{code} on {edition}: the pinned check's errors"
             );
 
@@ -716,6 +751,151 @@ fn a_pinned_check_reports_exactly_what_the_compile_reports() {
                 exit_code(&out),
                 "{code} on {edition}: and refuse the same source\n  compile stderr:\n{stderr}",
             );
+        }
+    }
+}
+
+/// `cairn check --format json` under `pin`: its exit code, and its diagnostics in emission order.
+fn check_stream(path: &Path, pin: Pin) -> (i32, Vec<Reported>) {
+    let mut argv = vec!["check", path.to_str().unwrap()];
+    argv.extend_from_slice(pin);
+    argv.extend(["--format", "json"]);
+    let out = cairn_argv(&argv);
+    let stream = json_stream(&String::from_utf8(out.stdout.clone()).expect("utf-8"));
+    (exit_code(&out), stream)
+}
+
+/// The codes of `stream`'s errors.
+fn error_codes(stream: &[Reported]) -> Vec<&str> {
+    stream
+        .iter()
+        .filter(|d| d.2 == "error")
+        .map(|d| d.3.as_str())
+        .collect()
+}
+
+/// The pin one step looser than `pin`: its edition alone where it names a target, else none.
+fn looser(pin: Pin) -> Pin {
+    match pin {
+        [edition_flag, edition, "--target", _] => match (*edition_flag, *edition) {
+            ("--edition", "java") => JAVA,
+            ("--edition", "bedrock") => BEDROCK,
+            other => panic!("a pin names its edition first: {other:?}"),
+        },
+        _ => UNPINNED,
+    }
+}
+
+/// The `--edition` and `--target` a `compile` reaching a fixture under `pin` takes: the
+/// pin's, else Java and `latest`, `compile`'s default.
+pub(crate) fn compile_target(pin: Pin) -> (&'static str, &'static str) {
+    match pin {
+        [] => ("java", "latest"),
+        ["--edition", edition] => (edition, "latest"),
+        ["--edition", edition, "--target", target] => (edition, target),
+        other => panic!("a pin names its edition, then its target: {other:?}"),
+    }
+}
+
+/// The build commands that reach a fixture under `pin`: `lower` with it, `compile` for
+/// its [`compile_target`], and `info` where it names no target, for its edition alone.
+fn build_commands(path: &str, out_dir: &str, pin: Pin) -> Vec<(&'static str, Vec<String>)> {
+    let owned = |flags: &[&str]| {
+        flags
+            .iter()
+            .map(|flag| (*flag).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let mut commands = vec![("lower", [owned(&["lower", path]), owned(pin)].concat())];
+    match pin {
+        [] => commands.push(("info", owned(&["info", path]))),
+        ["--edition", edition] => {
+            commands.push(("info", owned(&["info", path, "--editions", edition])));
+        }
+        _ => {}
+    }
+    let (edition, target) = compile_target(pin);
+    commands.push((
+        "compile",
+        owned(&[
+            "compile",
+            path,
+            "--edition",
+            edition,
+            "--target",
+            target,
+            "--out",
+            out_dir,
+        ]),
+    ));
+    commands
+}
+
+#[test]
+fn check_refuses_each_fixture_with_its_code_alone_at_its_pin_and_not_looser() {
+    let tmp = TempDir::new().expect("tempdir");
+    for (index, (code, pin, source)) in all_fixtures().enumerate() {
+        let path = write_fixture(tmp.path(), index, source);
+        let (exit, stream) = check_stream(&path, pin);
+        assert_eq!(
+            (exit, error_codes(&stream)),
+            (1, vec![code]),
+            "{code}: `check {}` refuses it with that code alone",
+            pin.join(" "),
+        );
+        if !pin.is_empty() {
+            let looser = looser(pin);
+            let (exit, stream) = check_stream(&path, looser);
+            assert_eq!(
+                (exit, error_codes(&stream)),
+                (0, Vec::new()),
+                "{code}: `check {}` accepts it, so the pin is the least that refuses it",
+                looser.join(" "),
+            );
+        }
+    }
+}
+
+#[test]
+fn build_commands_refuse_each_fixture_replaying_its_check_first() {
+    let tmp = TempDir::new().expect("tempdir");
+    for (index, (code, pin, source)) in all_fixtures().enumerate() {
+        let path = write_fixture(tmp.path(), index, source);
+        let (_, expected) = check_stream(&path, pin);
+        let out_dir = path.parent().expect("fixture dir").join("out");
+        let commands = build_commands(path.to_str().unwrap(), out_dir.to_str().unwrap(), pin);
+        for (name, args) in commands {
+            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+            let out = cairn_argv(&argv);
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            let actual = stderr_stream(&stderr);
+            // A redirect keeps whatever a refusing command wrote to stdout.
+            assert_eq!(
+                (exit_code(&out), out.stdout.len()),
+                (1, 0),
+                "{code}: `{}` refuses it and writes nothing to stdout\n  stderr:\n{stderr}",
+                argv.join(" "),
+            );
+            assert!(
+                actual.starts_with(&expected),
+                "{code}: `{}` must replay the check stream first\n  \
+                 expected prefix: {expected:?}\n  actual: {actual:?}\n  stderr:\n{stderr}",
+                argv.join(" "),
+            );
+            // Under an edition, `info` goes on to report each of its versions that refuses.
+            if name == "info" && !pin.is_empty() {
+                continue;
+            }
+            for diagnostic in &expected {
+                let seen = actual.iter().filter(|d| *d == diagnostic).count();
+                assert_eq!(
+                    seen,
+                    1,
+                    "{code}: `{}` reported {diagnostic:?} {seen} times\n  \
+                     actual: {actual:?}\n  stderr:\n{stderr}",
+                    argv.join(" "),
+                );
+            }
         }
     }
 }

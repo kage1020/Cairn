@@ -98,7 +98,8 @@ mod tests {
         NeedsTarget,
     }
 
-    /// No wildcard arm, so a new code must say which pass raises it.
+    /// No wildcard arm, so a new code must say which pass raises it. `cargo xtask lint
+    /// parity-fixtures` reads this match to hold each pass's codes to its CLI parity table.
     fn raised_by(code: DiagnosticCode) -> RaisedBy {
         match code {
             C::Parse => RaisedBy::Parser,
@@ -216,44 +217,6 @@ mod tests {
             codes_where(|c| raised_by(c) == RaisedBy::NeedsTarget),
             ["E_REQUIRES_UNORDERABLE", "E_VERSION_CAP"],
             "`weigh_target` raises these, for a front end that pins a target",
-        );
-    }
-
-    #[test]
-    fn the_syntactic_error_codes_are_the_ones_the_cli_parity_table_lists() {
-        assert_eq!(
-            codes_where(|c| raised_by(c) == RaisedBy::Syntactic && c.severity() == Severity::Error),
-            [
-                "E_CONNECT_ARITY",
-                "E_DUPLICATE_ARG",
-                "E_DUPLICATE_CIRCUIT",
-                "E_DUPLICATE_HEADER",
-                "E_DUPLICATE_ID",
-                "E_DUPLICATE_ITEM",
-                "E_DUPLICATE_SELECTOR",
-                "E_DUPLICATE_SIZE",
-                "E_DUPLICATE_SLOT",
-                "E_EDIT_UNKNOWN_KEY",
-                "E_EDIT_UNMATCHED",
-                "E_INVALID_REQUIRES",
-                "E_INVALID_SITE_NAME",
-                "E_INVALID_STRUCT_NAME",
-                "E_MISPLACED_BINDING",
-                "E_MISPLACED_MEMBER",
-                "E_MISSING_MATERIAL",
-                "E_NBT_OUTSIDE_EDITION_GUARD",
-                "E_SEMANTIC_IN_EDITION_GUARD",
-                "E_TRUTH_TABLE_CONFLICT",
-                "E_TRUTH_TABLE_DUPLICATE_INPUT",
-                "E_TRUTH_TABLE_EMPTY",
-                "E_TYPE_MISMATCH_LABEL",
-                "E_TYPE_MISMATCH_SIZE",
-                "E_UNEXPECTED_POSITIONAL",
-                "E_UNKNOWN_ARGUMENT",
-                "E_UNKNOWN_KEYWORD",
-                "E_UNSUPPORTED_NESTING",
-            ],
-            "change `SYNTACTIC_FIXTURES` in cairn-lang-cli's tests/cli/check/parity.rs to match",
         );
     }
 
