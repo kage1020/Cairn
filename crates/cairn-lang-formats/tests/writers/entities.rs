@@ -3,7 +3,7 @@
 //! (`spec/entities` "Two tiers").
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{AtCell, BlockArray, Entity, EntityData};
+use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Entity, EntityData};
 use cairn_lang_formats::bedrock_structure::{BedrockStructureError, build_mcstructure_tag};
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::{
@@ -519,6 +519,37 @@ fn a_bedrock_frame_in_a_cell_a_block_holds_is_refused() {
             ),
             other => panic!("expected FrameCellTaken in the {label} room, got {other:?}"),
         }
+    }
+}
+
+#[test]
+fn a_bedrock_frame_in_a_structure_void_s_cell_is_refused() {
+    let mut array = lowered(ROOM, Edition::Bedrock, "1.21.60");
+    let (x, y, z) = array
+        .entities
+        .iter()
+        .find(|entity| matches!(entity.data, EntityData::ItemFrame { .. }))
+        .expect("the room hangs a frame")
+        .block_pos;
+    let void = array
+        .palette
+        .intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID));
+    let cell = array
+        .dims
+        .index(x, y, z)
+        .expect("the frame hangs in the grid");
+    array.voxels[cell] = void;
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    match build_mcstructure_tag(&array, &target, &states_for(&target)) {
+        Err(BedrockStructureError::FrameCellTaken { id, at, block }) => assert_eq!(
+            (id.as_str(), at, block.as_str()),
+            (
+                "minecraft:item_frame",
+                AtCell { x: 3, y: 2, z: 1 },
+                BlockState::STRUCTURE_VOID_ID
+            ),
+        ),
+        other => panic!("expected FrameCellTaken, got {other:?}"),
     }
 }
 

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use cairn_lang_core::block_array::{
-    AtCell, BlockArray, BlockEntityData, BlockState, Dims, SIGN_FACE_LINES, SignText,
+    AtCell, BlockArray, BlockEntityData, BlockState, Dims, PaletteIndex, SIGN_FACE_LINES, SignText,
 };
 pub use cairn_lang_nbt::Compound;
 use cairn_lang_nbt::tag::{List, Tag};
@@ -184,10 +184,10 @@ impl From<VolumeError> for JavaStructureError {
 pub struct JavaStructure<'a> {
     block_array: &'a BlockArray,
     size: [i32; 3],
-    /// The `blocks` list's length: the voxels that are not structure voids, checked to fit `i32`.
+    /// The `blocks` list's length: the voxels it lists, checked to fit `i32`.
     volume: usize,
-    /// Each palette slot's index in the written palette, `None` for a structure void.
-    slots: Vec<Option<i32>>,
+    /// The cells `blocks` lists and the palette entries written.
+    listing: Listing,
     data_version: i32,
     /// Each block entity's `nbt`, by its voxel.
     block_entities: HashMap<(u32, u32, u32), Compound>,
@@ -234,17 +234,9 @@ pub fn prepare_structure<'a>(
         });
     }
     let size = dims_to_i32(&block_array.dims)?;
-    let mut volume = list_volume(block_array)?;
+    list_volume(block_array)?;
     if let Some((index, len)) = block_array.first_index_outside_palette() {
         return Err(JavaStructureError::PaletteIndexOutOfRange { index, len });
-    }
-    let slots = written_slots(entries);
-    if slots.contains(&None) {
-        volume = block_array
-            .voxels
-            .iter()
-            .filter(|slot| slots[usize::from(slot.0)].is_some())
-            .count();
     }
     if let Some(entity) = block_array.first_block_entity_outside() {
         let Dims { x, y, z } = block_array.dims;
@@ -270,6 +262,8 @@ pub fn prepare_structure<'a>(
         }
     }
     let block_entities = block_entities_at(block_array, target.data_version)?;
+    let listing = Listing::of(block_array, &block_entities);
+    let volume = listing.volume(block_array, &block_entities);
     let entities = entities::entities_list(block_array, target.data_version)?;
     if !fits_list_limit(entities.len()) {
         return Err(JavaStructureError::ListTooLong {
@@ -281,7 +275,7 @@ pub fn prepare_structure<'a>(
         block_array,
         size,
         volume,
-        slots,
+        listing,
         data_version: target.data_version,
         block_entities,
         entities,
@@ -334,10 +328,11 @@ impl JavaStructure<'_> {
             "palette",
             &Tag::List(palette_list(
                 &block_array.palette.entries,
+                &self.listing,
                 self.data_version,
             )),
         )?;
-        let slots = &self.slots;
+        let listing = &self.listing;
         let entities = &self.block_entities;
         root.list("blocks", 10, self.volume, |blocks| {
             // `blocks_list`'s (y, z, x) order.
@@ -351,7 +346,9 @@ impl JavaStructure<'_> {
                             .dims
                             .index(x, y, z)
                             .expect("voxel coordinate in dims by construction");
-                        let Some(state) = slots[usize::from(block_array.voxels[i].0)] else {
+                        let nbt = entities.get(&(x, y, z));
+                        let Some(state) = listing.state(block_array.voxels[i], nbt.is_some())
+                        else {
                             continue;
                         };
                         blocks.compound(|entry| {
@@ -361,7 +358,7 @@ impl JavaStructure<'_> {
                                 pos.item(&Tag::Int(yi))?;
                                 pos.item(&Tag::Int(zi))
                             })?;
-                            match entities.get(&(x, y, z)) {
+                            match nbt {
                                 Some(nbt) => entry.compound_tag("nbt", nbt),
                                 None => Ok(()),
                             }
@@ -381,8 +378,8 @@ impl JavaStructure<'_> {
     }
 }
 
-/// The root [`Compound`] of a Java structure, a compound per voxel; to write a large one, use
-/// [`JavaStructure::write_gzip`].
+/// The root [`Compound`] of a Java structure, a compound per voxel it lists; to write a large one,
+/// use [`JavaStructure::write_gzip`].
 ///
 /// # Errors
 ///
@@ -399,6 +396,7 @@ pub fn build_structure_tag(
         "palette",
         Tag::List(palette_list(
             &block_array.palette.entries,
+            &prepared.listing,
             prepared.data_version,
         )),
     );
@@ -406,7 +404,7 @@ pub fn build_structure_tag(
         "blocks",
         Tag::List(blocks_list(
             block_array,
-            &prepared.slots,
+            &prepared.listing,
             &prepared.block_entities,
         )?),
     );
@@ -490,31 +488,75 @@ fn palette_entry_keys(data_version: i32) -> (&'static str, &'static str) {
     }
 }
 
-/// The `palette` list of `entries`, each but a structure void, which no cell names.
-fn palette_list(entries: &[BlockState], data_version: i32) -> List {
+/// The `palette` list of `entries`, each `listing` writes.
+fn palette_list(entries: &[BlockState], listing: &Listing, data_version: i32) -> List {
     let keys = palette_entry_keys(data_version);
     let compounds: Vec<Compound> = entries
         .iter()
-        .filter(|entry| !entry.is_structure_void())
-        .map(|entry| palette_entry(entry, keys))
+        .zip(&listing.slots)
+        .filter(|(_, slot)| slot.is_some())
+        .map(|(entry, _)| palette_entry(entry, keys))
         .collect();
     List::of_compounds(compounds)
 }
 
-/// Each of `entries`' index in [`palette_list`]'s list, `None` for a structure void, whose cells
-/// the `blocks` list leaves out as the game's structure blocks do.
-fn written_slots(entries: &[BlockState]) -> Vec<Option<i32>> {
-    let mut written = 0_i32..;
-    entries
-        .iter()
-        .map(|entry| {
-            if entry.is_structure_void() {
-                None
-            } else {
-                written.next()
+/// The cells a `.nbt`'s `blocks` lists: each but a structure void's, as the game's structure blocks
+/// save them, unless the void's cell carries a block entity, whose compound is written as given.
+#[derive(Clone)]
+struct Listing {
+    /// Each palette entry's index in the written palette, `None` for one no listed cell holds.
+    slots: Vec<Option<i32>>,
+    /// Per palette entry, whether it is a structure void.
+    voids: Vec<bool>,
+}
+
+impl Listing {
+    /// The listing of `block_array`, whose block entities written are `entities`.
+    fn of(block_array: &BlockArray, entities: &HashMap<(u32, u32, u32), Compound>) -> Self {
+        let entries = &block_array.palette.entries;
+        let voids: Vec<bool> = entries.iter().map(BlockState::is_structure_void).collect();
+        let mut kept: Vec<bool> = voids.iter().map(|void| !void).collect();
+        for &(x, y, z) in entities.keys() {
+            if let Some(i) = block_array.dims.index(x, y, z) {
+                kept[usize::from(block_array.voxels[i].0)] = true;
             }
-        })
-        .collect()
+        }
+        let mut written = 0_i32..;
+        let slots = kept
+            .into_iter()
+            .map(|kept| if kept { written.next() } else { None })
+            .collect();
+        Self { slots, voids }
+    }
+
+    /// The written palette index of a cell holding `slot`, `None` for a cell `blocks` leaves out.
+    fn state(&self, slot: PaletteIndex, carries_entity: bool) -> Option<i32> {
+        let slot = usize::from(slot.0);
+        if self.voids[slot] && !carries_entity {
+            return None;
+        }
+        self.slots[slot]
+    }
+
+    /// How many cells of `block_array` `blocks` lists.
+    fn volume(
+        &self,
+        block_array: &BlockArray,
+        entities: &HashMap<(u32, u32, u32), Compound>,
+    ) -> usize {
+        block_array
+            .voxels
+            .iter()
+            .enumerate()
+            .filter(|&(i, &slot)| {
+                let carries = block_array
+                    .dims
+                    .position(i)
+                    .is_some_and(|cell| entities.contains_key(&cell));
+                self.state(slot, carries).is_some()
+            })
+            .count()
+    }
 }
 
 pub(crate) fn palette_entry(
@@ -681,10 +723,10 @@ fn json_string(text: &str) -> String {
 
 fn blocks_list(
     block_array: &BlockArray,
-    slots: &[Option<i32>],
+    listing: &Listing,
     entities: &HashMap<(u32, u32, u32), Compound>,
 ) -> Result<List, JavaStructureError> {
-    // Air is written too, as the game's structure blocks do, so placement can tell it from void.
+    // Air is written and a structure void left out, as the game's structure blocks save them.
     let mut entries: Vec<Compound> = Vec::with_capacity(block_array.dims.volume());
     for y in 0..block_array.dims.y {
         let yi = dim_to_i32(y, "y")?;
@@ -696,13 +738,14 @@ fn blocks_list(
                     .dims
                     .index(x, y, z)
                     .expect("voxel coordinate in dims by construction");
-                let Some(state) = slots[usize::from(block_array.voxels[i].0)] else {
+                let nbt = entities.get(&(x, y, z));
+                let Some(state) = listing.state(block_array.voxels[i], nbt.is_some()) else {
                     continue;
                 };
                 let mut entry = Compound::new();
                 entry.insert("state", Tag::Int(state));
                 entry.insert("pos", Tag::List(List::of_ints([xi, yi, zi])));
-                if let Some(nbt) = entities.get(&(x, y, z)) {
+                if let Some(nbt) = nbt {
                     entry.insert("nbt", Tag::Compound(nbt.clone()));
                 }
                 entries.push(entry);

@@ -83,10 +83,9 @@ pub(super) fn strip_findings(
     found
 }
 
-/// Whether `slot` of a walkway's `array` is a cell its strip lays, neither air nor a structure
-/// void.
+/// Whether a cell holding `slot` of a walkway's `array` is one its strip lays.
 fn lays(array: &BlockArray, slot: PaletteIndex) -> bool {
-    slot != PaletteIndex::AIR && !entry(array, slot).is_structure_void()
+    entry(array, slot).builds()
 }
 
 /// The block `array` holds in `slot`.

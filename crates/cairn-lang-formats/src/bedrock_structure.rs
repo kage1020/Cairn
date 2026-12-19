@@ -288,7 +288,8 @@ pub struct McStructure<'a> {
     /// The `palette` compound, one `block_palette` entry per distinct translated block.
     palette: Compound,
     block_palette_len: usize,
-    /// Each palette entry's `block_palette` slot; entries translation merges share one.
+    /// Each palette entry's `block_palette` slot, `-1` for a structure void; entries translation
+    /// merges share one.
     slots: Vec<i32>,
     /// Each palette entry's water layer slot, `-1` for one that is not waterlogged.
     water: Vec<i32>,
@@ -640,12 +641,14 @@ fn hang_frames(
             .get(index)
             .copied()
             .unwrap_or(PaletteIndex::AIR);
-        let entry = entries.get(usize::from(voxel.0));
         let holder = match hung.get(&index) {
             Some(other) => Some(other.clone()),
             None if voxel == PaletteIndex::AIR => None,
-            None if entry.is_some_and(BlockState::is_structure_void) => None,
-            None => Some(entry.map_or_else(String::new, |entry| entry.id.clone())),
+            None => Some(
+                entries
+                    .get(usize::from(voxel.0))
+                    .map_or_else(String::new, |entry| entry.id.clone()),
+            ),
         };
         if let Some(block) = holder {
             return Err(BedrockStructureError::FrameCellTaken {

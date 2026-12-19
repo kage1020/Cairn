@@ -100,8 +100,8 @@ impl BlockArrayIr {
     }
 
     /// The scopes `resolution` asks for that hold no block once lowered, arrays of air and
-    /// structure voids alone included: its struct and place scopes, then one `site::SITE::FROM ↔ TO`
-    /// per `connect` pair that laid none.
+    /// structure voids alone included: its struct and place scopes, then one
+    /// `site::SITE::FROM ↔ TO` per `connect` pair that laid none.
     #[must_use]
     pub fn dropped_scopes(&self, resolution: &Resolution) -> Vec<String> {
         let built = |key: &str| {
@@ -420,7 +420,7 @@ impl BlockArray {
             self.palette
                 .entries
                 .get(usize::from(index.0))
-                .is_some_and(|state| state.id != BlockState::AIR_ID && !state.is_structure_void())
+                .is_some_and(BlockState::builds)
         })
     }
 
@@ -609,6 +609,13 @@ impl BlockState {
     #[must_use]
     pub fn is_structure_void(&self) -> bool {
         self.id == Self::STRUCTURE_VOID_ID
+    }
+
+    /// Whether a scope that holds this state builds: it is neither [`Self::AIR_ID`] nor a structure
+    /// void (`spec/lint` "Lowering").
+    #[must_use]
+    pub fn builds(&self) -> bool {
+        self.id != Self::AIR_ID && !self.is_structure_void()
     }
 
     /// A state with no properties, such as a bare `@cobblestone`'s.

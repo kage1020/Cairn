@@ -60,8 +60,8 @@ pub(super) struct Owned {
     pub(super) raw: bool,
     /// The low corner of the box its line declares, in the body.
     pub(super) declared_low: Cell,
-    /// Each block id other than air it holds, with its cells in the body; empty under
-    /// [`Detail::Counts`].
+    /// Each block id other than air and a structure void it holds, with its cells in the body;
+    /// empty under [`Detail::Counts`].
     pub(super) blocks: Vec<(String, Vec<Cell>)>,
 }
 
@@ -71,7 +71,8 @@ struct LaidPart {
     /// Where the array's `(0, 0, 0)` cell stands in the body.
     shift: Cell,
     dims: Dims,
-    /// Each cell's state as an index into [`BuiltBody::palette`], `0` being air.
+    /// Each cell's state as an index into [`BuiltBody::palette`], `0` being air or a structure
+    /// void.
     slots: Vec<u32>,
     /// What wrote each cell.
     by: Vec<By>,
@@ -95,7 +96,7 @@ impl LaidPart {
 #[derive(Debug, Clone)]
 pub(super) struct BuiltBody {
     pub(super) name: String,
-    /// The states the parts' cells index, `0` being air.
+    /// The states the parts' cells index, `0` being air, which a structure void is read as.
     palette: Vec<BlockState>,
     /// The arrays, in the order they are laid.
     parts: Vec<LaidPart>,
@@ -112,8 +113,8 @@ impl BuiltBody {
         }
     }
 
-    /// The state at `cell` as an index into the palette, `0` being air, and what wrote the cell:
-    /// the last part laid with a block there, else the last one owning the cell.
+    /// The state at `cell` as an index into the palette, `0` being air or a structure void, and
+    /// what wrote the cell: the last part laid with a block there, else the last one owning it.
     fn at(&self, cell: Cell) -> (u32, By) {
         let mut owner = By::Nothing;
         for part in self.parts.iter().rev() {

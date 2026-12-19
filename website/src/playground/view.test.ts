@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BlockArray } from "./protocol";
 import { showsNothing } from "./view";
 
-/** A row of air, gravel and a structure void, as a walkway's array holds them. */
+/** A row of gravel either side of a structure void, as a walkway's array holds them. */
 const WALKWAY: BlockArray = {
   dims: { x: 3, y: 1, z: 1 },
   palette: [

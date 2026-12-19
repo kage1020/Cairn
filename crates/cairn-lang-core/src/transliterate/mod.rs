@@ -87,12 +87,12 @@ impl BlockGrid {
         &self.voxels
     }
 
-    /// Whether a voxel holds a block other than `minecraft:air`.
+    /// Whether a voxel holds a block other than `minecraft:air` and `minecraft:structure_void`.
     #[must_use]
     pub fn holds_block(&self) -> bool {
         self.voxels
             .iter()
-            .any(|slot| self.palette[usize::from(slot.0)].state.id != BlockState::AIR_ID)
+            .any(|slot| self.palette[usize::from(slot.0)].state.builds())
     }
 }
 
@@ -232,7 +232,8 @@ pub struct GridUnit {
 
 impl GridUnit {
     /// The chunks of the grid a transliteration leaves out, as they hold no block other than
-    /// `minecraft:air` and no chunk written reaches over them; none for a grid written whole.
+    /// `minecraft:air` and `minecraft:structure_void` and no chunk written reaches over them; none
+    /// for a grid written whole.
     #[must_use]
     pub fn air_chunks(&self) -> Vec<AirChunk> {
         emit::air_chunks(self)
@@ -240,7 +241,7 @@ impl GridUnit {
 }
 
 /// A chunk of a unit's grid that a transliteration leaves out, holding no block other than
-/// `minecraft:air`.
+/// `minecraft:air` and `minecraft:structure_void`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AirChunk {
     /// The name its `def` would take.
@@ -300,7 +301,8 @@ pub struct WrittenBody {
 /// Why a set of grids has no transliteration.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TransliterateError {
-    /// A unit holds no block other than `minecraft:air`, and a scope of air alone does not build.
+    /// A unit holds no block other than `minecraft:air` and `minecraft:structure_void`, and a scope
+    /// of those alone does not build.
     Empty {
         /// The unit's name.
         unit: String,
@@ -314,8 +316,8 @@ pub enum TransliterateError {
         /// The part no `mat=` value can spell.
         part: UnspellablePart,
     },
-    /// A unit cut into chunks whose chunks of air alone, left out, leave a chunk no `place` row can
-    /// stand where it stands beside the chunk at `at=origin`.
+    /// A unit cut into chunks whose chunks of air and structure voids alone, left out, leave a
+    /// chunk no `place` row can stand where it stands beside the chunk at `at=origin`.
     Unplaced {
         /// The unit's name.
         unit: String,
@@ -360,8 +362,9 @@ impl fmt::Display for TransliterateError {
         match self {
             Self::Empty { unit } => write!(
                 f,
-                "`{unit}` holds no block other than `minecraft:air`, and a scope that lowers to \
-                 air alone does not build (`E_PARTIAL_BUILD`), so there is nothing to write"
+                "`{unit}` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so there is nothing to write"
             ),
             Self::Unspellable { unit, block, part } => write!(
                 f,
@@ -384,12 +387,14 @@ impl fmt::Display for TransliterateError {
                 let (air_hold, air_are) = if air.len() == 1 {
                     (
                         "its chunk",
-                        "holds no block other than `minecraft:air`, so it is",
+                        "holds no block other than `minecraft:air` and \
+                         `minecraft:structure_void`, so it is",
                     )
                 } else {
                     (
                         "its chunks",
-                        "hold no block other than `minecraft:air`, so they are",
+                        "hold no block other than `minecraft:air` and \
+                         `minecraft:structure_void`, so they are",
                     )
                 };
                 let (each, all) = if unplaced.len() == 1 {
@@ -401,7 +406,7 @@ impl fmt::Display for TransliterateError {
                     f,
                     "`{unit}` is wider or deeper than {CHUNK_FOOTPRINT} blocks, so it is written as a \
                      `site` of chunks, and {air_hold} {} {air_are} not written, since a scope that \
-                     lowers to air alone does not build (`E_PARTIAL_BUILD`). That leaves {}{each} \
+                     lowers to those alone does not build (`E_PARTIAL_BUILD`). That leaves {}{each} \
                      with no chunk west of it in its row or south of it in its column for an \
                      `east_of=` or `north_of=` to place it from, and `{origin}` takes `at=origin`, \
                      so no `site` stands {all} where they stand. Fix: save the structure as parts \

@@ -12,7 +12,7 @@ export interface ViewState {
 const COS30 = Math.cos(Math.PI / 6);
 const PAD = 12;
 
-/** The block a placed structure file leaves the world's block in, as it leaves air. */
+/** The id of a cell a placed structure file leaves as the world has it. */
 const STRUCTURE_VOID = "minecraft:structure_void";
 
 /** Blocks the light passes through, drawn faint and hiding nothing behind them. */

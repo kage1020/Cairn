@@ -7,7 +7,7 @@ use cairn_lang_core::block_array::{BlockArray, BlockState, Dims};
 use cairn_lang_core::transliterate::WrittenBody;
 use cairn_lang_core::voxel_diff::{Metrics, compare};
 use cairn_lang_formats::bedrock_structure::{prepare_mcstructure, read_back, read_mcstructure};
-use cairn_lang_formats::import::{ImportFormat, LossKind, RawImport, import_raw};
+use cairn_lang_formats::import::{ImportFormat, LossKind, RawImport, SemanticLoss, import_raw};
 use cairn_lang_formats::java_structure::{prepare_structure, read_structure};
 use cairn_lang_formats::litematic::{litematic_files, prepare_litematic, read_litematic};
 use cairn_lang_formats::registry::builtin_pack;
@@ -467,4 +467,47 @@ fn a_site_written_as_one_litematic_compares_with_the_site_as_one_body_named_afte
             residual_ratio: 0.0,
         }
     );
+}
+
+/// `l-walkway.crn` with its placements 50 apart, so its walkway's box is wider and deeper than a
+/// chunk and the chunk off the L holds structure voids alone.
+#[test]
+fn a_walkway_chunk_of_structure_voids_alone_is_left_out_of_its_import_and_reported_lost() {
+    let source = std::fs::read_to_string(examples_dir().join("l-walkway.crn"))
+        .expect("the example reads")
+        .replace("gap=10", "gap=50");
+    let version = latest(Edition::Java);
+    let ir = compile_source(&source, Edition::Java, version).expect("the source compiles");
+    let walkway = "duo_walkway_home1_entry_home3_side_entry";
+    for format in [ImportFormat::Litematic, ImportFormat::Schem] {
+        let files = written(&ir, format, version);
+        let file = files
+            .iter()
+            .find(|file| {
+                file.scopes
+                    .iter()
+                    .any(|scope| scope.starts_with("walkway::"))
+            })
+            .expect("a file holds the walkway");
+        let left_out: Vec<SemanticLoss> = imported(file, format)
+            .decoded
+            .losses
+            .into_iter()
+            .filter(|loss| loss.kind == LossKind::AirOnly)
+            .collect();
+        assert_eq!(
+            left_out,
+            [SemanticLoss {
+                unit: Some(walkway.to_owned()),
+                kind: LossKind::AirOnly,
+                what: format!(
+                    "its chunk `{walkway}_x0_z0` holds no block other than `minecraft:air` and \
+                     `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                     build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each \
+                     other chunk where it stands"
+                ),
+            }],
+            "{format:?}"
+        );
+    }
 }

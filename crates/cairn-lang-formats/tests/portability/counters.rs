@@ -275,6 +275,27 @@ fn air_slot_is_skipped_by_both_editions() {
 }
 
 #[test]
+fn a_structure_void_is_skipped_by_both_editions() {
+    let ir = one_state_ir(vec![
+        BlockState::bare("minecraft:oak_planks"),
+        BlockState::bare(BlockState::STRUCTURE_VOID_ID),
+    ]);
+    let planks = PortabilityCounts {
+        portable: 1,
+        degraded: 0,
+        unsupported: 0,
+    };
+    assert_eq!(
+        portability_for_java(&ir, &table(), &no_aliases(), &AbsentIndex::empty(), None).counts(),
+        planks,
+    );
+    assert_eq!(
+        bedrock_report(&ir, &table(), &no_aliases()).counts(),
+        planks
+    );
+}
+
+#[test]
 fn cave_and_void_air_are_checked_like_any_other_entry() {
     let ir = one_state_ir(vec![
         BlockState::bare("minecraft:cave_air"),

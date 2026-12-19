@@ -401,6 +401,34 @@ fn a_walkway_array_lays_its_path_and_leaves_every_other_cell_of_its_box_a_struct
 }
 
 #[test]
+fn a_walkway_array_of_a_material_sorting_after_the_structure_void_puts_the_void_first() {
+    let path = vec![(0, 0, 0), (1, 0, 0), (1, 0, 1)];
+    let layout = build_walkway_array(
+        &path,
+        BlockState::bare(BlockState::WATER_ID),
+        &HashSet::new(),
+        &sample_key(),
+    );
+    assert_eq!(
+        layout.array.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare(BlockState::STRUCTURE_VOID_ID),
+            BlockState::bare(BlockState::WATER_ID),
+        ],
+    );
+    assert_eq!(
+        layout.array.voxels,
+        [
+            PaletteIndex(2),
+            PaletteIndex(2),
+            PaletteIndex(1),
+            PaletteIndex(2)
+        ],
+    );
+}
+
+#[test]
 fn a_walkway_array_that_lays_its_whole_box_holds_no_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (2, 0, 0)];
     let layout = build_walkway_array(

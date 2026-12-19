@@ -495,9 +495,9 @@ fn raw_line(out: &mut String, indent: &str, plan: &UnitPlan<'_>, item: &Folded) 
 }
 
 /// The bodies `name`'s `grid` is written as, and the chunks left out: the whole grid, or each
-/// chunk that holds a block other than `minecraft:air`, those of the first column and of the first
-/// row that hold one reaching back over the chunks of air before them to the grid's west and north
-/// faces, and left out, each chunk of air alone none of them reaches over.
+/// chunk that holds a block other than `minecraft:air` and `minecraft:structure_void`, those of the
+/// first column and of the first row that hold one reaching back over the chunks before them to the
+/// grid's west and north faces, and left out, each chunk without one that none of them reaches over.
 fn bodies(name: &str, grid: &BlockGrid) -> (Vec<Chunk>, Vec<Chunk>) {
     let all = chunks(name, grid.dims());
     if all.len() < 2 {
@@ -528,7 +528,8 @@ fn bodies(name: &str, grid: &BlockGrid) -> (Vec<Chunk>, Vec<Chunk>) {
 }
 
 /// The chunks of `unit` a transliteration leaves out, as they hold no block other than
-/// `minecraft:air` and no body written reaches over them; none for a unit written whole.
+/// `minecraft:air` and `minecraft:structure_void` and no body written reaches over them; none for
+/// a unit written whole.
 pub(super) fn air_chunks(unit: &GridUnit) -> Vec<AirChunk> {
     let (written, left_out) = bodies(&unit.name, &unit.grid);
     if written.is_empty() {
@@ -555,7 +556,8 @@ impl Chunk {
     }
 }
 
-/// Whether a cell of `chunk` of `grid` holds a block other than `minecraft:air`.
+/// Whether a cell of `chunk` of `grid` holds a block other than `minecraft:air` and
+/// `minecraft:structure_void`.
 fn holds_block(grid: &BlockGrid, chunk: &Chunk) -> bool {
     let (x0, y0, z0) = chunk.origin;
     (0..chunk.dims.volume()).any(|i| {
@@ -564,7 +566,9 @@ fn holds_block(grid: &BlockGrid, chunk: &Chunk) -> bool {
             .dims()
             .index(x0 + x, y0 + y, z0 + z)
             .expect("a chunk lies inside its grid");
-        grid.palette()[usize::from(grid.voxels()[index].0)].state.id != BlockState::AIR_ID
+        grid.palette()[usize::from(grid.voxels()[index].0)]
+            .state
+            .builds()
     })
 }
 

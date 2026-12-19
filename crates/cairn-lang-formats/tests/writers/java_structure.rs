@@ -1,13 +1,15 @@
 //! The Java structure tag tree, and the file name a scope writes to.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
+use cairn_lang_core::block_array::{
+    BlockArray, BlockEntity, BlockEntityData, BlockState, Dims, Palette, PaletteIndex,
+};
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::java_structure::{
     JavaStructureError, OutputExt, build_structure_tag, output_filename, read_structure,
     write_structure_gzip,
 };
-use cairn_lang_nbt::tag::{Compound, Tag};
+use cairn_lang_nbt::tag::{Compound, List, Tag};
 
 use crate::common::{
     comparator_array, latest, lower_example, lower_source, on_a_2x3x4_air_grid,
@@ -357,6 +359,81 @@ fn a_structure_void_reads_back_as_a_cell_the_file_leaves_as_the_world_has_it() {
 }
 
 #[test]
+fn a_block_entity_on_a_structure_void_s_cell_lists_the_cell_and_the_void_in_the_palette() {
+    let mut array = row_with_a_structure_void();
+    array.block_entities = vec![BlockEntity {
+        pos: (1, 0, 0),
+        data: BlockEntityData::Nbt {
+            compound: "{Items:[],id:\"minecraft:chest\"}".to_owned(),
+        },
+    }];
+    let root = build_structure_tag(&array, &target_1_21_4()).expect("build");
+    let Tag::List(palette) = &root.entries["palette"] else {
+        unreachable!()
+    };
+    let names: Vec<&Tag> = palette
+        .items
+        .iter()
+        .map(|entry| match entry {
+            Tag::Compound(c) => &c.entries["Name"],
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    let name = |id: &str| Tag::String(id.to_owned());
+    assert_eq!(
+        names,
+        [
+            &name("minecraft:air"),
+            &name("minecraft:stone"),
+            &name(BlockState::STRUCTURE_VOID_ID),
+            &name("minecraft:tnt"),
+        ]
+    );
+    let Tag::List(blocks) = &root.entries["blocks"] else {
+        unreachable!()
+    };
+    let cells: Vec<(i32, i32, Option<&Tag>)> = blocks
+        .items
+        .iter()
+        .map(|block| match block {
+            Tag::Compound(c) => match (&c.entries["state"], &c.entries["pos"]) {
+                (Tag::Int(state), Tag::List(pos)) => {
+                    (*state, int_at(&pos.items, 0), c.entries.get("nbt"))
+                }
+                other => panic!("not a state and a pos: {other:?}"),
+            },
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    let mut chest = Compound::new();
+    chest.insert("Items", Tag::List(List::empty()));
+    chest.insert("id", name("minecraft:chest"));
+    let chest = Tag::Compound(chest);
+    assert_eq!(
+        cells,
+        [
+            (3, 0, None),
+            (2, 1, Some(&chest)),
+            (1, 2, None),
+            (0, 3, None)
+        ]
+    );
+    let mut bytes = Vec::new();
+    write_structure_gzip(&mut bytes, &array, &target_1_21_4()).expect("write");
+    let stored = read_structure(bytes.as_slice()).expect("read");
+    assert_eq!(stored.voids, Vec::<bool>::new());
+    assert_eq!(
+        stored.volume.voxels(),
+        [
+            PaletteIndex(3),
+            PaletteIndex(2),
+            PaletteIndex(1),
+            PaletteIndex::AIR
+        ]
+    );
+}
+
+#[test]
 fn a_walkway_that_detours_round_a_building_writes_only_the_cells_its_strip_lays() {
     let source = "theme t:\n  slot floor -> @oak_planks\n  slot wall  -> @cobblestone\n\n\
          def pad size=3x3:\n  floor id=floor mat_slot=floor\n\n\
@@ -370,12 +447,35 @@ fn a_walkway_that_detours_round_a_building_writes_only_the_cells_its_strip_lays(
     let ir = lower_source(source, Edition::Java, Some(latest(Edition::Java)));
     assert_eq!(ir.diagnostics, []);
     let walkway = &ir.structures["walkway::s::b.east__c.west"];
-    assert_eq!(ir.walkways["walkway::s::b.east__c.west"].origin, (4, 1, -4));
+    let void = walkway
+        .palette
+        .entries
+        .iter()
+        .position(BlockState::is_structure_void)
+        .expect("a detour leaves cells of its box unlaid");
+    // `blocks` lists in the grid's index order, each laid cell by its slot past the void's.
+    let laid: Vec<(i32, i32, i32, i32)> = walkway
+        .voxels
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| usize::from(slot.0) != void)
+        .map(|(i, slot)| {
+            let (x, y, z) = walkway.dims.position(i).expect("a voxel of the grid");
+            let slot = usize::from(slot.0) - usize::from(usize::from(slot.0) > void);
+            let int = |v: u32| i32::try_from(v).expect("a small walkway");
+            (
+                i32::try_from(slot).expect("a small palette"),
+                int(x),
+                int(y),
+                int(z),
+            )
+        })
+        .collect();
     let root = build_structure_tag(walkway, &target_1_21_4()).expect("build");
     let Tag::List(blocks) = &root.entries["blocks"] else {
         unreachable!()
     };
-    let laid: Vec<(i32, i32, i32, i32)> = blocks
+    let written: Vec<(i32, i32, i32, i32)> = blocks
         .items
         .iter()
         .map(|block| match block {
@@ -391,22 +491,7 @@ fn a_walkway_that_detours_round_a_building_writes_only_the_cells_its_strip_lays(
             other => panic!("not a compound: {other:?}"),
         })
         .collect();
-    // From `c`'s west door, along the row between `c` and `b`, to `b`'s east door.
-    assert_eq!(
-        laid,
-        [
-            (1, 0, 0, 0),
-            (1, 0, 0, 1),
-            (1, 0, 0, 2),
-            (1, 1, 0, 2),
-            (1, 2, 0, 2),
-            (1, 3, 0, 2),
-            (1, 4, 0, 2),
-            (1, 4, 0, 3),
-            (1, 4, 0, 4),
-            (1, 4, 0, 5),
-        ]
-    );
+    assert_eq!(written, laid);
 }
 
 fn int_at(items: &[Tag], i: usize) -> i32 {

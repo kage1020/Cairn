@@ -350,12 +350,12 @@ pub(crate) enum Command {
             An import recovers blocks and their regularity, not intent: every run warns with \
             `W_SEMANTIC_LOSS`, once for that and once for each thing a raw member cannot carry, \
             such as a chest's contents, an entity or a structure void. A Litematica region that \
-            holds a block other than `minecraft:air` is a struct of its own, a structure that \
-            holds none is not written, and a structure wider or deeper than 48 blocks is a \
+            holds a block other than `minecraft:air` and `minecraft:structure_void` is a struct \
+            of its own, a structure that holds none is not written, and a structure wider or deeper than 48 blocks is a \
             `site` of 48 by 48 chunks.\n\n\
             Exits 0 when the source is written, warnings included; 1 when the file cannot be \
             read as its format, is saved past every shipped target, holds no block other than \
-            `minecraft:air`, holds blocks the stamped target refuses or that no raw member \
+            `minecraft:air` and `minecraft:structure_void`, holds blocks the stamped target refuses or that no raw member \
             builds, or cannot be read or written for a reason other than absence, or when the \
             file system cannot tell a path the source is written through from the file; and 2 \
             when the file cannot be located, its extension names no format this command reads, \

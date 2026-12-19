@@ -567,7 +567,8 @@ lockfile with the world origin, dims, and resolved path material. The file's box
 the strip, and every cell of it the strip does not lay, as round a detour or where a
 `W_WALKWAY_BLOCKED` fallback skips a cell, is a structure void
 ([Ecosystem Interop §12.1](/spec/ecosystem-interop/#121-forward-direction)). Placing the file leaves
-those cells as the world has them, so a walkway never clears a building or another strip in its box.
+those cells as the world has them, so the cells it does not lay never clear a building or another
+strip in its box.
 
 A row that lays no block has lost a walkway the source asked for. That happens for:
 

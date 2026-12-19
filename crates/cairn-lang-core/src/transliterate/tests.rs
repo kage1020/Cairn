@@ -562,9 +562,9 @@ fn a_chunk_no_chunk_written_in_its_row_or_column_reaches_from_the_origin_is_refu
         refusal.to_string(),
         "`big` is wider or deeper than 48 blocks, so it is written as a `site` of chunks, and its \
          chunks `big_x0_z1`, `big_x0_z2`, `big_x1_z0`, `big_x1_z1`, `big_x1_z2`, `big_x2_z0`, and \
-         `big_x2_z1` hold no block other than `minecraft:air`, so they are not written, since a \
-         scope that lowers to air alone does not build (`E_PARTIAL_BUILD`). That leaves \
-         `big_x2_z2` with no chunk west of it in its row or south of it in its column for an \
+         `big_x2_z1` hold no block other than `minecraft:air` and `minecraft:structure_void`, so \
+         they are not written, since a scope that lowers to those alone does not build \
+         (`E_PARTIAL_BUILD`). That leaves `big_x2_z2` with no chunk west of it in its row or south of it in its column for an \
          `east_of=` or `north_of=` to place it from, and `big_x0_z0` takes `at=origin`, so no \
          `site` stands both where they stand. Fix: save the structure as parts no wider or \
          deeper than 48 blocks, a file each, and import each"
@@ -587,8 +587,9 @@ fn a_chunk_no_chunk_written_in_its_row_or_column_reaches_from_the_origin_is_refu
         refusal.to_string(),
         "`big` is wider or deeper than 48 blocks, so it is written as a `site` of chunks, and its \
          chunks `big_x0_z1`, `big_x0_z2`, `big_x1_z0`, `big_x1_z2`, `big_x2_z0`, and `big_x2_z1` \
-         hold no block other than `minecraft:air`, so they are not written, since a scope that \
-         lowers to air alone does not build (`E_PARTIAL_BUILD`). That leaves `big_x1_z1` and \
+         hold no block other than `minecraft:air` and `minecraft:structure_void`, so they are not \
+         written, since a scope that lowers to those alone does not build (`E_PARTIAL_BUILD`). \
+         That leaves `big_x1_z1` and \
          `big_x2_z2` each with no chunk west of it in its row or south of it in its column for an \
          `east_of=` or `north_of=` to place it from, and `big_x0_z0` takes `at=origin`, so no \
          `site` stands them all where they stand. Fix: save the structure as parts no wider or \
@@ -620,8 +621,12 @@ fn each_unit_is_written_as_its_own_body_in_the_order_given() {
 }
 
 #[test]
-fn a_grid_of_only_air_is_refused() {
-    let error = refused(&[unit("hollow", grid(Dims { x: 2, y: 1, z: 1 }, "..", &[]))]);
+fn a_grid_of_only_air_and_structure_voids_is_refused() {
+    let void = ('v', GridEntry::exact(state(BlockState::STRUCTURE_VOID_ID)));
+    let error = refused(&[unit(
+        "hollow",
+        grid(Dims { x: 2, y: 1, z: 1 }, ".v", &[void]),
+    )]);
     assert_eq!(
         error,
         TransliterateError::Empty {
@@ -630,8 +635,9 @@ fn a_grid_of_only_air_is_refused() {
     );
     assert_eq!(
         error.to_string(),
-        "`hollow` holds no block other than `minecraft:air`, and a scope that lowers to air alone \
-         does not build (`E_PARTIAL_BUILD`), so there is nothing to write"
+        "`hollow` holds no block other than `minecraft:air` and `minecraft:structure_void`, and a \
+         scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so there is nothing \
+         to write"
     );
 }
 
