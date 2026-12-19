@@ -1220,13 +1220,43 @@ fn another_versions_map_is_named_only_where_it_has_a_form_for_the_whole_state() 
 }
 
 #[test]
-fn a_value_only_another_block_written_under_the_id_holds_is_unmapped() {
+fn a_value_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
     assert_eq!(
         resolve("1.0", "minecraft:lamp", &[("lit", "true")]),
         Err(unmapped(
             "its state map there reads these states as the Java block `minecraft:lamp`, which has \
-             no `lit=true`: only another Java block written as `minecraft:lamp` holds it"
+             no `lit=true`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has it"
         )),
+    );
+}
+
+#[test]
+fn a_property_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
+    for pairs in [
+        [("powered", "false"), ("facing", "north")],
+        [("facing", "north"), ("powered", "false")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(unmapped(
+                "its state map there reads these states as the Java block `minecraft:lamp`, which \
+                 has no `facing`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has \
+                 it"
+            )),
+            "{pairs:?}",
+        );
+    }
+    assert_eq!(
+        resolve(
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "south")]
+        ),
+        Err(StateRefusal::UnknownProperty {
+            key: "facing".to_owned(),
+            valid: names(&["lit", "powered"]),
+        }),
+        "no Java block written as `minecraft:lamp` holds `facing=south`",
     );
 }
 
@@ -1260,6 +1290,73 @@ fn a_value_outside_the_blocks_states_is_refused_as_one_wherever_it_stands() {
             "{pairs:?}",
         );
     }
+}
+
+#[test]
+fn a_pair_no_block_written_under_the_id_holds_is_refused_before_one_another_block_holds() {
+    for pairs in [
+        [("facing", "north"), ("bogus", "1")],
+        [("bogus", "1"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownProperty {
+                key: "bogus".to_owned(),
+                valid: names(&["lit", "powered"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+    for pairs in [
+        [("facing", "north"), ("powered", "true")],
+        [("powered", "true"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "powered".to_owned(),
+                value: "true".to_owned(),
+                valid: names(&["false"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+}
+
+#[test]
+fn every_other_block_holding_the_property_is_named_whatever_value_it_holds_it_at() {
+    let mut catalog = states();
+    catalog["families"]
+        .as_array_mut()
+        .expect("the fixture lists families")
+        .push(json!({
+            "mc_versions": both(), "ids": ["lamp=ceiling_lamp"],
+            "java": { "facing": ["south"], "lit": ["true"] },
+            "defaults": { "facing": "south", "lit": "true" },
+            "states": { "lit_bit": { "value": true }, "facing_direction": { "value": 0 } }
+        }));
+    let index = load(catalog, sensitivity()).expect("the catalog loads");
+    assert_eq!(
+        resolve_in(
+            &index,
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "north")]
+        ),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `facing`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
+    assert_eq!(
+        resolve_in(&index, "1.0", "minecraft:lamp", &[("lit", "true")]),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `lit=true`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
 }
 
 #[test]
