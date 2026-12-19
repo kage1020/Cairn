@@ -4,8 +4,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::{DiagnosticNote as Note, LineStarts};
-use cairn_lang_core::{ParseError, Severity, diagnose_parse_failure};
+use cairn_lang_core::{ParseError, Severity};
 use cairn_lang_formats::build::finding::{Finding, Found, render_findings};
+use cairn_lang_formats::build::gate::parse_failure;
 use cairn_lang_formats::build::run_level::{RunLevelAt, RunLevelMessage};
 use cairn_lang_formats::info::{FailureDocument, InfoSink};
 
@@ -71,7 +72,7 @@ pub(crate) fn report_diagnostics<D: Finding>(
 
 pub(crate) fn report_parse_failure(file: &Path, source: &str, err: &ParseError) {
     let lines = LineStarts::new(source);
-    let diagnostic = diagnose_parse_failure(source, &lines, err);
+    let diagnostic = parse_failure(source, &lines, err);
     report_diagnostic(file, source, &lines, &diagnostic);
 }
 

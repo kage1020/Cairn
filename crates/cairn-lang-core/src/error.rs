@@ -87,6 +87,16 @@ pub fn describe_int_kind(kind: IntErrorKind) -> &'static str {
     }
 }
 
+/// The refusal of `id` bound by a slot row, with `repair` saying which token to write, else a
+/// canonical token in general.
+pub(crate) fn block_id_in_a_slot_row(id: &str, repair: Option<&str>) -> String {
+    let repair = repair.unwrap_or("write a canonical token, as `@stone`");
+    format!(
+        "a slot row binds a canonical token, not the block id `{id}`; {repair}, or place the block \
+         as written with a `raw_block` or `raw_fill`"
+    )
+}
+
 fn render_nesting_too_deep(limit: usize) -> String {
     format!(
         "nesting is limited to {limit} levels here; \
@@ -259,6 +269,15 @@ pub enum ParseError {
         /// What was expected vs found.
         message: String,
     },
+    /// A slot row binding a block id, which binds a canonical token instead. Its message offers a
+    /// canonical token in general; [`crate::diagnose_parse_failure`] names the one a pack reads.
+    #[error("{position}: {}", block_id_in_a_slot_row(id, None))]
+    BlockIdInSlotRow {
+        /// Where the id starts.
+        position: Position,
+        /// The id, with its state literal.
+        id: String,
+    },
     /// Value or expression nesting ran past the parser's depth limit.
     #[error("{position}: {}", render_nesting_too_deep(*limit))]
     NestingTooDeep {
@@ -357,6 +376,7 @@ impl ParseError {
         match self {
             Self::Lex(err) => err.position(),
             Self::Syntax { position, .. }
+            | Self::BlockIdInSlotRow { position, .. }
             | Self::InvalidInt { position, .. }
             | Self::NestingTooDeep { position, .. } => *position,
         }
@@ -368,6 +388,7 @@ impl ParseError {
         match self {
             Self::Lex(err) => err.user_message(),
             Self::Syntax { message, .. } => message.clone(),
+            Self::BlockIdInSlotRow { id, .. } => block_id_in_a_slot_row(id, None),
             Self::NestingTooDeep { limit, .. } => render_nesting_too_deep(*limit),
             Self::InvalidInt {
                 context,
@@ -386,6 +407,10 @@ impl ParseError {
             Self::Syntax { position, message } => Self::Syntax {
                 position: position.rebased(base),
                 message,
+            },
+            Self::BlockIdInSlotRow { position, id } => Self::BlockIdInSlotRow {
+                position: position.rebased(base),
+                id,
             },
             Self::NestingTooDeep { position, limit } => Self::NestingTooDeep {
                 position: position.rebased(base),

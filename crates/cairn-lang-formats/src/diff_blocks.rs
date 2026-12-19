@@ -7,12 +7,13 @@ use std::slice;
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::{DiagnosticData, LineStarts};
 use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, diff};
-use cairn_lang_core::{Diagnostic, Edition, diagnose_parse_failure, parse};
+use cairn_lang_core::{Diagnostic, Edition, parse};
 use serde::Serialize;
 
 use crate::bedrock_structure::{ReadByIdAlone, read_back};
 use crate::build::artifact::prepare_artifact;
 use crate::build::finding::{Found, render_findings};
+use crate::build::gate::parse_failure;
 use crate::build::lowering::{BuildRefusal, Lowered, lower_for_target};
 use crate::build::run_level::{
     RunLevelKind, RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
@@ -138,7 +139,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(err) => {
             let lines = LineStarts::new(source);
             return refused(
-                vec![Found::Core(diagnose_parse_failure(source, &lines, &err))],
+                vec![Found::Core(parse_failure(source, &lines, &err))],
                 DiffBlocksRefusal::Findings {
                     conflicts: Vec::new(),
                 },

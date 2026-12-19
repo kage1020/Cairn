@@ -306,8 +306,7 @@ fn bed_block(
     let mut fell_back = false;
     let id = geometry_material_id(
         member,
-        ctx.scope,
-        ctx.registry,
+        ctx,
         resolved.as_ref(),
         || {
             fell_back = true;

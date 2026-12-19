@@ -8,5 +8,5 @@
   the softened finding is then the one kept, whatever order the `place` rows come in.
 - *(core)* `E_UNKNOWN_SLOT_TARGET` on a bare word or dotted name now says what it most likely meant:
   on a slot a `hologram` reads, `text_dispaly` or `sing` is answered with the member form
-  `text_display` or `sign`, and any other slot or selector binding value with the value written as a
-  token, as `oak_planks` with `@oak_planks`.
+  `text_display` or `sign`, and any other slot or selector binding value with the token it names, as
+  `oak_planks` with `@oak_planks`.

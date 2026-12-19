@@ -936,6 +936,56 @@ impl<'a> VersionStates<'a> {
         states
     }
 
+    /// Each Java block [`Self::java_ids`] reads `id` with the states `given` as, as the canonical
+    /// state a token writes to name it: `given`, and each other state every family mapping it onto
+    /// `id` holds at one value off the Java default. Its own Java block is left out where no family
+    /// of it takes `given`.
+    #[must_use]
+    pub fn token_states(&self, id: &str, given: &IndexMap<String, String>) -> Vec<BlockState> {
+        let mut read: Vec<BlockState> = Vec::new();
+        for (java, family) in self.read_as(id, given) {
+            let properties = match family {
+                Some(family) => {
+                    let mut pinned = given.clone();
+                    for (key, held) in &family.java {
+                        if let [value] = held.as_slice()
+                            && !given.contains_key(key)
+                            && family.defaults.get(key) != Some(value)
+                        {
+                            pinned.insert(key.clone(), value.clone());
+                        }
+                    }
+                    pinned
+                }
+                None if self.own_takes(java, given) => given.clone(),
+                None => continue,
+            };
+            match read.iter_mut().find(|state| state.id == java) {
+                Some(seen) => seen
+                    .properties
+                    .retain(|key, value| properties.get(key) == Some(value)),
+                None => read.push(BlockState {
+                    id: java.to_owned(),
+                    properties,
+                }),
+            }
+        }
+        for state in &mut read {
+            state.properties.sort_unstable_keys();
+        }
+        read
+    }
+
+    /// Whether some family of the Java block `java` takes `given`, or `given` is empty.
+    fn own_takes(&self, java: &str, given: &IndexMap<String, String>) -> bool {
+        given.is_empty()
+            || self
+                .map
+                .from
+                .get(java)
+                .is_some_and(|forms| forms.iter().any(|(_, at)| self.family(*at).takes(given)))
+    }
+
     /// Each Java block `id` with the states `given` is read as here, with the family that maps it
     /// onto `id`, or no family where `id` reads as its own Java block.
     fn read_as<'s>(

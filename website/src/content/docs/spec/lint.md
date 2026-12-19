@@ -1037,17 +1037,31 @@ with a space inside each when it starts or ends with a backtick.
 writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
 lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
 edition's variant alike, whether or not the build has a variant of it to bind. A slot only a
-`hologram` reads takes a member form, so the finding names the form within the cap of the value, if
-one is. A slot only members of other keywords read, or none, takes a material token, so it names the
-value written as a token. A slot both read takes either, so it names the form within the cap, else
-the token. So `text_dispaly` is answered with `text_display` on a slot a `hologram` reads and with
-`@text_dispaly` on any other, and `oak_planks` with `@oak_planks` on a slot another member reads and
-with no value on one only a `hologram` reads. Its note lists what the slot takes as the values that
-would be valid, since a member of another keyword whose slot binds a member form is refused, and so
-is a `hologram` whose slot binds a token ([Materials and Themes](/spec/materials-themes/)). The
-nearest keyword, argument key and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as
-`data.suggestion` too ([§11.2](#112-machine-readable-payload)); on a state lowering derived,
-`E_STATE_DOMAIN` carries it there alone, since the source has no literal to correct.
+`hologram` reads takes a member form, a slot only members of other keywords read, or none, takes a
+material token, and a slot both read takes either. Where the slot takes a token, the finding first
+names what the value most likely meant, read by the built-in packs of both editions whatever the
+target. That is the value as a token, as written or in lower case, when it is a canonical block some
+version of the Java pack writes or an abstract token either pack's catalog maps, so `oak_planks` and
+`Oak_Planks` are answered with `@oak_planks`; else the token Bedrock reads `minecraft:` and the
+value as, as it reads a slot row's block id
+([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)), so `acacia_standing_sign` is answered
+with `@acacia_sign` and `lit_furnace` with `@furnace[lit=true]`. Failing that, where the slot takes
+a member form, it names the form within the cap of the value, so `text_dispaly` is answered with
+`text_display` on a slot a `hologram` reads. Failing that too, where the slot takes a token, it
+names the nearest abstract token within the cap, so `floor.wood.broadleef` is answered with
+`@floor.wood.broadleaf`. So `oak_planks` is answered with no value on a slot only a `hologram`
+reads, and `text_dispaly` with none on a slot only other members read. No canonical block is offered
+by distance, since a word that names none may be another name for a block rather than a typo of one:
+the nearest blocks to `grass` and `wood` are `glass` and `loom`, which would build without a
+finding, a meaning-breaking substitution
+[Materials and Themes §7.2](/spec/materials-themes/#72-canonical-vocabulary) forbids, while an
+abstract token is a choice a theme policy may downgrade anyway. So `stne` and `grass` are answered
+with nothing. Its note lists what the slot takes as the values that would be valid, since a member
+of another keyword whose slot binds a member form is refused, and so is a `hologram` whose slot
+binds a token ([Materials and Themes](/spec/materials-themes/)). The nearest keyword, argument key
+and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
+there alone, since the source has no literal to correct.
 
 An unknown keyword, argument key or `mat_slot=` name also prints the closed set (`expected one of:
 ...`), and an unknown `--target` the versions it could have named (`supported targets: ...`). A

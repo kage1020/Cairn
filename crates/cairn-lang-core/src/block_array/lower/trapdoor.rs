@@ -255,8 +255,7 @@ fn trapdoor_block_id(
     };
     geometry_material_id(
         member,
-        ctx.scope,
-        ctx.registry,
+        ctx,
         resolved.as_ref(),
         || default_block_id(member, ctx.registry, TRAPDOOR_TOKEN, TRAPDOOR_BASE_ID),
         &GeometryMemberDescription {

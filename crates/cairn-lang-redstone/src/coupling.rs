@@ -29,6 +29,8 @@ type Cell = (u32, u32, u32);
 #[derive(Debug, Clone, Copy)]
 struct Paint<'a> {
     painter: Painter,
+    /// Whether the member's keyword paints the cell, whatever block it lays there.
+    by_keyword: bool,
     span: &'a Span,
 }
 
@@ -266,7 +268,7 @@ pub(crate) fn couple(
         };
         let shared = riser_for(&component, floor)
             .map_err(|reason| (reason, Vec::new()))
-            .and_then(|column| unshared(&component, column, &painted));
+            .and_then(|column| unshared(&component, column, array, &painted));
         match shared {
             Ok((x, z)) => coupled.risers.push(Riser {
                 output,
@@ -282,13 +284,20 @@ pub(crate) fn couple(
     (coupled, diagnostics)
 }
 
-/// The riser column `(x, z)` of `component`, or, when the block the riser powers touches another
-/// component, or a block that power moves, that it would drive too, why and their lines.
-fn unshared<'a>(
+/// The riser column `(x, z)` of `component`, or why not and the members it would drive too, when
+/// the block the riser powers, the actuator itself or the floor block of `array` under it, is or
+/// touches another actuator, a block that power moves, a Tier 0 part or a raw member.
+fn unshared<'a, 'b>(
     component: &Component<'_>,
     (x, z): (u32, u32),
+    array: &'b BlockArray,
     painted: &HashMap<Cell, Paint<'a>>,
-) -> Result<(u32, u32), (Unreachable<'static>, Vec<&'a Span>)> {
+) -> Result<(u32, u32), (Unreachable<'b>, Vec<Sharing<'a>>)> {
+    let under = (x, 0, z);
+    let driven_under = painted
+        .get(&under)
+        .filter(|paint| paint.painter.moves() && !component.cells.contains(&under))
+        .zip(state_at(array, under));
     let beside = [
         x.checked_sub(1).map(|x| (x, 0, z)),
         Some((x + 1, 0, z)),
@@ -296,7 +305,7 @@ fn unshared<'a>(
         Some((x, 0, z + 1)),
         Some((x, 1, z)),
     ];
-    let mut sharing: Vec<&Span> = beside
+    let mut touched: Vec<&Span> = beside
         .into_iter()
         .flatten()
         .filter(|cell| !component.cells.contains(cell))
@@ -304,18 +313,69 @@ fn unshared<'a>(
         .filter(|paint| paint.painter.moves())
         .map(|paint| paint.span)
         .collect();
-    sharing.sort_by_key(|span| (span.start, span.end));
-    sharing.dedup();
-    if sharing.is_empty() {
-        return Ok((x, z));
-    }
-    Err((
-        Unreachable::new(
-            "the block that drives it from under the floor would power what stands beside that block too",
-            "move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
-        ),
-        sharing,
-    ))
+    touched.sort_by_key(|span| (span.start, span.end));
+    touched.dedup();
+    let beside_note = "the block that drives it touches this member, which it would power too";
+    let Some((paint, block)) = driven_under else {
+        if touched.is_empty() {
+            return Ok((x, z));
+        }
+        let sharing = touched
+            .into_iter()
+            .map(|span| Sharing {
+                span,
+                note: beside_note.to_owned(),
+            })
+            .collect();
+        return Err((
+            Unreachable::new(
+                "the block that drives it from under the floor would power what stands beside that block too",
+                "move it, or what stands beside the block under it, so that no other actuator or block that power moves, and no Tier 0 part or raw member, touches that block",
+            ),
+            sharing,
+        ));
+    };
+    let by_part = paint.by_keyword && paint.painter == Painter::Both;
+    let beside = !touched.is_empty();
+    let named = &component.named;
+    let note = if touched.contains(&paint.span) {
+        format!(
+            "the floor block under {named} and a block beside it are laid here, and the riser would \
+             drive them too"
+        )
+    } else {
+        format!("the floor block under {named} is laid here, and the riser would drive it too")
+    };
+    let mut sharing = vec![Sharing {
+        span: paint.span,
+        note,
+    }];
+    sharing.extend(
+        touched
+            .into_iter()
+            .filter(|span| *span != paint.span)
+            .map(|span| Sharing {
+                span,
+                note: beside_note.to_owned(),
+            }),
+    );
+    sharing.sort_by_key(|sharing| (sharing.span.start, sharing.span.end));
+    let door = component.keyword == "door";
+    let (fix, raised) = match (beside, by_part, door) {
+        (true, _, _) => (FIX_DRIVEN_UNDER_AND_BESIDE, FIX_DRIVEN_UNDER_AND_BESIDE),
+        (false, true, true) => (FIX_DOOR_OVER_PART, FIX_DOOR_OVER_PART),
+        (false, true, false) => (FIX_OVER_PART, FIX_OVER_PART_RAISED),
+        (false, false, true) => (FIX_DOOR_OVER_MOVED, FIX_DOOR_OVER_MOVED),
+        (false, false, false) => (FIX_OVER_MOVED, FIX_OVER_MOVED_RAISED),
+    };
+    let why = Unreachable::driven_under(block, by_part, beside, fix, raised);
+    Err((why, sharing))
+}
+
+/// A member whose block the riser would drive besides its actuator, and the note at its line.
+struct Sharing<'a> {
+    span: &'a Span,
+    note: String,
 }
 
 /// Whether anything reads `net`.
@@ -340,7 +400,12 @@ fn painted(resolved: &[ResolvedMember], edition: Edition) -> HashMap<Cell, Paint
                 let span = &member.span;
                 match painter {
                     Some(painter) => {
-                        by_cell.insert(cell, Paint { painter, span });
+                        let paint = Paint {
+                            painter,
+                            by_keyword: true,
+                            span,
+                        };
+                        by_cell.insert(cell, paint);
                     }
                     None if cell.1 < 2 => {
                         laid.insert(cell, (&block.state, span));
@@ -352,7 +417,11 @@ fn painted(resolved: &[ResolvedMember], edition: Edition) -> HashMap<Cell, Paint
     }
     for (cell, (state, span)) in laid {
         if let Some(painter) = Painter::of_block(edition, state) {
-            by_cell.entry(cell).or_insert(Paint { painter, span });
+            by_cell.entry(cell).or_insert(Paint {
+                painter,
+                by_keyword: false,
+                span,
+            });
         }
     }
     by_cell
@@ -481,6 +550,14 @@ enum Reason<'a> {
     Fixed(&'static str),
     /// The floor block `block` at `cell` under it passes no power.
     Insulated { block: &'a BlockState, cell: Cell },
+    /// The floor block `block` under it is one that power moves, or with `by_part` one a Tier 0
+    /// part or raw member lays, so the riser would drive it too, and with `beside` what stands
+    /// beside it as well.
+    DrivenUnder {
+        block: &'a BlockState,
+        by_part: bool,
+        beside: bool,
+    },
 }
 
 impl<'a> Unreachable<'a> {
@@ -518,6 +595,26 @@ impl<'a> Unreachable<'a> {
         // Only a component at `y = 1` stands over the floor, so none a `level` lifts higher.
         Self {
             reason: Reason::Insulated { block, cell },
+            fix,
+            lifted: raised,
+            raised,
+        }
+    }
+
+    /// The refusal of an actuator over `block`, a floor block the riser would drive too.
+    const fn driven_under(
+        block: &'a BlockState,
+        by_part: bool,
+        beside: bool,
+        fix: &'static str,
+        raised: &'static str,
+    ) -> Self {
+        Self {
+            reason: Reason::DrivenUnder {
+                block,
+                by_part,
+                beside,
+            },
             fix,
             lifted: raised,
             raised,
@@ -643,6 +740,28 @@ const FIX_OVER_INSULATOR: &str =
 /// [`FIX_OVER_INSULATOR`] for a component `level y=1` stands over the floor.
 const FIX_OVER_INSULATOR_RAISED: &str = "build the floor under it of a block that passes power, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it";
 
+/// The fix of any actuator but a door over a floor block that power moves.
+const FIX_OVER_MOVED: &str = "set `y=0` on it, or build the floor under it of a block that passes power and that power does not move, such as `@stone`";
+
+/// [`FIX_OVER_MOVED`] for an actuator `level y=1` stands over the floor.
+const FIX_OVER_MOVED_RAISED: &str = "build the floor under it of a block that passes power and that power does not move, such as `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it";
+
+/// [`FIX_OVER_MOVED`] for a door, which has no `y=` to set.
+const FIX_DOOR_OVER_MOVED: &str = "build the floor under the door of a block that passes power and that power does not move, such as `@stone`";
+
+/// The fix of any actuator but a door over a floor block a Tier 0 part or raw member lays.
+const FIX_OVER_PART: &str = "set `y=0` on it, or lay the floor under it with a member that is no Tier 0 part or raw member, such as a `fill` of `@stone`";
+
+/// [`FIX_OVER_PART`] for an actuator `level y=1` stands over the floor.
+const FIX_OVER_PART_RAISED: &str = "lay the floor under it with a member that is no Tier 0 part or raw member, such as a `fill` of `@stone`, or move it out of the `level` to the scope's top level, and set `y=0` on it";
+
+/// [`FIX_OVER_PART`] for a door, which has no `y=` to set.
+const FIX_DOOR_OVER_PART: &str = "lay the floor under the door with a member that is no Tier 0 part or raw member, such as a `fill` of `@stone`";
+
+/// The fix of an actuator over a floor block the riser would drive too, beside which stands more
+/// it would drive.
+const FIX_DRIVEN_UNDER_AND_BESIDE: &str = "move it, or rebuild the floor block under it and what stands beside that block, so that no other actuator or block that power moves, and no Tier 0 part or raw member, is that block or touches it";
+
 /// The column of the block, or the actuator itself, that the riser's top torch powers.
 fn riser_for<'a>(
     actuator: &Component<'_>,
@@ -694,13 +813,13 @@ fn riser_for<'a>(
 }
 
 /// `component`'s refusal, with a note at the member of `resolved` that lays a floor block under it
-/// that passes no power, and at each member in `sharing` that the block under it touches.
+/// that passes no power, and each note of `sharing` at its member.
 fn unreachable(
     component: &Component<'_>,
     scope: &str,
     why: &Unreachable<'_>,
     resolved: &[ResolvedMember],
-    sharing: &[&Span],
+    sharing: &[Sharing<'_>],
 ) -> Diagnostic {
     let reason = match why.reason {
         Reason::Fixed(reason) => reason.to_owned(),
@@ -708,6 +827,25 @@ fn unreachable(
             "the floor block under it, `{}`, passes no power between it and the layer under the \
              floor",
             block_named(block),
+        ),
+        Reason::DrivenUnder {
+            block,
+            by_part,
+            beside,
+        } => format!(
+            "the floor block under it, `{}`, is one {}, so the riser that drives it would drive \
+             that block{} too",
+            block_named(block),
+            if by_part {
+                "a Tier 0 part or raw member lays"
+            } else {
+                "that power moves"
+            },
+            if beside {
+                " and what stands beside that block"
+            } else {
+                ""
+            },
         ),
     };
     let (at, fix) = match (component.cell.1, component.lift) {
@@ -737,11 +875,8 @@ fn unreachable(
     }
     sharing
         .iter()
-        .fold(diagnostic, |diagnostic, span| {
-            diagnostic.with_note(
-                (*span).clone(),
-                "the block that drives it touches this member, which it would power too",
-            )
+        .fold(diagnostic, |diagnostic, sharing| {
+            diagnostic.with_note(sharing.span.clone(), sharing.note.clone())
         })
         .with_footer(format!("Fix: {fix}"))
 }

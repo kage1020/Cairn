@@ -5,13 +5,12 @@ use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::error::Span;
 use crate::intent::{BindingKey, Member, MemberRole, ValueWithSpan};
-use crate::resolve::{TokenKind, classify_token};
 use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
 use crate::block_array::BlockState;
 use crate::block_array::material::{
-    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, OutOfDomain, Sides, StateDomain,
-    TargetRegistry, UnknownId, UnmappedState,
+    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain, Sides,
+    StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
 
 /// What becomes of a member whose `mat_slot=` resolves to no material.
@@ -227,12 +226,7 @@ pub(super) fn check_state_literal(
     if state.properties.is_empty() || !text.contains('[') {
         return true;
     }
-    let domain = if classify_token(&value.value) == TokenKind::Canonical {
-        registry.token_state_domain(state)
-    } else {
-        registry.state_domain(state)
-    };
-    match domain {
+    match IdReading::of(&value.value).domain(state, registry) {
         StateDomain::Unpinned | StateDomain::AnsweredElsewhere => true,
         StateDomain::Unrecorded => {
             diagnostics.push(diag_state_literal_unchecked(
@@ -259,13 +253,14 @@ pub(super) fn check_state_literal(
 }
 
 /// Report each pair of `state`, which lowering built for the member at `span`, outside its
-/// block's states at the pinned target.
+/// block's states at the pinned target, its block id read as `reading`.
 pub(super) fn diag_derived_state_domain(
     span: &Span,
     state: &BlockState,
     registry: &dyn TargetRegistry,
+    reading: IdReading,
 ) -> Vec<Diagnostic> {
-    let StateDomain::Checked(faults) = registry.state_domain(state) else {
+    let StateDomain::Checked(faults) = reading.domain(state, registry) else {
         return Vec::new();
     };
     let target = target_label(registry);

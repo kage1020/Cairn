@@ -1,5 +1,7 @@
 use cairn_lang_core::{Severity, lower, parse};
 
+use super::super::circuits::{CircuitStage, EditionCircuits};
+use super::super::fixtures::DISPENSER;
 use super::*;
 
 /// An `item_display` with no `item=`, which Java refuses for the missing item and Bedrock for the
@@ -12,15 +14,6 @@ fn trophy(extra: &str) -> String {
     )
 }
 
-/// A dispenser Java refuses because its lever powers only the cell above it, and Bedrock for the
-/// lever no route reaches.
-const DISPENSER: &str = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
-                         floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
-                         roof kind=flat mat_slot=wall overhang=1\n  \
-                         dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n  \
-                         lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
-                         logic sig.p = not sig.a\n  circuit region=floor void=4\n";
-
 /// Each error [`refused_by_every_edition`] reports on `source` beside findings of `reported`, as
 /// its code, the line its span starts on and its last note.
 fn refused_beside(
@@ -29,21 +22,20 @@ fn refused_beside(
     circuits: CircuitStage,
 ) -> Vec<(&'static str, usize, String)> {
     let module = parse(source).expect("the source parses");
+    let ir = lower(&module);
     let raised = |edition| format!("raised for `--edition {edition}`");
-    refused_by_every_edition(
-        &module,
-        &lower(&module),
-        reported.iter().copied(),
-        circuits,
-        &raised,
-    )
-    .iter()
-    .map(|d| {
-        let line = source[..d.span_start()].matches('\n').count() + 1;
-        let note = d.notes().last().expect("a note").message.clone();
-        (d.code_str(), line, note)
-    })
-    .collect()
+    let built = EditionCircuits::build(&ir, None, None, circuits);
+    let every = built
+        .every_edition()
+        .expect("an unpinned build weighs every edition");
+    refused_by_every_edition(&module, &ir, reported.iter().copied(), every, &raised)
+        .iter()
+        .map(|d| {
+            let line = source[..d.span_start()].matches('\n').count() + 1;
+            let note = d.notes().last().expect("a note").message.clone();
+            (d.code_str(), line, note)
+        })
+        .collect()
 }
 
 /// [`refused_beside`] with nothing else reported.

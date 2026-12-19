@@ -163,9 +163,15 @@ static bool emit_newline(Scanner *s, TSLexer *lexer) {
 bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
   Scanner *s = (Scanner *)payload;
 
-  // Error recovery offers every external token at once, `_error_sentinel` among them; answering
-  // would describe a line the parse has abandoned.
-  if (valid_symbols[ERROR_SENTINEL]) return false;
+  // Error recovery offers every external token at once, `_error_sentinel` among them. Only a
+  // body line's break is answered, so the line's error ends there; at the top level the break
+  // would fold every declaration above into the error.
+  if (valid_symbols[ERROR_SENTINEL]) {
+    if (s->indent_stack.size <= 1) return false;
+    while (lexer->lookahead == ' ') skip(lexer);
+    if (lexer->lookahead != '\n' && lexer->lookahead != '\r') return false;
+    return emit_newline(s, lexer);
+  }
 
   // The `x` of `9x7`: `word` would lex `x7` as an identifier. Taken before any space is skipped,
   // and only with a digit behind it, as core's `scan_number` reads a size; returning false after

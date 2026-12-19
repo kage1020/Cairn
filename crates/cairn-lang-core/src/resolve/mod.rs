@@ -28,8 +28,8 @@ pub(crate) use resolution::LibraryRow;
 pub use resolution::{
     PortRef, Resolution, ResolvedMemberBinding, ScopeResolution, ValidatedConnect, place_scope_key,
 };
-pub use resolver::resolve;
 pub(crate) use resolver::resolver_findings;
+pub use resolver::{resolve, resolve_suggesting};
 pub(crate) use selector::select_the_same_members;
 pub use version_axes::{
     BuildableRefusal, BuildableTargets, DeclaredFloor, DegradedEntry, DroppedIntent,

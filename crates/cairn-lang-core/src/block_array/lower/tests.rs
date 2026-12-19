@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::anchor::{PlaceAnchor, PlacementCorner, PlacementOutOfRange};
 use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::connect::edge_pushers;
-use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
+use super::geometry_material::{Family, GeometryMemberDescription, material_id};
 use super::opening::{DOOR_BASE_ID, DOOR_TOKEN};
 use super::phase::Phase;
 use super::plate::{PRESSURE_PLATE_BASE_ID, PRESSURE_PLATE_TOKEN};
@@ -23,6 +23,7 @@ use crate::block_array::{
 };
 use crate::diagnostic::{DiagnosticCode, DiagnosticData, Severity};
 use crate::intent::ValueWithSpan;
+use crate::suggest::{IdReading, NoTokens, TokenVocabulary};
 
 // `size=` is a `NonZeroU32`, so only a hand-built zero extent reaches the assertion.
 #[test]
@@ -524,8 +525,21 @@ fn a_place_whose_def_paints_more_states_than_its_palette_holds_is_refused() {
     );
 }
 
-/// Tables that declare every id and record no painting and no absent entity.
+/// Tables that declare every id, record no painting and no absent entity, and name no token.
 struct Declared;
+impl TokenVocabulary for Declared {
+    fn names(&self, token: &str) -> bool {
+        NoTokens.names(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        NoTokens.abstract_tokens()
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        NoTokens.readings(id, states)
+    }
+}
 impl EditionTables for Declared {
     fn id_standing(&self, _: Edition, _: &str) -> IdStanding {
         IdStanding::Declared
@@ -2471,7 +2485,7 @@ fn the_family_is_reported_before_the_properties_it_makes_moot() {
     let resolution = resolve(&ir, None);
     let scope = resolution.scopes.get("struct::s").expect("scope");
     let mut diagnostics = Vec::new();
-    let Ok(id) = geometry_material_id(
+    let Ok(id) = material_id(
         member,
         Some(scope),
         None,

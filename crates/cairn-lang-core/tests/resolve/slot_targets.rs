@@ -1,13 +1,14 @@
 //! `E_UNKNOWN_SLOT_TARGET` on a slot or selector binding value that binds no material token or
-//! member form, judged by the lines that read the slot, and the value it most likely meant.
+//! member form, judged by the lines that read the slot, and the value it most likely meant among
+//! the member forms and the tokens a vocabulary names.
 
 use std::fmt::Write as _;
 
-use cairn_lang_core::Edition;
-use cairn_lang_core::check::DiagnosticCode;
-use cairn_lang_core::resolve::resolve;
+use cairn_lang_core::check::{DiagnosticCode, VersionTables, check_with_intended_targets};
+use cairn_lang_core::resolve::{resolve, resolve_suggesting};
+use cairn_lang_core::{Edition, lower, parse};
 
-use crate::common::{findings_in, ir, of_code};
+use crate::common::{Vocabulary, findings_in, ir, of_code};
 
 /// What a value bound to a slot only members of other keywords read, or none, or by a selector
 /// row, may be.
@@ -59,14 +60,92 @@ fn fills(slots: &[&str]) -> String {
     lines
 }
 
+/// The tokens the slot and selector tests below take a pack to name, and the Bedrock ids it reads.
+fn vocabulary() -> Vocabulary {
+    Vocabulary::of(&[
+        "floor.wood.broadleaf",
+        "oak_planks",
+        "sand",
+        "spruce_planks",
+        "stone",
+    ])
+    .reading(
+        "minecraft:acacia_standing_sign",
+        Edition::Bedrock,
+        "acacia_sign",
+    )
+    .reading(
+        "minecraft:lit_furnace",
+        Edition::Bedrock,
+        "furnace[lit=true]",
+    )
+    .reading("minecraft:border_block", Edition::Bedrock, "border_block")
+}
+
+/// Each slot is read by a `hologram` and a `fill`, so it takes a token or a member form alike.
 #[test]
-fn a_bare_word_or_dotted_slot_value_is_answered_with_the_member_form_it_misspells_or_as_a_token() {
+fn a_bare_word_or_dotted_slot_value_is_answered_with_the_token_it_means_or_a_near_value() {
+    let rows = [
+        ("oak_planks", Some("`@oak_planks`")),
+        ("Oak_Planks", Some("`@oak_planks`")),
+        ("STONE", Some("`@stone`")),
+        ("acacia_standing_sign", Some("`@acacia_sign`")),
+        ("Lit_Furnace", Some("`@furnace[lit=true]`")),
+        ("border_block", Some("`@border_block`")),
+        ("text_dispaly", Some("`text_display`")),
+        ("sing", Some("`sign`")),
+        ("floor.wood.broadleaf", Some("`@floor.wood.broadleaf`")),
+        ("FLOOR.WOOD.BROADLEAF", Some("`@floor.wood.broadleaf`")),
+        ("floor.wood.broadleef", Some("`@floor.wood.broadleaf`")),
+        ("stne", None),
+        ("obsidianite", None),
+    ];
+    let numbered: Vec<String> = (0..rows.len()).map(|i| format!("s{i}")).collect();
+    let names: Vec<&str> = numbered.iter().map(String::as_str).collect();
+    let mut slots = String::new();
+    for ((value, _), name) in rows.iter().zip(&names) {
+        writeln!(slots, "  slot {name} -> {value}").expect("a String takes the row");
+    }
+    let src = themed(&slots, &format!("{}{}", holograms(&names), fills(&names)));
+    let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
+    let primaries: Vec<String> = names
+        .iter()
+        .map(|name| primary("t", name, EITHER))
+        .collect();
+    let notes: Vec<Vec<String>> = rows
+        .iter()
+        .map(|(_, meant)| {
+            meant
+                .iter()
+                .map(|meant| format!("did you mean {meant}?"))
+                .chain([EITHER_EXPECTED.to_owned()])
+                .collect()
+        })
+        .collect();
+    let expected: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = rows
+        .iter()
+        .zip(&primaries)
+        .zip(&notes)
+        .map(|(((value, _), primary), notes)| {
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                *value,
+                primary.as_str(),
+                notes.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(findings_in(&src, &found), expected);
+}
+
+#[test]
+fn each_slot_value_is_answered_with_what_the_lines_reading_it_take() {
     let src = themed(
         "  slot a -> oak_planks\n  slot b -> text_dispaly\n  slot c -> sing\n  \
          slot d -> floor.wood.broadleaf\n",
         &format!("{}{}", fills(&["a", "d"]), holograms(&["b", "c"])),
     );
-    let found = resolve(&ir(&src), None).diagnostics;
+    let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
     let primaries = [("a", TOKEN), ("b", FORM), ("c", FORM), ("d", TOKEN)]
         .map(|(slot, kinds)| primary("t", slot, kinds));
     assert_eq!(
@@ -107,7 +186,7 @@ fn a_slot_only_a_hologram_reads_is_offered_a_member_form_alone() {
         "  slot label -> oak_planks\n  slot plate -> floor.wood.broadleaf\n",
         &holograms(&["label", "plate"]),
     );
-    let found = resolve(&ir(&src), None).diagnostics;
+    let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
     let primaries = ["label", "plate"].map(|slot| primary("t", slot, FORM));
     assert_eq!(
         findings_in(&src, &found),
@@ -165,12 +244,12 @@ fn a_slot_value_that_is_no_word_is_offered_no_value() {
 /// Only a `hologram` is built as a member form, so taking one for another reader's slot would
 /// trade this finding for `E_INVALID_MEMBER`.
 #[test]
-fn a_slot_no_hologram_reads_is_answered_as_a_token_whatever_form_it_misspells() {
+fn a_slot_no_hologram_reads_is_offered_no_member_form_it_misspells() {
     let src = themed(
         "  slot seat -> text_dsplay\n  slot spare -> sing\n  slot label -> text_dispaly\n",
         &format!("{}{}", fills(&["seat"]), holograms(&["label"])),
     );
-    let found = resolve(&ir(&src), None).diagnostics;
+    let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
     let primaries = [("seat", TOKEN), ("spare", TOKEN), ("label", FORM)]
         .map(|(slot, kinds)| primary("t", slot, kinds));
     assert_eq!(
@@ -180,13 +259,13 @@ fn a_slot_no_hologram_reads_is_answered_as_a_token_whatever_form_it_misspells() 
                 DiagnosticCode::UnknownSlotTarget,
                 "text_dsplay",
                 primaries[0].as_str(),
-                vec!["did you mean `@text_dsplay`?", TOKEN_EXPECTED],
+                vec![TOKEN_EXPECTED],
             ),
             (
                 DiagnosticCode::UnknownSlotTarget,
                 "sing",
                 primaries[1].as_str(),
-                vec!["did you mean `@sing`?", TOKEN_EXPECTED],
+                vec![TOKEN_EXPECTED],
             ),
             (
                 DiagnosticCode::UnknownSlotTarget,
@@ -208,7 +287,7 @@ fn a_slot_a_hologram_and_another_member_both_read_takes_either() {
             holograms(&["label", "plate"])
         ),
     );
-    let found = resolve(&ir(&src), None).diagnostics;
+    let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
     let primaries = ["label", "plate"].map(|slot| primary("t", slot, EITHER));
     assert_eq!(
         findings_in(&src, &found),
@@ -322,7 +401,7 @@ fn a_slot_is_judged_by_the_lines_of_the_scopes_bound_to_its_own_logical_theme() 
                 DiagnosticCode::UnknownSlotTarget,
                 "text_dsplay",
                 primaries[1].as_str(),
-                vec!["did you mean `@text_dsplay`?", TOKEN_EXPECTED],
+                vec![TOKEN_EXPECTED],
             ),
         ],
     );
@@ -387,27 +466,96 @@ fn a_reader_one_edition_drops_still_judges_the_slot_for_the_other() {
     }
 }
 
+/// Version tables a source with no `@intended_targets` never reads.
+const UNREAD: VersionTables<'static> = VersionTables {
+    order_of: &|_| unreachable!("a source with no `@intended_targets` reads no version order"),
+    targetable_of: &|_| unreachable!("a source with no `@intended_targets` reads no versions"),
+};
+
 #[test]
-fn a_selector_binding_is_answered_as_a_token_since_it_takes_no_member_form() {
+fn a_check_of_a_guarded_source_with_no_edition_answers_a_slot_value_from_the_vocabulary() {
+    let src = "theme t:\n  slot w -> @stone\n  slot a -> acacia_standing_sign\n\nstruct s \
+               size=4x4\n  walls class=outer mat_slot=w height=3\n  @edition java\n    \
+               raw_block mat=minecraft:stone at=1,1,1\n";
+    let module = parse(src).expect("the source parses");
+    let ir = lower(&module);
+    let found = check_with_intended_targets(&module, &ir, None, &[], &UNREAD, &vocabulary());
+    let primary = primary("t", "a", TOKEN);
+    assert_eq!(
+        findings_in(src, &found),
+        [(
+            DiagnosticCode::UnknownSlotTarget,
+            "acacia_standing_sign",
+            primary.as_str(),
+            vec!["did you mean `@acacia_sign`?", TOKEN_EXPECTED],
+        )],
+    );
+}
+
+#[test]
+fn without_a_vocabulary_a_slot_value_is_offered_only_the_member_form_it_misspells() {
+    let src = themed(
+        "  slot a -> oak_planks\n  slot b -> text_dispaly\n",
+        &format!("{}{}", holograms(&["a", "b"]), fills(&["a", "b"])),
+    );
+    let found = resolve(&ir(&src), None).diagnostics;
+    let primaries = ["a", "b"].map(|slot| primary("t", slot, EITHER));
+    assert_eq!(
+        findings_in(&src, &found),
+        [
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "oak_planks",
+                primaries[0].as_str(),
+                vec![EITHER_EXPECTED],
+            ),
+            (
+                DiagnosticCode::UnknownSlotTarget,
+                "text_dispaly",
+                primaries[1].as_str(),
+                vec!["did you mean `text_display`?", EITHER_EXPECTED],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_selector_binding_is_answered_only_with_a_token_since_it_takes_no_member_form() {
     for selector in [
         "walls[class=outer]",
         "walls[class=inner,mat_slot=w,class=outer]",
     ] {
-        let src = themed(&format!("  {selector} -> trim=sing\n"), "");
-        let found = resolve(&ir(&src), None).diagnostics;
         let primary = format!(
             "`trim=` on `{selector}` in theme `t` does not bind to a canonical or abstract \
              material token"
         );
-        assert_eq!(
-            findings_in(&src, &found),
-            [(
-                DiagnosticCode::UnknownSlotTarget,
-                "sing",
-                primary.as_str(),
-                vec!["did you mean `@sing`?", TOKEN_EXPECTED],
-            )],
-            "{selector}",
-        );
+        for (value, notes) in [
+            (
+                "Spruce_Planks",
+                vec!["did you mean `@spruce_planks`?", TOKEN_EXPECTED],
+            ),
+            ("sing", vec![TOKEN_EXPECTED]),
+            (
+                "acacia_standing_sign",
+                vec!["did you mean `@acacia_sign`?", TOKEN_EXPECTED],
+            ),
+            (
+                "floor.wood.broadleef",
+                vec!["did you mean `@floor.wood.broadleaf`?", TOKEN_EXPECTED],
+            ),
+        ] {
+            let src = themed(&format!("  {selector} -> trim={value}\n"), "");
+            let found = resolve_suggesting(&ir(&src), None, &vocabulary()).diagnostics;
+            assert_eq!(
+                findings_in(&src, &found),
+                [(
+                    DiagnosticCode::UnknownSlotTarget,
+                    value,
+                    primary.as_str(),
+                    notes
+                )],
+                "{selector} -> trim={value}",
+            );
+        }
     }
 }

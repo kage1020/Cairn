@@ -271,8 +271,7 @@ fn place(
             };
             geometry_material_id(
                 member,
-                ctx.scope,
-                ctx.registry,
+                ctx,
                 resolved.as_ref(),
                 fallback,
                 &GeometryMemberDescription {

@@ -10,7 +10,10 @@ use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
 use crate::prose::{and_list, selector_text};
-use crate::suggest::{did_you_mean, did_you_mean_note, nearest_match};
+use crate::suggest::{
+    TokenVocabulary, did_you_mean, did_you_mean_note, meant_token, nearest_abstract_token,
+    nearest_match,
+};
 
 use super::binding::{
     MEMBER_FORMS, ThemeBinding, TokenKind, classify_token, form_word, member_form,
@@ -177,11 +180,12 @@ fn suggested_slot(
 
 /// Slot values that are neither material tokens nor member forms, selector binding values that are
 /// not material tokens, and member form arguments the form does not take, in every declared theme,
-/// shadowed ones included, each slot judged by its `readers`; a key its keyword does not bind is
-/// `check::arguments`' to report.
+/// shadowed ones included, each slot judged by its `readers` and a word answered from `vocabulary`;
+/// a key its keyword does not bind is `check::arguments`' to report.
 pub(super) fn check_slot_targets(
     themes: &[ThemeBinding],
     readers: &SlotReaders,
+    vocabulary: &dyn TokenVocabulary,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for theme in themes {
@@ -214,7 +218,7 @@ pub(super) fn check_slot_targets(
                         valid_kinds(tokens, !forms.is_empty()),
                     ),
                     v,
-                    meant_value(&v.value, forms.iter().copied(), tokens).as_deref(),
+                    meant_value(&v.value, forms.iter().copied(), tokens, vocabulary).as_deref(),
                     expected_value(tokens, &forms),
                 ));
             }
@@ -232,7 +236,7 @@ pub(super) fn check_slot_targets(
                             theme = theme.name,
                         ),
                         v,
-                        meant_value(&v.value, [], true).as_deref(),
+                        meant_value(&v.value, [], true, vocabulary).as_deref(),
                         expected_value(true, &[]),
                     ));
                 }
@@ -271,21 +275,32 @@ fn expected_value(tokens: bool, forms: &[&str]) -> String {
 }
 
 /// What a bare word or dotted name written where a material token or member form belongs most
-/// likely meant: the nearest of `forms`, the member forms that value may take, else, where `tokens`
-/// says a token may stand, the value written as a token; `None` for a value of another kind.
+/// likely meant: where `tokens` says a token may stand, the token `vocabulary` means by it, else the
+/// nearest of `forms`, the member forms it may take, else the nearest abstract token; `None` for a
+/// word near none of them, or a value of another kind.
 fn meant_value<'a>(
     value: &Value,
     forms: impl IntoIterator<Item = &'a str>,
     tokens: bool,
+    vocabulary: &dyn TokenVocabulary,
 ) -> Option<String> {
     let word = match &value.kind {
         ValueKind::Ident(word) => word.clone(),
         ValueKind::DotRef(dotted) => dotted.to_string(),
         _ => return None,
     };
-    nearest_match(&word, forms)
-        .map(str::to_owned)
-        .or_else(|| tokens.then(|| format!("@{word}")))
+    let meant = if tokens {
+        meant_token(&word, vocabulary)
+    } else {
+        None
+    };
+    meant
+        .or_else(|| nearest_match(&word, forms).map(str::to_owned))
+        .or_else(|| {
+            tokens
+                .then(|| nearest_abstract_token(&word, vocabulary))
+                .flatten()
+        })
 }
 
 /// The `E_UNKNOWN_SLOT_TARGET` on `value`, which `primary` says binds no material token, `meant`

@@ -24,6 +24,7 @@ pub mod logic_library;
 pub mod parse;
 pub(crate) mod prose;
 pub mod resolve;
+pub(crate) mod state_literal;
 pub mod suggest;
 pub mod transliterate;
 pub(crate) mod version;

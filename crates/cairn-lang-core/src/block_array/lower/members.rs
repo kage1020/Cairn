@@ -1,5 +1,6 @@
 //! The paint set of a body: its members, the phase that paints each, and the material each reads.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
@@ -60,9 +61,16 @@ pub(super) struct StructCtx<'a> {
     pub(super) villagers: Vec<&'a Member>,
     /// The flattened paint list, in the order a canvas numbers its members.
     pub(super) paint_set: Vec<&'a Member>,
+    /// The span start of each member built from its default, its binding missing or refused.
+    pub(super) defaulted: RefCell<HashSet<usize>>,
 }
 
 impl StructCtx<'_> {
+    /// Record that `member` is built from its default.
+    pub(super) fn built_from_default(&self, member: &Member) {
+        self.defaulted.borrow_mut().insert(member.span.start);
+    }
+
     /// The copies `member` is written as: its `raw_repeat`'s, or the one line.
     pub(super) fn repeat_of(&self, member: &Member) -> Repeat {
         self.repeats

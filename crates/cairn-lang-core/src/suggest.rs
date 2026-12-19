@@ -1,9 +1,11 @@
 //! "Did you mean ...?" lookup over a closed vocabulary, by Damerau-Levenshtein distance under a
 //! cap: one that grows with the input's length, or a single edit.
 
+use indexmap::IndexMap;
 use strsim::damerau_levenshtein;
 
 use crate::diagnostic::DiagnosticNote;
+use crate::edition::Edition;
 
 /// `text` quoted as a message quotes code: in backticks, in double quotes when a backtick in it
 /// would end the span, and when it holds a double quote too, between runs of backticks longer
@@ -157,6 +159,85 @@ where
             })
     })
     .map(str::to_owned)
+}
+
+/// What a front end's registry packs name, which a finding reads, whatever the target, to answer a
+/// word or block id written where a material token belongs.
+pub trait TokenVocabulary {
+    /// Whether `token`, without its `@`, is a canonical block some version of the Java pack writes
+    /// or an abstract token a pack's catalog maps.
+    fn names(&self, token: &str) -> bool;
+
+    /// The abstract tokens the packs' catalogs map, without the `@`.
+    fn abstract_tokens(&self) -> &[String];
+
+    /// Each edition's reading of the block id `id` with the state literal `states`, Java's first,
+    /// as the canonical token naming that block; an edition is left out where its pack names no
+    /// one block so, and Bedrock's where it names the block Java's does.
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading>;
+}
+
+/// The canonical token one edition's pack reads a block id as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdReading {
+    /// The edition whose pack reads the id so.
+    pub edition: Edition,
+    /// The token without its `@`, with its state literal, as `furnace[lit=true]`.
+    pub token: String,
+}
+
+/// The vocabulary of a front end with no registry pack, which names nothing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoTokens;
+
+impl TokenVocabulary for NoTokens {
+    fn names(&self, _: &str) -> bool {
+        false
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        &[]
+    }
+
+    fn readings(&self, _: &str, _: &IndexMap<String, String>) -> Vec<IdReading> {
+        Vec::new()
+    }
+}
+
+/// The token a bare word or dotted name means in `vocabulary`, with its `@`: the word as a token,
+/// as written or else in lower case, else the token the one edition that reads `minecraft:word`
+/// reads it as.
+#[must_use]
+pub(crate) fn meant_token(word: &str, vocabulary: &dyn TokenVocabulary) -> Option<String> {
+    let lower = word.to_lowercase();
+    if let Some(named) = [word, lower.as_str()]
+        .into_iter()
+        .find(|written| vocabulary.names(written))
+    {
+        return Some(format!("@{named}"));
+    }
+    [word, lower.as_str()].into_iter().find_map(|written| {
+        match vocabulary
+            .readings(&format!("minecraft:{written}"), &IndexMap::new())
+            .as_slice()
+        {
+            [reading] => Some(format!("@{}", reading.token)),
+            _ => None,
+        }
+    })
+}
+
+/// The abstract token of `vocabulary` closest to `word` within the cap, with its `@`.
+#[must_use]
+pub(crate) fn nearest_abstract_token(
+    word: &str,
+    vocabulary: &dyn TokenVocabulary,
+) -> Option<String> {
+    nearest_match(
+        word,
+        vocabulary.abstract_tokens().iter().map(String::as_str),
+    )
+    .map(|token| format!("@{token}"))
 }
 
 /// How many candidates [`candidate_list`] prints before counting the rest.
