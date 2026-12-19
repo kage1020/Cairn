@@ -80,7 +80,7 @@ Java は村人の `VillagerData` を、`type`、名前空間付きの `professio
 - `block_display` は、`floor` がスロットからブロックを取るように、`mat_slot=` が束縛するブロックを表示します。
 - `item_display` は、`item=` が示すアイテムを表示します。`item=` は書かなければなりません (MUST)。`item=` がないこと、ID でないことは `E_INVALID_MEMBER` で、display は置きません。
 
-Java はそれぞれの display の `Rotation`、`billboard`、そして回さず、動かさず、`scale=` で拡大する `transformation` を書き出します。テキストの display の `text` は行を改行でつないだもので、それぞれのリリースが読むとおり、1.21.5 より前は JSON の文字列、1.21.5 からはただの文字列です。ブロックの display の `block_state` は、構造のパレットが書くとおりのブロックで、アイテムの display の `item` はアイテムスタックです。
+Java はそれぞれの display の `Rotation`、`billboard`、そして回さず、`scale=` で拡大し、描くものをセルの床の中央へ動かす `transformation` を書き出します。ゲームはブロックを display の位置から +x、+y、+z の方へ描くので、ブロックの display は拡大した大きさの半分だけ、ブロックを x と z に沿って戻します。アイテムはその位置を中心に描くので、アイテムの display は拡大した大きさの半分だけアイテムを持ち上げ、ブロックひとつの大きさのアイテムを床に立たせます。テキストの display は動かしません。テキストの display の `text` は行を改行でつないだもので、それぞれのリリースが読むとおり、1.21.5 より前は JSON の文字列、1.21.5 からはただの文字列です。ブロックの display の `block_state` は、構造のパレットが書くとおりのブロックで、アイテムの display の `item` はアイテムスタックです。
 
 Bedrock には display エンティティがありません。Bedrock のターゲットでは、それぞれの display は `E_PARITY_UNSUPPORTED` になり、[バージョンとエディション](/ja/spec/versioning-editions/#代替を書くとき) が代わりのものについて与える注記を伴います。Bedrock の書き出しは、どの行が置いたものでも、届いた display を拒否します。`type=` が display を示す `spawn` も同じように拒否されます ([§8.1](#81-2-つの段階))。両方のエディションが組み上げる浮かぶ文字は `hologram` です。
 
