@@ -170,6 +170,23 @@ fn a_litematic_holding_more_nbt_than_a_reader_holds_is_refused_by_the_field() {
     }
 }
 
+/// The names `Regions` stores are kept to refuse one stored twice, whatever each entry holds.
+#[test]
+fn a_litematic_whose_region_names_take_more_than_a_reader_holds_is_refused_at_regions() {
+    let names = MAX_HELD_NBT / (2 * (size_of::<String>() + 1)) + 1;
+    let bytes = java(|root| {
+        root.compound("Regions", |regions| {
+            (0..names).try_for_each(|name| regions.tag(&name.to_string(), &Tag::Byte(0)))
+        })
+    });
+    let err = read_litematic(bytes.as_slice()).expect_err("the file is refused");
+    assert!(
+        matches!(&err, LitematicReadError::HeldTooMuch { path, limit: MAX_HELD_NBT } if path == "Regions"),
+        "{err:?}"
+    );
+    assert_eq!(err.to_string(), held_too_much("Regions"));
+}
+
 #[test]
 fn a_schem_holding_more_nbt_than_a_reader_holds_is_refused_by_the_field() {
     let entities = java(|root| {

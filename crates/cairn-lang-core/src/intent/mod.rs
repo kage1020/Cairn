@@ -18,7 +18,7 @@ use std::num::NonZeroU32;
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{DottedRef, Expr, Header, TruthRow, ValueKind};
+use crate::ast::{Arg, DottedRef, Expr, Header, TruthRow, ValueKind};
 use crate::error::Span;
 
 pub use self::edit::EditIr;
@@ -171,6 +171,9 @@ pub struct SelectorRule {
     pub keyword: String,
     /// `[attr=...]` selector attributes in source order; a repeated key keeps its last value.
     pub attrs: IndexMap<String, ValueWithSpan>,
+    /// Every `[attr=...]` the row writes, in source order, a repeated key each time.
+    #[serde(skip)]
+    pub written_attrs: Vec<Arg>,
     /// `key=value` bindings on the RHS of the arrow; a repeated key keeps its last value.
     pub bindings: IndexMap<String, ValueWithSpan>,
     /// Byte range of the originating selector rule line.
@@ -199,6 +202,28 @@ pub struct DefIr {
     /// Byte range of the originating `def NAME ...` block.
     #[serde(skip)]
     pub span: Span,
+}
+
+impl DefIr {
+    /// The members of the body and those directly under its `level`s, each with that `level`: the
+    /// places a port's member stands (`spec/components-editing-sites` "Ports and `connect`").
+    fn port_places(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.members.iter().flat_map(|member| {
+            let under: &[Member] = if matches!(member.role, MemberRole::Level) {
+                &member.children.members
+            } else {
+                &[]
+            };
+            std::iter::once((None, member))
+                .chain(under.iter().map(move |child| (Some(member), child)))
+        })
+    }
+
+    /// The members a port can name: the doors and windows of [`Self::port_places`].
+    pub(crate) fn port_candidates(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.port_places()
+            .filter(|(_, member)| member.role.is_opening())
+    }
 }
 
 /// Lifted form of `struct NAME[ ARGS]` (single-building structural composition).
@@ -541,6 +566,44 @@ pub fn reserved_layers(circuit: &Member) -> Result<u32, VoidDefect> {
     })
 }
 
+impl CircuitRegionDefect {
+    /// The `Fix:` footer that repairs this defect.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        match self {
+            Self::NestedUnderLevel => "Fix: move the `circuit` line out of the `level` to the \
+                scope's top level. That changes nothing else about it: a reservation lies under \
+                the scope's base plane, and no pass reads a `level`'s `y=` for a `circuit` line"
+                .to_owned(),
+            Self::NoSize => "Fix: give the enclosing scope a `size=WxH` header".to_owned(),
+            Self::RegionMissing => "Fix: add `region=<label>` naming the reservation \
+                (`region=floor`, `region=basement`)"
+                .to_owned(),
+            Self::RegionNotLabel { .. } => "Fix: write `region=` as an identifier or a string \
+                (`region=floor`, `region=basement`)"
+                .to_owned(),
+            Self::RegionEmpty => {
+                "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)"
+                    .to_owned()
+            }
+            Self::Void { defect } => defect.fix(),
+        }
+    }
+
+    /// Whether the line's own `region=` or `void=` is at fault, which block-array lowering
+    /// reports as `E_INVALID_MEMBER`, rather than where the line stands.
+    #[must_use]
+    pub fn is_in_its_arguments(&self) -> bool {
+        match self {
+            Self::NestedUnderLevel | Self::NoSize => false,
+            Self::RegionMissing
+            | Self::RegionNotLabel { .. }
+            | Self::RegionEmpty
+            | Self::Void { .. } => true,
+        }
+    }
+}
+
 impl fmt::Display for CircuitRegionDefect {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -629,7 +692,9 @@ fn push_circuit_lines_under_level<'a>(level: &'a Member, out: &mut Vec<&'a Membe
 }
 
 /// The `(label, void)` a `circuit` member declares, or its first defect.
-fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), CircuitRegionDefect> {
+pub(crate) fn parse_circuit_region_fixture(
+    member: &Member,
+) -> Result<(String, u32), CircuitRegionDefect> {
     let raw_region = member
         .arguments
         .get("region")

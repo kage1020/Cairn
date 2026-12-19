@@ -4,6 +4,7 @@
 use cairn_lang_core::ast::Header;
 use cairn_lang_core::calver::{LanguageVersion, parse_language_version};
 use cairn_lang_core::check::{DiagnosticCode, LineStarts, Severity};
+use cairn_lang_core::suggest::NoTokens;
 use cairn_lang_core::{CAIRN_VERSION, Diagnostic, diagnose_parse_failure, parse};
 
 use crate::common::{codes, diagnose, positioned, with_header};
@@ -85,6 +86,39 @@ fn a_second_word_on_the_line_is_reported_as_one() {
     let json = serde_json::to_value(found.data.expect("a payload")).expect("serialises");
     assert_eq!(json["reason"], "trailing_tokens");
     assert_eq!(json["found"], "draft");
+}
+
+#[test]
+fn a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    for (header, shown) in [
+        ("@cairn 2026.6 \u{7f}\n", "\\u{7f}"),
+        ("@cairn 2026.6 a\u{202e}b\n", "a\\u{202e}b"),
+        ("@cairn 2026.6 \u{200b}\n", "\\u{200b}"),
+    ] {
+        let found = only(header, DiagnosticCode::InvalidCairnVersion);
+        assert_eq!(
+            found.primary,
+            format!(
+                "`@cairn 2026.6 {shown}` does not name a Cairn language version: `{shown}` \
+                 follows the version; the directive names one version"
+            ),
+        );
+        let json = serde_json::to_value(found.data.expect("a payload")).expect("serialises");
+        assert_eq!(json["found"], header["@cairn 2026.6 ".len()..].trim_end());
+    }
+}
+
+#[test]
+fn a_component_holding_a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    let found = only(
+        "@cairn 2026.\u{202e}6\n",
+        DiagnosticCode::InvalidCairnVersion,
+    );
+    assert_eq!(
+        found.primary,
+        "`@cairn 2026.\\u{202e}6` does not name a Cairn language version: `\\u{202e}6` is not a \
+         run of decimal digits",
+    );
 }
 
 #[test]
@@ -224,7 +258,7 @@ fn a_module_with_no_cairn_header_is_silent() {
 /// The diagnostic a source that does not parse renders as.
 fn parse_failure(source: &str) -> Diagnostic {
     let err = parse(source).expect_err("the fixture is supposed to be refused");
-    diagnose_parse_failure(source, &LineStarts::new(source), &err)
+    diagnose_parse_failure(source, &LineStarts::new(source), &err, &NoTokens)
 }
 
 /// Whether the parse failure for `source` carries the version note.

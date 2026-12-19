@@ -28,6 +28,7 @@ pub mod registry;
 pub mod schem;
 mod site_frame;
 pub mod target;
+mod unspelled;
 mod villager;
 pub mod volume;
 pub mod world;

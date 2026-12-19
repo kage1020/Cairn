@@ -6,20 +6,20 @@ use cairn_lang_core::check::DiagnosticNote;
 use cairn_lang_core::intent::IntentModule;
 use cairn_lang_core::{Edition, Severity};
 
-use super::circuits::{CircuitStage, check_circuits};
+use super::circuits::EveryEdition;
 use super::finding::{Finding, Found};
 use super::gate::build_diagnostics;
 use super::lowering::check_lowering;
 
-/// Each edition's errors as a check pinned to it reports them, each circuit built as far as
-/// `circuits` goes, noted with what `raised` says of that edition, or none when `reported` holds an
+/// Each edition's errors as a check pinned to it with no version reports them, its circuit's read
+/// from `circuits`, noted with what `raised` says of that edition, or none when `reported` holds an
 /// error or some edition raises none.
 #[must_use]
 pub fn refused_by_every_edition(
     module: &Module,
     ir: &IntentModule,
     reported: impl IntoIterator<Item = Severity>,
-    circuits: CircuitStage,
+    circuits: EveryEdition<'_>,
     raised: &dyn Fn(Edition) -> String,
 ) -> Vec<Found> {
     if reported
@@ -39,7 +39,8 @@ pub fn refused_by_every_edition(
                 .collect();
         if errors.is_empty() {
             errors.extend(
-                check_circuits(ir, Some(edition), None, circuits)
+                circuits
+                    .of(edition)
                     .into_iter()
                     .map(Found::Circuit)
                     .filter(|d| d.severity() == Severity::Error),

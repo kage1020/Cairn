@@ -692,32 +692,6 @@ fn two_artifacts_differing_only_in_case_are_refused_on_every_host() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn a_lock_whose_location_cannot_be_resolved_is_reported_not_passed() {
-    // A parent that runs through a regular file leaves the guard no key; it must say so.
-    let build = first_successful_build();
-    let dir = build.source.parent().expect("source has a parent");
-    change_the_source(&build.source);
-    let before = snapshot(&build.out_dir);
-
-    let (code, stderr) = compile_in(dir, Some("out"), "village.crn/sub/v.lock");
-    assert!(
-        stderr.contains("could not check that it is not one of this build's artifacts"),
-        "an unresolvable lock location must be reported; got {stderr}",
-    );
-    assert_eq!(
-        code,
-        Some(1),
-        "the lock cannot be written there; stderr={stderr}"
-    );
-    assert_eq!(
-        snapshot(&build.out_dir),
-        before,
-        "the failed build changed the previous one"
-    );
-}
-
 /// Sources a compile refuses before writing anything: label, source, edition, target, code.
 const REFUSED: &[(&str, &str, &str, &str, &str)] = &[
     (

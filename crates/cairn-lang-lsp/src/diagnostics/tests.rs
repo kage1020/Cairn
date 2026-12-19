@@ -635,6 +635,7 @@ fn a_pinned_target_reports_an_id_it_does_not_declare_with_the_payload_a_quick_fi
             "registry": "java 1.21.4",
             "origin": "authored",
             "aliases": ["minecraft:oak_sign"],
+            "mapped": ["minecraft:oak_sign"],
         })),
     );
 }

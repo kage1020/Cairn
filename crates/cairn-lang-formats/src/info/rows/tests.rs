@@ -23,6 +23,7 @@ fn the_notes_answer_the_figure_they_sit_under() {
             reason: UnsupportedReason::AbsentFromEdition {
                 suggestion: Some("minecraft:oak_log".to_owned()),
                 aliases: Vec::new(),
+                mapped: Vec::new(),
             },
         },
         UnsupportedEntry {
@@ -150,6 +151,7 @@ fn every_unsupported_reason_renders_the_repair_it_names() {
     let bare = unsupported_reason(&UnsupportedReason::AbsentFromEdition {
         suggestion: None,
         aliases: Vec::new(),
+        mapped: Vec::new(),
     });
     assert!(
         bare.contains("declares the block") && !bare.contains("did you mean"),
@@ -158,6 +160,7 @@ fn every_unsupported_reason_renders_the_repair_it_names() {
     let suggested = unsupported_reason(&UnsupportedReason::AbsentFromEdition {
         suggestion: Some("minecraft:oak_slab".to_owned()),
         aliases: Vec::new(),
+        mapped: Vec::new(),
     });
     assert!(
         suggested.contains("did you mean `minecraft:oak_slab`?"),
@@ -167,11 +170,23 @@ fn every_unsupported_reason_renders_the_repair_it_names() {
     let renamed = unsupported_reason(&UnsupportedReason::AbsentFromEdition {
         suggestion: Some("minecraft:oak_slab".to_owned()),
         aliases: vec!["minecraft:standing_sign".to_owned()],
+        mapped: Vec::new(),
     });
     assert!(
         renamed.contains("it spells the block `minecraft:standing_sign`")
             && !renamed.contains("did you mean"),
         "got: {renamed}",
+    );
+    // The state map's spelling, with the block's states, outranks the alias naming the block.
+    let mapped = unsupported_reason(&UnsupportedReason::AbsentFromEdition {
+        suggestion: Some("minecraft:oak_slab".to_owned()),
+        aliases: vec!["minecraft:standing_sign".to_owned()],
+        mapped: vec!["minecraft:standing_sign[rotation=4]".to_owned()],
+    });
+    assert_eq!(
+        mapped,
+        "no supported version of this edition declares that id; it spells the block \
+         `minecraft:standing_sign[rotation=4]`, per the Bedrock state map",
     );
     let unmapped = unsupported_reason(&UnsupportedReason::StatesUnmapped {
         states: "facing=north".to_owned(),

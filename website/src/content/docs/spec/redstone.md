@@ -410,10 +410,11 @@ one is `E_NO_CIRCUIT_REGION` at its first cell, or at its first actuator binding
 cell. A scope with no `size=WxH` has no footprint to reserve under, so its line is
 `E_NO_CIRCUIT_REGION` on that line. A line with no `region=` label, or with a `void=` that is not a
 whole number from 1 to 4294967295, reserves nothing and is `E_INVALID_MEMBER` on that line
-([Lint](/spec/lint/#lowering)). On a line with a usable `region=`, a `void=` written wrong or left
-out gets a message that names that range, and the fix offers the fewest layers a reservation needs:
-`void=3`, or `void=4` when the logic holds a `counter`. Such logic in a `site` is
-`E_NO_CIRCUIT_REGION` too, since a `site` has no base plane to reserve under.
+([Lint](/spec/lint/#lowering)), in every scope, a `def` no `place` reaches and a `struct` lowering
+skips included. On a line with a usable `region=`, a `void=` written wrong or left out gets a
+message that names that range, and the fix offers the fewest layers a reservation needs: `void=3`,
+or `void=4` when the logic holds a `counter`. Such logic in a `site` is `E_NO_CIRCUIT_REGION` too,
+since a `site` has no base plane to reserve under.
 
 **The reservation.** `void=N` reserves `N` layers under the base plane, across the whole footprint
 the struct is built on, the ring a roof's `overhang=` adds included. The built struct is `N`
@@ -475,14 +476,24 @@ them cannot say of or that they disagree on. So such a check refuses a component
 target refuses it, since it reports what every target raises.
 
 A component anywhere else is `E_ROUTE_UNREACHABLE_COMPONENT` at its line: the message says where
-that kind of component reaches the layer under the floor, and the fix moves it there. So is a
-component at `y = 1` over a floor block that passes no power: the message names the block, a note
-points at the member that lays it, and the fix offers `y=0`, or a floor block that passes power,
-which alone helps a door. So is a `piston` looking down, which would push into the torch under it,
-and an actuator whose riser would drive another component as well. The cell the riser's torch
-powers, the actuator itself in the floor row or the block under it at `y = 1`, powers whatever
-stands beside it in the floor row or over it, so no other actuator or block that power moves, and no
-Tier 0 part or raw member, may stand there. A sensor may, since power moves no sensor.
+that kind of component reaches the layer under the floor, and the fix moves it there. An observer's
+fix names only what its line gets wrong: `facing=up` on one at `y = 0` or at `y = 1` over a floor
+block that passes power, the row or the floor block for one already looking up, and both for any
+other. A component at `y = 1` over a floor block that passes no power is refused the same way: the
+message names the block, a note points at the member that lays it, and the fix offers `y=0`, or a
+floor block that passes power, which alone helps a door. So is a `piston` looking down, which would
+push into the torch under it, and an actuator whose riser would drive another component as well.
+The cell the riser's torch powers, the actuator itself in the floor row or the block under it at
+`y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or
+block that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since
+power moves no sensor. Under an actuator at `y = 1` that cell is a floor block, which may not be one
+that power moves, whichever member lays it, nor one a Tier 0 part or raw member lays: a `fill` of
+`@note_block` there would ring each time the riser drives the actuator. The message names that
+block, a note points at the member that lays it, and the fix offers `y=0`, which a door lacks, or
+what the floor block needs: a block that power does not move, or a member that is no Tier 0 part or
+raw member to lay it. When what stands beside that floor block is refused too, one finding names
+both, with a note at each member involved, and its fix moves the actuator or rebuilds both, since
+`y=0` or a new floor block alone would leave the other.
 
 ```text
 room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
@@ -588,17 +599,18 @@ left. Every choice in them is ordered, so one source lays one circuit.
    repeater replaces a block of the net's own dust, at the spot nearest the input, on the way back
    to the part that last restored the signal, where a repeater fits: where the dust runs straight
    and level through three blocks, joins nothing else, still carries power into the repeater, and is
-   not driven from the side. Repeaters go in one at a time until every input reads what it needs. An
-   input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the tile that
-   reads it. The message names the input, the signal it reads and the strength it reads there and
-   needs. It names where the signal last starts, the nearest buffer repeater on the way or else the
-   part that drives the net, the strength it leaves there, which is 15 but for a Java
-   `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
-   they are more than the 15 a signal runs only where they are. It ends by saying that no block of
-   that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net
-   nearer the input or lining it up with it, and a wider struct, or a deeper `void` while `void` is
-   under 5, so the wire has room for a repeater, which is all it offers where a cell drives the net,
-   since the compiler places cells.
+   not driven from the side. A repeater this part's signal does not reach restores nothing of it, so
+   the way back runs on through it. Repeaters go in one at a time until every input reads what it
+   needs. An input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the
+   tile that reads it. The message names the input, the signal it reads and the strength it reads
+   there and needs. It names where the signal last starts, the nearest buffer repeater the signal
+   reaches on the way or else the part that drives the net, the strength it leaves there, which is
+   15 but for a Java `ComparatorAND`, and the blocks of dust it runs over from there, the input's
+   own included, saying they are more than the 15 a signal runs only where they are. It ends by
+   saying that no block of that dust is a spot where a repeater fits. The fix offers moving a sensor
+   that drives the net nearer the input or lining it up with it, and a wider struct, or a deeper
+   `void` while `void` is under 5, so the wire has room for a repeater, which is all it offers where
+   a cell drives the net, since the compiler places cells.
 4. **Legalization.** Every part becomes the block it is built as, its id the target's for the part's
    token: `@redstone_dust.default` for dust, `@redstone_torch.wall` for a torch, `@repeater.default`
    for a repeater, `@comparator.default` for a comparator, and `@circuit.block` for every other

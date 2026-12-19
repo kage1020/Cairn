@@ -614,7 +614,7 @@ fn a_structure_the_backend_cannot_write_is_refused_in_either_format() {
         ),
     );
     let stderr = format!(
-        "error: checking `struct::s`: the sign at (2, 1, 3) has the line `{}…`, saved as a JSON \
+        "error: checking `struct::s`: the sign at 2,1,3 has the line `{}…`, saved as a JSON \
          string with its quotes and escapes, which cannot be written as NBT: nbt: the string \
          takes 65537 bytes of Modified UTF-8, past the 65535 an NBT string holds. Fix: shorten \
          the sign's text\n",
@@ -691,4 +691,32 @@ fn a_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
     );
     let json = diff_blocks(&[&artifact, &src, Path::new("--format"), Path::new("json")]);
     assert_eq!((json.code, json.stderr.as_str()), (Some(1), note.as_str()));
+}
+
+#[test]
+fn a_built_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let painted = |name: &str, token: &str| {
+        let source =
+            format!("theme t:\n  slot b -> @{token}\n\nstruct pot size=1x1\n  floor mat_slot=b\n");
+        write_source(tmp.path(), name, &source)
+    };
+    let (lava, empty) = (
+        painted("lava.crn", "lava_cauldron"),
+        painted("empty.crn", "cauldron"),
+    );
+    let artifact = compiled(tmp.path(), &empty, "bedrock", "1.21.60", "pot.mcstructure");
+    let note = format!(
+        "note: `{}` builds `minecraft:lava_cauldron`, which is compared as `cairn import` writes \
+         the block it is saved as: `minecraft:cauldron[cauldron_liquid=lava,fill_level=6]` (1 \
+         cell) is a state of `minecraft:lava_cauldron`, which bedrock 1.21.60 does not declare, \
+         and the state map writes `minecraft:cauldron` as \
+         `minecraft:cauldron[cauldron_liquid=water,fill_level=0]`; so it is written by its id \
+         alone and builds that block's default states\n",
+        lava.display()
+    );
+    let run = diff_blocks(&[&artifact, &lava]);
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), note.as_str()));
+    let json = diff_blocks(&[&artifact, &lava, Path::new("--format"), Path::new("json")]);
+    assert_eq!((json.code, json.stderr.as_str()), (Some(0), note.as_str()));
 }

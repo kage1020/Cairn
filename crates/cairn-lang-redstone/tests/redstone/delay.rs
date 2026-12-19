@@ -6,7 +6,7 @@ use cairn_lang_core::block_array::Face;
 use cairn_lang_redstone::geometry::Voxel;
 use cairn_lang_redstone::{CircuitLayout, LayoutStage, ScopedCircuitLayout, compile_delay};
 
-use crate::common::{EXAMPLES, LONG_WIRE_SOURCE, legalized, load_example, routed};
+use crate::common::{EXAMPLES, LONG_WIRE_SOURCE, legalized, lit_lamp, load_example, routed};
 
 /// Each net's buffer repeaters, by net.
 fn buffers(layout: &CircuitLayout) -> Vec<usize> {
@@ -29,7 +29,8 @@ fn but_stage(layout: &CircuitLayout) -> serde_json::Value {
 #[test]
 fn a_buffer_stands_in_its_own_net_dust_wherever_the_dust_would_run_too_weak() {
     let java_and_bedrock = |buffers: &'static [usize]| [buffers, buffers];
-    let cases: [(String, [&[usize]; 2]); 4] = [
+    let lit = |size, logic| lit_lamp(size, logic, "");
+    let cases: [(String, [&[usize]; 2]); 7] = [
         (
             load_example("redstone-door.crn"),
             java_and_bedrock(&[0, 0, 0]),
@@ -40,6 +41,18 @@ fn a_buffer_stands_in_its_own_net_dust_wherever_the_dust_would_run_too_weak() {
         ),
         (load_example("crossbar.crn"), [&[0, 0, 1, 0], &[0, 2, 0, 0]]),
         (LONG_WIRE_SOURCE.to_owned(), java_and_bedrock(&[1, 1, 0])),
+        (
+            lit("28x24", "mux(sel=sig.s, a=sig.a, b=sig.b)"),
+            java_and_bedrock(&[1, 1, 1, 2]),
+        ),
+        (
+            lit("40x36", "sig.a nand sig.b"),
+            java_and_bedrock(&[0, 0, 3]),
+        ),
+        (
+            lit("40x36", "sig.a xor sig.b"),
+            java_and_bedrock(&[0, 0, 3]),
+        ),
     ];
     for (source, expected) in cases {
         for (edition, expected) in [Edition::Java, Edition::Bedrock].into_iter().zip(expected) {

@@ -7,12 +7,13 @@ use std::slice;
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::{DiagnosticData, LineStarts};
 use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, diff};
-use cairn_lang_core::{Diagnostic, Edition, diagnose_parse_failure, parse};
+use cairn_lang_core::{Diagnostic, Edition, parse};
 use serde::Serialize;
 
-use crate::bedrock_structure::frames_as_blocks;
+use crate::bedrock_structure::{ReadByIdAlone, read_back};
 use crate::build::artifact::prepare_artifact;
 use crate::build::finding::{Found, render_findings};
+use crate::build::gate::parse_failure;
 use crate::build::lowering::{BuildRefusal, Lowered, lower_for_target};
 use crate::build::run_level::{
     RunLevelKind, RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
@@ -52,6 +53,9 @@ pub struct Compared {
     pub document: DiffBlocksDocument,
     /// The `W_INTENT_DEGRADED` warnings of the stamp's backend on what the source builds.
     pub degraded: Vec<RunLevelMessage>,
+    /// Each block the source builds that an import of what it saves writes by its id alone, which
+    /// the comparison reads so.
+    pub by_id_alone: Vec<ReadByIdAlone>,
 }
 
 /// Why a run compares nothing, in the order `cairn diff-blocks` checks.
@@ -135,7 +139,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(err) => {
             let lines = LineStarts::new(source);
             return refused(
-                vec![Found::Core(diagnose_parse_failure(source, &lines, &err))],
+                vec![Found::Core(parse_failure(source, &lines, &err))],
                 DiffBlocksRefusal::Findings {
                     conflicts: Vec::new(),
                 },
@@ -166,11 +170,12 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
     };
     let build = |text: &str| build_candidate(text, edition, target);
     let compared = structure.compared_bodies();
+    let (saved, by_id_alone) = as_saved(target, Cow::Borrowed(&lowered.block_ir));
     let report = diff(&DiffInput {
         structure: compared.as_bodies(),
         source,
         module: &lowered.ir,
-        built: &as_saved(edition, Cow::Borrowed(&lowered.block_ir)),
+        built: &saved,
         build: &build,
     });
     DiffBlocksRun {
@@ -186,6 +191,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
                 report,
             },
             degraded,
+            by_id_alone,
         }),
     }
 }
@@ -273,13 +279,24 @@ fn build_candidate(text: &str, edition: Edition, target: &ResolvedTarget) -> Opt
     if lowered.verdict().is_err() || checked_by_backend(&lowered.block_ir, target).is_err() {
         return None;
     }
-    Some(as_saved(edition, Cow::Owned(lowered.block_ir)).into_owned())
+    Some(
+        as_saved(target, Cow::Owned(lowered.block_ir))
+            .0
+            .into_owned(),
+    )
 }
 
-/// The blocks `block_ir` saves as on `edition`: on Bedrock, each item frame as its block.
-fn as_saved(edition: Edition, block_ir: Cow<'_, BlockArrayIr>) -> Cow<'_, BlockArrayIr> {
-    match edition {
-        Edition::Java => block_ir,
-        Edition::Bedrock => Cow::Owned(frames_as_blocks(&block_ir)),
+/// The blocks `block_ir` saves as at `target`, as an import reads them back, with each it reads
+/// by its id alone: on Bedrock, by [`read_back`].
+fn as_saved<'a>(
+    target: &ResolvedTarget,
+    block_ir: Cow<'a, BlockArrayIr>,
+) -> (Cow<'a, BlockArrayIr>, Vec<ReadByIdAlone>) {
+    match target {
+        ResolvedTarget::Java(_) => (block_ir, Vec::new()),
+        ResolvedTarget::Bedrock(target) => {
+            let read = read_back(&block_ir, target);
+            (Cow::Owned(read.block_ir), read.by_id_alone)
+        }
     }
 }

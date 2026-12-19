@@ -2,6 +2,7 @@
 //! constraint catalog checked against a pair of them.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -13,11 +14,11 @@ use cairn_lang_core::block_array::{
     UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
-use cairn_lang_core::lock::HashHex;
+use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
     SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
 };
-use cairn_lang_core::suggest::nearest_match;
+use cairn_lang_core::suggest::{IdReading, TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -304,6 +305,24 @@ impl TargetRegistry for PackView<'_> {
         said.try_fold(first, agreed)
     }
 
+    fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
+        if let Some(version) = self.mc_version {
+            return self.waterlogged_by_default_at(version, state);
+        }
+        // Unpinned, a block is read only as every version that answers for it agrees on it.
+        let versions: Vec<&str> = match self.edition {
+            Edition::Java => self.defaults.versions().collect(),
+            Edition::Bedrock => self
+                .state_maps
+                .map_or_else(Vec::new, |maps| maps.versions().collect()),
+        };
+        let mut said = versions
+            .into_iter()
+            .filter_map(|version| self.waterlogged_by_default_at(version, state));
+        let first = said.next()?;
+        said.all(|wet| wet == first).then_some(first)
+    }
+
     fn holds_water(&self, state: &BlockState) -> Option<bool> {
         let (key, filled) = DOUBLE_SLAB;
         let fills_its_cell = self.agreed_of(state, |read| {
@@ -376,6 +395,33 @@ impl TargetRegistry for PackView<'_> {
             .filter(|spelling| contains(ids, spelling))
             .cloned()
             .collect()
+    }
+
+    fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
+        let (Some(version), Some(ids)) = (self.mc_version, self.ids) else {
+            return Vec::new();
+        };
+        match self.edition {
+            Edition::Bedrock => self
+                .states
+                .and_then(|map| map.spelled_for(state))
+                .into_iter()
+                .collect(),
+            // Bedrock's spellings are its pack's; the built-in one is the state map Cairn ships.
+            Edition::Java => builtin_pack(Edition::Bedrock)
+                .states()
+                .map_or_else(Vec::new, |maps| {
+                    maps.written_as(&state.id, &state.properties)
+                })
+                .into_iter()
+                .filter(|block| {
+                    contains(ids, &block.id)
+                        && self
+                            .domain_at(version, &block.id, Reading::Entry)
+                            .is_none_or(|domain| gives(&domain, &block.properties))
+                })
+                .collect(),
+        }
     }
 
     fn constraint(&self, state: &BlockState) -> Option<Constraint> {
@@ -520,7 +566,7 @@ fn gives(domain: &Domain, properties: &IndexMap<String, String>) -> bool {
 enum Reading {
     /// A palette entry, which may be any block written under its id.
     Entry,
-    /// A canonical token's literal, which names its own Java block where its id is one, with the
+    /// A block a canonical token names, which is its own Java block where its id is one, with the
     /// meaning token and the values it takes.
     Token,
 }
@@ -728,6 +774,37 @@ impl<'a> PackView<'a> {
             })
     }
 
+    /// Whether `version` places `state`, which leaves `waterlogged` out, waterlogged where
+    /// `waterlogged=false` would place it dry: Java at the block's default state, Bedrock at its
+    /// family's default in the state map; `None` when the version's tables do not give the block.
+    fn waterlogged_by_default_at(&self, version: &str, state: &BlockState) -> Option<bool> {
+        if state.properties.contains_key(WATER_LAYER_STATE) {
+            return Some(false);
+        }
+        match self.edition {
+            Edition::Java => {
+                let defaults = self.defaults.default_state(version, &state.id)?;
+                Some(
+                    defaults
+                        .get(WATER_LAYER_STATE)
+                        .is_some_and(|value| value == "true"),
+                )
+            }
+            Edition::Bedrock => {
+                let map = self.state_maps?.at(version)?;
+                // An id the map has no form for is still written bare, which says nothing of it.
+                map.canonical_domain(&state.id)?;
+                let left_out = map.resolve(state).ok()?;
+                let mut dry = state.clone();
+                dry.properties
+                    .insert(WATER_LAYER_STATE.to_owned(), "false".to_owned());
+                // A block that always stands in water takes no `waterlogged=false` to keep it dry.
+                let written_dry = map.resolve(&dry).is_ok_and(|form| !form.waterlogged);
+                Some(left_out.waterlogged && written_dry)
+            }
+        }
+    }
+
     /// What `ask` answers of each canonical state `state` is read as, or `None` when they disagree
     /// or it is read as none.
     fn agreed_of<T: PartialEq>(
@@ -921,7 +998,10 @@ pub enum RegistryError {
     #[error("registry pack `data_versions.versions` is empty")]
     EmptyVersionTable,
     /// `data_versions.latest` named no targetable row.
-    #[error("registry pack `data_versions.latest` = `{latest}` is not a targetable version")]
+    #[error(
+        "registry pack `data_versions.latest` = `{}` is not a targetable version",
+        .latest.escape_debug()
+    )]
     LatestNotInTable {
         /// The `latest` value.
         latest: String,
@@ -951,6 +1031,18 @@ pub enum RegistryError {
     BlockVersionMisplaced {
         /// The row.
         mc_version: String,
+    },
+    /// A row's label holds a character outside printable ASCII, which a lock cannot record.
+    #[error(
+        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; a lock records the label and refuses one outside printable ASCII, so spell it with characters from the space to `~`",
+        .mc_version.escape_debug(),
+        quoted_char(*.found)
+    )]
+    LabelNotPrintable {
+        /// The row.
+        mc_version: String,
+        /// The first character outside printable ASCII.
+        found: char,
     },
     /// The manifest's edition is not the one the pack was loaded as.
     #[error("registry pack edition `{got:?}` does not match expected `{expected:?}`")]
@@ -1777,6 +1869,99 @@ pub fn builtin_view(edition: Edition, pinned: Option<&str>) -> PackView<'_> {
 /// warning").
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuiltinEditions;
+
+impl TokenVocabulary for BuiltinEditions {
+    fn names(&self, token: &str) -> bool {
+        static NAMED: OnceLock<HashSet<String>> = OnceLock::new();
+        NAMED
+            .get_or_init(|| {
+                let blocks = builtin_pack(Edition::Java).blocks();
+                blocks
+                    .declared_ids()
+                    .filter_map(|id| id.strip_prefix("minecraft:"))
+                    .map(str::to_owned)
+                    .chain(self.abstract_tokens().iter().cloned())
+                    .collect()
+            })
+            .contains(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        static TOKENS: OnceLock<Vec<String>> = OnceLock::new();
+        TOKENS.get_or_init(|| {
+            let mut tokens: Vec<String> = [Edition::Java, Edition::Bedrock]
+                .into_iter()
+                .flat_map(|edition| builtin_pack(edition).materials().tokens())
+                .map(str::to_owned)
+                .collect();
+            tokens.sort_unstable();
+            tokens.dedup();
+            tokens
+        })
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        let Some(path) = id.strip_prefix("minecraft:") else {
+            return Vec::new();
+        };
+        let java = java_takes(id, states).then(|| token_text(path, states));
+        let bedrock = bedrock_reading(id, path, states).filter(|read| java.as_ref() != Some(read));
+        [(Edition::Java, java), (Edition::Bedrock, bedrock)]
+            .into_iter()
+            .filter_map(|(edition, token)| token.map(|token| IdReading { edition, token }))
+            .collect()
+    }
+}
+
+/// Whether some version of the built-in Java pack declares `id` with every pair of `states`.
+fn java_takes(id: &str, states: &IndexMap<String, String>) -> bool {
+    let blocks = builtin_pack(Edition::Java).blocks();
+    blocks.versions().any(|version| {
+        blocks
+            .ids_for(version)
+            .is_some_and(|ids| ids.binary_search_by(|known| known.as_str().cmp(id)).is_ok())
+            && states.iter().all(|(key, value)| {
+                blocks
+                    .states_of(version, id)
+                    .and_then(|declared| declared.domain(key))
+                    .is_some_and(|domain| domain.iter().any(|held| held.to_string() == *value))
+            })
+    })
+}
+
+/// The token the built-in Bedrock pack reads `id` with `states` as: the one Java block its newest
+/// state map that maps `id` reads it as, else, with no states, `id` itself where some version
+/// declares it.
+fn bedrock_reading(id: &str, path: &str, states: &IndexMap<String, String>) -> Option<String> {
+    let pack = builtin_pack(Edition::Bedrock);
+    let mapped = pack.states().and_then(|maps| {
+        let versions: Vec<&str> = maps.versions().collect();
+        versions.iter().rev().find_map(|version| {
+            let at = maps.at(version)?;
+            (!at.java_ids(id, &IndexMap::new()).is_empty()).then(|| at.token_states(id, states))
+        })
+    });
+    match mapped.as_deref() {
+        Some([one]) => {
+            let path = one.id.strip_prefix("minecraft:")?;
+            Some(token_text(path, &one.properties))
+        }
+        _ => (states.is_empty() && pack.blocks().declared_by_some_version(id) == Some(true))
+            .then(|| path.to_owned()),
+    }
+}
+
+/// `path` written as a token with `states` as its state literal, without the `@`.
+fn token_text(path: &str, states: &IndexMap<String, String>) -> String {
+    if states.is_empty() {
+        return path.to_owned();
+    }
+    let pairs: Vec<String> = states
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    format!("{path}[{}]", pairs.join(","))
+}
 
 impl EditionTables for BuiltinEditions {
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding {
@@ -2684,6 +2869,16 @@ fn validate_manifest(manifest: &PackManifest, expected: Edition) -> Result<(), R
     Ok(())
 }
 
+/// `c` quoted with its code point, or by code point alone when it would not read as itself.
+fn quoted_char(c: char) -> String {
+    let code = u32::from(c);
+    if c.escape_debug().eq([c]) {
+        format!("`{c}` (U+{code:04X})")
+    } else {
+        format!("U+{code:04X}")
+    }
+}
+
 fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<(), RegistryError> {
     if table.schema_version > SUPPORTED_DATA_VERSIONS_SCHEMA {
         return Err(RegistryError::UnsupportedSchemaVersion {
@@ -2694,6 +2889,14 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
     }
     if table.versions.is_empty() {
         return Err(RegistryError::EmptyVersionTable);
+    }
+    for entry in &table.versions {
+        if let Some(found) = unrecordable_label_char(&entry.mc_version) {
+            return Err(RegistryError::LabelNotPrintable {
+                mc_version: entry.mc_version.clone(),
+                found,
+            });
+        }
     }
     if !table
         .versions

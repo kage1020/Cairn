@@ -57,7 +57,7 @@ The [Tutorial](/tutorial/) walks through the four in the first group.
 
 | File | Shows |
 |---|---|
-| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | `place` building every def of the furniture library but the wall torch inside the struct: a hearth between two bookcases, a table and two chairs under a lantern, a kitchen along one wall and a lectern by the other, with the file's theme laying a cloth on the table and building the hearth of mud brick. |
+| [`tavern.crn`](https://github.com/kage1020/Cairn/blob/main/examples/tavern.crn) | `place` building every def of the furniture library inside the struct: a hearth between two bookcases with a torch beside it, a table and two chairs under a lantern, a kitchen along one wall and a lectern by the other, with the file's theme laying a cloth on the table. |
 | [`townhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/townhouse.crn) | `edit` lines after the build: a selector with `level=` arching the upper windows, an address glazing the lower ones green, and an `id=` selector hanging the door on its other side. |
 
 ## Edge cases

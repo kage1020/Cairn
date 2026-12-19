@@ -8,17 +8,20 @@ use cairn_lang_core::block_array::{
 };
 use cairn_lang_core::resolve::{DroppedIntent, declared_version_floors, versions_satisfying};
 use cairn_lang_core::{Edition, Severity, lower, parse, resolve};
-use cairn_lang_formats::bedrock_structure::{BedrockVolume, ParityNote};
+use cairn_lang_formats::bedrock_structure::{
+    BedrockVolume, ParityNote, build_mcstructure_tag, write_mcstructure,
+};
 use cairn_lang_formats::build::finding::Finding;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
 use cairn_lang_formats::data_version::{
-    BedrockTarget, JavaTarget, resolve_java_target, resolve_target,
+    BedrockTarget, JavaTarget, resolve_bedrock_target, resolve_java_target, resolve_target,
 };
 use cairn_lang_formats::java_structure::build_structure_tag;
 use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_litematic};
 use cairn_lang_formats::registry::{RegistryPack, VersionStates, builtin_pack};
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, Tag};
+use cairn_lang_nbt::{CompoundStream, NbtIoError};
 use indexmap::IndexMap;
 
 /// The repository's `examples/` directory.
@@ -414,6 +417,68 @@ pub fn states_for(target: &BedrockTarget) -> VersionStates<'_> {
         .expect("the built-in Bedrock pack maps every targetable version")
 }
 
+/// An array named `name` of `dims` whose voxels, in `(y, z, x)` order, are the states `cells`
+/// spells as `id[key=value,...]`, `.` for air.
+///
+/// # Panics
+///
+/// When a state is not spelled `key=value`.
+pub fn spelled_array(name: &str, dims: Dims, cells: &[&str]) -> BlockArray {
+    let mut palette = Palette::new_with_air();
+    let voxels = cells
+        .iter()
+        .map(|spelled| {
+            if *spelled == "." {
+                return PaletteIndex::AIR;
+            }
+            let (id, rest) = spelled.split_once('[').unwrap_or((spelled, ""));
+            let mut state = BlockState::bare(id);
+            for pair in rest
+                .trim_end_matches(']')
+                .split(',')
+                .filter(|p| !p.is_empty())
+            {
+                let (key, value) = pair.split_once('=').expect("key=value");
+                state.properties.insert(key.to_owned(), value.to_owned());
+            }
+            palette.intern(state)
+        })
+        .collect();
+    BlockArray {
+        dims,
+        palette,
+        voxels,
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    }
+}
+
+/// The `.mcstructure` root `array` writes as at bedrock `version`.
+///
+/// # Panics
+///
+/// When `version` is not a shipped target, or the array does not write.
+pub fn mcstructure_root(array: &BlockArray, version: &str) -> Compound {
+    let target = resolve_bedrock_target(version).expect("a shipped target");
+    build_mcstructure_tag(array, &target, &states_for(&target))
+        .expect("the array writes")
+        .0
+}
+
+/// The bytes of a `.mcstructure` whose root is `root`.
+///
+/// # Panics
+///
+/// When the root does not write.
+pub fn mcstructure_bytes(root: &Compound) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_mcstructure(&mut bytes, root).expect("the root writes");
+    bytes
+}
+
 /// A block-array IR holding `array` alone, under its `source_scope`.
 pub fn ir_of(array: BlockArray) -> BlockArrayIr {
     BlockArrayIr {
@@ -434,6 +499,7 @@ pub fn grid(dims: Dims, voxels: usize) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::grid".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -498,6 +564,7 @@ pub fn array_of(name: &str, dims: Dims, ids: &[&str], slots: &[u16]) -> BlockArr
         block_entities: vec![],
         entities: vec![],
         source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -539,8 +606,18 @@ pub fn comparator_array(id: &str) -> BlockArray {
         }],
         entities: vec![],
         source_scope: "struct::comparator".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
+}
+
+/// `array` with its voxels replaced by a 2x3x4 grid of air, whose three sizes differ, keeping its
+/// palette and block entities.
+#[must_use]
+pub fn on_a_2x3x4_air_grid(mut array: BlockArray) -> BlockArray {
+    array.dims = Dims { x: 2, y: 3, z: 4 };
+    array.voxels = vec![PaletteIndex::AIR; array.dims.volume()];
+    array
 }
 
 /// A row of one voxel per entry of `slots`, under `struct::wide`, whose palette after air is
@@ -563,6 +640,7 @@ pub fn wide_array(len: usize, slots: &[u16]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::wide".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -616,6 +694,47 @@ pub fn volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
         block_entities,
     )
     .expect("a written array is a volume")
+}
+
+/// Streams `compound`, whose entries sit at the dotted path `at`, in order into `stream`, the
+/// entry at the dotted path `again` stored a second time at the end of its compound, after the
+/// entries that follow the first.
+///
+/// # Errors
+///
+/// What `stream` refuses to write.
+pub fn stream_storing_twice<W: std::io::Write>(
+    stream: &mut CompoundStream<'_, W>,
+    compound: &Compound,
+    at: &str,
+    again: &str,
+) -> Result<(), NbtIoError> {
+    let path = |name: &str| {
+        if at.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{at}.{name}")
+        }
+    };
+    for (name, tag) in &compound.entries {
+        let path = path(name);
+        match tag {
+            Tag::Compound(entries) if again.starts_with(&format!("{path}.")) => {
+                stream.compound(name, |inner| {
+                    stream_storing_twice(inner, entries, &path, again)
+                })?;
+            }
+            _ => stream.tag(name, tag)?,
+        }
+    }
+    if let Some((name, tag)) = compound
+        .entries
+        .iter()
+        .find(|(name, _)| path(name) == again)
+    {
+        stream.tag(name, tag)?;
+    }
+    Ok(())
 }
 
 /// `bytes` as one gzip member.

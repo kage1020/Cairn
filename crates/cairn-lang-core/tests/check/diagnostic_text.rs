@@ -272,6 +272,7 @@ fn noisy_sources() -> Vec<String> {
         format!(
             "{THEME}struct s size=5x5\n  floor mat_slot=floor\n  level\n    walls mat_slot=wall height=3\n"
         ),
+        format!("{THEME}struct s size=5x5\n  floor mat_slot=floor\n  level y=0\n    level y=1\n"),
         // Misplaced members, one source per branch of the message.
         format!("{THEME}{HUT}struct s size=5x5\n  place id=a use=hut theme=t at=origin\n"),
         format!(

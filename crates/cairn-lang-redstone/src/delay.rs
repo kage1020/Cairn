@@ -62,8 +62,9 @@ pub fn compile_delay(routed: &ScopedCircuitLayout) -> DelayOutput {
 
 fn buffer_layout(scope: &str, routed: &CircuitLayout) -> Result<CircuitLayout, Diagnostic> {
     let mut layout = routed.clone();
-    let mut grid = Grid::of(&layout)
-        .map_err(|Collision { at }| overlapping(scope, layout.region.span.clone(), at))?;
+    let mut grid = Grid::of(&layout).map_err(|Collision { at }| {
+        overlapping(scope, layout.region.span.clone(), layout.region.at_cell(at))
+    })?;
     let mut ports: HashMap<(usize, usize), u8> = HashMap::new();
     for net in 0..layout.nets.len() {
         loop {
@@ -153,15 +154,15 @@ fn sources(
         .collect()
 }
 
-/// The dust from `at` back to what last restored the signal `reach` carries, or to the part
-/// driving the net, nearest first.
+/// The voxels from `at` back to where a repeater last restored the signal `reach` carries, or to
+/// the part driving the net, nearest first.
 fn way_back(graph: &NetGraph, reach: &Reach, at: Voxel) -> Vec<Voxel> {
     let mut way = vec![at];
     let mut cursor = at;
     while let Some(&from) = reach.came.get(&cursor) {
         way.push(from);
         cursor = from;
-        if graph.restorers.contains(&from) {
+        if graph.restores(reach, from) {
             break;
         }
     }
@@ -177,7 +178,7 @@ fn site(grid: &Grid, graph: &NetGraph, reach: &Reach, way: &[Voxel]) -> Option<B
         let straight = here.step(face) == next && prev.y == here.y && next.y == here.y;
         let fits = straight
             && graph.wire.contains(&here)
-            && graph.links_of(here) == 2
+            && graph.joins_only(here, [next, prev])
             && reach.power.get(&prev).copied().unwrap_or(0) >= 1
             && !grid.side_driven(here, face);
         fits.then_some(Buffer {
@@ -193,8 +194,8 @@ pub(crate) struct NetGraph {
     links: HashMap<Voxel, Vec<Voxel>>,
     /// The net's repeaters, by the dust each reads: its voxel and the dust it drives.
     buffers: HashMap<Voxel, Vec<(Voxel, Voxel)>>,
-    /// The voxels a repeater drives.
-    restorers: HashSet<Voxel>,
+    /// The voxels a repeater drives, each with the dust every repeater driving it reads.
+    restorers: HashMap<Voxel, Vec<Voxel>>,
     /// The wire's own dust, where a repeater may go.
     wire: HashSet<Voxel>,
 }
@@ -242,12 +243,12 @@ impl NetGraph {
             links.insert(at, joined);
         }
         let mut buffers: HashMap<Voxel, Vec<(Voxel, Voxel)>> = HashMap::new();
-        let mut restorers = HashSet::new();
+        let mut restorers: HashMap<Voxel, Vec<Voxel>> = HashMap::new();
         for buffer in &layout.nets[net].wire.buffers {
             let rear = buffer.at.step(buffer.facing.opposite());
             let front = buffer.at.step(buffer.facing);
             buffers.entry(rear).or_default().push((buffer.at, front));
-            restorers.insert(front);
+            restorers.entry(front).or_default().push(rear);
         }
         let wire = layout.nets[net]
             .wire
@@ -264,8 +265,20 @@ impl NetGraph {
         }
     }
 
-    fn links_of(&self, at: Voxel) -> usize {
-        self.links.get(&at).map_or(0, Vec::len)
+    /// Whether the dust at `at` links to the two voxels of `pair` and to nothing else.
+    fn joins_only(&self, at: Voxel, pair: [Voxel; 2]) -> bool {
+        self.links
+            .get(&at)
+            .is_some_and(|links| links.len() == 2 && pair.iter().all(|end| links.contains(end)))
+    }
+
+    /// Whether `reach` powers the dust some repeater driving `at` reads.
+    fn restores(&self, reach: &Reach, at: Voxel) -> bool {
+        self.restorers.get(&at).is_some_and(|rears| {
+            rears
+                .iter()
+                .any(|rear| reach.power.get(rear).is_some_and(|level| *level >= 1))
+        })
     }
 
     /// Each repeater reading the dust at `at`, with the dust it drives.
@@ -388,8 +401,13 @@ impl Shortfall {
         Self {
             reads: way.first().map_or(0, strength),
             leaves: way.last().map_or(0, strength),
-            blocks: u32::try_from(way.len()).unwrap_or(u32::MAX),
-            buffered: way.last().is_some_and(|at| graph.restorers.contains(at)),
+            blocks: u32::try_from(
+                way.iter()
+                    .filter(|at| graph.links.contains_key(*at))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX),
+            buffered: way.last().is_some_and(|at| graph.restores(reach, *at)),
         }
     }
 }
