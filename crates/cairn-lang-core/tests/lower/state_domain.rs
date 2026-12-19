@@ -9,7 +9,7 @@ use cairn_lang_core::block_array::{
 use cairn_lang_core::{DiagnosticCode, lower, parse, resolve};
 use serde_json::json;
 
-use crate::common::{duo_with, findings, lowered, only_structure, solid_cells};
+use crate::common::{Finding, duo_with, findings, lowered, only_structure, solid_cells};
 
 /// A block's states as a test table lists them.
 type Table = &'static [(
@@ -60,6 +60,11 @@ const PINNED: Table = &[
         ],
     ),
     ("minecraft:oak_planks", &[]),
+    (
+        "minecraft:oak_sign",
+        &[("rotation", &["0", "4", "8", "12"])],
+    ),
+    ("minecraft:oak_wall_sign", &[]),
     (
         "minecraft:oak_pressure_plate",
         &[("powered", &["true", "false"])],
@@ -116,10 +121,27 @@ const OLDER: Table = &[
     ),
 ];
 
-/// A target whose tables are [`PINNED`] and [`OLDER`], or no version at all.
+/// The states other blocks the pinned target writes under a block's id add to it, which a block a
+/// canonical token's binding names is read without, as Bedrock 1.21.0 adds `quartz_pillar`'s
+/// `axis` to `quartz_block`.
+const SHARED: Table = &[
+    ("minecraft:cobblestone", &[("axis", &["x", "y", "z"])]),
+    ("minecraft:oak_stairs", &[("shape", &["straight"])]),
+    (
+        "minecraft:oak_wall_sign",
+        &[("facing", &["north", "south", "west", "east"])],
+    ),
+    ("minecraft:spruce_stairs", &[("shape", &["straight"])]),
+];
+
+/// The registry pack materials of [`Tables::with_materials`], and the block each resolves to.
+type Materials = &'static [(&'static str, &'static str)];
+
+/// A target whose tables are [`PINNED`], [`SHARED`] and [`OLDER`], or no version at all.
 struct Tables {
     ids: Vec<String>,
     pinned: bool,
+    materials: Materials,
 }
 
 impl Tables {
@@ -127,7 +149,19 @@ impl Tables {
         let mut ids: Vec<String> = PINNED.iter().map(|(id, _)| (*id).to_owned()).collect();
         ids.push("minecraft:gravel".to_owned());
         ids.sort();
-        Self { ids, pinned: true }
+        Self {
+            ids,
+            pinned: true,
+            materials: &[],
+        }
+    }
+
+    /// [`Self::pinned`], whose pack declares `materials`.
+    fn with_materials(materials: Materials) -> Self {
+        Self {
+            materials,
+            ..Self::pinned()
+        }
     }
 }
 
@@ -139,12 +173,18 @@ fn domain(table: Table, id: &str) -> Option<&'static [(&'static str, &'static [&
 }
 
 impl TargetRegistry for Tables {
-    fn lookup(&self, _token: &str) -> Option<BlockState> {
-        None
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        self.materials
+            .iter()
+            .find(|(material, _)| *material == token)
+            .map(|(_, id)| BlockState::bare(*id))
     }
 
     fn known_tokens(&self) -> Vec<String> {
-        Vec::new()
+        self.materials
+            .iter()
+            .map(|(material, _)| (*material).to_owned())
+            .collect()
     }
 
     fn block_ids(&self) -> Option<BlockIdSet<'_>> {
@@ -152,12 +192,28 @@ impl TargetRegistry for Tables {
     }
 
     fn state_domain(&self, state: &BlockState) -> StateDomain {
+        self.checked(state, true)
+    }
+
+    fn token_state_domain(&self, state: &BlockState) -> StateDomain {
+        self.checked(state, false)
+    }
+}
+
+impl Tables {
+    /// What the pinned target's tables say of `state`: its block's states, joined where `shared`
+    /// by those [`SHARED`] adds to them.
+    fn checked(&self, state: &BlockState, shared: bool) -> StateDomain {
         if !self.pinned {
             return StateDomain::Unpinned;
         }
-        let Some(states) = domain(PINNED, &state.id) else {
+        let Some(own) = domain(PINNED, &state.id) else {
             return StateDomain::Unrecorded;
         };
+        let mut states = own.to_vec();
+        if shared {
+            states.extend(domain(SHARED, &state.id).unwrap_or_default());
+        }
         let owned = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
         let outside = state.properties.iter().filter_map(|(key, value)| {
             let fault = match states.iter().find(|(property, _)| property == key) {
@@ -676,6 +732,149 @@ fn a_beam_bound_to_a_block_whose_axis_is_not_xyz_is_built_from_the_default_beam(
 }
 
 #[test]
+fn a_state_lowering_derives_on_a_members_default_block_is_read_with_every_block_its_id_writes() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
+                  struct s size=3x1\n  walls mat_slot=wall height=1\n  \
+                  roof kind=flat mat_slot=wall overhang=1\n  \
+                  stair id=eave kind=stairs side=front half=top facing=out\n";
+    let out = lowered_at(source, &Tables::pinned());
+    assert_eq!(findings(source, &out), []);
+    assert!(painted(
+        &out,
+        "minecraft:spruce_stairs[facing=south,half=top,shape=straight]"
+    ));
+}
+
+#[test]
+fn a_raw_blocks_state_is_read_with_every_block_its_id_writes() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:cobblestone[axis=x] at=0,0,0\n";
+    let out = lowered_at(source, &Tables::pinned());
+    assert_eq!(findings(source, &out), []);
+    assert!(painted(&out, "minecraft:cobblestone[axis=x]"));
+}
+
+/// A beam laid on the block `slot` binds `b` to.
+fn framed(slot: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot b -> {slot}\n\n\
+         struct s size=3x3\n  walls mat_slot=wall height=1\n  \
+         beam kind=pillar mat_slot=b at=front.top\n"
+    )
+}
+
+/// The refusal of [`framed`]'s beam on `@cobblestone`, which is no pillar.
+fn no_pillar() -> Finding<'static> {
+    (
+        DiagnosticCode::IncompatibleMaterial,
+        "@cobblestone",
+        "beam derives `axis` from the wall it lies along and `minecraft:cobblestone` is not a \
+         pillar, so those states have nowhere to go",
+        vec![
+            "bind the slot to a block whose `axis` takes `x`, `y` and `z`, such as a log — the \
+             registry pack's `beam.default` resolves to one",
+            "reached through `mat_slot=b`, so every member reading that slot has it too",
+        ],
+    )
+}
+
+/// An eave stair on the block `slot` binds `eave` to.
+fn eaved(slot: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot eave -> {slot}\n\n\
+         struct s size=3x1\n  walls mat_slot=wall height=1\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  {EAVE}\n"
+    )
+}
+
+/// The eave stair of [`eaved`].
+const EAVE: &str = "stair id=eave kind=stairs mat_slot=eave side=front half=top facing=out";
+
+#[test]
+fn a_beam_is_a_pillar_through_a_pack_material_where_through_its_canonical_token_it_is_not() {
+    let tables = Tables::with_materials(&[("frame.stone", "minecraft:cobblestone")]);
+    let source = framed("@frame.stone");
+    let out = lowered_at(&source, &tables);
+    assert_eq!(findings(&source, &out), []);
+    assert!(painted(&out, "minecraft:cobblestone[axis=x]"));
+    let source = framed("@cobblestone");
+    let out = lowered_at(&source, &tables);
+    assert_eq!(findings(&source, &out), [no_pillar()]);
+    assert!(painted(&out, "minecraft:oak_log[axis=x]"));
+}
+
+#[test]
+fn an_eave_takes_a_shape_through_a_pack_material_where_through_its_canonical_token_it_does_not() {
+    let tables = Tables::with_materials(&[("roof.warm", "minecraft:oak_stairs")]);
+    let source = eaved("@roof.warm");
+    let out = lowered_at(&source, &tables);
+    assert_eq!(findings(&source, &out), []);
+    assert!(painted(
+        &out,
+        "minecraft:oak_stairs[facing=south,half=top,shape=straight]"
+    ));
+    let source = eaved("@oak_stairs");
+    let out = lowered_at(&source, &tables);
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            EAVE,
+            "`minecraft:oak_stairs` has no state `shape` at test 2.0; its states are facing, \
+             half, waterlogged",
+            vec![
+                "lowering derived this state for the member, so Cairn's derivation or the \
+                 registry pack's table for the block is wrong; bind the member's material to \
+                 another block",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn an_eave_whose_binding_is_refused_is_built_from_a_default_read_with_every_block_its_id_writes() {
+    let source = eaved("@cobblestone");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::IncompatibleMaterial,
+            "@cobblestone",
+            "eave `stair` derives `facing` / `half` / `shape` from its own arguments and \
+             `minecraft:cobblestone` is not a stair, so those states have nowhere to go",
+            vec![
+                "bind the slot to a `*_stairs` material — the registry pack's `roof.dark_wood`, \
+                 `roof.light_wood`, `roof.warm_wood`, `roof.cool_wood` and `arch.default` all \
+                 resolve to one",
+                "reached through `mat_slot=eave`, so every member reading that slot has it too",
+            ],
+        )],
+    );
+    assert!(painted(
+        &out,
+        "minecraft:spruce_stairs[facing=south,half=top,shape=straight]"
+    ));
+}
+
+#[test]
+fn a_default_beam_of_the_refused_bindings_own_id_is_read_with_every_block_its_id_writes() {
+    let tables = Tables::with_materials(&[("beam.default", "minecraft:cobblestone")]);
+    let source = framed("@cobblestone");
+    let out = lowered_at(&source, &tables);
+    assert_eq!(findings(&source, &out), [no_pillar()]);
+    assert!(painted(&out, "minecraft:cobblestone[axis=x]"));
+}
+
+#[test]
+fn a_wall_sign_a_standing_signs_binding_hangs_is_read_with_every_block_its_id_writes() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n  slot sign -> @oak_sign\n\n\
+                  struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+                  sign mat_slot=sign at=inside.front offset=2 y=1\n";
+    let out = lowered_at(source, &Tables::pinned());
+    assert_eq!(findings(source, &out), []);
+    assert!(painted(&out, "minecraft:oak_wall_sign[facing=north]"));
+}
+
+#[test]
 fn a_beam_whose_line_writes_axis_says_its_axis_comes_from_that_line() {
     let source = "theme t:\n  slot wall -> @cobblestone\n\n\
                   struct s size=3x3\n  walls mat_slot=wall height=1\n  \
@@ -703,6 +902,7 @@ fn a_beam_is_laid_from_any_block_where_the_target_cannot_say_whether_it_is_a_pil
     let unpinned = Tables {
         ids: Vec::new(),
         pinned: false,
+        materials: &[],
     };
     for (registry, slot) in [(unpinned, "cobblestone"), (Tables::pinned(), "gravel")] {
         let source = format!(
