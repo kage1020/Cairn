@@ -11,7 +11,9 @@ use cairn_lang_formats::data_version::resolve_bedrock_target;
 use cairn_lang_formats::registry::builtin_pack;
 use cairn_lang_nbt::tag::Compound;
 
-use crate::common::{lower_source, note_fields, position_data, states_for, written_palette};
+use crate::common::{
+    lower_source, note_fields, position_data, states_for, supported_versions, written_palette,
+};
 
 /// `minecraft:{id}` with `properties`.
 fn state(id: &str, properties: &[(&str, &str)]) -> BlockState {
@@ -143,6 +145,38 @@ fn what_a_bottom_covers_of_a_wall_is_read_off_the_parts_of_the_model_resting_on_
 }
 
 #[test]
+fn a_wall_under_a_torch_keeps_its_sides_low_and_raises_its_post_on_every_target() {
+    let source = "theme t:\n  slot floor -> @stone\n  slot wall -> @cobblestone\n  \
+                  slot cw -> @cobblestone_wall\n  slot torch -> @torch\n\n\
+                  struct s size=7x5\n  floor mat_slot=floor\n  walls mat_slot=wall height=3\n  \
+                  fill mat_slot=cw from=1,1,2 to=3,1,2\n  \
+                  fill mat_slot=torch from=2,2,2 to=2,2,2\n";
+    let wall = state(
+        "cobblestone_wall",
+        &[
+            ("east", "low"),
+            ("north", "none"),
+            ("south", "none"),
+            ("up", "true"),
+            ("west", "low"),
+        ],
+    );
+    for edition in [Edition::Java, Edition::Bedrock] {
+        for version in supported_versions(builtin_pack(edition)) {
+            let out = lower_source(source, edition, Some(version));
+            assert_eq!(out.diagnostics, [], "{edition} {version}");
+            let array = &out.structures["struct::s"];
+            let at = array.dims.index(2, 1, 2).expect("inside the struct");
+            assert_eq!(
+                array.palette.entries[usize::from(array.voxels[at].0)],
+                wall,
+                "{edition} {version}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on() {
     assert_eq!(
         joins(Edition::Java, None, &state("copper_bars", &[])),
@@ -156,11 +190,14 @@ fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on()
         joins(Edition::Java, None, &state("no_such_block", &[])),
         None
     );
-    // Its bottom covers the post alone from 1.21.4 on; the dust it joins never changes.
     assert_eq!(
         joins(Edition::Java, None, &state("redstone_torch", &[])),
         Some(Joins {
             raises_post: true,
+            covers: Covers {
+                post: true,
+                sides: Faces::NONE,
+            },
             dust: SIDES,
             ..Joins::default()
         }),

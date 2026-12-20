@@ -894,9 +894,12 @@ def whole_faces(boxes: list[Box]) -> frozenset[str]:
 
 
 def covered_parts(boxes: list[Box]) -> frozenset[str]:
-    """The `WALL_PARTS` the boxes that rest on the block's bottom cover, seen from above."""
+    """The `WALL_PARTS` the boxes that rest on the block's bottom and draw their top or bottom
+    face cover, seen from above."""
     resting = [
-        (low[0], top[0], low[2], top[2]) for low, top, _ in boxes if low[1] == 0 and top[1] > 0
+        (low[0], top[0], low[2], top[2])
+        for low, top, shows in boxes
+        if low[1] == 0 and top[1] > 0 and shows & {"up", "down"}
     ]
     return frozenset(part for part, square in WALL_PARTS.items() if covers_square(resting, square))
 

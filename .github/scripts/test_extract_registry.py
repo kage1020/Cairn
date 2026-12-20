@@ -899,6 +899,16 @@ class CoveredParts(unittest.TestCase):
         self.assertEqual(registry.covered_parts([box((0, 8, 0), (16, 16, 16))]), set())
         self.assertEqual(registry.covered_parts([box((0, 0, 0), (16, 0, 16))]), set())
 
+    def test_a_plane_that_draws_no_top_or_bottom_face_covers_nothing(self):
+        # A torch's two crossed planes before 1.21.4, each drawing only the faces across it.
+        planes = [
+            ((7, 0, 0), (9, 16, 16), frozenset({"west", "east"})),
+            ((0, 0, 7), (16, 16, 9), frozenset({"north", "south"})),
+        ]
+        self.assertEqual(registry.covered_parts(planes), set())
+        capped = [((7, 0, 7), (9, 10, 9), frozenset({"up"}))]
+        self.assertEqual(registry.covered_parts(capped), {"post"})
+
 
 class StateModels(unittest.TestCase):
     def test_a_variant_is_the_one_whose_key_the_state_holds(self):
