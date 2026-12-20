@@ -24,6 +24,26 @@ pub(crate) fn dims_to_i32(dims: &Dims) -> Result<[i32; 3], DimensionOverflow> {
     ])
 }
 
+/// The cells a `noun` of `dims` holds, for a message refusing a position outside them.
+pub(crate) fn cell_span(dims: (u32, u32, u32), noun: &str) -> String {
+    match last_cell(dims) {
+        Some((x, y, z)) => format!("the {noun}'s cells run from (0, 0, 0) to ({x}, {y}, {z})"),
+        None => format!("the {noun} holds no cell"),
+    }
+}
+
+/// The fix for a position outside a `noun` of `dims`, following its [`cell_span`].
+pub(crate) fn outside_fix(dims: (u32, u32, u32), noun: &str) -> String {
+    match last_cell(dims) {
+        Some(_) => format!("move it onto one of those cells, or widen the {noun} to hold it"),
+        None => format!("widen the {noun} to hold it"),
+    }
+}
+
+fn last_cell((x, y, z): (u32, u32, u32)) -> Option<(u32, u32, u32)> {
+    Some((x.checked_sub(1)?, y.checked_sub(1)?, z.checked_sub(1)?))
+}
+
 /// Why a grid's voxel count cannot be the declared length of its per-voxel lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VolumeError {

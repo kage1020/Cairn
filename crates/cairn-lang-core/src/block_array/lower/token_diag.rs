@@ -5,13 +5,12 @@ use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::error::Span;
 use crate::intent::{BindingKey, Member, MemberRole, ValueWithSpan};
-use crate::resolve::{TokenKind, classify_token};
 use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
 use crate::block_array::BlockState;
 use crate::block_array::material::{
-    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, OutOfDomain, Sides, StateDomain,
-    TargetRegistry, UnknownId, UnmappedState,
+    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain, Sides,
+    StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
 
 /// What becomes of a member whose `mat_slot=` resolves to no material.
@@ -93,6 +92,21 @@ impl MemberFallback {
             }
         }
     }
+
+    /// What the build does instead, as a clause that follows a `;`.
+    pub(super) fn consequence(self) -> &'static str {
+        match self {
+            Self::Air => "the floor is not laid, and its cells stay air",
+            Self::Unpainted => "the fill paints none of its box",
+            Self::Absent => {
+                "the walls are not built and take up no rows, so a door or window cut into them, \
+                 or a beam laid on them, is deferred"
+            }
+            Self::WallStays => "the window is not cut, and the wall stays",
+            Self::DefaultBlock => "the member is built from its default block",
+            Self::Unplaced => "no block display is placed",
+        }
+    }
 }
 
 /// Where an `@token` was read from, for the prose of the abstract-token diagnostics.
@@ -123,19 +137,7 @@ impl TokenSite {
             Self::WalkwayPath => "the walkway falls back to air",
             Self::Binding(BindingKey::Trim) => "no corner posts are laid",
             Self::Binding(BindingKey::Frame) => "no frame is laid",
-            Self::MemberSlot(MemberFallback::Air) => "the cell falls back to air",
-            Self::MemberSlot(MemberFallback::Unpainted) => "the fill paints none of its box",
-            Self::MemberSlot(MemberFallback::Absent) => {
-                "the walls are not built and take up no rows, so a door or window cut into them, \
-                 or a beam laid on them, is deferred"
-            }
-            Self::MemberSlot(MemberFallback::WallStays) => {
-                "the window is not cut, and the wall stays"
-            }
-            Self::MemberSlot(MemberFallback::DefaultBlock) => {
-                "the member is built from its default block"
-            }
-            Self::MemberSlot(MemberFallback::Unplaced) => "no block display is placed",
+            Self::MemberSlot(fallback) => fallback.consequence(),
             Self::LibrarySlot => "the library's def builds no block from it",
         }
     }
@@ -224,12 +226,7 @@ pub(super) fn check_state_literal(
     if state.properties.is_empty() || !text.contains('[') {
         return true;
     }
-    let domain = if classify_token(&value.value) == TokenKind::Canonical {
-        registry.token_state_domain(state)
-    } else {
-        registry.state_domain(state)
-    };
-    match domain {
+    match IdReading::of(&value.value).domain(state, registry) {
         StateDomain::Unpinned | StateDomain::AnsweredElsewhere => true,
         StateDomain::Unrecorded => {
             diagnostics.push(diag_state_literal_unchecked(
@@ -256,13 +253,14 @@ pub(super) fn check_state_literal(
 }
 
 /// Report each pair of `state`, which lowering built for the member at `span`, outside its
-/// block's states at the pinned target.
+/// block's states at the pinned target, its block id read as `reading`.
 pub(super) fn diag_derived_state_domain(
     span: &Span,
     state: &BlockState,
     registry: &dyn TargetRegistry,
+    reading: IdReading,
 ) -> Vec<Diagnostic> {
-    let StateDomain::Checked(faults) = registry.state_domain(state) else {
+    let StateDomain::Checked(faults) = reading.domain(state, registry) else {
         return Vec::new();
     };
     let target = target_label(registry);
@@ -627,9 +625,11 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         origin,
         suggestion,
         aliases,
+        mapped,
         elsewhere,
         absent,
     } = unknown;
+    let mapped: Vec<String> = mapped.iter().map(BlockState::literal).collect();
     let mut notes = Vec::with_capacity(3);
     match origin {
         IdOrigin::Authored => {}
@@ -649,18 +649,23 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     let versions = elsewhere
         .as_ref()
         .map(|elsewhere| version_note(id, registry, origin, elsewhere));
-    // An alias note wins; without one, the version note stands in for the nearest spelling.
-    let candidate = match (aliases.as_slice(), &versions, suggestion) {
+    // The state map's note, which spells the block's states, wins over the alias note; without
+    // either, the version note stands in for the nearest spelling.
+    let candidate = match (mapped.as_slice(), aliases.as_slice(), &versions, suggestion) {
         _ if absent.is_some() => None,
-        ([], Some(_), _) => None,
-        ([], None, None) => Some(format!(
+        ([], [], Some(_), _) => None,
+        ([], [], None, None) => Some(format!(
             "no block in `{registry}` is near enough to suggest; pick a block this target has",
         )),
-        ([], None, Some(candidate)) => Some(format!(
+        ([], [], None, Some(candidate)) => Some(format!(
             "`{registry}` spells the nearest block `{candidate}`"
         )),
-        (spellings, ..) => Some(format!(
+        ([], spellings, ..) => Some(format!(
             "`{registry}` spells this block {}, per the registry pack's alias table",
+            candidate_list(spellings),
+        )),
+        (spellings, ..) => Some(format!(
+            "`{registry}` spells this block {}, per the Bedrock state map",
             candidate_list(spellings),
         )),
     };
@@ -701,6 +706,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
             token: origin.token().map(str::to_owned),
             suggestion: suggestion.clone(),
             aliases: aliases.clone(),
+            mapped,
             since: elsewhere
                 .as_ref()
                 .and_then(|e| e.since().map(str::to_owned)),

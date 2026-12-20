@@ -308,7 +308,7 @@ fn the_nbt_diff_counts_every_cell_either_build_fills() {
 }
 
 #[test]
-fn cells_leave_out_air_and_carry_properties_and_block_entities() {
+fn cells_leave_out_air_and_structure_voids_and_carry_properties_and_block_entities() {
     let ir = r#"{
         "structures": {
             "struct::a": {
@@ -326,9 +326,13 @@ fn cells_leave_out_air_and_carry_properties_and_block_entities() {
                 ]
             },
             "walkway::s::a.e__b.e": {
-                "dims": {"x": 1, "y": 1, "z": 2},
-                "palette": [{"id": "minecraft:air"}, {"id": "minecraft:gravel"}],
-                "voxels": [0, 1]
+                "dims": {"x": 1, "y": 1, "z": 3},
+                "palette": [
+                    {"id": "minecraft:air"},
+                    {"id": "minecraft:gravel"},
+                    {"id": "minecraft:structure_void"}
+                ],
+                "voxels": [2, 1, 1]
             }
         }
     }"#;
@@ -344,6 +348,10 @@ fn cells_leave_out_air_and_carry_properties_and_block_entities() {
         ),
         (
             ("walkway::s::a.e__b.e".to_owned(), 0, 0, 1),
+            "minecraft:gravel".to_owned(),
+        ),
+        (
+            ("walkway::s::a.e__b.e".to_owned(), 0, 0, 2),
             "minecraft:gravel".to_owned(),
         ),
     ]

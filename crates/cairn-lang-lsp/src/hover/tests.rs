@@ -409,7 +409,7 @@ fn a_connect_row_shows_the_cells_of_the_walkway_it_lays_and_a_row_that_lays_none
             walkway("\n- `walkway::lane::a.entry__b.entry`: `minecraft:gravel` in 7 cells"),
             range(15, 2, 9),
         )),
-        "an L-shaped walkway, its array's other cells air",
+        "an L-shaped walkway, its array's other cells structure voids",
     );
     assert_eq!(
         shown_at(LANE, "connect", 1).map(|(text, _)| text),

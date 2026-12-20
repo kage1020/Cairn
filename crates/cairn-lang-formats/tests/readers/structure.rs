@@ -11,7 +11,9 @@ use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{NbtReadError, write_java_gzip, write_java_uncompressed};
 
-use crate::common::{comparator_array, examples, gzip, latest, lower_example, volume_of};
+use crate::common::{
+    comparator_array, examples, gzip, latest, lower_example, nbt_volume_of, structure_voids,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -74,8 +76,8 @@ fn a_struct_reads_back_as_its_block_array_with_its_block_entity() {
         read,
         StoredStructure {
             data_version: 3700,
-            volume: volume_of(&array, &target("1.20.4")),
-            void_cells: 0,
+            volume: nbt_volume_of(&array, &target("1.20.4")),
+            voids: Vec::new(),
             palettes: 1,
             entities: vec![],
         }
@@ -96,9 +98,10 @@ fn every_shipped_example_reads_back_as_its_block_arrays_under_either_palette_key
                 let read = read_structure(bytes.as_slice()).expect("the file reads back");
                 assert_eq!(
                     read.volume,
-                    volume_of(array, &target(version)),
+                    nbt_volume_of(array, &target(version)),
                     "{name} at {version}"
                 );
+                assert_eq!(read.voids, structure_voids(array), "{name} at {version}");
             }
         }
     }
@@ -131,7 +134,7 @@ fn a_cell_blocks_lists_nothing_at_reads_as_air_added_to_a_palette_without_it() {
                 }],
             )
             .expect("a volume"),
-            void_cells: 1,
+            voids: vec![false, true, false],
             palettes: 1,
             entities: vec![],
         }
@@ -179,11 +182,11 @@ fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
     let mut log = BlockState::bare("minecraft:oak_log");
     log.properties.insert("axis".to_owned(), "y".to_owned());
     assert_eq!(
-        (read.volume.palette(), read.volume.voxels(), read.void_cells),
+        (read.volume.palette(), read.volume.voxels(), read.voids),
         (
             [BlockState::bare("minecraft:stone"), BlockState::air(), log].as_slice(),
             [PaletteIndex(0), PaletteIndex(1), PaletteIndex(2)].as_slice(),
-            1,
+            vec![false, true, false],
         )
     );
 }

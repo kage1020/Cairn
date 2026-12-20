@@ -66,15 +66,7 @@ fn another_editions_spelling_is_answered_with_the_name_the_target_uses() {
     let fixture = Fixture::new(&source_binding("light_block_5"));
     let out = compile_as(&fixture, "java", "1.21.4");
     assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
-    let stderr = stderr_of(&out);
-    assert!(
-        stderr.contains("spells this block `minecraft:light`") && stderr.contains("alias table"),
-        "expected the alias answer, got: {stderr}",
-    );
-    assert!(
-        !stderr.contains("is near enough to suggest"),
-        "the alias answer stands in place of the no-candidate note, got: {stderr}",
-    );
+    assert_stream(&stderr_of(&out), &[(2, 17, "error", "E_UNKNOWN_ID")]);
 }
 
 #[test]

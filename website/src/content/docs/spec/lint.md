@@ -67,7 +67,7 @@ second one adds a constraint ([§5.3](/spec/syntax/#53-headers)).
 | `E_MISPLACED_BINDING` | A `-> value` tail on a member whose keyword cannot emit a signal ([§14.2](/spec/redstone/#142-signal-binding)). |
 | `E_MISPLACED_MEMBER` | The keyword is known, but the enclosing body has no reader for it, or it is a `circuit` line under a `level`. |
 | `E_UNEXPECTED_POSITIONAL` | A bare value on a line that reads none ([§5.1](/spec/syntax/#51-lexical)). |
-| `E_UNSUPPORTED_NESTING` | A member carries an indented body that nothing reads. |
+| `E_UNSUPPORTED_NESTING` | A member carries an indented body that nothing reads, or a `level` with nothing under it stands inside another `level`. |
 | `E_SEMANTIC_IN_EDITION_GUARD` | A known member outside the escape-hatch layer under an `@edition` guard, one other than a raw member, a `raw_repeat`, a `spawn`, a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)) or an entity's line that writes `nbt=`, or a `logic` or `assert` line under one, directly or under a guarded line of that layer ([§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). |
 | `E_NBT_OUTSIDE_EDITION_GUARD` | An `nbt={...}` compound on a line that reads one, an entity's or a `raw_block`'s, that no `@edition` guard holds ([Entities §8.1](/spec/entities/#81-two-tiers)). |
 | `E_TYPE_MISMATCH_LABEL` | A label-typed key's value is not an identifier or string. |
@@ -97,7 +97,12 @@ Reported once per dropped subtree, at its root. A `level` directly in a `struct`
 whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
 reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
 draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
-to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)).
+to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)). A `level` inside
+another `level` with no member, `logic` or `assert` line under it groups nothing and builds nothing.
+When the outer `level` groups its members, the inner one is `E_UNSUPPORTED_NESTING` at its own
+line, whatever its `y=`; when the outer one is dropped too, the inner one is among the members that
+finding reports. A line under it that an `@edition` guard refuses counts as none, since no other
+check reads a refused line.
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
@@ -139,7 +144,9 @@ calver.org's `YYYY.0M` and the second the `YYYY.M` a Cargo `version` field can c
 covers a value that is not two or three components, a component that is empty or not digits, a year
 that is not four digits, a month outside the calendar, a patch past `u32`, and a second word after
 the version. The header value is a whole line, so `@cairn 2026.6 draft` names a version and then
-something else.
+something else. `E_INVALID_REQUIRES` and `W_INVALID_CAIRN_VERSION` quote what the line holds with
+each control, format and whitespace character other than a space written as its escape, such as
+`\u{7f}`, so a character that prints as nothing still shows in the message.
 
 This is deliberately stricter than `@requires`, which reads a Minecraft label out of Mojang's
 namespace and only has to order it, so a component there need only *begin* with a digit and a
@@ -349,7 +356,12 @@ other error is reported but every edition raises one, as when each variant lacks
 reads and only the other declares, each edition's errors are reported, its `E_UNRESOLVED_SLOT` among
 them ([§11.3](#113-error-vs-warning)). Under the softening, a slot no variant declares is reported
 against the logical theme, and its fix names the variant each edition's build binds, since adding
-the slot to only one of them leaves the other edition's build refusing it.
+the slot to only one of them leaves the other edition's build refusing it. For the same reason its
+nearest-match suggestion offers only a slot the variant of some edition declares, not one only the
+logical theme beside its variants does, and of slots equally near prefers one the variant of every
+edition declares. When the slot it offers is one only some of those variants declare, the note names
+them and the variants it still needs adding to:
+``did you mean `glow`? (`shop_bedrock` declares it, so add it to `shop_java` too)``.
 
 A `def` nothing places is still resolved, against the theme the module picks, so a file of defs and
 no `site` is checked as long as the module has a single logical theme to pick. Where it declares
@@ -458,7 +470,7 @@ as the roof that taller walls lift.
 
 | Code | Meaning |
 |---|---|
-| `E_INVALID_PLACE_ID` | A `site`'s `place id=` is empty, carries `.`, `:`, `/`, `\`, `*`, `\|`, `?`, `<`, `>`, `"`, whitespace or a control character, or is a device name Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
+| `E_INVALID_PLACE_ID` | A `site`'s `place id=` is empty, carries `.`, `:`, `/`, `\`, `*`, `\|`, `?`, `<`, `>`, `"`, whitespace, a control character or a format character, or is a device name Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_INVALID_STRUCT_NAME` | A `struct` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_INVALID_SITE_NAME` | A `site` is named after a device Windows reserves (`CON`, `NUL`, `COM1`, …) in any letter case. |
 | `E_DUPLICATE_PLACE_ID` | Two `place` rows in one site share an `id=`. |
@@ -485,7 +497,11 @@ that applies those rules opens `CON.nbt` as the console rather than as a file. B
 every platform, so whether an id is accepted does not depend on the host that checks it. The other
 control characters, U+007F to U+009F, are legal in a Windows file name and are refused on their own
 ground: they print as nothing or move the terminal cursor, so a finding that quotes the id could
-not show it. `id=` accepts a string literal, which is what let the value through.
+not show it. The format characters, Unicode's category `Cf`, such as U+200B ZERO WIDTH SPACE and
+U+202E RIGHT-TO-LEFT OVERRIDE, are refused on the same ground: many print as nothing, and some
+reorder the text around them. `id=` accepts a string literal, which is what let the value through.
+A finding that quotes such an id writes each control, format and whitespace character other than a
+space as its escape, such as `\u{202e}` or `\n`.
 
 A `struct` is written under its own name ([§9.3.4](/spec/components-editing-sites/#934-output-naming)),
 so one named after a device is `E_INVALID_STRUCT_NAME`, for the same reason and in any letter case.
@@ -525,19 +541,20 @@ under the eaves of a third placement is one. Each site is a layout of its own wh
 at the world origin, so rows of two sites are not compared, and a walkway routes around the
 placements of its own site only.
 Inside one body, overlapping members merge by phase; between two structure files there is nothing
-to merge. Each writes air in every cell its body does not fill, so which of two overlapping files
-holds a shared cell depends on the order they are placed in, and the source names no order. That
-is why the overlap is an error. Lowering raises it once every row is placed, so `cairn check`
-reports it without a `--target` too.
+to merge. A placement's file writes air in every cell its body does not fill, so which of two
+overlapping files holds a shared cell depends on the order they are placed in, and the source names
+no order. That is why the overlap is an error. Lowering raises it once every row is placed, so
+`cairn check` reports it without a `--target` too. A walkway's file leaves every cell of its box
+that its strip does not lay as a structure void, which placing it does not touch
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), so only the cells its strip lays
+can overlap.
 
-Three overlaps between structure files are not compared yet:
+Two overlaps between structure files are not compared yet:
 
-- a walkway's file writes air in every cell of its box that its strip does not lay, including the
-  cells a `W_WALKWAY_BLOCKED` fallback skips, and those cells are compared with no placement;
 - a strip inside the box of a placement it joins, as under that placement's eaves, is not
   reported, though that placement's file writes air there too;
-- two walkways are not compared with each other, so an L-shaped walkway's box can write air over
-  another walkway's strip.
+- two walkways are not compared with each other, so where two strips cross, which one's block
+  stands at the cell both lay depends on the order their files are placed in.
 
 `W_UNUSED_DEF` counts every `place` row in a `site` body whose `use=` names the def, including a row
 refused for its id or its origin. That row does reference the def, and the finding with the repair
@@ -586,17 +603,19 @@ so the finding carries no nearest-match suggestion but a note at that row, sayin
 the row that names it. One naming no row of the site has no row to move, and one closing a cycle
 has no order to move it into: following each row's `east_of=` / `north_of=` on from the row it
 names comes back to the row naming it, as naming its own row does at once. Both carry only the
-suggestion, when one fits. These findings point at the value they are about, as do
-`E_UNRESOLVED_PLACE_REF` on the `use=` of a `place` row, in a site or in a body, and
-`E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and `W_THEME_VARIANT_REBOUND` on a site row's
-`theme=`.
+suggestion, when one fits. A `connect` endpoint naming the id of a `place` row further down is
+`E_UNRESOLVED_PLACE_REF` too, with a note at that row in place of the suggestion: a `connect` joins
+only places declared above it, so the note says to move the `connect` row below that row. These
+findings point at the value they are about, as do `E_UNRESOLVED_PLACE_REF` on the `use=` of a
+`place` row, in a site or in a body, and `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING` and
+`W_THEME_VARIANT_REBOUND` on a site row's `theme=`.
 
 ### Connections and walkways
 
 | Code | Meaning |
 |---|---|
-| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no member of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and the finding says so when the id is on one. |
-| `E_AMBIGUOUS_PORT` | The port id matches more than one member of the referenced def. |
+| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. |
+| `E_AMBIGUOUS_PORT` | The port id matches more than one door or window of the referenced def's body or of a `level` directly in it. |
 | `E_SELF_CONNECT` | A `connect` names one port at both ends, as `connect a.door to a.door`, so its walkway joins nothing. |
 | `E_MISSING_PATH_MATERIAL` | A `connect` row carries no `path=`, or a `path=` that is not a material token (`path=gravel` for `path=@gravel`), so the walkway has no material to lay. |
 | `W_DUPLICATE_WALKWAY` | A `connect` joins the same two ports, in either order, as an earlier row in the same site that already laid them. |
@@ -643,7 +662,7 @@ the author to a line that is correct.
 
 | Code | Meaning |
 |---|---|
-| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block because only a sibling variant of its theme binds the member's slot. |
+| `W_DEFERRED_MEMBER` | A member, or part of one, the block-array pass leaves out because another member did not build or because the pass does not lower what its line writes yet, or, with no `--edition` pin, a member it builds from its default block, or does not build, because only a sibling variant of its theme binds the member's slot. |
 | `E_INVALID_MEMBER` | A member its own line keeps the block-array pass from building, whatever the rest of its struct builds. |
 | `E_FRAME_CELL_TAKEN` | In a Bedrock build, an `item_frame` hangs in a cell a member has built a block in, or another frame an earlier line hangs in, where Bedrock builds the frame as a block of its cell ([Entities §8.1](/spec/entities/#hanging-entities)). |
 | `W_STRUCT_NO_SIZE` | A `struct` declares no `size=WxH`, so lowering can derive no extent and skips it. |
@@ -692,11 +711,13 @@ whose line writes what the pass does not lower yet: a `floor` or `roof` under a 
 whose slot binds a pressure plate's state literal. And part of a member that is built: the mirror of
 a `sym=true` window that would overlap it, or the states a `mat_slot=` binding carries onto a roof,
 door, chest or button that takes its own. And, in a lowering with no theme variant pinned, as
-`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block
-because only a sibling variant of its theme binds the slot its `mat_slot=` names; under the
-softening in [Materials and targets](#materials-and-targets) no other finding reports it. A check
-with no pin lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not
-raise it. A member that falls back after its slot's own finding, or under the scope's
+`cairn info` and a `cairn lower` with no `--edition` run, a member built from its default block, or
+not built at all, because only a sibling variant of its theme binds the slot its `mat_slot=` names:
+a `walls` that takes up no rows, a `floor` or `fill` that paints nothing, a `window` that is not
+cut, or a `block_display` or `hologram` that is not placed. Under the softening in
+[Materials and targets](#materials-and-targets) no other finding reports it. A check with no pin
+lowers each edition's variants instead ([§11.3](#113-error-vs-warning)) and does not raise it. A
+member that falls back or is left unbuilt after its slot's own finding, or under the scope's
 `W_NO_THEME_BOUND`, draws no second one. The `place` and `connect` rows of a site it covers are in
 [Components, Editing, and Multi-building](/spec/components-editing-sites/). A line the check pass
 refuses for its keyword, as `E_UNKNOWN_KEYWORD` or as an `E_MISPLACED_MEMBER` such as a `connect` in
@@ -705,8 +726,9 @@ a `struct` or `def` body, is not deferred: lowering builds nothing for it and ad
 `E_INVALID_MEMBER` is an error for the reason `E_MISSING_MATERIAL` is
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
-member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` with
-nothing under it whose `y=` is not a non-negative integer, `walls` with no positive `height=`, a
+member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` written
+directly in a `struct` or `def` body with nothing under it whose `y=` is not a non-negative
+integer, `walls` with no positive `height=`, a
 `raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
 member under it), a value
 outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
@@ -739,9 +761,9 @@ either. The members under a `level` that is not placed are the exception: `E_UNS
 says that level produces no blocks, and their own lines are read once it is placed.
 
 `E_PARTIAL_BUILD` is the run-level counterpart: a finding above says a scope builds without
-something, and this says a scope the command was asked for did not build at all. A scope that
-lowers to air alone did not build either, whatever left it empty: every member deferred or
-refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
+something, and this says a scope the command was asked for did not build at all. A scope that lowers
+to air and structure voids alone did not build either, whatever left it empty: every member deferred
+or refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
 once for the run, naming how many of the requested scopes were lost, by `cairn compile` and by a
 `cairn check --edition E --target V` that runs the same lowering pass. A `--target` the edition does
 not ship pins no version, so there is no build at a target to count: neither command raises
@@ -762,7 +784,7 @@ source says.
 |---|---|
 | `W_NO_ATTACHMENT_FACE` | A member or a `connect` row built a block that hangs on a face of the block behind, under or over it, such as a lever, a button, a wall torch or a ladder, where that face is not sturdy, or hung an item frame or a painting where a cell behind it holds air, water or lava, so the game drops it. |
 | `W_UNSUPPORTED_BLOCK` | A member or a `connect` row built a block that needs the face of the block below or above it, such as a torch, a lantern, a pressure plate, redstone dust or a door, where that face does not hold it, or a block that falls, such as sand or gravel, over air or a fluid. |
-| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a block with `waterlogged=true` or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
+| `W_WATER_SPILL` | A member or a `connect` row built water, from a water `fill`, a waterlogged block or a `path=@water`, that flows into air inside the structure, or inside the site of the `connect` row. |
 | `W_ENTITY_CLIPPING` | A member placed an entity whose box reaches into a full block, a door's cells or the box of an entity an earlier line places ([§11.4](#entity-aabb)). |
 
 The four are the checks of the constraint catalog ([§11.4](#114-constraint-catalog)). Attachment,
@@ -797,9 +819,11 @@ water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_w
 - **Gravity** (`W_UNSUPPORTED_BLOCK`). A block of the `gravity` table falls where the cell below it
   holds air, water or lava.
 - **Fluid** (`W_WATER_SPILL`). Water flows down and to the four sides, never up. From a cell of
-  water it reaches each such neighbour that holds air, and from a block with `waterlogged=true` each
-  one through a face of the block that is not sturdy. A neighbour holding any other block keeps it
-  out, a glass pane as well as a full block.
+  water it reaches each such neighbour that holds air, and from a waterlogged block each one through
+  a face of the block that is not sturdy. A block is waterlogged when its state writes
+  `waterlogged=true`, or leaves `waterlogged` out where the target places it waterlogged, as a raw
+  member's coral may ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)). A neighbour
+  holding any other block keeps it out, a glass pane as well as a full block.
 
 A cell outside the body's array is not judged: what stands there is the world's, which the build
 does not know. Nor is a neighbour the pack cannot answer for at the target, as when the canonical
@@ -904,7 +928,7 @@ language server, which lays no circuit, reports the ones synthesis raises
 | `E_LOGIC_UNKNOWN_BINDING_KEY` | A `sig.` value under a key the member reads that is not an actuator key. |
 | `E_LOGIC_UNRESOLVED_PATCH` | An actuator patch whose selector picks no single component of its keyword, under `cairn synth`; a command that lowers the struct refuses the patch as `E_INVALID_MEMBER` first. |
 | `E_LOGIC_DUPLICATE_BINDING` | A component carries a second binding under an actuator key it has. |
-| `E_NO_CIRCUIT_REGION` | A scope with a cell to build or an actuator to drive has no `circuit` line that reserves layers for them ([Redstone §14.5](/spec/redstone/#145-place-and-route)). |
+| `E_NO_CIRCUIT_REGION` | A scope with a cell to build or an actuator to drive has no `circuit` line that reserves layers for them ([Redstone §14.5](/spec/redstone/#145-place-and-route)). A line whose own `region=` or `void=` reserves nothing is `E_INVALID_MEMBER` instead, in every scope. |
 | `E_ROUTE_CONGESTION` | A scope's circuit does not fit the layers its `circuit` line reserves, or those layers take the struct past what one structure holds, or a stage finds the circuit laid wrong by one before it ([Redstone §14.5](/spec/redstone/#145-place-and-route)). |
 | `E_ROUTE_UNREACHABLE_COMPONENT` | A sensor or actuator the circuit wires stands where the circuit under the floor cannot reach it. |
 | `E_ATTENUATION_LIMIT` | A macro has more stages than its dust carries, or an input's wire runs too weak with nowhere for a buffer repeater. |
@@ -924,7 +948,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air`, which is not written at all. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air` and `minecraft:structure_void`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing
@@ -975,9 +999,9 @@ inside a body, where the phase order merges the members and `W_PHASE_CONFLICT` r
 of one phase that changes a cell an earlier one built ([Compilation Model
 §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). Between bodies it holds only
 in part: two `place` rows of a site whose boxes share a cell, or a walkway that lays a cell inside a
-placement it does not join, are `E_PLACEMENT_OVERLAP`, while the air a walkway's file writes beyond
-its strip, a strip under the eaves of a placement it joins, and two walkways against each other are
-not compared yet ([Sites and placements](#sites-and-placements)). Geometry holds only in part: a
+placement it does not join, are `E_PLACEMENT_OVERLAP`, while a strip under the eaves of a placement
+it joins and two walkways against each other are not compared yet
+([Sites and placements](#sites-and-placements)). Geometry holds only in part: a
 door, window, eave stair, chest, trapdoor, note block, sign, bed, entity, sensor or actuator its own
 line puts outside its struct is not drawn and is reported as `E_INVALID_MEMBER`, and one that only a
 member left unbuilt keeps out as `W_DEFERRED_MEMBER`. version_caps / parity runs only in part,
@@ -1001,14 +1025,41 @@ port reference, an abstract token, the side in the `at=` of a `pressure_plate`, 
 member set by a wall, the anchor in a `beam`'s `at=`, a block id, a block state's property or value,
 and a `--target` version. A block id is measured by its path, the part after `namespace:`, and an
 edit to its namespace counts against the cap as one to its path does; of two ids equally near, the
-one in the namespace the line wrote is named. The note reads ``did you mean `X`?``, with `X` written
-as the line would be (`home1.entry` for a port, `at=front.outside` for a member set by a wall,
-`axis=x` for a state). `E_UNKNOWN_ID` instead names the target's nearest block, or, when another
-target of the edition writes the ID, that target. On a bare word or dotted name,
-`E_UNKNOWN_SLOT_TARGET` names the member form within the cap of it when the value is a slot's and
-one is, and otherwise the value written as a token: `text_dispaly` is answered with `text_display`,
-and `oak_planks` with `@oak_planks`. The nearest keyword, argument key and block, and the nearest
-pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
+one in the namespace the line wrote is named. Under the edition-variant softening of
+[Materials and targets](#materials-and-targets), a `mat_slot=` name is offered only from the slots
+the variant of some edition declares, and of two equally near, one the variant of every edition
+declares is named. The note reads ``did you mean `X`?``, with `X` written as the line would be
+(`home1.entry` for a port, `at=front.outside` for a member set by a wall, `axis=x` for a state). An
+`X` holding a backtick is in double quotes in its place, and one holding a double quote as well is
+fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
+with a space inside each when it starts or ends with a backtick.
+`E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
+writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
+lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
+edition's variant alike, whether or not the build has a variant of it to bind. A slot only a
+`hologram` reads takes a member form, a slot only members of other keywords read, or none, takes a
+material token, and a slot both read takes either. Where the slot takes a token, the finding first
+names what the value most likely meant, read by the built-in packs of both editions whatever the
+target. That is the value as a token, as written or in lower case, when it is a canonical block some
+version of the Java pack writes or an abstract token either pack's catalog maps, so `oak_planks` and
+`Oak_Planks` are answered with `@oak_planks`; else the token Bedrock reads `minecraft:` and the
+value as, as it reads a slot row's block id
+([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)), so `acacia_standing_sign` is answered
+with `@acacia_sign` and `lit_furnace` with `@furnace[lit=true]`. Failing that, where the slot takes
+a member form, it names the form within the cap of the value, so `text_dispaly` is answered with
+`text_display` on a slot a `hologram` reads. Failing that too, where the slot takes a token, it
+names the nearest abstract token within the cap, so `floor.wood.broadleef` is answered with
+`@floor.wood.broadleaf`. So `oak_planks` is answered with no value on a slot only a `hologram`
+reads, and `text_dispaly` with none on a slot only other members read. No canonical block is offered
+by distance, since a word that names none may be another name for a block rather than a typo of one:
+the nearest blocks to `grass` and `wood` are `glass` and `loom`, which would build without a
+finding, a meaning-breaking substitution
+[Materials and Themes §7.2](/spec/materials-themes/#72-canonical-vocabulary) forbids, while an
+abstract token is a choice a theme policy may downgrade anyway. So `stne` and `grass` are answered
+with nothing. Its note lists what the slot takes as the values that would be valid, since a member
+of another keyword whose slot binds a member form is refused, and so is a `hologram` whose slot
+binds a token ([Materials and Themes](/spec/materials-themes/)). The nearest keyword, argument key
+and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
 ([§11.2](#112-machine-readable-payload)); on a state lowering derived, `E_STATE_DOMAIN` carries it
 there alone, since the source has no literal to correct.
 
@@ -1018,14 +1069,27 @@ reference, a token and a block id print no such list.
 
 ### Naming a cell
 
-A finding of block-array lowering that names a cell of the array a `struct` or `place` body lowers
-to writes it as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted
-from the low corner of the `size=` footprint and `y` up from the base plane
+A finding or an error that names a cell of the array a `struct` or `place` body lowers to writes it
+as an `at=` on a line directly in that body would: `x,y,z`, with `x` and `z` counted from the low
+corner of the `size=` footprint and `y` up from the base plane
 ([§5.1.1](/spec/syntax/#511-literals-and-separators)). The largest `overhang=` of the body's roofs
 widens the array by that many cells past each side of the footprint along x and z, and the array
 counts from its widened low corner, so the name takes the overhang off `x` and `z`, and a cell
-outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. The constraint checks
-and `W_EDIT_RIPPLE` both name cells this way.
+outside the footprint has an `x` or `z` below 0 or at least its `W` or `H`. A circuit's layers lie
+under the base plane ([Redstone §14.5](/spec/redstone/#145-place-and-route)), so a cell of the
+circuit has a `y` below 0, the layer right under the base plane `-1`. The constraint checks,
+`W_EDIT_RIPPLE`, place-and-route's findings, and a structure writer's refusal of a sign, block
+entity, entity or `nbt=` compound it cannot write all name cells this way. A writer's refusal of a
+block entity or item frame outside the grid, which only an array built by hand reaches, names its
+position in the array's own coordinates instead.
+
+### Quoting an id
+
+A finding that quotes a member's `id=`, a value that names one, or a string value of a selector
+writes each control, format and whitespace character other than a space in it as its escape, such
+as `\u{202e}` or `\u{a0}`. `id=` accepts a string literal, so an id may hold a character that prints
+as nothing or reorders the text around it, and the escape keeps the finding legible and on one
+line. A `place id=` holding such a character is refused besides, as "Sites and placements" says.
 
 ## 11.2 Machine-readable payload
 
@@ -1115,7 +1179,7 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 | `E_DUPLICATE_SELECTOR` | `{ "kind": "duplicate_selector", "rebound": ["frame"] }`. The binding keys this row takes over from an earlier one, without the trailing `=`. Never empty. |
 | `E_UNKNOWN_KEYWORD` | `{ "kind": "unknown_keyword", "keyword", "suggestion"? }`. The keyword as written, and the nearest one the line's body takes, the one the `did you mean` note names; absent when none is within the threshold. |
 | `E_UNKNOWN_ARGUMENT` | `{ "kind": "unknown_argument", "key", "suggestion"? }`. The key as written, without the trailing `=`, and the nearest key the line takes, the one the note names; absent when none is within the threshold. The span is the argument's value, so the key is the word before the value's `=`. |
-| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "since"?, "until"?, "declared_by"? }`. See below. |
+| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "mapped"?, "since"?, "until"?, "declared_by"? }`. See below. |
 | `E_PARITY_UNSUPPORTED` | `{ "kind": "parity_unsupported", "id", "registry", "declared_by", "reason" }`. The block or entity ID, the target that cannot build it as `"<edition> <version>"`, the edition that has it (`java` or `bedrock`), and the pack's sentence for what it is and why the target's edition has none. |
 | `E_STATE_DOMAIN` | `{ "kind": "state_domain", "id", "key", "value", "registry", "reason", "valid", "origin", "suggestion"?, "valid_at"? }`. See below. |
 | `E_STATE_UNMAPPED` | `{ "kind": "state_unmapped", "id", "states", "registry" }`. The block ID, its `key=value` pairs comma-joined, and the target whose state map has no form for them, as `"<edition> <version>"`. |
@@ -1138,8 +1202,9 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
-the ID, which makes it no typo. A rename is normally past the threshold, and a renamed ID near its
-replacement carries both only when no version of the edition declares it.
+the ID or `mapped` names a block, either of which makes it no typo. A rename is normally past the
+threshold, and a renamed ID near its replacement carries both only when no version of the edition
+declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
@@ -1149,6 +1214,16 @@ a pick from it, in the pack's own order, and is absent when the pack names none.
 more is a block the target split, and picking one of them is the author's choice. The rendered note
 prints the first few and counts the rest; the payload is where the whole set lives. See [Versioning
 and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
+
+`mapped` is the Bedrock state map's word on the same question, with the block's states: each block
+the map pairs with the ID, as a state literal whose ID the target declares, such as
+`minecraft:unlit_redstone_torch[facing=north,lit=false]` for a raw
+`redstone_wall_torch[facing=north,lit=false]` on Bedrock, or `minecraft:redstone_torch[lit=false]`
+and `minecraft:redstone_wall_torch[lit=false]` for a raw `unlit_redstone_torch` on Java. It is
+absent when the map pairs the ID with no block, and for an ID the target's pack lists as a block
+only the other edition has. When it is present, the rendered note names it in place of `aliases`,
+which the payload still carries
+([Versioning and Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
 
 `since` and `until` are the targets of the edition nearest the pinned one that write the ID, as bare
 version labels: `since` the first after it and `until` the last before it. A target writes an ID
@@ -1187,14 +1262,17 @@ holds `2^130`.
 
 **Quick-fixes** in the language server are built from these payloads and from nothing else:
 `primary` and the notes are prose for a person. An `authored` `E_UNKNOWN_ID` offers each of its
-`aliases`, preferred only when it is the only alias, then its `suggestion`, which is not preferred;
-a `catalog` or `builtin` one offers nothing, since the repair is in the pack. `E_UNKNOWN_KEYWORD`
-and `E_UNKNOWN_ARGUMENT` offer their `suggestion`, not preferred. `E_VERSION_CAP` offers lowering
-`floor` to `target` on the floor's line and, alongside it, to a client that says it runs the
-`cairn.setTarget` command, pinning the first of `valid`. That command's arguments are the `edition`
-and the version, and the client pins the version only while it still pins that edition. A fix
-rewrites only the text its payload names, spelled as the line spells it, with or without the
-`minecraft:` namespace, so a finding whose span no longer holds that text offers none.
+`mapped`, which replaces the ID together with any state literal written after it, preferred only
+when it is the only one and its own literal holds every pair the written one does, or, with no
+`mapped`, each of its `aliases`, which replaces the ID alone, preferred only when it is the only
+one, then its `suggestion`, which is not preferred; a `catalog` or `builtin` one offers nothing,
+since the repair is in the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
+`suggestion`, not preferred. `E_VERSION_CAP` offers lowering `floor` to `target` on the floor's line
+and, alongside it, to a client that says it runs the `cairn.setTarget` command, pinning the first of
+`valid`. That command's arguments are the `edition` and the version, and the client pins the version
+only while it still pins that edition. A fix rewrites only the text its payload names, spelled as
+the line spells it, with or without the `minecraft:` namespace, so a finding whose span no longer
+holds that text, or holds the ID with only part of a state literal after it, offers none.
 
 ## 11.3 Error vs warning
 
@@ -1282,8 +1360,9 @@ that span, so a slot every edition's variant refuses is reported whether or not 
 Where some line stands under a guard, resolution's findings are kept by the same rule, each
 edition's branch resolved with no variant pinned, so the edition-variant softening of
 `E_UNRESOLVED_SLOT` ([§11.1](#materials-and-targets)) holds on every line as it does in a source
-with no guard. A check with `--target` lowers once, against the target, so no finding is reported
-twice.
+with no guard. Each branch judges a slot's value by the lines that read it in either branch, so
+`E_UNKNOWN_SLOT_TARGET` answers a row alike in each. A check with `--target` lowers once, against
+the target, so no finding is reported twice.
 
 `E_MISSING_MATERIAL` is an **error** by the first rule above rather than the second: the member is
 dropped from the build and nothing is put in its place, which is implicit dropping and not a

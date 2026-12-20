@@ -113,7 +113,7 @@ impl PortabilityReport {
 }
 
 impl PortabilityCounts {
-    /// Every non-air palette entry counted.
+    /// Every palette entry counted, all but `minecraft:air` and structure voids.
     #[must_use]
     pub fn total(self) -> u32 {
         self.portable
@@ -122,18 +122,27 @@ impl PortabilityCounts {
     }
 }
 
-/// Java's report: as the base edition, every entry its tables declare is portable.
+/// Java's report: as the base edition, every entry its tables declare is portable; an entry they
+/// refute is answered with the Java blocks `bedrock_states`, the Bedrock state maps, write as it.
 #[must_use]
 pub fn portability_for_java(
     ir: &BlockArrayIr,
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
     absent: &AbsentIndex,
+    bedrock_states: Option<&StateMapIndex>,
 ) -> PortabilityReport {
     let mut report = PortabilityReport::default();
-    for entry in non_air_entries(ir) {
+    for entry in counted_states(ir) {
         if absent_from_edition(blocks, entry) {
-            report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
+            let mapped: Vec<BlockState> = bedrock_states
+                .map_or_else(Vec::new, |maps| {
+                    maps.written_as(&entry.id, &entry.properties)
+                })
+                .into_iter()
+                .filter(|block| declares_with_states(blocks, block))
+                .collect();
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
             continue;
         }
         report.count_portable();
@@ -173,7 +182,15 @@ pub fn portability_for_bedrock(
                 .versions()
                 .any(|version| respelled(version).is_some())
         {
-            report.push_unsupported(absent_entry(blocks, aliases, absent, entry));
+            let mapped: Vec<BlockState> = states
+                .into_iter()
+                .filter_map(|maps| {
+                    maps.versions()
+                        .rev()
+                        .find_map(|version| maps.at(version)?.spelled_for(entry))
+                })
+                .collect();
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
             continue;
         }
         let mut written = false;
@@ -254,25 +271,31 @@ fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
 }
 
 /// The entry for a block the tables refute: the pack's reason when the block is the other
-/// edition's, or else the edition-wide aliases and nearest id `E_UNKNOWN_ID` would offer.
+/// edition's, or else the edition-wide aliases, `mapped` blocks of the state map and, with no
+/// `mapped`, the nearest id, as `E_UNKNOWN_ID` would offer them.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
     absent: &AbsentIndex,
     state: &BlockState,
+    mapped: &[BlockState],
 ) -> UnsupportedEntry {
     let reason = match absent.reason_for(&state.id) {
         Some(detail) => UnsupportedReason::NoCounterpart {
             detail: detail.to_owned(),
         },
         None => UnsupportedReason::AbsentFromEdition {
-            suggestion: nearest_namespaced_id(&state.id, blocks.declared_ids()),
+            suggestion: mapped
+                .is_empty()
+                .then(|| nearest_namespaced_id(&state.id, blocks.declared_ids()))
+                .flatten(),
             aliases: aliases
                 .spellings_of(&state.id)
                 .iter()
                 .filter(|spelling| blocks.declared_by_some_version(spelling) == Some(true))
                 .cloned()
                 .collect(),
+            mapped: mapped.iter().map(BlockState::literal).collect(),
         },
     };
     UnsupportedEntry {
@@ -281,7 +304,8 @@ fn absent_entry(
     }
 }
 
-/// One non-air palette entry of a structure, as portability weighs it.
+/// One palette entry of a structure, neither `minecraft:air` nor a structure void, as portability
+/// weighs it.
 struct PaletteEntry<'a> {
     state: &'a BlockState,
     /// The keys the structure's array says the lowering derived for it.
@@ -290,12 +314,14 @@ struct PaletteEntry<'a> {
     raw: bool,
 }
 
-/// Every non-air palette entry across the IR's structures, walkways included.
-fn non_air_entries(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
+/// Every palette entry but `minecraft:air` and structure voids across the IR's structures,
+/// walkways included.
+fn counted_states(ir: &BlockArrayIr) -> impl Iterator<Item = &BlockState> {
     palette_entries(ir).map(|entry| entry.state)
 }
 
-/// Each non-air palette entry across the IR's structures, walkways included.
+/// Each palette entry but `minecraft:air` and structure voids across the IR's structures, walkways
+/// included.
 fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> {
     ir.structures
         .iter()
@@ -318,7 +344,7 @@ fn palette_entries(ir: &BlockArrayIr) -> impl Iterator<Item = PaletteEntry<'_>> 
                     raw: raw.contains(&state),
                 })
         })
-        .filter(|entry| !is_air(entry.state))
+        .filter(|entry| !is_palette_air(entry.state) && !entry.state.is_structure_void())
 }
 
 /// Whether the tables prove no version has this block; a pack without tables proves nothing.
@@ -326,6 +352,24 @@ fn absent_from_edition(blocks: &BlocksIndex, state: &BlockState) -> bool {
     blocks.declared_by_some_version(&state.id) == Some(false)
 }
 
-fn is_air(state: &BlockState) -> bool {
+/// Whether some version declares `block`'s id and, where it records the id's states, takes its.
+fn declares_with_states(blocks: &BlocksIndex, block: &BlockState) -> bool {
+    blocks.versions().any(|version| {
+        blocks
+            .ids_for(version)
+            .is_some_and(|ids| ids.binary_search(&block.id).is_ok())
+            && blocks.states_of(version, &block.id).is_none_or(|states| {
+                block.properties.iter().all(|(key, value)| {
+                    states
+                        .domain(key)
+                        .is_some_and(|held| held.iter().any(|one| one.to_string() == *value))
+                })
+            })
+    })
+}
+
+/// Whether `state` is the air every palette starts with; cave and void air are there only where
+/// the source names them, and an edition may lack them.
+fn is_palette_air(state: &BlockState) -> bool {
     state.id == BlockState::AIR_ID
 }

@@ -9,9 +9,14 @@ use crate::resolve::ScopeResolution;
 
 use crate::block_array::args::{diag_deferred_member_noted, member_or_slot_span};
 use crate::block_array::joins::JoinKind;
-use crate::block_array::material::{StateDomain, UnknownId, is_stand_in, validated_token};
+use crate::block_array::material::{
+    IdReading, StateDomain, UnknownId, is_stand_in, validated_token,
+};
 use crate::block_array::roof::is_stair;
 use crate::block_array::{BlockState, TargetRegistry};
+
+use super::members::StructCtx;
+use super::softened::softened_fallback;
 
 /// A block family a member's material must belong to: one whose blockstates its geometry derives,
 /// or the pressure plates a `pressure_plate` senses through.
@@ -106,17 +111,17 @@ fn is_trapdoor(id: &str) -> bool {
     path == "trapdoor" || path.ends_with("_trapdoor")
 }
 
-/// Whether `id` names a pillar block: one whose `axis` takes `x`, `y` and `z` at the pinned
-/// target, or, where the target cannot say, any block (`spec/blockstate` "Derive by default,
-/// promote on override").
-fn is_pillar(id: &str, registry: Option<&dyn TargetRegistry>) -> bool {
+/// Whether `id`, read as `reading`, names a pillar block: one whose `axis` takes `x`, `y` and `z`
+/// at the pinned target, or, where the target cannot say, any block (`spec/blockstate` "Derive by
+/// default, promote on override").
+fn is_pillar(id: &str, registry: Option<&dyn TargetRegistry>, reading: IdReading) -> bool {
     let Some(registry) = registry else {
         return true;
     };
     ["x", "y", "z"].into_iter().all(|axis| {
         let mut state = BlockState::bare(id);
         state.properties.insert("axis".to_owned(), axis.to_owned());
-        match registry.state_domain(&state) {
+        match reading.domain(&state, registry) {
             StateDomain::Checked(faults) => faults.is_empty(),
             StateDomain::Unpinned | StateDomain::Unrecorded | StateDomain::AnsweredElsewhere => {
                 true
@@ -145,15 +150,20 @@ enum Misfit {
 }
 
 impl Family {
-    /// Why `id` is not a block of this family, or `None` when it is one.
-    fn misfit(self, id: &str, registry: Option<&dyn TargetRegistry>) -> Option<Misfit> {
+    /// Why `id`, read as `reading`, is not a block of this family, or `None` when it is one.
+    fn misfit(
+        self,
+        id: &str,
+        registry: Option<&dyn TargetRegistry>,
+        reading: IdReading,
+    ) -> Option<Misfit> {
         let admitted = match self {
             Self::Stair => is_stair(id),
             Self::Door => is_door(id),
             Self::Chest => is_chest(id, registry),
             Self::Button => is_button(id),
             Self::Trapdoor => is_trapdoor(id),
-            Self::Pillar => is_pillar(id, registry),
+            Self::Pillar => is_pillar(id, registry, reading),
             Self::Sign => return sign_misfit(id, registry),
             Self::Bed => is_bed(id),
             Self::PressurePlate => is_pressure_plate(id),
@@ -257,6 +267,35 @@ pub(super) struct GeometryMemberDescription {
     pub(super) requires: Option<Family>,
 }
 
+/// [`material_id`] for a member of `ctx`'s paint set, which `ctx` records as built from its
+/// default when `fallback` answers.
+///
+/// # Errors
+///
+/// `fallback`'s error, when the member falls back to it.
+pub(super) fn geometry_material_id<E>(
+    member: &Member,
+    ctx: &StructCtx<'_>,
+    resolved: Option<&BlockState>,
+    fallback: impl FnOnce() -> Result<String, E>,
+    shape: &GeometryMemberDescription,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<String, E> {
+    let fallback = || {
+        ctx.built_from_default(member);
+        fallback()
+    };
+    material_id(
+        member,
+        ctx.scope,
+        ctx.registry,
+        resolved,
+        fallback,
+        shape,
+        diagnostics,
+    )
+}
+
 /// The block id a member whose geometry derives its blockstates paints, given its resolved
 /// `mat_slot=` binding; `fallback` answers when the binding is absent or unusable, and when it
 /// names a material outside [`GeometryMemberDescription::requires`] (`E_INCOMPATIBLE_MATERIAL`).
@@ -264,7 +303,7 @@ pub(super) struct GeometryMemberDescription {
 /// # Errors
 ///
 /// `fallback`'s error, when the member falls back to it.
-pub(super) fn geometry_material_id<E>(
+pub(super) fn material_id<E>(
     member: &Member,
     scope: Option<&ScopeResolution>,
     registry: Option<&dyn TargetRegistry>,
@@ -297,36 +336,6 @@ pub(super) fn geometry_material_id<E>(
     Ok(state.id.clone())
 }
 
-/// The `W_DEFERRED_MEMBER` on `member`, named `subject` and built from `fallback`, when only a
-/// sibling variant of its theme binds its slot, or `None` when another finding says why it falls
-/// back: the slot's own, or the scope's `W_NO_THEME_BOUND`.
-pub(super) fn softened_fallback(
-    member: &Member,
-    scope: Option<&ScopeResolution>,
-    subject: &str,
-    fallback: &str,
-) -> Option<Diagnostic> {
-    let scope = scope?;
-    let binding = scope.members.get(&member.span.start)?;
-    let theme = scope.bound_theme.as_deref()?;
-    let softened = member.read_slot().is_some() && binding.slot_value.is_none() && !binding.refused;
-    // Names the theme, so two placements under two themes write two findings.
-    softened.then(|| {
-        diag_deferred_member_noted(
-            member,
-            &format!(
-                "{subject}'s `mat_slot=` did not resolve to a block id under theme `{theme}`; it \
-                 falls back to `{fallback}`",
-            ),
-            &format!(
-                "only a sibling variant of theme `{theme}` binds this slot, and with no \
-                 `--edition` pin it is not judged; bind it in `{theme}` too, or pin the edition \
-                 of the variant that binds it",
-            ),
-        )
-    })
-}
-
 /// The note on a `mat_slot=` binding to `id` whose bracketed states are not applied.
 pub(super) fn bare_binding(id: &str) -> String {
     format!("drop the bracketed states from the slot's binding, so that it binds `{id}` alone")
@@ -347,10 +356,11 @@ pub(super) fn incompatible_material(
     if is_stand_in(state) {
         return None;
     }
-    let misfit = family.misfit(&state.id, registry)?;
     let slot_value = scope
         .and_then(|scope| scope.members.get(&member.span.start))
         .and_then(|binding| binding.slot_value.as_ref());
+    let reading = slot_value.map_or(IdReading::Entry, |binding| IdReading::of(&binding.value));
+    let misfit = family.misfit(&state.id, registry, reading)?;
     Some(diag_incompatible_material(
         member, state, family, &misfit, shape, slot_value,
     ))

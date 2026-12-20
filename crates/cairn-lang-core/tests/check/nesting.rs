@@ -3,9 +3,9 @@
 
 use cairn_lang_core::{Diagnostic, DiagnosticCode, Severity};
 
-use crate::common::{PRELUDE, diagnose, of_code, one_of_code, slice};
+use crate::common::{PRELUDE, checked_and_lowered, diagnose, of_code, one_of_code, slice};
 
-/// The note every finding of the pass ends with.
+/// The note that ends a finding about members dropped from a `struct` or `def` body.
 const NOT_GONE: &str = "these members are not gone: they still take a theme binding, and any \
                         `-> sig.NAME` tail, `logic` line, or binding under `opened_by=`, \
                         `powered_by=`, `lit_by=`, or `fired_by=` still reaches redstone \
@@ -217,6 +217,117 @@ fn a_level_inside_a_level_is_reported_by_check_not_left_to_lowering() {
             "{label}",
         );
     }
+}
+
+/// Lowering skips a `level` among a level's children, so `check` is the only reader of its line.
+#[test]
+fn an_empty_level_inside_a_level_is_reported_at_its_line_whatever_its_y() {
+    for y in ["", " y=2", " y=abc"] {
+        let src = format!(
+            "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
+             walls class=outer mat_slot=wall height=3\n  \
+             level y=1\n    walls class=outer mat_slot=wall height=1\n    level{y}\n"
+        );
+        let found = checked_and_lowered(&src, None);
+        let at: Vec<_> = found.iter().map(|d| (d.code, slice(&src, d))).collect();
+        assert_eq!(
+            at,
+            [(
+                DiagnosticCode::UnsupportedNesting,
+                format!("level{y}").as_str()
+            )],
+            "for `level{y}`",
+        );
+        let d = &found[0];
+        assert_eq!(
+            d.primary,
+            "a `level` inside another `level` does not group members: the line produces no blocks",
+        );
+        assert_eq!(
+            d.notes
+                .iter()
+                .map(|n| (n.span.clone(), n.message.as_str()))
+                .collect::<Vec<_>>(),
+            [(
+                None,
+                "delete the line, or move it out to the enclosing body as a `level y=N` with the \
+                 members it should raise indented under it",
+            )],
+        );
+    }
+}
+
+/// The door of `examples/redstone-door.crn`, with its `logic` and `assert` lines as given.
+fn door(logic: &str, asserts: &str) -> String {
+    format!(
+        "theme entry:\n  slot wall -> @oak_planks\n\nstruct gatehouse size=7x5\n  \
+         floor mat_slot=wall\n  walls class=outer mat_slot=wall height=3\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  door id=front side=front at=center\n  \
+         pressure_plate id=plate at=front.outside offset=3 y=0 -> sig.step\n  \
+         pressure_plate id=inner at=inside.front offset=2 y=1 -> sig.exit\n{logic}  \
+         door[id=front] opened_by=sig.open\n  circuit region=floor void=3\n{asserts}"
+    )
+}
+
+#[test]
+fn a_level_inside_a_level_holding_only_logic_or_asserts_is_not_reported() {
+    const LOGIC: &[&str] = &["logic sig.open = sig.step or sig.exit"];
+    const ASSERTS: &[&str] = &[
+        "assert truth(sig.step, sig.exit -> sig.open) { 00->0; 01->1; 10->1; 11->1 }",
+        "assert latency(sig.step -> sig.open) <= 3",
+    ];
+    let flat = |lines: &[&str]| {
+        lines
+            .iter()
+            .fold(String::new(), |body, line| body + "  " + line + "\n")
+    };
+    let nested = |lines: &[&str]| {
+        let under = "  level y=0\n    level y=1\n".to_owned();
+        lines
+            .iter()
+            .fold(under, |body, line| body + "      " + line + "\n")
+    };
+    for src in [
+        door(&nested(LOGIC), &flat(ASSERTS)),
+        door(&flat(LOGIC), &nested(ASSERTS)),
+    ] {
+        let found: Vec<_> = checked_and_lowered(&src, None)
+            .iter()
+            .map(|d| (d.code, slice(&src, d).to_owned()))
+            .collect();
+        assert_eq!(found, [], "{src}");
+    }
+}
+
+#[test]
+fn an_empty_level_inside_a_level_beside_lines_a_guard_refuses_is_reported_at_its_line() {
+    let src = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
+               walls class=outer mat_slot=wall height=3\n  level y=1\n    \
+               walls class=outer mat_slot=wall height=1\n    level y=2\n      @edition java\n        \
+               walls mat_slot=wall height=1\n";
+    let found: Vec<_> = checked_and_lowered(src, None)
+        .iter()
+        .map(|d| (d.code, slice(src, d), d.primary.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                DiagnosticCode::UnsupportedNesting,
+                "level y=2",
+                "a `level` inside another `level` does not group members: the line produces no \
+                 blocks"
+                    .to_owned(),
+            ),
+            (
+                DiagnosticCode::SemanticInEditionGuard,
+                "walls mat_slot=wall height=1",
+                "a `walls` stands under an `@edition java` guard, which holds only the \
+                 escape-hatch layer: the semantic layer is edition-neutral"
+                    .to_owned(),
+            ),
+        ],
+    );
 }
 
 #[test]

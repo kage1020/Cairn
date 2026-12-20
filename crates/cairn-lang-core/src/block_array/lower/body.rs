@@ -1,6 +1,7 @@
 //! Lowering one `struct` or `place` body: sizing its volume, then painting
 //! its members phase by phase.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
@@ -13,7 +14,7 @@ use crate::prose::and_list;
 use crate::resolve::ScopeResolution;
 
 use crate::block_array::geometry::Declared;
-use crate::block_array::material::TargetRegistry;
+use crate::block_array::material::{IdReading, TargetRegistry, resolve_block_state};
 use crate::block_array::wall_column::WallColumn;
 use crate::block_array::{
     Bbox, BlockArray, Dims, Entity, MAX_STRUCTURE_VOLUME, Palette, PaletteFull, PaletteIndex,
@@ -25,7 +26,7 @@ use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::cell_box::Cell;
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
 use super::connections::derive_connections;
-use super::constraints::{Built, Grid, PlacedEntity, constraint_findings, entity_findings};
+use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
 use super::diag::{VoxelSource, diag_no_theme_bound_generic};
 use super::door::{doors_holding, hang_doors};
 use super::fill::pour_fluids;
@@ -38,6 +39,7 @@ use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
+use super::waterlogged::keep_dry;
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -76,9 +78,6 @@ pub(super) struct LoweredBody {
     pub(super) cut: HashSet<Span>,
     /// Whether the constraint checks judged the body.
     pub(super) judged: bool,
-    /// How many cells the array reaches past each side of the `size=` footprint along x and z, the
-    /// largest roof `overhang=`.
-    pub(super) overhang: u32,
 }
 
 /// Lower one struct or place body into voxels, or `None` after the diagnostic refusing it.
@@ -148,6 +147,7 @@ pub(super) fn lower_body_to_block_array<'a>(
         openings: openings_of(&flattened),
         villagers: villagers_of(&flattened),
         paint_set: flattened.iter().map(|&(_, member)| member).collect(),
+        defaulted: RefCell::default(),
     };
     let (canvas, split_doors, derived) = paint_phases(buckets, &ctx, &mut palette, diagnostics);
     let stand_in = palette.stand_in();
@@ -172,19 +172,14 @@ pub(super) fn lower_body_to_block_array<'a>(
         body.scope_label,
     );
 
-    let mut array = finished_array(dims, palette, voxels, body.source_scope, &derived);
+    let mut array = finished_array(dims, palette, voxels, body.source_scope, overhang, &derived);
     array.block_entities = canvas.block_entities();
-    let grid = Grid {
-        array: &array,
-        overhang,
-    };
-    let placed = kept_entities(&canvas, &flattened, &grid, bodies, raised, diagnostics);
+    let placed = kept_entities(&canvas, &flattened, &array, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     let members = resolved_members(&flattened, &canvas, &array, &placed);
     let built = Built {
         members: &members,
         array: &array,
-        overhang,
     };
     let judged = target_findings(&built, &flattened, &placed, &ctx, raised, diagnostics);
 
@@ -194,23 +189,22 @@ pub(super) fn lower_body_to_block_array<'a>(
         walls: ctx.wall_column,
         cut,
         judged,
-        overhang,
     })
 }
 
 /// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
-/// cells of `grid`, where the body's findings start at `raised`.
+/// cells of `array`, where the body's findings start at `raised`.
 fn kept_entities(
     canvas: &Canvas,
     flattened: &[(u32, &Member)],
-    grid: &Grid<'_>,
+    array: &BlockArray,
     bodies: BodyInputs<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<(u32, Entity)> {
     let mut placed = canvas.entities();
     if bodies.edition == Some(Edition::Bedrock) {
-        refuse_taken_frame_cells(flattened, canvas, grid, &mut placed, raised, diagnostics);
+        refuse_taken_frame_cells(flattened, canvas, array, &mut placed, raised, diagnostics);
     }
     placed
 }
@@ -230,7 +224,13 @@ fn target_findings(
     let Some(registry) = ctx.registry else {
         return false;
     };
-    diagnostics.extend(state_findings(built.members, registry));
+    let defaulted = ctx.defaulted.borrow();
+    diagnostics.extend(state_findings(
+        built.members,
+        ctx.scope,
+        &defaulted,
+        registry,
+    ));
     let refused = flattened.iter().any(|(_, member)| {
         ctx.scope
             .is_some_and(|scope| scope.refuses(member.span.start))
@@ -378,12 +378,14 @@ fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
 }
 
 /// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
-/// `derived` set at its cells.
+/// `derived` set at its cells and `at=0,0,0` naming the footprint corner `overhang` cells in along
+/// x and z.
 fn finished_array(
     dims: Dims,
     palette: Palette,
     voxels: Vec<PaletteIndex>,
     source_scope: String,
+    overhang: u32,
     derived: &HashMap<Cell, Vec<String>>,
 ) -> BlockArray {
     let mut array = BlockArray {
@@ -393,6 +395,7 @@ fn finished_array(
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope,
+        at_origin: (overhang, 0, overhang),
         derived: Vec::new(),
     };
     // After the prune, so dropped entries are not sorted and the grid is renumbered once.
@@ -443,15 +446,31 @@ fn cut_openings(flattened: &[(u32, &Member)], wrote: &[bool]) -> HashSet<Span> {
 /// outside the block's states, or a state its state map has no form for.
 fn state_findings<'a>(
     members: &'a [ResolvedMember],
+    scope: Option<&'a ScopeResolution>,
+    defaulted: &'a HashSet<usize>,
     registry: &'a dyn TargetRegistry,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     members.iter().flat_map(move |member| {
+        let token_id = scope
+            .filter(|_| !defaulted.contains(&member.span.start))
+            .and_then(|scope| scope.members.get(&member.span.start))
+            .and_then(|binding| binding.slot_value.as_ref())
+            .filter(|binding| IdReading::of(&binding.value) == IdReading::Token)
+            .and_then(|binding| resolve_block_state(binding, Some(registry)).ok())
+            .map(|state| state.id);
+        let named_by = match role_of(&member.role) {
+            MemberRole::RawBlock | MemberRole::RawFill => NamedBy::RawMat,
+            _ => NamedBy::Binding,
+        };
         member.resolved_state.iter().flat_map(move |block| {
-            let outside = diag_derived_state_domain(&member.span, &block.state, registry);
-            let named_by = match role_of(&member.role) {
-                MemberRole::RawBlock | MemberRole::RawFill => NamedBy::RawMat,
-                _ => NamedBy::Binding,
+            // A member also lays blocks its binding does not name, such as a hanging sign's wall
+            // sign.
+            let reading = if token_id.as_ref() == Some(&block.state.id) {
+                IdReading::Token
+            } else {
+                IdReading::Entry
             };
+            let outside = diag_derived_state_domain(&member.span, &block.state, registry, reading);
             let unmapped =
                 diag_state_unmapped(member.span.clone(), &block.state, registry, named_by);
             outside.into_iter().chain(unmapped)
@@ -536,8 +555,9 @@ fn resolved_members(
 }
 
 /// Paint one body's members onto a fresh canvas, phase by phase in `spec/compilation` "Phase
-/// evaluation" order, then set the connection states the painted blocks derive; with the `door`
-/// members left holding one of their two cells, and the keys derived at each cell.
+/// evaluation" order, then set the connection states the painted blocks derive and dry what no
+/// water reaches; with the `door` members left holding one of their two cells, and the keys
+/// derived at each cell.
 fn paint_phases(
     buckets: PhaseBuckets<'_>,
     ctx: &StructCtx<'_>,
@@ -592,6 +612,9 @@ fn paint_phases(
     let derived = ctx.registry.map_or_else(HashMap::new, |registry| {
         derive_connections(&mut canvas, palette, registry, &keeps_state)
     });
+    if let Some(registry) = ctx.registry {
+        keep_dry(registry, palette, &mut canvas);
+    }
     let all = doors_holding(&openings.hung, 1, &canvas);
     let later = all
         .iter()

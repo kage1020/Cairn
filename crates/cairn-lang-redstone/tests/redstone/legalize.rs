@@ -298,11 +298,8 @@ fn a_buffer_on_another_net_dust_is_refused_as_a_compiler_bug_naming_where() {
         [(
             "E_ROUTE_CONGESTION",
             "circuit region=floor void=4",
-            format!(
-                "struct=reach: the circuit under this struct has a part at ({}, {}, {}) where none \
-                 fits",
-                at.x, at.y, at.z,
-            ),
+            "struct=reach: the circuit under this struct has a part at 1,-2,3 where none fits"
+                .to_owned(),
             vec![(None, COMPILER_BUG_FIX.to_owned())],
         )],
     );

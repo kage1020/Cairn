@@ -20,7 +20,6 @@ use super::{Refusal, ReportFormat, Reporter};
 use crate::build::circuits::{lay_circuits, raised_by_each, same_place};
 use crate::build::finding::{Finding, Found};
 use crate::build::run_level::palette_entry_name;
-use crate::build::scopes::dropped_scopes;
 use crate::portability::{
     InvalidPalette, PortabilityReport, portability_for_bedrock, portability_for_java,
 };
@@ -255,7 +254,7 @@ fn edition_wide_refusals(
     block_ir: &BlockArrayIr,
     portability: Option<&PortabilityReport>,
 ) -> (Vec<String>, Vec<String>) {
-    let dropped = dropped_scopes(resolution, block_ir);
+    let dropped = block_ir.dropped_scopes(resolution);
     if !dropped.is_empty() {
         out.line(&format!(
             "note: no {} target can build this source: {} produced no voxels, and a partial \
@@ -316,6 +315,7 @@ fn edition_portability(
             pack.blocks(),
             pack.aliases(),
             pack.absent(),
+            builtin_pack(Edition::Bedrock).states(),
         )),
         Edition::Bedrock => portability_for_bedrock(
             block_ir,
@@ -423,15 +423,22 @@ fn unsupported_reason(reason: &UnsupportedReason) -> String {
         UnsupportedReason::AbsentFromEdition {
             suggestion,
             aliases,
+            mapped,
         } => {
             let absent = "no supported version of this edition declares the block";
-            // Aliases first: the pack's own respelling beats any edit-distance guess.
-            match (aliases.as_slice(), suggestion) {
-                ([], None) => absent.to_owned(),
-                ([], Some(suggestion)) => format!("{absent}; {}", did_you_mean(suggestion)),
-                (spellings, _) => format!(
+            // The state map's spelling, with the block's states, beats the alias row naming the
+            // same block, and either beats an edit-distance guess.
+            match (mapped.as_slice(), aliases.as_slice(), suggestion) {
+                ([], [], None) => absent.to_owned(),
+                ([], [], Some(suggestion)) => format!("{absent}; {}", did_you_mean(suggestion)),
+                ([], spellings, _) => format!(
                     "no supported version of this edition declares that id; it spells the \
                      block {}",
+                    candidate_list(spellings),
+                ),
+                (spellings, ..) => format!(
+                    "no supported version of this edition declares that id; it spells the \
+                     block {}, per the Bedrock state map",
                     candidate_list(spellings),
                 ),
             }

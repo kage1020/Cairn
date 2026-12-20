@@ -2,7 +2,7 @@
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    BlockArray, BlockEntityData, BlockState, Dims, PALETTE_CAPACITY, Palette, PaletteIndex,
+    AtCell, BlockArray, BlockEntityData, BlockState, Dims, PALETTE_CAPACITY, Palette, PaletteIndex,
 };
 use cairn_lang_core::resolve::DroppedIntent;
 use cairn_lang_formats::bedrock_state::BedrockStateError;
@@ -16,8 +16,8 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
 use crate::common::{
-    block_palette, comparator_array, default_palette, dropped_shape, note_fields, states_for,
-    structure_compound,
+    block_palette, comparator_array, default_palette, dropped_shape, note_fields,
+    on_a_2x3x4_air_grid, row_with_a_structure_void, states_for, structure_compound,
 };
 
 fn target_1_21_60() -> BedrockTarget {
@@ -51,6 +51,29 @@ fn water_layer(root: &Compound) -> Vec<i32> {
     layer(root, 1)
 }
 
+#[test]
+fn a_structure_void_is_minus_one_in_the_first_layer_and_no_palette_entry() {
+    let (root, notes) = build(&row_with_a_structure_void()).expect("build");
+    assert_eq!(notes, []);
+    let names: Vec<&Tag> = block_palette(&root)
+        .iter()
+        .map(|entry| match entry {
+            Tag::Compound(c) => &c.entries["name"],
+            other => panic!("not a compound: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            &Tag::String("minecraft:air".to_owned()),
+            &Tag::String("minecraft:stone".to_owned()),
+            &Tag::String("minecraft:tnt".to_owned()),
+        ]
+    );
+    assert_eq!(layer(&root, 0), [2, -1, 1, 0]);
+    assert_eq!(water_layer(&root), [-1; 4]);
+}
+
 /// The packed palette `version`: a byte each of major, minor, patch and revision.
 fn block_version(major: i32, minor: i32, patch: i32, revision: i32) -> i32 {
     (major << 24) | (minor << 16) | (patch << 8) | revision
@@ -72,6 +95,7 @@ fn asymmetric_array() -> (BlockArray, PaletteIndex) {
             block_entities: vec![],
             entities: vec![],
             source_scope: "struct::asym".to_owned(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
         planks,
@@ -185,6 +209,7 @@ fn single_stateful_array(state: BlockState) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::stateful".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -486,6 +511,7 @@ fn abstract_palette_entry_fails_loud() {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::abstract".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let err = build(&ba).expect_err("abstract entry");
@@ -514,19 +540,14 @@ fn write_mcstructure_is_uncompressed_little_endian() {
 
 #[test]
 fn a_block_entity_on_no_voxel_of_the_grid_is_refused() {
-    let mut ba = comparator_array("minecraft:powered_comparator");
-    ba.block_entities[0].pos = (1, 2, 1);
+    let mut ba = on_a_2x3x4_air_grid(comparator_array("minecraft:powered_comparator"));
+    ba.block_entities[0].pos = (1, 3, 1);
     let err = build(&ba).expect_err("off the grid");
-    assert!(
-        matches!(
-            &err,
-            BedrockStructureError::BlockEntityOutsideGrid {
-                id,
-                pos: (1, 2, 1),
-                dims: (2, 2, 3),
-            } if id == "minecraft:comparator"
-        ),
-        "unexpected error: {err}"
+    assert_eq!(
+        err.to_string(),
+        "block entity `minecraft:comparator` at (1, 3, 1) lies outside the 2x3x4 grid, so no \
+         block holds it; the grid's cells run from (0, 0, 0) to (1, 2, 3). Fix: move it onto one \
+         of those cells, or widen the grid to hold it"
     );
 }
 
@@ -570,6 +591,7 @@ fn row_of(states: &[BlockState]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::row".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -755,6 +777,7 @@ fn capacity_blocks_then<const N: usize>(rest: [BlockState; N]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::capacity_blocks".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -916,20 +939,27 @@ fn a_block_entity_is_written_in_block_position_data_under_its_voxels_index() {
 }
 
 #[test]
-fn a_block_entity_without_a_bedrock_form_is_refused() {
-    let mut array = comparator_array("minecraft:powered_comparator");
-    array.block_entities[0].data = BlockEntityData::Fields {
-        id: "minecraft:chest".to_owned(),
-        fields: IndexMap::new(),
-    };
-    match build(&array) {
-        Err(BedrockStructureError::UnmappedBlockEntity { id, pos, known }) => {
-            assert_eq!(
-                (id.as_str(), pos, known.as_str()),
-                ("minecraft:chest", (1, 1, 1), "minecraft:comparator")
-            );
+fn a_block_entity_without_a_bedrock_form_is_refused_at_the_cell_at_names() {
+    for (origin, cell) in [
+        ((0, 0, 0), AtCell { x: 1, y: 1, z: 1 }),
+        ((1, 2, 1), AtCell { x: 0, y: -1, z: 0 }),
+    ] {
+        let mut array = comparator_array("minecraft:powered_comparator");
+        array.at_origin = origin;
+        array.block_entities[0].data = BlockEntityData::Fields {
+            id: "minecraft:chest".to_owned(),
+            fields: IndexMap::new(),
+        };
+        match build(&array) {
+            Err(BedrockStructureError::UnmappedBlockEntity { id, at, known }) => {
+                assert_eq!(
+                    (id.as_str(), at, known.as_str()),
+                    ("minecraft:chest", cell, "minecraft:comparator"),
+                    "{origin:?}",
+                );
+            }
+            other => panic!("expected UnmappedBlockEntity from {origin:?}, got {other:?}"),
         }
-        other => panic!("expected UnmappedBlockEntity, got {other:?}"),
     }
 }
 

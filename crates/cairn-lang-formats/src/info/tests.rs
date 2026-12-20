@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use cairn_lang_core::lock::{
     HashHex, LOCK_SCHEMA_VERSION, LockInputs, LockTarget, Lockfile, hash_source,
 };
+use cairn_lang_core::resolve::{UnsupportedEntry, UnsupportedReason};
 use cairn_lang_core::{CAIRN_VERSION, Edition, UnknownEdition};
 use serde_json::json;
 
@@ -496,6 +497,38 @@ fn a_lock_path_the_file_system_cannot_answer_for_names_no_compile() {
                  from {file}, the source ({error}); check that {looped} can be read, or give \
                  `--lock` a `.lock` path elsewhere"
             ),
+        ],
+    );
+}
+
+#[test]
+fn a_raw_bedrock_id_built_for_java_is_reported_with_the_java_blocks_the_state_map_writes_as_it() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:unlit_redstone_torch at=1,0,1\n";
+    let (result, sent) = run(source, ReportFormat::Text);
+    let document = result.expect("info reports on the source");
+    let java = &document.axes.edition_portability[0];
+    assert_eq!(java.edition, Edition::Java);
+    assert_eq!(
+        java.unsupported_entries,
+        [UnsupportedEntry {
+            id: "minecraft:unlit_redstone_torch".to_owned(),
+            reason: UnsupportedReason::AbsentFromEdition {
+                suggestion: None,
+                aliases: Vec::new(),
+                mapped: vec![
+                    "minecraft:redstone_torch[lit=false]".to_owned(),
+                    "minecraft:redstone_wall_torch[lit=false]".to_owned(),
+                ],
+            },
+        }],
+    );
+    assert_eq!(
+        sent[..2],
+        [
+            "note: what `unsupported: 1` counts on java:",
+            "  note: `minecraft:unlit_redstone_torch` — no supported version of this edition \
+             declares that id; it spells the block `minecraft:redstone_torch[lit=false]`, \
+             `minecraft:redstone_wall_torch[lit=false]`, per the Bedrock state map",
         ],
     );
 }

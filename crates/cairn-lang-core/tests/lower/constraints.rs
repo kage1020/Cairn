@@ -3,8 +3,8 @@
 //! (`spec/lint` "Constraint checks").
 
 use cairn_lang_core::block_array::{
-    BlockArrayIr, BlockIdSet, BlockState, Constraint, Face, StateDomain, Support, TargetRegistry,
-    Vertical, lower_to_block_array,
+    BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents, Face, StateDomain, Support,
+    TargetRegistry, Vertical, lower_to_block_array,
 };
 use cairn_lang_core::resolve::resolve;
 use cairn_lang_core::{DiagnosticCode, Edition, lower, parse};
@@ -13,7 +13,8 @@ use crate::common::{bin, findings, lowered_with};
 
 /// A target whose catalog constrains levers, torches, lanterns and sand, and whose cobblestone,
 /// stone and roof faces are whole, a glass pane a post, a bottom slab whole below and a bottom
-/// stair facing north whole below and behind; it cannot say what `mystery` is.
+/// stair facing north whole below and behind; it builds a `sea_pickle` that leaves `waterlogged`
+/// out waterlogged, and cannot say what `mystery` is.
 pub(crate) struct Catalog;
 
 impl Catalog {
@@ -101,6 +102,10 @@ impl TargetRegistry for Catalog {
 
     fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
         Self::whole(state, face)
+    }
+
+    fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
+        Some(state.id == "minecraft:sea_pickle" && !state.properties.contains_key("waterlogged"))
     }
 }
 
@@ -274,14 +279,87 @@ fn sand_over_air_or_water_falls_and_sand_on_the_floor_stays() {
 }
 
 #[test]
+fn each_canonical_id_holds_what_its_block_is() {
+    let ids = [
+        "minecraft:air",
+        "minecraft:cave_air",
+        "minecraft:void_air",
+        "minecraft:water",
+        "minecraft:lava",
+        "minecraft:stone",
+    ];
+    assert_eq!(
+        ids.map(Contents::of_id),
+        [
+            Contents::Air,
+            Contents::Air,
+            Contents::Air,
+            Contents::Water,
+            Contents::Lava,
+            Contents::Block,
+        ],
+    );
+}
+
+/// [`Catalog`] at a target whose registry says nothing of air.
+struct SilentOnAir;
+
+impl TargetRegistry for SilentOnAir {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        Catalog.lookup(token)
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Catalog.known_tokens()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Catalog.block_ids()
+    }
+
+    fn state_domain(&self, state: &BlockState) -> StateDomain {
+        Catalog.state_domain(state)
+    }
+
+    fn constraint(&self, state: &BlockState) -> Option<Constraint> {
+        Catalog.constraint(state)
+    }
+
+    fn holds(&self, state: &BlockState, host: &BlockState) -> Option<bool> {
+        Catalog.holds(state, host)
+    }
+
+    fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
+        Catalog.keeps_water(state, face)
+    }
+
+    fn contents(&self, state: &BlockState) -> Option<Contents> {
+        Catalog
+            .contents(state)
+            .filter(|&contents| contents != Contents::Air)
+    }
+}
+
+#[test]
 fn air_of_every_kind_reads_as_air_in_every_check() {
+    every_air_reads_as_air(&Catalog);
+}
+
+#[test]
+fn air_of_every_kind_reads_as_air_where_the_registry_says_nothing_of_air() {
+    every_air_reads_as_air(&SilentOnAir);
+}
+
+/// Asserts that `registry`'s checks read cave air under a torch, void air under sand and cave air
+/// beside water as air.
+fn every_air_reads_as_air(registry: &dyn TargetRegistry) {
     let source = floored(
         "raw_block mat=minecraft:cave_air at=1,1,1\n  \
          raw_block mat=minecraft:torch at=1,2,1\n  \
          raw_block mat=minecraft:void_air at=2,1,2\n  \
          raw_block mat=minecraft:sand at=2,2,2",
     );
-    let out = lowered_with(&source, &Catalog);
+    let out = lowered_with(&source, registry);
     assert_eq!(
         findings(&source, &out),
         [
@@ -305,7 +383,7 @@ fn air_of_every_kind_reads_as_air_in_every_check() {
          raw_block mat=minecraft:cave_air at=2,1,1\n  \
          fill fluid=water from=1,1,1 to=1,1,1",
     );
-    let out = lowered_with(&spill, &Catalog);
+    let out = lowered_with(&spill, registry);
     assert_eq!(
         findings(&spill, &out),
         [(
@@ -374,6 +452,24 @@ fn a_waterlogged_block_spills_through_the_faces_that_are_not_whole() {
             vec![SPILL_VALID, SPILL_FIX],
         )],
     );
+}
+
+#[test]
+fn a_raw_block_built_waterlogged_by_default_spills_unless_it_writes_waterlogged_false() {
+    let source = floored("raw_block mat=minecraft:sea_pickle at=2,1,1");
+    let out = lowered_with(&source, &Catalog);
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::WaterSpill,
+            "raw_block mat=minecraft:sea_pickle at=2,1,1",
+            "`raw_block` holds water that flows into 3 cells of air: the first, at 3,1,1, from \
+             `minecraft:sea_pickle` at 2,1,1",
+            vec![SPILL_VALID, SPILL_FIX],
+        )],
+    );
+    let dry = floored("raw_block mat=minecraft:sea_pickle[waterlogged=false] at=2,1,1");
+    assert_eq!(findings(&dry, &lowered_with(&dry, &Catalog)), []);
 }
 
 #[test]
@@ -885,5 +981,27 @@ fn a_strip_at_the_edge_of_i32_is_judged_in_world_cells_past_it() {
             ),
         ],
         "the strip's cell at x=2147483647 spills east into the cell past `i32`",
+    );
+}
+
+#[test]
+fn a_strip_spills_water_into_the_cells_of_its_box_it_does_not_lay() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
+         def hut size=3x3:\n  walls mat_slot=wall height=3\n  \
+         door id=front side=front at=center\n  door id=left side=left at=center\n\n\
+         site s:\n  place id=a use=hut theme=t at=origin\n  \
+         place id=b use=hut theme=t east_of=a gap=6\n  \
+         place id=c use=hut theme=t north_of=b gap=6\n  \
+         connect a.front to c.left path=@water\n";
+    assert_eq!(
+        findings(source, &lowered_with(source, &Catalog)),
+        [(
+            DiagnosticCode::WaterSpill,
+            "connect a.front to c.left path=@water",
+            "`connect` holds water that flows into 39 cells of air: the first, at 8,0,-9, from \
+             `minecraft:water` at 8,0,-8",
+            vec![SPILL_VALID, SPILL_FIX],
+        )],
+        "the L's 17 neighbours inside its box are as empty as its 22 outside it",
     );
 }

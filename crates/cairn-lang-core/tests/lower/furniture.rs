@@ -573,11 +573,7 @@ fn a_library_slot_bound_to_no_token_is_refused_by_the_theme_row_alone() {
             DiagnosticCode::UnknownSlotTarget,
             "text_dsplay",
             "slot `chair_seat` in theme `t` does not bind to a canonical or abstract material token",
-            &[
-                "did you mean `text_display`?",
-                "expected a `@canonical_block` or `@abstract.material` value, or the member form \
-                 `text_display` or `sign`, which a `hologram` is built as",
-            ],
+            &["expected a `@canonical_block` or `@abstract.material` value"],
         ),
     );
 }

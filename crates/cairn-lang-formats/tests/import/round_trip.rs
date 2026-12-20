@@ -4,12 +4,10 @@
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockArray, BlockState, Dims};
-use cairn_lang_core::transliterate::{CHUNK_FOOTPRINT, WrittenBody};
+use cairn_lang_core::transliterate::WrittenBody;
 use cairn_lang_core::voxel_diff::{Metrics, compare};
-use cairn_lang_formats::bedrock_structure::{
-    frames_as_blocks, prepare_mcstructure, read_mcstructure,
-};
-use cairn_lang_formats::import::{ImportFormat, LossKind, RawImport, import_raw};
+use cairn_lang_formats::bedrock_structure::{prepare_mcstructure, read_back, read_mcstructure};
+use cairn_lang_formats::import::{ImportFormat, LossKind, RawImport, SemanticLoss, import_raw};
 use cairn_lang_formats::java_structure::{prepare_structure, read_structure};
 use cairn_lang_formats::litematic::{litematic_files, prepare_litematic, read_litematic};
 use cairn_lang_formats::registry::builtin_pack;
@@ -152,18 +150,11 @@ fn rebuilt<'a>(
     body.chunks
         .iter()
         .map(|chunk| {
-            let (i, j) = chunk
-                .rsplit_once("_z")
-                .and_then(|(rest, j)| {
-                    let (_, i) = rest.rsplit_once("_x")?;
-                    Some((i.parse::<u32>().ok()?, j.parse::<u32>().ok()?))
-                })
-                .expect("a chunk named `<body>_x<i>_z<j>`");
             let key = format!("site::{}::{chunk}", body.name);
-            (
-                &ir.structures[&key],
-                (i * CHUNK_FOOTPRINT, 0, j * CHUNK_FOOTPRINT),
-            )
+            let at =
+                |axis: i32| u32::try_from(axis).expect("a chunk stands past the site's corner");
+            let (x, y, z) = ir.placements[&key].origin;
+            (&ir.structures[&key], (at(x), at(y), at(z)))
         })
         .collect()
 }
@@ -214,6 +205,27 @@ fn states(array: &BlockArray) -> Vec<BlockState> {
         .iter()
         .map(|slot| array.palette.entries[usize::from(slot.0)].clone())
         .collect()
+}
+
+/// `array`'s cells as an import of it in `format` builds them: a `.nbt` leaves a structure void
+/// out, so its import writes air there, while a `.litematic` and a `.schem` keep the block.
+fn imported_states(array: &BlockArray, format: ImportFormat) -> Vec<BlockState> {
+    states(array)
+        .into_iter()
+        .map(|state| {
+            if format == ImportFormat::Nbt && state.is_structure_void() {
+                BlockState::air()
+            } else {
+                state
+            }
+        })
+        .collect()
+}
+
+/// `cell` as an import builds it: a structure void, `-1` in the first layer, as air.
+fn void_as_air((block, liquid): BedrockCell) -> BedrockCell {
+    let block = block.or_else(|| Some((BlockState::AIR_ID.to_owned(), Compound::new())));
+    (block, liquid)
 }
 
 /// The import of `file`, failing with its name.
@@ -314,7 +326,10 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                     .collect();
                                 assert_eq!(
                                     assembled(array.dims, &parts),
-                                    states(array).into_iter().map(Some).collect::<Vec<_>>(),
+                                    imported_states(array, format)
+                                        .into_iter()
+                                        .map(Some)
+                                        .collect::<Vec<_>>(),
                                     "{label}: `{}`",
                                     body.name
                                 );
@@ -338,7 +353,7 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                         .collect::<Vec<_>>(),
                                     bedrock_cells(&read(array).volume)
                                         .into_iter()
-                                        .map(|cell| Some(frame_by_id(cell)))
+                                        .map(|cell| Some(frame_by_id(void_as_air(cell))))
                                         .collect::<Vec<_>>(),
                                     "{label}: `{}`",
                                     body.name
@@ -396,7 +411,10 @@ fn every_structure_file_an_example_writes_agrees_at_every_cell_with_its_import_a
                         held.structures
                             .retain(|scope, _| file.scopes.contains(&scope.as_str()));
                         if edition == Edition::Bedrock {
-                            held = frames_as_blocks(&held);
+                            let target = builtin_pack(edition)
+                                .resolve_bedrock_target(&version)
+                                .expect("a shipped target");
+                            held = read_back(&held, &target).block_ir;
                         }
                         let comparison =
                             compare(import.decoded.compared_bodies().as_bodies(), &held);
@@ -449,4 +467,47 @@ fn a_site_written_as_one_litematic_compares_with_the_site_as_one_body_named_afte
             residual_ratio: 0.0,
         }
     );
+}
+
+/// `l-walkway.crn` with its placements 50 apart, so its walkway's box is wider and deeper than a
+/// chunk and the chunk off the L holds structure voids alone.
+#[test]
+fn a_walkway_chunk_of_structure_voids_alone_is_left_out_of_its_import_and_reported_lost() {
+    let source = std::fs::read_to_string(examples_dir().join("l-walkway.crn"))
+        .expect("the example reads")
+        .replace("gap=10", "gap=50");
+    let version = latest(Edition::Java);
+    let ir = compile_source(&source, Edition::Java, version).expect("the source compiles");
+    let walkway = "duo_walkway_home1_entry_home3_side_entry";
+    for format in [ImportFormat::Litematic, ImportFormat::Schem] {
+        let files = written(&ir, format, version);
+        let file = files
+            .iter()
+            .find(|file| {
+                file.scopes
+                    .iter()
+                    .any(|scope| scope.starts_with("walkway::"))
+            })
+            .expect("a file holds the walkway");
+        let left_out: Vec<SemanticLoss> = imported(file, format)
+            .decoded
+            .losses
+            .into_iter()
+            .filter(|loss| loss.kind == LossKind::AirOnly)
+            .collect();
+        assert_eq!(
+            left_out,
+            [SemanticLoss {
+                unit: Some(walkway.to_owned()),
+                kind: LossKind::AirOnly,
+                what: format!(
+                    "its chunk `{walkway}_x0_z0` holds no block other than `minecraft:air` and \
+                     `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                     build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each \
+                     other chunk where it stands"
+                ),
+            }],
+            "{format:?}"
+        );
+    }
 }

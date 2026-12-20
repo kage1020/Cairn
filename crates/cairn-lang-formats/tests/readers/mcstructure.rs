@@ -12,7 +12,9 @@ use cairn_lang_formats::volume::StoredBlockEntity;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{CompoundStream, NbtReadError, stream_bedrock_uncompressed};
 
-use crate::common::{comparator_array, examples, latest, lower_example, states_for};
+use crate::common::{
+    comparator_array, examples, latest, lower_example, states_for, stream_storing_twice,
+};
 
 fn target(version: &str) -> BedrockTarget {
     resolve_bedrock_target(version).expect("a targetable version")
@@ -137,22 +139,26 @@ fn every_shipped_example_reads_back_as_the_bedrock_blocks_its_arrays_translate_t
             let (root, _) =
                 build_mcstructure_tag(array, &target, &states).expect("the array writes");
             let read = read_mcstructure(bytes(&root).as_slice()).expect("the file reads back");
-            let read_blocks: Vec<(String, Compound)> = read
+            let read_blocks: Vec<Option<(String, Compound)>> = read
                 .volume
                 .blocks()
                 .iter()
                 .map(|slot| {
-                    let block = &read.volume.palette()[usize::from(slot.expect("no void").0)];
-                    (block.name.clone(), block.states.clone())
+                    slot.map(|slot| {
+                        let block = &read.volume.palette()[usize::from(slot.0)];
+                        (block.name.clone(), block.states.clone())
+                    })
                 })
                 .collect();
-            let mut translated: Vec<(String, Compound)> = array
+            let mut translated: Vec<Option<(String, Compound)>> = array
                 .voxels
                 .iter()
                 .map(|slot| {
                     let state = &array.palette.entries[usize::from(slot.0)];
-                    let form = translate_states(&states, state, &[]).expect("the state maps");
-                    (form.id, form.states)
+                    (!state.is_structure_void()).then(|| {
+                        let form = translate_states(&states, state, &[]).expect("the state maps");
+                        (form.id, form.states)
+                    })
                 })
                 .collect();
             // Bedrock builds an item frame as a block in the frame's cell, which no voxel holds.
@@ -164,7 +170,8 @@ fn every_shipped_example_reads_back_as_the_bedrock_blocks_its_arrays_translate_t
                 };
                 let (x, y, z) = entity.block_pos;
                 let at = array.dims.index(x, y, z).expect("a cell of the array");
-                translated[at] = (frame.to_owned(), read_blocks[at].1.clone());
+                let states = read_blocks[at].as_ref().map(|(_, states)| states.clone());
+                translated[at] = Some((frame.to_owned(), states.expect("a frame's block")));
             }
             assert_eq!(read_blocks, translated, "{name}");
         }
@@ -392,7 +399,9 @@ fn one_stone_storing_position_data(entries: &[(&str, Tag)]) -> Vec<u8> {
     let stone = one_stone();
     let with_entries = |default: &Compound, stream: &mut CompoundStream<'_, Vec<u8>>| {
         for (name, tag) in &default.entries {
-            stream.tag(name, tag)?;
+            if name != "block_position_data" {
+                stream.tag(name, tag)?;
+            }
         }
         stream.compound("block_position_data", |data| {
             entries
@@ -473,6 +482,85 @@ fn a_position_key_stored_twice_is_refused() {
             "`structure.palette.default.block_position_data.0` is stored twice, where a compound \
              holds each name once"
         );
+    }
+}
+
+#[test]
+fn a_field_stored_twice_is_refused_by_its_path() {
+    let root = one_stone();
+    let storing_twice = |again: &str| {
+        let mut bytes = Vec::new();
+        stream_bedrock_uncompressed(&mut bytes, "", |stream| {
+            stream_storing_twice(stream, &root, "", again)
+        })
+        .expect("the root writes");
+        bytes
+    };
+    read_mcstructure(storing_twice("").as_slice()).expect("each field stored once reads");
+    let paths = [
+        "format_version",
+        "size",
+        "structure",
+        "structure.block_indices",
+        "structure.entities",
+        "structure.palette",
+        "structure.palette.default",
+        "structure.palette.default.block_palette",
+        "structure.palette.default.block_position_data",
+        "structure_world_origin",
+    ];
+    let refused: Vec<String> = paths
+        .iter()
+        .map(
+            |again| match read_mcstructure(storing_twice(again).as_slice()) {
+                Err(McStructureReadError::StoredTwice { path }) => path,
+                other => format!("not refused as stored twice: {other:?}"),
+            },
+        )
+        .collect();
+    assert_eq!(refused, paths);
+}
+
+/// The game keeps the last of two `default`s, whichever type comes first.
+#[test]
+fn a_default_palette_stored_again_as_another_type_is_refused() {
+    let mut root = one_stone();
+    let default = Tag::Compound(default_mut(&mut root).clone());
+    let scalar = Tag::Int(0);
+    for (first, second) in [(&default, &scalar), (&scalar, &default)] {
+        let mut bytes = Vec::new();
+        stream_bedrock_uncompressed(&mut bytes, "", |stream| {
+            for (name, tag) in &root.entries {
+                let Tag::Compound(structure) = tag else {
+                    stream.tag(name, tag)?;
+                    continue;
+                };
+                stream.compound(name, |stream| {
+                    for (name, tag) in &structure.entries {
+                        if name == "palette" {
+                            stream.compound(name, |palette| {
+                                palette.tag("default", first)?;
+                                palette.tag("default", second)
+                            })?;
+                        } else {
+                            stream.tag(name, tag)?;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+        .expect("the root writes");
+        match read_mcstructure(bytes.as_slice()) {
+            Err(McStructureReadError::StoredTwice { path }) => {
+                assert_eq!(
+                    path, "structure.palette.default",
+                    "{first:?} then {second:?}"
+                );
+            }
+            other => panic!("{first:?} then {second:?} is not refused: {other:?}"),
+        }
     }
 }
 

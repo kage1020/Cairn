@@ -1,6 +1,7 @@
-use cairn_lang_core::{lower, parse};
+use cairn_lang_core::{DiagnosticCode, lower, parse};
 
 use super::super::circuits::synthesized;
+use super::super::fixtures::DISPENSER;
 
 use super::*;
 
@@ -10,15 +11,6 @@ const MISSPELT: &str = "theme t:\n  slot f -> @oak_planks\n\nstruct s size=12x10
                         pressure_plate id=p at=inside.front offset=2 y=0 -> sig.step\n  \
                         lamp id=l at=inside.back offset=2 y=0 lit_by=sig.open\n  \
                         logic sig.open = sig.step and sig.stpe\n";
-
-/// A dispenser Java refuses because its lever powers only the cell above it, and Bedrock for the
-/// lever no route reaches.
-const DISPENSER: &str = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=7x5\n  \
-                         floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
-                         roof kind=flat mat_slot=wall overhang=1\n  \
-                         dispenser id=p at=inside.back offset=2 y=1 fired_by=sig.p\n  \
-                         lever id=sw at=inside.back offset=2 y=3 -> sig.a\n  \
-                         logic sig.p = not sig.a\n  circuit region=floor void=4\n";
 
 /// Each finding [`check_source`] reports on `source` with no target, as its code and the line its
 /// span starts on.
@@ -241,14 +233,71 @@ fn an_unplaced_def_whose_void_reserves_nothing_gets_the_same_reason_and_fix() {
                 ],
             ),
             (
-                "E_NO_CIRCUIT_REGION",
+                "E_INVALID_MEMBER",
                 "circuit region=floor void=3.5",
-                "this `circuit` line reserves no room for the scope's redstone cells or \
-                 actuators: its `void=` must be a whole number from 1 to 4294967295, the layers \
-                 it reserves under the base plane, not decimal `3.5`"
+                "this `circuit` line reserves nothing: its `void=` must be a whole number from 1 \
+                 to 4294967295, the layers it reserves under the base plane, not decimal `3.5`"
                     .to_owned(),
                 vec![VOID_FIX.to_owned()],
             ),
         ],
     );
+}
+
+#[test]
+fn a_word_bound_where_a_token_belongs_is_answered_from_both_editions_built_in_packs() {
+    const EXPECTED: &str = "expected a `@canonical_block` or `@abstract.material` value";
+    let slots = [
+        ("Oak_Planks", Some("@oak_planks")),
+        ("acacia_standing_sign", Some("@acacia_sign")),
+        ("grass_path", Some("@dirt_path")),
+        ("melon_block", Some("@melon")),
+        ("lit_furnace", Some("@furnace[lit=true]")),
+        ("border_block", Some("@border_block")),
+        ("deny", Some("@deny")),
+        ("skull", Some("@skull")),
+        ("bed.blu", Some("@bed.blue")),
+        ("stne", None),
+        ("wood", None),
+        ("grass", None),
+    ];
+    let rows: String = slots
+        .iter()
+        .enumerate()
+        .map(|(i, (value, _))| format!("  slot s{i} -> {value}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let source = format!(
+        "theme t:\n  slot w -> @stone\n{rows}  walls[class=outer] -> trim=qwrtz\n\nstruct s \
+         size=4x4\n  walls class=outer mat_slot=w height=3\n"
+    );
+    let module = parse(&source).expect("the source parses");
+    let meant = |meant: Option<&str>, expected: &str| -> Vec<String> {
+        meant
+            .map(|token| format!("did you mean `{token}`?"))
+            .into_iter()
+            .chain([expected.to_owned()])
+            .collect()
+    };
+    let mut expected: Vec<(&str, Vec<String>)> = slots
+        .iter()
+        .map(|(value, token)| (*value, meant(*token, EXPECTED)))
+        .collect();
+    expected.push(("qwrtz", meant(None, EXPECTED)));
+    for edition in [None, Some(Edition::Java), Some(Edition::Bedrock)] {
+        let raised = |edition| format!("raised for `--edition {edition}`");
+        let checked = check_source(&module, edition, None, CircuitStage::Synthesized, &raised);
+        let found: Vec<(&str, Vec<String>)> = checked
+            .findings
+            .iter()
+            .map(|found| match found {
+                Found::Core(d) if d.code == DiagnosticCode::UnknownSlotTarget => (
+                    &source[d.span.clone()],
+                    d.notes.iter().map(|note| note.message.clone()).collect(),
+                ),
+                other => panic!("only slot targets are refused, not {other:?}"),
+            })
+            .collect();
+        assert_eq!(found, expected, "{edition:?}");
+    }
 }

@@ -1220,13 +1220,43 @@ fn another_versions_map_is_named_only_where_it_has_a_form_for_the_whole_state() 
 }
 
 #[test]
-fn a_value_only_another_block_written_under_the_id_holds_is_unmapped() {
+fn a_value_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
     assert_eq!(
         resolve("1.0", "minecraft:lamp", &[("lit", "true")]),
         Err(unmapped(
             "its state map there reads these states as the Java block `minecraft:lamp`, which has \
-             no `lit=true`: only another Java block written as `minecraft:lamp` holds it"
+             no `lit=true`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has it"
         )),
+    );
+}
+
+#[test]
+fn a_property_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
+    for pairs in [
+        [("powered", "false"), ("facing", "north")],
+        [("facing", "north"), ("powered", "false")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(unmapped(
+                "its state map there reads these states as the Java block `minecraft:lamp`, which \
+                 has no `facing`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has \
+                 it"
+            )),
+            "{pairs:?}",
+        );
+    }
+    assert_eq!(
+        resolve(
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "south")]
+        ),
+        Err(StateRefusal::UnknownProperty {
+            key: "facing".to_owned(),
+            valid: names(&["lit", "powered"]),
+        }),
+        "no Java block written as `minecraft:lamp` holds `facing=south`",
     );
 }
 
@@ -1260,6 +1290,73 @@ fn a_value_outside_the_blocks_states_is_refused_as_one_wherever_it_stands() {
             "{pairs:?}",
         );
     }
+}
+
+#[test]
+fn a_pair_no_block_written_under_the_id_holds_is_refused_before_one_another_block_holds() {
+    for pairs in [
+        [("facing", "north"), ("bogus", "1")],
+        [("bogus", "1"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownProperty {
+                key: "bogus".to_owned(),
+                valid: names(&["lit", "powered"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+    for pairs in [
+        [("facing", "north"), ("powered", "true")],
+        [("powered", "true"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "powered".to_owned(),
+                value: "true".to_owned(),
+                valid: names(&["false"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+}
+
+#[test]
+fn every_other_block_holding_the_property_is_named_whatever_value_it_holds_it_at() {
+    let mut catalog = states();
+    catalog["families"]
+        .as_array_mut()
+        .expect("the fixture lists families")
+        .push(json!({
+            "mc_versions": both(), "ids": ["lamp=ceiling_lamp"],
+            "java": { "facing": ["south"], "lit": ["true"] },
+            "defaults": { "facing": "south", "lit": "true" },
+            "states": { "lit_bit": { "value": true }, "facing_direction": { "value": 0 } }
+        }));
+    let index = load(catalog, sensitivity()).expect("the catalog loads");
+    assert_eq!(
+        resolve_in(
+            &index,
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "north")]
+        ),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `facing`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
+    assert_eq!(
+        resolve_in(&index, "1.0", "minecraft:lamp", &[("lit", "true")]),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `lit=true`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
 }
 
 #[test]
@@ -1371,5 +1468,53 @@ fn a_bedrock_spelling_of_several_java_blocks_is_read_as_each() {
     assert_eq!(
         canonical("minecraft:standing_sign", &[]),
         [sign("oak_sign"), sign("spruce_sign")]
+    );
+}
+
+/// The fixture with the unlit redstone wall torch mapped at 1.1 alone.
+fn wall_torch_unlit_from_1_1() -> StateMapIndex {
+    let unlit_wall = "/families/23";
+    let catalog = states();
+    assert_eq!(
+        catalog.pointer(&format!("{unlit_wall}/ids")),
+        Some(&json!(["unlit_redstone_torch=redstone_wall_torch"])),
+    );
+    load(
+        with(
+            catalog,
+            &format!("{unlit_wall}/mc_versions"),
+            json!(["1.1"]),
+        ),
+        sensitivity(),
+    )
+    .expect("the fixture loads")
+}
+
+#[test]
+fn a_bedrock_id_is_written_as_only_the_java_blocks_some_version_has_take_the_states() {
+    let block = |id: &str, pairs: &[(&str, &str)]| BlockState {
+        id: id.to_owned(),
+        properties: state_of(pairs),
+    };
+    let index = wall_torch_unlit_from_1_1();
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("facing", "north")])
+        ),
+        [block(
+            "minecraft:redstone_wall_torch",
+            &[("facing", "north"), ("lit", "false")],
+        )],
+    );
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("torch_facing_direction", "north")]),
+        ),
+        [
+            block("minecraft:redstone_torch", &[("lit", "false")]),
+            block("minecraft:redstone_wall_torch", &[("lit", "false")]),
+        ],
     );
 }

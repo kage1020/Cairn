@@ -98,6 +98,22 @@ struct reach size=40x6
   circuit region=floor void=4
 ";
 
+/// A lamp at the back of a `size` floor lit through `logic` from levers `sig.a` and `sig.b` at
+/// the front and `sig.s` at the left, `asserts` after the region.
+pub fn lit_lamp(size: &str, logic: &str, asserts: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size={size}\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  \
+         lever id=in0 at=inside.front offset=1 y=0 -> sig.a\n  \
+         lever id=in1 at=inside.front offset=3 y=0 -> sig.b\n  \
+         lever id=in2 at=inside.left offset=1 y=0 -> sig.s\n  \
+         lamp id=out0 at=inside.back offset=1 y=1 lit_by=sig.o\n  \
+         logic sig.o = {logic}\n  \
+         circuit region=floor void=4\n{asserts}"
+    )
+}
+
 /// A door opened straight off a plate at the far end of a 40-wide floor: a wire and no cell.
 pub const IDENTITY_WIRE_SOURCE: &str = "\
 theme t:

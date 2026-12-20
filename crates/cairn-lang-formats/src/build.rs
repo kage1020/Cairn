@@ -8,6 +8,8 @@ pub mod circuits;
 pub mod conflicts;
 pub mod every_edition;
 pub mod finding;
+#[cfg(test)]
+mod fixtures;
 pub mod floors;
 pub mod gate;
 pub mod lowering;

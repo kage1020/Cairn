@@ -211,3 +211,133 @@ fn a_bedrock_tank_holds_the_water_of_its_waterlogged_blocks_in_the_second_layer(
         );
     }
 }
+
+fn waterlogged_by_default(edition: Edition, version: Option<&str>, id: &str) -> Option<bool> {
+    let state = BlockState::bare(format!("minecraft:{id}"));
+    builtin_pack(edition)
+        .view(version)
+        .waterlogged_by_default(&state)
+}
+
+/// The blocks the game builds waterlogged where their palette entry leaves the state out.
+const WET_BY_DEFAULT: [&str; 6] = [
+    "brain_coral",
+    "dead_brain_coral",
+    "tube_coral_fan",
+    "dead_fire_coral_wall_fan",
+    "conduit",
+    "sea_pickle",
+];
+
+#[test]
+fn a_coral_conduit_or_sea_pickle_is_built_waterlogged_where_its_entry_leaves_the_state_out() {
+    for (edition, versions) in [
+        (Edition::Java, [Some("1.20.4"), Some("26.3"), None]),
+        (Edition::Bedrock, [Some("1.21.0"), Some("1.21.60"), None]),
+    ] {
+        for version in versions {
+            let at = |id| waterlogged_by_default(edition, version, id);
+            for id in WET_BY_DEFAULT {
+                assert_eq!(at(id), Some(true), "{id} at {edition} {version:?}");
+            }
+            for id in ["oak_stairs", "chest", "glass_pane", "oak_door", "kelp"] {
+                assert_eq!(at(id), Some(false), "{id} at {edition} {version:?}");
+            }
+            assert_eq!(at("no_such_block"), None, "{edition} {version:?}");
+        }
+    }
+}
+
+#[test]
+fn a_block_whose_entry_writes_waterlogged_is_not_wet_by_default() {
+    for (edition, version) in [(Edition::Java, "1.21.4"), (Edition::Bedrock, "1.21.60")] {
+        for written in ["true", "false"] {
+            let mut state = BlockState::bare("minecraft:sea_pickle");
+            state
+                .properties
+                .insert("waterlogged".to_owned(), written.to_owned());
+            assert_eq!(
+                builtin_pack(edition)
+                    .view(Some(version))
+                    .waterlogged_by_default(&state),
+                Some(false),
+                "{edition} waterlogged={written}",
+            );
+        }
+    }
+}
+
+/// A coral no water reaches, one a water fill reaches, a stair, and a coral a raw line lays.
+const CORALS: &str = "theme t:\n  slot coral -> @dead_brain_coral\n  slot stair -> @oak_stairs\n\n\
+                      struct s size=4x1\n  fill mat_slot=coral from=0,0,0 to=1,0,0\n  \
+                      fill mat_slot=stair from=2,0,0 to=2,0,0\n  \
+                      raw_block mat=minecraft:dead_brain_coral at=3,0,0\n  \
+                      fill fluid=water from=1,0,0 to=1,0,0\n";
+
+#[test]
+fn a_block_built_waterlogged_by_default_is_written_dry_where_no_water_reaches_it() {
+    let out = lower_source(CORALS, Edition::Java, Some("1.21.4"));
+    assert_eq!(out.diagnostics, []);
+    let array = &out.structures["struct::s"];
+    let row: Vec<String> = (0..4).map(|x| written_at(array, x, 0, 0)).collect();
+    assert_eq!(
+        row,
+        [
+            "minecraft:dead_brain_coral[waterlogged=false]",
+            "minecraft:dead_brain_coral[waterlogged=true]",
+            "minecraft:oak_stairs[]",
+            "minecraft:dead_brain_coral[]",
+        ],
+    );
+}
+
+#[test]
+fn a_bedrock_block_built_waterlogged_by_default_holds_water_only_where_water_reaches_it() {
+    let version = "1.21.60";
+    let out = lower_source(CORALS, Edition::Bedrock, Some(version));
+    assert_eq!(out.diagnostics, []);
+    let array = &out.structures["struct::s"];
+    let target = resolve_bedrock_target(version).expect("known target");
+    let (root, _notes) =
+        build_mcstructure_tag(array, &target, &states_for(&target)).expect("build");
+    let held: Vec<(u32, u32, u32)> = second_layer(&root, array.dims.y, array.dims.z)
+        .into_iter()
+        .map(|(cell, _)| cell)
+        .collect();
+    assert_eq!(
+        held,
+        [(1, 0, 0), (3, 0, 0)],
+        "the coral the water fill reaches, and the coral a raw line lays at the game's default",
+    );
+}
+
+#[test]
+fn bedrock_builds_waterlogged_by_default_the_blocks_java_does() {
+    let java = builtin_pack(Edition::Java);
+    let defaults = java.defaults();
+    let mut ids: Vec<(&str, bool)> = defaults
+        .versions()
+        .flat_map(|version| defaults.states_at(version).into_iter().flatten())
+        .map(|(id, state)| {
+            let wet = state
+                .get("waterlogged")
+                .is_some_and(|value| value == "true");
+            (id, wet)
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.iter().filter(|(_, wet)| *wet).count(), 32);
+    let bedrock = builtin_pack(Edition::Bedrock);
+    for version in [Some("1.21.0"), Some("1.21.60"), None] {
+        let view = bedrock.view(version);
+        let unlike: Vec<(&str, bool, Option<bool>)> = ids
+            .iter()
+            .map(|&(id, wet)| (id, wet, view.waterlogged_by_default(&BlockState::bare(id))))
+            .filter(|&(_, wet, said)| {
+                said.is_some_and(|said| said != wet) || (wet && said.is_none())
+            })
+            .collect();
+        assert_eq!(unlike, [], "bedrock {version:?}");
+    }
+}

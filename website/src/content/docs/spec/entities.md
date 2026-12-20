@@ -110,13 +110,17 @@ bottom-left one, seen from in front of it, and it runs right and up from there. 
 painting by one of those cells, `(width - 1) / 2` right of the bottom-left and `(height - 1) / 2`
 above it, rounded down, so that cell is its cell. Its point is the middle of the face it covers,
 where the game saves it: that cell's point, moved half a block right for an even width and half a
-block up for an even height. A painting whose cells leave the body's block array is not hung,
-`W_DEFERRED_MEMBER`. A `variant=` the pinned target has no painting of is `E_INVALID_MEMBER`, with
-the paintings it has, or, where other versions have it, those versions. With an edition and no
-version pinned, a variant some version has hangs at the size every version that has it agrees on,
-and covers its one cell where they disagree, and a variant no version has is `E_INVALID_MEMBER` with
-the paintings the versions have; with no pack, the variant is not checked and the painting covers
-its one cell. A missing `variant=` and one that is no identifier are `E_INVALID_MEMBER`.
+block up for an even height. A painting with a cell outside the body's block array is not hung. When
+the struct as written would not hold every cell of it either, its own line is at fault and it is
+`E_INVALID_MEMBER`, even where its line's cell waits on another member too; when only a `walls` that
+paints nothing, a `roof` that draws nothing or a `level` that is not placed keeps it out, the repair
+is on that member and it is `W_DEFERRED_MEMBER` ([Lint](/spec/lint/#lowering)). A `variant=` the
+pinned target has no painting of is `E_INVALID_MEMBER`, with the paintings it has, or, where other
+versions have it, those versions. With an edition and no version pinned, a variant some version has
+hangs at the size every version that has it agrees on, and covers its one cell where they disagree,
+and a variant no version has is `E_INVALID_MEMBER` with the paintings the versions have; with no
+pack, the variant is not checked and the painting covers its one cell. A missing `variant=` and one
+that is no identifier are `E_INVALID_MEMBER`.
 
 An `item_frame` holds the item its `item=` names, one of it, and with none it hangs empty.
 `glowing=true` makes it a glow item frame. An `item=` that is no id and a `glowing=` that is no
@@ -378,8 +382,8 @@ every row of a site, two rows whose boxes share a cell are `E_PLACEMENT_OVERLAP`
 strip lays inside the box of a placement other than the two it joins is the same error. Its two ends
 are left out: the strip starts one block outside each port's wall, which an `overhang=` puts inside
 that placement's box. So a strip that runs on under the eaves of a placement it joins is not
-reported, though that placement's file writes air there too. Nor are the cells of the walkway's box
-that its strip does not lay, which its own file writes as air
+reported, though that placement's file writes air there too. The cells of the walkway's box that
+its strip does not lay are structure voids, which placing its file leaves as the world has them
 ([Lint](/spec/lint/#sites-and-placements)).
 
 Neighbour-dependent blockstate (stairs, fences) breaks when overwritten without interference
