@@ -247,6 +247,12 @@ CI times neither bench. A timing gate on shared runners would be noise, and a pr
 
 Before it times anything, each bench checks that its generated source does the work it was built for. `lowering` checks that every placement and walkway comes out of block-array lowering; `place_and_route` checks that every scope comes through every pass with one placed cell per gate. A generator that stopped reaching the passes therefore fails in CI instead of quietly timing less work.
 
+## Re-running Publish for a release
+
+The release workflow dispatches `publish.yml`, `tree-sitter.yml` and `npm-publish.yml` for each new tag, then waits for them and fails, naming the run, when one does not succeed. A failed Publish run leaves the release without some of its archives, the SBOM or the extension. To finish that release, fix the cause and run `publish.yml` from `canary` with the release's tag: `gh workflow run publish.yml -f tag=v<version>`. Re-running the failed jobs of the old run is not enough when the fix is to the workflow, because a re-run uses the workflow file its run started with.
+
+A run keeps every archive, the SBOM and the `.vsix` the release already carries, and builds only what is missing, so a file someone has downloaded keeps its bytes and its checksum. To replace a build, delete its assets from the release first: an archive with its `.sha256` and `.sigstore`, both `cairn-sbom.cdx.json*` files, or the three `cairn-lang-<version>.vsix*` files. A run that finds only some of one build's assets stops and names the ones to delete.
+
 ## Publishing the VS Code extension
 
 For each release tag, the `vsix` job in `publish.yml` packages the extension, signs it, and attaches it to the GitHub release with its SHA-256. The `marketplace` and `open-vsx` jobs then publish that same file. A re-run reuses the `.vsix` the release already carries, since neither registry lets a published version be replaced. To replace a bad build before the registries take it, delete the three `cairn-lang-<version>.vsix*` assets from the release and run the workflow again.

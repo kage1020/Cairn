@@ -245,6 +245,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.dispatch.outputs.runs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -282,9 +284,11 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.cratesio-auth.outputs.token }}
 
       - name: Dispatch tag-triggered workflows for the new tag
+        id: dispatch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.plan.outputs.version }}
+          REF: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
@@ -295,12 +299,20 @@ jobs:
             exit 1
           fi
           failed=()
+          runs=()
           for wf in publish.yml tree-sitter.yml npm-publish.yml; do
             echo "Dispatching $wf for $release_tag"
-            gh workflow run "$wf" -f tag="$release_tag" || failed+=("$wf")
+            if id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/dispatches" \
+                  -f ref="$REF" -f "inputs[tag]=$release_tag" -F return_run_details=true \
+                  --jq '.workflow_run_id // empty') && [[ "$id" =~ ^[0-9]+$ ]]; then
+              runs+=("$wf=$id")
+            else
+              failed+=("$wf")
+            fi
           done
+          echo "runs=${runs[*]}" >> "$GITHUB_OUTPUT"
           if [ ${#failed[@]} -gt 0 ]; then
-            echo "Failed to dispatch: ${failed[*]}. Re-run them manually with the tag $release_tag." >&2
+            echo "Failed to dispatch, or to learn the run of: ${failed[*]}. Check the Actions tab, and run any that did not start by hand with the tag $release_tag." >&2
             exit 1
           fi
 
@@ -333,5 +345,49 @@ jobs:
           fi
           if ! gh pr merge "$pr_number" --auto --merge; then
             echo "auto-merge could not be turned on for #$pr_number; merge it by hand with a merge commit, not a squash" >&2
+            exit 1
+          fi
+
+  # A dispatched run's result reaches nobody unless a job of this run waits for it.
+  dispatched:
+    name: Wait for the tag-triggered workflows
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.runs != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for each run and fail on any that did not succeed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUNS: ${{ needs.publish.outputs.runs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -ra runs <<<"$RUNS"
+          failed=()
+          for entry in "${runs[@]}"; do
+            wf="${entry%%=*}"
+            id="${entry#*=}"
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            echo "Waiting for $wf: $url"
+            while :; do
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.status + " " + (.conclusion // "")')
+              read -r status conclusion <<<"$run"
+              [ "$status" = completed ] && break
+              sleep 30
+            done
+            if [ "$conclusion" = success ]; then
+              echo "$wf succeeded"
+              continue
+            fi
+            failed+=("$wf")
+            echo "::error title=$wf $conclusion::$url"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "  \(.name): \(.conclusion)"'
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "Did not succeed: ${failed[*]}. Fix the cause and run each again from the default branch with the release's tag; publish.yml keeps the assets the release already carries." >&2
             exit 1
           fi

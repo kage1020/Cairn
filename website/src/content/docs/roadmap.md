@@ -128,7 +128,8 @@ The release strategy itself is automated:
    to a GitHub Release, beside a sigstore bundle for each archive except the Windows `aarch64` one,
    and a signed CycloneDX SBOM; package the VS Code extension, attach the `.vsix` with its checksum
    and sigstore bundle, and publish that file to the Visual Studio Marketplace and Open VSX; publish
-   the tree-sitter grammar to npm; and open a PR that merges `main` back into `canary`.
+   the tree-sitter grammar to npm; and open a PR that merges `main` back into `canary`. The
+   release run waits for these builds and fails when one of them does not succeed.
 
 Compatibility expectations across this schedule are defined separately by
 [compatibility tier](/spec/compatibility/): the lockfile format is **Stable** from 2026.11.0, where
