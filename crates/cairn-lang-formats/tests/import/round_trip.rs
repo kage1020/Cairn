@@ -1,9 +1,9 @@
 //! Every shipped example that builds, written in each format of its edition, imported, and the
-//! import compiled for the same target: it builds the blocks the file holds, and the voxel diff
-//! finds no cell of the file that it or the example builds otherwise.
+//! import compiled for the same target: it builds the blocks the file holds as an import reads them
+//! back, and the voxel diff finds no cell of the file that it or the example builds otherwise.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockArray, BlockState, Dims};
+use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState, Dims};
 use cairn_lang_core::transliterate::WrittenBody;
 use cairn_lang_core::voxel_diff::{Metrics, compare};
 use cairn_lang_formats::bedrock_structure::{prepare_mcstructure, read_back, read_mcstructure};
@@ -43,11 +43,7 @@ fn stamp_key(edition: Edition, version: &str) -> Option<i32> {
 }
 
 /// Each file `arrays` writes in `format` at `version`.
-fn written<'a>(
-    ir: &'a cairn_lang_core::block_array::BlockArrayIr,
-    format: ImportFormat,
-    version: &str,
-) -> Vec<Written<'a>> {
+fn written<'a>(ir: &'a BlockArrayIr, format: ImportFormat, version: &str) -> Vec<Written<'a>> {
     let pack = builtin_pack(format.edition());
     match format {
         ImportFormat::Nbt => {
@@ -139,10 +135,7 @@ fn mcstructure_bytes(array: &BlockArray, version: &str) -> Vec<u8> {
 
 /// The chunks a body was written as, each with its array where the import compiles and where
 /// its `(0, 0, 0)` cell lies in the body.
-fn rebuilt<'a>(
-    ir: &'a cairn_lang_core::block_array::BlockArrayIr,
-    body: &WrittenBody,
-) -> Vec<(&'a BlockArray, (u32, u32, u32))> {
+fn rebuilt<'a>(ir: &'a BlockArrayIr, body: &WrittenBody) -> Vec<(&'a BlockArray, (u32, u32, u32))> {
     if body.chunks.is_empty() {
         let key = format!("struct::{}", body.name);
         return vec![(&ir.structures[&key], (0, 0, 0))];
@@ -186,17 +179,18 @@ fn assembled<T: Clone>(dims: Dims, parts: &[Part<T>]) -> Vec<Option<T>> {
     out
 }
 
-/// `cell` with an item frame's states dropped: Bedrock builds that entity as a block whose states no
-/// canonical state spells, so the import writes it by its id alone.
-fn frame_by_id((block, liquid): BedrockCell) -> BedrockCell {
-    let block = block.map(|(name, states)| {
-        if matches!(name.as_str(), "minecraft:frame" | "minecraft:glow_frame") {
-            (name, Compound::new())
-        } else {
-            (name, states)
-        }
-    });
-    (block, liquid)
+/// `ir` as an import reads back the `.mcstructure` files it saves as at bedrock `version`, each
+/// item frame held as the block it builds and no longer as an entity, which would take its cell
+/// twice.
+fn frames_read_back(ir: &BlockArrayIr, version: &str) -> BlockArrayIr {
+    let target = builtin_pack(Edition::Bedrock)
+        .resolve_bedrock_target(version)
+        .expect("a shipped target");
+    let mut held = read_back(ir, &target).block_ir;
+    for array in held.structures.values_mut() {
+        array.entities.clear();
+    }
+    held
 }
 
 fn states(array: &BlockArray) -> Vec<BlockState> {
@@ -287,6 +281,8 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                     unbuilt.push((name.clone(), edition, version));
                     continue;
                 };
+                let read_back_ir =
+                    (edition == Edition::Bedrock).then(|| frames_read_back(&ir, &version));
                 let formats: &[ImportFormat] = match edition {
                     Edition::Java => &[
                         ImportFormat::Nbt,
@@ -313,7 +309,9 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                         let bodies = &import.transliteration.bodies;
                         assert_eq!(bodies.len(), file.arrays.len(), "{label}");
                         compared += 1;
-                        for (body, array) in bodies.iter().zip(&file.arrays) {
+                        for ((body, array), scope) in
+                            bodies.iter().zip(&file.arrays).zip(&file.scopes)
+                        {
                             let parts = rebuilt(&built, body);
                             if edition == Edition::Java {
                                 let parts: Vec<_> = parts
@@ -334,6 +332,10 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                     body.name
                                 );
                             } else {
+                                let held = &read_back_ir
+                                    .as_ref()
+                                    .expect("a Bedrock build is read back")
+                                    .structures[*scope];
                                 let read = |array: &BlockArray| {
                                     let bytes = mcstructure_bytes(array, &version);
                                     read_mcstructure(bytes.as_slice()).expect("the file reads back")
@@ -347,13 +349,10 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                     })
                                     .collect();
                                 assert_eq!(
-                                    assembled(array.dims, &parts)
+                                    assembled(array.dims, &parts),
+                                    bedrock_cells(&read(held).volume)
                                         .into_iter()
-                                        .map(|cell| cell.map(frame_by_id))
-                                        .collect::<Vec<_>>(),
-                                    bedrock_cells(&read(array).volume)
-                                        .into_iter()
-                                        .map(|cell| Some(frame_by_id(void_as_air(cell))))
+                                        .map(|cell| Some(void_as_air(cell)))
                                         .collect::<Vec<_>>(),
                                     "{label}: `{}`",
                                     body.name

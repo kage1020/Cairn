@@ -525,9 +525,10 @@ fn a_place_whose_def_paints_more_states_than_its_palette_holds_is_refused() {
     );
 }
 
-/// Tables that declare every id, record no painting and no absent entity, and name no token.
-struct Declared;
-impl TokenVocabulary for Declared {
+/// Tables that give every id this standing, record no painting and no absent entity, and name no
+/// token.
+struct Standing(IdStanding);
+impl TokenVocabulary for Standing {
     fn names(&self, token: &str) -> bool {
         NoTokens.names(token)
     }
@@ -540,9 +541,9 @@ impl TokenVocabulary for Declared {
         NoTokens.readings(id, states)
     }
 }
-impl EditionTables for Declared {
+impl EditionTables for Standing {
     fn id_standing(&self, _: Edition, _: &str) -> IdStanding {
-        IdStanding::Declared
+        self.0
     }
     fn painting(&self, _: Edition, _: &str) -> PaintingLookup {
         PaintingLookup::Unrecorded
@@ -559,7 +560,7 @@ fn without_a_target_the_palette_counts_no_stand_in() {
         let ir = lower(&parse(source).expect("parse"));
         let registry = NoTarget {
             editions: &[Edition::Java],
-            tables: &Declared,
+            tables: &Standing(IdStanding::Declared),
         };
         let out = lower_to_block_array_within(&ir, &resolve(&ir, None), Some(&registry), 4);
         out.diagnostics
@@ -584,6 +585,22 @@ fn without_a_target_the_palette_counts_no_stand_in() {
     );
     let four_others = overwriting_walls(5).replacen("@b0", "@wall.stone.cobble", 1);
     assert_eq!(without_target(&four_others), refused);
+}
+
+#[test]
+fn without_a_target_an_abstract_token_no_version_declares_stands_in_as_itself() {
+    let registry = NoTarget {
+        editions: &[Edition::Java],
+        tables: &Standing(IdStanding::Unknown),
+    };
+    let token = ValueWithSpan::from_value(crate::ast::Value::new(
+        ValueKind::Token("floor.stone.smooth".to_owned()),
+        0..19,
+    ));
+    assert_eq!(
+        resolve_block_state(&token, Some(&registry)),
+        Ok(stand_in("floor.stone.smooth")),
+    );
 }
 
 #[test]

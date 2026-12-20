@@ -110,12 +110,15 @@ The first and last carried version that declares an ID follow from that chain ra
 written beside it: `pale_oak_planks` is Java's from 1.21.4 on, and `chain` Java's until 1.21.4. A
 version between the two may still lack the ID, when one diff removes it and a later one adds it
 back. Java values are strings, as the game's reports give them; Bedrock's are booleans, integers and
-strings, as its block palette types them. A `materials` entry maps a token to one block ID, and its
-`overrides` name the versions that spell it differently, as Bedrock's does for 1.21.0:
+strings, as its block palette types them. A `materials` entry maps a token to one block ID, which
+a pinned version reads as it reads a canonical token's ([Materials and Themes
+§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), so a rename or a block the
+version writes under another ID needs no row. Its `overrides` name the versions that build another
+block instead, such as one a version lacks; the built-in packs carry none:
 
 ```json
-{ "token": "floor.stone.smooth", "block": "stone_bricks",
-  "overrides": [{ "mc_version": "1.21.0", "block": "stonebrick" }] }
+{ "token": "floor.stone.smooth", "block": "polished_tuff",
+  "overrides": [{ "mc_version": "1.20.4", "block": "polished_andesite" }] }
 ```
 
 An entry whose block the edition spells for several Java blocks also names, as `canonical`, the
@@ -525,9 +528,11 @@ What the key cannot express is a spelling both editions declare meaning differen
 `snow` is Java's `snow_block` while Java's `snow` is Bedrock's `snow_layer`. Such a pair gets no
 row, and the typo search still runs behind it.
 
-The same per-version scoping applies to a pack's own material mappings. An entry may carry
-`overrides` naming the versions that spell it differently, which is what lets one
-`@floor.stone.smooth` resolve across a range containing a rename.
+The same per-version scoping applies to a pack's own material mappings. The block an entry maps is
+read through the pinned version's alias and state-map tables as a canonical token's is, which is
+what lets one `@floor.stone.smooth` resolve across a range containing a rename: Bedrock 1.21.0
+writes its `stone_bricks` as `stonebrick[stone_brick_type=default]`, as it writes `@stone_bricks`.
+An entry's `overrides` name the versions that build another block instead.
 
 The first target that writes an ID is where the build's **inferred range** starts, unless another ID
 it paints starts later ([§10.5](#the-inferred-range-row)). That lower edge is the minimum version
@@ -998,8 +1003,8 @@ version's table, as that pin spells them: a member's block, a raw block and a wa
 whether the author wrote the ID or the pack's materials catalog chose it. A canonical token a pin
 writes under another spelling is counted as that spelling
 ([§10.4](#which-registry-an-unknown-id-is-unknown-to)), so `@chain`, which Java 26.3 writes as
-`iron_chain`, bounds nothing, and a catalog token the pack respells for one version with an
-`overrides` row is declared at both pins and bounds nothing either. A circuit's components are not
+`iron_chain`, bounds nothing, and nor does a catalog token's block, which a pin reads through the
+same tables, or an `overrides` row picks for it. A circuit's components are not
 checked against the table and do not count. Each pin resolves the edition's theme variants, so the
 two editions can paint different IDs for one slot.
 
@@ -1184,7 +1189,8 @@ note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` a
 
 The ID is the one the structure file names, so a token Bedrock writes back under its own ID is not
 listed: `@cauldron[fluid=water]` is Bedrock's `cauldron`, with the water in a state. A raw block
-names the ID it writes, and a catalog token the block its entry maps, so neither is listed. A
+names the ID it writes, and a catalog token is the pack's choice rather than the author's, so neither
+is listed. A
 version below a floor is not weighed, since no build writes it, and nor is a version that refuses
 the token's states, as `@oak_sign[rotation=99]` is refused by every Bedrock version.
 

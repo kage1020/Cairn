@@ -225,11 +225,11 @@ fn a_material_token_shows_the_block_each_edition_names_and_what_binds_it() {
         Some((
             "`@floor.stone.smooth`, bound to slot `floor` by theme `stone`\n\n\
              - java: `minecraft:stone_bricks`\n\
-             - bedrock: `minecraft:stone_bricks`, `minecraft:stonebrick` at 1.21.0"
+             - bedrock: `minecraft:stone_bricks`, declared by 1.21.40, 1.21.60, 1.26.60"
                 .to_owned(),
             range(1, 16, 35),
         )),
-        "an abstract token, with the version its catalog overrides it at",
+        "an abstract token, with the versions that declare its block",
     );
     assert_eq!(
         shown(KEEP, "@cherry").map(|(text, _)| text),

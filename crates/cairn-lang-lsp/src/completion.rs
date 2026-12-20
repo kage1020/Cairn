@@ -721,8 +721,8 @@ fn abstract_tokens() -> &'static [MaterialCandidate] {
     })
 }
 
-/// What `token` resolves to in `edition`'s `catalog`, as `java minecraft:stone_bricks` or
-/// `bedrock minecraft:stone_bricks (1.21.0: minecraft:stonebrick)`, or `None` without the token.
+/// What `token` resolves to in `edition`'s `catalog`, as `java minecraft:stone_bricks`, with each
+/// version an override spells another way in parentheses, or `None` without the token.
 fn resolution_in(edition: Edition, catalog: &MaterialsIndex, token: &str) -> Option<String> {
     let mut default = None;
     let mut overrides = Vec::new();

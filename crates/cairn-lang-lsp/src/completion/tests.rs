@@ -624,8 +624,7 @@ fn an_abstract_token_is_offered_with_what_it_resolves_to_in_each_edition() {
         offered(&complete_material("floor.stone.smooth")),
         [(
             "floor.stone.smooth",
-            "java minecraft:stone_bricks; bedrock minecraft:stone_bricks \
-             (1.21.0: minecraft:stonebrick)",
+            "java minecraft:stone_bricks; bedrock minecraft:stone_bricks",
         )],
     );
     assert_eq!(

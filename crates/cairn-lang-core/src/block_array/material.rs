@@ -337,7 +337,7 @@ impl TargetRegistry for NoTarget<'_> {
     }
 
     fn may_write_token(&self, id: &str) -> bool {
-        self.standing(id) > IdStanding::Unknown
+        id.starts_with(STAND_IN_MARK) || self.standing(id) > IdStanding::Unknown
     }
 
     fn state_domain(&self, _state: &BlockState) -> StateDomain {
@@ -700,7 +700,7 @@ pub fn resolve_block_state(
                 return Err(MaterialDeferred::Abstract(inner.clone()));
             };
             if let Some(state) = registry.lookup(inner) {
-                return validated_id(
+                return validated_spelling(
                     state,
                     Some(registry),
                     &IdOrigin::Catalog {
@@ -777,6 +777,20 @@ pub(crate) fn validated_token(
     state: BlockState,
     registry: Option<&dyn TargetRegistry>,
 ) -> Result<BlockState, Box<UnknownId>> {
+    validated_spelling(state, registry, &IdOrigin::Authored)
+}
+
+/// [`validated_id`] for a block a token names, which the target reads through its meaning, alias
+/// and state-map tables first (`spec/materials-themes` "Mappings across version and edition").
+///
+/// # Errors
+///
+/// The [`UnknownId`] the pinned target refuses.
+pub(crate) fn validated_spelling(
+    state: BlockState,
+    registry: Option<&dyn TargetRegistry>,
+    origin: &IdOrigin,
+) -> Result<BlockState, Box<UnknownId>> {
     let Some(registry) = registry else {
         return Ok(state);
     };
@@ -792,7 +806,7 @@ pub(crate) fn validated_token(
     {
         return Ok(respelled);
     }
-    validated_id(state, Some(registry), &IdOrigin::Authored)
+    validated_id(state, Some(registry), origin)
 }
 
 /// Refuse `state` when the pinned target does not declare its id; pass it when none is pinned,

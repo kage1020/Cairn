@@ -1,7 +1,7 @@
 //! Every id a built-in pack can produce exists in its target, on every supported version.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BUILTIN_BLOCK_IDS, DyeColor};
+use cairn_lang_core::block_array::{BUILTIN_BLOCK_IDS, BlockState, DyeColor, TargetRegistry};
 use cairn_lang_formats::data_version::resolve_bedrock_target;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
 use indexmap::IndexMap;
@@ -13,13 +13,14 @@ fn edition(pack: &RegistryPack) -> &'static str {
 }
 
 #[test]
-fn every_material_mapping_resolves_to_an_id_its_target_declares() {
+fn every_material_mapping_resolves_to_an_id_its_target_declares_or_writes_under_another() {
     for pack in [builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock)] {
         for version in supported_versions(pack) {
             let ids = pack
                 .blocks()
                 .ids_for(version)
                 .unwrap_or_else(|| panic!("{} {version} has no block table", edition(pack)));
+            let view = pack.view(Some(version));
             for (token, pinned, id) in pack.materials().mappings() {
                 // A pinned mapping is checked only on its own version.
                 if pinned.is_some_and(|v| v != version) {
@@ -32,9 +33,10 @@ fn every_material_mapping_resolves_to_an_id_its_target_declares() {
                     continue;
                 }
                 assert!(
-                    ids.binary_search(&id.to_owned()).is_ok(),
+                    ids.binary_search(&id.to_owned()).is_ok()
+                        || view.respelled(&BlockState::bare(id)).is_some(),
                     "the {edition} pack maps `@{token}` to `{id}`, which {edition} {version} \
-                     does not declare",
+                     neither declares nor writes under another id",
                     edition = edition(pack),
                 );
             }
@@ -109,9 +111,13 @@ fn both_packs_declare_the_tokens_that_redirect_the_member_defaults() {
                     .ids_for(version)
                     .unwrap_or_else(|| panic!("{} {version} has no block table", edition(pack)));
                 assert!(
-                    ids.binary_search(&id.to_owned()).is_ok(),
+                    ids.binary_search(&id.to_owned()).is_ok()
+                        || pack
+                            .view(Some(version))
+                            .respelled(&BlockState::bare(id))
+                            .is_some(),
                     "the {edition} pack builds a {member} from `{id}`, which {edition} {version} \
-                     does not declare",
+                     neither declares nor writes under another id",
                     edition = edition(pack),
                 );
             }
@@ -205,29 +211,38 @@ fn each_bed_token_stands_for_the_java_bed_its_java_token_names_which_bedrock_wri
     }
 }
 
+/// Bedrock 1.21.0 predates the split of `stonebrick`, and its state map writes the catalog's
+/// `stone_bricks` as `stonebrick[stone_brick_type=default]`, so no override respells it.
 #[test]
-fn the_bedrock_pack_respells_stone_bricks_for_the_version_that_predates_it() {
-    let bedrock = builtin_pack(Edition::Bedrock);
-    for token in ["floor.stone.smooth", "wall.stone.smooth"] {
-        assert_eq!(
-            bedrock.materials().lookup_id_for(token, Some("1.21.0")),
-            Some("minecraft:stonebrick"),
-            "bedrock 1.21.0 predates the `stone_bricks` rename",
+fn a_catalog_block_the_version_predates_is_written_through_the_state_map() {
+    for token in ["floor.stone.smooth", "wall.stone.smooth", "column.default"] {
+        let source = format!(
+            "theme t:\n  slot a -> @{token}\nstruct s size=1x1\n  fill mat_slot=a from=0,0,0 \
+             to=0,0,0\n"
         );
-        for later in ["1.21.40", "1.21.60", "1.26.60"] {
-            assert_eq!(
-                bedrock.materials().lookup_id_for(token, Some(later)),
-                Some("minecraft:stone_bricks"),
-                "bedrock {later} is past the rename",
-            );
-        }
+        let out = lower_source(&source, Edition::Bedrock, Some("1.21.0"));
+        assert_eq!(out.diagnostics, [], "@{token}");
+        let palette: Vec<&str> = out
+            .structures
+            .values()
+            .flat_map(|array| &array.palette.entries)
+            .map(|entry| entry.id.as_str())
+            .collect();
+        assert_eq!(
+            palette,
+            ["minecraft:air", "minecraft:stone_bricks"],
+            "@{token}"
+        );
     }
-
-    assert_eq!(
-        builtin_pack(Edition::Java).materials().overrides().count(),
-        0,
-        "an override on the Java pack would mean a rename nobody has recorded a reason for",
-    );
+    for pack in [builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock)] {
+        assert_eq!(
+            pack.materials().overrides().count(),
+            0,
+            "the {} pack's tables answer every rename, so an override would need a reason none \
+             of them gives",
+            edition(pack),
+        );
+    }
 }
 
 #[test]

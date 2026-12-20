@@ -1004,3 +1004,46 @@ fn a_dust_written_as_a_dot_or_a_cross_loses_its_sides_where_bedrock_works_them_o
         .collect();
     assert_eq!(note_fields(&notes), expected);
 }
+
+/// A Bedrock palette entry the game reads leaves no state out, so that what a material token
+/// writes is the block it names rather than whatever default the game fills in.
+#[test]
+fn every_material_token_a_fill_binds_writes_each_state_its_block_takes_at_every_version() {
+    let pack = cairn_lang_formats::registry::builtin_pack(Edition::Bedrock);
+    let mut short = Vec::new();
+    for version in crate::common::supported_versions(pack) {
+        for token in pack.materials().tokens() {
+            let source = format!(
+                "theme t:\n  slot a -> @{token}\nstruct s size=1x1\n  fill mat_slot=a from=0,0,0 \
+                 to=0,0,0\n"
+            );
+            let out = crate::common::lower_source(&source, Edition::Bedrock, Some(version));
+            let Some(array) = out.structures.values().next() else {
+                continue;
+            };
+            let root = crate::common::mcstructure_root(array, version);
+            for entry in block_palette(&root) {
+                let Tag::Compound(entry) = entry else {
+                    panic!("palette entry: {entry:?}");
+                };
+                let (Some(Tag::String(name)), Some(Tag::Compound(states))) =
+                    (entry.entries.get("name"), entry.entries.get("states"))
+                else {
+                    panic!("palette entry: {entry:?}");
+                };
+                let Some(table) = pack.blocks().states_of(version, name) else {
+                    continue;
+                };
+                let missing: Vec<&str> = table
+                    .properties()
+                    .map(|(property, _)| property)
+                    .filter(|property| !states.entries.contains_key(*property))
+                    .collect();
+                if !missing.is_empty() {
+                    short.push(format!("@{token} at {version}: {name} without {missing:?}"));
+                }
+            }
+        }
+    }
+    assert_eq!(short, Vec::<String>::new());
+}

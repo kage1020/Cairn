@@ -171,7 +171,8 @@ theme exact_oak:
 ```
 
 An abstract token resolves through the registry pack's `materials` catalog, which maps it to a
-block, and an entry's `overrides` name the versions that spell that block differently
+block that a pinned target reads as a canonical token's ([§7.3](#73-mappings-across-version-and-edition)),
+and an entry's `overrides` name the versions that build another block instead
 ([Versioning and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)).
 A token the catalog does not declare is `E_UNKNOWN_ABSTRACT_TOKEN` ([Lint](/spec/lint/)) wherever a
 pack is offered: at a pinned target, and in `cairn lower` and `cairn info`.
@@ -270,7 +271,9 @@ what a pinned build writes nor miss what every pinned build raises on it: a `she
 read through these tables ([§7.4](#74-raw-blocks)), so a meaning token is no state of it and
 `raw_block mat=minecraft:cauldron[fluid=water]` is `E_STATE_DOMAIN`, since `cauldron` has no
 `fluid`. An abstract token resolves through its catalog entry and that entry's `overrides`
-([§7.2](#72-canonical-vocabulary)). `cairn info` names each token a version writes under another ID,
+([§7.2](#72-canonical-vocabulary)), and the block it maps is then read through these tables as a
+canonical token's is: `@floor.stone.smooth`, whose entry maps `stone_bricks`, is written at Bedrock
+1.21.0 as `stonebrick[stone_brick_type=default]`, as `@stone_bricks` is. `cairn info` names each token a version writes under another ID,
 with the ID it writes ([Versioning and Editions](/spec/versioning-editions/#the-respelled-row)).
 
 No floor is inferred for a new block: `@pale_oak_planks` with no `@requires` checks clean on Java

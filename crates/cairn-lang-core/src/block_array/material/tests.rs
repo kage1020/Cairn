@@ -536,13 +536,10 @@ fn a_meaning_token_resolves_to_the_block_it_picks() {
 }
 
 #[test]
-fn an_abstract_token_is_not_respelled() {
+fn an_abstract_tokens_block_is_respelled_as_a_canonical_tokens_is() {
     let registry = Respeller::new();
-    let err = resolve_block_state(&token("chain.link"), Some(&registry)).unwrap_err();
-    assert!(
-        matches!(err, MaterialDeferred::UnknownId(_)),
-        "the catalog's id is checked as written, got {err:?}"
-    );
+    let link = resolve_block_state(&token("chain.link"), Some(&registry)).unwrap();
+    assert_eq!(link, BlockState::bare("minecraft:iron_chain"));
 }
 
 #[test]
