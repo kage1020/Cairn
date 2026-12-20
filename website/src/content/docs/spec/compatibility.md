@@ -156,7 +156,7 @@ project matures along the [roadmap](/roadmap/). The table is the canonical recor
 Reading the table: **the column where a row first turns Stable is the soft commitment.** Until that
 milestone lands, the project reserves the right to change the surface without a deprecation window.
 The columns run in milestone order, which is not the order the milestones are reached in: M5 came
-before M2, and M6 is planned before M3. A row is Stable from the release that reaches the milestone
+before M2, and M6 before M3. A row is Stable from the release that reaches the milestone
 of its first Stable column, even when that milestone comes before one to its left, and a cell to the
 left of that column describes the surface only until that milestone is reached.
 
