@@ -288,7 +288,8 @@ pub struct McStructure<'a> {
     /// The `palette` compound, one `block_palette` entry per distinct translated block.
     palette: Compound,
     block_palette_len: usize,
-    /// Each palette entry's `block_palette` slot; entries translation merges share one.
+    /// Each palette entry's `block_palette` slot, `-1` for a structure void; entries translation
+    /// merges share one.
     slots: Vec<i32>,
     /// Each palette entry's water layer slot, `-1` for one that is not waterlogged.
     water: Vec<i32>,
@@ -528,6 +529,12 @@ pub fn prepare_mcstructure<'a>(
             return Err(BedrockStructureError::AbstractPaletteEntry {
                 id: entry.id.clone(),
             });
+        }
+        if entry.is_structure_void() {
+            slots.push(-1);
+            waterlogged.push(false);
+            held.push(None);
+            continue;
         }
         let derived = block_array.derived.get(slot).map_or(&[][..], Vec::as_slice);
         let translated = translate_states(states, entry, derived)?;

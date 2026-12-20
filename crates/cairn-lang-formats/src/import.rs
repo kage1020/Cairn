@@ -137,8 +137,8 @@ pub enum LossKind {
     StructureVoids,
     /// The palettes of a `.nbt` past the first.
     ExtraPalettes,
-    /// A body, or chunks of one, that hold no block other than `minecraft:air`, which are not
-    /// written.
+    /// A body, or chunks of one, that hold no block other than `minecraft:air` and
+    /// `minecraft:structure_void`, which are not written.
     AirOnly,
     /// A Bedrock block with no canonical state at the stamped target, written by its id alone.
     Unspelled,
@@ -173,7 +173,7 @@ pub struct DecodedStructure {
     /// The target its grids are written for.
     pub stamp: ImportStamp,
     /// One grid per body an import writes: a Litematica region each, else the one, but none that
-    /// holds no block other than `minecraft:air`.
+    /// holds no block other than `minecraft:air` and `minecraft:structure_void`.
     pub units: Vec<GridUnit>,
     /// What of the file a raw transliteration does not carry, the loss of intent first, then each
     /// body's in the file's order, the bodies left out of `units` among them.
@@ -291,7 +291,8 @@ pub enum ImportError {
          region around the blocks it should hold"
     )]
     NoRegions,
-    /// A file whose every body holds no block other than `minecraft:air`, so nothing to write.
+    /// A file whose every body holds no block other than `minecraft:air` and
+    /// `minecraft:structure_void`, so nothing to write.
     #[error("{}", air_only(.bodies))]
     AirOnly {
         /// The bodies, in the file's order.
@@ -424,7 +425,8 @@ pub fn decode_structure<R: Read>(
     })
 }
 
-/// The refusal of a file whose every body, `bodies`, holds no block other than `minecraft:air`.
+/// The refusal of a file whose every body, `bodies`, holds no block other than `minecraft:air` and
+/// `minecraft:structure_void`.
 fn air_only(bodies: &[String]) -> String {
     let named: Vec<String> = bodies.iter().map(|body| format!("`{body}`")).collect();
     let (subject, verb) = match named.as_slice() {
@@ -433,26 +435,28 @@ fn air_only(bodies: &[String]) -> String {
         [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "hold"),
     };
     format!(
-        "{subject} {verb} no block other than `minecraft:air`, and a scope that lowers to air \
-         alone does not build (`E_PARTIAL_BUILD`), so there is nothing to write. Fix: save the \
-         file again around the blocks it should hold"
+        "{subject} {verb} no block other than `minecraft:air` and `minecraft:structure_void`, and \
+         a scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so there is \
+         nothing to write. Fix: save the file again around the blocks it should hold"
     )
 }
 
-/// The loss of the body `name`, which holds no block other than `minecraft:air` and so is not
-/// written.
+/// The loss of the body `name`, which holds no block other than `minecraft:air` and
+/// `minecraft:structure_void` and so is not written.
 fn air_only_loss(name: &str) -> SemanticLoss {
     SemanticLoss {
         unit: Some(name.to_owned()),
         kind: LossKind::AirOnly,
-        what: "the body holds no block other than `minecraft:air`, and a scope that lowers to air \
-               alone does not build (`E_PARTIAL_BUILD`), so it is not written"
+        what: "the body holds no block other than `minecraft:air` and \
+               `minecraft:structure_void`, and a scope that lowers to those alone does not build \
+               (`E_PARTIAL_BUILD`), so it is not written"
             .to_owned(),
     }
 }
 
-/// `unit`, unless its grid holds no block other than `minecraft:air`, which `losses` then records,
-/// as it records `air`, the chunks of `unit` left out.
+/// `unit`, unless its grid holds no block other than `minecraft:air` and
+/// `minecraft:structure_void`, which `losses` then records, as it records `air`, the chunks of
+/// `unit` left out.
 fn written_unit(
     unit: GridUnit,
     air: &[AirChunk],
@@ -467,7 +471,7 @@ fn written_unit(
 }
 
 /// Record in `losses` that `air`, the chunks of the unit `name` that hold no block other than
-/// `minecraft:air`, are not written, when there are any.
+/// `minecraft:air` and `minecraft:structure_void`, are not written, when there are any.
 fn lose_air_chunks(losses: &mut Vec<SemanticLoss>, name: &str, air: &[AirChunk]) {
     let named: Vec<String> = air
         .iter()
@@ -485,9 +489,9 @@ fn lose_air_chunks(losses: &mut Vec<SemanticLoss>, name: &str, air: &[AirChunk])
         unit: Some(name.to_owned()),
         kind: LossKind::AirOnly,
         what: format!(
-            "{subject} no block other than `minecraft:air`, and a scope that lowers to air alone \
-             does not build (`E_PARTIAL_BUILD`), so {object} not written; the `site` places each \
-             other chunk where it stands"
+            "{subject} no block other than `minecraft:air` and `minecraft:structure_void`, and a \
+             scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so {object} not \
+             written; the `site` places each other chunk where it stands"
         ),
     });
 }
@@ -674,7 +678,7 @@ fn decode_mcstructure<R: Read>(
 ///
 /// # Errors
 ///
-/// Those of [`decode_structure`], [`ImportError::AirOnly`] for a file of air alone, and
+/// Those of [`decode_structure`], [`ImportError::AirOnly`] for a file that holds no block, and
 /// [`ImportError::Transliterate`] when the grids have no transliteration at the stamped target.
 ///
 /// # Panics
@@ -765,7 +769,8 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
 }
 
 /// Record in `losses` what `unit`'s grid does not hold of its Bedrock volume outside `air`, the
-/// chunks left out, and the body's own loss when it holds no block other than `minecraft:air`.
+/// chunks left out, and the body's own loss when it holds no block other than `minecraft:air` and
+/// `minecraft:structure_void`.
 fn bedrock_losses(
     losses: &mut Vec<SemanticLoss>,
     unit: &GridUnit,

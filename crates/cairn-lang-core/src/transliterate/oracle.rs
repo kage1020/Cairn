@@ -46,7 +46,8 @@ pub(super) fn compile(
     if let Some(scope) = built.dropped_scopes(&resolution).first() {
         return Err(TransliterateError::Miswritten {
             reason: format!(
-                "lowers `{scope}` to air alone, which does not build (`E_PARTIAL_BUILD`)"
+                "lowers `{scope}` to air and structure voids alone, which does not build \
+                 (`E_PARTIAL_BUILD`)"
             ),
         });
     }

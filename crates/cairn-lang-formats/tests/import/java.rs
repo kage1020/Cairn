@@ -431,9 +431,10 @@ fn a_chunk_of_only_air_is_left_out_with_its_loss_and_the_chunks_beside_it_build_
             loss(
                 "gap",
                 LossKind::AirOnly,
-                "its chunk `gap_x1_z0` holds no block other than `minecraft:air`, and a scope \
-                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
-                 written; the `site` places each other chunk where it stands",
+                "its chunk `gap_x1_z0` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each other \
+                 chunk where it stands",
             ),
         ]
     );
@@ -480,9 +481,9 @@ fn chunks_of_only_air_are_reported_lost_in_one_line_naming_each() {
                 "far",
                 LossKind::AirOnly,
                 "its chunks `far_x1_z0`, `far_x2_z0` and `far_x3_z0` hold no block other than \
-                 `minecraft:air`, and a scope that lowers to air alone does not build \
-                 (`E_PARTIAL_BUILD`), so they are not written; the `site` places each other \
-                 chunk where it stands",
+                 `minecraft:air` and `minecraft:structure_void`, and a scope that lowers to those \
+                 alone does not build (`E_PARTIAL_BUILD`), so they are not written; the `site` \
+                 places each other chunk where it stands",
             ),
         ]
     );
@@ -556,9 +557,10 @@ fn the_structure_voids_of_a_chunk_left_out_are_not_reported_as_written_air() {
             loss(
                 "gap",
                 LossKind::AirOnly,
-                "its chunk `gap_x1_z0` holds no block other than `minecraft:air`, and a scope \
-                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
-                 written; the `site` places each other chunk where it stands",
+                "its chunk `gap_x1_z0` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each other \
+                 chunk where it stands",
             ),
         ]
     );
@@ -611,13 +613,15 @@ fn a_litematics_regions_import_as_structs_each_with_its_corner() {
     );
 }
 
-/// The loss of a body left out for holding no block other than `minecraft:air`.
+/// The loss of a body left out for holding no block other than `minecraft:air` and
+/// `minecraft:structure_void`.
 fn air_only_loss(unit: &str) -> SemanticLoss {
     loss(
         unit,
         LossKind::AirOnly,
-        "the body holds no block other than `minecraft:air`, and a scope that lowers to air alone \
-         does not build (`E_PARTIAL_BUILD`), so it is not written",
+        "the body holds no block other than `minecraft:air` and `minecraft:structure_void`, and a \
+         scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so it is not \
+         written",
     )
 }
 
@@ -700,9 +704,10 @@ fn a_litematic_reports_each_region_s_losses_before_the_next_region_s() {
             loss(
                 "gap",
                 LossKind::AirOnly,
-                "its chunk `gap_x1_z0` holds no block other than `minecraft:air`, and a scope \
-                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
-                 written; the `site` places each other chunk where it stands",
+                "its chunk `gap_x1_z0` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each other \
+                 chunk where it stands",
             ),
             air_only_loss("hollow"),
             block_entity("comparator"),
@@ -743,9 +748,10 @@ fn a_file_whose_every_body_holds_only_air_is_refused_naming_each() {
             (
                 expected,
                 format!(
-                    "{subject} no block other than `minecraft:air`, and a scope that lowers to \
-                     air alone does not build (`E_PARTIAL_BUILD`), so there is nothing to write. \
-                     Fix: save the file again around the blocks it should hold"
+                    "{subject} no block other than `minecraft:air` and \
+                     `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                     build (`E_PARTIAL_BUILD`), so there is nothing to write. Fix: save the file \
+                     again around the blocks it should hold"
                 )
             ),
             "{name}"

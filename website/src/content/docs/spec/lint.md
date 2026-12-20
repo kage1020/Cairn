@@ -541,19 +541,20 @@ under the eaves of a third placement is one. Each site is a layout of its own wh
 at the world origin, so rows of two sites are not compared, and a walkway routes around the
 placements of its own site only.
 Inside one body, overlapping members merge by phase; between two structure files there is nothing
-to merge. Each writes air in every cell its body does not fill, so which of two overlapping files
-holds a shared cell depends on the order they are placed in, and the source names no order. That
-is why the overlap is an error. Lowering raises it once every row is placed, so `cairn check`
-reports it without a `--target` too.
+to merge. A placement's file writes air in every cell its body does not fill, so which of two
+overlapping files holds a shared cell depends on the order they are placed in, and the source names
+no order. That is why the overlap is an error. Lowering raises it once every row is placed, so
+`cairn check` reports it without a `--target` too. A walkway's file leaves every cell of its box
+that its strip does not lay as a structure void, which placing it does not touch
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), so only the cells its strip lays
+can overlap.
 
-Three overlaps between structure files are not compared yet:
+Two overlaps between structure files are not compared yet:
 
-- a walkway's file writes air in every cell of its box that its strip does not lay, including the
-  cells a `W_WALKWAY_BLOCKED` fallback skips, and those cells are compared with no placement;
 - a strip inside the box of a placement it joins, as under that placement's eaves, is not
   reported, though that placement's file writes air there too;
-- two walkways are not compared with each other, so an L-shaped walkway's box can write air over
-  another walkway's strip.
+- two walkways are not compared with each other, so where two strips cross, which one's block
+  stands at the cell both lay depends on the order their files are placed in.
 
 `W_UNUSED_DEF` counts every `place` row in a `site` body whose `use=` names the def, including a row
 refused for its id or its origin. That row does reference the def, and the finding with the repair
@@ -760,9 +761,9 @@ either. The members under a `level` that is not placed are the exception: `E_UNS
 says that level produces no blocks, and their own lines are read once it is placed.
 
 `E_PARTIAL_BUILD` is the run-level counterpart: a finding above says a scope builds without
-something, and this says a scope the command was asked for did not build at all. A scope that
-lowers to air alone did not build either, whatever left it empty: every member deferred or
-refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
+something, and this says a scope the command was asked for did not build at all. A scope that lowers
+to air and structure voids alone did not build either, whatever left it empty: every member deferred
+or refused, no theme gave its `mat_slot=` members a block, or it declares no member. It is reported
 once for the run, naming how many of the requested scopes were lost, by `cairn compile` and by a
 `cairn check --edition E --target V` that runs the same lowering pass. A `--target` the edition does
 not ship pins no version, so there is no build at a target to count: neither command raises
@@ -947,7 +948,7 @@ is about a structure file rather than a line of a source, so it carries no span 
 
 | Code | Meaning |
 |---|---|
-| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
+| `W_SEMANTIC_LOSS` | What the raw members an import writes do not carry. Every import raises it once for the author's intent, which no transliteration recovers, and then once for each kind of thing a body holds that the import does not write: block entity data, entities, structure voids, the palettes of a `.nbt` past its first, and on Bedrock a block with no canonical state and water or a second-layer block the written block does not hold. It is raised once more for each body that holds no block other than `minecraft:air` and `minecraft:structure_void`, which is not written at all, and once for the chunks of a body that hold none, which are not written either. |
 | `E_DECOMPILE_DIFF` | A lift `cairn diff-blocks` compares with a structure file has not converged: its block IoU is below 0.985, its `state_accuracy` below 0.995, or its residual raw above 5%. The report names the regions that differ and the `edit` lines found to close them ([§12.2.2](/spec/ecosystem-interop/#1222-regions-and-their-causes), [§12.2.3](/spec/ecosystem-interop/#1223-the-suggested-patch)), and under `--format json` carries the code as its `code`. |
 
 ### Installing
@@ -998,9 +999,9 @@ inside a body, where the phase order merges the members and `W_PHASE_CONFLICT` r
 of one phase that changes a cell an earlier one built ([Compilation Model
 §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). Between bodies it holds only
 in part: two `place` rows of a site whose boxes share a cell, or a walkway that lays a cell inside a
-placement it does not join, are `E_PLACEMENT_OVERLAP`, while the air a walkway's file writes beyond
-its strip, a strip under the eaves of a placement it joins, and two walkways against each other are
-not compared yet ([Sites and placements](#sites-and-placements)). Geometry holds only in part: a
+placement it does not join, are `E_PLACEMENT_OVERLAP`, while a strip under the eaves of a placement
+it joins and two walkways against each other are not compared yet
+([Sites and placements](#sites-and-placements)). Geometry holds only in part: a
 door, window, eave stair, chest, trapdoor, note block, sign, bed, entity, sensor or actuator its own
 line puts outside its struct is not drawn and is reported as `E_INVALID_MEMBER`, and one that only a
 member left unbuilt keeps out as `W_DEFERRED_MEMBER`. version_caps / parity runs only in part,

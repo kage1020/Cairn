@@ -8,7 +8,9 @@ use cairn_lang_formats::schem::{SchemError, SchemFile, prepare_schem, read_schem
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{NbtIoError, read_java_gzip};
 
-use crate::common::{array_of, comparator_array, ir_of, lower_example, wide_array};
+use crate::common::{
+    array_of, comparator_array, ir_of, lower_example, row_with_a_structure_void, wide_array,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -69,6 +71,20 @@ fn palette_keys(file: SchemFile<'_>) -> Vec<(String, Tag)> {
         .iter()
         .map(|(key, index)| (key.clone(), index.clone()))
         .collect()
+}
+
+#[test]
+fn a_structure_void_is_written_as_its_block() {
+    let array = row_with_a_structure_void();
+    assert_eq!(
+        palette_keys(struct_file(&array)),
+        [
+            ("minecraft:air".to_owned(), Tag::Int(0)),
+            ("minecraft:stone".to_owned(), Tag::Int(1)),
+            ("minecraft:structure_void".to_owned(), Tag::Int(2)),
+            ("minecraft:tnt".to_owned(), Tag::Int(3)),
+        ]
+    );
 }
 
 #[test]

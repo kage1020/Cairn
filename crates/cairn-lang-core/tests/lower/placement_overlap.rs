@@ -1,9 +1,11 @@
 //! Two `place` rows of one site whose boxes share a cell, and a walkway laid inside a placement it
-//! does not join, are `E_PLACEMENT_OVERLAP` (`spec/entities` "Anchor conventions").
+//! does not join, are `E_PLACEMENT_OVERLAP` (`spec/entities` "Anchor conventions"); a walkway
+//! whose every cell a placement takes lays none.
 
-use cairn_lang_core::block_array::BlockArrayIr;
+use cairn_lang_core::block_array::{BlockArrayIr, BlockState, PaletteIndex};
+use cairn_lang_core::resolve;
 
-use crate::common::{lowered, slice};
+use crate::common::{ir, lowered, slice};
 
 const PRELUDE: &str = "theme t:\n  \
                        slot wall -> @cobblestone\n\n\
@@ -417,5 +419,31 @@ fn a_walkway_through_the_eaves_of_its_own_ends_or_another_site_is_not_reported()
              place id=p use=eaved theme=t at=origin\n",
         ),
         Vec::<String>::new(),
+    );
+}
+
+#[test]
+fn a_walkway_whose_every_cell_a_placement_takes_is_a_scope_that_does_not_build() {
+    // Each door's port lies under the other placement's floor, so the strip lays no cell.
+    let (source, out) = lowered_site(
+        "site duo:\n  \
+         place id=a use=rear theme=t at=origin\n  \
+         place id=b use=hut theme=t north_of=a gap=0\n  \
+         connect a.back to b.front path=@gravel\n",
+    );
+    let walkway = &out.structures["walkway::duo::a.back__b.front"];
+    assert_eq!(
+        walkway.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:gravel"),
+            BlockState::bare(BlockState::STRUCTURE_VOID_ID),
+        ],
+    );
+    assert_eq!(walkway.voxels, [PaletteIndex(2); 2]);
+    let ir = ir(&source);
+    assert_eq!(
+        out.dropped_scopes(&resolve(&ir, None)),
+        ["site::duo::a.back ↔ b.front"]
     );
 }

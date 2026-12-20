@@ -867,9 +867,10 @@ fn a_chunk_of_air_reports_itself_unwritten_after_its_bodys_position_data_and_the
             loss(
                 "edge",
                 LossKind::AirOnly,
-                "its chunk `edge_x1_z0` holds no block other than `minecraft:air`, and a scope \
-                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
-                 written; the `site` places each other chunk where it stands"
+                "its chunk `edge_x1_z0` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each other \
+                 chunk where it stands"
             ),
         ]
     );
@@ -920,9 +921,10 @@ fn the_voids_and_void_water_of_a_chunk_left_out_are_not_reported_as_written_air(
             loss(
                 "gap",
                 LossKind::AirOnly,
-                "its chunk `gap_x1_z0` holds no block other than `minecraft:air`, and a scope \
-                 that lowers to air alone does not build (`E_PARTIAL_BUILD`), so it is not \
-                 written; the `site` places each other chunk where it stands"
+                "its chunk `gap_x1_z0` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so it is not written; the `site` places each other \
+                 chunk where it stands"
             ),
         ]
     );
@@ -968,8 +970,9 @@ fn a_body_of_air_reports_itself_unwritten_after_its_entities_and_before_its_posi
             loss(
                 "still",
                 LossKind::AirOnly,
-                "the body holds no block other than `minecraft:air`, and a scope that lowers to \
-                 air alone does not build (`E_PARTIAL_BUILD`), so it is not written"
+                "the body holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so it is not written"
             ),
             loss(
                 "still",
