@@ -10,8 +10,8 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling, StateDomain, Support,
-    TargetRegistry, UnmappedState,
+    Joins, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling, StateDomain,
+    Support, TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -422,6 +422,26 @@ impl TargetRegistry for PackView<'_> {
                 })
                 .collect(),
         }
+    }
+
+    fn native_state(&self, id: &str, key: &str, value: &str) -> Option<NativeState> {
+        let version = self.mc_version?;
+        let states = self.states?;
+        self.blocks
+            .states_of(version, id)?
+            .properties()
+            .any(|(property, _)| property == key)
+            .then(|| NativeState {
+                blocks: states
+                    .written_with(id, key, value)
+                    .into_iter()
+                    .filter(|java| {
+                        self.ids.is_some_and(|ids| contains(ids, java))
+                            || self.respelled_here(version, java).is_some()
+                    })
+                    .map(str::to_owned)
+                    .collect(),
+            })
     }
 
     fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {

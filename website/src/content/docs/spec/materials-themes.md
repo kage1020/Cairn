@@ -310,7 +310,15 @@ id and its states as it checks any block's: an id the target does not declare is
 and a state outside the block's is `E_STATE_DOMAIN` ([Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)). On Bedrock the
 states are the canonical vocabulary, which the state map writes as a canonical token's
-([§7.2](#72-canonical-vocabulary)), so a state the map has no form for is `E_STATE_UNMAPPED`.
+([§7.2](#72-canonical-vocabulary)), so a state the map has no form for is `E_STATE_UNMAPPED`. A
+state the pinned version's own block table gives the ID, such as `stone_brick_type` on Bedrock
+1.21.0's `stonebrick`, is no canonical state, and its `E_STATE_DOMAIN` says so. Dropping it would
+build another block, so where the version's state map writes a Java block as exactly the ID with
+that state, the finding names that block's canonical token, which a theme slot binds, in place of
+removing the state: `stonebrick[stone_brick_type=mossy]` is answered with `@mossy_stone_bricks`,
+and `sand[sand_type=red]` with `@red_sand`. An `E_UNKNOWN_ID` on a raw block whose canonical token
+the target writes under an ID it shares, such as `mossy_stone_bricks` at 1.21.0
+([§7.3](#73-mappings-across-version-and-edition)), names that token the same way.
 
 The block is written as given. The `raw` phase runs after every other, so a raw block replaces
 whatever another member put in its cell, air included, and none of its states is derived: water

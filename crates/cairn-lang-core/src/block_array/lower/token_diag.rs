@@ -9,7 +9,7 @@ use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
 use crate::block_array::BlockState;
 use crate::block_array::material::{
-    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain,
+    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, NativeState, OutOfDomain,
     SharedSpelling, Sides, StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
 
@@ -239,17 +239,77 @@ pub(super) fn check_state_literal(
         StateDomain::Checked(faults) => {
             let target = target_label(registry);
             diagnostics.extend(faults.iter().map(|fault| {
-                diag_state_domain(
+                let native = match fault.fault {
+                    DomainFault::UnknownProperty { .. } => {
+                        registry.native_state(&state.id, &fault.key, &fault.value)
+                    }
+                    DomainFault::ValueOutside { .. } => None,
+                };
+                let mut diagnostic = diag_state_domain(
                     value.span.clone(),
                     &state.id,
                     fault,
                     &target,
                     StateOrigin::Literal,
-                )
+                );
+                if let Some(native) = native {
+                    native_notes(&mut diagnostic, &state.id, fault, &target, &native);
+                }
+                diagnostic
             }));
             faults.is_empty()
         }
     }
+}
+
+/// Say on `diagnostic`, a literal's `fault` on `id`, that its key is `target`'s own name for a
+/// state of the block, and, where `native` names the blocks that state picks, bind their canonical
+/// tokens in place of the fix that drops it.
+fn native_notes(
+    diagnostic: &mut Diagnostic,
+    id: &str,
+    fault: &OutOfDomain,
+    target: &str,
+    native: &NativeState,
+) {
+    let OutOfDomain { key, value, .. } = fault;
+    let why = DiagnosticNote {
+        span: None,
+        message: format!(
+            "`{key}` is {target}'s own name for a state of `{id}`, but a state literal names the \
+             block's canonical states, which the state map writes as {target}'s"
+        ),
+    };
+    let fix = (!native.blocks.is_empty()).then(|| {
+        let tokens: Vec<String> = native.blocks.iter().map(|block| token_of(block)).collect();
+        let bind = match tokens.as_slice() {
+            [token] => format!("bind the canonical token `{token}` to a theme slot instead"),
+            _ => format!(
+                "bind one of the canonical tokens {} to a theme slot instead",
+                candidate_list(&tokens)
+            ),
+        };
+        DiagnosticNote {
+            span: None,
+            message: format!(
+                "{target} writes {} as `{id}[{key}={value}]`: {bind}",
+                candidate_list(&native.blocks)
+            ),
+        }
+    });
+    let at = diagnostic.notes.len().saturating_sub(1);
+    match fix {
+        Some(fix) => {
+            diagnostic.notes.truncate(at);
+            diagnostic.notes.extend([why, fix]);
+        }
+        None => diagnostic.notes.insert(at, why),
+    }
+}
+
+/// The canonical token naming block `id`, with its `@`.
+fn token_of(id: &str) -> String {
+    format!("@{}", id.strip_prefix("minecraft:").unwrap_or(id))
 }
 
 /// Report each pair of `state`, which lowering built for the member at `span`, outside its
@@ -651,6 +711,13 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         .as_ref()
         .map(|elsewhere| version_note(id, registry, origin, elsewhere));
     let candidate = candidate_note(unknown, &mapped, versions.is_some());
+    let token = (unknown.token_writes && matches!(origin, IdOrigin::Authored)).then(|| {
+        format!(
+            "the canonical token `{}` writes this block at `{registry}`, where a raw block \
+             cannot: bind it to a theme slot instead",
+            token_of(id)
+        )
+    });
     let absence = absent.as_ref().map(|absent| {
         let has = absent.declared_by;
         let keep = match site {
@@ -669,6 +736,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     notes.extend(
         candidate
             .into_iter()
+            .chain(token)
             .chain(versions)
             .chain(absence)
             .map(|message| DiagnosticNote {

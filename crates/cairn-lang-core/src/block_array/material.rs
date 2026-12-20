@@ -55,6 +55,14 @@ pub trait TargetRegistry {
         Vec::new()
     }
 
+    /// For the pair `key=value`, which `id`'s canonical states do not take, what the pinned
+    /// target's own block table makes of it, where that table gives `id` a state `key` its raw
+    /// blocks cannot name (`spec/materials-themes` "Raw blocks"); `None` otherwise.
+    fn native_state(&self, id: &str, key: &str, value: &str) -> Option<NativeState> {
+        let _ = (id, key, value);
+        None
+    }
+
     /// For `id`, which the pinned target does not declare, the blocks the Bedrock state map
     /// writes it as where they stand for other blocks too, so no id the target declares names it
     /// alone, as every dyed bed is `bed` (`spec/materials-themes` "Mappings across version and
@@ -570,10 +578,24 @@ pub struct UnknownId {
     /// The blocks the Bedrock state map writes the id as alongside others; `None` when `absent`
     /// is set.
     pub shared: Option<SharedSpelling>,
+    /// Whether the target writes the canonical token naming the id under an id it shares, with
+    /// a state that picks it which [`Self::mapped`] cannot spell for a raw block
+    /// (`spec/materials-themes` "Mappings across version and edition").
+    pub token_writes: bool,
     /// The edition's versions nearest the target that write the id.
     pub elsewhere: Option<DeclaredElsewhere>,
     /// Set when the id names a block only the other edition has.
     pub absent: Option<AbsentConcept>,
+}
+
+/// A state the pinned target's own block table gives a block id, outside the canonical states a
+/// state literal names, as [`TargetRegistry::native_state`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeState {
+    /// The canonical blocks the target writes as the id with exactly that state, whose canonical
+    /// tokens it writes, such as `minecraft:mossy_stone_bricks` for Bedrock 1.21.0's
+    /// `stonebrick[stone_brick_type=mossy]`.
+    pub blocks: Vec<String>,
 }
 
 /// The blocks a target writes a block id it does not declare as, where they stand for other
@@ -856,6 +878,10 @@ pub(crate) fn validated_id(
             registry.shared_spelling(&state.id),
         )
     };
+    let token_writes = mapped.is_empty()
+        && registry
+            .respelled(&BlockState::bare(state.id.clone()))
+            .is_some_and(|respelled| respelled.id == state.id);
     Err(Box::new(UnknownId {
         suggestion: (elsewhere.is_none()
             && absent.is_none()
@@ -866,6 +892,7 @@ pub(crate) fn validated_id(
         aliases,
         mapped,
         shared,
+        token_writes,
         elsewhere,
         absent,
         registry: ids.label().to_owned(),

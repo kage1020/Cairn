@@ -35,9 +35,9 @@ pub use lower::{
 };
 pub use material::{
     AbsentConcept, AbsentEntity, BlockIdSet, DeclaredElsewhere, DomainFault, EditionTables,
-    IdOrigin, IdStanding, MaterialDeferred, OutOfDomain, PaintingLookup, PaintingVariant,
-    SharedSpelling, StateDomain, TargetRegistry, UnknownId, UnmappedState, bound_canonical_tokens,
-    resolve_block_state,
+    IdOrigin, IdStanding, MaterialDeferred, NativeState, OutOfDomain, PaintingLookup,
+    PaintingVariant, SharedSpelling, StateDomain, TargetRegistry, UnknownId, UnmappedState,
+    bound_canonical_tokens, resolve_block_state,
 };
 pub use roof::is_stair;
 // `port_world_position` stays private: it needs the wall column the body was lowered against.

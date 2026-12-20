@@ -3,8 +3,8 @@
 //! target").
 
 use cairn_lang_core::block_array::{
-    BlockArrayIr, BlockIdSet, BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
-    lower_to_block_array,
+    BlockArrayIr, BlockIdSet, BlockState, DomainFault, NativeState, OutOfDomain, StateDomain,
+    TargetRegistry, lower_to_block_array,
 };
 use cairn_lang_core::{DiagnosticCode, lower, parse, resolve};
 use serde_json::json;
@@ -198,6 +198,17 @@ impl TargetRegistry for Tables {
     fn token_state_domain(&self, state: &BlockState) -> StateDomain {
         self.checked(state, false)
     }
+
+    /// The target's own table gives cobblestone a `variant`, which writes mossy cobblestone.
+    fn native_state(&self, id: &str, key: &str, value: &str) -> Option<NativeState> {
+        (id == "minecraft:cobblestone" && key == "variant").then(|| NativeState {
+            blocks: if value == "mossy" {
+                vec!["minecraft:mossy_cobblestone".to_owned()]
+            } else {
+                Vec::new()
+            },
+        })
+    }
 }
 
 impl Tables {
@@ -326,6 +337,48 @@ fn a_property_on_a_block_with_no_states_is_only_removed() {
         solid_cells(only_structure(&out)),
         0,
         "the floor is not built"
+    );
+}
+
+#[test]
+fn the_targets_own_name_for_a_state_names_the_token_of_the_block_it_picks() {
+    let source = floored("@cobblestone[variant=mossy]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=mossy]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                "`variant` is test 2.0's own name for a state of `minecraft:cobblestone`, but a \
+                 state literal names the block's canonical states, which the state map writes as \
+                 test 2.0's",
+                "test 2.0 writes `minecraft:mossy_cobblestone` as \
+                 `minecraft:cobblestone[variant=mossy]`: bind the canonical token \
+                 `@mossy_cobblestone` to a theme slot instead",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_targets_own_name_for_a_state_that_picks_no_block_is_said_and_removed() {
+    let source = floored("@cobblestone[variant=plain]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=plain]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                "`variant` is test 2.0's own name for a state of `minecraft:cobblestone`, but a \
+                 state literal names the block's canonical states, which the state map writes as \
+                 test 2.0's",
+                "remove `variant` from the state literal",
+            ],
+        )],
     );
 }
 

@@ -23,6 +23,8 @@ struct FakeResolver {
     mapping: Option<(String, BlockState)>,
     /// The one id the Bedrock state map writes alongside other blocks, and what it writes it as.
     sharing: Option<(String, SharedSpelling)>,
+    /// The one id whose canonical token the state map writes apart under an id it shares.
+    apart: Option<String>,
 }
 
 impl FakeResolver {
@@ -34,6 +36,7 @@ impl FakeResolver {
             later: Vec::new(),
             mapping: None,
             sharing: None,
+            apart: None,
         }
     }
 
@@ -59,6 +62,12 @@ impl FakeResolver {
     /// Have the state map pair `id` with `block`.
     fn mapping(mut self, id: &str, block: BlockState) -> Self {
         self.mapping = Some((id.to_owned(), block));
+        self
+    }
+
+    /// Have the state map write the canonical token naming `id` apart.
+    fn apart(mut self, id: &str) -> Self {
+        self.apart = Some(id.to_owned());
         self
     }
 
@@ -102,6 +111,10 @@ impl TargetRegistry for FakeResolver {
             .filter(|(id, _)| *id == state.id)
             .map(|(_, block)| block.clone())
             .collect()
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        (self.apart.as_ref() == Some(&state.id)).then(|| state.clone())
     }
 
     fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {
@@ -214,6 +227,7 @@ fn an_authored_id_the_target_lacks_is_refused_with_its_registry_named() {
             aliases: Vec::new(),
             mapped: Vec::new(),
             shared: None,
+            token_writes: false,
             elsewhere: None,
             absent: None,
         })),
@@ -369,6 +383,7 @@ fn an_id_a_later_version_declares_is_answered_with_that_version_rather_than_a_sp
             aliases: Vec::new(),
             mapped: Vec::new(),
             shared: None,
+            token_writes: false,
             elsewhere: DeclaredElsewhere::new(Edition::Java, None, Some("2.0".into())),
             absent: None,
         })),
@@ -394,6 +409,7 @@ fn an_id_the_state_map_pairs_with_a_block_is_answered_with_that_block_rather_tha
             aliases: Vec::new(),
             mapped: vec![slab],
             shared: None,
+            token_writes: false,
             elsewhere: None,
             absent: None,
         })),
@@ -421,9 +437,40 @@ fn an_id_the_state_map_writes_alongside_other_blocks_gets_no_nearest_spelling() 
             aliases: Vec::new(),
             mapped: Vec::new(),
             shared: Some(shared),
+            token_writes: false,
             elsewhere: None,
             absent: None,
         })),
+    );
+}
+
+#[test]
+fn a_raw_id_whose_token_the_state_map_writes_apart_says_the_token_writes_it() {
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:stonebrick"])
+        .aliasing(&["minecraft:stonebrick", "minecraft:mossy_stone_bricks"])
+        .apart("minecraft:mossy_stone_bricks");
+    let raw = block_id_state("minecraft:mossy_stone_bricks");
+    assert_eq!(
+        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        Err(Box::new(UnknownId {
+            id: "minecraft:mossy_stone_bricks".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: vec!["minecraft:stonebrick".into()],
+            mapped: Vec::new(),
+            shared: None,
+            token_writes: true,
+            elsewhere: None,
+            absent: None,
+        })),
+    );
+    // The token itself is written.
+    let written = resolve_block_state(&token("mossy_stone_bricks"), Some(&registry));
+    assert_eq!(
+        written,
+        Ok(BlockState::bare("minecraft:mossy_stone_bricks"))
     );
 }
 
@@ -458,6 +505,7 @@ fn a_catalog_mapping_onto_a_missing_id_names_the_token_that_reached_it() {
             aliases: Vec::new(),
             mapped: Vec::new(),
             shared: None,
+            token_writes: false,
             elsewhere: None,
             absent: None,
         })),

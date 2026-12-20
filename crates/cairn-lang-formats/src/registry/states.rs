@@ -1039,6 +1039,29 @@ impl<'a> VersionStates<'a> {
         })
     }
 
+    /// Each Java block this version writes as the Bedrock `id` with `key` at `value` in every form
+    /// it takes there, as `mossy_stone_bricks` is always `stonebrick[stone_brick_type=mossy]`.
+    #[must_use]
+    pub fn written_with(&self, id: &str, key: &str, value: &str) -> Vec<&'a str> {
+        let map: &'a VersionMap = self.map;
+        let mut blocks: Vec<&'a str> = Vec::new();
+        for (java, at) in map.onto.get(id).map_or(&[][..], Vec::as_slice) {
+            let family = self.family(*at);
+            let always = family.full_states().iter().all(|full| {
+                let form = self.form(id, java, family, full, full);
+                form.id == id
+                    && form
+                        .states
+                        .iter()
+                        .any(|(state, held)| state == key && held.to_string() == value)
+            });
+            if always && !blocks.contains(&java.as_str()) {
+                blocks.push(java);
+            }
+        }
+        blocks
+    }
+
     /// The Bedrock ids this version writes the Java block `java` as, where it cannot write it
     /// apart from the other Java blocks it writes under them, as every dyed bed is `bed`; empty
     /// when the map writes it apart, refuses it, or has no Java block `java`.
@@ -1254,20 +1277,8 @@ impl VersionStates<'_> {
     /// one form whatever order a family keeps its states in.
     fn form_keys(&self, bedrock: &str, java: &str, at: usize) -> Vec<String> {
         let family = self.family(at);
-        let mut states: Vec<IndexMap<String, String>> = vec![IndexMap::new()];
-        for (key, held) in &family.java {
-            states = states
-                .into_iter()
-                .flat_map(|state| {
-                    held.iter().map(move |value| {
-                        let mut next = state.clone();
-                        next.insert(key.clone(), value.clone());
-                        next
-                    })
-                })
-                .collect();
-        }
-        states
+        family
+            .full_states()
             .iter()
             .map(|full| {
                 let form = self.form(bedrock, java, family, full, full);
@@ -1759,6 +1770,24 @@ impl Rule {
 }
 
 impl Family {
+    /// Every whole state of the Java block the family holds.
+    fn full_states(&self) -> Vec<IndexMap<String, String>> {
+        let mut states: Vec<IndexMap<String, String>> = vec![IndexMap::new()];
+        for (key, held) in &self.java {
+            states = states
+                .into_iter()
+                .flat_map(|state| {
+                    held.iter().map(move |value| {
+                        let mut next = state.clone();
+                        next.insert(key.clone(), value.clone());
+                        next
+                    })
+                })
+                .collect();
+        }
+        states
+    }
+
     /// The Bedrock states the family writes for `full`, a whole state of the Java block it holds.
     fn bedrock_states(&self, full: &IndexMap<String, String>) -> Vec<(String, StateValue)> {
         self.states
