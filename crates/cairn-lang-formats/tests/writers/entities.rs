@@ -93,7 +93,7 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
                 .to_owned(),
             "{pos:[5.5d,1d,3.5d],blockPos:[5,1,3],nbt:{id:\"minecraft:block_display\",\
              Rotation:[0f,0f],billboard:\"fixed\",transformation:{left_rotation:[0f,0f,0f,1f],\
-             right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f]},\
+             right_rotation:[0f,0f,0f,1f],translation:[-0.25f,0f,-0.25f],scale:[0.5f,0.5f,0.5f]},\
              block_state:{id:\"minecraft:cobblestone\"}}}"
                 .to_owned(),
             "{pos:[3.5d,2.5d,1.03125d],blockPos:[3,2,1],nbt:{id:\"minecraft:item_frame\",\
@@ -105,6 +105,53 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
                  text:\"Inn\\nrooms\"}}}}"
             ),
         ],
+    );
+}
+
+#[test]
+fn a_java_display_stands_what_it_draws_on_the_middle_of_its_cell_floor() {
+    let source = format!(
+        "{ROOM}  block_display at=1,1,3 mat_slot=wall facing=east\n  \
+         block_display at=5,1,3 mat_slot=wall scale=0.5\n  \
+         item_display at=5,2,1 item=diamond_sword scale=0.75\n  \
+         text_display at=3,2,2 text=\"Inn\" scale=2\n"
+    );
+    let array = lowered(&source, Edition::Java, "26.3");
+    let displays: Vec<String> = java_entities(&array, "26.3")
+        .into_iter()
+        .filter(|entity| entity.contains("_display\""))
+        .collect();
+    let fixed = |rotation: &str, translation: &str, scale: &str| {
+        format!(
+            "Rotation:[{rotation},0f],billboard:\"fixed\",transformation:{{left_rotation:\
+             [0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[{translation}],\
+             scale:[{scale},{scale},{scale}]}}"
+        )
+    };
+    assert_eq!(
+        displays,
+        [
+            format!(
+                "{{pos:[1.5d,1d,3.5d],blockPos:[1,1,3],nbt:{{id:\"minecraft:block_display\",{},\
+                 block_state:{{id:\"minecraft:cobblestone\"}}}}}}",
+                fixed("270f", "-0.5f,0f,-0.5f", "1f"),
+            ),
+            format!(
+                "{{pos:[5.5d,1d,3.5d],blockPos:[5,1,3],nbt:{{id:\"minecraft:block_display\",{},\
+                 block_state:{{id:\"minecraft:cobblestone\"}}}}}}",
+                fixed("0f", "-0.25f,0f,-0.25f", "0.5f"),
+            ),
+            format!(
+                "{{pos:[5.5d,2d,1.5d],blockPos:[5,2,1],nbt:{{id:\"minecraft:item_display\",{},\
+                 item:{{id:\"minecraft:diamond_sword\",count:1}}}}}}",
+                fixed("0f", "0f,0.375f,0f", "0.75f"),
+            ),
+            format!(
+                "{{pos:[3.5d,2d,2.5d],blockPos:[3,2,2],nbt:{{id:\"minecraft:text_display\",{},\
+                 text:\"Inn\"}}}}",
+                fixed("0f", "0f,0f,0f", "2f"),
+            ),
+        ]
     );
 }
 
@@ -126,7 +173,7 @@ fn a_java_item_and_text_take_the_shape_each_data_version_reads() {
         format!(
             "{{id:\"minecraft:block_display\",Rotation:[0f,0f],billboard:\"fixed\",\
              transformation:{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],\
-             translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f]}},block_state:{state}}}"
+             translation:[-0.25f,0f,-0.25f],scale:[0.5f,0.5f,0.5f]}},block_state:{state}}}"
         )
     };
     let frame = |stack: &str| format!("{{id:\"minecraft:item_frame\",Facing:3b,Item:{stack}}}");

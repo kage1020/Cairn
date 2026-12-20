@@ -224,10 +224,15 @@ one too large for a float or too near 0 among them.
   one that is no id are `E_INVALID_MEMBER`, and no display is placed.
 
 Java writes each display's `Rotation`, its `billboard`, and a `transformation` that turns nothing,
-moves nothing and scales by `scale=`. A text display's `text` is its lines joined by line breaks,
-a JSON string before 1.21.5 and a plain string from it, as each release reads one; a block
-display's `block_state` is its block, as the structure's palette writes it; and an item display's
-`item` is its item stack.
+scales by `scale=` and moves what the display draws onto the middle of its cell's floor. The game
+draws a block from the display's position out toward its own +x, +y and +z, so a block display moves
+its block by half its scaled size toward its own -x and -z. The game draws an item centred on that
+position, in the display's default `none` item context, so an item display lifts its item by half
+its scaled size, which stands an item whose model fills a block, such as a full block's item, on the
+floor at any scale. A text display moves nothing. A text display's `text` is its lines joined by
+line breaks, a JSON string before 1.21.5 and a plain string from it, as each release reads one; a
+block display's `block_state` is its block, as the structure's palette writes it; and an item
+display's `item` is its item stack.
 
 Bedrock has no display entity. At a Bedrock target each display is `E_PARITY_UNSUPPORTED`, with the
 notes [Versioning and Editions](/spec/versioning-editions/#writing-an-alternative) gives for an
