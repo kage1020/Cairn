@@ -328,6 +328,41 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 }
 
 #[test]
+fn a_shared_block_version_is_stamped_with_a_target_that_declares_every_block_before_one_that_spells_more()
+ {
+    let mut root = mcstructure_root(
+        &spelled_array(
+            "slab",
+            Dims { x: 2, y: 1, z: 1 },
+            &["minecraft:dirt", "minecraft:stone"],
+        ),
+        "1.26.60",
+    );
+    let Tag::Compound(slab) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    slab.insert(
+        "name",
+        Tag::String("minecraft:lime_wool_double_slab".to_owned()),
+    );
+    let mut half = Compound::new();
+    half.insert("minecraft:vertical_half", Tag::String("top".to_owned()));
+    slab.insert("states", Tag::Compound(half));
+    let import = imported(&root, "slab.mcstructure");
+    assert_eq!(import.decoded.stamp.mc_version(), "1.26.60");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "slab",
+            LossKind::Unspelled,
+            "`minecraft:lime_wool_double_slab[minecraft:vertical_half=top]` (1 cell) has no \
+             canonical state at bedrock 1.26.60, so it is written by its id alone and builds that \
+             block's default states"
+        )]
+    );
+}
+
+#[test]
 fn a_state_stored_as_a_tag_no_state_map_reads_is_reported_by_its_key() {
     let mut root = mcstructure_root(
         &spelled_array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
