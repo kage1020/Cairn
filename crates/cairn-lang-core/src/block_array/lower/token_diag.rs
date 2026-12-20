@@ -9,8 +9,8 @@ use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
 use crate::block_array::BlockState;
 use crate::block_array::material::{
-    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain, Sides,
-    StateDomain, TargetRegistry, UnknownId, UnmappedState,
+    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain,
+    SharedSpelling, Sides, StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
 
 /// What becomes of a member whose `mat_slot=` resolves to no material.
@@ -628,6 +628,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         mapped,
         elsewhere,
         absent,
+        ..
     } = unknown;
     let mapped: Vec<String> = mapped.iter().map(BlockState::literal).collect();
     let mut notes = Vec::with_capacity(3);
@@ -649,26 +650,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     let versions = elsewhere
         .as_ref()
         .map(|elsewhere| version_note(id, registry, origin, elsewhere));
-    // The state map's note, which spells the block's states, wins over the alias note; without
-    // either, the version note stands in for the nearest spelling.
-    let candidate = match (mapped.as_slice(), aliases.as_slice(), &versions, suggestion) {
-        _ if absent.is_some() => None,
-        ([], [], Some(_), _) => None,
-        ([], [], None, None) => Some(format!(
-            "no block in `{registry}` is near enough to suggest; pick a block this target has",
-        )),
-        ([], [], None, Some(candidate)) => Some(format!(
-            "`{registry}` spells the nearest block `{candidate}`"
-        )),
-        ([], spellings, ..) => Some(format!(
-            "`{registry}` spells this block {}, per the registry pack's alias table",
-            candidate_list(spellings),
-        )),
-        (spellings, ..) => Some(format!(
-            "`{registry}` spells this block {}, per the Bedrock state map",
-            candidate_list(spellings),
-        )),
-    };
+    let candidate = candidate_note(unknown, &mapped, versions.is_some());
     let absence = absent.as_ref().map(|absent| {
         let has = absent.declared_by;
         let keep = match site {
@@ -717,6 +699,68 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
                 .as_ref()
                 .map(|absent| absent.declared_by.as_str().to_owned()),
         }),
+    }
+}
+
+/// The note naming what the target writes in place of `unknown`'s id, `mapped` being its state map
+/// spellings; with no note from a table, a version note, which `versioned` says follows, stands in
+/// for the nearest spelling.
+fn candidate_note(unknown: &UnknownId, mapped: &[String], versioned: bool) -> Option<String> {
+    let UnknownId {
+        id,
+        registry,
+        suggestion,
+        aliases,
+        shared,
+        absent,
+        ..
+    } = unknown;
+    if absent.is_some() {
+        return None;
+    }
+    match (mapped, aliases.as_slice(), shared, suggestion) {
+        ([], [], Some(shared), _) => Some(shared_note(id, registry, shared)),
+        ([], [], None, _) if versioned => None,
+        ([], [], None, None) => Some(format!(
+            "no block in `{registry}` is near enough to suggest; pick a block this target has",
+        )),
+        ([], [], None, Some(candidate)) => Some(format!(
+            "`{registry}` spells the nearest block `{candidate}`"
+        )),
+        ([], spellings, ..) => Some(format!(
+            "`{registry}` spells this block {}, per the registry pack's alias table",
+            candidate_list(spellings),
+        )),
+        (spellings, ..) => Some(format!(
+            "`{registry}` spells this block {}, per the Bedrock state map",
+            candidate_list(spellings),
+        )),
+    }
+}
+
+/// Why `registry` has no id for `id`, a block it writes under an id it shares with others, and the
+/// material tokens that build it.
+fn shared_note(id: &str, registry: &str, shared: &SharedSpelling) -> String {
+    let written = format!(
+        "`{registry}` writes `{id}` as {} together with other blocks, so no block id there names \
+         it alone",
+        candidate_list(&shared.blocks)
+    );
+    let tokens: Vec<String> = shared
+        .tokens
+        .iter()
+        .map(|token| format!("@{token}"))
+        .collect();
+    match tokens.as_slice() {
+        [] => format!("{written}, and no material token builds it there"),
+        [_] => format!(
+            "{written}; bind the material token {} to a theme slot instead, which builds it",
+            candidate_list(&tokens)
+        ),
+        _ => format!(
+            "{written}; bind one of the material tokens {} to a theme slot instead, which build it",
+            candidate_list(&tokens)
+        ),
     }
 }
 

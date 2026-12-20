@@ -1034,7 +1034,10 @@ declares is named. The note reads ``did you mean `X`?``, with `X` written as the
 fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
 with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
+writes the ID, that target. The nearest block answers a typo only: another edition's spelling is
+answered as [Versioning and
+Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to) says, never with a
+block that is merely near it. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
 lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
 edition's variant alike, whether or not the build has a variant of it to bind. A slot only a
 `hologram` reads takes a member form, a slot only members of other keywords read, or none, takes a
@@ -1202,7 +1205,8 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
-the ID or `mapped` names a block, either of which makes it no typo. A rename is normally past the
+the ID, `mapped` names a block, or the Bedrock state map writes the ID as a block it writes other
+IDs as too, any of which makes it no typo. A rename is normally past the
 threshold, and a renamed ID near its replacement carries both only when no version of the edition
 declares it.
 

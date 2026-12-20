@@ -450,7 +450,11 @@ written rather than refused; the rest, such as another edition's spelling or a s
 succeeds, are answered from the Bedrock state map or the registry pack's `aliases` component
 instead, and only where one of them pairs the ID with a block; where neither does, and no other
 target of the edition writes the ID, the message says it has no candidate rather than offering the
-nearest unrelated block.
+nearest unrelated block. A Java block the state map writes only as a block it writes other Java
+blocks as too, as every dyed bed is `bed` ([Materials and Themes
+§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), has no ID of its own there
+to name: the message says which block it is written as, and names each material token whose catalog
+entry stands for it, `@bed.red` for `red_bed`, or says that none does.
 
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
 across one edition's own range, including the several IDs one old spelling split into.

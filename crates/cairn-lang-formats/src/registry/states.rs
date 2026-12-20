@@ -1039,6 +1039,25 @@ impl<'a> VersionStates<'a> {
         })
     }
 
+    /// The Bedrock ids this version writes the Java block `java` as, where it cannot write it
+    /// apart from the other Java blocks it writes under them, as every dyed bed is `bed`; empty
+    /// when the map writes it apart, refuses it, or has no Java block `java`.
+    #[must_use]
+    pub fn written_with_others(&self, java: &str) -> Vec<&'a str> {
+        let map: &'a VersionMap = self.map;
+        if map.onto.contains_key(java) || map.refused_from.contains(java) || self.writes_apart(java)
+        {
+            return Vec::new();
+        }
+        let mut ids: Vec<&'a str> = Vec::new();
+        for (bedrock, _) in map.from.get(java).map_or(&[][..], Vec::as_slice) {
+            if !ids.contains(&bedrock.as_str()) {
+                ids.push(bedrock);
+            }
+        }
+        ids
+    }
+
     /// The Bedrock id that writes `state` here when no family of its own id holds its states but
     /// one of the Java block its properties name does, as `redstone_torch[facing=north,lit=false]`
     /// is the unlit wall torch, `unlit_redstone_torch`; `None` otherwise.

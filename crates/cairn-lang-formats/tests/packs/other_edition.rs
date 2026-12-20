@@ -116,21 +116,106 @@ fn a_java_id_a_later_bedrock_version_writes_is_answered_with_this_versions_spell
     );
 }
 
-/// Bedrock keeps a bed's colour in its block entity, so no state of `bed` is the black bed alone.
+/// Bedrock keeps a bed's colour in its block entity, so no state of `bed` is one colour alone.
 #[test]
-fn a_block_bedrock_tells_apart_only_in_its_block_entity_is_answered_with_no_spelling() {
+fn a_bed_bedrock_tells_apart_only_in_its_block_entity_is_answered_with_its_token_not_a_spelling() {
     let pack = builtin_pack(Edition::Bedrock);
-    let source = "struct s size=3x3\n  raw_block mat=minecraft:black_bed at=1,0,1\n";
+    // `red_bed` is near `red_sand`, `blue_bed` near `blue_ice` and `gray_bed` near `straw_bed`.
+    for (colour, tokens) in [
+        (
+            "red",
+            "one of the material tokens `@bed.default`, `@bed.red` to a theme slot instead, \
+             which build it",
+        ),
+        (
+            "blue",
+            "the material token `@bed.blue` to a theme slot instead, which builds it",
+        ),
+        (
+            "gray",
+            "the material token `@bed.gray` to a theme slot instead, which builds it",
+        ),
+        (
+            "black",
+            "the material token `@bed.black` to a theme slot instead, which builds it",
+        ),
+    ] {
+        let id = format!("minecraft:{colour}_bed");
+        let slot = format!(
+            "theme t:\n  slot wall -> @cobblestone\n  slot floor -> @oak_planks\n  slot quilt -> \
+             @{colour}_bed\nstruct s size=7x7\n  floor mat_slot=floor\n  walls mat_slot=wall \
+             height=3\n  bed id=cot at=inside.back offset=1 y=1 mat_slot=quilt\n"
+        );
+        let raw = format!("struct s size=3x3\n  raw_block mat={id} at=1,0,1\n");
+        for version in supported_versions(pack) {
+            let registry = format!("bedrock {version}");
+            for (source, written) in [(&slot, format!("@{colour}_bed")), (&raw, id.clone())] {
+                let refused = lower_source(source, Edition::Bedrock, Some(version));
+                let found: Vec<_> = refused
+                    .diagnostics
+                    .iter()
+                    .map(|d| {
+                        let notes: Vec<&str> =
+                            d.notes.iter().map(|note| note.message.as_str()).collect();
+                        (
+                            d.code,
+                            &source[d.span.clone()],
+                            d.primary.as_str(),
+                            notes,
+                            d.data.clone(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    found,
+                    [(
+                        DiagnosticCode::UnknownId,
+                        written.as_str(),
+                        format!("`{id}` is not a block in `{registry}`").as_str(),
+                        vec![
+                            format!(
+                                "`{registry}` writes `{id}` as `minecraft:bed` together with \
+                                 other blocks, so no block id there names it alone; bind {tokens}"
+                            )
+                            .as_str()
+                        ],
+                        Some(DiagnosticData::UnknownId {
+                            id: id.clone(),
+                            registry: registry.clone(),
+                            origin: "authored".to_owned(),
+                            token: None,
+                            suggestion: None,
+                            aliases: Vec::new(),
+                            mapped: Vec::new(),
+                            since: None,
+                            until: None,
+                            declared_by: None,
+                        }),
+                    )],
+                    "{written} at {version}",
+                );
+            }
+        }
+    }
+}
+
+/// Bedrock keeps a flower pot's plant in its block entity, and no material token names a potted
+/// plant.
+#[test]
+fn a_block_bedrock_writes_alongside_others_with_no_token_is_answered_with_no_candidate() {
+    let pack = builtin_pack(Edition::Bedrock);
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:potted_poppy at=1,0,1\n";
     for version in supported_versions(pack) {
         assert_eq!(
             findings(source, Edition::Bedrock, version),
             [(
                 DiagnosticCode::UnknownId,
-                "minecraft:black_bed",
-                format!("`minecraft:black_bed` is not a block in `bedrock {version}`"),
+                "minecraft:potted_poppy",
+                format!("`minecraft:potted_poppy` is not a block in `bedrock {version}`"),
                 vec![format!(
-                    "no block in `bedrock {version}` is near enough to suggest; pick a block this \
-                     target has"
+                    "`bedrock {version}` writes `minecraft:potted_poppy` as `minecraft:flower_pot` \
+                     together with other blocks, so no block id there names it alone, and no \
+                     material token builds it there"
                 )],
             )],
             "at {version}",

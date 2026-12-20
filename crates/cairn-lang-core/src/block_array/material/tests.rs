@@ -21,6 +21,8 @@ struct FakeResolver {
     later: Vec<String>,
     /// The one id the Bedrock state map pairs with a block, and that block.
     mapping: Option<(String, BlockState)>,
+    /// The one id the Bedrock state map writes alongside other blocks, and what it writes it as.
+    sharing: Option<(String, SharedSpelling)>,
 }
 
 impl FakeResolver {
@@ -31,6 +33,7 @@ impl FakeResolver {
             group: Vec::new(),
             later: Vec::new(),
             mapping: None,
+            sharing: None,
         }
     }
 
@@ -56,6 +59,12 @@ impl FakeResolver {
     /// Have the state map pair `id` with `block`.
     fn mapping(mut self, id: &str, block: BlockState) -> Self {
         self.mapping = Some((id.to_owned(), block));
+        self
+    }
+
+    /// Have the state map write `id` as `shared`, alongside other blocks.
+    fn sharing(mut self, id: &str, shared: SharedSpelling) -> Self {
+        self.sharing = Some((id.to_owned(), shared));
         self
     }
 }
@@ -93,6 +102,13 @@ impl TargetRegistry for FakeResolver {
             .filter(|(id, _)| *id == state.id)
             .map(|(_, block)| block.clone())
             .collect()
+    }
+
+    fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {
+        self.sharing
+            .as_ref()
+            .filter(|(shared, _)| shared == id)
+            .map(|(_, shared)| shared.clone())
     }
 
     fn declared_elsewhere(&self, id: &str) -> Option<DeclaredElsewhere> {
@@ -197,6 +213,7 @@ fn an_authored_id_the_target_lacks_is_refused_with_its_registry_named() {
             suggestion: Some("minecraft:oak_planks".into()),
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: None,
             elsewhere: None,
             absent: None,
         })),
@@ -351,6 +368,7 @@ fn an_id_a_later_version_declares_is_answered_with_that_version_rather_than_a_sp
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: None,
             elsewhere: DeclaredElsewhere::new(Edition::Java, None, Some("2.0".into())),
             absent: None,
         })),
@@ -375,6 +393,34 @@ fn an_id_the_state_map_pairs_with_a_block_is_answered_with_that_block_rather_tha
             suggestion: None,
             aliases: Vec::new(),
             mapped: vec![slab],
+            shared: None,
+            elsewhere: None,
+            absent: None,
+        })),
+    );
+}
+
+#[test]
+fn an_id_the_state_map_writes_alongside_other_blocks_gets_no_nearest_spelling() {
+    // One edit from a declared id, so only the suppression keeps the spelling out.
+    let shared = SharedSpelling {
+        blocks: vec!["minecraft:bed".into()],
+        tokens: vec!["bed.red".into()],
+    };
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:bed", "minecraft:red_sed"])
+        .sharing("minecraft:red_bed", shared.clone());
+    let err = resolve_block_state(&token("red_bed"), Some(&registry)).unwrap_err();
+    assert_eq!(
+        err,
+        MaterialDeferred::UnknownId(Box::new(UnknownId {
+            id: "minecraft:red_bed".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: Vec::new(),
+            shared: Some(shared),
             elsewhere: None,
             absent: None,
         })),
@@ -411,6 +457,7 @@ fn a_catalog_mapping_onto_a_missing_id_names_the_token_that_reached_it() {
             suggestion: Some("minecraft:stonebrick".into()),
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: None,
             elsewhere: None,
             absent: None,
         })),
