@@ -582,6 +582,32 @@ fn a_position_key_the_game_would_not_write_is_refused() {
 }
 
 #[test]
+fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
+    let mut items = Compound::new();
+    items.insert("Items", Tag::List(List::of_compounds(Vec::new())));
+    let mut entry = Compound::new();
+    entry.insert("block_entity_data", Tag::Compound(items.clone()));
+    let named = |root: &Compound| {
+        read_mcstructure(bytes(root).as_slice())
+            .expect("the file reads")
+            .volume
+            .block_entities()
+            .to_vec()
+    };
+    let at = |id: &str| {
+        [StoredBlockEntity {
+            pos: (0, 0, 0),
+            id: id.to_owned(),
+            data: items.clone(),
+        }]
+    };
+    let mut root = one_stone_with_position_data("0", entry);
+    assert_eq!(named(&root), at("minecraft:stone"));
+    layer_mut(&mut root, 0)[0] = Tag::Int(-1);
+    assert_eq!(named(&root), at("minecraft:structure_void"));
+}
+
+#[test]
 fn position_data_other_than_a_block_entity_is_counted_by_its_key() {
     let mut chest = Compound::new();
     chest.insert("id", Tag::String("Chest".to_owned()));

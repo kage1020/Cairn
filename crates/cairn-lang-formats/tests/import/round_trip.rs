@@ -7,7 +7,10 @@ use cairn_lang_core::block_array::{BlockArray, BlockState, Dims};
 use cairn_lang_core::transliterate::WrittenBody;
 use cairn_lang_core::voxel_diff::{Metrics, compare};
 use cairn_lang_formats::bedrock_structure::{prepare_mcstructure, read_back, read_mcstructure};
-use cairn_lang_formats::import::{ImportFormat, LossKind, RawImport, SemanticLoss, import_raw};
+use cairn_lang_formats::diff_blocks::diff_blocks;
+use cairn_lang_formats::import::{
+    ImportFormat, LossKind, RawImport, SemanticLoss, decode_structure, import_raw,
+};
 use cairn_lang_formats::java_structure::{prepare_structure, read_structure};
 use cairn_lang_formats::litematic::{litematic_files, prepare_litematic, read_litematic};
 use cairn_lang_formats::registry::builtin_pack;
@@ -510,4 +513,59 @@ fn a_walkway_chunk_of_structure_voids_alone_is_left_out_of_its_import_and_report
             "{format:?}"
         );
     }
+}
+
+#[test]
+fn a_block_entity_a_raw_block_writes_with_no_id_is_imported_and_diffed_under_its_blocks_id() {
+    let source = "struct barrel size=1x1\n  @edition bedrock\n    raw_block mat=minecraft:barrel at=0,0,0 \
+                  nbt={Items:[]}\n  @edition java\n    raw_block mat=minecraft:barrel at=0,0,0 \
+                  nbt={Items:[]}\n";
+    let lost = SemanticLoss {
+        unit: Some("barrel".to_owned()),
+        kind: LossKind::BlockEntities,
+        what: "1 block entity is not written, since an import writes no block entity data, such \
+               as a chest's contents or a command block's command: 1 `minecraft:barrel`"
+            .to_owned(),
+    };
+    let mut compared = Vec::new();
+    for (edition, formats) in [
+        (
+            Edition::Java,
+            &[ImportFormat::Nbt, ImportFormat::Litematic][..],
+        ),
+        (Edition::Bedrock, &[ImportFormat::Mcstructure][..]),
+    ] {
+        let version = latest(edition);
+        let ir = compile_source(source, edition, version).expect("the source builds");
+        for &format in formats {
+            for file in written(&ir, format, version) {
+                let import = imported(&file, format);
+                let decoded = decode_structure(file.bytes.as_slice(), format, &file.name)
+                    .expect("the file decodes");
+                let run = diff_blocks(source, &decoded);
+                let metrics = run
+                    .outcome
+                    .map(|compared| compared.document.report.metrics)
+                    .map_err(|refusal| refusal.messages().to_vec());
+                compared.push((
+                    file.name.clone(),
+                    import.decoded.losses[1..].to_vec(),
+                    metrics,
+                ));
+            }
+        }
+    }
+    let agreeing = Metrics {
+        block_iou: 1.0,
+        state_accuracy: 1.0,
+        residual_ratio: 1.0,
+    };
+    assert_eq!(
+        compared,
+        ["barrel.nbt", "barrel.litematic", "barrel.mcstructure"].map(|name| (
+            name.to_owned(),
+            vec![lost.clone()],
+            Ok(agreeing)
+        ))
+    );
 }

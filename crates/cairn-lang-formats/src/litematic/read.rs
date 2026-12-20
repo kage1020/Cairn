@@ -14,7 +14,7 @@ use thiserror::Error;
 use super::{bits_per_entry, long_count};
 use crate::read_stream::{Held, HeldError, ReadOnce, lists_compounds, next_inside, stored_name};
 use crate::volume::MAX_HELD_NBT;
-use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
+use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt, take_block_entity_id};
 
 /// The `Version`s read: 5, the first whose palette is post-flattening, to 7.
 const VERSIONS: std::ops::RangeInclusive<i32> = 5..=7;
@@ -434,8 +434,16 @@ struct RegionFields {
     size: Option<[i32; 3]>,
     palette: Option<Vec<BlockState>>,
     block_states: Option<Vec<i64>>,
-    block_entities: Vec<StoredBlockEntity>,
+    block_entities: Vec<TileEntity>,
     entities: Vec<Compound>,
+}
+
+/// A `TileEntities` entry, named once its region's blocks are read.
+struct TileEntity {
+    pos: (u32, u32, u32),
+    /// The id it stores, `None` when it stores no string `id`.
+    id: Option<String>,
+    data: Compound,
 }
 
 /// The open region `name`, its fields read one at a time and every other entry skipped.
@@ -553,13 +561,8 @@ fn each_compound<R: Read>(
 }
 
 /// A `TileEntities` entry at `path`, its position checked to be a voxel coordinate.
-fn stored_block_entity(
-    mut nbt: Compound,
-    path: &str,
-) -> Result<StoredBlockEntity, LitematicReadError> {
-    let Some(Tag::String(id)) = nbt.entries.shift_remove("id") else {
-        return Err(malformed(format!("{path}.id"), "a block entity id string"));
-    };
+fn stored_block_entity(mut nbt: Compound, path: &str) -> Result<TileEntity, LitematicReadError> {
+    let id = take_block_entity_id(&mut nbt);
     let mut pos = [0; 3];
     for (axis, key) in pos.iter_mut().zip(["x", "y", "z"]) {
         let Some(Tag::Int(value)) = nbt.entries.shift_remove(key) else {
@@ -568,7 +571,7 @@ fn stored_block_entity(
         *axis = u32::try_from(value)
             .map_err(|_| malformed(format!("{path}.{key}"), "an int, 0 or more"))?;
     }
-    Ok(StoredBlockEntity {
+    Ok(TileEntity {
         pos: (pos[0], pos[1], pos[2]),
         id,
         data: nbt,
@@ -645,24 +648,9 @@ fn decode_region(
             len: palette.len(),
         },
     })?;
-    let mut first_at = HashMap::with_capacity(fields.block_entities.len());
-    for (index, entity) in fields.block_entities.iter().enumerate() {
-        let (pos, extents) = ([entity.pos.0, entity.pos.1, entity.pos.2], [x, y, z]);
-        if let Some(axis) = (0..3).find(|&axis| pos[axis] >= extents[axis]) {
-            return Err(malformed(
-                format!("{path}.TileEntities[{index}].{}", ["x", "y", "z"][axis]),
-                "an int below the region's `Size` on that axis",
-            ));
-        }
-        if let Some(&first) = first_at.get(&entity.pos) {
-            return Err(LitematicReadError::DuplicatePosition {
-                path: format!("{path}.TileEntities[{index}]"),
-                first,
-            });
-        }
-        first_at.insert(entity.pos, index);
-    }
-    let volume = BlockVolume::new(dims, palette, voxels, fields.block_entities)
+    let block_entities =
+        region_block_entities(path, dims, &palette, &voxels, fields.block_entities)?;
+    let volume = BlockVolume::new(dims, palette, voxels, block_entities)
         .expect("each part of a region is checked as it is decoded");
     Ok(LitematicReadRegion {
         name,
@@ -670,6 +658,43 @@ fn decode_region(
         volume,
         entities: fields.entities,
     })
+}
+
+/// A region's `TileEntities`, each checked to lie in the region at a voxel no earlier one takes,
+/// and named by the block at its cell when it stores no string `id`.
+fn region_block_entities(
+    path: &str,
+    dims: Dims,
+    palette: &[BlockState],
+    voxels: &[PaletteIndex],
+    entities: Vec<TileEntity>,
+) -> Result<Vec<StoredBlockEntity>, LitematicReadError> {
+    let mut first_at = HashMap::with_capacity(entities.len());
+    let mut stored = Vec::with_capacity(entities.len());
+    for (index, TileEntity { pos, id, data }) in entities.into_iter().enumerate() {
+        let (at, extents) = ([pos.0, pos.1, pos.2], [dims.x, dims.y, dims.z]);
+        if let Some(axis) = (0..3).find(|&axis| at[axis] >= extents[axis]) {
+            return Err(malformed(
+                format!("{path}.TileEntities[{index}].{}", ["x", "y", "z"][axis]),
+                "an int below the region's `Size` on that axis",
+            ));
+        }
+        if let Some(&first) = first_at.get(&pos) {
+            return Err(LitematicReadError::DuplicatePosition {
+                path: format!("{path}.TileEntities[{index}]"),
+                first,
+            });
+        }
+        first_at.insert(pos, index);
+        let id = id.unwrap_or_else(|| {
+            let voxel = dims
+                .index(pos.0, pos.1, pos.2)
+                .expect("checked to lie inside the region just above");
+            palette[usize::from(voxels[voxel].0)].id.clone()
+        });
+        stored.push(StoredBlockEntity { pos, id, data });
+    }
+    Ok(stored)
 }
 
 /// Why packed `BlockStates` do not decode.

@@ -713,6 +713,21 @@ fn with_chest(mut region: Compound, id: Option<&str>, [x, y, z]: [i32; 3]) -> Co
 }
 
 #[test]
+fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
+    // Voxel 0 is stone, two bits.
+    let region = with_chest(region([0; 3], [1; 3], vec![1]), None, [0, 0, 0]);
+    let read = read_litematic(litematic_with(7, region).as_slice()).expect("the file reads");
+    assert_eq!(
+        read.regions[0].volume.block_entities(),
+        [StoredBlockEntity {
+            pos: (0, 0, 0),
+            id: "minecraft:stone".to_owned(),
+            data: Compound::new(),
+        }]
+    );
+}
+
+#[test]
 fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
     let one = || region([0; 3], [1; 3], vec![0]);
     let mut no_position = one();
@@ -753,7 +768,6 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         flat_properties,
         int_property,
         ints,
-        with_chest(one(), None, [0, 0, 0]),
         with_chest(one(), Some("minecraft:chest"), [0, -1, 0]),
         with_chest(one(), Some("minecraft:chest"), [0, 0, 1]),
         no_states,
@@ -774,7 +788,6 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
             "a string",
         ),
         ("Regions.r.BlockStatePalette", "a list of compounds"),
-        ("Regions.r.TileEntities[0].id", "a block entity id string"),
         ("Regions.r.TileEntities[0].y", "an int, 0 or more"),
         (
             "Regions.r.TileEntities[0].z",

@@ -14,7 +14,7 @@ use thiserror::Error;
 use crate::dims::{read_extents, saturating_volume};
 use crate::read_stream::{Held, HeldError, next_inside, stored_name};
 use crate::volume::MAX_HELD_NBT;
-use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
+use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt, take_block_entity_id};
 
 /// A Java structure file as read.
 #[derive(Debug, Clone, PartialEq)]
@@ -422,24 +422,21 @@ fn decode(fields: Fields) -> Result<StoredStructure, StructureReadError> {
         slots.iter().map(Option::is_none).collect()
     };
     let air = void_air(&mut palette, void_cells)?;
-    let voxels = slots.into_iter().map(|slot| slot.unwrap_or(air)).collect();
+    let voxels: Vec<PaletteIndex> = slots.into_iter().map(|slot| slot.unwrap_or(air)).collect();
     let block_entities = fields
         .block_entities
         .into_iter()
         .map(|(block, mut data)| {
-            let Some(Tag::String(id)) = data.entries.shift_remove("id") else {
-                return Err(malformed(
-                    format!("blocks[{block}].nbt.id"),
-                    "the block entity's id",
-                ));
-            };
-            Ok(StoredBlockEntity {
-                pos: cells[block],
-                id,
-                data,
-            })
+            let pos = cells[block];
+            let id = take_block_entity_id(&mut data).unwrap_or_else(|| {
+                let at = size
+                    .index(pos.0, pos.1, pos.2)
+                    .expect("a `blocks` entry is placed inside the structure");
+                palette[usize::from(voxels[at].0)].id.clone()
+            });
+            StoredBlockEntity { pos, id, data }
         })
-        .collect::<Result<_, _>>()?;
+        .collect();
     Ok(StoredStructure {
         data_version,
         volume: BlockVolume::new(size, palette, voxels, block_entities)
