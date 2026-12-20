@@ -149,7 +149,7 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             block,
             scale,
         } => {
-            // The game draws the block out from the display's position toward +x, +y and +z.
+            // The game draws the block from the display's position toward its own +x, +y and +z.
             let half = scale / 2.0;
             display(
                 &mut nbt,
@@ -180,9 +180,9 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
     nbt
 }
 
-/// What a display's `nbt` holds beside what it shows: its yaw, its billboard, and the scale and
-/// translation that stand what it draws on the middle of its cell's floor (`spec/entities`
-/// "Displays").
+/// What a display's `nbt` holds beside what it shows: its yaw, its billboard, and a
+/// `transformation` scaled by `scale` and moved by `translation`, which stands what it draws on
+/// the middle of its cell's floor (`spec/entities` "Displays").
 fn display(
     nbt: &mut Compound,
     facing: Compass,

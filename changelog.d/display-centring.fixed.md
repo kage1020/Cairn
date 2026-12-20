@@ -1,3 +1,4 @@
-- *(formats)* A Java `block_display` centres its block on its cell, and an `item_display` lifts its
-  item onto its cell's floor. The game draws a block out from the display's position toward +x,
-  +y and +z, and an item centred on it, so each one's `transformation` now moves it to match.
+- *(formats)* A Java `block_display` or `item_display` stands what it draws on the middle of its
+  cell's floor. The block stood half its size off toward +x and +z, and the item sank halfway
+  into the floor, since the game draws a block out from the display's position and an item
+  centred on it.

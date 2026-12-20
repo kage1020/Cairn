@@ -108,68 +108,50 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
     );
 }
 
-/// Each display among `array`'s Java entities at 26.3: its id and its `transformation`, in SNBT.
-fn display_transformations(array: &BlockArray) -> Vec<(String, String)> {
-    let target = resolve_java_target("26.3").expect("a shipped target");
-    let root = build_structure_tag(array, &target).expect("build");
-    let Some(Tag::List(list)) = root.entries.get("entities") else {
-        panic!("no entities list");
-    };
-    list.items
-        .iter()
-        .filter_map(|entry| {
-            let Tag::Compound(entry) = entry else {
-                panic!("entity entry: {entry:?}");
-            };
-            let Some(Tag::Compound(nbt)) = entry.entries.get("nbt") else {
-                panic!("no nbt: {entry:?}");
-            };
-            let transformation = nbt.entries.get("transformation")?;
-            Some((snbt(&nbt.entries["id"]), snbt(transformation)))
-        })
-        .collect()
-}
-
 #[test]
 fn a_java_display_stands_what_it_draws_on_the_middle_of_its_cell_floor() {
     let source = format!(
-        "{ROOM}  block_display at=1,1,3 mat_slot=wall facing=east
-  \
-         block_display at=5,1,3 mat_slot=wall scale=0.5
-  \
-         item_display at=5,2,1 item=diamond_sword scale=0.75
-  \
-         text_display at=3,2,2 text=\"Inn\" scale=2
-"
+        "{ROOM}  block_display at=1,1,3 mat_slot=wall facing=east\n  \
+         block_display at=5,1,3 mat_slot=wall scale=0.5\n  \
+         item_display at=5,2,1 item=diamond_sword scale=0.75\n  \
+         text_display at=3,2,2 text=\"Inn\" scale=2\n"
     );
     let array = lowered(&source, Edition::Java, "26.3");
-    let transformation = |translation: &str, scale: &str| {
+    let displays: Vec<String> = java_entities(&array, "26.3")
+        .into_iter()
+        .filter(|entity| entity.contains("_display\""))
+        .collect();
+    let fixed = |rotation: &str, translation: &str, scale: &str| {
         format!(
-            "{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],\
-             translation:[{translation}],scale:[{scale},{scale},{scale}]}}"
+            "Rotation:[{rotation},0f],billboard:\"fixed\",transformation:{{left_rotation:\
+             [0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[{translation}],\
+             scale:[{scale},{scale},{scale}]}}"
         )
     };
     assert_eq!(
-        display_transformations(&array),
+        displays,
         [
-            (
-                "\"minecraft:block_display\"",
-                transformation("-0.5f,0f,-0.5f", "1f")
+            format!(
+                "{{pos:[1.5d,1d,3.5d],blockPos:[1,1,3],nbt:{{id:\"minecraft:block_display\",{},\
+                 block_state:{{id:\"minecraft:cobblestone\"}}}}}}",
+                fixed("270f", "-0.5f,0f,-0.5f", "1f"),
             ),
-            (
-                "\"minecraft:block_display\"",
-                transformation("-0.25f,0f,-0.25f", "0.5f")
+            format!(
+                "{{pos:[5.5d,1d,3.5d],blockPos:[5,1,3],nbt:{{id:\"minecraft:block_display\",{},\
+                 block_state:{{id:\"minecraft:cobblestone\"}}}}}}",
+                fixed("0f", "-0.25f,0f,-0.25f", "0.5f"),
             ),
-            (
-                "\"minecraft:item_display\"",
-                transformation("0f,0.375f,0f", "0.75f")
+            format!(
+                "{{pos:[5.5d,2d,1.5d],blockPos:[5,2,1],nbt:{{id:\"minecraft:item_display\",{},\
+                 item:{{id:\"minecraft:diamond_sword\",count:1}}}}}}",
+                fixed("0f", "0f,0.375f,0f", "0.75f"),
             ),
-            (
-                "\"minecraft:text_display\"",
-                transformation("0f,0f,0f", "2f")
+            format!(
+                "{{pos:[3.5d,2d,2.5d],blockPos:[3,2,2],nbt:{{id:\"minecraft:text_display\",{},\
+                 text:\"Inn\"}}}}",
+                fixed("0f", "0f,0f,0f", "2f"),
             ),
         ]
-        .map(|(id, transformation)| (id.to_owned(), transformation)),
     );
 }
 
