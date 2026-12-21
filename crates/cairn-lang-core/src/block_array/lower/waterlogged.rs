@@ -13,7 +13,7 @@ use crate::intent::Member;
 
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
 
-use super::canvas::{Canvas, ScopePalette};
+use super::canvas::{Canvas, LazySlot, ScopePalette};
 use super::phase::Phase;
 
 /// The block state a water fill sets on a block it overlaps, and a line may keep.
@@ -97,30 +97,28 @@ pub(super) fn keep_dry(
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
 ) {
-    let dry: HashMap<PaletteIndex, BlockState> = (0..palette.len())
+    let mut dry: HashMap<PaletteIndex, LazySlot> = (0..palette.len())
         .filter_map(|slot| {
             let index = PaletteIndex(u16::try_from(slot).ok()?);
-            Some((index, dried(registry, palette.state(slot))?))
+            Some((index, LazySlot::new(dried(registry, palette.state(slot))?)))
         })
         .collect();
     if dry.is_empty() {
         return;
     }
-    let cells: Vec<_> = canvas
-        .cells()
-        .filter(|(_, slot)| dry.contains_key(slot))
-        .collect();
-    for (cell, slot) in cells {
-        let Some(owner) = canvas.owner_at(cell) else {
+    let dims = canvas.dims();
+    for cell in (0..dims.volume()).filter_map(|index| dims.position(index)) {
+        let (Some(slot), Some(owner)) = (canvas.slot_at(cell), canvas.owner_at(cell)) else {
             continue;
         };
         // A raw member's block keeps its state as written, and the game's default with it.
         if canvas.phase_of(owner) == Some(Phase::Raw) {
             continue;
         }
-        let state = dry[&slot].clone();
-        canvas
-            .for_member(owner)
-            .paint(cell, || palette.intern(state));
+        let Some(lazy) = dry.get_mut(&slot) else {
+            continue;
+        };
+        let state = lazy.intern(palette);
+        canvas.for_member(owner).paint(cell, || state);
     }
 }

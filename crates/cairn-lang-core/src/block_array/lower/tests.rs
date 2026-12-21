@@ -3101,8 +3101,8 @@ fn a_slot_no_write_ever_named_is_kept_rather_than_swept_out() {
     palette.intern(BlockState::bare("minecraft:cobblestone"));
     let canvas = Canvas::new(Dims { x: 1, y: 1, z: 1 }, vec![None]);
 
-    let (voxels, never_painted) = prune_unreferenced(&mut palette, &canvas);
-    assert_eq!(never_painted, [1]);
+    let pruned = prune_unreferenced(&mut palette, &canvas);
+    assert_eq!(pruned.never_painted, [1]);
     assert_eq!(
         palette
             .entries
@@ -3111,7 +3111,7 @@ fn a_slot_no_write_ever_named_is_kept_rather_than_swept_out() {
             .collect::<Vec<_>>(),
         ["minecraft:air", "minecraft:cobblestone"],
     );
-    assert_eq!(voxels, [PaletteIndex::AIR]);
+    assert_eq!(pruned.voxels, [PaletteIndex::AIR]);
 }
 
 #[test]
@@ -3123,8 +3123,8 @@ fn a_slot_a_later_write_covered_is_pruned_and_the_rest_renumber() {
     canvas.for_member(0).paint((0, 0, 0), || covered);
     canvas.for_member(0).paint((0, 0, 0), || winner);
 
-    let (voxels, never_painted) = prune_unreferenced(&mut palette, &canvas);
-    assert_eq!(never_painted, Vec::<usize>::new());
+    let pruned = prune_unreferenced(&mut palette, &canvas);
+    assert_eq!(pruned.never_painted, Vec::<usize>::new());
     assert_eq!(
         palette
             .entries
@@ -3133,7 +3133,11 @@ fn a_slot_a_later_write_covered_is_pruned_and_the_rest_renumber() {
             .collect::<Vec<_>>(),
         ["minecraft:air", "minecraft:cobblestone"],
     );
-    assert_eq!(voxels, [PaletteIndex(1)]);
+    assert_eq!(pruned.voxels, [PaletteIndex(1)]);
+    assert_eq!(
+        pruned.kept,
+        [Some(PaletteIndex::AIR), None, Some(PaletteIndex(1))]
+    );
 }
 
 /// Source sets at most one block entity in a cell, so the canvas is written directly.
