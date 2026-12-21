@@ -417,12 +417,24 @@ fn an_id_the_state_map_pairs_with_a_block_is_answered_with_that_block_rather_tha
 }
 
 #[test]
+fn a_shared_spelling_names_at_least_one_block() {
+    assert_eq!(
+        SharedSpelling::new(Vec::new(), vec!["bed.red".into()]),
+        None
+    );
+    let shared =
+        SharedSpelling::new(vec!["minecraft:bed".into()], Vec::new()).expect("it names a block");
+    assert_eq!(
+        (shared.blocks(), shared.tokens()),
+        (&["minecraft:bed".to_owned()][..], &[][..])
+    );
+}
+
+#[test]
 fn an_id_the_state_map_writes_alongside_other_blocks_gets_no_nearest_spelling() {
     // One edit from a declared id, so only the suppression keeps the spelling out.
-    let shared = SharedSpelling {
-        blocks: vec!["minecraft:bed".into()],
-        tokens: vec!["bed.red".into()],
-    };
+    let shared = SharedSpelling::new(vec!["minecraft:bed".into()], vec!["bed.red".into()])
+        .expect("it names a block");
     let registry = FakeResolver::new(vec![])
         .pinned(&["minecraft:bed", "minecraft:red_sed"])
         .sharing("minecraft:red_bed", shared.clone());

@@ -1206,18 +1206,19 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
 the ID, `mapped` names a block, or the Bedrock state map writes the ID as a block it writes other
-IDs as too, any of which makes it no typo. A rename is normally past the
-threshold, and a renamed ID near its replacement carries both only when no version of the edition
-declares it.
+IDs as too, any of which makes it no typo. A rename is normally past the threshold, and a renamed ID
+near its replacement carries both only when no version of the edition declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
 names are one block, so a quick-fix may apply an alias unasked when it is the only one, and should
 not apply a suggestion. It holds every ID the target declares for that block, the closed set, never
-a pick from it, in the pack's own order, and is absent when the pack names none. A set of two or
-more is a block the target split, and picking one of them is the author's choice. The rendered note
-prints the first few and counts the rest; the payload is where the whole set lives. See [Versioning
-and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
+a pick from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock
+state map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor
+head on Bedrock 1.21.0, which would build a head of no kind. A set of two or more is a block the
+target split, and picking one of them is the author's choice. The rendered note prints the first few
+and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
+§10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
 `mapped` is the Bedrock state map's word on the same question, with the block's states: each block
 the map pairs with the ID, as a state literal whose ID the target declares, such as

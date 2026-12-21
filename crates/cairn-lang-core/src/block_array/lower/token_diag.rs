@@ -13,6 +13,8 @@ use crate::block_array::material::{
     SharedSpelling, Sides, StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
 
+use super::id_path::is_bed;
+
 /// What becomes of a member whose `mat_slot=` resolves to no material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MemberFallback {
@@ -710,7 +712,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     let versions = elsewhere
         .as_ref()
         .map(|elsewhere| version_note(id, registry, origin, elsewhere));
-    let candidate = candidate_note(unknown, &mapped, versions.is_some());
+    let candidate = candidate_note(unknown, &mapped, versions.is_some(), site);
     let token = (unknown.token_writes && matches!(origin, IdOrigin::Authored)).then(|| {
         format!(
             "the canonical token `{}` writes this block at `{registry}`, where a raw block \
@@ -770,12 +772,16 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     }
 }
 
-/// The note naming what the target writes in place of `unknown`'s id, `mapped` being its state map
-/// spellings; with no note from a table, a version note, which `versioned` says follows, stands in
-/// for the nearest spelling.
-fn candidate_note(unknown: &UnknownId, mapped: &[String], versioned: bool) -> Option<String> {
+/// The note naming what the target writes in place of `unknown`'s id at `site`, `mapped` being its
+/// state map spellings; with no note from a table, a version note, which `versioned` says follows,
+/// stands in for the nearest spelling.
+fn candidate_note(
+    unknown: &UnknownId,
+    mapped: &[String],
+    versioned: bool,
+    site: IdSite,
+) -> Option<String> {
     let UnknownId {
-        id,
         registry,
         suggestion,
         aliases,
@@ -787,7 +793,7 @@ fn candidate_note(unknown: &UnknownId, mapped: &[String], versioned: bool) -> Op
         return None;
     }
     match (mapped, aliases.as_slice(), shared, suggestion) {
-        ([], [], Some(shared), _) => Some(shared_note(id, registry, shared)),
+        ([], [], Some(shared), _) => Some(shared_note(unknown, shared, site)),
         ([], [], None, _) if versioned => None,
         ([], [], None, None) => Some(format!(
             "no block in `{registry}` is near enough to suggest; pick a block this target has",
@@ -806,29 +812,50 @@ fn candidate_note(unknown: &UnknownId, mapped: &[String], versioned: bool) -> Op
     }
 }
 
-/// Why `registry` has no id for `id`, a block it writes under an id it shares with others, and the
-/// material tokens that build it.
-fn shared_note(id: &str, registry: &str, shared: &SharedSpelling) -> String {
+/// Why the target has no id for `unknown`'s, a block it writes as `shared` together with others,
+/// and which material tokens build it, as a fix where the id was written at `site`.
+fn shared_note(unknown: &UnknownId, shared: &SharedSpelling, site: IdSite) -> String {
+    let UnknownId {
+        id,
+        registry,
+        origin,
+        ..
+    } = unknown;
     let written = format!(
         "`{registry}` writes `{id}` as {} together with other blocks, so no block id there names \
          it alone",
-        candidate_list(&shared.blocks)
+        candidate_list(shared.blocks())
     );
     let tokens: Vec<String> = shared
-        .tokens
+        .tokens()
         .iter()
         .map(|token| format!("@{token}"))
         .collect();
-    match tokens.as_slice() {
-        [] => format!("{written}, and no material token builds it there"),
-        [_] => format!(
-            "{written}; bind the material token {} to a theme slot instead, which builds it",
-            candidate_list(&tokens)
+    let (from, pick) = match tokens.as_slice() {
+        [] => return format!("{written}, and no material token builds it there"),
+        [_] => (
+            format!("the material token {}", candidate_list(&tokens)),
+            "that token",
         ),
-        _ => format!(
-            "{written}; bind one of the material tokens {} to a theme slot instead, which build it",
-            candidate_list(&tokens)
+        _ => (
+            format!("one of the material tokens {}", candidate_list(&tokens)),
+            "one of them",
         ),
+    };
+    // Only a `bed` member writes the block entity that tells one bed from another.
+    let builds = if shared.blocks().iter().any(|block| is_bed(block)) {
+        format!("a `bed` member builds it from {from}")
+    } else {
+        format!("{from} builds it")
+    };
+    match (origin, site) {
+        (IdOrigin::Authored, IdSite::Raw) => {
+            format!("{written}; a raw block cannot build it, but {builds}, bound to a theme slot")
+        }
+        (IdOrigin::Authored, IdSite::Semantic(_)) => {
+            format!("{written}; {builds}: write {pick} in its place")
+        }
+        (IdOrigin::Catalog { .. } | IdOrigin::Builtin { .. }, _) => format!("{written}; {builds}"),
     }
 }
 

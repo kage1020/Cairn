@@ -2,6 +2,8 @@
 //! and the blocks only Bedrock declares, which the Java pack answers one way or another
 //! (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
 
+use std::collections::BTreeSet;
+
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 use cairn_lang_core::check::DiagnosticData;
 use cairn_lang_core::{DiagnosticCode, Edition};
@@ -31,6 +33,48 @@ fn findings<'s>(
             (d.code, &source[d.span], d.primary, notes)
         })
         .collect()
+}
+
+/// A finding's code, the source text it points at, its primary message, its notes and its payload.
+type FindingWithData<'s> = (
+    DiagnosticCode,
+    &'s str,
+    String,
+    Vec<String>,
+    Option<DiagnosticData>,
+);
+
+/// Each finding as a [`FindingWithData`].
+fn findings_with_data<'s>(
+    source: &'s str,
+    edition: Edition,
+    version: &str,
+) -> Vec<FindingWithData<'s>> {
+    lower_source(source, edition, Some(version))
+        .diagnostics
+        .into_iter()
+        .map(|d| {
+            let notes = d.notes.into_iter().map(|note| note.message).collect();
+            (d.code, &source[d.span], d.primary, notes, d.data)
+        })
+        .collect()
+}
+
+/// The payload of an `E_UNKNOWN_ID` the author wrote, on an id that no table answers with a block,
+/// and that the edition writes from `since` on.
+fn unanswered(id: &str, registry: &str, since: Option<&str>) -> DiagnosticData {
+    DiagnosticData::UnknownId {
+        id: id.to_owned(),
+        registry: registry.to_owned(),
+        origin: "authored".to_owned(),
+        token: None,
+        suggestion: None,
+        aliases: Vec::new(),
+        mapped: Vec::new(),
+        since: since.map(str::to_owned),
+        until: None,
+        declared_by: None,
+    }
 }
 
 /// A raw block `mat` with stone under it and a wall to its south, which a wall torch facing north
@@ -121,24 +165,15 @@ fn a_java_id_a_later_bedrock_version_writes_is_answered_with_this_versions_spell
 fn a_bed_bedrock_tells_apart_only_in_its_block_entity_is_answered_with_its_token_not_a_spelling() {
     let pack = builtin_pack(Edition::Bedrock);
     // `red_bed` is near `red_sand`, `blue_bed` near `blue_ice` and `gray_bed` near `straw_bed`.
-    for (colour, tokens) in [
+    for (colour, from, pick) in [
         (
             "red",
-            "one of the material tokens `@bed.default`, `@bed.red` to a theme slot instead, \
-             which build it",
+            "one of the material tokens `@bed.default`, `@bed.red`",
+            "one of them",
         ),
-        (
-            "blue",
-            "the material token `@bed.blue` to a theme slot instead, which builds it",
-        ),
-        (
-            "gray",
-            "the material token `@bed.gray` to a theme slot instead, which builds it",
-        ),
-        (
-            "black",
-            "the material token `@bed.black` to a theme slot instead, which builds it",
-        ),
+        ("blue", "the material token `@bed.blue`", "that token"),
+        ("gray", "the material token `@bed.gray`", "that token"),
+        ("black", "the material token `@bed.black`", "that token"),
     ] {
         let id = format!("minecraft:{colour}_bed");
         let slot = format!(
@@ -149,48 +184,35 @@ fn a_bed_bedrock_tells_apart_only_in_its_block_entity_is_answered_with_its_token
         let raw = format!("struct s size=3x3\n  raw_block mat={id} at=1,0,1\n");
         for version in supported_versions(pack) {
             let registry = format!("bedrock {version}");
-            for (source, written) in [(&slot, format!("@{colour}_bed")), (&raw, id.clone())] {
-                let refused = lower_source(source, Edition::Bedrock, Some(version));
-                let found: Vec<_> = refused
-                    .diagnostics
-                    .iter()
-                    .map(|d| {
-                        let notes: Vec<&str> =
-                            d.notes.iter().map(|note| note.message.as_str()).collect();
-                        (
-                            d.code,
-                            &source[d.span.clone()],
-                            d.primary.as_str(),
-                            notes,
-                            d.data.clone(),
-                        )
-                    })
-                    .collect();
+            let shared = format!(
+                "`{registry}` writes `{id}` as `minecraft:bed` together with other blocks, so no \
+                 block id there names it alone"
+            );
+            for (source, written, note) in [
+                (
+                    &slot,
+                    format!("@{colour}_bed"),
+                    format!(
+                        "{shared}; a `bed` member builds it from {from}: write {pick} in its place"
+                    ),
+                ),
+                (
+                    &raw,
+                    id.clone(),
+                    format!(
+                        "{shared}; a raw block cannot build it, but a `bed` member builds it from \
+                         {from}, bound to a theme slot"
+                    ),
+                ),
+            ] {
                 assert_eq!(
-                    found,
+                    findings_with_data(source, Edition::Bedrock, version),
                     [(
                         DiagnosticCode::UnknownId,
                         written.as_str(),
-                        format!("`{id}` is not a block in `{registry}`").as_str(),
-                        vec![
-                            format!(
-                                "`{registry}` writes `{id}` as `minecraft:bed` together with \
-                                 other blocks, so no block id there names it alone; bind {tokens}"
-                            )
-                            .as_str()
-                        ],
-                        Some(DiagnosticData::UnknownId {
-                            id: id.clone(),
-                            registry: registry.clone(),
-                            origin: "authored".to_owned(),
-                            token: None,
-                            suggestion: None,
-                            aliases: Vec::new(),
-                            mapped: Vec::new(),
-                            since: None,
-                            until: None,
-                            declared_by: None,
-                        }),
+                        format!("`{id}` is not a block in `{registry}`"),
+                        vec![note],
+                        Some(unanswered(&id, &registry, None)),
                     )],
                     "{written} at {version}",
                 );
@@ -202,24 +224,102 @@ fn a_bed_bedrock_tells_apart_only_in_its_block_entity_is_answered_with_its_token
 /// Bedrock keeps a flower pot's plant in its block entity, and no material token names a potted
 /// plant.
 #[test]
-fn a_block_bedrock_writes_alongside_others_with_no_token_is_answered_with_no_candidate() {
+fn a_block_bedrock_writes_alongside_others_is_answered_with_the_block_it_shares_and_no_token() {
     let pack = builtin_pack(Edition::Bedrock);
-    let source = "struct s size=3x3\n  raw_block mat=minecraft:potted_poppy at=1,0,1\n";
+    let id = "minecraft:potted_poppy";
+    let source = format!("struct s size=3x3\n  raw_block mat={id} at=1,0,1\n");
     for version in supported_versions(pack) {
+        let registry = format!("bedrock {version}");
         assert_eq!(
-            findings(source, Edition::Bedrock, version),
+            findings_with_data(&source, Edition::Bedrock, version),
             [(
                 DiagnosticCode::UnknownId,
-                "minecraft:potted_poppy",
-                format!("`minecraft:potted_poppy` is not a block in `bedrock {version}`"),
+                id,
+                format!("`{id}` is not a block in `{registry}`"),
                 vec![format!(
-                    "`bedrock {version}` writes `minecraft:potted_poppy` as `minecraft:flower_pot` \
-                     together with other blocks, so no block id there names it alone, and no \
-                     material token builds it there"
+                    "`{registry}` writes `{id}` as `minecraft:flower_pot` together with other \
+                     blocks, so no block id there names it alone, and no material token builds it \
+                     there"
                 )],
+                Some(unanswered(id, &registry, None)),
             )],
             "at {version}",
         );
+    }
+}
+
+/// Bedrock 1.21.0 keeps a head's kind in its block entity, and its alias table spells every floor
+/// head `skull`, which would build a head of no kind; 1.21.60 writes each head as its own block.
+#[test]
+fn a_head_bedrock_writes_as_a_skull_of_any_kind_is_offered_no_skull() {
+    let version = "1.21.0";
+    let registry = format!("bedrock {version}");
+    let since = "1.21.60";
+    for head in [
+        "creeper_head",
+        "dragon_head",
+        "piglin_head",
+        "player_head",
+        "skeleton_skull",
+        "wither_skeleton_skull",
+        "zombie_head",
+    ] {
+        let id = format!("minecraft:{head}");
+        let source = format!("struct s size=3x3\n  raw_block mat={id} at=1,0,1\n");
+        assert_eq!(
+            findings_with_data(&source, Edition::Bedrock, version),
+            [(
+                DiagnosticCode::UnknownId,
+                id.as_str(),
+                format!("`{id}` is not a block in `{registry}`"),
+                vec![
+                    format!(
+                        "`{registry}` writes `{id}` as `minecraft:skull` together with other \
+                         blocks, so no block id there names it alone, and no material token builds \
+                         it there"
+                    ),
+                    format!(
+                        "the first target that writes `{id}` is bedrock {since}: build with \
+                         `--target {since}` or another target that writes it, or declare \
+                         `@requires bedrock version>=V`, with V the first release that writes it \
+                         ({since} at the latest), so a target that does not write it is refused at \
+                         the floor"
+                    ),
+                ],
+                Some(unanswered(&id, &registry, Some(since))),
+            )],
+            "{head}",
+        );
+    }
+}
+
+/// On every Bedrock version, every Java block a raw line names is answered from the tables, never
+/// with a block whose id is merely near its own.
+#[test]
+fn no_java_block_is_answered_on_bedrock_with_the_nearest_spelling() {
+    let java = builtin_pack(Edition::Java);
+    let bedrock = builtin_pack(Edition::Bedrock);
+    let ids: BTreeSet<&str> = java.blocks().declared_ids().collect();
+    let side = ids.len().isqrt() + 1;
+    let mut source = format!("struct s size={side}x{side}\n");
+    source.extend(
+        ids.iter()
+            .enumerate()
+            .map(|(at, id)| format!("  raw_block mat={id} at={},0,{}\n", at % side, at / side)),
+    );
+    for version in supported_versions(bedrock) {
+        let suggested: Vec<(&str, String)> = lower_source(&source, Edition::Bedrock, Some(version))
+            .diagnostics
+            .into_iter()
+            .filter_map(|d| match d.data {
+                Some(DiagnosticData::UnknownId {
+                    suggestion: Some(suggestion),
+                    ..
+                }) => Some((&source[d.span], suggestion)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(suggested, [], "at {version}");
     }
 }
 

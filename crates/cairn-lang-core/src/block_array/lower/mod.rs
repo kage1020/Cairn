@@ -28,6 +28,7 @@ mod fixture;
 mod frame;
 mod geometry_material;
 mod hanging;
+mod id_path;
 mod members;
 mod note_block;
 mod opening;

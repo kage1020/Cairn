@@ -63,10 +63,10 @@ pub trait TargetRegistry {
         None
     }
 
-    /// For `id`, which the pinned target does not declare, the blocks the Bedrock state map
-    /// writes it as where they stand for other blocks too, so no id the target declares names it
-    /// alone, as every dyed bed is `bed` (`spec/materials-themes` "Mappings across version and
-    /// edition"); `None` when the map writes it apart or not at all.
+    /// For `id`, which the pinned target does not declare, the blocks the Bedrock state map writes
+    /// it as when they stand for other blocks in every form, as every dyed bed is `bed`, with the
+    /// tokens that build it (`spec/materials-themes` "Mappings across version and edition");
+    /// `None` when the map writes any form of it apart, or none.
     fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {
         let _ = id;
         None
@@ -570,13 +570,14 @@ pub struct UnknownId {
     /// version of the edition writes the id, the id is a block only the other edition has, or
     /// [`Self::mapped`] or [`Self::shared`] names a block.
     pub suggestion: Option<String>,
-    /// The ids this target declares for the same block, from the registry's alias table.
+    /// The ids this target declares for the same block, from the registry's alias table, less
+    /// any [`Self::shared`] names, which stand for other blocks too.
     pub aliases: Vec<String>,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
     pub mapped: Vec<BlockState>,
-    /// The blocks the Bedrock state map writes the id as alongside others; `None` when `absent`
-    /// is set.
+    /// The blocks the Bedrock state map writes the id as alongside others, with the tokens that
+    /// build it; `None` when it writes the id apart or not at all, or `absent` is set.
     pub shared: Option<SharedSpelling>,
     /// Whether the target writes the canonical token naming the id under an id it shares, with
     /// a state that picks it which [`Self::mapped`] cannot spell for a raw block
@@ -599,14 +600,34 @@ pub struct NativeState {
 }
 
 /// The blocks a target writes a block id it does not declare as, where they stand for other
-/// blocks too, as [`TargetRegistry::shared_spelling`] answers.
+/// blocks too, and the material tokens that build it there, as
+/// [`TargetRegistry::shared_spelling`] answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedSpelling {
-    /// The ids the target writes the block as, such as `minecraft:bed`.
-    pub blocks: Vec<String>,
-    /// The material tokens whose catalog entry stands for the block, such as `bed.red`, in
-    /// catalog order.
-    pub tokens: Vec<String>,
+    blocks: Vec<String>,
+    tokens: Vec<String>,
+}
+
+impl SharedSpelling {
+    /// The answer for a block written as `blocks`, which `tokens` build; `None` when `blocks` is
+    /// empty, since a block written as nothing is not written alongside anything.
+    #[must_use]
+    pub fn new(blocks: Vec<String>, tokens: Vec<String>) -> Option<Self> {
+        (!blocks.is_empty()).then_some(Self { blocks, tokens })
+    }
+
+    /// The ids the target writes the block as, such as `minecraft:bed`; never empty.
+    #[must_use]
+    pub fn blocks(&self) -> &[String] {
+        &self.blocks
+    }
+
+    /// The material tokens whose catalog entry stands for the block and builds an id the target
+    /// declares, such as `bed.red`, in catalog order.
+    #[must_use]
+    pub fn tokens(&self) -> &[String] {
+        &self.tokens
+    }
 }
 
 /// A block of one edition that the other has no counterpart for
@@ -867,7 +888,6 @@ pub(crate) fn validated_id(
     // An id another version writes, the other edition declares or the state map pairs with a
     // block is no typo, so it gets no nearest spelling; aliases answer it either way, and only an
     // id none of them has can carry both. A block only the other edition has is no respelling.
-    let aliases = registry.aliases_for(&state.id);
     let elsewhere = registry.declared_elsewhere(&state.id);
     let absent = registry.absent_concept(&state.id);
     let (mapped, shared) = if absent.is_some() {
@@ -882,6 +902,10 @@ pub(crate) fn validated_id(
         && registry
             .respelled(&BlockState::bare(state.id.clone()))
             .is_some_and(|respelled| respelled.id == state.id);
+    let mut aliases = registry.aliases_for(&state.id);
+    if let Some(shared) = &shared {
+        aliases.retain(|alias| !shared.blocks().contains(alias));
+    }
     Err(Box::new(UnknownId {
         suggestion: (elsewhere.is_none()
             && absent.is_none()
