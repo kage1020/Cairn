@@ -1,6 +1,6 @@
 //! The grid and the palette one body is painted into.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use indexmap::IndexMap;
 
@@ -12,6 +12,9 @@ use crate::block_array::{
 };
 
 use super::phase::Phase;
+
+/// Per start of a line of a def a body's `place` built, the cells of the body its blocks hold.
+pub(super) type PlacedLines = BTreeMap<usize, BTreeSet<(u32, u32, u32)>>;
 
 /// Drop the palette slots a later phase covered, and remap the voxels onto the survivors.
 ///
@@ -193,6 +196,9 @@ pub(super) struct Canvas {
     entities: Vec<(u32, usize, Entity)>,
     /// Each trade a `trade` line offers, with the start of the line of the villager it names.
     trades: Vec<(usize, Trade)>,
+    /// Each cell a `place` member painted for a line of the file's def it builds, with that member
+    /// and the start of that line, in the order painted.
+    built_by: Vec<(u32, usize, (u32, u32, u32))>,
 }
 
 /// One cell a member wrote over another member's in the same phase.
@@ -221,7 +227,24 @@ impl Canvas {
             block_entities: Vec::new(),
             entities: Vec::new(),
             trades: Vec::new(),
+            built_by: Vec::new(),
         }
+    }
+
+    /// Per start of a line of a def a body's `place` built, the cells that line's blocks still
+    /// hold, each cell under the line that painted it last.
+    pub(super) fn placed_lines(&self) -> PlacedLines {
+        let mut last: HashMap<(u32, u32, u32), usize> = HashMap::new();
+        for &(member, line, cell) in &self.built_by {
+            if self.owner_at(cell) == Some(member) {
+                last.insert(cell, line);
+            }
+        }
+        let mut lines = PlacedLines::new();
+        for (cell, line) in last {
+            lines.entry(line).or_default().insert(cell);
+        }
+        lines
     }
 
     /// Each entity placed, with the index of its member in the flattened paint list and a
@@ -481,6 +504,12 @@ impl MemberCanvas<'_> {
         data: BlockEntityData,
     ) -> bool {
         self.write(pos, claim, Some(data))
+    }
+
+    /// Record that the def line starting at byte `line` built the block this member painted at
+    /// `pos`.
+    pub(super) fn built_by(&mut self, line: usize, pos: (u32, u32, u32)) {
+        self.canvas.built_by.push((self.member, line, pos));
     }
 
     /// Place `entity` for this member, whose line starts at byte `line`.

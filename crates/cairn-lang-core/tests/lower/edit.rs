@@ -902,3 +902,60 @@ fn with_no_target_two_stand_ins_hold_the_same_block() {
     );
     assert_eq!(without_target(&source), []);
 }
+
+/// A 7x7 room that places `def` at 3,1,3 under `edits`, with the def's own lines `def_lines`.
+fn furnished(def: &str, def_lines: &str, edits: &str) -> String {
+    format!(
+        "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n  \
+         slot rail -> @oak_fence\n  slot alt -> @birch_planks\n\n\
+         def {def}:\n{def_lines}\n\
+         struct room size=7x7\n  floor mat_slot=floor\n  walls mat_slot=wall height=4\n  \
+         place use={def_name} at=3,1,3\n\n{edits}",
+        def_name = def.split_whitespace().next().unwrap_or_default(),
+    )
+}
+
+#[test]
+fn the_cells_an_edited_line_of_a_def_placed_in_a_body_builds_ripple_into_none() {
+    let source = furnished(
+        "desk size=1x1",
+        "  fill id=top mat_slot=rail from=0,0,0 to=0,0,0",
+        "edit fill[id=top] set mat_slot=alt\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    assert_eq!(findings(&source, &out), []);
+    assert_eq!(without_target(&source), []);
+}
+
+#[test]
+fn a_ripple_through_a_def_placed_in_a_body_notes_the_edit_of_the_def() {
+    let source = furnished(
+        "bench size=3x1",
+        "  fill id=a mat_slot=rail from=0,0,0 to=0,0,0\n  \
+         fill id=b mat_slot=rail from=1,0,0 to=1,0,0",
+        "edit fill[id=b] set from=2,0,0 to=2,0,0\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    let advice = advice("place[0]");
+    let expected: Vec<Finding<'_>> = vec![(
+        DiagnosticCode::EditRipple,
+        "place use=bench at=3,1,3",
+        "no edit selects `place[0]`, and the edits change its resolved state at 1 cell",
+        vec![
+            "first at 3,1,3 of `struct::room`, which holds \
+             `minecraft:oak_fence[east=true,north=false,south=false,west=false]` as written and \
+             `minecraft:oak_fence[east=false,north=false,south=false,west=false]` with the edits",
+            "this edit sets a key of a member of a def a `place` of the same body builds",
+            &advice,
+        ],
+    )];
+    assert_eq!(findings(&source, &out), expected);
+    assert_eq!(
+        out.diagnostics[0].notes[1]
+            .span
+            .clone()
+            .map(|span| &source[span]),
+        Some("edit fill[id=b] set from=2,0,0 to=2,0,0"),
+    );
+    assert_eq!(without_target(&source), []);
+}

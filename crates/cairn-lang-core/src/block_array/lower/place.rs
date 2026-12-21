@@ -96,6 +96,10 @@ pub(super) fn fill_place(
         let index = palette.intern(stand.turn.state(&state));
         for cell in cells {
             canvas.paint(cell, || index);
+            // A library line is no line of the file, so no edit selects it.
+            if !placing.library {
+                canvas.built_by(fill.span.start, cell);
+            }
         }
     }
 }

@@ -77,6 +77,7 @@ use super::{
 
 use anchor::{GapOutcome, prior_not_lowered, report_unread_gap, resolve_place_anchor};
 use body::{BodyDescriptor, BodyInputs, LoweredBody, lower_body_to_block_array};
+use canvas::PlacedLines;
 use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
 use overlap::report_placement_overlaps;
@@ -116,6 +117,17 @@ fn lower_to_block_array_within(
     registry: Option<&dyn TargetRegistry>,
     palette_capacity: usize,
 ) -> BlockArrayIr {
+    lower_with_placed_lines(intent, resolution, registry, palette_capacity).0
+}
+
+/// [`lower_to_block_array_within`], with per structure key the cells each line of a def a body's
+/// `place` built holds.
+fn lower_with_placed_lines(
+    intent: &IntentModule,
+    resolution: &Resolution,
+    registry: Option<&dyn TargetRegistry>,
+    palette_capacity: usize,
+) -> (BlockArrayIr, IndexMap<String, PlacedLines>) {
     let branch = intent.branch_for(resolution.edition);
     let intent = branch.as_ref();
     let mut built = BuiltBodies::default();
@@ -132,7 +144,7 @@ fn lower_to_block_array_within(
         // A `None` is diagnosed, unless its palette is one only a target's pack can size.
         if let Some(lowered) = lower_struct(s, scope, bodies, &mut diagnostics) {
             // First write wins on a duplicate name, as `resolution.scopes` bound the first body.
-            built.keep_first(lowered.array, lowered.members);
+            built.keep_first(lowered.array, lowered.members, lowered.placed_lines);
         }
     }
 
@@ -159,9 +171,11 @@ fn lower_to_block_array_within(
         }
     }
     let (mut structures, mut members) = (IndexMap::new(), IndexMap::new());
+    let mut placed_lines = IndexMap::new();
     for (key, body) in built.0 {
         structures.insert(key.clone(), body.array);
-        members.insert(key, body.members);
+        members.insert(key.clone(), body.members);
+        placed_lines.insert(key, body.placed_lines);
     }
     report_placement_overlaps(&placed, &mut diagnostics);
     lower_connects(
@@ -203,17 +217,22 @@ fn lower_to_block_array_within(
     if let Some(as_written) = intent.as_written.as_deref()
         && intent.edits.iter().any(|edit| !edit.selected.is_empty())
     {
-        let written = lower_to_block_array_within(
+        let written = lower_with_placed_lines(
             as_written,
             &resolve(as_written, resolution.edition),
             registry,
             palette_capacity,
         );
-        let ripples = ripple::edit_ripples(&intent.edits, as_written, &lowered, &written);
+        let ripples = ripple::edit_ripples(
+            &intent.edits,
+            as_written,
+            (&lowered, &placed_lines),
+            (&written.0, &written.1),
+        );
         lowered.diagnostics.extend(ripples);
         sort_by_position(&mut lowered.diagnostics);
     }
-    lowered
+    (lowered, placed_lines)
 }
 
 fn lower_struct<'a>(
@@ -357,7 +376,7 @@ fn lower_site<'a>(
                     dims,
                 },
             });
-        built.keep_first(lowered.array, lowered.members);
+        built.keep_first(lowered.array, lowered.members, lowered.placed_lines);
     }
 }
 
@@ -365,6 +384,7 @@ fn lower_site<'a>(
 struct BuiltBody {
     array: BlockArray,
     members: Vec<ResolvedMember>,
+    placed_lines: PlacedLines,
 }
 
 /// The struct and place bodies lowered, each under its scope key.
@@ -373,10 +393,19 @@ struct BuiltBodies(IndexMap<String, BuiltBody>);
 
 impl BuiltBodies {
     /// Keep `array` under its scope key, unless an earlier body holds the key.
-    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>) {
+    fn keep_first(
+        &mut self,
+        array: BlockArray,
+        members: Vec<ResolvedMember>,
+        placed_lines: PlacedLines,
+    ) {
         self.0
             .entry(array.source_scope.clone())
-            .or_insert(BuiltBody { array, members });
+            .or_insert(BuiltBody {
+                array,
+                members,
+                placed_lines,
+            });
     }
 }
 
