@@ -14,10 +14,8 @@ use cairn_lang_core::intent::{Actuator, IntentModule, Member, SENSOR_HOSTS};
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::logic_ir::ScopeKind;
+use crate::reach::{self, Cell, beside, state_at, step};
 use crate::synth::{actuator_host, patch_candidates, signal_named_by};
-
-/// A cell of a built struct, `(x, y, z)`.
-type Cell = (u32, u32, u32);
 
 /// An `E_NO_PORTABLE_IMPL` for each component of `built` whose behaviour on `edition` depends on
 /// block-update order: an observer reading back an actuator the circuit drives, and on Java a
@@ -303,22 +301,23 @@ impl<'a> Body<'a> {
     /// The cells `sensor` powers, each with the cell the power leaves from: those beside the
     /// sensor that it gives off a signal into, and those beside the block it powers whole.
     fn sources(&self, sensor: &Component<'_>) -> Vec<(Cell, Vec<Cell>)> {
-        let keyword = sensor.keyword();
-        let Some(at) = sensor.cell().filter(|_| SENSOR_HOSTS.contains(&keyword)) else {
+        let dims = self.array.dims;
+        let Some((at, reach)) = sensor.cell().and_then(|at| {
+            let state = state_at(self.array, at)?;
+            Some((at, reach::of_sensor(sensor.keyword(), state)?))
+        }) else {
             return Vec::new();
         };
-        let dims = self.array.dims;
-        let behind = || sensor.facing.and_then(|f| step(at, f.opposite(), dims));
-        let (gives_off, whole) = match keyword {
-            "observer" => (behind().into_iter().collect(), behind()),
-            "daylight" => (beside(at, dims), None),
-            "pressure_plate" => (beside(at, dims), step(at, Face::Down, dims)),
-            _ => (beside(at, dims), behind()),
-        };
-        let mut sources = vec![(at, gives_off)];
-        if let Some(block) = whole.filter(|&cell| self.conducts(cell)) {
-            sources.push((block, beside(block, dims)));
-        }
+        let gives_off = reach.into.iter().filter_map(|&face| step(at, face, dims));
+        let mut sources = vec![(at, gives_off.collect())];
+        sources.extend(
+            reach
+                .through
+                .iter()
+                .filter_map(|&(face, _)| step(at, face, dims))
+                .filter(|&block| self.conducts(block))
+                .map(|block| (block, beside(block, dims))),
+        );
         sources
     }
 
@@ -350,33 +349,4 @@ fn head_cell(actuator: &Component<'_>, dims: Dims) -> Option<Cell> {
         return None;
     }
     step(actuator.cell()?, actuator.facing?, dims)
-}
-
-/// The six cells beside `cell` that lie in `dims`.
-fn beside(cell: Cell, dims: Dims) -> Vec<Cell> {
-    [
-        Face::Down,
-        Face::Up,
-        Face::North,
-        Face::South,
-        Face::West,
-        Face::East,
-    ]
-    .into_iter()
-    .filter_map(|face| step(cell, face, dims))
-    .collect()
-}
-
-/// The cell beside `cell` toward `face`, if it lies in `dims`.
-fn step(cell: Cell, face: Face, dims: Dims) -> Option<Cell> {
-    let (x, y, z) = cell;
-    let next = match face {
-        Face::Down => (x, y.checked_sub(1)?, z),
-        Face::Up => (x, y.checked_add(1)?, z),
-        Face::North => (x, y, z.checked_sub(1)?),
-        Face::South => (x, y, z.checked_add(1)?),
-        Face::West => (x.checked_sub(1)?, y, z),
-        Face::East => (x.checked_add(1)?, y, z),
-    };
-    (next.0 < dims.x && next.1 < dims.y && next.2 < dims.z).then_some(next)
 }

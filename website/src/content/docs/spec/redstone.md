@@ -486,7 +486,8 @@ push into the torch under it, and an actuator whose riser would drive another co
 The cell the riser's torch powers, the actuator itself in the floor row or the block under it at
 `y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or
 block that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since
-power moves no sensor. Under an actuator at `y = 1` that cell is a floor block, which may not be one
+power moves no sensor, so long as its own power keeps clear of the actuator, as said below. Under an
+actuator at `y = 1` that cell is a floor block, which may not be one
 that power moves, whichever member lays it, nor one a Tier 0 part or raw member lays: a `fill` of
 `@note_block` there would ring each time the riser drives the actuator. The message names that
 block, a note points at the member that lays it, and the fix offers `y=0`, which a door lacks, or
@@ -533,6 +534,28 @@ whatever its block. Either edition reads them by their canonical tokens' ids, an
 the ids it writes in their place, such as `noteblock`, `trapdoor` and `golden_rail`. So a lamp
 driven from under the floor is refused when a trapdoor stands beside it, as it is when a second lamp
 does, and a floor of redstone blocks keeps the top layer's dust from under it.
+
+Nothing outside the circuit may power an actuator a riser drives, or the actuator would follow that
+power as well as its signal. A block that gives power, whatever member lays it and wherever it
+stands, gives power to each block beside it, an observer only to the block at its back and a
+repeater or comparator only to the block in front of it. It also powers one block through: a
+pressure plate, a trapped chest, a lectern, a detector rail and a sculk sensor the block under it; a
+lever, a button, a tripwire hook and a lightning rod the block it hangs or stands on; an observer
+the block at its back; a repeater or comparator the block in front of it; a redstone torch the block
+over it; and dust the block under it and each block it points into. A redstone block, a daylight
+detector and a target power none through. A block powered through gives that power to each block
+beside it when it passes power. An actuator that a block giving power reaches, beside it or through
+a block beside it, is `E_ROUTE_UNREACHABLE_COMPONENT` at its line, with a note at the member that
+lays each such block, unless that block is a sensor whose signal drives the actuator unchanged, by
+its binding or through `logic` that only renames it: such a sensor powers the actuator only as early
+as the circuit does. A `fill` of `@redstone_block` beside a lamp is refused so, and so is a lever
+hung on the wall behind a lamp that `logic` drives with the lever's signal inverted:
+
+```text
+room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lamp `o` at y=0 cannot reach the circuit under the floor: a block outside the circuit gives it power as well, so it would not follow its signal alone
+room.crn:7:3:   note: a block laid here powers a block beside the lamp `o`, which gives it power from outside the circuit
+  note: Fix: move it, or what gives it power, so that no block that gives power stands beside it or powers a block beside it, but a sensor whose signal drives it unchanged
+```
 
 The top layer stays clear of what the struct powers, since dust under a powered block reads that
 power. Dust runs there only under a **quiet** cell of the floor row: air or a block that no
