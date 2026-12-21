@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 
+use crate::coupling::Column;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, compiler_bug, error_with_footer, overlapping};
 use crate::geometry::{SIDES, Voxel};
 use crate::grid::{Collision, Grid, Slot};
@@ -71,7 +72,7 @@ pub(crate) fn built(layout: &CircuitLayout) -> Option<Built> {
                     Slot::Part(part) => Some(part),
                     Slot::Dust(_) => Some(Part::Dust),
                     Slot::Open | Slot::NoDust
-                        if y == top && layout.surface.column(x, z).is_some_and(|c| c.filled) =>
+                        if y == top && layout.surface.column(x, z).is_some_and(Column::filled) =>
                     {
                         Some(Part::Block)
                     }

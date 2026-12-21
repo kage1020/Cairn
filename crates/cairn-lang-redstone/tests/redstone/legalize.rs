@@ -5,15 +5,16 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockIdSet, BlockState, TargetRegistry};
+use cairn_lang_core::{Edition, lower, parse};
 use cairn_lang_redstone::geometry::{Rel, Voxel};
 use cairn_lang_redstone::{
     CircuitBlock, CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind, compile_legalize,
 };
 
 use crate::common::{
-    COMPILER_BUG_FIX, EXAMPLES, LONG_WIRE_SOURCE, delayed, findings, load_example,
+    COMPILER_BUG_FIX, EXAMPLES, LONG_WIRE_SOURCE, UNREAD_POWERING, built, delayed, findings,
+    load_example, unread_over_a_circuit,
 };
 
 /// A target that spells every token `test:<token>`.
@@ -209,6 +210,51 @@ fn a_riser_rests_with_its_lower_torch_lit_and_the_one_under_the_actuator_out() {
             "minecraft:redstone_wire[east=side,north=none,power=0,south=none,west=side]",
         ],
     );
+}
+
+/// A floor-row block that powers the block under it whole stands over the circuit block, and no
+/// signal's dust lies under that block to read it.
+#[test]
+fn no_dust_lies_under_the_circuit_block_a_floor_cell_nothing_reads_powers_whole() {
+    let mut columns = Vec::new();
+    for powering in UNREAD_POWERING {
+        let (unread, _, _) = powering;
+        let source = unread_over_a_circuit(powering);
+        let line = source.find(unread).expect("the unread line");
+        let intent = lower(&parse(&source).expect("parse"));
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let built = built(&intent, edition);
+            let (x, _, z) = built.members["struct::s"]
+                .iter()
+                .find(|member| member.span.start == line)
+                .and_then(|member| member.resolved_state.first())
+                .and_then(|block| block.cells().next())
+                .expect("the unread block");
+            let layout = legalized(&source, edition, None);
+            let top = layout.region.top();
+            let column: Vec<Option<String>> = [top, top - 1]
+                .into_iter()
+                .map(|y| {
+                    let at = Voxel::new(coord(x), y, coord(z));
+                    let block = layout.blocks.iter().find(|block| block.at == at);
+                    block.map(|block| spelled(&block.state))
+                })
+                .collect();
+            columns.push((unread, edition, column));
+        }
+    }
+    let stone = || vec![Some("minecraft:stone[]".to_owned()), None];
+    let expected: Vec<_> = UNREAD_POWERING
+        .into_iter()
+        .flat_map(|(unread, _, _)| {
+            [Edition::Java, Edition::Bedrock].map(|edition| (unread, edition, stone()))
+        })
+        .collect();
+    assert_eq!(columns, expected);
+}
+
+fn coord(value: u32) -> i32 {
+    i32::try_from(value).expect("small")
 }
 
 /// The delay alone takes 264 ticks to light the riser.

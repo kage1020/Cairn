@@ -17,6 +17,7 @@ use crate::geometry::{Rel, Rotation, SIDES, Voxel};
 use crate::grid::{Grid, Label, Slot, labels};
 use crate::logic_ir::ScopeKind;
 use crate::netlist_ir::NetRef;
+use crate::part::Part;
 use crate::placement_ir::{
     CircuitLayout, CircuitNet, LayoutStage, MAX_CIRCUIT_LAYERS, NetSink, PlacedTile, Reservation,
     ScopedCircuitLayout, TileInput, TileKind,
@@ -588,25 +589,40 @@ fn lead(tile: &PlacedTile, template: &Template) -> Rel {
 }
 
 /// Whether a pad or riser turned as `tile` is keeps its parts inside the reservation, any part
-/// beside its origin in the top layer under columns quiet but for its own sensor, and a riser's
-/// upper block under a plain one.
+/// beside its origin in the top layer under columns quiet but for its own sensor, a riser's upper
+/// block under a plain one, and its dust from under a block of the base plane that powers the top
+/// layer's block whole.
 fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
     let top = layout.region.top();
-    template.parts.iter().all(|(rel, _)| {
+    !dust_under_powered(layout, tile, template)
+        && template.parts.iter().all(|(rel, _)| {
+            let at = tile.at(*rel);
+            if !layout.region.contains(at) || at.y < 1 {
+                return false;
+            }
+            if at.y != top || (at.x == tile.origin.x && at.z == tile.origin.z) {
+                return true;
+            }
+            let Some(column) = layout.surface.column(at.x, at.z) else {
+                return false;
+            };
+            match tile.kind {
+                TileKind::Riser => column.plain,
+                _ => column.quiet_but_for((tile.origin.x, tile.origin.z)),
+            }
+        })
+}
+
+/// Whether `tile` lays dust in the layer under the top one under a block of the base plane that
+/// powers the top layer's block between them whole, a pad's own dust under its sensor excepted.
+fn dust_under_powered(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+    let under_top = layout.region.top() - 1;
+    let own = matches!(tile.kind, TileKind::Pad { .. }).then_some((tile.origin.x, tile.origin.z));
+    template.parts.iter().any(|(rel, part)| {
         let at = tile.at(*rel);
-        if !layout.region.contains(at) || at.y < 1 {
-            return false;
-        }
-        if at.y != top || (at.x == tile.origin.x && at.z == tile.origin.z) {
-            return true;
-        }
-        let Some(column) = layout.surface.column(at.x, at.z) else {
-            return false;
-        };
-        match tile.kind {
-            TileKind::Riser => column.plain,
-            _ => column.quiet_but_for((tile.origin.x, tile.origin.z)),
-        }
+        *part == Part::Dust
+            && at.y == under_top
+            && layout.surface.powers_dust_under(at.x, at.z, own)
     })
 }
 
@@ -703,6 +719,9 @@ pub(crate) fn lay_cells(
                         continue;
                     }
                     tile.origin = Voxel::new(x, 1, z);
+                    if dust_under_powered(layout, &tile, &template) {
+                        continue;
+                    }
                     candidates.push(Reverse((ties.cost(&tile), z, x, turn)));
                 }
             }

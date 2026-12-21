@@ -345,6 +345,9 @@ fn dust_fits(
     if at.y == top && !layout.surface.column(at.x, at.z).is_some_and(quiet) {
         return false;
     }
+    if at.y == top - 1 && layout.surface.powers_dust_under(at.x, at.z, own) {
+        return false;
+    }
     let under = at.down();
     let held = grid.conducts(under)
         || (under.y >= 1

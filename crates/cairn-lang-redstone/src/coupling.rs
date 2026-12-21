@@ -3,7 +3,7 @@
 
 mod powered;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
@@ -20,7 +20,7 @@ use crate::netlist_ir::NetRef;
 use crate::synth::{actuator_host, patch_candidates, signal_named_by};
 use crate::tile::PadKind;
 
-use self::powered::{Powered, powered};
+use self::powered::{Powered, powered, powers_under};
 
 /// A cell of the built array, `(x, y, z)`, its `y = 0` the base plane.
 type Cell = (u32, u32, u32);
@@ -92,11 +92,22 @@ impl Painter {
     }
 }
 
+/// What a base-plane cell holds, as the top layer's block under it sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Overhead {
+    #[default]
+    Air,
+    /// A block that gives the block under it no power.
+    Block,
+    /// A block that powers the block under it whole.
+    Powering,
+}
+
 /// One column of the base plane, as the top layer under it sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Column {
-    /// The base-plane cell holds a block.
-    pub(crate) filled: bool,
+    /// What the base-plane cell holds.
+    overhead: Overhead,
     /// The cell is air, or a block nothing paints.
     pub(crate) plain: bool,
     /// The cell is plain and nothing beside or over it signals into it, so dust may run under it.
@@ -107,6 +118,11 @@ pub(crate) struct Column {
 }
 
 impl Column {
+    /// Whether the base-plane cell holds a block.
+    pub(crate) fn filled(self) -> bool {
+        self.overhead != Overhead::Air
+    }
+
     /// Whether dust may run under the cell for a pad whose sensor stands in column `own`, which
     /// may signal into the cell since its signal is the pad's.
     pub(crate) fn quiet_but_for(self, own: (i32, i32)) -> bool {
@@ -129,6 +145,16 @@ impl Surface {
         let z = u32::try_from(z).ok().filter(|z| *z < self.depth)?;
         let index = usize::try_from(z * self.width + x).ok()?;
         self.columns.get(index).copied()
+    }
+
+    /// Whether the base-plane cell at `(x, z)` powers dust under it in the layer under the top one,
+    /// through the top layer's block between them, unless it is the dust of the pad whose sensor
+    /// stands in column `own`.
+    pub(crate) fn powers_dust_under(&self, x: i32, z: i32, own: Option<(i32, i32)>) -> bool {
+        own != Some((x, z))
+            && self
+                .column(x, z)
+                .is_some_and(|column| column.overhead == Overhead::Powering)
     }
 }
 
@@ -203,7 +229,7 @@ pub(crate) fn couple(
     registry: Option<&dyn TargetRegistry>,
 ) -> (Coupled, Vec<Diagnostic>) {
     let painted = painted(resolved, netlist.edition);
-    let surface = surface(array, &painted);
+    let surface = surface(array, resolved, &painted);
     let top = i32::try_from(layers).unwrap_or(i32::MAX) - 1;
     let candidates = patch_candidates(members);
     let built: HashMap<(usize, usize), &ResolvedMember> = resolved
@@ -427,10 +453,6 @@ fn painted(resolved: &[ResolvedMember], edition: Edition) -> HashMap<Cell, Paint
     by_cell
 }
 
-fn filled(array: &BlockArray, cell: Cell) -> bool {
-    state_at(array, cell).is_some()
-}
-
 /// The block at `cell`, or `None` for air.
 fn state_at(array: &BlockArray, (x, y, z): Cell) -> Option<&BlockState> {
     let slot = array
@@ -441,12 +463,27 @@ fn state_at(array: &BlockArray, (x, y, z): Cell) -> Option<&BlockState> {
     array.palette.entries.get(usize::from(slot.0))
 }
 
-fn surface(array: &BlockArray, painted: &HashMap<Cell, Paint<'_>>) -> Surface {
+fn surface(
+    array: &BlockArray,
+    resolved: &[ResolvedMember],
+    painted: &HashMap<Cell, Paint<'_>>,
+) -> Surface {
     let (width, depth) = (array.dims.x, array.dims.z);
+    let plates: HashSet<Cell> = resolved
+        .iter()
+        .filter(|member| member.role == "pressure_plate")
+        .flat_map(|member| member.resolved_state.iter().flat_map(ResolvedBlock::cells))
+        .collect();
     let mut columns = Vec::new();
     for z in 0..depth {
         for x in 0..width {
-            let filled = filled(array, (x, 0, z));
+            let overhead = match state_at(array, (x, 0, z)) {
+                None => Overhead::Air,
+                Some(state) if powers_under(state) || plates.contains(&(x, 0, z)) => {
+                    Overhead::Powering
+                }
+                Some(_) => Overhead::Block,
+            };
             let plain = !painted.contains_key(&(x, 0, z));
             let beside = [
                 x.checked_sub(1).map(|x| (x, 0, z)),
@@ -468,7 +505,7 @@ fn surface(array: &BlockArray, painted: &HashMap<Cell, Paint<'_>>) -> Surface {
             signalling.sort_unstable();
             signalling.dedup();
             columns.push(Column {
-                filled,
+                overhead,
                 plain,
                 quiet: plain && signalling.is_empty(),
                 heard: match signalling.as_slice() {

@@ -128,6 +128,48 @@ struct pass size=40x6
   circuit region=floor void=3
 ";
 
+/// Floor-row blocks that power the block under them whole and that nothing reads, each with the
+/// logic and the `void=` of the circuit [`unread_over_a_circuit`] would lay under it: a wire, a
+/// riser's dust or a cell's.
+pub const UNREAD_POWERING: [(&str, &str, u32); 5] = [
+    (
+        "pressure_plate id=sa at=inside.back offset=11 y=0",
+        "sig.b",
+        4,
+    ),
+    (
+        "observer id=sa at=inside.back offset=11 y=0 facing=up",
+        "sig.b",
+        4,
+    ),
+    ("fill mat_slot=chest from=4,0,1 to=4,0,1", "sig.b", 4),
+    (
+        "pressure_plate id=sa at=inside.back offset=5 y=0",
+        "sig.b",
+        4,
+    ),
+    (
+        "pressure_plate id=sa at=inside.back offset=13 y=0",
+        "not sig.b",
+        3,
+    ),
+];
+
+/// A plate's signal run through `logic` to a lamp, with `unread`'s floor-row cell over the
+/// circuit.
+pub fn unread_over_a_circuit((unread, logic, void): (&str, &str, u32)) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot chest -> @trapped_chest\n\
+         struct s size=16x14\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  \
+         {unread}\n  \
+         pressure_plate id=sb at=inside.left offset=11 y=0 -> sig.b\n  \
+         lamp id=o at=inside.back offset=2 y=0 lit_by=sig.o\n  \
+         logic sig.o = {logic}\n  \
+         circuit region=floor void={void}\n"
+    )
+}
+
 /// The fix of a refusal no layout the stages before accept should reach.
 pub const COMPILER_BUG_FIX: &str = "Fix: report this as a compiler bug, with the struct; meanwhile \
                                     widen the struct's `size=WxH` so the circuit is laid \

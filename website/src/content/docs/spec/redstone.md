@@ -542,6 +542,15 @@ under a cell its own sensor is the only one to power. A riser's upper torch hang
 lower torch powers, and that block stands only under a cell that holds no component, no block that
 power moves and no block that gives power.
 
+The layer under the top one stays clear of what the floor row powers through the top layer. A
+block of the floor row that **powers the block under it whole** powers the circuit block under it,
+and dust under that block reads it. Such a block is a pressure plate, a trapped chest, a lectern, a
+detector rail, a sculk sensor or calibrated sculk sensor, an observer with `facing=up`, a lever or
+button with `face=floor`, or a lightning rod with `facing=up`, which a rod with no `facing=` has.
+Dust in that layer runs only under a column whose floor-row cell holds none of them, but for a
+pad's own dust under its own sensor. Each is read by its block and its state, whatever member lays
+it, and a `pressure_plate` member is a pressure plate whatever block the target spells it with.
+
 The internal algorithm runs four stages for each edition, each on the layout the stage before it
 left. Every choice in them is ordered, so one source lays one circuit.
 
@@ -552,8 +561,9 @@ left. Every choice in them is ordered, so one source lays one circuit.
    its nets join: the spot whose ports and outputs lie least far, in all, from those of the tiles
    already laid that share a net with it, then the least `z`, the least `x`, and the turns in the
    order east, south, west, north. A spot is free when the tile stays inside the reservation and
-   under its top layer, keeps a margin of clear columns from every other tile, and leaves every port
-   and output laid so far a side a wire can still reach it from. The cells are laid at margins of 2,
+   under its top layer, lays no dust under a block of the floor row that powers the block under it
+   whole, keeps a margin of clear columns from every other tile, and leaves every port and output
+   laid so far a side a wire can still reach it from. The cells are laid at margins of 2,
    1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles they share nets with
    is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at its `logic` line, and
    the message names the columns its tile needs. A tile the region holds in no turn is offered only

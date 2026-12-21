@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use cairn_lang_core::block_array::{BlockArrayIr, Face};
+use cairn_lang_core::block_array::{BlockArrayIr, BlockState, Face, ResolvedBlock};
 use cairn_lang_core::intent::{Actuator, SENSOR_HOSTS};
 use cairn_lang_core::{Edition, lower, parse};
 use cairn_lang_redstone::geometry::Voxel;
@@ -12,7 +12,10 @@ use cairn_lang_redstone::{
     CircuitLayout, LayoutStage, PlacedTile, ScopedCircuitLayout, TileKind, compile_routing,
 };
 
-use crate::common::{EXAMPLES, LONG_WIRE_SOURCE, built, findings, legalized, load_example, placed};
+use crate::common::{
+    EXAMPLES, LONG_WIRE_SOURCE, UNREAD_POWERING, built, findings, legalized, load_example, placed,
+    unread_over_a_circuit,
+};
 
 /// A lever and a plate through an `or` to a door down a 40-wide floor, with a raw block on the
 /// floor row beside where the wire would run straight.
@@ -59,9 +62,14 @@ fn routed_sources() -> Vec<String> {
                 ("waxed_lightning_rod", 0),
                 ("note_block", 0),
                 ("redstone_wire", 1),
+                ("stone_pressure_plate", 0),
+                ("observer[facing=up]", 0),
+                ("lever[face=floor]", 0),
+                ("trapped_chest", 0),
             ]
             .map(|(token, y)| floor_row_with(token, y)),
         )
+        .chain(UNREAD_POWERING.map(unread_over_a_circuit))
         .collect()
 }
 
@@ -269,6 +277,69 @@ fn dust_runs_in_the_top_layer_only_under_a_floor_cell_nothing_powers_but_its_own
                     );
                 }
             }
+        }
+    }
+}
+
+/// Whether `state` powers the block under it whole, as `spec/redstone` "Place-and-route" lists the
+/// blocks that do; a `pressure_plate` member is one whatever block it lays.
+fn powers_under(state: &BlockState) -> bool {
+    let id = state.id.trim_start_matches("minecraft:");
+    let property = |key: &str| state.properties.get(key).map(String::as_str);
+    [
+        "_pressure_plate",
+        "trapped_chest",
+        "lectern",
+        "detector_rail",
+        "sculk_sensor",
+    ]
+    .iter()
+    .any(|end| id.ends_with(end))
+        || (id == "observer" && property("facing") == Some("up"))
+        || ((id == "lever" || id.ends_with("_button")) && property("face") == Some("floor"))
+        || (id.ends_with("lightning_rod") && property("facing").is_none_or(|facing| facing == "up"))
+}
+
+/// The layer under the top one stays clear of what a floor-row block powers through the top
+/// layer's block under it, but for a pad's own dust under its sensor.
+#[test]
+fn dust_runs_under_the_top_layer_only_under_a_floor_cell_that_powers_no_block_under_it_whole() {
+    for source in routed_sources() {
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let intent = lower(&parse(&source).expect("parse"));
+            let layout = &legalized(&source, edition).scopes[0].ir;
+            let powering: BTreeSet<(i32, i32)> = built(&intent, edition).members[&layout.structure]
+                .iter()
+                .flat_map(|member| {
+                    let plate = member.role == "pressure_plate";
+                    (member.resolved_state.iter())
+                        .filter(move |block| plate || powers_under(&block.state))
+                })
+                .flat_map(ResolvedBlock::cells)
+                .filter(|&(_, y, _)| y == 0)
+                .map(|(x, _, z)| {
+                    (
+                        i32::try_from(x).expect("small"),
+                        i32::try_from(z).expect("small"),
+                    )
+                })
+                .collect();
+            let pads: BTreeSet<(i32, i32)> = layout
+                .tiles
+                .iter()
+                .filter(|tile| matches!(tile.kind, TileKind::Pad { .. }))
+                .map(|tile| (tile.origin.x, tile.origin.z))
+                .collect();
+            let under_top = layout.region.top() - 1;
+            let read: Vec<Voxel> = layout
+                .blocks
+                .iter()
+                .filter(|block| block.at.y == under_top)
+                .filter(|block| block.state.id == "minecraft:redstone_wire")
+                .map(|block| block.at)
+                .filter(|at| powering.contains(&(at.x, at.z)) && !pads.contains(&(at.x, at.z)))
+                .collect();
+            assert_eq!(read, [], "{edition:?}\n{source}");
         }
     }
 }
