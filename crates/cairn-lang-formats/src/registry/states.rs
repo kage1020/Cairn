@@ -163,6 +163,17 @@ struct VersionMap {
     refused_from: HashSet<String>,
 }
 
+/// How a Java block's forms stand against those of the other Java blocks written as the same
+/// Bedrock ids at one version.
+struct Sharing<'a> {
+    /// The Bedrock ids its forms are written as, in the map's order.
+    ids: Vec<&'a str>,
+    /// Whether some form of it is one no other of those Java blocks takes.
+    apart: bool,
+    /// Whether some form of it is one another of those Java blocks takes too.
+    shared: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 struct KeyRows {
     named: HashMap<String, (SensitivityKind, String)>,
@@ -1017,13 +1028,30 @@ impl<'a> VersionStates<'a> {
     /// which block it was (`spec/materials-themes` "Mappings across version and edition").
     #[must_use]
     pub fn writes_apart(&self, java: &str) -> bool {
-        let map: &VersionMap = self.map;
+        self.sharing(java).is_some_and(|sharing| !sharing.shared)
+    }
+
+    /// The Bedrock ids this version writes the Java block `java` as, where every form of it is one
+    /// another Java block mapped onto them takes too, so no id names it alone, as every dyed bed is
+    /// `bed`; empty when it writes any form apart, `java` is a Bedrock spelling here, the palette
+    /// refuses one of its pairs, or the map has no Java block `java`.
+    #[must_use]
+    pub fn written_with_others(&self, java: &str) -> Vec<&'a str> {
+        self.sharing(java)
+            .filter(|sharing| !sharing.apart)
+            .map(|sharing| sharing.ids)
+            .unwrap_or_default()
+    }
+
+    /// How the forms of the Java block `java` stand against those of the other Java blocks mapped
+    /// onto the Bedrock ids it is written as; `None` when `java` is a Bedrock spelling here, the
+    /// palette refuses one of its pairs, or the map has no Java block `java`.
+    fn sharing(&self, java: &str) -> Option<Sharing<'a>> {
+        let map: &'a VersionMap = self.map;
         if map.onto.contains_key(java) || map.refused_from.contains(java) {
-            return false;
+            return None;
         }
-        let Some(forms) = map.from.get(java) else {
-            return false;
-        };
+        let forms = map.from.get(java)?;
         let mut theirs: HashSet<String> = HashSet::new();
         for (bedrock, _) in forms {
             for (other, at) in map.onto.get(bedrock).map_or(&[][..], Vec::as_slice) {
@@ -1032,30 +1060,24 @@ impl<'a> VersionStates<'a> {
                 }
             }
         }
-        forms.iter().all(|(bedrock, at)| {
-            self.form_keys(bedrock, java, *at)
-                .iter()
-                .all(|key| !theirs.contains(key))
-        })
-    }
-
-    /// The Bedrock ids this version writes the Java block `java` as, where it cannot write it
-    /// apart from the other Java blocks it writes under them, as every dyed bed is `bed`; empty
-    /// when the map writes it apart, refuses it, or has no Java block `java`.
-    #[must_use]
-    pub fn written_with_others(&self, java: &str) -> Vec<&'a str> {
-        let map: &'a VersionMap = self.map;
-        if map.onto.contains_key(java) || map.refused_from.contains(java) || self.writes_apart(java)
-        {
-            return Vec::new();
-        }
-        let mut ids: Vec<&'a str> = Vec::new();
-        for (bedrock, _) in map.from.get(java).map_or(&[][..], Vec::as_slice) {
-            if !ids.contains(&bedrock.as_str()) {
-                ids.push(bedrock);
+        let mut sharing = Sharing {
+            ids: Vec::new(),
+            apart: false,
+            shared: false,
+        };
+        for (bedrock, at) in forms {
+            if !sharing.ids.contains(&bedrock.as_str()) {
+                sharing.ids.push(bedrock);
+            }
+            for key in self.form_keys(bedrock, java, *at) {
+                if theirs.contains(&key) {
+                    sharing.shared = true;
+                } else {
+                    sharing.apart = true;
+                }
             }
         }
-        ids
+        Some(sharing)
     }
 
     /// The Bedrock id that writes `state` here when no family of its own id holds its states but

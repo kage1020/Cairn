@@ -433,10 +433,7 @@ impl TargetRegistry for PackView<'_> {
             .filter(|block| contains(ids, block))
             .map(str::to_owned)
             .collect();
-        if blocks.is_empty() {
-            return None;
-        }
-        let tokens = self
+        let tokens: Vec<String> = self
             .materials
             .canonicals()
             .filter(|(token, canonical)| {
@@ -448,7 +445,7 @@ impl TargetRegistry for PackView<'_> {
             })
             .map(|(token, _)| token.to_owned())
             .collect();
-        Some(SharedSpelling { blocks, tokens })
+        SharedSpelling::new(blocks, tokens)
     }
 
     fn constraint(&self, state: &BlockState) -> Option<Constraint> {

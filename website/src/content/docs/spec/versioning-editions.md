@@ -450,11 +450,20 @@ written rather than refused; the rest, such as another edition's spelling or a s
 succeeds, are answered from the Bedrock state map or the registry pack's `aliases` component
 instead, and only where one of them pairs the ID with a block; where neither does, and no other
 target of the edition writes the ID, the message says it has no candidate rather than offering the
-nearest unrelated block. A Java block the state map writes only as a block it writes other Java
-blocks as too, as every dyed bed is `bed` ([Materials and Themes
+nearest unrelated block. A Java block the state map writes, in every form of it, only as a block it
+writes another Java block's form as too, as every dyed bed is `bed` ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), has no ID of its own there
 to name: the message says which block it is written as, and names each material token whose catalog
-entry stands for it, `@bed.red` for `red_bed`, or says that none does.
+entry stands for it and builds an ID the target declares, `@bed.black` for `black_bed`, or says that
+none does. Only a `bed` member writes the block entity that tells one dyed bed from another, so the
+message says a `bed` member builds the block from that token. Where a slot bound the ID it asks for
+the token in its place; on a `raw_block` or `raw_fill`, which takes no token, it says the raw line
+cannot build the block; and where the pack chose the ID, it asks no fix of the source. An `aliases`
+spelling that is one of the blocks it is written as names no one block, and is no answer: every
+floor head on Bedrock 1.21.0 is `skull` in its alias row as in the state map, and is answered as
+written as `skull`, never with `skull` as its spelling, which would build a head of no kind. A state
+map pairing of the block's own, or an alias of its own, still answers first, and a target that
+writes the ID is named after this answer as after any other.
 
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
 across one edition's own range, including the several IDs one old spelling split into.
@@ -1069,17 +1078,19 @@ declares: the Bedrock state map where it pairs the ID with a block, so an entry 
 under another ID is reported as that ID with its states (`unlit_redstone_torch` on Java is
 `redstone_torch[lit=false]` or `redstone_wall_torch[lit=false]`), else the `aliases` component where
 it has a row, so an entry this edition has under another name is reported as that name rather than
-as a dead end, and a `did you mean` where neither has one. They are alternatives, not a sequence: a
-pairing or a row is the pack's word about which block this is, and printing a distance guess beside
-it would ask the reader to choose between them. An entry the edition's `absent` component lists is
-answered with that row's reason instead, and none of them runs: the block is the other edition's, so
-the repair is a block this edition has or a build for the other
+as a dead end, else the block the map writes it as together with other blocks, where it writes no
+form of it apart, so `red_bed` on Bedrock is reported as written as `bed`, without the tokens the
+pinned answer names, and a `did you mean` where none of them has one. They are alternatives, not a
+sequence: a pairing or a row is the pack's word about which block this is, and printing a distance
+guess beside it would ask the reader to choose between them. An entry the edition's `absent`
+component lists is answered with that row's reason instead, and none of them runs: the block is the
+other edition's, so the repair is a block this edition has or a build for the other
 ([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is `no_counterpart`, with the
 sentence as `detail`. The map and the `aliases` component are asked of the edition here too: a block
 or spelling *some* supported version declares is an answer, where a pinned build would keep only its
 own version's, and on Bedrock the answer is the newest version's whose map has one. `--format json`
 carries them as `edition_portability[].unsupported_entries`, one element per unit of the count, in
-palette order, the state map's answers as `mapped` beside `aliases` and `suggestion`.
+palette order, the state map's answers as `mapped` and `shared` beside `aliases` and `suggestion`.
 
 Both questions are asked of the *edition* rather than of a version, because this row reports across
 a whole compatible range. An ID valid for only part of that range is therefore not `unsupported`, as

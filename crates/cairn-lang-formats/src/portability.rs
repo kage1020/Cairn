@@ -142,7 +142,7 @@ pub fn portability_for_java(
                 .into_iter()
                 .filter(|block| declares_with_states(blocks, block))
                 .collect();
-            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
+            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped, &[]));
             continue;
         }
         report.count_portable();
@@ -190,7 +190,10 @@ pub fn portability_for_bedrock(
                         .find_map(|version| maps.at(version)?.spelled_for(entry))
                 })
                 .collect();
-            report.push_unsupported(absent_entry(blocks, aliases, absent, entry, &mapped));
+            let shared = written_with_others(states, blocks, &entry.id);
+            report.push_unsupported(absent_entry(
+                blocks, aliases, absent, entry, &mapped, &shared,
+            ));
             continue;
         }
         let mut written = false;
@@ -258,6 +261,26 @@ pub fn portability_for_bedrock(
     }
 }
 
+/// The blocks the newest version whose state map writes `id` only together with other blocks
+/// writes it as, each one some version of the edition declares; empty when no version's map does.
+fn written_with_others<'s>(
+    states: Option<&'s StateMapIndex>,
+    blocks: &BlocksIndex,
+    id: &str,
+) -> Vec<&'s str> {
+    states
+        .and_then(|maps| {
+            maps.versions().rev().find_map(|version| {
+                let written = maps.at(version)?.written_with_others(id);
+                (!written.is_empty()).then_some(written)
+            })
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|block| blocks.declared_by_some_version(block) == Some(true))
+        .collect()
+}
+
 /// Adds `intent`, lost at one version, to the list: its version joins the same loss at earlier
 /// versions, whose reason the one Java block's `sensitivity` row already gave.
 fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
@@ -271,31 +294,36 @@ fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
 }
 
 /// The entry for a block the tables refute: the pack's reason when the block is the other
-/// edition's, or else the edition-wide aliases, `mapped` blocks of the state map and, with no
-/// `mapped`, the nearest id, as `E_UNKNOWN_ID` would offer them.
+/// edition's, or else the edition-wide aliases, the `mapped` blocks of the state map and the
+/// blocks it writes the block as together with others, `shared`, and with neither of those, the
+/// nearest id, as `E_UNKNOWN_ID` would offer them.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
     absent: &AbsentIndex,
     state: &BlockState,
     mapped: &[BlockState],
+    shared: &[&str],
 ) -> UnsupportedEntry {
     let reason = match absent.reason_for(&state.id) {
         Some(detail) => UnsupportedReason::NoCounterpart {
             detail: detail.to_owned(),
         },
         None => UnsupportedReason::AbsentFromEdition {
-            suggestion: mapped
-                .is_empty()
+            suggestion: (mapped.is_empty() && shared.is_empty())
                 .then(|| nearest_namespaced_id(&state.id, blocks.declared_ids()))
                 .flatten(),
             aliases: aliases
                 .spellings_of(&state.id)
                 .iter()
-                .filter(|spelling| blocks.declared_by_some_version(spelling) == Some(true))
+                .filter(|spelling| {
+                    blocks.declared_by_some_version(spelling) == Some(true)
+                        && !shared.contains(&spelling.as_str())
+                })
                 .cloned()
                 .collect(),
             mapped: mapped.iter().map(BlockState::literal).collect(),
+            shared: shared.iter().map(|&block| block.to_owned()).collect(),
         },
     };
     UnsupportedEntry {
