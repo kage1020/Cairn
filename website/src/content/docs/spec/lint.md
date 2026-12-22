@@ -1206,7 +1206,7 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
 the ID, `mapped` names a block, or the Bedrock state map writes the ID as a block it writes other
-IDs as too, any of which makes it no typo. A rename is normally past the threshold, and a renamed ID
+IDs as too or writes the ID's canonical token apart, any of which makes it no typo. A rename is normally past the threshold, and a renamed ID
 near its replacement carries both only when no version of the edition declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
@@ -1215,7 +1215,10 @@ names are one block, so a quick-fix may apply an alias unasked when it is the on
 not apply a suggestion. It holds every ID the target declares for that block, the closed set, never
 a pick from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock
 state map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor
-head on Bedrock 1.21.0, which would build a head of no kind. A set of two or more is a block the
+head on Bedrock 1.21.0, which would build a head of no kind. Where the state map writes the ID's
+canonical token apart, under an ID with a state a raw block's literal cannot name, every alias is
+left out, and the rendered note names the token instead: on Bedrock 1.21.0 `mossy_stone_bricks` is
+`stonebrick[stone_brick_type=mossy]`, and its alias `stonebrick` would build plain stone bricks. A set of two or more is a block the
 target split, and picking one of them is the author's choice. The rendered note prints the first few
 and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).

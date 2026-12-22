@@ -397,6 +397,31 @@ part's, one a registry pack material, a selector binding or a `place`d def's mem
 default a member is built from in place of a refused binding, and a block lowering derives from the
 one the binding names, such as a hanging sign's wall sign.
 
+A Bedrock version's own block table gives an ID states of its own, which are not the canonical
+vocabulary: `stone_brick_type` on 1.21.0's `stonebrick`, `sand_type` on its `sand`. A literal naming
+one, on a raw block or on a token the version writes under that ID, is outside the block's states,
+and its finding says the key is the target's own name for a state of the block while a literal
+names canonical states, which the state map writes as the target's. Dropping the pair can build
+another block, so what the finding offers turns on it:
+
+- A value the table does not give the key is answered with the values it gives and the nearest of
+  them, and the fix corrects the value: `stone_brick_type=mosy` is told `mossy`. A byte state's
+  value is spelled `true` or `1`, `false` or `0`.
+- A pair the state map writes the block with from the literal's canonical states alone is removed,
+  since it changes nothing: `sand[sand_type=normal]` is `sand`.
+- A key each Java block the map writes under the ID holds at one value says which block it is. Its
+  pair names the Java blocks the map writes, in every form, as the ID carrying that pair, and whose
+  canonical token the target writes: `stonebrick[stone_brick_type=mossy]` names
+  `@mossy_stone_bricks`, and `anvil[damage=very_damaged]` names `@damaged_anvil`. On a raw block
+  the fix binds that token to a theme slot; on a token it writes that token in its place. Several
+  such pairs in one literal name only the blocks that carry them all:
+  `coral_fan_hang[coral_hang_type_bit=true,dead_bit=true]` names `@dead_brain_coral_wall_fan`
+  alone.
+- Any other pair is removed. A key some Java block holds at several values says how the block
+  stands, not which it is, as a button's `facing_direction` or a cauldron's `fill_level` does, and
+  is written from the block's canonical states; a pair no Java block is written with, such as
+  `stone_brick_type=smooth`, has no token to name.
+
 A literal on a block the pinned target's pack records no states for is written as given, with
 `W_STATE_LITERAL_UNCHECKED` ([Lint](/spec/lint/)) so that it is said rather than silent. Both
 built-in packs record every block's states, so only an external pack can leave one unrecorded.

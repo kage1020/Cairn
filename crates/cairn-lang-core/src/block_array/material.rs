@@ -55,6 +55,15 @@ pub trait TargetRegistry {
         Vec::new()
     }
 
+    /// For the state literal `state`, whose pairs `faults` fall outside its block's canonical
+    /// states, what the pinned target makes of each pair whose key its own block table gives the
+    /// block (`spec/versioning-editions` "A state is checked against its block's states at the
+    /// target"); `None` when the table gives none of those keys.
+    fn native_state(&self, state: &BlockState, faults: &[OutOfDomain]) -> Option<NativeState> {
+        let _ = (state, faults);
+        None
+    }
+
     /// For `id`, which the pinned target does not declare, the blocks the Bedrock state map writes
     /// it as when they stand for other blocks in every form, as every dyed bed is `bed`, with the
     /// tokens that build it (`spec/materials-themes` "Mappings across version and edition");
@@ -75,7 +84,8 @@ pub trait TargetRegistry {
 
     /// The state the palette holds for the canonical token `state` when the pinned target does
     /// not declare its id but writes the block under another spelling (`spec/materials-themes`
-    /// "Mappings across version and edition"); `None` otherwise, and with no version pinned.
+    /// "Mappings across version and edition"): `state` itself where its state map writes the block
+    /// apart; `None` otherwise, and with no version pinned.
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
         let _ = state;
         None
@@ -559,11 +569,12 @@ pub struct UnknownId {
     /// Whether the author named the id or the pack's catalog did.
     pub origin: IdOrigin,
     /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
-    /// version of the edition writes the id, the id is a block only the other edition has, or
-    /// [`Self::mapped`] or [`Self::shared`] names a block.
+    /// version of the edition writes the id, the id is a block only the other edition has,
+    /// [`Self::mapped`] or [`Self::shared`] names a block, or [`Self::token_writes`] is set.
     pub suggestion: Option<String>,
     /// The ids this target declares for the same block, from the registry's alias table, less
-    /// any [`Self::shared`] names, which stand for other blocks too.
+    /// any [`Self::shared`] names, which stand for other blocks too; empty when
+    /// [`Self::token_writes`] is set.
     pub aliases: Vec<String>,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
@@ -571,10 +582,44 @@ pub struct UnknownId {
     /// The blocks the Bedrock state map writes the id as alongside others, with the tokens that
     /// build it; `None` when it writes the id apart or not at all, or `absent` is set.
     pub shared: Option<SharedSpelling>,
+    /// Whether the target's state map writes the canonical token naming the id apart, under a
+    /// state [`Self::mapped`] cannot spell for a raw block (`spec/materials-themes` "Raw blocks");
+    /// `false` when `absent` is set.
+    pub token_writes: bool,
     /// The edition's versions nearest the target that write the id.
     pub elsewhere: Option<DeclaredElsewhere>,
     /// Set when the id names a block only the other edition has.
     pub absent: Option<AbsentConcept>,
+}
+
+/// What the pinned target makes of the pairs of a state literal whose keys its own block table
+/// gives the block but its canonical states do not, as [`TargetRegistry::native_state`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeState {
+    /// Each such pair's key with how the pair stands, in the literal's order.
+    pub pairs: Vec<(String, NativePair)>,
+    /// The canonical blocks the target writes as the id in every form, carrying each
+    /// [`NativePair::Picks`] pair in each, whose canonical tokens it writes, such as
+    /// `minecraft:mossy_stone_bricks` for Bedrock 1.21.0's `stonebrick[stone_brick_type=mossy]`;
+    /// empty when no block carries them all.
+    pub blocks: Vec<String>,
+}
+
+/// How one pair of a [`NativeState`] stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NativePair {
+    /// The literal's canonical pairs alone are written with the pair, so dropping it builds the
+    /// same block, as bare `sand` is `sand[sand_type=normal]`.
+    Default,
+    /// Some block whose canonical token the target writes carries the pair in every form.
+    Picks,
+    /// No such block carries the pair in every form, as no button holds one `facing_direction`.
+    Unpicked,
+    /// The table gives the key no value the pair spells.
+    Outside {
+        /// The values the table gives the key, in its order.
+        values: Vec<String>,
+    },
 }
 
 /// The blocks a target writes a block id it does not declare as, where they stand for other
@@ -876,7 +921,18 @@ pub(crate) fn validated_id(
             registry.shared_spelling(&state.id),
         )
     };
-    let mut aliases = registry.aliases_for(&state.id);
+    let token_writes = absent.is_none()
+        && mapped.is_empty()
+        && registry
+            .respelled(&BlockState::bare(state.id.clone()))
+            .is_some_and(|respelled| respelled.id == state.id);
+    // An alias names an id the token is written under, which without the state builds another
+    // block.
+    let mut aliases = if token_writes {
+        Vec::new()
+    } else {
+        registry.aliases_for(&state.id)
+    };
     if let Some(shared) = &shared {
         aliases.retain(|alias| !shared.blocks().contains(alias));
     }
@@ -884,12 +940,14 @@ pub(crate) fn validated_id(
         suggestion: (elsewhere.is_none()
             && absent.is_none()
             && mapped.is_empty()
-            && shared.is_none())
-        .then(|| nearest_namespaced_id(&state.id, ids.iter()))
-        .flatten(),
+            && shared.is_none()
+            && !token_writes)
+            .then(|| nearest_namespaced_id(&state.id, ids.iter()))
+            .flatten(),
         aliases,
         mapped,
         shared,
+        token_writes,
         elsewhere,
         absent,
         registry: ids.label().to_owned(),
