@@ -375,7 +375,13 @@ fn walkway_material(
 ) -> Option<BlockState> {
     match resolve_block_state(&connect.path, registry) {
         Ok(state) => {
-            if !check_state_literal(&connect.path, &state, registry, diagnostics) {
+            if !check_state_literal(
+                &connect.path,
+                &state,
+                IdSite::Semantic(TokenSite::WalkwayPath),
+                registry,
+                diagnostics,
+            ) {
                 return None;
             }
             if let Some(unmapped) = registry.and_then(|registry| {

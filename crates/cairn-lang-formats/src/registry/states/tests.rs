@@ -1117,14 +1117,9 @@ fn a_version_writes_a_java_block_spelled_as_no_bedrock_id_only_where_it_writes_i
     );
 }
 
-#[test]
-fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
-    let apart = |catalog: Value, java: &str| {
-        let index = load(catalog, sensitivity()).expect("the variant loads");
-        let at = index.at("1.0").expect("the fixture maps 1.0");
-        at.writes_apart(java)
-    };
-    assert!(apart(states(), "minecraft:white_bed"));
+/// The fixture with `red_bed` written as a head as well as a foot, so it takes the one form
+/// `white_bed` is written as, and keeps a form of its own.
+fn red_bed_takes_the_white_beds_form() -> Value {
     let mut shared = states();
     let red_bed = shared["families"]
         .as_array_mut()
@@ -1137,6 +1132,18 @@ fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
     red_bed["java"] = json!({ "occupied": ["true"], "part": ["head", "foot"] });
     red_bed["states"] =
         json!({ "head_piece_bit": { "reads": ["part"], "map": { "head": true, "foot": false } } });
+    shared
+}
+
+#[test]
+fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
+    let apart = |catalog: Value, java: &str| {
+        let index = load(catalog, sensitivity()).expect("the variant loads");
+        let at = index.at("1.0").expect("the fixture maps 1.0");
+        at.writes_apart(java)
+    };
+    assert!(apart(states(), "minecraft:white_bed"));
+    let shared = red_bed_takes_the_white_beds_form();
     assert!(!apart(shared.clone(), "minecraft:red_bed"));
     assert!(!apart(shared, "minecraft:white_bed"));
     let refused = with(
@@ -1145,6 +1152,137 @@ fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
         json!({ "1.0": ["jigsaw", "skull=creeper_head", "frame=white_bed"] }),
     );
     assert!(!apart(refused, "minecraft:white_bed"));
+}
+
+#[test]
+fn a_java_block_is_written_with_others_only_where_another_takes_every_form_of_it() {
+    let with_others = |catalog: Value, java: &str| {
+        let index = load(catalog, sensitivity()).expect("the variant loads");
+        let at = index.at("1.0").expect("the fixture maps 1.0");
+        at.written_with_others(java)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let shared = red_bed_takes_the_white_beds_form();
+    assert_eq!(
+        with_others(shared.clone(), "minecraft:white_bed"),
+        ["minecraft:bed"]
+    );
+    let none: [&str; 0] = [];
+    assert_eq!(
+        with_others(shared, "minecraft:red_bed"),
+        none,
+        "its foot is written apart"
+    );
+    assert_eq!(
+        with_others(states(), "minecraft:oak_sign"),
+        ["minecraft:standing_sign"],
+        "`spruce_sign` writes the same forms"
+    );
+    for (java, why) in [
+        ("minecraft:white_bed", "written apart"),
+        ("minecraft:stone_bricks", "written apart"),
+        (
+            "minecraft:oak_slab",
+            "a Bedrock spelling is written as itself",
+        ),
+        ("minecraft:creeper_head", "refused here"),
+        ("minecraft:no_such_block", "no such Java block"),
+    ] {
+        assert_eq!(with_others(states(), java), none, "{java}: {why}");
+    }
+}
+
+/// The Java blocks `catalog` writes at 1.0 as the Bedrock `id` carrying `key` at `value`.
+fn written_with(catalog: Value, id: &str, key: &str, value: &StateValue) -> Vec<String> {
+    let index = load(catalog, sensitivity()).expect("the variant loads");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    at.written_with(id, key, value)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_state_each_java_block_holds_at_one_value_names_the_blocks_written_with_that_value() {
+    let bricks = |kind: &str| {
+        written_with(
+            states(),
+            "minecraft:stonebrick",
+            "stone_brick_type",
+            &s(kind),
+        )
+    };
+    assert_eq!(bricks("mossy"), ["minecraft:mossy_stone_bricks"]);
+    assert_eq!(bricks("default"), ["minecraft:stone_bricks"]);
+    assert_eq!(
+        written_with(states(), "minecraft:log", "old_log_type", &s("birch")),
+        ["minecraft:birch_log"],
+        "`pillar_axis` varies within each log, `old_log_type` does not",
+    );
+    let bed = |head: bool| {
+        written_with(
+            states(),
+            "minecraft:bed",
+            "head_piece_bit",
+            &StateValue::Bool(head),
+        )
+    };
+    assert_eq!(bed(true), ["minecraft:white_bed"]);
+    assert_eq!(bed(false), ["minecraft:red_bed"]);
+}
+
+#[test]
+fn a_state_some_java_block_holds_at_several_values_names_no_block() {
+    let none: [&str; 0] = [];
+    assert_eq!(
+        written_with(states(), "minecraft:log", "pillar_axis", &s("x")),
+        none
+    );
+    assert_eq!(
+        written_with(states(), "minecraft:kelp", "kelp_age", &StateValue::Int(1)),
+        none
+    );
+    assert_eq!(
+        written_with(
+            red_bed_takes_the_white_beds_form(),
+            "minecraft:bed",
+            "head_piece_bit",
+            &StateValue::Bool(true)
+        ),
+        none,
+        "`red_bed` is written as a head and as a foot",
+    );
+}
+
+#[test]
+fn a_state_names_no_java_block_written_as_another_id_too_or_refused_a_pair() {
+    let none: [&str; 0] = [];
+    assert_eq!(
+        written_with(
+            states(),
+            "minecraft:oak_double_slab",
+            "minecraft:vertical_half",
+            &s("bottom")
+        ),
+        none,
+        "`oak_slab` is written as `oak_slab` too",
+    );
+    let refused = with(
+        states(),
+        "/refused",
+        json!({ "1.0": ["jigsaw", "skull=creeper_head", "frame=white_bed"] }),
+    );
+    assert_eq!(
+        written_with(
+            refused,
+            "minecraft:bed",
+            "head_piece_bit",
+            &StateValue::Bool(true)
+        ),
+        none
+    );
 }
 
 #[test]

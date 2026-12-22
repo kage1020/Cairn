@@ -698,7 +698,7 @@ struct MaterialCandidate {
 }
 
 /// The built-in catalogs' abstract tokens, Java's first, each with what it resolves to in each
-/// edition: the default id, then any version that spells it otherwise.
+/// edition: the default id, then each `overrides` row's version and block.
 fn abstract_tokens() -> &'static [MaterialCandidate] {
     static TOKENS: OnceLock<Vec<MaterialCandidate>> = OnceLock::new();
     TOKENS.get_or_init(|| {
@@ -721,8 +721,8 @@ fn abstract_tokens() -> &'static [MaterialCandidate] {
     })
 }
 
-/// What `token` resolves to in `edition`'s `catalog`, as `java minecraft:stone_bricks` or
-/// `bedrock minecraft:stone_bricks (1.21.0: minecraft:stonebrick)`, or `None` without the token.
+/// What `token` resolves to in `edition`'s `catalog`, as `java minecraft:stone_bricks`, followed
+/// by `(version: id, ...)` for each `overrides` row, or `None` without the token.
 fn resolution_in(edition: Edition, catalog: &MaterialsIndex, token: &str) -> Option<String> {
     let mut default = None;
     let mut overrides = Vec::new();

@@ -3,8 +3,8 @@
 //! target").
 
 use cairn_lang_core::block_array::{
-    BlockArrayIr, BlockIdSet, BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
-    lower_to_block_array,
+    BlockArrayIr, BlockIdSet, BlockState, DomainFault, NativePair, NativeState, OutOfDomain,
+    StateDomain, TargetRegistry, lower_to_block_array,
 };
 use cairn_lang_core::{DiagnosticCode, lower, parse, resolve};
 use serde_json::json;
@@ -99,6 +99,7 @@ const PINNED: Table = &[
 /// The edition's other version, which the pinned one dropped `active`, a stair's `shape` and the
 /// `trumpet` instrument from.
 const OLDER: Table = &[
+    ("minecraft:cobblestone", &[("variant", &["lichen"])]),
     (
         "minecraft:note_block",
         &[("instrument", &["harp", "bit", "trumpet"])],
@@ -132,6 +133,30 @@ const SHARED: Table = &[
         &[("facing", &["north", "south", "west", "east"])],
     ),
     ("minecraft:spruce_stairs", &[("shape", &["straight"])]),
+];
+
+/// The pinned target's own names for states of cobblestone, which no canonical state names: each
+/// key and value with the blocks that carry it in every form, or `None` for the value bare
+/// cobblestone is written with.
+const NATIVE: &[(&str, &str, Option<&[&str]>)] = &[
+    ("variant", "plain", None),
+    ("variant", "mossy", Some(&["minecraft:mossy_cobblestone"])),
+    (
+        "variant",
+        "cracked",
+        Some(&[
+            "minecraft:cracked_cobblestone",
+            "minecraft:crumbled_cobblestone",
+        ]),
+    ),
+    ("variant", "lichen", Some(&["minecraft:lichen_cobblestone"])),
+    ("variant", "smooth", Some(&[])),
+    ("weathering", "fresh", None),
+    (
+        "weathering",
+        "old",
+        Some(&["minecraft:crumbled_cobblestone"]),
+    ),
 ];
 
 /// The registry pack materials of [`Tables::with_materials`], and the block each resolves to.
@@ -197,6 +222,48 @@ impl TargetRegistry for Tables {
 
     fn token_state_domain(&self, state: &BlockState) -> StateDomain {
         self.checked(state, false)
+    }
+
+    /// Cobblestone's pairs [`NATIVE`] names, the blocks of the picking ones crossed.
+    fn native_state(&self, state: &BlockState, faults: &[OutOfDomain]) -> Option<NativeState> {
+        if state.id != "minecraft:cobblestone" {
+            return None;
+        }
+        let mut picked: Option<Vec<String>> = None;
+        let pairs: Vec<(String, NativePair)> = faults
+            .iter()
+            .filter(|fault| matches!(fault.fault, DomainFault::UnknownProperty { .. }))
+            .filter(|fault| NATIVE.iter().any(|(key, ..)| *key == fault.key))
+            .map(|fault| {
+                let row = NATIVE
+                    .iter()
+                    .find(|(key, value, _)| *key == fault.key && *value == fault.value);
+                let pair = match row {
+                    None => NativePair::Outside {
+                        values: NATIVE
+                            .iter()
+                            .filter(|(key, ..)| *key == fault.key)
+                            .map(|(_, value, _)| (*value).to_owned())
+                            .collect(),
+                    },
+                    Some((.., None)) => NativePair::Default,
+                    Some((.., Some([]))) => NativePair::Unpicked,
+                    Some((.., Some(blocks))) => {
+                        let carrying = blocks.iter().map(|block| (*block).to_owned());
+                        picked = Some(match picked.take() {
+                            None => carrying.collect(),
+                            Some(seen) => carrying.filter(|block| seen.contains(block)).collect(),
+                        });
+                        NativePair::Picks
+                    }
+                };
+                (fault.key.clone(), pair)
+            })
+            .collect();
+        (!pairs.is_empty()).then(|| NativeState {
+            pairs,
+            blocks: picked.unwrap_or_default(),
+        })
     }
 }
 
@@ -326,6 +393,216 @@ fn a_property_on_a_block_with_no_states_is_only_removed() {
         solid_cells(only_structure(&out)),
         0,
         "the floor is not built"
+    );
+}
+
+/// The note every finding on a pair of cobblestone [`NATIVE`] names opens with.
+const OWN_NAME: &str = "`{key}` is test 2.0's own name for a state of `minecraft:cobblestone`, but a \
+                        state literal names the block's canonical states, which the state map \
+                        writes as test 2.0's";
+
+fn own_name(key: &str) -> String {
+    OWN_NAME.replace("{key}", key)
+}
+
+/// A struct whose one raw block is `mat`.
+fn raw(mat: &str) -> String {
+    format!("struct s size=3x3\n  raw_block mat={mat} at=1,0,1\n")
+}
+
+#[test]
+fn the_targets_own_name_for_a_state_on_a_token_names_the_token_of_the_block_it_picks() {
+    let source = floored("@cobblestone[variant=mossy]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=mossy]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                own_name("variant").as_str(),
+                "test 2.0 writes `minecraft:mossy_cobblestone` as \
+                 `minecraft:cobblestone[variant=mossy]`: write the canonical token \
+                 `@mossy_cobblestone` in its place",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_targets_own_name_for_a_state_on_a_raw_block_binds_the_token_to_a_slot() {
+    let source = raw("minecraft:cobblestone[variant=mossy]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "minecraft:cobblestone[variant=mossy]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; its states are axis",
+            vec![
+                own_name("variant").as_str(),
+                "test 2.0 writes `minecraft:mossy_cobblestone` as \
+                 `minecraft:cobblestone[variant=mossy]`: bind the canonical token \
+                 `@mossy_cobblestone` to a theme slot instead",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_targets_own_name_for_a_state_that_picks_several_blocks_names_each_token() {
+    let source = raw("minecraft:cobblestone[variant=cracked]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "minecraft:cobblestone[variant=cracked]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; its states are axis",
+            vec![
+                own_name("variant").as_str(),
+                "test 2.0 writes `minecraft:cracked_cobblestone`, \
+                 `minecraft:crumbled_cobblestone` as `minecraft:cobblestone[variant=cracked]`: \
+                 bind one of the canonical tokens `@cracked_cobblestone`, \
+                 `@crumbled_cobblestone` to a theme slot instead",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_targets_own_names_in_one_literal_name_only_the_blocks_that_carry_them_all() {
+    let source = raw("minecraft:cobblestone[variant=cracked,weathering=old]");
+    let out = lowered_at(&source, &Tables::pinned());
+    let both = "test 2.0 writes `minecraft:crumbled_cobblestone` as \
+                `minecraft:cobblestone[variant=cracked,weathering=old]`: bind the canonical token \
+                `@crumbled_cobblestone` to a theme slot instead";
+    assert_eq!(
+        findings(&source, &out),
+        [
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:cobblestone[variant=cracked,weathering=old]",
+                "`minecraft:cobblestone` has no state `variant` at test 2.0; its states are axis",
+                vec![own_name("variant").as_str(), both],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:cobblestone[variant=cracked,weathering=old]",
+                "`minecraft:cobblestone` has no state `weathering` at test 2.0; its states are \
+                 axis",
+                vec![own_name("weathering").as_str(), both],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_targets_own_names_no_block_carries_together_keep_the_fix_that_removes_them() {
+    let source = raw("minecraft:cobblestone[variant=mossy,weathering=old]");
+    let out = lowered_at(&source, &Tables::pinned());
+    let remove = |key: &str| {
+        format!("remove `{key}` from the state literal, or correct it to a state test 2.0 takes")
+    };
+    assert_eq!(
+        findings(&source, &out),
+        [
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:cobblestone[variant=mossy,weathering=old]",
+                "`minecraft:cobblestone` has no state `variant` at test 2.0; its states are axis",
+                vec![own_name("variant").as_str(), remove("variant").as_str()],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:cobblestone[variant=mossy,weathering=old]",
+                "`minecraft:cobblestone` has no state `weathering` at test 2.0; its states are \
+                 axis",
+                vec![
+                    own_name("weathering").as_str(),
+                    remove("weathering").as_str()
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_targets_own_name_for_the_state_its_block_is_written_with_is_removed() {
+    let source = floored("@cobblestone[variant=plain]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=plain]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                own_name("variant").as_str(),
+                "remove `variant` from the state literal",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_targets_own_name_for_a_state_that_picks_no_block_is_said_and_removed() {
+    let source = floored("@cobblestone[variant=smooth]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=smooth]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                own_name("variant").as_str(),
+                "remove `variant` from the state literal",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_value_the_target_gives_its_own_state_none_of_is_corrected_not_removed() {
+    let source = floored("@cobblestone[variant=mosy]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=mosy]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                own_name("variant").as_str(),
+                "`mosy` is none of the values test 2.0 gives `variant`, which are plain, mossy, \
+                 cracked, lichen, smooth",
+                "did you mean `variant=mossy`?",
+                "correct `variant` to one of its values",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_versions_that_take_the_targets_own_name_are_named_beside_the_token() {
+    let source = floored("@cobblestone[variant=lichen]");
+    let out = lowered_at(&source, &Tables::pinned());
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@cobblestone[variant=lichen]",
+            "`minecraft:cobblestone` has no state `variant` at test 2.0; it takes no state",
+            vec![
+                own_name("variant").as_str(),
+                "`variant=lichen` is valid at 1.0: pass that version as `--target`",
+                "test 2.0 writes `minecraft:lichen_cobblestone` as \
+                 `minecraft:cobblestone[variant=lichen]`: write the canonical token \
+                 `@lichen_cobblestone` in its place",
+            ],
+        )],
     );
 }
 

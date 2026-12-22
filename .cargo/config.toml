@@ -1,3 +1,9 @@
 [alias]
 eval = "run --package eval --quiet --locked --"
 xtask = "run --package xtask --quiet --locked --"
+
+# Each `cairn` a test spawns starts by loading the built-in registry, much of it in `serde_json`
+# and `sha2`, so dependencies build optimized while the workspace stays quick to rebuild. CI's cache
+# key reads this file and not the workspace manifest, so a change here also starts a fresh cache.
+[profile.dev.package."*"]
+opt-level = 3

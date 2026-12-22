@@ -417,6 +417,21 @@ fn a_bedrock_value_keeps_its_type_and_prints_as_a_literal_writes_it() {
     assert_eq!(StateValue::Int(3).to_string(), "3");
 }
 
+#[test]
+fn a_literal_spells_a_byte_state_as_a_bool_or_a_bit_and_any_other_value_as_it_prints() {
+    let spelled = |value: StateValue| {
+        ["true", "1", "false", "0", "3", "03", "+3", "mossy", "Mossy"]
+            .into_iter()
+            .filter(|text| value.is_spelled(text))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(spelled(StateValue::Bool(true)), ["true", "1"]);
+    assert_eq!(spelled(StateValue::Bool(false)), ["false", "0"]);
+    assert_eq!(spelled(StateValue::Int(3)), ["3"]);
+    assert_eq!(spelled(StateValue::Int(1)), ["1"]);
+    assert_eq!(spelled(StateValue::Str("mossy".to_owned())), ["mossy"]);
+}
+
 /// States of one property, each value a string.
 fn strings(property: &str, values: &[&str]) -> BlockStates {
     let values = values.iter().map(|v| StateValue::Str((*v).to_owned()));

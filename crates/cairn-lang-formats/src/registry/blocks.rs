@@ -177,6 +177,17 @@ pub enum StateValue {
 }
 
 impl StateValue {
+    /// Whether `text` spells this value: a byte state as `true` or `1`, `false` or `0`, an int as
+    /// its decimal number, and a string as itself.
+    #[must_use]
+    pub fn is_spelled(&self, text: &str) -> bool {
+        match self {
+            Self::Bool(bit) => matches!((bit, text), (true, "true" | "1") | (false, "false" | "0")),
+            Self::Int(value) => text == value.to_string(),
+            Self::Str(value) => value == text,
+        }
+    }
+
     /// Whether `self` and `other` are the same kind of value, whatever each holds.
     fn same_kind(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)

@@ -16,6 +16,7 @@ use cairn_lang_core::{
 };
 use cairn_lang_docs::Part;
 use cairn_lang_formats::builtin_pack;
+use cairn_lang_formats::registry::{BlocksIndex, MaterialsIndex};
 
 use crate::line_index::LineIndex;
 
@@ -678,37 +679,54 @@ fn describe_token(value: &Value, binder: &Binder<'_>) -> String {
 }
 
 /// The block `@inner` names on `edition` with no version pinned, with an abstract token's
-/// per-version overrides or the versions that declare a canonical id.
+/// per-version overrides, and the versions that declare its id when not all do.
 fn resolved_on(value: &Value, inner: &str, edition: Edition) -> String {
     let pack = builtin_pack(edition);
     if classify_token(value) == TokenKind::Abstract {
-        let materials = pack.materials();
-        let Some(default) = materials.lookup_id(inner) else {
-            return format!("the materials catalog has no `@{inner}`");
-        };
-        let overrides: String = materials
-            .mappings()
-            .filter(|(token, _, _)| *token == inner)
-            .filter_map(|(_, version, id)| Some(format!(", `{id}` at {}", version?)))
-            .collect();
-        return format!("`{default}`{overrides}");
+        return abstract_resolved(pack.materials(), pack.blocks(), inner, edition);
     }
     let Ok(state) = resolve_block_state(&ValueWithSpan::from_value(value.clone()), None) else {
         unreachable!("a canonical token resolves without a registry");
     };
-    let blocks = pack.blocks();
+    declared_on(pack.blocks(), &state.id, &spelled(&state), edition)
+}
+
+/// The block the abstract token `@inner` names in `materials` with no version pinned, the
+/// versions of `blocks` that declare it when not all do, then each `overrides` row's block with
+/// its version.
+fn abstract_resolved(
+    materials: &MaterialsIndex,
+    blocks: &BlocksIndex,
+    inner: &str,
+    edition: Edition,
+) -> String {
+    let Some(default) = materials.lookup_id(inner) else {
+        return format!("the materials catalog has no `@{inner}`");
+    };
+    let overrides: String = materials
+        .mappings()
+        .filter(|(token, _, _)| *token == inner)
+        .filter_map(|(_, version, id)| Some(format!(", `{id}` at {}", version?)))
+        .collect();
+    format!(
+        "{}{overrides}",
+        declared_on(blocks, default, default, edition)
+    )
+}
+
+/// `written`, which names block `id`, with the versions of `blocks` that declare `id` when not
+/// all of them do.
+fn declared_on(blocks: &BlocksIndex, id: &str, written: &str, edition: Edition) -> String {
     let versions: Vec<&str> = blocks.versions().collect();
     let declaring: Vec<&str> = versions
         .iter()
         .copied()
         .filter(|version| {
-            blocks.ids_for(version).is_some_and(|ids| {
-                ids.binary_search_by(|id| id.as_str().cmp(&state.id))
-                    .is_ok()
-            })
+            blocks
+                .ids_for(version)
+                .is_some_and(|ids| ids.binary_search_by(|held| held.as_str().cmp(id)).is_ok())
         })
         .collect();
-    let written = spelled(&state);
     if declaring.len() == versions.len() {
         format!("`{written}`")
     } else if declaring.is_empty() {
