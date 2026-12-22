@@ -714,16 +714,44 @@ fn with_chest(mut region: Compound, id: Option<&str>, [x, y, z]: [i32; 3]) -> Co
 
 #[test]
 fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
-    // Voxel 0 is stone, two bits.
-    let region = with_chest(region([0; 3], [1; 3], vec![1]), None, [0, 0, 0]);
+    // Air, stone, barrel and chest at two bits each, x fastest then z.
+    let mut region = region([0; 3], [2, 1, 2], vec![0b11_10_01_00]);
+    region.insert(
+        "BlockStatePalette",
+        Tag::List(List::of_compounds(
+            ["air", "stone", "barrel", "chest"]
+                .map(|id| named(&format!("minecraft:{id}")))
+                .to_vec(),
+        )),
+    );
+    let unnamed = |[x, y, z]: [i32; 3]| {
+        let Tag::Compound(at) = xyz([x, y, z]) else {
+            unreachable!("xyz builds a compound");
+        };
+        at
+    };
+    region.insert(
+        "TileEntities",
+        Tag::List(List::of_compounds(vec![
+            unnamed([0, 0, 1]),
+            unnamed([1, 0, 1]),
+        ])),
+    );
     let read = read_litematic(litematic_with(7, region).as_slice()).expect("the file reads");
     assert_eq!(
         read.regions[0].volume.block_entities(),
-        [StoredBlockEntity {
-            pos: (0, 0, 0),
-            id: "minecraft:stone".to_owned(),
-            data: Compound::new(),
-        }]
+        [
+            StoredBlockEntity {
+                pos: (0, 0, 1),
+                id: "minecraft:barrel".to_owned(),
+                data: Compound::new(),
+            },
+            StoredBlockEntity {
+                pos: (1, 0, 1),
+                id: "minecraft:chest".to_owned(),
+                data: Compound::new(),
+            },
+        ]
     );
 }
 
@@ -770,6 +798,7 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         ints,
         with_chest(one(), Some("minecraft:chest"), [0, -1, 0]),
         with_chest(one(), Some("minecraft:chest"), [0, 0, 1]),
+        with_chest(one(), None, [0, 0, 1]),
         no_states,
     ]
     .into_iter()
@@ -789,6 +818,10 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         ),
         ("Regions.r.BlockStatePalette", "a list of compounds"),
         ("Regions.r.TileEntities[0].y", "an int, 0 or more"),
+        (
+            "Regions.r.TileEntities[0].z",
+            "an int below the region's `Size` on that axis",
+        ),
         (
             "Regions.r.TileEntities[0].z",
             "an int below the region's `Size` on that axis",

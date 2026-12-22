@@ -516,7 +516,7 @@ fn a_walkway_chunk_of_structure_voids_alone_is_left_out_of_its_import_and_report
 }
 
 #[test]
-fn a_block_entity_a_raw_block_writes_with_no_id_is_imported_and_diffed_under_its_blocks_id() {
+fn a_block_entity_a_raw_block_writes_with_no_id_is_imported_under_its_blocks_id_and_diffs_clean() {
     let source = "struct barrel size=1x1\n  @edition bedrock\n    raw_block mat=minecraft:barrel at=0,0,0 \
                   nbt={Items:[]}\n  @edition java\n    raw_block mat=minecraft:barrel at=0,0,0 \
                   nbt={Items:[]}\n";

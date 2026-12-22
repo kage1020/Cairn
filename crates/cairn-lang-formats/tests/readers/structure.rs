@@ -286,13 +286,13 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
 #[test]
 fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
     let items = || ("Items", Tag::List(List::of_compounds(Vec::new())));
-    let mut chest = block(0, [0, 0, 0]);
-    chest.insert("nbt", Tag::Compound(compound([items()])));
-    let mut barrel = block(1, [1, 0, 0]);
+    let mut barrel = block(1, [0, 0, 0]);
     barrel.insert(
         "nbt",
         Tag::Compound(compound([("id", Tag::Int(5)), items()])),
     );
+    let mut chest = block(0, [1, 0, 0]);
+    chest.insert("nbt", Tag::Compound(compound([items()])));
     let root = structure(
         [2, 1, 1],
         vec![named("minecraft:chest"), named("minecraft:barrel")],
@@ -302,12 +302,12 @@ fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
         read(&root).volume.block_entities(),
         [
             StoredBlockEntity {
-                pos: (0, 0, 0),
+                pos: (1, 0, 0),
                 id: "minecraft:chest".to_owned(),
                 data: compound([items()]),
             },
             StoredBlockEntity {
-                pos: (1, 0, 0),
+                pos: (0, 0, 0),
                 id: "minecraft:barrel".to_owned(),
                 data: compound([("id", Tag::Int(5)), items()]),
             },

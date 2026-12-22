@@ -175,10 +175,11 @@ reads ([§12.1.2](#1212-sponge-schematic)); and in a `.mcstructure`, a field it 
 its `structure`, of `structure.palette` or of `structure.palette.default`, as
 `structure.palette.default.block_palette`. A block entity of a `.nbt`, a `.litematic` or a
 `.mcstructure` that stores no string `id`, as one a `raw_block`'s `nbt=` writes may
-([Entities §8.1](/spec/entities/#81-two-tiers)), is read as the block at its cell, by that block's
-id, or `minecraft:structure_void` at a `.mcstructure`'s `-1`, and counted under it where the import
-reports block entity data lost ([§12.4](#124-import-stamping-and-pitfalls)). A `.schem` block entity
-names itself by its `Id`, which the reader requires ([§12.1.2](#1212-sponge-schematic)).
+([Entities §8.1](/spec/entities/#81-two-tiers)), takes the id of the block at its cell,
+`minecraft:structure_void` at a `-1` of a `.mcstructure`'s first layer, and the import counts it
+under that id where it reports block entity data lost ([§12.4](#124-import-stamping-and-pitfalls)).
+A `.schem` block entity names itself by its `Id`, which the reader requires
+([§12.1.2](#1212-sponge-schematic)).
 
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)), a scope that lowers to air and structure voids alone
