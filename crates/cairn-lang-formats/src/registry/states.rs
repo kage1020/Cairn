@@ -1031,6 +1031,41 @@ impl<'a> VersionStates<'a> {
         self.sharing(java).is_some_and(|sharing| !sharing.shared)
     }
 
+    /// Each Java block this version writes as the Bedrock `id` in every form it takes, carrying
+    /// `key` at `value` in each, as `mossy_stone_bricks` is always
+    /// `stonebrick[stone_brick_type=mossy]`; empty where a block written as `id` holds `key` at
+    /// several values there, since the key then says how a block stands, not which it is.
+    #[must_use]
+    pub fn written_with(&self, id: &str, key: &str, value: &StateValue) -> Vec<&'a str> {
+        let map: &'a VersionMap = self.map;
+        let mut held: Vec<(&'a str, Option<StateValue>)> = Vec::new();
+        for (java, at) in map.onto.get(id).map_or(&[][..], Vec::as_slice) {
+            let family = self.family(*at);
+            for full in family.full_states() {
+                let here = family
+                    .bedrock_states(&full)
+                    .into_iter()
+                    .find_map(|(state, held)| (state == key).then_some(held));
+                match held.iter().find(|(seen, _)| *seen == java) {
+                    Some((_, seen)) if *seen != here => return Vec::new(),
+                    Some(_) => {}
+                    None => held.push((java, here)),
+                }
+            }
+        }
+        held.into_iter()
+            .filter(|(java, here)| {
+                here.as_ref() == Some(value)
+                    && !map.refused_from.contains(*java)
+                    && map
+                        .from
+                        .get(*java)
+                        .is_some_and(|forms| forms.iter().all(|(bedrock, _)| bedrock == id))
+            })
+            .map(|(java, _)| java)
+            .collect()
+    }
+
     /// The Bedrock ids this version writes the Java block `java` as, where every form of it is one
     /// another Java block mapped onto them takes too, so no id names it alone, as every dyed bed is
     /// `bed`; empty when it writes any form apart, `java` is a Bedrock spelling here, the palette
@@ -1276,20 +1311,8 @@ impl VersionStates<'_> {
     /// one form whatever order a family keeps its states in.
     fn form_keys(&self, bedrock: &str, java: &str, at: usize) -> Vec<String> {
         let family = self.family(at);
-        let mut states: Vec<IndexMap<String, String>> = vec![IndexMap::new()];
-        for (key, held) in &family.java {
-            states = states
-                .into_iter()
-                .flat_map(|state| {
-                    held.iter().map(move |value| {
-                        let mut next = state.clone();
-                        next.insert(key.clone(), value.clone());
-                        next
-                    })
-                })
-                .collect();
-        }
-        states
+        family
+            .full_states()
             .iter()
             .map(|full| {
                 let form = self.form(bedrock, java, family, full, full);
@@ -1781,6 +1804,24 @@ impl Rule {
 }
 
 impl Family {
+    /// Every whole state of the Java block the family holds.
+    fn full_states(&self) -> Vec<IndexMap<String, String>> {
+        let mut states: Vec<IndexMap<String, String>> = vec![IndexMap::new()];
+        for (key, held) in &self.java {
+            states = states
+                .into_iter()
+                .flat_map(|state| {
+                    held.iter().map(move |value| {
+                        let mut next = state.clone();
+                        next.insert(key.clone(), value.clone());
+                        next
+                    })
+                })
+                .collect();
+        }
+        states
+    }
+
     /// The Bedrock states the family writes for `full`, a whole state of the Java block it holds.
     fn bedrock_states(&self, full: &IndexMap<String, String>) -> Vec<(String, StateValue)> {
         self.states

@@ -578,14 +578,22 @@ fn bound_slot(
         diagnostics.push(diag_member_form_bound(member, reader, slot_value));
         return MemberState::Unbound;
     }
+    let site = reader.token_site(&member.role);
     let unbound = match resolve_block_state(slot_value, registry) {
-        Ok(state) if check_state_literal(slot_value, &state, registry, diagnostics) => {
+        Ok(state)
+            if check_state_literal(
+                slot_value,
+                &state,
+                IdSite::Semantic(site),
+                registry,
+                diagnostics,
+            ) =>
+        {
             return MemberState::Bound(state);
         }
         Ok(_) => return MemberState::Refused,
         Err(unbound) => unbound,
     };
-    let site = reader.token_site(&member.role);
     match unbound {
         MaterialDeferred::Abstract(token) => {
             diagnostics.push(diag_abstract_token(
@@ -658,7 +666,13 @@ pub(super) fn bound_block(
     let site = TokenSite::Binding(key);
     let unbound = match resolve_block_state(value, ctx.registry) {
         Ok(state) => {
-            if !check_state_literal(value, &state, ctx.registry, diagnostics) {
+            if !check_state_literal(
+                value,
+                &state,
+                IdSite::Semantic(site),
+                ctx.registry,
+                diagnostics,
+            ) {
                 return None;
             }
             let unmapped = ctx.registry.and_then(|registry| {
