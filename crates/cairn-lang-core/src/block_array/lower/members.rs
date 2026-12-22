@@ -704,7 +704,7 @@ pub(super) fn bound_block(
 ///
 /// # Errors
 ///
-/// The `E_UNKNOWN_ID` for an id the target does not declare.
+/// The `E_UNKNOWN_ID` for an id the target neither declares nor writes under another id.
 pub(super) fn default_block_id(
     member: &Member,
     registry: Option<&dyn TargetRegistry>,

@@ -1005,44 +1005,58 @@ fn a_dust_written_as_a_dot_or_a_cross_loses_its_sides_where_bedrock_works_them_o
     assert_eq!(note_fields(&notes), expected);
 }
 
-/// A Bedrock palette entry the game reads leaves no state out, so that what a material token
-/// writes is the block it names rather than whatever default the game fills in.
+/// Bedrock builds a state a palette entry leaves out at its own default, which can be another block
+/// than the token names.
 #[test]
 fn every_material_token_a_fill_binds_writes_each_state_its_block_takes_at_every_version() {
     let pack = cairn_lang_formats::registry::builtin_pack(Edition::Bedrock);
     let mut short = Vec::new();
     for version in crate::common::supported_versions(pack) {
+        let ids = pack.blocks().ids_for(version).expect("a block table");
         for token in pack.materials().tokens() {
+            let at = format!("@{token} at {version}");
             let source = format!(
                 "theme t:\n  slot a -> @{token}\nstruct s size=1x1\n  fill mat_slot=a from=0,0,0 \
                  to=0,0,0\n"
             );
             let out = crate::common::lower_source(&source, Edition::Bedrock, Some(version));
-            let Some(array) = out.structures.values().next() else {
-                continue;
+            assert_eq!(out.diagnostics, [], "{at}");
+            let [array] = out.structures.values().collect::<Vec<_>>()[..] else {
+                panic!("{at}: one structure, got {}", out.structures.len());
             };
             let root = crate::common::mcstructure_root(array, version);
+            let mut written = Vec::new();
             for entry in block_palette(&root) {
                 let Tag::Compound(entry) = entry else {
-                    panic!("palette entry: {entry:?}");
+                    panic!("{at}: palette entry {entry:?}");
                 };
                 let (Some(Tag::String(name)), Some(Tag::Compound(states))) =
                     (entry.entries.get("name"), entry.entries.get("states"))
                 else {
-                    panic!("palette entry: {entry:?}");
+                    panic!("{at}: palette entry {entry:?}");
                 };
-                let Some(table) = pack.blocks().states_of(version, name) else {
+                if name == BlockState::AIR_ID {
                     continue;
-                };
+                }
+                assert!(
+                    ids.binary_search(name).is_ok(),
+                    "{at} writes `{name}`, which {version} does not declare"
+                );
+                let table = pack
+                    .blocks()
+                    .states_of(version, name)
+                    .unwrap_or_else(|| panic!("{at}: {version} records no states for `{name}`"));
                 let missing: Vec<&str> = table
                     .properties()
                     .map(|(property, _)| property)
                     .filter(|property| !states.entries.contains_key(*property))
                     .collect();
                 if !missing.is_empty() {
-                    short.push(format!("@{token} at {version}: {name} without {missing:?}"));
+                    short.push(format!("{at}: {name} without {missing:?}"));
                 }
+                written.push(name.clone());
             }
+            assert_eq!(written.len(), 1, "{at} writes {written:?}");
         }
     }
     assert_eq!(short, Vec::<String>::new());

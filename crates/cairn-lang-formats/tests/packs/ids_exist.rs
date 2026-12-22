@@ -1,9 +1,10 @@
-//! Every id a built-in pack can produce exists in its target, on every supported version.
+//! Every id a built-in pack can produce is one its target declares or writes under another id, on
+//! every supported version.
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BUILTIN_BLOCK_IDS, BlockState, DyeColor, TargetRegistry};
 use cairn_lang_formats::data_version::resolve_bedrock_target;
-use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
+use cairn_lang_formats::registry::{RegistryPack, StateValue, builtin_pack};
 use indexmap::IndexMap;
 
 use crate::common::{examples, lower_source, states_for, supported_versions};
@@ -215,13 +216,21 @@ fn each_bed_token_stands_for_the_java_bed_its_java_token_names_which_bedrock_wri
 /// `stone_bricks` as `stonebrick[stone_brick_type=default]`, so no override respells it.
 #[test]
 fn a_catalog_block_the_version_predates_is_written_through_the_state_map() {
-    for token in ["floor.stone.smooth", "wall.stone.smooth", "column.default"] {
-        let source = format!(
+    let filled = |token: &str| {
+        format!(
             "theme t:\n  slot a -> @{token}\nstruct s size=1x1\n  fill mat_slot=a from=0,0,0 \
              to=0,0,0\n"
-        );
-        let out = lower_source(&source, Edition::Bedrock, Some("1.21.0"));
-        assert_eq!(out.diagnostics, [], "@{token}");
+        )
+    };
+    let sources = [
+        filled("floor.stone.smooth"),
+        filled("wall.stone.smooth"),
+        filled("column.default"),
+        "struct s size=1x1\n  column at=0,0,0 height=1\n".to_owned(),
+    ];
+    for source in &sources {
+        let out = lower_source(source, Edition::Bedrock, Some("1.21.0"));
+        assert_eq!(out.diagnostics, [], "{source}");
         let palette: Vec<&str> = out
             .structures
             .values()
@@ -231,15 +240,31 @@ fn a_catalog_block_the_version_predates_is_written_through_the_state_map() {
         assert_eq!(
             palette,
             ["minecraft:air", "minecraft:stone_bricks"],
-            "@{token}"
+            "{source}"
         );
     }
-    for pack in [builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock)] {
+    let bedrock = builtin_pack(Edition::Bedrock);
+    let form = bedrock
+        .states_at("1.21.0")
+        .expect("a state map for 1.21.0")
+        .resolve(&BlockState::bare("minecraft:stone_bricks"))
+        .expect("the state map writes `stone_bricks`");
+    assert_eq!(
+        (form.id.as_str(), form.states),
+        (
+            "minecraft:stonebrick",
+            vec![(
+                "stone_brick_type".to_owned(),
+                StateValue::Str("default".to_owned())
+            )]
+        ),
+    );
+    for pack in [builtin_pack(Edition::Java), bedrock] {
         assert_eq!(
             pack.materials().overrides().count(),
             0,
-            "the {} pack's tables answer every rename, so an override would need a reason none \
-             of them gives",
+            "the {} pack carries an override, though its tables write every catalog block at \
+             every version",
             edition(pack),
         );
     }

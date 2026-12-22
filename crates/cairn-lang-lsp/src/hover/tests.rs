@@ -827,3 +827,35 @@ fn every_keyword_and_key_has_one_entry_and_no_entry_names_anything_else() {
         );
     }
 }
+
+#[test]
+fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds() {
+    let materials: cairn_lang_formats::registry::MaterialsCatalog = serde_json::from_str(
+        r#"{ "schema_version": 1, "namespace": "minecraft", "entries": [
+            { "token": "wood.pale", "block": "pale_oak_planks",
+              "overrides": [{ "mc_version": "1.20.4", "block": "birch_planks" },
+                            { "mc_version": "1.21", "block": "birch_planks" }] }
+        ] }"#,
+    )
+    .expect("the catalog parses");
+    let blocks: cairn_lang_formats::registry::BlocksCatalog = serde_json::from_str(
+        r#"{ "schema_version": 1, "namespace": "minecraft",
+             "base": { "mc_version": "1.20.4", "blocks": ["birch_planks"] },
+             "diffs": [
+                 { "mc_version": "1.21", "inherits": "1.20.4" },
+                 { "mc_version": "1.21.4", "inherits": "1.21", "added": ["pale_oak_planks"] }
+             ] }"#,
+    )
+    .expect("the block table parses");
+    let materials = MaterialsIndex::from_catalog(materials).expect("the catalog loads");
+    let blocks = BlocksIndex::from_catalog(blocks, Edition::Java).expect("the block table folds");
+    assert_eq!(
+        abstract_resolved(&materials, &blocks, "wood.pale", Edition::Java),
+        "`minecraft:pale_oak_planks`, declared by 1.21.4, `minecraft:birch_planks` at 1.20.4, \
+         `minecraft:birch_planks` at 1.21",
+    );
+    assert_eq!(
+        abstract_resolved(&materials, &blocks, "wood.none", Edition::Java),
+        "the materials catalog has no `@wood.none`",
+    );
+}

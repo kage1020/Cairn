@@ -114,11 +114,13 @@ strings, as its block palette types them. A `materials` entry maps a token to on
 a pinned version reads as it reads a canonical token's ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), so a rename or a block the
 version writes under another ID needs no row. Its `overrides` name the versions that build another
-block instead, such as one a version lacks; the built-in packs carry none:
+block instead, such as a version that lacks the entry's block. The built-in packs carry none; a
+pack could write:
 
 ```json
-{ "token": "floor.stone.smooth", "block": "polished_tuff",
-  "overrides": [{ "mc_version": "1.20.4", "block": "polished_andesite" }] }
+{ "token": "wood.pale", "block": "pale_oak_planks",
+  "overrides": [{ "mc_version": "1.20.4", "block": "birch_planks" },
+                { "mc_version": "1.21", "block": "birch_planks" }] }
 ```
 
 An entry whose block the edition spells for several Java blocks also names, as `canonical`, the
@@ -415,9 +417,11 @@ component, folded with the `inherits + diffs` rule of [§10.3](#103-backend--dat
 The ID checked is the one the build writes. A canonical token the pinned target does not declare is
 first read through the target's meaning, alias and state-map tables ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), so `@chain` on Java 26.3 is
-checked, and written, as `iron_chain`, and only a token none of them answers is unknown. A raw
-block's ID is checked as written, and an abstract token's as its catalog entry maps it for the
-target.
+checked, and written, as `iron_chain`, and only a token none of them answers is unknown. The block
+an abstract token's catalog entry maps for the target, and the block a member is built from when
+no `mat_slot=` binds one, are read through the same tables first, so `@floor.stone.smooth`, whose
+entry maps `stone_bricks`, is written at Bedrock 1.21.0 as `@stone_bricks` is. A raw block's ID is
+checked as written.
 
 The check therefore runs where a version is pinned and nowhere else: on `cairn compile --target`, on
 `cairn check --edition E --target V`, which pins the same pair to run the same pass without writing
@@ -1000,12 +1004,12 @@ Those are the `since` and `until` the `E_UNKNOWN_ID` at that pin carries
 ([§10.4](#which-registry-an-unknown-id-is-unknown-to)). The range is their intersection: the latest
 start and the earliest end. The IDs counted are the ones the pinned lowering checks against the
 version's table, as that pin spells them: a member's block, a raw block and a walkway's `path=`,
-whether the author wrote the ID or the pack's materials catalog chose it. A canonical token a pin
-writes under another spelling is counted as that spelling
+whether the author wrote the ID or the pack's materials catalog chose it. A token a pin writes
+under another spelling, canonical or a catalog token's block, is counted as that spelling
 ([§10.4](#which-registry-an-unknown-id-is-unknown-to)), so `@chain`, which Java 26.3 writes as
-`iron_chain`, bounds nothing, and nor does a catalog token's block, which a pin reads through the
-same tables, or an `overrides` row picks for it. A circuit's components are not
-checked against the table and do not count. Each pin resolves the edition's theme variants, so the
+`iron_chain`, bounds nothing, nor does `@floor.stone.smooth` at Bedrock 1.21.0; a block an
+`overrides` row picks is counted at the version it names. A circuit's components are not checked
+against the table and do not count. Each pin resolves the edition's theme variants, so the
 two editions can paint different IDs for one slot.
 
 An edge no ID sets is open: `0.0` below, as the `registry compatibility` row writes it, and `latest`
@@ -1189,10 +1193,10 @@ note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` a
 
 The ID is the one the structure file names, so a token Bedrock writes back under its own ID is not
 listed: `@cauldron[fluid=water]` is Bedrock's `cauldron`, with the water in a state. A raw block
-names the ID it writes, and a catalog token is the pack's choice rather than the author's, so neither
-is listed. A
-version below a floor is not weighed, since no build writes it, and nor is a version that refuses
-the token's states, as `@oak_sign[rotation=99]` is refused by every Bedrock version.
+names the ID it writes, and a catalog token is the pack's choice rather than the author's, so
+neither is listed. A version below a floor is not weighed, since no build writes it, and nor is a
+version that refuses the token's states, as `@oak_sign[rotation=99]` is refused by every Bedrock
+version.
 
 A lockfile records no spelling: the target and the pack hash it records
 ([§10.6](#106-provenance-and-lock)) fix every such choice, and this row reads them back for each
