@@ -256,7 +256,8 @@ target's registry pack tables answer the token first, in this order:
    `stonebrick[stone_brick_type=default]`, a merge resolved per target. The palette keeps the Java
    block and its states, which the writer maps as it maps any other's. A bed is not written so:
    Bedrock keeps every bed's colour, and every flower pot's plant, in the block entity, so its
-   blocks cannot tell them apart and `@black_bed` stays `E_UNKNOWN_ID` there.
+   blocks cannot tell them apart and `@black_bed` stays `E_UNKNOWN_ID` there, whose note names
+   `@bed.black`, the catalog token a `bed` member builds it from.
 
 A token none of them answers is `E_UNKNOWN_ID`, with a note naming the target's spelling from the
 Bedrock state map or the pack's `aliases` where either has one: `@stonebrick` on Bedrock 1.21.60 is

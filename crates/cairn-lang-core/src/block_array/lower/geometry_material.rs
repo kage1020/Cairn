@@ -15,6 +15,7 @@ use crate::block_array::material::{
 use crate::block_array::roof::is_stair;
 use crate::block_array::{BlockState, TargetRegistry};
 
+use super::id_path::{is_bed, path_of};
 use super::members::StructCtx;
 use super::softened::softened_fallback;
 
@@ -40,11 +41,6 @@ pub(super) enum Family {
     Bed,
     /// The `*_pressure_plate` blocks a `pressure_plate` builds, which sense what stands on them.
     PressurePlate,
-}
-
-/// The path of `id`, without its namespace.
-pub(super) fn path_of(id: &str) -> &str {
-    id.rsplit_once(':').map_or(id, |(_, path)| path)
 }
 
 /// The wall sign of the standing sign `id`: `oak_sign`'s `oak_wall_sign`, and Bedrock's
@@ -82,12 +78,6 @@ fn sign_misfit(id: &str, registry: Option<&dyn TargetRegistry>) -> Option<Misfit
         return Some(Misfit::Outside);
     }
     wall_sign_at(id, registry).err().map(Misfit::NoWallSign)
-}
-
-/// Whether `id` names a bed block: its path is `bed` or ends in `_bed`.
-fn is_bed(id: &str) -> bool {
-    let path = path_of(id);
-    path == "bed" || path.ends_with("_bed")
 }
 
 /// Whether `id` names a door block: its path ends in `_door`.

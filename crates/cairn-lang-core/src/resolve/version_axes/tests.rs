@@ -177,6 +177,7 @@ fn one_entry_per_reason() -> Vec<UnsupportedEntry> {
                 suggestion: Some("minecraft:oak_log".to_owned()),
                 aliases: vec!["minecraft:standing_sign".to_owned()],
                 mapped: vec!["minecraft:standing_sign[rotation=0]".to_owned()],
+                shared: Vec::new(),
             },
         },
         UnsupportedEntry {
@@ -210,6 +211,7 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
                 "suggestion": "minecraft:oak_log",
                 "aliases": ["minecraft:standing_sign"],
                 "mapped": ["minecraft:standing_sign[rotation=0]"],
+                "shared": [],
             },
             {
                 "id": "minecraft:border_block",
@@ -231,6 +233,7 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     })
     .expect("the entry serializes");
@@ -242,6 +245,7 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
             "suggestion": null,
             "aliases": [],
             "mapped": [],
+            "shared": [],
         }),
     );
 }
