@@ -1,12 +1,15 @@
 //! Every shipped example that builds, written in each format of its edition, imported, and the
-//! import compiled for the same target: it builds the blocks the file holds, and the voxel diff
-//! finds no cell of the file that it or the example builds otherwise.
+//! import compiled for the same target: it builds the blocks the file holds, but for each block a
+//! Bedrock import reports it writes by its id alone, and the voxel diff finds no cell of the file
+//! that it or the example builds otherwise.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockArray, BlockState, Dims};
+use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState, Dims};
 use cairn_lang_core::transliterate::WrittenBody;
 use cairn_lang_core::voxel_diff::{Metrics, compare};
-use cairn_lang_formats::bedrock_structure::{prepare_mcstructure, read_back, read_mcstructure};
+use cairn_lang_formats::bedrock_structure::{
+    ReadBack, prepare_mcstructure, read_back, read_mcstructure,
+};
 use cairn_lang_formats::diff_blocks::diff_blocks;
 use cairn_lang_formats::import::{
     ImportFormat, LossKind, RawImport, SemanticLoss, decode_structure, import_raw,
@@ -46,11 +49,7 @@ fn stamp_key(edition: Edition, version: &str) -> Option<i32> {
 }
 
 /// Each file `arrays` writes in `format` at `version`.
-fn written<'a>(
-    ir: &'a cairn_lang_core::block_array::BlockArrayIr,
-    format: ImportFormat,
-    version: &str,
-) -> Vec<Written<'a>> {
+fn written<'a>(ir: &'a BlockArrayIr, format: ImportFormat, version: &str) -> Vec<Written<'a>> {
     let pack = builtin_pack(format.edition());
     match format {
         ImportFormat::Nbt => {
@@ -142,10 +141,7 @@ fn mcstructure_bytes(array: &BlockArray, version: &str) -> Vec<u8> {
 
 /// The chunks a body was written as, each with its array where the import compiles and where
 /// its `(0, 0, 0)` cell lies in the body.
-fn rebuilt<'a>(
-    ir: &'a cairn_lang_core::block_array::BlockArrayIr,
-    body: &WrittenBody,
-) -> Vec<(&'a BlockArray, (u32, u32, u32))> {
+fn rebuilt<'a>(ir: &'a BlockArrayIr, body: &WrittenBody) -> Vec<(&'a BlockArray, (u32, u32, u32))> {
     if body.chunks.is_empty() {
         let key = format!("struct::{}", body.name);
         return vec![(&ir.structures[&key], (0, 0, 0))];
@@ -189,17 +185,84 @@ fn assembled<T: Clone>(dims: Dims, parts: &[Part<T>]) -> Vec<Option<T>> {
     out
 }
 
-/// `cell` with an item frame's states dropped: Bedrock builds that entity as a block whose states no
-/// canonical state spells, so the import writes it by its id alone.
-fn frame_by_id((block, liquid): BedrockCell) -> BedrockCell {
-    let block = block.map(|(name, states)| {
-        if matches!(name.as_str(), "minecraft:frame" | "minecraft:glow_frame") {
-            (name, Compound::new())
-        } else {
-            (name, states)
-        }
-    });
-    (block, liquid)
+/// What an import reads back of the `.mcstructure` files `ir` saves as at bedrock `version`, with
+/// every entity dropped: an item frame's is read back as the block in its cell, where the writer
+/// would refuse it, and no other entity writes a cell.
+fn read_back_at(ir: &BlockArrayIr, version: &str) -> ReadBack {
+    let target = builtin_pack(Edition::Bedrock)
+        .resolve_bedrock_target(version)
+        .expect("a shipped target");
+    let mut back = read_back(ir, &target);
+    for array in back.block_ir.structures.values_mut() {
+        array.entities.clear();
+    }
+    back
+}
+
+/// `state` as a state literal writes it.
+fn spelled(state: &BlockState) -> String {
+    if state.properties.is_empty() {
+        state.id.clone()
+    } else {
+        format!("{}[{}]", state.id, state.properties_text())
+    }
+}
+
+/// Whether `cell` holds an item frame's block.
+fn is_frame((block, _): &BedrockCell) -> bool {
+    block.as_ref().is_some_and(|(name, _)| {
+        matches!(name.as_str(), "minecraft:frame" | "minecraft:glow_frame")
+    })
+}
+
+/// Check that `parts`, the import of `array` saved at bedrock `version`, build what the file of
+/// `held`, its read-back, holds, and that each cell where that file differs from `array`'s holds
+/// an item frame or a block `back` reports it reads by its id alone.
+fn imports_as_read_back(
+    label: &str,
+    array: &BlockArray,
+    held: &BlockArray,
+    parts: &[(&BlockArray, (u32, u32, u32))],
+    back: &ReadBack,
+    version: &str,
+) {
+    let read = |array: &BlockArray| {
+        let bytes = mcstructure_bytes(array, version);
+        let volume = read_mcstructure(bytes.as_slice())
+            .expect("the file reads back")
+            .volume;
+        bedrock_cells(&volume)
+            .into_iter()
+            .map(void_as_air)
+            .collect::<Vec<_>>()
+    };
+    let parts: Vec<_> = parts
+        .iter()
+        .map(|(part, at)| Part {
+            cells: read(part),
+            dims: part.dims,
+            at: *at,
+        })
+        .collect();
+    let held = read(held);
+    assert_eq!(
+        assembled(array.dims, &parts),
+        held.iter().cloned().map(Some).collect::<Vec<_>>(),
+        "{label}"
+    );
+    let file = read(array);
+    for ((at, (cell, read_as)), built) in file.iter().zip(&held).enumerate().zip(states(array)) {
+        let by_id = || {
+            back.by_id_alone
+                .iter()
+                .any(|read| read.block == spelled(&built))
+        };
+        assert!(
+            cell == read_as || (built.is_air() && is_frame(read_as)) || by_id(),
+            "{label}: cell {at} holds {cell:?}, which the import reads back as {read_as:?} and \
+             reports no loss of"
+        );
+    }
 }
 
 fn states(array: &BlockArray) -> Vec<BlockState> {
@@ -278,6 +341,7 @@ fn block_entities_reported(import: &RawImport, file: &Written<'_>, format: Impor
 #[test]
 fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
     let mut unbuilt: Vec<(String, Edition, String)> = Vec::new();
+    let mut by_id_alone: Vec<(String, String, String)> = Vec::new();
     let mut compared = 0;
     for (name, source) in examples() {
         for edition in [Edition::Java, Edition::Bedrock] {
@@ -290,6 +354,14 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                     unbuilt.push((name.clone(), edition, version));
                     continue;
                 };
+                let back = (edition == Edition::Bedrock).then(|| read_back_at(&ir, &version));
+                if let Some(back) = &back {
+                    by_id_alone.extend(
+                        back.by_id_alone
+                            .iter()
+                            .map(|read| (name.clone(), version.clone(), read.block.clone())),
+                    );
+                }
                 let formats: &[ImportFormat] = match edition {
                     Edition::Java => &[
                         ImportFormat::Nbt,
@@ -316,7 +388,9 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                         let bodies = &import.transliteration.bodies;
                         assert_eq!(bodies.len(), file.arrays.len(), "{label}");
                         compared += 1;
-                        for (body, array) in bodies.iter().zip(&file.arrays) {
+                        for ((body, array), scope) in
+                            bodies.iter().zip(&file.arrays).zip(&file.scopes)
+                        {
                             let parts = rebuilt(&built, body);
                             if edition == Edition::Java {
                                 let parts: Vec<_> = parts
@@ -337,30 +411,10 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                                     body.name
                                 );
                             } else {
-                                let read = |array: &BlockArray| {
-                                    let bytes = mcstructure_bytes(array, &version);
-                                    read_mcstructure(bytes.as_slice()).expect("the file reads back")
-                                };
-                                let parts: Vec<_> = parts
-                                    .iter()
-                                    .map(|(part, at)| Part {
-                                        cells: bedrock_cells(&read(part).volume),
-                                        dims: part.dims,
-                                        at: *at,
-                                    })
-                                    .collect();
-                                assert_eq!(
-                                    assembled(array.dims, &parts)
-                                        .into_iter()
-                                        .map(|cell| cell.map(frame_by_id))
-                                        .collect::<Vec<_>>(),
-                                    bedrock_cells(&read(array).volume)
-                                        .into_iter()
-                                        .map(|cell| Some(frame_by_id(void_as_air(cell))))
-                                        .collect::<Vec<_>>(),
-                                    "{label}: `{}`",
-                                    body.name
-                                );
+                                let back = back.as_ref().expect("a Bedrock build is read back");
+                                let label = format!("{label}: `{}`", body.name);
+                                let held = &back.block_ir.structures[*scope];
+                                imports_as_read_back(&label, array, held, &parts, back, &version);
                             }
                         }
                     }
@@ -370,6 +424,16 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
     }
     assert_eq!(unbuilt, Vec::<(String, Edition, String)>::new());
     assert!(compared > 0, "no file was compared");
+    // A raw block cannot name the state that picks plain stone bricks out of 1.21.0's
+    // `stonebrick`, so the import writes it bare, as it does any `@stone_bricks` there.
+    assert_eq!(
+        by_id_alone,
+        [(
+            "control-room.crn".to_owned(),
+            "1.21.0".to_owned(),
+            "minecraft:stone_bricks".to_owned()
+        )],
+    );
 }
 
 #[test]

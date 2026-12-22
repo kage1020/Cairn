@@ -175,7 +175,7 @@ to compare.
 
 | Code | Meaning |
 |---|---|
-| `E_UNKNOWN_ID` | A resolved block ID the pinned target does not declare: a canonical token none of the target's meaning, alias and state-map tables answers ([Materials and Themes §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), a raw block's ID, or the ID a catalog entry maps. |
+| `E_UNKNOWN_ID` | A resolved block ID the pinned target does not declare: a canonical token, or the ID a catalog entry maps, that none of the target's meaning, alias and state-map tables answers ([Materials and Themes §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), or a raw block's ID. |
 | `E_PARITY_UNSUPPORTED` | A semantic member's `mat_slot=`, the value of a key a `theme` selector row's keyword binds, or a `connect … path=`, resolved to a block only the other edition has, which the pinned target's pack lists as absent ([Versioning and Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)), or a member places an entity only the other edition has, such as a display on Bedrock ([Entities §8.1](/spec/entities/#displays)). |
 | `E_STATE_UNMAPPED` | A block state a member or a walkway's `path=` built that the pinned target's state map has no form for ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
 | `E_STATE_DOMAIN` | A property or value of a block state a member resolves to that its block does not take at the pinned target, from a state literal, from a state a member's line writes, or from a state lowering derived ([Versioning and Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)). |
@@ -1034,7 +1034,10 @@ declares is named. The note reads ``did you mean `X`?``, with `X` written as the
 fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
 with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
+writes the ID, that target. The nearest block answers a typo only: another edition's spelling is
+answered as [Versioning and
+Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to) says, never with a
+block that is merely near it. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
 lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
 edition's variant alike, whether or not the build has a variant of it to bind. A slot only a
 `hologram` reads takes a member form, a slot only members of other keywords read, or none, takes a
@@ -1202,18 +1205,23 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
-the ID or `mapped` names a block, either of which makes it no typo. A rename is normally past the
-threshold, and a renamed ID near its replacement carries both only when no version of the edition
-declares it.
+the ID, `mapped` names a block, or the Bedrock state map writes the ID as a block it writes other
+IDs as too or writes the ID's canonical token apart, any of which makes it no typo. A rename is normally past the threshold, and a renamed ID
+near its replacement carries both only when no version of the edition declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
 names are one block, so a quick-fix may apply an alias unasked when it is the only one, and should
 not apply a suggestion. It holds every ID the target declares for that block, the closed set, never
-a pick from it, in the pack's own order, and is absent when the pack names none. A set of two or
-more is a block the target split, and picking one of them is the author's choice. The rendered note
-prints the first few and counts the rest; the payload is where the whole set lives. See [Versioning
-and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
+a pick from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock
+state map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor
+head on Bedrock 1.21.0, which would build a head of no kind. Where the state map writes the ID's
+canonical token apart, under an ID with a state a raw block's literal cannot name, every alias is
+left out, and the rendered note names the token instead: on Bedrock 1.21.0 `mossy_stone_bricks` is
+`stonebrick[stone_brick_type=mossy]`, and its alias `stonebrick` would build plain stone bricks. A set of two or more is a block the
+target split, and picking one of them is the author's choice. The rendered note prints the first few
+and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
+§10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
 `mapped` is the Bedrock state map's word on the same question, with the block's states: each block
 the map pairs with the ID, as a state literal whose ID the target declares, such as
