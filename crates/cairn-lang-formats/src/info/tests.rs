@@ -519,6 +519,7 @@ fn a_raw_bedrock_id_built_for_java_is_reported_with_the_java_blocks_the_state_ma
                     "minecraft:redstone_torch[lit=false]".to_owned(),
                     "minecraft:redstone_wall_torch[lit=false]".to_owned(),
                 ],
+                shared: Vec::new(),
             },
         }],
     );

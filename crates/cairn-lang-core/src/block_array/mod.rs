@@ -36,7 +36,7 @@ pub use lower::{
 pub use material::{
     AbsentConcept, AbsentEntity, BlockIdSet, DeclaredElsewhere, DomainFault, EditionTables,
     IdOrigin, IdStanding, MaterialDeferred, OutOfDomain, PaintingLookup, PaintingVariant,
-    StateDomain, TargetRegistry, UnknownId, UnmappedState, bound_canonical_tokens,
+    SharedSpelling, StateDomain, TargetRegistry, UnknownId, UnmappedState, bound_canonical_tokens,
     resolve_block_state,
 };
 pub use roof::is_stair;

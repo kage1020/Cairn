@@ -220,6 +220,20 @@ jobs:
             jq --indent 2 --arg v "$version" "$path = \$v" "$file" > "$file.tmp"
             mv "$file.tmp" "$file"
           done
+
+          # spec/index "Two version axes": the specification carries its release's minor.
+          minor="${version%.*}"
+          for spec in \
+            "website/src/content/docs/spec/index.md:Specification" \
+            "website/src/content/docs/ja/spec/index.md:仕様書"; do
+            file="${spec%%:*}"
+            label="${spec#*:}"
+            title_re="^title: \"$label [0-9]{4}\.[0-9]+\"$"
+            grep -qE "$title_re" "$file" \
+              || { echo "$file has no \`title: \"$label YYYY.M\"\` line — the title changed shape" >&2; exit 1; }
+            sed -i -E "s/$title_re/title: \"$label $minor\"/" "$file"
+          done
+
           cd crates/cairn-lang-tree-sitter
           pnpm install --frozen-lockfile
           pnpm run generate

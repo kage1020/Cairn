@@ -477,6 +477,7 @@ fn a_walkway_strip_is_counted_like_any_other_entry() {
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -523,6 +524,7 @@ fn an_absent_id_is_named_with_the_nearest_id_the_edition_declares() {
             suggestion: Some("minecraft:oak_planks".to_owned()),
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -604,6 +606,7 @@ fn a_renamed_id_is_reported_with_the_name_this_edition_uses() {
             suggestion: None,
             aliases: vec!["minecraft:oak_sign".to_owned()],
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -632,6 +635,7 @@ fn an_alias_any_version_declares_counts_for_the_edition() {
                 "minecraft:stone_bricks".to_owned(),
             ],
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
         "both spellings are the edition's, one version each",
     );
@@ -647,6 +651,7 @@ fn an_alias_this_edition_lacks_is_not_offered() {
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
         "`oak_sign` is no more in this table than `standing_sign` is",
     );
@@ -724,6 +729,7 @@ fn an_id_nothing_resembles_is_named_without_a_suggestion() {
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -739,6 +745,7 @@ fn a_suggestion_is_scored_on_the_path_and_not_on_the_whole_id() {
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -758,6 +765,7 @@ fn a_suggestion_can_come_from_any_version_the_edition_declares() {
                 suggestion: Some(nearest.to_owned()),
                 aliases: Vec::new(),
                 mapped: Vec::new(),
+                shared: Vec::new(),
             },
             "for {typo}",
         );
@@ -774,6 +782,7 @@ fn a_namespace_more_edits_away_than_the_paths_cap_gets_no_suggestion() {
             suggestion: None,
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -788,6 +797,7 @@ fn a_slip_in_the_namespace_is_answered_with_the_nearest_id() {
             suggestion: Some("minecraft:oak_planks".to_owned()),
             aliases: Vec::new(),
             mapped: Vec::new(),
+            shared: Vec::new(),
         },
     );
 }
@@ -1173,4 +1183,57 @@ fn total_returns_sum_of_categories() {
         unsupported: 1,
     };
     assert_eq!(counts.total(), 6);
+}
+
+/// Two dyed beds written as the one `bed` with no state between them, so neither has an id of its
+/// own: the report names `bed`, neither as an alias nor beside `red_sed`, one edit from `red_bed`.
+#[test]
+fn a_block_written_only_as_one_others_share_is_answered_with_that_block() {
+    let blocks: BlocksCatalog = serde_json::from_str(
+        r#"{
+        "schema_version": 2,
+        "namespace": "minecraft",
+        "base": { "mc_version": "1.0", "blocks": { "bed": {}, "red_sed": {} } },
+        "diffs": []
+    }"#,
+    )
+    .expect("test catalog parses as JSON");
+    let blocks = BlocksIndex::from_catalog(blocks, Edition::Bedrock).expect("test catalog folds");
+    let bed = |java: &str| {
+        format!(
+            r#"{{ "mc_versions": ["1.0"], "ids": ["bed={java}"], "java": {{}}, "defaults": {{}},
+            "states": {{}} }}"#
+        )
+    };
+    let states: StatesCatalog = serde_json::from_str(&format!(
+        r#"{{ "schema_version": 1, "namespace": "minecraft", "families": [{}, {}] }}"#,
+        bed("white_bed"),
+        bed("red_bed"),
+    ))
+    .expect("test states parse as JSON");
+    let sensitivity: SensitivityCatalog = serde_json::from_str(
+        r#"{ "schema_version": 1, "namespace": "minecraft", "dropped_states": {} }"#,
+    )
+    .expect("test sensitivity parses as JSON");
+    let states =
+        StateMapIndex::from_catalogs(states, sensitivity, &blocks).expect("test states validate");
+    let aliases: AliasCatalog = serde_json::from_str(
+        r#"{ "schema_version": 1, "namespace": "minecraft",
+        "groups": [{ "spellings": ["red_bed", "bed"] }] }"#,
+    )
+    .expect("test catalog parses as JSON");
+    let aliases = AliasIndex::from_catalog(aliases).expect("test catalog folds");
+    let ir = one_state_ir(vec![BlockState::bare("minecraft:red_bed")]);
+    let report =
+        portability_for_bedrock(&ir, &blocks, &aliases, &AbsentIndex::empty(), Some(&states))
+            .expect("the palette carries no blockstate a pack would have refused");
+    assert_eq!(
+        only_reason(&report),
+        &UnsupportedReason::AbsentFromEdition {
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: Vec::new(),
+            shared: vec!["minecraft:bed".to_owned()],
+        },
+    );
 }

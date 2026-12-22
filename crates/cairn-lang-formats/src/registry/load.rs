@@ -10,8 +10,8 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, OutOfDomain, PaintingLookup, PaintingVariant, StateDomain, Support, TargetRegistry,
-    UnmappedState,
+    Joins, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling, StateDomain, Support,
+    TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -422,6 +422,30 @@ impl TargetRegistry for PackView<'_> {
                 })
                 .collect(),
         }
+    }
+
+    fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {
+        let ids = self.ids?;
+        let blocks: Vec<String> = self
+            .states?
+            .written_with_others(id)
+            .into_iter()
+            .filter(|block| contains(ids, block))
+            .map(str::to_owned)
+            .collect();
+        let tokens: Vec<String> = self
+            .materials
+            .canonicals()
+            .filter(|(token, canonical)| {
+                *canonical == id
+                    && self
+                        .materials
+                        .lookup_id_for(token, self.mc_version)
+                        .is_some_and(|block| contains(ids, block))
+            })
+            .map(|(token, _)| token.to_owned())
+            .collect();
+        SharedSpelling::new(blocks, tokens)
     }
 
     fn constraint(&self, state: &BlockState) -> Option<Constraint> {
