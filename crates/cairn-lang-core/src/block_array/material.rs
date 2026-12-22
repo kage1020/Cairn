@@ -73,17 +73,17 @@ pub trait TargetRegistry {
         None
     }
 
-    /// The block the canonical token `state` names through a meaning token, a property its block
-    /// lacks whose value picks one of the blocks it split into (`@cauldron[fluid=water]` is
-    /// `water_cauldron`), with that property dropped; `None` when it carries none, or a value that
-    /// names no block.
+    /// The block that `state`, the block a token names, picks through a meaning token, a property
+    /// its block lacks whose value picks one of the blocks it split into (`@cauldron[fluid=water]`
+    /// is `water_cauldron`), with that property dropped; `None` when it carries none, or a value
+    /// that names no block.
     fn meant(&self, state: &BlockState) -> Option<BlockState> {
         let _ = state;
         None
     }
 
-    /// The state the palette holds for the canonical token `state` when the pinned target does
-    /// not declare its id but writes the block under another spelling (`spec/materials-themes`
+    /// The state the palette holds for `state`, the block a token names, when the pinned target
+    /// does not declare its id but writes the block under another spelling (`spec/materials-themes`
     /// "Mappings across version and edition"): `state` itself where its state map writes the block
     /// apart; `None` otherwise, and with no version pinned.
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
@@ -219,9 +219,10 @@ pub trait TargetRegistry {
         true
     }
 
-    /// Whether a version this registry covers may write the canonical token naming `id`, under
-    /// that id or another, asked only when [`Self::block_ids`] is `None`; a token this denies is
-    /// a stand-in, as for [`Self::may_declare`], which it answers unless the registry overrides it.
+    /// Whether a version this registry covers may write `id`, the block a token names, under that
+    /// id or another, or `id` is a stand-in [`Self::lookup`] returned, asked only when
+    /// [`Self::block_ids`] is `None`; a block this denies is a stand-in, as for
+    /// [`Self::may_declare`], which it answers unless the registry overrides it.
     fn may_write_token(&self, id: &str) -> bool {
         self.may_declare(id)
     }
@@ -294,9 +295,9 @@ pub struct AbsentEntity {
 /// in ascending order of standing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IdStanding {
-    /// No version declares it, nor writes the canonical token naming it.
+    /// No version declares it, nor writes it as the block a token names.
     Unknown,
-    /// No version declares it, but some version writes the canonical token naming it under
+    /// No version declares it, but some version writes it, as the block a token names, under
     /// another id (`spec/materials-themes` "Mappings across version and edition").
     Respelled,
     /// Some version declares it.
@@ -356,7 +357,7 @@ impl TargetRegistry for NoTarget<'_> {
     }
 
     fn may_write_token(&self, id: &str) -> bool {
-        self.standing(id) > IdStanding::Unknown
+        id.starts_with(STAND_IN_MARK) || self.standing(id) > IdStanding::Unknown
     }
 
     fn state_domain(&self, _state: &BlockState) -> StateDomain {
@@ -789,7 +790,7 @@ pub fn resolve_block_state(
                 return Err(MaterialDeferred::Abstract(inner.clone()));
             };
             if let Some(state) = registry.lookup(inner) {
-                return validated_id(
+                return validated_spelling(
                     state,
                     Some(registry),
                     &IdOrigin::Catalog {
@@ -866,6 +867,20 @@ pub(crate) fn validated_token(
     state: BlockState,
     registry: Option<&dyn TargetRegistry>,
 ) -> Result<BlockState, Box<UnknownId>> {
+    validated_spelling(state, registry, &IdOrigin::Authored)
+}
+
+/// [`validated_id`] for a block a token names, which the target reads through its meaning, alias
+/// and state-map tables first (`spec/materials-themes` "Mappings across version and edition").
+///
+/// # Errors
+///
+/// The [`UnknownId`] the pinned target refuses.
+pub(crate) fn validated_spelling(
+    state: BlockState,
+    registry: Option<&dyn TargetRegistry>,
+    origin: &IdOrigin,
+) -> Result<BlockState, Box<UnknownId>> {
     let Some(registry) = registry else {
         return Ok(state);
     };
@@ -881,7 +896,7 @@ pub(crate) fn validated_token(
     {
         return Ok(respelled);
     }
-    validated_id(state, Some(registry), &IdOrigin::Authored)
+    validated_id(state, Some(registry), origin)
 }
 
 /// Refuse `state` when the pinned target does not declare its id; pass it when none is pinned,

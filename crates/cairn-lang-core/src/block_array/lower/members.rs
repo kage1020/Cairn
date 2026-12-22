@@ -11,7 +11,7 @@ use crate::block_array::args::{
     diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
 };
 use crate::block_array::material::{
-    IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_id,
+    IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_spelling,
 };
 use crate::block_array::openings::WallSide;
 pub(super) use crate::block_array::openings::side_name;
@@ -718,7 +718,7 @@ pub(super) fn bound_block(
 ///
 /// # Errors
 ///
-/// The `E_UNKNOWN_ID` for an id the target does not declare.
+/// The `E_UNKNOWN_ID` for an id the target neither declares nor writes under another id.
 pub(super) fn default_block_id(
     member: &Member,
     registry: Option<&dyn TargetRegistry>,
@@ -734,7 +734,7 @@ pub(super) fn default_block_id(
         ),
         None => (BlockState::bare(base_id), IdOrigin::Builtin { token }),
     };
-    validated_id(state, registry, &origin)
+    validated_spelling(state, registry, &origin)
         .map(|state| state.id)
         .map_err(|unknown| {
             let site = TokenSite::MemberSlot(MemberFallback::for_role(&member.role));

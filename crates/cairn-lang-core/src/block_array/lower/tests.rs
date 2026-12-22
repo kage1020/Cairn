@@ -525,9 +525,10 @@ fn a_place_whose_def_paints_more_states_than_its_palette_holds_is_refused() {
     );
 }
 
-/// Tables that declare every id, record no painting and no absent entity, and name no token.
-struct Declared;
-impl TokenVocabulary for Declared {
+/// Tables that give every id this standing, record no painting and no absent entity, and name no
+/// token.
+struct Standing(IdStanding);
+impl TokenVocabulary for Standing {
     fn names(&self, token: &str) -> bool {
         NoTokens.names(token)
     }
@@ -540,9 +541,9 @@ impl TokenVocabulary for Declared {
         NoTokens.readings(id, states)
     }
 }
-impl EditionTables for Declared {
+impl EditionTables for Standing {
     fn id_standing(&self, _: Edition, _: &str) -> IdStanding {
-        IdStanding::Declared
+        self.0
     }
     fn painting(&self, _: Edition, _: &str) -> PaintingLookup {
         PaintingLookup::Unrecorded
@@ -559,7 +560,7 @@ fn without_a_target_the_palette_counts_no_stand_in() {
         let ir = lower(&parse(source).expect("parse"));
         let registry = NoTarget {
             editions: &[Edition::Java],
-            tables: &Declared,
+            tables: &Standing(IdStanding::Declared),
         };
         let out = lower_to_block_array_within(&ir, &resolve(&ir, None), Some(&registry), 4);
         out.diagnostics
@@ -584,6 +585,22 @@ fn without_a_target_the_palette_counts_no_stand_in() {
     );
     let four_others = overwriting_walls(5).replacen("@b0", "@wall.stone.cobble", 1);
     assert_eq!(without_target(&four_others), refused);
+}
+
+#[test]
+fn without_a_target_an_abstract_token_no_version_declares_stands_in_as_itself() {
+    let registry = NoTarget {
+        editions: &[Edition::Java],
+        tables: &Standing(IdStanding::Unknown),
+    };
+    let token = ValueWithSpan::from_value(crate::ast::Value::new(
+        ValueKind::Token("floor.stone.smooth".to_owned()),
+        0..19,
+    ));
+    assert_eq!(
+        resolve_block_state(&token, Some(&registry)),
+        Ok(stand_in("floor.stone.smooth")),
+    );
 }
 
 #[test]
@@ -673,6 +690,8 @@ struct PinnedRegistry {
     ids: Vec<String>,
     /// One alias group, in the order a pack wrote it; empty for no `aliases` component.
     group: Vec<String>,
+    /// Each undeclared id the target writes under another, with that other.
+    respellings: Vec<(&'static str, &'static str)>,
 }
 
 impl PinnedRegistry {
@@ -683,7 +702,14 @@ impl PinnedRegistry {
             entries,
             ids,
             group: Vec::new(),
+            respellings: Vec::new(),
         }
+    }
+
+    /// Write the undeclared `id` under `spelling`.
+    fn respelling(mut self, id: &'static str, spelling: &'static str) -> Self {
+        self.respellings.push((id, spelling));
+        self
     }
 
     /// Declare one alias group over the same ids.
@@ -707,6 +733,14 @@ impl TargetRegistry for PinnedRegistry {
 
     fn block_ids(&self) -> Option<crate::block_array::BlockIdSet<'_>> {
         Some(crate::block_array::BlockIdSet::new("test 1.0", &self.ids))
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        let (_, spelling) = self.respellings.iter().find(|(id, _)| *id == state.id)?;
+        Some(BlockState {
+            id: (*spelling).to_owned(),
+            properties: state.properties.clone(),
+        })
     }
 
     fn aliases_for(&self, id: &str) -> Vec<String> {
@@ -832,6 +866,29 @@ fn a_member_default_from_the_pack_is_checked_like_any_other_id() {
             .map(|d| d.primary.as_str())
             .collect::<Vec<_>>(),
     );
+}
+
+#[test]
+fn a_member_default_the_target_writes_under_another_id_is_built_from_that_spelling() {
+    let column = "struct s size=1x1\n  column at=0,0,0 height=1\n";
+    let from_catalog = PinnedRegistry::new(
+        vec![("column.default", "stone_bricks")],
+        &["minecraft:stonebrick"],
+    )
+    .respelling("minecraft:stone_bricks", "minecraft:stonebrick");
+    let from_builtin = PinnedRegistry::new(vec![], &["minecraft:stonebrick"])
+        .respelling("minecraft:stone_bricks", "minecraft:stonebrick");
+    for registry in [&from_catalog, &from_builtin] {
+        let out = lowered_with_resolver(column, registry);
+        assert_eq!(out.diagnostics, []);
+        let palette: Vec<&str> = out
+            .structures
+            .values()
+            .flat_map(|array| &array.palette.entries)
+            .map(|entry| entry.id.as_str())
+            .collect();
+        assert_eq!(palette, ["minecraft:air", "minecraft:stonebrick"]);
+    }
 }
 
 #[test]
