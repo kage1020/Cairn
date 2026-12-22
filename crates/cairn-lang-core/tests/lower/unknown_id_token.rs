@@ -1,6 +1,7 @@
 //! `E_UNKNOWN_ID` on a raw block whose canonical token the target's state map writes apart, under
 //! an id it declares and a state a raw block cannot name, names that token in place of an alias or
-//! the nearest spelling (`spec/materials-themes` "Raw blocks").
+//! the nearest spelling (`spec/materials-themes` "Raw blocks"); a catalog token mapped onto such a
+//! block builds it as that token does ("Mappings across version and edition").
 
 use cairn_lang_core::block_array::{
     BlockArrayIr, BlockIdSet, BlockState, DeclaredElsewhere, TargetRegistry, lower_to_block_array,
@@ -129,19 +130,15 @@ fn a_raw_block_whose_token_the_target_writes_apart_names_the_versions_that_write
 }
 
 #[test]
-fn a_catalog_token_mapped_onto_a_block_its_canonical_token_writes_is_the_packs_to_fix() {
+fn a_catalog_token_mapped_onto_a_block_its_canonical_token_writes_builds_it_as_that_token() {
     let source = "theme t:\n  slot f -> @brick.mossy\n\nstruct s size=3x3\n  floor mat_slot=f\n";
     let out = lowered(source);
-    assert_eq!(
-        findings(source, &out),
-        [(
-            DiagnosticCode::UnknownId,
-            "@brick.mossy",
-            "`minecraft:mossy_stone_bricks` is not a block in `bedrock 2.0`",
-            vec![
-                "the registry pack maps `@brick.mossy` onto it; the token is fine and the pack's \
-                 mapping is not, so this is not a fix you make here",
-            ],
-        )],
-    );
+    assert_eq!(out.diagnostics, []);
+    let palette: Vec<&str> = out
+        .structures
+        .values()
+        .flat_map(|array| &array.palette.entries)
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(palette, ["minecraft:air", "minecraft:mossy_stone_bricks"]);
 }
