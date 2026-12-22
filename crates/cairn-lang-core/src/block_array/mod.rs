@@ -35,7 +35,7 @@ pub use lower::{
 };
 pub use material::{
     AbsentConcept, AbsentEntity, BlockIdSet, DeclaredElsewhere, DomainFault, EditionTables,
-    IdOrigin, IdStanding, MaterialDeferred, NativeState, OutOfDomain, PaintingLookup,
+    IdOrigin, IdStanding, MaterialDeferred, NativePair, NativeState, OutOfDomain, PaintingLookup,
     PaintingVariant, SharedSpelling, StateDomain, TargetRegistry, UnknownId, UnmappedState,
     bound_canonical_tokens, resolve_block_state,
 };

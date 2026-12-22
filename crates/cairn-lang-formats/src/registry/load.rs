@@ -10,8 +10,8 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling, StateDomain,
-    Support, TargetRegistry, UnmappedState,
+    Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
+    StateDomain, Support, TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -424,24 +424,77 @@ impl TargetRegistry for PackView<'_> {
         }
     }
 
-    fn native_state(&self, id: &str, key: &str, value: &str) -> Option<NativeState> {
+    fn native_state(&self, state: &BlockState, faults: &[OutOfDomain]) -> Option<NativeState> {
         let version = self.mc_version?;
         let states = self.states?;
-        self.blocks
-            .states_of(version, id)?
-            .properties()
-            .any(|(property, _)| property == key)
-            .then(|| NativeState {
-                blocks: states
-                    .written_with(id, key, value)
-                    .into_iter()
-                    .filter(|java| {
-                        self.ids.is_some_and(|ids| contains(ids, java))
-                            || self.respelled_here(version, java).is_some()
-                    })
-                    .map(str::to_owned)
-                    .collect(),
-            })
+        let table = self.blocks.states_of(version, &state.id)?;
+        let id = state.id.as_str();
+        let canonical = BlockState {
+            id: state.id.clone(),
+            properties: state
+                .properties
+                .iter()
+                .filter(|(key, _)| faults.iter().all(|fault| fault.key != **key))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        };
+        let bare = states.resolve(&canonical).ok().filter(|form| form.id == id);
+        let writes = |java: &&str| {
+            self.ids.is_some_and(|ids| contains(ids, java))
+                || self.respelled_here(version, java).is_some()
+        };
+        let mut pairs = Vec::new();
+        let mut picked: Option<Vec<&str>> = None;
+        for fault in faults {
+            let (DomainFault::UnknownProperty { .. }, Some(domain)) =
+                (&fault.fault, table.domain(&fault.key))
+            else {
+                continue;
+            };
+            let key = fault.key.as_str();
+            let pair = match domain.iter().find(|held| held.is_spelled(&fault.value)) {
+                None => NativePair::Outside {
+                    values: domain.iter().map(ToString::to_string).collect(),
+                },
+                Some(held)
+                    if bare.as_ref().is_some_and(|form| {
+                        form.states
+                            .iter()
+                            .any(|(state, value)| state == key && value == held)
+                    }) =>
+                {
+                    NativePair::Default
+                }
+                Some(held) => {
+                    let carrying: Vec<&str> = states
+                        .written_with(id, key, held)
+                        .into_iter()
+                        .filter(writes)
+                        .collect();
+                    if carrying.is_empty() {
+                        NativePair::Unpicked
+                    } else {
+                        picked = Some(match picked {
+                            None => carrying,
+                            Some(seen) => seen
+                                .into_iter()
+                                .filter(|block| carrying.contains(block))
+                                .collect(),
+                        });
+                        NativePair::Picks
+                    }
+                }
+            };
+            pairs.push((fault.key.clone(), pair));
+        }
+        (!pairs.is_empty()).then(|| NativeState {
+            pairs,
+            blocks: picked
+                .unwrap_or_default()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        })
     }
 
     fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {

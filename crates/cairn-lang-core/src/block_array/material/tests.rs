@@ -23,8 +23,11 @@ struct FakeResolver {
     mapping: Option<(String, BlockState)>,
     /// The one id the Bedrock state map writes alongside other blocks, and what it writes it as.
     sharing: Option<(String, SharedSpelling)>,
-    /// The one id whose canonical token the state map writes apart under an id it shares.
-    apart: Option<String>,
+    /// The one id whose canonical token the target writes under another spelling, and that
+    /// spelling; the id itself where the state map writes the block apart.
+    respelling: Option<(String, String)>,
+    /// The one id that names a block only the other edition has.
+    absent: Option<String>,
 }
 
 impl FakeResolver {
@@ -36,7 +39,8 @@ impl FakeResolver {
             later: Vec::new(),
             mapping: None,
             sharing: None,
-            apart: None,
+            respelling: None,
+            absent: None,
         }
     }
 
@@ -66,8 +70,19 @@ impl FakeResolver {
     }
 
     /// Have the state map write the canonical token naming `id` apart.
-    fn apart(mut self, id: &str) -> Self {
-        self.apart = Some(id.to_owned());
+    fn apart(self, id: &str) -> Self {
+        self.respelled(id, id)
+    }
+
+    /// Have the target write the canonical token naming `id` as `spelling`.
+    fn respelled(mut self, id: &str, spelling: &str) -> Self {
+        self.respelling = Some((id.to_owned(), spelling.to_owned()));
+        self
+    }
+
+    /// Have the pack list `id` as a block only Java has.
+    fn absent(mut self, id: &str) -> Self {
+        self.absent = Some(id.to_owned());
         self
     }
 
@@ -114,7 +129,18 @@ impl TargetRegistry for FakeResolver {
     }
 
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
-        (self.apart.as_ref() == Some(&state.id)).then(|| state.clone())
+        let (_, spelling) = self.respelling.as_ref().filter(|(id, _)| *id == state.id)?;
+        Some(BlockState {
+            id: spelling.clone(),
+            properties: state.properties.clone(),
+        })
+    }
+
+    fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
+        (self.absent.as_deref() == Some(id)).then(|| AbsentConcept {
+            declared_by: Edition::Java,
+            reason: "only Java has it".to_owned(),
+        })
     }
 
     fn shared_spelling(&self, id: &str) -> Option<SharedSpelling> {
@@ -457,9 +483,9 @@ fn an_id_the_state_map_writes_alongside_other_blocks_gets_no_nearest_spelling() 
 }
 
 #[test]
-fn a_raw_id_whose_token_the_state_map_writes_apart_says_the_token_writes_it() {
+fn a_raw_id_whose_token_the_state_map_writes_apart_says_the_token_writes_it_and_nothing_else() {
     let registry = FakeResolver::new(vec![])
-        .pinned(&["minecraft:stonebrick"])
+        .pinned(&["minecraft:stonebrick", "minecraft:mossy_stone_brick"])
         .aliasing(&["minecraft:stonebrick", "minecraft:mossy_stone_bricks"])
         .apart("minecraft:mossy_stone_bricks");
     let raw = block_id_state("minecraft:mossy_stone_bricks");
@@ -470,7 +496,7 @@ fn a_raw_id_whose_token_the_state_map_writes_apart_says_the_token_writes_it() {
             registry: "test 1.0".into(),
             origin: IdOrigin::Authored,
             suggestion: None,
-            aliases: vec!["minecraft:stonebrick".into()],
+            aliases: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: true,
@@ -478,11 +504,81 @@ fn a_raw_id_whose_token_the_state_map_writes_apart_says_the_token_writes_it() {
             absent: None,
         })),
     );
-    // The token itself is written.
-    let written = resolve_block_state(&token("mossy_stone_bricks"), Some(&registry));
+}
+
+#[test]
+fn a_raw_id_whose_token_the_target_spells_otherwise_is_not_written_by_the_token() {
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:iron_chain"])
+        .aliasing(&["minecraft:chain", "minecraft:iron_chain"])
+        .respelled("minecraft:chain", "minecraft:iron_chain");
+    let raw = block_id_state("minecraft:chain");
     assert_eq!(
-        written,
-        Ok(BlockState::bare("minecraft:mossy_stone_bricks"))
+        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        Err(Box::new(UnknownId {
+            id: "minecraft:chain".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: vec!["minecraft:iron_chain".into()],
+            mapped: Vec::new(),
+            shared: None,
+            token_writes: false,
+            elsewhere: None,
+            absent: None,
+        })),
+    );
+}
+
+#[test]
+fn a_raw_id_the_state_map_pairs_with_a_block_is_not_written_by_its_token() {
+    let slab = BlockState::bare("minecraft:oak_double_slab");
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:oak_double_slab"])
+        .mapping("minecraft:oak_slab", slab.clone())
+        .apart("minecraft:oak_slab");
+    let raw = block_id_state("minecraft:oak_slab");
+    assert_eq!(
+        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        Err(Box::new(UnknownId {
+            id: "minecraft:oak_slab".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: vec![slab],
+            shared: None,
+            token_writes: false,
+            elsewhere: None,
+            absent: None,
+        })),
+    );
+}
+
+#[test]
+fn a_raw_id_only_the_other_edition_has_is_not_written_by_its_token() {
+    let registry = FakeResolver::new(vec![])
+        .pinned(&["minecraft:stone"])
+        .apart("minecraft:copper_golem_statue")
+        .absent("minecraft:copper_golem_statue");
+    let raw = block_id_state("minecraft:copper_golem_statue");
+    assert_eq!(
+        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        Err(Box::new(UnknownId {
+            id: "minecraft:copper_golem_statue".into(),
+            registry: "test 1.0".into(),
+            origin: IdOrigin::Authored,
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: Vec::new(),
+            shared: None,
+            token_writes: false,
+            elsewhere: None,
+            absent: Some(AbsentConcept {
+                declared_by: Edition::Java,
+                reason: "only Java has it".to_owned(),
+            }),
+        })),
     );
 }
 
