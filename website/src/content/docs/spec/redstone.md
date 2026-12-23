@@ -343,6 +343,13 @@ A `logic` line that reads a signal nothing in its scope drives is `E_LOGIC_UNBOU
 message offers as a rename neither the signal the line defines nor any signal that reads it,
 directly or through other lines, since either would make the line read itself back.
 
+A `logic` line may stand before or after the lines it reads, and the graph is the same either way.
+The order bounds only how long a chain can be. A line that reads a later line is lowered by
+descending into it, so a chain written in reverse nests one level deeper for each operator and each
+signal read along it, and past the depth the message names it is `E_LOGIC_NESTING_TOO_DEEP`. The fix
+is to write each line after the ones it reads, where a chain nests nothing.
+
+
 ## 14.4 Time model
 
 A tick is a redstone tick: two game ticks, 0.1 s at 20 game ticks a second, the delay of a torch or
