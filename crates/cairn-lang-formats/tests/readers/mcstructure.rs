@@ -582,6 +582,62 @@ fn a_position_key_the_game_would_not_write_is_refused() {
 }
 
 #[test]
+fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
+    let target = target("1.21.60");
+    let array = crate::common::array_of(
+        "box",
+        Dims { x: 2, y: 1, z: 2 },
+        &[
+            "minecraft:stone",
+            "minecraft:barrel",
+            "minecraft:chest",
+            "minecraft:dirt",
+        ],
+        &[1, 2, 3, 4],
+    );
+    let mut root = build_mcstructure_tag(&array, &target, &states_for(&target))
+        .expect("the array writes")
+        .0;
+    let mut items = Compound::new();
+    items.insert("Items", Tag::List(List::of_compounds(Vec::new())));
+    let mut numbered = items.clone();
+    numbered.insert("id", Tag::Int(5));
+    let mut data = Compound::new();
+    // A key counts z fastest, so `1` is (0, 0, 1) and `2` is (1, 0, 0).
+    for (key, entity) in [("1", &items), ("2", &numbered)] {
+        let mut entry = Compound::new();
+        entry.insert("block_entity_data", Tag::Compound(entity.clone()));
+        data.insert(key, Tag::Compound(entry));
+    }
+    default_mut(&mut root).insert("block_position_data", Tag::Compound(data));
+    let named = |root: &Compound| {
+        read_mcstructure(bytes(root).as_slice())
+            .expect("the file reads")
+            .volume
+            .block_entities()
+            .iter()
+            .map(|entity| (entity.pos, entity.id.clone(), entity.data.clone()))
+            .collect::<Vec<_>>()
+    };
+    let barrel = ((1, 0, 0), "minecraft:barrel".to_owned(), numbered.clone());
+    assert_eq!(
+        named(&root),
+        [
+            ((0, 0, 1), "minecraft:chest".to_owned(), items.clone()),
+            barrel.clone()
+        ]
+    );
+    layer_mut(&mut root, 0)[1] = Tag::Int(-1);
+    assert_eq!(
+        named(&root),
+        [
+            ((0, 0, 1), "minecraft:structure_void".to_owned(), items),
+            barrel
+        ]
+    );
+}
+
+#[test]
 fn position_data_other_than_a_block_entity_is_counted_by_its_key() {
     let mut chest = Compound::new();
     chest.insert("id", Tag::String("Chest".to_owned()));

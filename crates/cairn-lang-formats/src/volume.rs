@@ -138,15 +138,27 @@ impl BlockVolume {
     }
 }
 
-/// A block entity as a structure file stores it.
+/// A block entity a structure file stores, named by the block at its cell when it stores no id.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredBlockEntity {
     /// Voxel coordinate, from the box's minimum corner.
     pub pos: (u32, u32, u32),
-    /// Block entity id, e.g. `minecraft:comparator`.
+    /// Block entity id, e.g. `minecraft:comparator`, or, when the file stores no string `id`, the id
+    /// of the block at its cell.
     pub id: String,
-    /// Its payload, without the id and position the file stores beside it.
+    /// Its payload, without the string `id` and the position the file stores beside it.
     pub data: Compound,
+}
+
+/// The string `id` a block entity's `data` stores, removed from it, or `None` with `data` untouched
+/// (`spec/ecosystem-interop` "Reverse direction: the compiler transliterates, an LLM lifts").
+pub(crate) fn take_block_entity_id(data: &mut Compound) -> Option<String> {
+    let Some(Tag::String(id)) = data.entries.get_mut("id") else {
+        return None;
+    };
+    let id = std::mem::take(id);
+    data.entries.shift_remove("id");
+    Some(id)
 }
 
 /// The field of a palette entry that keeps it from being a block state, and what belongs there.
