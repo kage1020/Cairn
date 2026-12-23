@@ -4,7 +4,7 @@
 
 mod powered;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
@@ -257,15 +257,12 @@ impl<'a> Givers<'a> {
         candidates: &[&Member],
         registry: Option<&'a dyn TargetRegistry>,
     ) -> Self {
-        let inputs: HashMap<(usize, usize), NetRef> = (netlist.inputs.iter().enumerate())
-            .filter_map(|(input, sensor)| {
-                let member = candidates.iter().find(|member| {
-                    (member.binding.as_ref()).is_some_and(|binding| binding.span == sensor.span)
-                })?;
-                let signal = NetRef::Input(crate::saturating_index(input));
-                Some(((member.span.start, member.span.end), signal))
-            })
-            .collect();
+        let signal = |span: &Span| {
+            let member = candidates.iter().find(|member| member.span == *span)?;
+            let binding = member.binding.as_ref()?;
+            let input = (netlist.inputs.iter()).position(|sensor| sensor.span == binding.span)?;
+            Some(NetRef::Input(crate::saturating_index(input)))
+        };
         let sensors = resolved
             .iter()
             .filter(|member| SENSOR_HOSTS.contains(&member.role.as_str()))
@@ -273,7 +270,7 @@ impl<'a> Givers<'a> {
                 let sensor = SensorCell {
                     keyword: member.role.as_str(),
                     span: &member.span,
-                    signal: inputs.get(&(member.span.start, member.span.end)).copied(),
+                    signal: signal(&member.span),
                 };
                 (member.resolved_state.iter().flat_map(ResolvedBlock::cells))
                     .map(move |cell| (cell, sensor))
@@ -489,7 +486,7 @@ fn unshared<'a, 'b>(
                 note: beside_note.to_owned(),
             }),
     );
-    sharing.sort_by_key(|sharing| (sharing.span.start, sharing.span.end));
+    in_line_order(&mut sharing);
     let door = component.keyword == "door";
     let (fix, raised) = match (beside, by_part, door) {
         (true, _, _) => (FIX_DRIVEN_UNDER_AND_BESIDE, FIX_DRIVEN_UNDER_AND_BESIDE),
@@ -519,19 +516,23 @@ fn powered_outside<'a>(
     passes: impl Fn(Cell) -> bool,
 ) -> Vec<Sharing<'a>> {
     let dims = givers.array.dims;
-    let own: BTreeSet<Cell> = component.cells.iter().copied().collect();
+    let own = &component.cells;
     // A piston takes no power through its front.
     let front = (component.keyword == "piston")
         .then(|| step(component.cell, component.facing?, dims))
         .flatten();
     let enters = |from: Cell, to: Cell| own.contains(&to) && Some(from) != front;
-    let near: BTreeSet<Cell> = own
-        .iter()
-        .flat_map(|&cell| beside(cell, dims))
-        .flat_map(|cell| beside(cell, dims).into_iter().chain([cell]))
-        .filter(|cell| !own.contains(cell))
-        .collect();
-    let mut found: BTreeMap<(usize, usize), (&'a Span, bool)> = BTreeMap::new();
+    let mut near: Vec<Cell> = Vec::new();
+    for &cell in own {
+        for next in beside(cell, dims) {
+            for source in beside(next, dims).into_iter().chain([next]) {
+                if !own.contains(&source) && !near.contains(&source) {
+                    near.push(source);
+                }
+            }
+        }
+    }
+    let mut found: Vec<(&'a Span, bool)> = Vec::new();
     for source in near {
         let Some(spread) = givers.spread(source) else {
             continue;
@@ -558,14 +559,14 @@ fn powered_outside<'a>(
                 span
             }
         };
-        let entry = found
-            .entry((span.start, span.end))
-            .or_insert((span, direct));
-        entry.1 |= direct;
+        match found.iter_mut().find(|(seen, _)| *seen == span) {
+            Some((_, seen_direct)) => *seen_direct |= direct,
+            None => found.push((span, direct)),
+        }
     }
     let named = &component.named;
-    found
-        .into_values()
+    let mut sharing: Vec<Sharing<'a>> = found
+        .into_iter()
         .map(|(span, direct)| Sharing {
             span,
             note: if direct {
@@ -577,13 +578,20 @@ fn powered_outside<'a>(
                 )
             },
         })
-        .collect()
+        .collect();
+    in_line_order(&mut sharing);
+    sharing
 }
 
 /// A member a refusal names besides its component, and the note at its line.
 struct Sharing<'a> {
     span: &'a Span,
     note: String,
+}
+
+/// `sharing` sorted by where each member stands in the source.
+fn in_line_order(sharing: &mut [Sharing<'_>]) {
+    sharing.sort_by_key(|sharing| (sharing.span.start, sharing.span.end));
 }
 
 /// Whether anything reads `net`.
