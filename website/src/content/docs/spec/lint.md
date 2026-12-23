@@ -407,18 +407,18 @@ nothing whatever the theme: a `floor` or `roof` above `y=0`, or any member of a 
 is `E_UNSUPPORTED_NESTING`.
 
 The three `@intended_targets` codes weigh the file's stated intent against its own floor
-([versioning-editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)). A
-version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed against
-a floor: "this target does not exist here" is what the author acts on, and a cap beside it would
-send them to edit a line that is not what stops the build. The rest, the versions the edition *can*
-build, are counted among themselves. *Every* one of them below a floor is `E_INTENDED_TARGET_CAP`,
-since the file can then be built for nothing it says it is for and the first `cairn compile
---target` naming any of them is `E_VERSION_CAP`. *Some* of them is `W_INTENDED_TARGET_CAP`, because
-the header is a hint ([§5.3](/spec/syntax/#53-headers)) and the versions above the floor still
-build. A version that was never buildable is not in that count either way: it answers for none of
-the list, and letting it would report a file nothing can build as half a problem. One header can
-earn a cap code and the unsupported code at once; the versions it names are not all wrong in the
-same way.
+([Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)).
+A version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed
+against a floor: "this target does not exist here" is what the author acts on, and a cap beside it
+would send them to edit a line that is not what stops the build. The rest, the versions the edition
+*can* build, are counted among themselves. *Every* one of them below a floor is
+`E_INTENDED_TARGET_CAP`, since the file can then be built for nothing it says it is for and the
+first `cairn compile --target` naming any of them is `E_VERSION_CAP`. *Some* of them is
+`W_INTENDED_TARGET_CAP`, because the header is a hint ([§5.3](/spec/syntax/#53-headers)) and the
+versions above the floor still build. A version that was never buildable is not in that count either
+way: it answers for none of the list, and letting it would report a file nothing can build as half a
+problem. One header can earn a cap code and the unsupported code at once; the versions it names are
+not all wrong in the same way.
 
 All three are per-edition answers, since a floor and a target label are ordered in one edition's
 `DataVersion` table. Every command that gates on `cairn check` (`check`, `info`, `lower`, `compile`,
