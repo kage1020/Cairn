@@ -173,7 +173,13 @@ a `.nbt`'s root; in a `.litematic`, a field it reads of the root, of its `Metada
 and a name in `Regions`, as `Regions.home1`, whatever either entry holds; a field of a `.schem` it
 reads ([§12.1.2](#1212-sponge-schematic)); and in a `.mcstructure`, a field it reads of the root, of
 its `structure`, of `structure.palette` or of `structure.palette.default`, as
-`structure.palette.default.block_palette`.
+`structure.palette.default.block_palette`. A block entity of a `.nbt`, a `.litematic` or a
+`.mcstructure` that stores no string `id`, as one a `raw_block`'s `nbt=` writes may
+([Entities §8.1](/spec/entities/#81-two-tiers)), takes the id of the block at its cell,
+`minecraft:structure_void` at a `-1` of a `.mcstructure`'s first layer, and the import counts it
+under that id where it reports block entity data lost ([§12.4](#124-import-stamping-and-pitfalls)).
+A `.schem` block entity names itself by its `Id`, which the reader requires
+([§12.1.2](#1212-sponge-schematic)).
 
 The source is checked before it is written. It is compiled against the target it is stamped with
 ([§12.4](#124-import-stamping-and-pitfalls)), a scope that lowers to air and structure voids alone
@@ -591,8 +597,11 @@ the build ships, chosen by what the file says it was saved at:
 | `.mcstructure` | the newest `version` a block of its palette carries, the block-state version, which several releases share |
 
 - A file saved at a shipped target's `DataVersion`, or at its block version, is stamped with that
-  target. Of several that share a block version, it is the oldest whose state map has a canonical
-  state for every block of the file, or, when none has, for the most of them.
+  target. Of several that share a block version, those that declare every block the file places
+  are considered, since a release that does not declare a block cannot have saved it, or, when
+  none does, those that declare the most. Of these, it is the oldest whose state map has a
+  canonical state for every block of the file, or, when none has, the oldest that has one for the
+  most of them.
 - A file saved between two shipped targets is stamped with the nearest after it. The game loads a
   file an older release saved, renaming what it has renamed since, so the later target reads the
   file as the game would. A block the file spells as that release no longer does is refused

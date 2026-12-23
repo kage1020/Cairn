@@ -254,9 +254,6 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
     let mut short_pos = block(0, [0, 0, 0]);
     short_pos.insert("pos", Tag::List(List::of_ints([0, 0])));
     let short_pos = structure([1, 1, 1], vec![named("minecraft:stone")], vec![short_pos]);
-    let mut anonymous = block(0, [0, 0, 0]);
-    anonymous.insert("nbt", Tag::Compound(Compound::new()));
-    let anonymous = structure([1, 1, 1], vec![named("minecraft:stone")], vec![anonymous]);
     let refused: Vec<(String, &str)> = [
         no_data_version,
         short_size,
@@ -265,7 +262,6 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         no_blocks,
         stateless,
         short_pos,
-        anonymous,
     ]
     .iter()
     .map(|root| match read_error(root) {
@@ -283,7 +279,38 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
             ("blocks".to_owned(), "a list of compounds"),
             ("blocks[0].state".to_owned(), "an int"),
             ("blocks[0].pos".to_owned(), "a list of three ints"),
-            ("blocks[0].nbt.id".to_owned(), "the block entity's id"),
+        ]
+    );
+}
+
+#[test]
+fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
+    let items = || ("Items", Tag::List(List::of_compounds(Vec::new())));
+    let mut barrel = block(1, [0, 0, 0]);
+    barrel.insert(
+        "nbt",
+        Tag::Compound(compound([("id", Tag::Int(5)), items()])),
+    );
+    let mut chest = block(0, [1, 0, 0]);
+    chest.insert("nbt", Tag::Compound(compound([items()])));
+    let root = structure(
+        [2, 1, 1],
+        vec![named("minecraft:chest"), named("minecraft:barrel")],
+        vec![chest, barrel],
+    );
+    assert_eq!(
+        read(&root).volume.block_entities(),
+        [
+            StoredBlockEntity {
+                pos: (1, 0, 0),
+                id: "minecraft:chest".to_owned(),
+                data: compound([items()]),
+            },
+            StoredBlockEntity {
+                pos: (0, 0, 0),
+                id: "minecraft:barrel".to_owned(),
+                data: compound([("id", Tag::Int(5)), items()]),
+            },
         ]
     );
 }

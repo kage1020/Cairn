@@ -18,7 +18,8 @@ use super::cell_box::Cell;
 use super::fixture::{
     Anchor, Fixture, Refusal, Toward, fixture_cell, outside_the_array, written_facing,
 };
-use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id, path_of};
+use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
+use super::id_path::path_of;
 use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state};
 use super::stand::{COMPASS_FACES, Stand, stand_of, triple_cell};
 

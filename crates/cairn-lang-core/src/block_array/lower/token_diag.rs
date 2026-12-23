@@ -9,9 +9,11 @@ use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
 use crate::block_array::BlockState;
 use crate::block_array::material::{
-    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, OutOfDomain, Sides,
-    StateDomain, TargetRegistry, UnknownId, UnmappedState,
+    AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, NativePair, NativeState,
+    OutOfDomain, SharedSpelling, Sides, StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
+
+use super::id_path::is_bed;
 
 /// What becomes of a member whose `mat_slot=` resolves to no material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,13 +210,14 @@ pub(super) fn diag_unknown_abstract_token(
     }
 }
 
-/// Check the state literal `value` carries against the pinned target, reporting each pair outside
-/// its block's states, or the literal as unchecked where the target records none; `false` when a
-/// pair is outside, and what binds it (a member, a walkway, or a selector binding's part) is then
-/// not built.
+/// Check the state literal `value` carries at `site` against the pinned target, reporting each
+/// pair outside its block's states, or the literal as unchecked where the target records none;
+/// `false` when a pair is outside, and what binds it (a member, a walkway, or a selector
+/// binding's part) is then not built.
 pub(super) fn check_state_literal(
     value: &ValueWithSpan,
     state: &BlockState,
+    site: IdSite,
     registry: Option<&dyn TargetRegistry>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> bool {
@@ -238,18 +241,108 @@ pub(super) fn check_state_literal(
         }
         StateDomain::Checked(faults) => {
             let target = target_label(registry);
+            let native = registry.native_state(state, &faults);
             diagnostics.extend(faults.iter().map(|fault| {
+                let answer = native
+                    .as_ref()
+                    .and_then(|native| NativeAnswer::of(native, state, &fault.key, site));
                 diag_state_domain(
                     value.span.clone(),
                     &state.id,
                     fault,
                     &target,
                     StateOrigin::Literal,
+                    answer.as_ref(),
                 )
             }));
             faults.is_empty()
         }
     }
+}
+
+/// How a literal's pair whose key the pinned target's own block table gives the block, but no
+/// canonical state names, is answered.
+struct NativeAnswer<'a> {
+    pair: &'a NativePair,
+    /// The blocks written with the literal's picking pairs, which it spells as written.
+    picked: Option<(&'a [String], String)>,
+    /// Whether the literal is a raw block's, which cannot carry a canonical token.
+    raw: bool,
+}
+
+impl<'a> NativeAnswer<'a> {
+    /// The answer for the pair of `state` at `key`, which `native` reads at `site`; `None` when
+    /// `native` holds no such pair.
+    fn of(native: &'a NativeState, state: &BlockState, key: &str, site: IdSite) -> Option<Self> {
+        let (_, pair) = native
+            .pairs
+            .iter()
+            .find(|(native_key, _)| native_key == key)?;
+        let picking: Vec<String> = native
+            .pairs
+            .iter()
+            .filter(|(_, pair)| *pair == NativePair::Picks)
+            .filter_map(|(key, _)| Some(format!("{key}={}", state.properties.get(key)?)))
+            .collect();
+        Some(Self {
+            pair,
+            picked: (*pair == NativePair::Picks && !native.blocks.is_empty())
+                .then(|| (native.blocks.as_slice(), picking.join(","))),
+            raw: matches!(site, IdSite::Raw),
+        })
+    }
+
+    /// The notes that stand in place of a finding's fix on the pair `key=value` of block `id`,
+    /// and the fix that ends them; `None` where the finding's own fix stands.
+    fn replaced(
+        &self,
+        id: &str,
+        key: &str,
+        value: &str,
+        target: &str,
+    ) -> Option<(Vec<DiagnosticNote>, String)> {
+        match (self.pair, &self.picked) {
+            (NativePair::Outside { values }, _) => {
+                let mut notes = vec![DiagnosticNote {
+                    span: None,
+                    message: format!(
+                        "`{value}` is none of the values {target} gives `{key}`, which are {}",
+                        values.join(", ")
+                    ),
+                }];
+                notes.extend(
+                    nearest_match(value, values.iter().map(String::as_str))
+                        .map(|near| did_you_mean_note(&format!("{key}={near}"))),
+                );
+                Some((notes, format!("correct `{key}` to one of its values")))
+            }
+            (NativePair::Picks, Some((blocks, pairs))) => {
+                let tokens: Vec<String> = blocks.iter().map(|block| token_of(block)).collect();
+                let named = match tokens.as_slice() {
+                    [token] => format!("the canonical token `{token}`"),
+                    _ => format!("one of the canonical tokens {}", candidate_list(&tokens)),
+                };
+                let put = if self.raw {
+                    format!("bind {named} to a theme slot instead")
+                } else {
+                    format!("write {named} in its place")
+                };
+                Some((
+                    Vec::new(),
+                    format!(
+                        "{target} writes {} as `{id}[{pairs}]`: {put}",
+                        candidate_list(blocks)
+                    ),
+                ))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The canonical token naming block `id`, with its `@`.
+fn token_of(id: &str) -> String {
+    format!("@{}", id.strip_prefix("minecraft:").unwrap_or(id))
 }
 
 /// Report each pair of `state`, which lowering built for the member at `span`, outside its
@@ -273,6 +366,7 @@ pub(super) fn diag_derived_state_domain(
                 fault,
                 &target,
                 StateOrigin::Derived,
+                None,
             )
         })
         .collect()
@@ -302,6 +396,7 @@ pub(super) fn check_written_state(
             fault,
             &target,
             StateOrigin::Argument,
+            None,
         )
     }));
     diagnostics.len() == before
@@ -342,6 +437,7 @@ fn diag_state_domain(
     fault: &OutOfDomain,
     target: &str,
     origin: StateOrigin,
+    native: Option<&NativeAnswer<'_>>,
 ) -> Diagnostic {
     let OutOfDomain {
         key,
@@ -377,51 +473,26 @@ fn diag_state_domain(
     }
     let elsewhere = (!valid_at.is_empty())
         .then(|| format!("`{key}={value}` is valid at {}", valid_at.join(", ")));
-    let correct = match kind {
-        DomainFault::UnknownProperty { .. } if valid.is_empty() => {
-            format!("remove `{key}` from the state literal")
+    let fix = state_domain_fix(fault, target, origin, elsewhere.as_deref());
+    if native.is_some() {
+        notes.push(DiagnosticNote {
+            span: None,
+            message: format!(
+                "`{key}` is {target}'s own name for a state of `{id}`, but a state literal names \
+                 the block's canonical states, which the state map writes as {target}'s"
+            ),
+        });
+    }
+    let fix = match native.and_then(|native| native.replaced(id, key, value, target)) {
+        Some((replacing, fix)) => {
+            notes.extend(replacing);
+            notes.extend(elsewhere.map(|at| DiagnosticNote {
+                span: None,
+                message: format!("{at}: pass {} as `--target`", one_of(valid_at)),
+            }));
+            fix
         }
-        DomainFault::UnknownProperty { .. } => {
-            format!("correct the state literal to a state {target} takes")
-        }
-        DomainFault::ValueOutside { .. } => {
-            format!("correct the state literal to a value {target} takes")
-        }
-    };
-    let fix = match (origin, elsewhere, kind) {
-        (StateOrigin::Derived, elsewhere, _) => format!(
-            "{}lowering derived this state for the member, so Cairn's derivation or the registry \
-             pack's table for the block is wrong; bind the member's material to another block",
-            elsewhere.map_or_else(String::new, |at| format!("{at}, but ")),
-        ),
-        (StateOrigin::Argument, Some(at), _) => format!(
-            "{at}: pass {} as `--target`, or give `{key}=` a value {target} takes",
-            if valid_at.len() == 1 {
-                "that version"
-            } else {
-                "one of them"
-            },
-        ),
-        (StateOrigin::Argument, None, _) => {
-            format!("give `{key}=` a value {target} takes, or leave `{key}=` out")
-        }
-        (StateOrigin::Literal, Some(at), _) => format!(
-            "{at}: pass {} as `--target`, or {correct}",
-            if valid_at.len() == 1 {
-                "that version"
-            } else {
-                "one of them"
-            },
-        ),
-        (StateOrigin::Literal, None, DomainFault::UnknownProperty { .. }) if valid.is_empty() => {
-            correct
-        }
-        (StateOrigin::Literal, None, DomainFault::UnknownProperty { .. }) => format!(
-            "remove `{key}` from the state literal, or correct it to a state {target} takes"
-        ),
-        (StateOrigin::Literal, None, DomainFault::ValueOutside { .. }) => {
-            format!("{correct}, or leave `{key}` out for the block's default")
-        }
+        None => fix,
     };
     notes.push(DiagnosticNote {
         span: None,
@@ -443,6 +514,72 @@ fn diag_state_domain(
             suggestion: suggestion.map(|(near, _)| near),
             valid_at: valid_at.clone(),
         }),
+    }
+}
+
+/// The fix for the pair `fault` names, outside its block's states at `target`, where `elsewhere`
+/// says which other versions take it.
+fn state_domain_fix(
+    fault: &OutOfDomain,
+    target: &str,
+    origin: StateOrigin,
+    elsewhere: Option<&str>,
+) -> String {
+    let OutOfDomain {
+        key,
+        fault: kind,
+        valid_at,
+        ..
+    } = fault;
+    let valid = kind.valid();
+    let correct = match kind {
+        DomainFault::UnknownProperty { .. } if valid.is_empty() => {
+            format!("remove `{key}` from the state literal")
+        }
+        DomainFault::UnknownProperty { .. } => {
+            format!("correct the state literal to a state {target} takes")
+        }
+        DomainFault::ValueOutside { .. } => {
+            format!("correct the state literal to a value {target} takes")
+        }
+    };
+    match (origin, elsewhere, kind) {
+        (StateOrigin::Derived, elsewhere, _) => format!(
+            "{}lowering derived this state for the member, so Cairn's derivation or the registry \
+             pack's table for the block is wrong; bind the member's material to another block",
+            elsewhere.map_or_else(String::new, |at| format!("{at}, but ")),
+        ),
+        (StateOrigin::Argument, Some(at), _) => format!(
+            "{at}: pass {} as `--target`, or give `{key}=` a value {target} takes",
+            one_of(valid_at),
+        ),
+        (StateOrigin::Argument, None, _) => {
+            format!("give `{key}=` a value {target} takes, or leave `{key}=` out")
+        }
+        (StateOrigin::Literal, Some(at), _) => {
+            format!(
+                "{at}: pass {} as `--target`, or {correct}",
+                one_of(valid_at)
+            )
+        }
+        (StateOrigin::Literal, None, DomainFault::UnknownProperty { .. }) if valid.is_empty() => {
+            correct
+        }
+        (StateOrigin::Literal, None, DomainFault::UnknownProperty { .. }) => format!(
+            "remove `{key}` from the state literal, or correct it to a state {target} takes"
+        ),
+        (StateOrigin::Literal, None, DomainFault::ValueOutside { .. }) => {
+            format!("{correct}, or leave `{key}` out for the block's default")
+        }
+    }
+}
+
+/// How a fix names the versions `valid_at` lists.
+fn one_of(valid_at: &[String]) -> &'static str {
+    if valid_at.len() == 1 {
+        "that version"
+    } else {
+        "one of them"
     }
 }
 
@@ -628,6 +765,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         mapped,
         elsewhere,
         absent,
+        ..
     } = unknown;
     let mapped: Vec<String> = mapped.iter().map(BlockState::literal).collect();
     let mut notes = Vec::with_capacity(3);
@@ -649,26 +787,16 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     let versions = elsewhere
         .as_ref()
         .map(|elsewhere| version_note(id, registry, origin, elsewhere));
-    // The state map's note, which spells the block's states, wins over the alias note; without
-    // either, the version note stands in for the nearest spelling.
-    let candidate = match (mapped.as_slice(), aliases.as_slice(), &versions, suggestion) {
-        _ if absent.is_some() => None,
-        ([], [], Some(_), _) => None,
-        ([], [], None, None) => Some(format!(
-            "no block in `{registry}` is near enough to suggest; pick a block this target has",
-        )),
-        ([], [], None, Some(candidate)) => Some(format!(
-            "`{registry}` spells the nearest block `{candidate}`"
-        )),
-        ([], spellings, ..) => Some(format!(
-            "`{registry}` spells this block {}, per the registry pack's alias table",
-            candidate_list(spellings),
-        )),
-        (spellings, ..) => Some(format!(
-            "`{registry}` spells this block {}, per the Bedrock state map",
-            candidate_list(spellings),
-        )),
-    };
+    let candidate = candidate_note(unknown, &mapped, versions.is_some(), site);
+    // A semantic site's token is respelled before its id is checked, so only a raw block's id
+    // reaches here with its token written.
+    let token = (unknown.token_writes && matches!(origin, IdOrigin::Authored)).then(|| {
+        format!(
+            "the canonical token `{}` writes this block at `{registry}`, where a raw block \
+             cannot: bind it to a theme slot instead",
+            token_of(id)
+        )
+    });
     let absence = absent.as_ref().map(|absent| {
         let has = absent.declared_by;
         let keep = match site {
@@ -687,6 +815,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     notes.extend(
         candidate
             .into_iter()
+            .chain(token)
             .chain(versions)
             .chain(absence)
             .map(|message| DiagnosticNote {
@@ -717,6 +846,94 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
                 .as_ref()
                 .map(|absent| absent.declared_by.as_str().to_owned()),
         }),
+    }
+}
+
+/// The note naming what the target writes in place of `unknown`'s id at `site`, `mapped` being its
+/// state map spellings; with no note from a table, a version note, which `versioned` says follows,
+/// or the token note [`UnknownId::token_writes`] calls for, stands in for the nearest spelling.
+fn candidate_note(
+    unknown: &UnknownId,
+    mapped: &[String],
+    versioned: bool,
+    site: IdSite,
+) -> Option<String> {
+    let UnknownId {
+        registry,
+        suggestion,
+        aliases,
+        shared,
+        token_writes,
+        absent,
+        ..
+    } = unknown;
+    if absent.is_some() {
+        return None;
+    }
+    match (mapped, aliases.as_slice(), shared, suggestion) {
+        ([], [], Some(shared), _) => Some(shared_note(unknown, shared, site)),
+        ([], [], None, _) if versioned || *token_writes => None,
+        ([], [], None, None) => Some(format!(
+            "no block in `{registry}` is near enough to suggest; pick a block this target has",
+        )),
+        ([], [], None, Some(candidate)) => Some(format!(
+            "`{registry}` spells the nearest block `{candidate}`"
+        )),
+        ([], spellings, ..) => Some(format!(
+            "`{registry}` spells this block {}, per the registry pack's alias table",
+            candidate_list(spellings),
+        )),
+        (spellings, ..) => Some(format!(
+            "`{registry}` spells this block {}, per the Bedrock state map",
+            candidate_list(spellings),
+        )),
+    }
+}
+
+/// Why the target has no id for `unknown`'s, a block it writes as `shared` together with others,
+/// and which material tokens build it, as a fix where the id was written at `site`.
+fn shared_note(unknown: &UnknownId, shared: &SharedSpelling, site: IdSite) -> String {
+    let UnknownId {
+        id,
+        registry,
+        origin,
+        ..
+    } = unknown;
+    let written = format!(
+        "`{registry}` writes `{id}` as {} together with other blocks, so no block id there names \
+         it alone",
+        candidate_list(shared.blocks())
+    );
+    let tokens: Vec<String> = shared
+        .tokens()
+        .iter()
+        .map(|token| format!("@{token}"))
+        .collect();
+    let (from, pick) = match tokens.as_slice() {
+        [] => return format!("{written}, and no material token builds it there"),
+        [_] => (
+            format!("the material token {}", candidate_list(&tokens)),
+            "that token",
+        ),
+        _ => (
+            format!("one of the material tokens {}", candidate_list(&tokens)),
+            "one of them",
+        ),
+    };
+    // Only a `bed` member writes the block entity that tells one bed from another.
+    let builds = if shared.blocks().iter().any(|block| is_bed(block)) {
+        format!("a `bed` member builds it from {from}")
+    } else {
+        format!("{from} builds it")
+    };
+    match (origin, site) {
+        (IdOrigin::Authored, IdSite::Raw) => {
+            format!("{written}; a raw block cannot build it, but {builds}, bound to a theme slot")
+        }
+        (IdOrigin::Authored, IdSite::Semantic(_)) => {
+            format!("{written}; {builds}: write {pick} in its place")
+        }
+        (IdOrigin::Catalog { .. } | IdOrigin::Builtin { .. }, _) => format!("{written}; {builds}"),
     }
 }
 

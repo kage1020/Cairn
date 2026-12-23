@@ -13,7 +13,7 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{Dims, PALETTE_CAPACITY};
+use cairn_lang_core::block_array::{Dims, PALETTE_CAPACITY, TargetRegistry};
 use cairn_lang_core::transliterate::{
     AirChunk, BlockGrid, GridEntry, GridUnit, Stamp, TransliterateError, Transliteration,
     transliterate, unit_names,
@@ -728,8 +728,8 @@ fn java_stamp(data_version: i32) -> Result<ImportStamp, ImportError> {
 }
 
 /// The Bedrock target `volume` is stamped with, and its grid there: of the shipped targets its
-/// newest block version names, the oldest whose state map spells every block, else the oldest that
-/// spells the most.
+/// newest block version names, those that declare the most of its block ids, and of them the
+/// oldest whose state map spells every block, else the oldest that spells the most.
 fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGrid), ImportError> {
     let pack = builtin_pack(Edition::Bedrock);
     let saved = volume
@@ -746,7 +746,8 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
         }
         None => (vec![pack.data_versions().latest.clone()], None),
     };
-    let mut fewest_unspelled: Option<(ImportStamp, grid::BedrockGrid)> = None;
+    let held = held_ids(volume);
+    let mut best: Option<((usize, usize), ImportStamp, grid::BedrockGrid)> = None;
     for version in versions {
         let states = pack
             .states_at(&version)
@@ -755,17 +756,37 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
         let grid = grid::bedrock_grid(volume, &states, &view)
             .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
         let stamp = ImportStamp::new(Edition::Bedrock, version.clone(), saved);
-        if grid.lost.unspelled.is_empty() {
+        let undeclared = view
+            .block_ids()
+            .map_or(0, |ids| held.iter().filter(|id| !ids.contains(id)).count());
+        let rank = (undeclared, grid.lost.unspelled.len());
+        if rank == (0, 0) {
             return Ok((stamp, grid));
         }
-        if fewest_unspelled
-            .as_ref()
-            .is_none_or(|(_, kept)| grid.lost.unspelled.len() < kept.lost.unspelled.len())
-        {
-            fewest_unspelled = Some((stamp, grid));
+        if best.as_ref().is_none_or(|(kept, ..)| rank < *kept) {
+            best = Some((rank, stamp, grid));
         }
     }
-    Ok(fewest_unspelled.expect("a candidate list is never empty"))
+    let (_, stamp, grid) = best.expect("a candidate list is never empty");
+    Ok((stamp, grid))
+}
+
+/// The distinct block ids `volume`'s first layer holds.
+fn held_ids(volume: &BedrockVolume) -> Vec<&str> {
+    let palette = volume.palette();
+    let mut held = vec![false; palette.len()];
+    for block in volume.blocks().iter().flatten() {
+        held[usize::from(block.0)] = true;
+    }
+    let mut ids: Vec<&str> = palette
+        .iter()
+        .zip(held)
+        .filter(|(_, held)| *held)
+        .map(|(entry, _)| entry.name.as_str())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 /// Record in `losses` what `unit`'s grid does not hold of its Bedrock volume outside `air`, the

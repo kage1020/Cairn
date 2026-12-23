@@ -123,27 +123,26 @@ fn edit(title: &str, preferred: bool, text: String) -> (String, bool, Does) {
 
 #[test]
 fn an_ids_only_alias_replaces_it_and_is_the_preferred_fix() {
-    let source = SIGN.replace("@standing_sign", "@skeleton_skull");
+    let source = SIGN.replace("@standing_sign", "@colored_torch_blue");
     assert_eq!(
         offered(&source, &bedrock("1.21.0"), false),
         [edit(
-            "Replace `skeleton_skull` with its alias `skull`",
+            "Replace `colored_torch_blue` with its alias `colored_torch_bp`",
             true,
-            SIGN.replace("@standing_sign", "@skull"),
+            SIGN.replace("@standing_sign", "@colored_torch_bp"),
         )],
     );
 }
 
 #[test]
 fn an_id_written_with_its_namespace_is_replaced_with_one_and_keeps_its_state_literal() {
-    let source =
-        "struct s size=3x3\n  raw_block mat=minecraft:skeleton_skull[rotation=4] at=1,0,1\n";
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x] at=1,0,1\n";
     assert_eq!(
-        offered(source, &bedrock("1.21.0"), false),
+        offered(source, &java("26.3"), false),
         [edit(
-            "Replace `minecraft:skeleton_skull` with its alias `minecraft:skull`",
+            "Replace `minecraft:chain` with its alias `minecraft:iron_chain`",
             true,
-            source.replace("skeleton_skull", "skull"),
+            source.replace("minecraft:chain", "minecraft:iron_chain"),
         )],
     );
 }
