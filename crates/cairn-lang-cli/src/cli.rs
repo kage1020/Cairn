@@ -124,8 +124,9 @@ pub(crate) enum Command {
                 exists only where a target is pinned: `stone_bricks` is a block on Bedrock \
                 1.21.40 and not on Bedrock 1.21.0, so with no version chosen there is no question \
                 to answer. The constraint catalog's checks run there too (`W_NO_ATTACHMENT_FACE`, \
-                `W_UNSUPPORTED_BLOCK`, `W_WATER_SPILL`), since what holds a block is the pinned \
-                version's answer. A version the edition does not ship \
+                `W_UNSUPPORTED_BLOCK`, `W_WATER_SPILL`, `W_ENTITY_CLIPPING`), since what holds a \
+                block, and what an entity's box reaches into, is the pinned version's answer. A \
+                version the edition does not ship \
                 still lowers, against the same unpinned view `cairn lower` uses, so every finding \
                 that needs no id table is reported before the target is refused. Leaving the flag \
                 off still lowers, with no target, and reports the findings every target that \
