@@ -1,6 +1,6 @@
 //! The grid and the palette one body is painted into.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
@@ -12,6 +12,9 @@ use crate::block_array::{
 };
 
 use super::phase::Phase;
+
+/// Per cell a def placed in a body holds there, the start of the def's line that painted it last.
+pub(super) type PlacedLines = HashMap<(u32, u32, u32), usize>;
 
 /// What [`prune_unreferenced`] leaves of a body's grid.
 pub(super) struct Pruned {
@@ -202,6 +205,9 @@ pub(super) struct Canvas {
     entities: Vec<(u32, usize, Entity)>,
     /// Each trade a `trade` line offers, with the start of the line of the villager it names.
     trades: Vec<(usize, Trade)>,
+    /// Each cell a `place` member painted for a line of the file's def it builds, with that member
+    /// and the start of that line, in the order painted.
+    built_by: Vec<(u32, usize, (u32, u32, u32))>,
 }
 
 /// One cell a member wrote over another member's in the same phase.
@@ -230,7 +236,17 @@ impl Canvas {
             block_entities: Vec::new(),
             entities: Vec::new(),
             trades: Vec::new(),
+            built_by: Vec::new(),
         }
+    }
+
+    /// The [`PlacedLines`] of the body painted so far.
+    pub(super) fn placed_lines(&self) -> PlacedLines {
+        self.built_by
+            .iter()
+            .filter(|&&(member, _, cell)| self.owner_at(cell) == Some(member))
+            .map(|&(_, line, cell)| (cell, line))
+            .collect()
     }
 
     /// Each entity placed, with the index of its member in the flattened paint list and a
@@ -499,6 +515,20 @@ impl MemberCanvas<'_> {
         data: BlockEntityData,
     ) -> bool {
         self.write(pos, claim, Some(data))
+    }
+
+    /// [`Self::paint`] for a block a def's line builds, recording the line's start in the file,
+    /// `line`, as the cell's where it has one.
+    pub(super) fn paint_from_line(
+        &mut self,
+        pos: (u32, u32, u32),
+        line: Option<usize>,
+        claim: impl FnOnce() -> PaletteIndex,
+    ) {
+        self.paint(pos, claim);
+        if let Some(line) = line {
+            self.canvas.built_by.push((self.member, line, pos));
+        }
     }
 
     /// Place `entity` for this member, whose line starts at byte `line`.

@@ -94,8 +94,11 @@ pub(super) fn fill_place(
             continue;
         };
         let index = palette.intern(stand.turn.state(&state));
+        // A library line's start is an offset into the library's source, which may equal the start
+        // of a line of the file an edit selects.
+        let line = (!placing.library).then_some(fill.span.start);
         for cell in cells {
-            canvas.paint(cell, || index);
+            canvas.paint_from_line(cell, line, || index);
         }
     }
 }

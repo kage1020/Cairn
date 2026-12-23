@@ -22,7 +22,7 @@ use crate::block_array::{
 };
 
 use super::bed::split_beds;
-use super::canvas::{Canvas, Overflow, Pruned, ScopePalette, prune_unreferenced};
+use super::canvas::{Canvas, Overflow, PlacedLines, Pruned, ScopePalette, prune_unreferenced};
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
 use super::connections::derive_connections;
 use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
@@ -71,6 +71,7 @@ pub(super) struct BodyDescriptor<'a> {
 pub(super) struct LoweredBody {
     pub(super) array: BlockArray,
     pub(super) members: Vec<ResolvedMember>,
+    pub(super) placed_lines: PlacedLines,
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
     pub(super) cut: HashSet<Span>,
@@ -185,6 +186,7 @@ pub(super) fn lower_body_to_block_array<'a>(
     Some(LoweredBody {
         array,
         members,
+        placed_lines: canvas.placed_lines(),
         walls: ctx.wall_column,
         cut,
         judged,
