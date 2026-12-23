@@ -186,6 +186,7 @@ pub fn scan_line(line: &str) -> LineScan {
         // Any other failure leaves the lexer past the token it refused, to read on from there.
         if let Err(LexError::UnterminatedString { .. } | LexError::InvalidNbt { .. }) =
             lexer.scan_token(b)
+            && lexer.peek().is_none_or(|b| b == b'\n' || b == b'\r')
         {
             return LineScan {
                 comment: None,
@@ -598,7 +599,7 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    /// Read the compound whose `{` is at `start`, or refuse it with the rest of its line.
+    /// Read the compound whose `{` is at `start`, or refuse it with its line up to a comment.
     fn scan_nbt(&mut self, start: usize, position: Position) -> Result<(), LexError> {
         match snbt::scan(self.src, start) {
             Ok(end) => {
@@ -610,9 +611,7 @@ impl<'src> Lexer<'src> {
             Err(refusal) => {
                 self.advance_to(refusal.at);
                 let at = self.position();
-                while self.peek().is_some_and(|b| b != b'\n' && b != b'\r') {
-                    self.advance_char();
-                }
+                self.advance_to(snbt::refused_end(self.src, start));
                 Err(LexError::InvalidNbt {
                     position: at,
                     reason: refusal.reason,

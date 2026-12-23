@@ -90,6 +90,16 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"draft # see\tlater\n",
         Reject,
     ),
+    (
+        "cairn_tab_in_a_comment_behind_an_open_brace",
+        "@cairn 2026.6 a={ # see\tnotes\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_a_comment_behind_an_open_brace",
+        "@requires version>=1.21 x={a: # \tnote\n",
+        Accept,
+    ),
     // Whitespace but a space is refused in a value like a tab; a byte-order mark is no whitespace.
     (
         "cairn_no_break_space_in_value",

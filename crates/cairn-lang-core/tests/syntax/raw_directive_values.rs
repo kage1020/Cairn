@@ -10,6 +10,7 @@ use cairn_lang_core::error::ParseError;
 use cairn_lang_core::lex::lex;
 use cairn_lang_core::{check, lower, parse};
 
+use crate::common::{diagnose, positioned, primaries};
 use crate::pos;
 
 /// The body under every header fixture, so the header is the only variable.
@@ -115,6 +116,61 @@ fn a_brace_after_an_equals_sign_in_a_raw_value_is_text() {
 #[test]
 fn a_comment_after_the_value_is_still_a_comment() {
     assert_eq!(codes(&format!("@cairn 2026.6 # $ ~\n{BODY}")), []);
+}
+
+#[test]
+fn a_comment_behind_a_brace_that_never_closes_is_still_a_comment() {
+    let floor = "3:3";
+    for (source, value, expected) in [
+        (
+            "@cairn 2026.6 a={ # see\tnotes\nstruct s size=3x3\n  floor\n",
+            "`@cairn 2026.6 a={` does not name",
+            vec![
+                ("W_INVALID_CAIRN_VERSION", "1:1"),
+                ("E_MISSING_MATERIAL", floor),
+            ],
+        ),
+        (
+            "@cairn 2026.6 a={ # see notes\nstruct s size=3x3\n  floor\n",
+            "`@cairn 2026.6 a={` does not name",
+            vec![
+                ("W_INVALID_CAIRN_VERSION", "1:1"),
+                ("E_MISSING_MATERIAL", floor),
+            ],
+        ),
+        (
+            "@requires version>=1.21 x={a: # \tnote\nstruct s size=3x3\n  floor\n",
+            "`x={a:` follows the version",
+            vec![("E_INVALID_REQUIRES", "1:1"), ("E_MISSING_MATERIAL", floor)],
+        ),
+        (
+            "def d size=3x3\n  requires version>=1.21 x={ # \tnote\n",
+            "`x={` follows the version",
+            vec![("W_UNUSED_DEF", "1:1"), ("E_INVALID_REQUIRES", "2:3")],
+        ),
+        // A quoted string holds a `#`, a refused escape before its end or not.
+        (
+            "@requires version>=1.21 x={a:'b\\q # c' # \tnote\nstruct s size=3x3\n",
+            "`x={a:'b\\q # c'` follows the version",
+            vec![("E_INVALID_REQUIRES", "1:1")],
+        ),
+    ] {
+        let found = diagnose(source);
+        assert_eq!(
+            positioned(source, &found),
+            expected
+                .into_iter()
+                .map(|(code, at)| (code, at.to_owned()))
+                .collect::<Vec<_>>(),
+            "{source:?}"
+        );
+        assert!(
+            primaries(&found)
+                .iter()
+                .any(|primary| primary.contains(value)),
+            "{source:?}: {found:?}"
+        );
+    }
 }
 
 /// An unterminated quote runs to end of line.

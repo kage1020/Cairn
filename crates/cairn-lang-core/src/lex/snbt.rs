@@ -26,6 +26,27 @@ pub(super) fn scan(src: &str, start: usize) -> Result<usize, Refusal> {
     Ok(scanner.pos)
 }
 
+/// Where the text of a compound [`scan`] refused ends: before the comment that follows its `{` at
+/// `start`, spaces dropped, or at its line's end. A quoted string holds a `#`, and one left open
+/// holds the rest of the line.
+pub(super) fn refused_end(src: &str, start: usize) -> usize {
+    let line = src[start..].split(['\n', '\r']).next().unwrap_or_default();
+    let mut quote = None;
+    let mut chars = line.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match quote {
+            None if c == '#' => return start + line[..at].trim_end_matches(' ').len(),
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            Some(_) if c == '\\' => {
+                chars.next();
+            }
+            Some(open) if c == open => quote = None,
+            _ => {}
+        }
+    }
+    start + line.len()
+}
+
 /// One value of an NBT compound, typed as SNBT reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NbtValue {
