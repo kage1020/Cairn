@@ -266,15 +266,16 @@ carved pumpkins and jack o'lanterns are never joined by a face.
 - A wall's sides join a sturdy face, a wall, a pane, or a fence gate facing across them. A side
   that joins nothing is `none`. One that joins is `tall` where the block above covers it, and
   `low` otherwise.
-- A block covers a part of the wall under it, the post or a side, when the boxes of its model that
-  rest on its bottom cover that part seen from above, as the game's `WallBlock` tests them: the
-  post is the two-by-two square in the middle of the cell, and a side the strip as wide from the
-  middle to that edge. Only a box that draws its top or bottom face counts, so the crossed planes
-  of a torch, which draw only their sides, cover nothing. A full block or a bottom slab covers the
-  post and every side, and a lantern or a flower pot only the post. A connecting block above is read by its connection states
-  instead: a pane or a fence covers the post and each side it joins, a wall each side it joins and
-  the post when its own post is up or a side joins, and a closed fence gate the post and the sides
-  it spans. An open one covers nothing.
+- A block covers a part of the wall under it, the post or a side, when the solid boxes of its model
+  that rest on its bottom cover that part seen from above. The model stands in for the shape the
+  game's `WallBlock` tests, and the parts are taken as it takes them: the post is the two-by-two
+  square in the middle of the cell, and a side the strip as wide from the middle to that edge. A box
+  is solid when it draws its top or bottom face, or faces across both horizontal axes, so a nether
+  portal, whose box draws only the two faces of its pane, covers nothing. A full block or a bottom
+  slab covers the post and every side, and a lantern or a flower pot only the post. A connecting
+  block above is read by its connection states instead: a pane or a fence covers the post and each
+  side it joins, a wall each side it joins and the post when its own post is up or a side joins, and
+  a closed fence gate the post and the sides it spans. An open one covers nothing.
 - A wall's `up`, its post, rises under a wall whose post is up, where no side joins, and where a
   side joins without the one opposite it, as at an end, a corner or a branch. Otherwise it stays
   down where two opposite sides stand tall, and anywhere else rises only under a block the game's

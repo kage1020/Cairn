@@ -899,15 +899,26 @@ class CoveredParts(unittest.TestCase):
         self.assertEqual(registry.covered_parts([box((0, 8, 0), (16, 16, 16))]), set())
         self.assertEqual(registry.covered_parts([box((0, 0, 0), (16, 0, 16))]), set())
 
-    def test_a_plane_that_draws_no_top_or_bottom_face_covers_nothing(self):
+    def test_a_box_drawing_faces_across_one_horizontal_axis_alone_covers_nothing(self):
         # A torch's two crossed planes before 1.21.4, each drawing only the faces across it.
         planes = [
             ((7, 0, 0), (9, 16, 16), frozenset({"west", "east"})),
             ((0, 0, 7), (16, 16, 9), frozenset({"north", "south"})),
         ]
         self.assertEqual(registry.covered_parts(planes), set())
+        portal = [((0, 0, 6), (16, 16, 10), frozenset({"north", "south"}))]
+        self.assertEqual(registry.covered_parts(portal), set())
+
+    def test_a_box_drawing_its_top_alone_covers_what_it_rests_on(self):
         capped = [((7, 0, 7), (9, 10, 9), frozenset({"up"}))]
         self.assertEqual(registry.covered_parts(capped), {"post"})
+
+    def test_a_turned_box_closed_across_both_horizontal_axes_covers_what_it_rests_on(self):
+        # A short piston head's arm, its ends hidden by the plate and the base, turned to face up.
+        arm = [((6, 6, 4), (10, 10, 16), frozenset({"down", "up", "west", "east"}))]
+        placed = registry.placed_boxes(arm, 270, 0)
+        self.assertEqual(placed, [((6, 0, 6), (10, 12, 10), frozenset(registry.SIDES))])
+        self.assertEqual(registry.covered_parts(placed), {"post"})
 
 
 class StateModels(unittest.TestCase):

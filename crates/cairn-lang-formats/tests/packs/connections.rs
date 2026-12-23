@@ -140,6 +140,17 @@ fn what_a_bottom_covers_of_a_wall_is_read_off_the_parts_of_the_model_resting_on_
         Some(Covers::default())
     );
     assert_eq!(covers("flower_pot", &[]), Some(post));
+    // Only a solid box counts: not a torch's crossed planes, nor a portal's pane.
+    assert_eq!(covers("soul_torch", &[]), Some(post));
+    assert_eq!(
+        covers("nether_portal", &[("axis", "x")]),
+        Some(Covers::default())
+    );
+    // The arm of a short head facing up draws no top or bottom, but is closed on both axes.
+    assert_eq!(
+        covers("piston_head", &[("facing", "up"), ("short", "true")]),
+        Some(post)
+    );
     // A connecting block is read by its connection states instead.
     assert_eq!(covers("cobblestone_wall", &[]), Some(Covers::default()));
 }
@@ -201,6 +212,23 @@ fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on()
             dust: SIDES,
             ..Joins::default()
         }),
+    );
+    // Its bottom covers the post at 26.3 alone, though every target declares it.
+    let sign = state("oak_wall_hanging_sign", &[]);
+    let post = Joins {
+        covers: Covers {
+            post: true,
+            sides: Faces::NONE,
+        },
+        ..Joins::default()
+    };
+    assert_eq!(
+        (
+            joins(Edition::Java, Some("1.21.4"), &sign),
+            joins(Edition::Java, Some("26.3"), &sign),
+            joins(Edition::Java, None, &sign),
+        ),
+        (Some(Joins::default()), Some(post), Some(Joins::default())),
     );
 }
 

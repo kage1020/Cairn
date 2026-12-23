@@ -894,14 +894,23 @@ def whole_faces(boxes: list[Box]) -> frozenset[str]:
 
 
 def covered_parts(boxes: list[Box]) -> frozenset[str]:
-    """The `WALL_PARTS` the boxes that rest on the block's bottom and draw their top or bottom
-    face cover, seen from above."""
+    """The `WALL_PARTS` the solid boxes that rest on the block's bottom cover, seen from above."""
     resting = [
         (low[0], top[0], low[2], top[2])
         for low, top, shows in boxes
-        if low[1] == 0 and top[1] > 0 and shows & {"up", "down"}
+        if low[1] == 0 and top[1] > 0 and is_solid(shows)
     ]
     return frozenset(part for part, square in WALL_PARTS.items() if covers_square(resting, square))
+
+
+def is_solid(shows: frozenset[str]) -> bool:
+    """Whether a box drawing `shows` stands for a solid: it draws its top or bottom, or faces
+    across both horizontal axes."""
+    # A box drawing faces across one horizontal axis alone is a plane, as a torch's crossed planes
+    # or a portal are; a box whose top and bottom are hidden by another, as a piston's arm, is not.
+    return bool(
+        shows & {"up", "down"} or (shows & {"west", "east"} and shows & {"north", "south"})
+    )
 
 
 def condition_holds(when: dict | None, properties: dict[str, str]) -> bool:
