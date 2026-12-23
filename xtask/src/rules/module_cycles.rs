@@ -99,13 +99,12 @@ fn item_name(item: &syn::Item) -> Option<String> {
 /// The keywords a path to a module of the same crate opens with.
 const ROOTS: [&str; 3] = ["crate", "super", "self"];
 
-/// The `crate::`, `super::` and `self::` paths an item writes, inside macro calls too.
+/// How many steps resolving one path may take: an import can name itself, as `use log::log` does.
+const MAX_STEPS: usize = 256;
+
+/// The paths of more than one segment an item writes, inside macro calls too.
 #[derive(Default)]
 struct Paths(Vec<Reference>);
-
-fn is_path_root(tree: &TokenTree) -> bool {
-    matches!(tree, TokenTree::Ident(ident) if ROOTS.iter().any(|root| ident == root))
-}
 
 fn is_path_separator(trees: &[TokenTree]) -> bool {
     matches!(
@@ -140,7 +139,14 @@ impl Paths {
         while index < trees.len() {
             if let TokenTree::Group(group) = &trees[index] {
                 self.visit_tokens(group.stream());
-            } else if is_path_root(&trees[index]) {
+            } else if is_path_separator(&trees[index..]) {
+                // What follows a leading `::` is another crate's, and `<T>::` a type's.
+                index = match trees.get(index + 2) {
+                    Some(TokenTree::Ident(_)) => path_end(&trees, index + 2),
+                    _ => index + 2,
+                };
+                continue;
+            } else if matches!(trees[index], TokenTree::Ident(_)) {
                 let end = path_end(&trees, index);
                 let path: TokenStream = trees[index..end].iter().cloned().collect();
                 if end > index + 1
@@ -160,13 +166,7 @@ impl Paths {
 
 impl<'ast> Visit<'ast> for Paths {
     fn visit_path(&mut self, path: &'ast syn::Path) {
-        if path.leading_colon.is_none()
-            && path.segments.len() > 1
-            && path
-                .segments
-                .first()
-                .is_some_and(|first| ROOTS.iter().any(|root| first.ident == root))
-        {
+        if path.leading_colon.is_none() && path.segments.len() > 1 {
             self.0.push(Reference {
                 segments: path.segments.iter().map(|s| s.ident.to_string()).collect(),
                 line: path
@@ -213,6 +213,16 @@ impl Module {
                 }
             }
         }
+    }
+
+    /// Whether `path` opens with a name the module knows without a glob.
+    fn names(&self, path: &[String]) -> bool {
+        path.first().is_some_and(|first| {
+            ROOTS.contains(&first.as_str())
+                || self.children.contains(first)
+                || self.items.contains(first)
+                || self.imports.contains_key(first)
+        })
     }
 
     fn bind(&mut self, prefix: &[String], ident: &syn::Ident, rename: Option<&syn::Ident>) {
@@ -321,9 +331,15 @@ impl Crate {
         self.modules.insert(at.path.clone(), module);
     }
 
-    /// The module `segments`, written in `from`, names or names an item of.
-    fn resolve(&self, from: &[String], segments: &[String], depth: usize) -> Option<ModPath> {
-        if depth > 16 {
+    /// The module `segments`, written in `from`, names or names an item of. `seen` holds the steps
+    /// already taken.
+    fn resolve(
+        &self,
+        from: &[String],
+        segments: &[String],
+        seen: &mut BTreeSet<(ModPath, Vec<String>)>,
+    ) -> Option<ModPath> {
+        if seen.len() == MAX_STEPS || !seen.insert((from.to_vec(), segments.to_vec())) {
             return None;
         }
         let (first, rest) = segments.split_first()?;
@@ -342,16 +358,7 @@ impl Crate {
                 }
                 &rest[supers..]
             }
-            _ => {
-                let module = self.modules.get(&at)?;
-                if !module.children.contains(first)
-                    && !module.items.contains(first)
-                    && !module.imports.contains_key(first)
-                {
-                    return None;
-                }
-                segments
-            }
+            _ => segments,
         };
         for (index, segment) in rest.iter().enumerate() {
             let module = self.modules.get(&at)?;
@@ -362,12 +369,14 @@ impl Crate {
             } else if let Some(target) = module.imports.get(segment) {
                 let mut path = target.clone();
                 path.extend_from_slice(&rest[index + 1..]);
-                return self.resolve(&at, &path, depth + 1);
+                return self.resolve(&at, &path, seen);
             } else {
-                return module.globs.iter().find_map(|glob| {
+                // A glob whose own path is not known here opens another crate.
+                let mut globs = module.globs.iter().filter(|glob| module.names(glob));
+                return globs.find_map(|glob| {
                     let mut path = glob.clone();
                     path.extend_from_slice(&rest[index..]);
-                    self.resolve(&at, &path, depth + 1)
+                    self.resolve(&at, &path, seen)
                 });
             }
         }
@@ -380,7 +389,7 @@ impl Crate {
         let mut edges: BTreeMap<ModPath, BTreeMap<(String, String), Site>> = BTreeMap::new();
         for (from, module) in &self.modules {
             for reference in &module.references {
-                let Some(to) = self.resolve(from, &reference.segments, 0) else {
+                let Some(to) = self.resolve(from, &reference.segments, &mut BTreeSet::new()) else {
                     continue;
                 };
                 let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();

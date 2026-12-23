@@ -178,3 +178,75 @@ mod h {
         ]
     );
 }
+
+#[test]
+fn a_sibling_reached_through_a_glob_is_an_import() {
+    let source = "\
+mod a {
+    use super::b::f;
+    pub struct A;
+}
+mod b {
+    use super::*;
+    pub fn f() -> a::A { a::A }
+}
+mod d {
+    use super::e::E;
+    pub struct D;
+}
+mod e {
+    use super::*;
+    pub struct E;
+    fn f() -> bool { matches!(d::D, d::D) }
+}
+";
+    assert_eq!(
+        findings(source),
+        [
+            format!(
+                "lib.rs:2: module-cycles: `a`, `b` under `c` import each other: `a` → `b` \
+                 (`super::b::f`, lib.rs:2), `b` → `a` (`a::A`, lib.rs:7); {ADVICE}"
+            ),
+            format!(
+                "lib.rs:10: module-cycles: `d`, `e` under `c` import each other: `d` → `e` \
+                 (`super::e::E`, lib.rs:10), `e` → `d` (`d::D`, lib.rs:16); {ADVICE}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_path_into_another_crate_is_not_a_sibling() {
+    let source = "\
+mod a {
+    use super::b::B;
+    pub struct A;
+}
+mod b {
+    use super::*;
+    use log::log;
+    pub struct B;
+    fn f() -> ::a::A { log::x(); m!(::a::A, <T>::a::A) }
+}
+";
+    assert_eq!(findings(source), Vec::<String>::new());
+}
+
+#[test]
+fn globs_that_lead_back_to_each_other_do_not_hide_a_later_one() {
+    let source = "\
+pub use a::*;
+pub use b::*;
+pub use d::*;
+mod a { use super::*; pub struct A; }
+mod b { use super::*; use other::*; pub struct B; fn f() { D::new(); std::process::exit(0) } }
+mod d { use super::b::B; pub struct D; }
+";
+    assert_eq!(
+        findings(source),
+        [format!(
+            "lib.rs:5: module-cycles: `b`, `d` under `c` import each other: `b` → `d` \
+             (`D::new`, lib.rs:5), `d` → `b` (`super::b::B`, lib.rs:6); {ADVICE}"
+        )]
+    );
+}
