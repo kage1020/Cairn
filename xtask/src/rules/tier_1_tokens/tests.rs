@@ -62,6 +62,7 @@ fn a_row_cell_not_read_as_tokens_is_reported_at_its_line_and_the_other_rows_stil
 | `@floor.c | An unpaired backtick. |
 | `@@floor.d` | Two `@`. |
 | `@floor.e` | After the rows above. |
+| @floor.f | No backticks. |
 ";
     assert_eq!(
         read(chapter),
@@ -73,6 +74,9 @@ fn a_row_cell_not_read_as_tokens_is_reported_at_its_line_and_the_other_rows_stil
                     .to_owned(),
                 "spec.md:6: tier-1-tokens: unpaired backtick in a table row's first cell: \
                  \"| `@floor.c | An unpaired backtick. |\""
+                    .to_owned(),
+                "spec.md:9: tier-1-tokens: a table row's first cell writes `@floor.f` outside a \
+                 code span; put it in backticks"
                     .to_owned(),
             ]
         )

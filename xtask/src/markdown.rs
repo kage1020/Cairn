@@ -37,21 +37,56 @@ pub fn code_spans(text: &str) -> impl Iterator<Item = &str> {
     text.split('`').skip(1).step_by(2)
 }
 
-/// The code spans in the first cell of a table row, or `None` when `line` is not a row.
-pub fn first_cell_spans(line: &str) -> Result<Option<Vec<&str>>, String> {
-    let Some(cell) = line
-        .trim()
-        .strip_prefix('|')
-        .and_then(|rest| rest.split('|').next())
-    else {
-        return Ok(None);
+/// Whether `line` is a table row.
+pub fn is_row(line: &str) -> bool {
+    line.trim_start().starts_with('|')
+}
+
+/// Whether `line` is the `|---|` row under a table's header.
+fn is_delimiter_row(line: &str) -> bool {
+    is_row(line) && line.contains('-') && line.trim().chars().all(|c| "|-: ".contains(c))
+}
+
+/// The table rows among `lines`, without each table's header and the `|---|` row under it.
+pub fn body_rows<'a>(lines: &[(usize, &'a str)]) -> Vec<(usize, &'a str)> {
+    let header = |index: usize| {
+        lines
+            .get(index + 1)
+            .is_some_and(|(_, next)| is_delimiter_row(next))
     };
-    if cell.matches('`').count() % 2 != 0 {
+    lines
+        .iter()
+        .enumerate()
+        .filter(|&(index, (_, line))| is_row(line) && !is_delimiter_row(line) && !header(index))
+        .map(|(_, &row)| row)
+        .collect()
+}
+
+/// The code spans in the first cell of a table row, or why the cell does not read as a list of them.
+pub fn first_cell_spans(row: &str) -> Result<Vec<&str>, String> {
+    let row = row.trim();
+    let cell = row.strip_prefix('|').unwrap_or(row);
+    let cell = cell.split('|').next().unwrap_or_default().trim();
+    if cell.is_empty() {
+        return Err(format!("a table row's first cell is empty: {row:?}"));
+    }
+    if !cell.matches('`').count().is_multiple_of(2) {
         return Err(format!(
-            "unpaired backtick in a table row's first cell: {line:?}"
+            "unpaired backtick in a table row's first cell: {row:?}"
         ));
     }
-    Ok(Some(code_spans(cell).map(str::trim).collect()))
+    let bare = cell
+        .split('`')
+        .step_by(2)
+        .flat_map(|text| text.split([',', '、', '/']))
+        .map(str::trim)
+        .find(|text| !text.is_empty());
+    if let Some(bare) = bare {
+        return Err(format!(
+            "a table row's first cell writes `{bare}` outside a code span; put it in backticks"
+        ));
+    }
+    Ok(code_spans(cell).map(str::trim).collect())
 }
 
 #[cfg(test)]
@@ -83,11 +118,9 @@ Prose with `a::B` is not a row.
 ";
 
     fn rows(text: &str) -> Vec<&str> {
-        section(text, 2, |title| title == "Public API")
-            .unwrap()
+        body_rows(&section(text, 2, |title| title == "Public API").unwrap())
             .into_iter()
-            .filter_map(|(_, line)| first_cell_spans(line).unwrap())
-            .flatten()
+            .flat_map(|(_, line)| first_cell_spans(line).unwrap())
             .collect()
     }
 
@@ -117,7 +150,45 @@ Prose with `a::B` is not a row.
     }
 
     #[test]
-    fn an_unpaired_backtick_is_refused() {
-        assert!(first_cell_spans("| `tag::Tag` and `tag::List | x |").is_err());
+    fn a_tables_header_and_delimiter_are_not_body_rows() {
+        let lines = [
+            (1, "| Item | Role |"),
+            (2, "|:---|---:|"),
+            (3, "| `a` | One. |"),
+            (4, "| - | A dash. |"),
+            (5, ""),
+            (6, "| `b` | No header. |"),
+        ];
+        assert_eq!(
+            body_rows(&lines),
+            [
+                (3, "| `a` | One. |"),
+                (4, "| - | A dash. |"),
+                (6, "| `b` | No header. |")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_first_cell_that_is_not_a_list_of_code_spans_is_refused() {
+        for (row, error) in [
+            (
+                "| `tag::Tag`, `tag::List | x |",
+                "unpaired backtick in a table row's first cell: \"| `tag::Tag`, `tag::List | x |\"",
+            ),
+            (
+                "| `tag::Tag`, tag::List | x |",
+                "a table row's first cell writes `tag::List` outside a code span; put it in \
+                 backticks",
+            ),
+            (
+                "| tag::Tag | x |",
+                "a table row's first cell writes `tag::Tag` outside a code span; put it in \
+                 backticks",
+            ),
+            ("| | x |", "a table row's first cell is empty: \"| | x |\""),
+        ] {
+            assert_eq!(first_cell_spans(row), Err(error.to_owned()));
+        }
     }
 }

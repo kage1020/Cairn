@@ -11,7 +11,7 @@ use regex::Regex;
 use syn::{UseTree, Visibility};
 
 use super::{Finding, Rule};
-use crate::markdown::{code_spans, first_cell_spans, section};
+use crate::markdown::{body_rows, code_spans, first_cell_spans, section};
 use crate::repo::Repo;
 
 pub const MODULES: Rule = Rule {
@@ -64,14 +64,9 @@ fn table_names(
         return Vec::new();
     };
     let mut names = Vec::new();
-    for (line, row) in lines {
+    for (line, row) in body_rows(&lines) {
         match first_cell_spans(row) {
-            Ok(spans) => names.extend(
-                spans
-                    .into_iter()
-                    .flatten()
-                    .map(|span| (line, span.to_owned())),
-            ),
+            Ok(spans) => names.extend(spans.into_iter().map(|span| (line, span.to_owned()))),
             Err(error) => findings.push(Finding::new(readme, Some(line), error)),
         }
     }
