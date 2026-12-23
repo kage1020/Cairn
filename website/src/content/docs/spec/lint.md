@@ -456,16 +456,16 @@ member's line carries a note at each edit that set a key of that member
 
 `W_EDIT_RIPPLE` is raised by block-array lowering, which builds each body with its edits and as
 written and compares them member by member. It leaves out the members an edit selects and those
-under them, which move with them, and every cell one of them holds in either build, a `fill` of a
-`def` placed in a body holding the cells it built there
+under them, which move with them, and every cell one of them holds in either build, where a cell of
+a `def` placed in a body counts as held by the def's `fill` that painted it last
 ([§9.2](/spec/components-editing-sites/#92-editing-model)). One finding names one member of one
 structure, the first cell where it changed ([Naming a cell](#naming-a-cell)), and the edits that set
-a key of a member of that body or of a def a `place` of it builds. Which ripples a command reports
-follows what its lowering derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from
-its `edition` stage on, and `cairn check --edition E --target V` read the blocks beside a member
-from a registry pack, so a chest's pairing or a pane's sides count. A `cairn check` with no
-`--target`, and the language server, derive no connection, so they report a ripple only in where a
-member's blocks stand, such as the roof that taller walls lift.
+a key of a member of that body or of a def placed in it. Which ripples a command reports follows
+what its lowering derives. `cairn compile`, `cairn lower`, `cairn info`, `cairn synth` from its
+`edition` stage on, and `cairn check --edition E --target V` read the blocks beside a member from a
+registry pack, so a chest's pairing or a pane's sides count. A `cairn check` with no `--target`, and
+the language server, derive no connection, so they report a ripple only in where a member's blocks
+stand, such as the roof that taller walls lift.
 
 ### Sites and placements
 

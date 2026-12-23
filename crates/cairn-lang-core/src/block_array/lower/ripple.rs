@@ -11,7 +11,8 @@ use crate::furniture::{self, Placed};
 use crate::intent::{DefIr, EditIr, IntentModule, Member, MemberRole};
 
 use super::super::material::is_stand_in;
-use super::super::{AtCell, BlockArrayIr, BlockState, ResolvedMember};
+use super::super::{AtCell, BlockState, ResolvedMember};
+use super::Lowered;
 use super::canvas::PlacedLines;
 
 /// A cell, `(x, y, z)`, in the edited build's coordinates.
@@ -19,14 +20,15 @@ type Cell = (i64, i64, i64);
 
 /// One finding per structure for each member no edit selected whose cells resolve differently in
 /// `edited` than in `written`, `as_written` built without its edits, naming the first such cell
-/// in block-array order as an `at=` writes it. Each build comes with the cells each line of a def
-/// a body's `place` built holds, per structure key.
+/// in block-array order as an `at=` writes it.
 pub(super) fn edit_ripples(
     edits: &[EditIr],
     as_written: &IntentModule,
-    (edited, edited_lines): (&BlockArrayIr, &IndexMap<String, PlacedLines>),
-    (written, written_lines): (&BlockArrayIr, &IndexMap<String, PlacedLines>),
+    edited: &Lowered,
+    written: &Lowered,
 ) -> Vec<Diagnostic> {
+    let (edited_lines, written_lines) = (&edited.placed_lines, &written.placed_lines);
+    let (edited, written) = (&edited.ir, &written.ir);
     let bodies = body_lines(as_written);
     let selected = selected_lines(edits, as_written);
     let mut out = Vec::new();
@@ -45,15 +47,14 @@ pub(super) fn edit_ripples(
         );
         let after_cells = cells_by_member(after, (0, 0));
         let before_cells = cells_by_member(before, shift);
-        // A cell an edited member holds in either build is the edit's own doing, and so is one a
-        // line of a placed def an edit selected built.
+        // A cell an edited member holds in either build is the edit's own doing, and so is one an
+        // edited line of a placed def painted last.
         let placed_cells = |lines: Option<&PlacedLines>, (dx, dz): (i64, i64)| {
             lines
                 .into_iter()
                 .flatten()
-                .filter(|(line, _)| selected.contains(line))
-                .flat_map(|(_, cells)| cells)
-                .map(move |&(x, y, z)| (i64::from(x) + dx, i64::from(y), i64::from(z) + dz))
+                .filter(|(_, line)| selected.contains(*line))
+                .map(move |(&(x, y, z), _)| (i64::from(x) + dx, i64::from(y), i64::from(z) + dz))
                 .collect::<Vec<Cell>>()
         };
         let edited_cells: HashSet<Cell> = after_cells
@@ -117,7 +118,7 @@ pub(super) fn edit_ripples(
 struct BodyLines {
     /// The body's own members, at any depth.
     own: HashSet<usize>,
-    /// [`Self::own`] and the members of each def of the file a `place` of the body builds in it.
+    /// [`Self::own`] and the members of each def of the file placed in the body.
     reached: HashSet<usize>,
 }
 
@@ -140,7 +141,7 @@ fn body_lines(module: &IntentModule) -> Vec<BodyLines> {
         .collect()
 }
 
-/// Each def of `defs` a `place` among `members`, at any depth, builds in their body.
+/// Each def of `defs` a `place` among `members`, at any depth, names.
 fn placed_defs<'a>(members: &'a [Member], defs: &'a [DefIr]) -> Vec<&'a DefIr> {
     let mut out = Vec::new();
     for member in members {
@@ -229,7 +230,7 @@ fn state_text(state: Option<&BlockState>) -> String {
 enum Touching<'a> {
     /// A member of the body itself.
     Body(&'a EditIr),
-    /// A member of a def a `place` of the body builds in it.
+    /// A member of a def placed in the body.
     PlacedDef(&'a EditIr),
 }
 
@@ -261,19 +262,15 @@ fn ripple(
             state_text(first.is),
         ),
     }];
-    notes.extend(touching.iter().map(|touching| {
-        match touching {
-            Touching::Body(edit) => DiagnosticNote {
-                span: Some(edit.span.clone()),
-                message: "this edit sets a key of a member of the same body".to_owned(),
-            },
-            Touching::PlacedDef(edit) => DiagnosticNote {
-                span: Some(edit.span.clone()),
-                message:
-                    "this edit sets a key of a member of a def a `place` of the same body builds"
-                        .to_owned(),
-            },
-        }
+    notes.extend(touching.iter().map(|touching| match touching {
+        Touching::Body(edit) => DiagnosticNote {
+            span: Some(edit.span.clone()),
+            message: "this edit sets a key of a member of the same body".to_owned(),
+        },
+        Touching::PlacedDef(edit) => DiagnosticNote {
+            span: Some(edit.span.clone()),
+            message: "this edit sets a key of a member of a def placed in the same body".to_owned(),
+        },
     }));
     notes.push(DiagnosticNote {
         span: None,

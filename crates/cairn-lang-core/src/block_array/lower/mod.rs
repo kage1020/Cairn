@@ -118,17 +118,23 @@ fn lower_to_block_array_within(
     registry: Option<&dyn TargetRegistry>,
     palette_capacity: usize,
 ) -> BlockArrayIr {
-    lower_with_placed_lines(intent, resolution, registry, palette_capacity).0
+    lower_with_placed_lines(intent, resolution, registry, palette_capacity).ir
 }
 
-/// [`lower_to_block_array_within`], with per structure key the cells each line of a def a body's
-/// `place` built holds.
+/// A module lowered to block arrays.
+struct Lowered {
+    ir: BlockArrayIr,
+    /// Each body's [`PlacedLines`], under its structure key.
+    placed_lines: IndexMap<String, PlacedLines>,
+}
+
+/// [`lower_to_block_array_within`], with each body's [`PlacedLines`].
 fn lower_with_placed_lines(
     intent: &IntentModule,
     resolution: &Resolution,
     registry: Option<&dyn TargetRegistry>,
     palette_capacity: usize,
-) -> (BlockArrayIr, IndexMap<String, PlacedLines>) {
+) -> Lowered {
     let branch = intent.branch_for(resolution.edition);
     let intent = branch.as_ref();
     let mut built = BuiltBodies::default();
@@ -205,15 +211,18 @@ fn lower_with_placed_lines(
     diagnostics.retain(|d| said.insert(d.clone()));
     note_edits(&mut diagnostics, &intent.edited_members());
 
-    let mut lowered = BlockArrayIr {
-        structures,
-        placements: placed
-            .into_iter()
-            .map(|(key, body)| (key, body.placement))
-            .collect(),
-        walkways,
-        members,
-        diagnostics,
+    let mut lowered = Lowered {
+        ir: BlockArrayIr {
+            structures,
+            placements: placed
+                .into_iter()
+                .map(|(key, body)| (key, body.placement))
+                .collect(),
+            walkways,
+            members,
+            diagnostics,
+        },
+        placed_lines,
     };
     if let Some(as_written) = intent.as_written.as_deref()
         && intent.edits.iter().any(|edit| !edit.selected.is_empty())
@@ -224,16 +233,11 @@ fn lower_with_placed_lines(
             registry,
             palette_capacity,
         );
-        let ripples = ripple::edit_ripples(
-            &intent.edits,
-            as_written,
-            (&lowered, &placed_lines),
-            (&written.0, &written.1),
-        );
-        lowered.diagnostics.extend(ripples);
-        sort_by_position(&mut lowered.diagnostics);
+        let ripples = ripple::edit_ripples(&intent.edits, as_written, &lowered, &written);
+        lowered.ir.diagnostics.extend(ripples);
+        sort_by_position(&mut lowered.ir.diagnostics);
     }
-    (lowered, placed_lines)
+    lowered
 }
 
 fn lower_struct<'a>(

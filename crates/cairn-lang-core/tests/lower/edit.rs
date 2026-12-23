@@ -5,6 +5,7 @@ use cairn_lang_core::DiagnosticCode;
 use cairn_lang_core::block_array::{
     BlockIdSet, BlockState, Constraint, Joins, StateDomain, TargetRegistry, findings_without_target,
 };
+use cairn_lang_core::furniture;
 use cairn_lang_core::intent::{IntentModule, Member};
 use cairn_lang_core::{Diagnostic, lower, parse};
 
@@ -903,6 +904,12 @@ fn with_no_target_two_stand_ins_hold_the_same_block() {
     assert_eq!(without_target(&source), []);
 }
 
+/// The note a ripple carries at an edit that sets a key of a member of a def placed in its body.
+const PLACED_DEF_NOTE: &str = "this edit sets a key of a member of a def placed in the same body";
+
+/// The note a ripple carries at an edit that sets a key of a member of its own body.
+const BODY_NOTE: &str = "this edit sets a key of a member of the same body";
+
 /// A 7x7 room that places `def` at 3,1,3 under `edits`, with the def's own lines `def_lines`.
 fn furnished(def: &str, def_lines: &str, edits: &str) -> String {
     format!(
@@ -945,7 +952,7 @@ fn a_ripple_through_a_def_placed_in_a_body_notes_the_edit_of_the_def() {
             "first at 3,1,3 of `struct::room`, which holds \
              `minecraft:oak_fence[east=true,north=false,south=false,west=false]` as written and \
              `minecraft:oak_fence[east=false,north=false,south=false,west=false]` with the edits",
-            "this edit sets a key of a member of a def a `place` of the same body builds",
+            PLACED_DEF_NOTE,
             &advice,
         ],
     )];
@@ -956,6 +963,217 @@ fn a_ripple_through_a_def_placed_in_a_body_notes_the_edit_of_the_def() {
             .clone()
             .map(|span| &source[span]),
         Some("edit fill[id=b] set from=2,0,0 to=2,0,0"),
+    );
+    assert_eq!(without_target(&source), []);
+}
+
+/// The two fences of a 3x1 `bench`, `a` at its first cell and `b` at its second.
+const BENCH: &str = "  fill id=a mat_slot=rail from=0,0,0 to=0,0,0\n  \
+                     fill id=b mat_slot=rail from=1,0,0 to=1,0,0";
+
+/// The first note of a ripple on a fence at `at` that joins `east` and `west` as written and
+/// neither with the edits.
+fn fence_note(at: &str, (east, west): (bool, bool)) -> String {
+    format!(
+        "first at {at} of `struct::room`, which holds \
+         `minecraft:oak_fence[east={east},north=false,south=false,west={west}]` as written and \
+         `minecraft:oak_fence[east=false,north=false,south=false,west=false]` with the edits"
+    )
+}
+
+/// The primary of a ripple on `place[0]` at one cell.
+const PLACE_RIPPLE: &str =
+    "no edit selects `place[0]`, and the edits change its resolved state at 1 cell";
+
+#[test]
+fn the_edited_line_of_a_def_placed_in_a_def_a_site_places_ripples_into_none() {
+    let source = "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n  \
+                  slot rail -> @oak_fence\n  slot alt -> @birch_planks\n\n\
+                  def desk size=1x1:\n  fill id=top mat_slot=rail from=0,0,0 to=0,0,0\n\n\
+                  def hut size=7x7:\n  floor mat_slot=floor\n  walls mat_slot=wall height=4\n  \
+                  place use=desk at=3,1,3\n\n\
+                  site v:\n  place id=a use=hut theme=t at=origin\n\n\
+                  edit fill[id=top] set mat_slot=alt\n";
+    assert_eq!(findings(source, &lowered_with(source, &Rules)), []);
+    assert_eq!(without_target(source), []);
+}
+
+#[test]
+fn every_cell_an_edited_line_of_a_def_placed_twice_builds_ripples_into_none() {
+    let source = furnished(
+        "desk size=3x1",
+        "  fill id=top mat_slot=rail from=0,0,0 to=2,0,0",
+        "edit fill[id=top] set mat_slot=alt\n",
+    )
+    .replace("at=3,1,3\n", "at=3,1,3\n  place use=desk at=1,1,1\n");
+    assert_eq!(findings(&source, &lowered_with(&source, &Rules)), []);
+    assert_eq!(without_target(&source), []);
+}
+
+#[test]
+fn a_cell_two_lines_of_a_placed_def_paint_is_held_by_the_later_one() {
+    let source = furnished(
+        "bench size=3x1",
+        "  fill id=a mat_slot=rail from=0,0,0 to=1,0,0\n  \
+         fill id=b mat_slot=rail from=1,0,0 to=1,0,0",
+        "edit fill[id=a] set mat_slot=alt\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    let advice = advice("place[0]");
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::EditRipple,
+            "place use=bench at=3,1,3",
+            PLACE_RIPPLE,
+            vec![
+                &*fence_note("4,1,3", (false, true)),
+                PLACED_DEF_NOTE,
+                &advice
+            ],
+        )]
+    );
+    assert_eq!(without_target(&source), []);
+}
+
+#[test]
+fn a_ripple_through_a_placed_def_counts_its_cells_when_an_edit_widens_the_overhang() {
+    let source = furnished(
+        "bench size=3x1",
+        BENCH,
+        "edit roof[0] set overhang=2\nedit fill[id=b] set from=2,0,0 to=2,0,0\n",
+    )
+    .replace(
+        "height=4\n",
+        "height=4\n  roof kind=flat mat_slot=wall overhang=1\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    let advice = advice("place[0]");
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::EditRipple,
+            "place use=bench at=3,1,3",
+            PLACE_RIPPLE,
+            vec![
+                &*fence_note("3,1,3", (true, false)),
+                BODY_NOTE,
+                PLACED_DEF_NOTE,
+                &advice,
+            ],
+        )]
+    );
+    assert_eq!(without_target(&source), []);
+}
+
+#[test]
+fn a_ripple_through_a_def_placed_under_a_level_notes_the_edit_of_the_def() {
+    let source = furnished(
+        "bench size=3x1",
+        BENCH,
+        "edit fill[id=b] set from=2,0,0 to=2,0,0\n",
+    )
+    .replace("  place use=bench", "  level y=0\n    place use=bench");
+    let out = lowered_with(&source, &Rules);
+    let advice = advice("level[0].place[0]");
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::EditRipple,
+            "place use=bench at=3,1,3",
+            "no edit selects `level[0].place[0]`, and the edits change its resolved state at 1 cell",
+            vec![
+                &*fence_note("3,1,3", (true, false)),
+                PLACED_DEF_NOTE,
+                &advice
+            ],
+        )]
+    );
+    assert_eq!(without_target(&source), []);
+}
+
+#[test]
+fn a_ripple_into_a_member_beside_a_placed_def_notes_the_edit_of_the_def() {
+    let source = furnished(
+        "bench size=3x1",
+        "  fill id=a mat_slot=rail from=0,0,0 to=0,0,0",
+        "edit fill[id=a] set from=1,0,0 to=1,0,0\n",
+    )
+    .replace(
+        "at=3,1,3\n",
+        "at=3,1,3\n  fill id=post mat_slot=rail from=2,1,3 to=2,1,3\n",
+    );
+    let out = lowered_with(&source, &Rules);
+    let advice = advice("fill[0]");
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::EditRipple,
+            "fill id=post mat_slot=rail from=2,1,3 to=2,1,3",
+            "no edit selects `fill[0]`, and the edits change its resolved state at 1 cell",
+            vec![
+                &*fence_note("2,1,3", (true, false)),
+                PLACED_DEF_NOTE,
+                &advice
+            ],
+        )]
+    );
+    assert_eq!(without_target(&source), []);
+}
+
+#[test]
+fn a_member_that_overwrites_a_cell_of_a_placed_def_ripples_when_the_edited_line_moves_beside_it() {
+    let source = "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n  \
+                  slot box -> @chest[facing=south]\n\n\
+                  def bin size=3x1:\n  fill id=b mat_slot=box from=2,0,0 to=2,0,0\n\n\
+                  struct room size=7x7\n  floor mat_slot=floor\n  walls mat_slot=wall height=4\n  \
+                  place use=bin at=3,1,1\n  chest at=inside.back offset=1 y=1\n\n\
+                  edit fill[id=b] set from=1,0,0 to=1,0,0\n";
+    let out = lowered_with(source, &Rules);
+    let advice = advice("chest@inside.back[0]");
+    let expected: Vec<Finding<'_>> = vec![(
+        DiagnosticCode::EditRipple,
+        "chest at=inside.back offset=1 y=1",
+        "no edit selects `chest@inside.back[0]`, and the edits change its resolved state at 1 cell",
+        vec![
+            "first at 5,1,1 of `struct::room`, which holds \
+             `minecraft:chest[facing=south,type=single]` as written and \
+             `minecraft:chest[facing=south,type=left]` with the edits",
+            PLACED_DEF_NOTE,
+            &advice,
+        ],
+    )];
+    assert_eq!(findings(source, &out), expected);
+    assert_eq!(without_target(source), []);
+}
+
+#[test]
+fn a_line_of_a_library_def_is_never_taken_for_the_line_of_the_file_at_its_start() {
+    let leg = furniture::SOURCE
+        .find("fill id=leg")
+        .expect("the library's table has a leg");
+    let head = "theme t:\n  slot floor -> @oak_planks\n  slot wall -> @stone_bricks\n  \
+                slot rail -> @oak_fence\n\n";
+    let room = "struct room size=7x7\n  floor mat_slot=floor\n  walls mat_slot=wall height=4\n  \
+                place use=table at=3,1,3\n  ";
+    // The comment pads the post's line to start where the leg's starts in the library.
+    let pad = leg - head.len() - room.len() - "#\n".len();
+    let source = format!(
+        "{head}#{}\n{room}fill id=post mat_slot=rail from=4,1,3 to=4,1,3\n\n\
+         edit fill[id=post] set from=5,1,3 to=5,1,3\n",
+        " ".repeat(pad),
+    );
+    assert_eq!(source.find("fill id=post"), Some(leg));
+    let out = lowered_with(&source, &Rules);
+    let advice = advice("place[0]");
+    assert_eq!(
+        findings(&source, &out),
+        [(
+            DiagnosticCode::EditRipple,
+            "place use=table at=3,1,3",
+            PLACE_RIPPLE,
+            vec![&*fence_note("3,1,3", (true, false)), BODY_NOTE, &advice],
+        )]
     );
     assert_eq!(without_target(&source), []);
 }

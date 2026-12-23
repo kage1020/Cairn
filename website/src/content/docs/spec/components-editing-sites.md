@@ -301,10 +301,11 @@ another state with the edits than without them, or when it holds a cell in one b
 other. The finding names the first such cell in block-array order, written as a member's `at=` would
 write it ([Lint](/spec/lint/#naming-a-cell)), and the edits that set a key of a member of that body.
 A cell a selected member holds in either build is left out, since what stands there is the edit's
-own doing. A `def` placed in a body is one member of that body, its `place` line, but each cell its
-`fill` lines build counts as held by the `fill` that built it: a cell a selected `fill` of the def
-built is left out of the `place` line's comparison, and an edit that sets a key of a member of that
-def is among the edits the finding names. An edit that changes the box a body builds into moves
+own doing. A `def` placed in a body is one member of that body, its `place` line, and a ripple into
+any cell that line holds is reported on it. In leaving cells out, though, each of those cells counts
+as held by the def's `fill` that painted it last, so a cell a selected `fill` holds in either build
+is left out as one a selected member holds is. An edit that sets a key of a member of that def is
+among the edits a finding in that body names. An edit that changes the box a body builds into moves
 every other member's cells with it, as a roof's `overhang=` widens the box on each side alike, so
 the written build's cells are shifted by half the change in width and in depth before they are
 compared.

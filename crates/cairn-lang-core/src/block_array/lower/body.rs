@@ -73,7 +73,6 @@ pub(super) struct BodyDescriptor<'a> {
 pub(super) struct LoweredBody {
     pub(super) array: BlockArray,
     pub(super) members: Vec<ResolvedMember>,
-    /// The cells each line of a def a `place` member built holds.
     pub(super) placed_lines: PlacedLines,
     pub(super) walls: WallColumn,
     /// The spans of the `door` and `window` members that painted at least one cell.
