@@ -3066,7 +3066,7 @@ fn an_indent_past_sixteen_bits_of_levels_is_refused() {
 }
 
 /// `MAX_INDENT_DEPTH` in `src/scanner.c`: the most levels its stack holds, level 0 among them.
-const MAX_INDENT_DEPTH: usize = 507;
+const MAX_INDENT_DEPTH: usize = 509;
 
 /// A declaration with a body, so the scanner must indent again from level 0 after the deep block.
 const AFTER_THE_DEEP_BLOCK: &str = "struct t size=3x3\n  floor a=1\n";
