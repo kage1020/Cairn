@@ -14,6 +14,7 @@ language spec rather than the compiler, start at the [Specification](/spec/) and
 | Path | Contents |
 |---|---|
 | `Cargo.toml` | Workspace root: shared lints, release profile, MSRV. |
+| `.cargo/config.toml` | The `cargo eval` and `cargo xtask` aliases, and the optimized dependencies of the dev profile. |
 | `rust-toolchain.toml` | The exact Rust version CI runs, with `rustfmt` and `clippy`. |
 | `rustfmt.toml` | Edition 2024, `max_width = 100`. |
 | `crates/` | The Rust workspace (below). |
@@ -109,22 +110,20 @@ CI runs these on Linux, macOS, and Windows, checks the workspace once more at th
 declared MSRV, and builds the API docs on Linux (below). Run them before opening a PR.
 
 ```sh
-cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace --locked
-cargo test --workspace --locked --no-fail-fast
-cargo test --workspace --locked --no-fail-fast -- --ignored
-cargo test -p cairn-lang-core --bench lowering
-cargo test -p cairn-lang-redstone --bench place_and_route
+cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
+cargo test --workspace --locked --no-fail-fast --doc
 ```
 
-`-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the
-walk over every entry of the built-in Bedrock pack. `--no-fail-fast` runs every test target after
-one fails, so one run reports every failing crate. `--workspace` does not select bench targets, so
-the last two run each bench once, as an untimed test.
+`--all-targets` adds the bench targets, which `--workspace` alone does not select, and runs each
+bench once, as an untimed test. It also leaves out the doctests, which the last command runs.
+`-- --include-ignored` adds the tests marked `#[ignore]` as too slow for a plain `cargo test`, such
+as the walk over every entry of the built-in Bedrock pack. `--no-fail-fast` runs every test target
+after one fails, so one run reports every failing crate.
 
-CI's `Lint` job also runs `cargo xtask lint`, which compares files with each other rather than
-testing behaviour: README inventories, spec citations, the diagnostic catalog, the copies of the
+CI's `Lint` job runs `cargo fmt --all -- --check` once, since formatting does not depend on the
+platform. It also runs `cargo xtask lint`, which compares files with each other rather than testing
+behaviour: README inventories, spec citations, the diagnostic catalog, the copies of the
 version, and the lint configuration. `cargo xtask lint --list` names the rules, and each rule's
 module in `xtask/src/rules/` explains why it exists.
 

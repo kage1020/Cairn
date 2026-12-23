@@ -331,11 +331,15 @@ pub enum UnsupportedReason {
     AbsentFromEdition {
         /// The nearest id the edition declares, when close enough to be a plausible typo.
         suggestion: Option<String>,
-        /// The ids this edition declares for the same block, from the registry pack's alias table.
+        /// The ids this edition declares for the same block, from the registry pack's alias table,
+        /// less any in `shared`, which stand for other blocks too.
         aliases: Vec<String>,
         /// The blocks the Bedrock state map pairs with the entry, each as a state literal this
         /// edition declares the id of.
         mapped: Vec<String>,
+        /// The ids the Bedrock state map writes the block as when they stand for other blocks in
+        /// every form of it, as every dyed bed is `bed`; empty when it writes a form apart, or none.
+        shared: Vec<String>,
     },
     /// The block is the other edition's, and this edition has no counterpart for it under any id.
     NoCounterpart {

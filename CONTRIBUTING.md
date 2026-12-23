@@ -31,16 +31,12 @@ Before opening a PR, run what CI runs. CI runs these commands on Linux, macOS, a
 
 ```sh
 export RUSTFLAGS="-D warnings"
-cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace --locked
-cargo test --workspace --locked --no-fail-fast
-cargo test --workspace --locked --no-fail-fast -- --ignored
-cargo test -p cairn-lang-core --bench lowering
-cargo test -p cairn-lang-redstone --bench place_and_route
+cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
+cargo test --workspace --locked --no-fail-fast --doc
 ```
 
-`-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the walk over every entry of the built-in Bedrock pack. `--workspace` does not select bench targets, so the last two run each bench once, as an untimed test. [Changing the release profile](#changing-the-release-profile) explains what they check.
+`--all-targets` adds the bench targets, which `--workspace` alone does not select, and runs each bench once, as an untimed test; [Changing the release profile](#changing-the-release-profile) explains what they check. It also leaves out the doctests, which the last command runs. `-- --include-ignored` adds the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the walk over every entry of the built-in Bedrock pack.
 
 CI also builds the API docs twice on Linux, with rustdoc's warnings fatal, because clippy does not see a doc link to a private item or to a path that no longer resolves. The first run covers the public surface, and it is the only one that flags a public doc linking to a private item. The second also covers the docs only a contributor reads:
 
@@ -49,7 +45,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-featur
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features --document-private-items
 ```
 
-CI's `Lint` job checks files against each other rather than testing behaviour: README inventories against the code, spec citations against the spec, the diagnostic catalog against `DiagnosticCode`, and every copy of the version against the workspace manifest. A finding names the file and line. Each rule's module in `xtask/src/rules/` explains why the rule exists:
+CI's `Lint` job runs `cargo fmt --all -- --check`, once, since formatting does not depend on the platform. It also checks files against each other rather than testing behaviour: README inventories against the code, spec citations against the spec, the diagnostic catalog against `DiagnosticCode`, and every copy of the version against the workspace manifest. A finding names the file and line. Each rule's module in `xtask/src/rules/` explains why the rule exists:
 
 ```sh
 cargo xtask lint            # every rule
@@ -243,7 +239,7 @@ Name the two benches: without `--bench`, `cargo bench` also runs each library's 
 
 Weigh a size change on the gzipped binaries, since the release archives are `.tar.gz` and `.zip`. Put the numbers in the commit message, not the profile comment, where they would go stale on the next dependency bump.
 
-CI times neither bench. A timing gate on shared runners would be noise, and a profile change is a decision made once, not a surface to watch for regressions. What CI does run is each bench once as an untimed test: `cargo test -p cairn-lang-core --bench lowering` and `cargo test -p cairn-lang-redstone --bench place_and_route`.
+CI times neither bench. A timing gate on shared runners would be noise, and a profile change is a decision made once, not a surface to watch for regressions. What CI does run is each bench once as an untimed test, which `--all-targets` has `cargo test` do. To run one that way alone: `cargo test -p cairn-lang-core --bench lowering` or `cargo test -p cairn-lang-redstone --bench place_and_route`.
 
 Before it times anything, each bench checks that its generated source does the work it was built for. `lowering` checks that every placement and walkway comes out of block-array lowering; `place_and_route` checks that every scope comes through every pass with one placed cell per gate. A generator that stopped reaching the passes therefore fails in CI instead of quietly timing less work.
 

@@ -1756,6 +1756,88 @@ fn a_block_table_without_states_leaves_a_declared_blocks_state_unrecorded() {
     );
 }
 
+/// A Bedrock pack whose state map writes `stone_bricks` as `stonebrick[stone_brick_type=default]`
+/// and each of `mossy` as `stonebrick[stone_brick_type=mossy]`.
+fn stonebrick_pack(mossy: &[&str]) -> RegistryPack {
+    let family = |java: &str, kind: &str| {
+        format!(
+            r#"{{
+            "mc_versions": ["1.21.50", "1.21.60"], "ids": ["stonebrick={java}"],
+            "java": {{}}, "defaults": {{}},
+            "states": {{ "stone_brick_type": {{ "value": "{kind}" }} }}
+        }}"#
+        )
+    };
+    let families: Vec<String> = std::iter::once(family("stone_bricks", "default"))
+        .chain(mossy.iter().map(|java| family(java, "mossy")))
+        .collect();
+    bedrock_dir(|dir| {
+        write_full_pack(
+            dir,
+            &bedrock_manifest(BOTH_STATE_FILES),
+            r#"{
+            "schema_version": 3,
+            "latest": "1.21.60",
+            "versions": [
+                { "mc_version": "1.21.50", "data_version": 18166272, "block_version": 18166272 },
+                { "mc_version": "1.21.60", "data_version": 18168832, "block_version": 18168832 }
+            ]
+        }"#,
+            &one_material(r#"{ "token": "a.b", "block": "stone_bricks" }"#),
+            r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.21.50", "blocks": {
+                "stonebrick": { "stone_brick_type": ["default", "mossy"] }
+            } },
+            "diffs": [{ "mc_version": "1.21.60", "inherits": "1.21.50" }]
+        }"#,
+        );
+        let states = format!(
+            r#"{{ "schema_version": 1, "namespace": "minecraft", "families": [{}] }}"#,
+            families.join(",")
+        );
+        std::fs::write(dir.join("states.json"), states).expect("write states");
+        std::fs::write(dir.join("sensitivity.json"), NO_SENSITIVITY).expect("write sensitivity");
+    })
+    .expect("pack")
+}
+
+#[test]
+fn a_native_state_picks_only_the_blocks_whose_canonical_token_the_version_writes() {
+    let mossy = BlockState {
+        id: "minecraft:stonebrick".to_owned(),
+        properties: [("stone_brick_type".to_owned(), "mossy".to_owned())]
+            .into_iter()
+            .collect(),
+    };
+    let native_at = |pack: &RegistryPack, version: Option<&str>| {
+        let StateDomain::Checked(faults) = pack.view(Some("1.21.60")).state_domain(&mossy) else {
+            panic!("`stonebrick` is checked at 1.21.60");
+        };
+        pack.view(version).native_state(&mossy, &faults)
+    };
+    let native = |pack: &RegistryPack| native_at(pack, Some("1.21.60"));
+    let answer = |pair: NativePair, blocks: &[&str]| NativeState {
+        pairs: vec![("stone_brick_type".to_owned(), pair)],
+        blocks: blocks.iter().map(|block| (*block).to_owned()).collect(),
+    };
+    assert_eq!(
+        native(&stonebrick_pack(&["mossy_stone_bricks"])),
+        Some(answer(NativePair::Picks, &["minecraft:mossy_stone_bricks"])),
+    );
+    assert_eq!(
+        native(&stonebrick_pack(&["mossy_stone_bricks", "moss_bricks"])),
+        Some(answer(NativePair::Unpicked, &[])),
+        "two Java blocks written as one form are each written as the other",
+    );
+    assert_eq!(
+        native_at(&stonebrick_pack(&["mossy_stone_bricks"]), None),
+        None,
+        "with no version pinned no block table gives `stonebrick` a state",
+    );
+}
+
 /// A Java pack at `good_data_versions` whose `oak_slab` takes `type`, with `connections` as its
 /// connection tables.
 fn connections_pack(connections: &str) -> Result<RegistryPack, RegistryError> {

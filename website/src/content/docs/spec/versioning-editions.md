@@ -110,12 +110,17 @@ The first and last carried version that declares an ID follow from that chain ra
 written beside it: `pale_oak_planks` is Java's from 1.21.4 on, and `chain` Java's until 1.21.4. A
 version between the two may still lack the ID, when one diff removes it and a later one adds it
 back. Java values are strings, as the game's reports give them; Bedrock's are booleans, integers and
-strings, as its block palette types them. A `materials` entry maps a token to one block ID, and its
-`overrides` name the versions that spell it differently, as Bedrock's does for 1.21.0:
+strings, as its block palette types them. A `materials` entry maps a token to one block ID, which
+a pinned version reads as it reads a canonical token's ([Materials and Themes
+§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), so a rename or a block the
+version writes under another ID needs no row. Its `overrides` name the versions that build another
+block instead, such as a version that lacks the entry's block. The built-in packs carry none; a
+pack could write:
 
 ```json
-{ "token": "floor.stone.smooth", "block": "stone_bricks",
-  "overrides": [{ "mc_version": "1.21.0", "block": "stonebrick" }] }
+{ "token": "wood.pale", "block": "pale_oak_planks",
+  "overrides": [{ "mc_version": "1.20.4", "block": "birch_planks" },
+                { "mc_version": "1.21", "block": "birch_planks" }] }
 ```
 
 An entry whose block the edition spells for several Java blocks also names, as `canonical`, the
@@ -397,6 +402,31 @@ part's, one a registry pack material, a selector binding or a `place`d def's mem
 default a member is built from in place of a refused binding, and a block lowering derives from the
 one the binding names, such as a hanging sign's wall sign.
 
+A Bedrock version's own block table gives an ID states of its own, which are not the canonical
+vocabulary: `stone_brick_type` on 1.21.0's `stonebrick`, `sand_type` on its `sand`. A literal naming
+one, on a raw block or on a token the version writes under that ID, is outside the block's states,
+and its finding says the key is the target's own name for a state of the block while a literal
+names canonical states, which the state map writes as the target's. Dropping the pair can build
+another block, so what the finding offers turns on it:
+
+- A value the table does not give the key is answered with the values it gives and the nearest of
+  them, and the fix corrects the value: `stone_brick_type=mosy` is told `mossy`. A byte state's
+  value is spelled `true` or `1`, `false` or `0`.
+- A pair the state map writes the block with from the literal's canonical states alone is removed,
+  since it changes nothing: `sand[sand_type=normal]` is `sand`.
+- A key each Java block the map writes under the ID holds at one value says which block it is. Its
+  pair names the Java blocks the map writes, in every form, as the ID carrying that pair, and whose
+  canonical token the target writes: `stonebrick[stone_brick_type=mossy]` names
+  `@mossy_stone_bricks`, and `anvil[damage=very_damaged]` names `@damaged_anvil`. On a raw block
+  the fix binds that token to a theme slot; on a token it writes that token in its place. Several
+  such pairs in one literal name only the blocks that carry them all:
+  `coral_fan_hang[coral_hang_type_bit=true,dead_bit=true]` names `@dead_brain_coral_wall_fan`
+  alone.
+- Any other pair is removed. A key some Java block holds at several values says how the block
+  stands, not which it is, as a button's `facing_direction` or a cauldron's `fill_level` does, and
+  is written from the block's canonical states; a pair no Java block is written with, such as
+  `stone_brick_type=smooth`, has no token to name.
+
 A literal on a block the pinned target's pack records no states for is written as given, with
 `W_STATE_LITERAL_UNCHECKED` ([Lint](/spec/lint/)) so that it is said rather than silent. Both
 built-in packs record every block's states, so only an external pack can leave one unrecorded.
@@ -412,9 +442,11 @@ component, folded with the `inherits + diffs` rule of [§10.3](#103-backend--dat
 The ID checked is the one the build writes. A canonical token the pinned target does not declare is
 first read through the target's meaning, alias and state-map tables ([Materials and Themes
 §7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), so `@chain` on Java 26.3 is
-checked, and written, as `iron_chain`, and only a token none of them answers is unknown. A raw
-block's ID is checked as written, and an abstract token's as its catalog entry maps it for the
-target.
+checked, and written, as `iron_chain`, and only a token none of them answers is unknown. The block
+an abstract token's catalog entry maps for the target, and the block a member is built from when
+no `mat_slot=` binds one, are read through the same tables first, so `@floor.stone.smooth`, whose
+entry maps `stone_bricks`, is written at Bedrock 1.21.0 as `@stone_bricks` is. A raw block's ID is
+checked as written.
 
 The check therefore runs where a version is pinned and nowhere else: on `cairn compile --target`, on
 `cairn check --edition E --target V`, which pins the same pair to run the same pass without writing
@@ -450,7 +482,20 @@ written rather than refused; the rest, such as another edition's spelling or a s
 succeeds, are answered from the Bedrock state map or the registry pack's `aliases` component
 instead, and only where one of them pairs the ID with a block; where neither does, and no other
 target of the edition writes the ID, the message says it has no candidate rather than offering the
-nearest unrelated block.
+nearest unrelated block. A Java block the state map writes, in every form of it, only as a block it
+writes another Java block's form as too, as every dyed bed is `bed` ([Materials and Themes
+§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)), has no ID of its own there
+to name: the message says which block it is written as, and names each material token whose catalog
+entry stands for it and builds an ID the target declares, `@bed.black` for `black_bed`, or says that
+none does. Only a `bed` member writes the block entity that tells one dyed bed from another, so the
+message says a `bed` member builds the block from that token. Where a slot bound the ID it asks for
+the token in its place; on a `raw_block` or `raw_fill`, which takes no token, it says the raw line
+cannot build the block; and where the pack chose the ID, it asks no fix of the source. An `aliases`
+spelling that is one of the blocks it is written as names no one block, and is no answer: every
+floor head on Bedrock 1.21.0 is `skull` in its alias row as in the state map, and is answered as
+written as `skull`, never with `skull` as its spelling, which would build a head of no kind. A state
+map pairing of the block's own, or an alias of its own, still answers first, and a target that
+writes the ID is named after this answer as after any other.
 
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
 across one edition's own range, including the several IDs one old spelling split into.
@@ -525,9 +570,11 @@ What the key cannot express is a spelling both editions declare meaning differen
 `snow` is Java's `snow_block` while Java's `snow` is Bedrock's `snow_layer`. Such a pair gets no
 row, and the typo search still runs behind it.
 
-The same per-version scoping applies to a pack's own material mappings. An entry may carry
-`overrides` naming the versions that spell it differently, which is what lets one
-`@floor.stone.smooth` resolve across a range containing a rename.
+The same per-version scoping applies to a pack's own material mappings. The block an entry maps is
+read through the pinned version's alias and state-map tables as a canonical token's is, which is
+what lets one `@floor.stone.smooth` resolve across a range containing a rename: Bedrock 1.21.0
+writes its `stone_bricks` as `stonebrick[stone_brick_type=default]`, as it writes `@stone_bricks`.
+An entry's `overrides` name the versions that build another block instead.
 
 The first target that writes an ID is where the build's **inferred range** starts, unless another ID
 it paints starts later ([§10.5](#the-inferred-range-row)). That lower edge is the minimum version
@@ -995,12 +1042,12 @@ Those are the `since` and `until` the `E_UNKNOWN_ID` at that pin carries
 ([§10.4](#which-registry-an-unknown-id-is-unknown-to)). The range is their intersection: the latest
 start and the earliest end. The IDs counted are the ones the pinned lowering checks against the
 version's table, as that pin spells them: a member's block, a raw block and a walkway's `path=`,
-whether the author wrote the ID or the pack's materials catalog chose it. A canonical token a pin
-writes under another spelling is counted as that spelling
+whether the author wrote the ID or the pack's materials catalog chose it. A token a pin writes
+under another spelling, canonical or a catalog token's block, is counted as that spelling
 ([§10.4](#which-registry-an-unknown-id-is-unknown-to)), so `@chain`, which Java 26.3 writes as
-`iron_chain`, bounds nothing, and a catalog token the pack respells for one version with an
-`overrides` row is declared at both pins and bounds nothing either. A circuit's components are not
-checked against the table and do not count. Each pin resolves the edition's theme variants, so the
+`iron_chain`, bounds nothing, nor does `@floor.stone.smooth` at Bedrock 1.21.0; a block an
+`overrides` row picks is counted at the version it names. A circuit's components are not checked
+against the table and do not count. Each pin resolves the edition's theme variants, so the
 two editions can paint different IDs for one slot.
 
 An edge no ID sets is open: `0.0` below, as the `registry compatibility` row writes it, and `latest`
@@ -1065,17 +1112,19 @@ declares: the Bedrock state map where it pairs the ID with a block, so an entry 
 under another ID is reported as that ID with its states (`unlit_redstone_torch` on Java is
 `redstone_torch[lit=false]` or `redstone_wall_torch[lit=false]`), else the `aliases` component where
 it has a row, so an entry this edition has under another name is reported as that name rather than
-as a dead end, and a `did you mean` where neither has one. They are alternatives, not a sequence: a
-pairing or a row is the pack's word about which block this is, and printing a distance guess beside
-it would ask the reader to choose between them. An entry the edition's `absent` component lists is
-answered with that row's reason instead, and none of them runs: the block is the other edition's, so
-the repair is a block this edition has or a build for the other
+as a dead end, else the block the map writes it as together with other blocks, where it writes no
+form of it apart, so `red_bed` on Bedrock is reported as written as `bed`, without the tokens the
+pinned answer names, and a `did you mean` where none of them has one. They are alternatives, not a
+sequence: a pairing or a row is the pack's word about which block this is, and printing a distance
+guess beside it would ask the reader to choose between them. An entry the edition's `absent`
+component lists is answered with that row's reason instead, and none of them runs: the block is the
+other edition's, so the repair is a block this edition has or a build for the other
 ([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is `no_counterpart`, with the
 sentence as `detail`. The map and the `aliases` component are asked of the edition here too: a block
 or spelling *some* supported version declares is an answer, where a pinned build would keep only its
 own version's, and on Bedrock the answer is the newest version's whose map has one. `--format json`
 carries them as `edition_portability[].unsupported_entries`, one element per unit of the count, in
-palette order, the state map's answers as `mapped` beside `aliases` and `suggestion`.
+palette order, the state map's answers as `mapped` and `shared` beside `aliases` and `suggestion`.
 
 Both questions are asked of the *edition* rather than of a version, because this row reports across
 a whole compatible range. An ID valid for only part of that range is therefore not `unsupported`, as
@@ -1184,9 +1233,10 @@ note: shop.crn:3:16: `minecraft:oak_sign` is written `minecraft:standing_sign` a
 
 The ID is the one the structure file names, so a token Bedrock writes back under its own ID is not
 listed: `@cauldron[fluid=water]` is Bedrock's `cauldron`, with the water in a state. A raw block
-names the ID it writes, and a catalog token the block its entry maps, so neither is listed. A
-version below a floor is not weighed, since no build writes it, and nor is a version that refuses
-the token's states, as `@oak_sign[rotation=99]` is refused by every Bedrock version.
+names the ID it writes, and a catalog token is the pack's choice rather than the author's, so
+neither is listed. A version below a floor is not weighed, since no build writes it, and nor is a
+version that refuses the token's states, as `@oak_sign[rotation=99]` is refused by every Bedrock
+version.
 
 A lockfile records no spelling: the target and the pack hash it records
 ([§10.6](#106-provenance-and-lock)) fix every such choice, and this row reads them back for each
