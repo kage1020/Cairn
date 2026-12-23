@@ -651,12 +651,13 @@ Other rules:
   hand-written raw member does. A lift keeps the mark on what it leaves raw, so the residue stays
   explicit.
 - Litematica's regions are kept as provenance rather than flattened. Each that holds a block other
-  than `minecraft:air` is a struct of its own, named after the region, with its name and its minimum
-  corner in the schematic in a comment above it. A region does not read back as a `site` placement:
-  a `place` row sets a body beside another, not at a corner a schematic gives it ([Components,
-  Editing, and Multi-building §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and
-  two regions may overlap. `cairn diff-blocks` lays them at those corners to compare them with a
-  lift that builds one body ([§12.2.1](#1221-diffing-a-lift)).
+  than `minecraft:air` and `minecraft:structure_void` is a struct of its own, named after the
+  region, with its name and its minimum corner in the schematic in a comment above it. A region does
+  not read back as a `site` placement: a `place` row sets a body beside another, not at a corner a
+  schematic gives it ([Components, Editing, and Multi-building
+  §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and two regions may overlap.
+  `cairn diff-blocks` lays them at those corners to compare them with a lift that builds one body
+  ([§12.2.1](#1221-diffing-a-lift)).
 - For entity-bearing schematics, do not mark success on block IoU alone. Keep a separate entity
   metric and extract only first-class entities ([Entities](/spec/entities/)).
 - Huge schematics, wider or deeper than 48 blocks or whole villages, do not fit in an LLM's context
