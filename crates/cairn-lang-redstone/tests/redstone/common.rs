@@ -128,6 +128,10 @@ struct pass size=40x6
   circuit region=floor void=3
 ";
 
+/// A floor-row cell of the theme's `chest` slot over the wire [`unread_over_a_circuit`] lays, with
+/// its logic and `void=`.
+pub const UNREAD_FILL: (&str, &str, u32) = ("fill mat_slot=chest from=4,0,1 to=4,0,1", "sig.b", 4);
+
 /// Floor-row blocks that power the block under them whole and that nothing reads, each with the
 /// logic and the `void=` of the circuit [`unread_over_a_circuit`] would lay under it: a wire, a
 /// riser's dust or a cell's.
@@ -142,7 +146,7 @@ pub const UNREAD_POWERING: [(&str, &str, u32); 5] = [
         "sig.b",
         4,
     ),
-    ("fill mat_slot=chest from=4,0,1 to=4,0,1", "sig.b", 4),
+    UNREAD_FILL,
     (
         "pressure_plate id=sa at=inside.back offset=5 y=0",
         "sig.b",
@@ -155,11 +159,11 @@ pub const UNREAD_POWERING: [(&str, &str, u32); 5] = [
     ),
 ];
 
-/// A plate's signal run through `logic` to a lamp, with `unread`'s floor-row cell over the
-/// circuit.
-pub fn unread_over_a_circuit((unread, logic, void): (&str, &str, u32)) -> String {
+/// The plate `sb`'s signal run through `logic` to a lamp, with `unread`'s floor-row cell over the
+/// circuit and the theme's `chest` slot laying `@{chest}`.
+pub fn unread_over_a_circuit(chest: &str, (unread, logic, void): (&str, &str, u32)) -> String {
     format!(
-        "theme t:\n  slot wall -> @cobblestone\n  slot chest -> @trapped_chest\n\
+        "theme t:\n  slot wall -> @cobblestone\n  slot chest -> @{chest}\n\
          struct s size=16x14\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
          roof kind=flat mat_slot=wall overhang=1\n  \
          {unread}\n  \
@@ -246,7 +250,21 @@ impl TargetRegistry for Named {
 
 /// `intent` built for `edition` against [`Named`].
 pub fn built(intent: &IntentModule, edition: Edition) -> BlockArrayIr {
-    lower_to_block_array(intent, &resolve(intent, Some(edition)), Some(&Named))
+    built_against(intent, edition, &Named)
+}
+
+/// `intent` built for `edition` against `target`.
+pub fn built_against(
+    intent: &IntentModule,
+    edition: Edition,
+    target: &dyn TargetRegistry,
+) -> BlockArrayIr {
+    lower_to_block_array(intent, &resolve(intent, Some(edition)), Some(target))
+}
+
+/// A coordinate of a fixture's small array, as a layout's voxels hold it.
+pub fn coord(value: u32) -> i32 {
+    i32::try_from(value).expect("small")
 }
 
 /// The placement pass over `source`, its findings kept.

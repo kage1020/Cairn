@@ -1676,6 +1676,68 @@ fn a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor() {
     }
 }
 
+/// A lamp in a corner whose riser could turn only two ways the reservation holds, with a trapped
+/// chest on the floor row over where each of those would run its dust, and `beside` after them.
+fn riser_under_trapped_chests(beside: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot chest -> @trapped_chest\n\
+         struct s size=16x14\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  \
+         {WEST_CHEST}\n  {SOUTH_CHEST}\n{beside}  \
+         pressure_plate id=sb at=inside.left offset=11 y=0 -> sig.b\n  \
+         lamp id=o at=inside.back offset=2 y=0 lit_by=sig.b\n  \
+         circuit region=floor void=4\n"
+    )
+}
+
+const WEST_CHEST: &str = "fill mat_slot=chest from=10,0,1 to=10,0,1";
+
+const SOUTH_CHEST: &str = "fill mat_slot=chest from=13,0,4 to=13,0,4";
+
+/// A riser no turn of which keeps its dust from under a floor-row block that powers the block
+/// under it whole is refused, naming each such block under a turn that otherwise keeps room. With
+/// a lever beside the lamp, the turn whose upper block would stand under the lever keeps no room.
+#[test]
+fn a_riser_whose_every_turn_runs_dust_under_a_powered_circuit_block_names_what_powers_it() {
+    let lever = "  lever id=l at=inside.back offset=3 y=0\n";
+    let note = "the `minecraft:trapped_chest` this lays on the floor row powers the circuit block \
+                under it whole, and dust under that block would read it";
+    for (beside, noted) in [
+        ("", vec![WEST_CHEST, SOUTH_CHEST]),
+        (lever, vec![SOUTH_CHEST]),
+    ] {
+        let source = riser_under_trapped_chests(beside);
+        let notes: Vec<_> = noted
+            .into_iter()
+            .map(|line| (Some(line), note.to_owned()))
+            .chain([(
+                None,
+                "Fix: move the component away from the struct's edge, from the other components \
+                 beside it and from the floor-row blocks noted, or move those blocks"
+                    .to_owned(),
+            )])
+            .collect();
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let out = placement_of(&source, edition);
+            assert!(out.scoped.scopes.is_empty(), "{edition:?}");
+            assert_eq!(
+                findings(&source, &out.diagnostics),
+                [(
+                    "E_ROUTE_CONGESTION",
+                    "lamp id=o at=inside.back offset=2 y=0 lit_by=sig.b",
+                    "struct=s: the layers under this component have no room for the torches that \
+                     carry its signal up to it: each way of laying them leaves the reservation, \
+                     meets another component's or runs dust under the circuit block that a \
+                     floor-row block powers whole"
+                        .to_owned(),
+                    notes.clone(),
+                )],
+                "{edition:?} {beside:?}",
+            );
+        }
+    }
+}
+
 /// One `circuit` line that reserves nothing where it stands, and the finding the pass makes of it.
 struct RejectedLine {
     /// `size=` header of the scope, or empty for none.

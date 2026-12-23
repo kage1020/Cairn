@@ -1,5 +1,6 @@
 //! The blocks that power moves and the blocks that give power, by their canonical tokens' ids and
-//! the ids Bedrock writes in their place (`spec/redstone` "Place-and-route").
+//! the ids Bedrock writes in their place, and the floor-row blocks that power the block under them
+//! whole, by their ids and states (`spec/redstone` "Place-and-route").
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::BlockState;
@@ -100,13 +101,13 @@ fn bedrock(name: &str) -> Option<Powered> {
     }
 }
 
-/// Whether the block `state` of the floor row powers the block under it whole, its ids the same on
-/// either edition.
+/// Whether the block `state` of the floor row powers the block under it whole, matching the ids
+/// either edition spells it with.
 pub(super) fn powers_under(state: &BlockState) -> bool {
     let Some(name) = state.id.strip_prefix("minecraft:") else {
         return false;
     };
-    // An unwritten property is the game's default state, which the writers fill in.
+    // An unwritten property holds the block's default value.
     let property = |key: &str, unwritten: &'static str| {
         state.properties.get(key).map_or(unwritten, String::as_str)
     };

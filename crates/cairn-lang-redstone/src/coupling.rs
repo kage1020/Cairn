@@ -1,9 +1,10 @@
 //! `spec/redstone` "Place-and-route": where each sensor's signal enters the circuit under the base
-//! plane, where each actuator's leaves it, and which columns the top layer may wire under.
+//! plane, where each actuator's leaves it, which columns the top layer may wire under, and which
+//! the layer under the top one may.
 
 mod powered;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
@@ -97,7 +98,7 @@ impl Painter {
 enum Overhead {
     #[default]
     Air,
-    /// A block that gives the block under it no power.
+    /// A block that does not power the block under it whole.
     Block,
     /// A block that powers the block under it whole.
     Powering,
@@ -130,12 +131,23 @@ impl Column {
     }
 }
 
+/// A base-plane block that powers the block under it whole, as a refusal names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PoweringBlock {
+    /// The block, as a message writes it.
+    pub(crate) named: String,
+    /// The line of the member that lays it.
+    pub(crate) span: Span,
+}
+
 /// The base plane over a reservation, column by column.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Surface {
     pub(crate) width: u32,
     pub(crate) depth: u32,
     columns: Vec<Column>,
+    /// The block of each column whose base-plane cell powers the block under it whole.
+    powering: HashMap<(i32, i32), PoweringBlock>,
 }
 
 impl Surface {
@@ -148,13 +160,18 @@ impl Surface {
     }
 
     /// Whether the base-plane cell at `(x, z)` powers dust under it in the layer under the top one,
-    /// through the top layer's block between them, unless it is the dust of the pad whose sensor
-    /// stands in column `own`.
+    /// through the top layer's block between them, unless `(x, z)` is `own`, the column of the
+    /// sensor of the pad the dust belongs to.
     pub(crate) fn powers_dust_under(&self, x: i32, z: i32, own: Option<(i32, i32)>) -> bool {
         own != Some((x, z))
             && self
                 .column(x, z)
                 .is_some_and(|column| column.overhead == Overhead::Powering)
+    }
+
+    /// The block at `(x, z)` of the base plane, if it powers the block under it whole.
+    pub(crate) fn powering(&self, x: i32, z: i32) -> Option<&PoweringBlock> {
+        self.powering.get(&(x, z))
     }
 }
 
@@ -469,17 +486,37 @@ fn surface(
     painted: &HashMap<Cell, Paint<'_>>,
 ) -> Surface {
     let (width, depth) = (array.dims.x, array.dims.z);
-    let plates: HashSet<Cell> = resolved
+    let plates: HashMap<Cell, &Span> = resolved
         .iter()
         .filter(|member| member.role == "pressure_plate")
-        .flat_map(|member| member.resolved_state.iter().flat_map(ResolvedBlock::cells))
+        .flat_map(|member| {
+            (member.resolved_state.iter())
+                .flat_map(ResolvedBlock::cells)
+                .map(|cell| (cell, &member.span))
+        })
         .collect();
     let mut columns = Vec::new();
+    let mut powering = HashMap::new();
     for z in 0..depth {
         for x in 0..width {
-            let overhead = match state_at(array, (x, 0, z)) {
+            let cell = (x, 0, z);
+            let overhead = match state_at(array, cell) {
                 None => Overhead::Air,
-                Some(state) if powers_under(state) || plates.contains(&(x, 0, z)) => {
+                Some(state) if powers_under(state) || plates.contains_key(&cell) => {
+                    let named = if powers_under(state) {
+                        format!("`{}`", block_named(state))
+                    } else {
+                        "pressure plate".to_owned()
+                    };
+                    let span =
+                        laid_by(resolved, state, cell).or_else(|| plates.get(&cell).copied());
+                    if let Some(span) = span {
+                        let block = PoweringBlock {
+                            named,
+                            span: span.clone(),
+                        };
+                        powering.insert((coord(x), coord(z)), block);
+                    }
                     Overhead::Powering
                 }
                 Some(_) => Overhead::Block,
@@ -519,6 +556,7 @@ fn surface(
         width,
         depth,
         columns,
+        powering,
     }
 }
 
