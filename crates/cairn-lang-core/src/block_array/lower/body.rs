@@ -24,7 +24,7 @@ use crate::block_array::{
 use super::bed::split_beds;
 use super::canvas::{Canvas, Overflow, Pruned, ScopePalette, prune_unreferenced};
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
-use super::connections::{derive_connections, keys_by_slot};
+use super::connections::derive_connections;
 use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
 use super::diag::{VoxelSource, diag_no_theme_bound_generic};
 use super::door::{doors_holding, hang_doors};
@@ -38,7 +38,6 @@ use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
-use super::waterlogged::keep_dry;
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -589,9 +588,7 @@ fn paint_phases(
         }
     }
     let derived = ctx.registry.map_or_else(Vec::new, |registry| {
-        let painted = derive_connections(&mut canvas, palette, registry, &keeps_state);
-        keep_dry(registry, palette, &mut canvas);
-        keys_by_slot(&canvas, painted)
+        derive_connections(&mut canvas, palette, registry, &keeps_state)
     });
     let all = doors_holding(&openings.hung, 1, &canvas);
     let later = all

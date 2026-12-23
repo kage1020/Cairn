@@ -1,7 +1,7 @@
 //! Lowering a body of connecting blocks holds no more memory per cell, beyond what it returns, than
 //! a body of stone. One test in its own binary, because the allocation counter is process-wide.
 
-use cairn_lang_core::block_array::lower_to_block_array;
+use cairn_lang_core::block_array::{BlockArrayIr, lower_to_block_array};
 use cairn_lang_core::{Edition, lower, parse, resolve};
 use cairn_lang_formats::registry::builtin_pack;
 use peak_alloc::PeakAlloc;
@@ -13,7 +13,8 @@ static ALLOCATOR: PeakAlloc = PeakAlloc;
 /// The side of the body's square footprint, which a taller body keeps.
 const SIDE: u32 = 16;
 
-/// A body of `block` `height` rows tall, its walls and every cell inside them filled.
+/// A body of `block` `height + 1` rows tall: walls `height` rows tall, and every cell from the
+/// second row to row `height` filled.
 fn body(block: &str, height: u32) -> String {
     let top = SIDE - 1;
     format!(
@@ -23,8 +24,8 @@ fn body(block: &str, height: u32) -> String {
 }
 
 /// The most bytes lowering `source` for `edition` at the latest version the pack maps holds live
-/// at once beyond what it returns.
-fn working_peak(source: &str, edition: Edition) -> usize {
+/// at once beyond what it returns, and what it returns.
+fn working_peak(source: &str, edition: Edition) -> (usize, BlockArrayIr) {
     let module = parse(source).expect("the body parses");
     let intent = lower(&module);
     let resolution = resolve(&intent, Some(edition));
@@ -35,8 +36,16 @@ fn working_peak(source: &str, edition: Edition) -> usize {
     let ir = lower_to_block_array(&intent, &resolution, Some(&registry));
     let returned = ALLOCATOR.current_usage() - before;
     let peak = ALLOCATOR.peak_usage() - before;
-    assert_eq!(ir.structures.len(), 1, "{:?}", ir.diagnostics);
-    peak - returned
+    assert_eq!(ir.diagnostics, []);
+    assert_eq!(ir.structures.len(), 1);
+    (peak - returned, ir)
+}
+
+/// Whether the lowering derived a connection state for any block of `ir`.
+fn derived_any(ir: &BlockArrayIr) -> bool {
+    ir.structures
+        .values()
+        .any(|array| array.derived.iter().any(|keys| !keys.is_empty()))
 }
 
 /// Headroom between two bodies' growth, under a byte per cell the taller body adds.
@@ -47,13 +56,19 @@ fn lowering_connecting_blocks_holds_no_more_memory_per_cell_than_stone() {
     let (short, tall) = (8, 128);
     let grown = (SIDE * SIDE * (tall - short)) as usize;
     for edition in [Edition::Java, Edition::Bedrock] {
+        // Each body's growth, and whether both lowerings derived a connection state.
         let growth = |block: &str| {
-            let short_peak = working_peak(&body(block, short), edition);
-            let tall_peak = working_peak(&body(block, tall), edition);
-            tall_peak.saturating_sub(short_peak)
+            let (short_peak, short_ir) = working_peak(&body(block, short), edition);
+            let (tall_peak, tall_ir) = working_peak(&body(block, tall), edition);
+            let derived = derived_any(&short_ir) && derived_any(&tall_ir);
+            (tall_peak.saturating_sub(short_peak), derived)
         };
         // Control: the grid itself grows, or the harness cannot see a per-cell allocation.
-        let stone = growth("stone");
+        let (stone, stone_derived) = growth("stone");
+        assert!(
+            !stone_derived,
+            "{edition:?} stone derives no connection state"
+        );
         assert!(
             stone > grown,
             "{edition:?} stone: the working peak grew {stone} bytes for {grown} more cells, so the \
@@ -69,7 +84,11 @@ fn lowering_connecting_blocks_holds_no_more_memory_per_cell_than_stone() {
             "chest[facing=east]",
             "redstone_wire",
         ] {
-            let connecting = growth(block);
+            let (connecting, derived) = growth(block);
+            assert!(
+                derived,
+                "{edition:?} {block}: the lowering derived no connection state"
+            );
             assert!(
                 connecting <= stone + SLACK,
                 "{edition:?} {block}: the working peak grew {connecting} bytes for {grown} more \

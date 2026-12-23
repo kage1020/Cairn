@@ -19,8 +19,7 @@ pub(super) struct Pruned {
     pub(super) voxels: Vec<PaletteIndex>,
     /// Per slot before the prune, the slot it was renumbered to, or `None` for one dropped.
     pub(super) kept: Vec<Option<PaletteIndex>>,
-    /// The slots no write ever named, which only a generator bug leaves, kept for the caller to
-    /// check.
+    /// The slots no write ever named, which only a generator bug leaves, for the caller to check.
     pub(super) never_painted: Vec<usize>,
 }
 
@@ -336,7 +335,8 @@ impl Canvas {
         self.dims
     }
 
-    /// Per palette slot, how many cells hold it, an unwritten cell holding air.
+    /// Per palette slot up to the highest any cell holds, how many cells hold it, an unwritten cell
+    /// holding air.
     pub(super) fn cells_per_slot(&self) -> Vec<usize> {
         let mut held = Vec::new();
         for slot in &self.voxels {
