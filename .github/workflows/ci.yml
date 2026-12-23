@@ -24,6 +24,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Windows keeps TEMP on C:, which is slower than D:, the drive of the workspace and the
+      # runner's temporary folder. The tests and the linker write thousands of temporary files.
+      - name: Move temporary files to the workspace's drive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: Install Rust toolchain
         run: rustup show
 
