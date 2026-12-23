@@ -19,6 +19,37 @@ fn a_change_of_marker_starts_a_new_block() {
 }
 
 #[test]
+fn a_doc_runs_on_over_what_rustdoc_joins_it_across() {
+    for between in [
+        "",
+        "#[inline]",
+        "// why",
+        "#[expect(\n    dead_code,\n    reason = \"a\"\n)]",
+    ] {
+        let source = format!("/// a\n/// b\n/// c\n{between}\n/// d\n/// e\nfn f() {{}}\n");
+        assert_eq!(
+            problems(&source),
+            [(1, Problem::OverBudget(Kind::Item, 5))],
+            "{between}"
+        );
+    }
+    let header = format!("{}\n{}", "//! a\n".repeat(6), "//! b\n".repeat(5));
+    assert_eq!(
+        problems(&header),
+        [(1, Problem::OverBudget(Kind::Module, 11))]
+    );
+}
+
+#[test]
+fn the_docs_of_two_items_and_two_plain_comments_are_counted_apart() {
+    let docs = "/// a\n/// b\n/// c\n#[inline]\nfn f() {}\n\n/// a\n/// b\nfn g() {}\n";
+    assert_eq!(problems(docs), []);
+    let one_line = "/// a\n/// b\n/// c\n#[test] fn f() {}\n/// a\n/// b\nfn g() {}\n";
+    assert_eq!(problems(one_line), []);
+    assert_eq!(problems("// a\n// b\n\n// c\n// d\n"), []);
+}
+
+#[test]
 fn four_slashes_are_a_plain_comment() {
     let source = "//// a\n//// b\n//// c\n//// d\n";
     assert_eq!(problems(source), [(1, Problem::OverBudget(Kind::Line, 4))]);
