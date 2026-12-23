@@ -18,14 +18,9 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition_netlist_ir::EditionNetlistIr;
 use crate::geometry::Voxel;
 use crate::netlist_ir::NetRef;
-use crate::reach::{self, Reach, state_at, step};
+use crate::spread::{self, Cell, Giver, Spread, beside, state_at, step, toward};
 use crate::synth::{actuator_host, patch_candidates, signal_named_by};
 use crate::tile::PadKind;
-
-use self::powered::{Powered, powered};
-
-/// A cell of the built array, `(x, y, z)`, its `y = 0` the base plane.
-type Cell = (u32, u32, u32);
 
 /// What paints a cell, and the line of the member that does.
 #[derive(Debug, Clone, Copy)]
@@ -76,11 +71,13 @@ impl Painter {
     /// What paints a cell holding `state` at `edition`, or `None` when power does not move it and
     /// it gives none.
     fn of_block(edition: Edition, state: &BlockState) -> Option<Self> {
-        Some(match powered(edition, &state.id)? {
-            Powered::Moves => Self::Actuator,
-            Powered::Gives => Self::Sensor,
-            Powered::Both => Self::Both,
-        })
+        let gives = spread::of_block(edition, state).is_some();
+        match (powered::moves(edition, &state.id), gives) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Actuator),
+            (false, true) => Some(Self::Sensor),
+            (false, false) => None,
+        }
     }
 
     /// Whether a block beside it may be powered, or power what is under it, through it.
@@ -234,13 +231,22 @@ enum Floor<'a> {
     Insulates(&'a BlockState),
 }
 
+/// A cell a sensor member holds, as what gives power reads it.
+#[derive(Debug, Clone, Copy)]
+struct SensorCell<'a> {
+    keyword: &'a str,
+    span: &'a Span,
+    /// The netlist input its signal is, or `None` for a sensor no input reads.
+    signal: Option<NetRef>,
+}
+
 /// What gives power in a built struct: each sensor member's cells by its keyword, any other cell
-/// by its block.
+/// by its block, `registry` saying what the blocks around a dust are to the rules joining it.
 struct Givers<'a> {
     array: &'a BlockArray,
     edition: Edition,
-    /// Each sensor member's cells, with its keyword, its line and the netlist input its signal is.
-    sensors: HashMap<Cell, (&'a str, &'a Span, Option<usize>)>,
+    registry: Option<&'a dyn TargetRegistry>,
+    sensors: HashMap<Cell, SensorCell<'a>>,
 }
 
 impl<'a> Givers<'a> {
@@ -249,44 +255,56 @@ impl<'a> Givers<'a> {
         netlist: &EditionNetlistIr,
         resolved: &'a [ResolvedMember],
         candidates: &[&Member],
+        registry: Option<&'a dyn TargetRegistry>,
     ) -> Self {
-        let inputs: HashMap<(usize, usize), usize> = (netlist.inputs.iter().enumerate())
+        let inputs: HashMap<(usize, usize), NetRef> = (netlist.inputs.iter().enumerate())
             .filter_map(|(input, sensor)| {
                 let member = candidates.iter().find(|member| {
                     (member.binding.as_ref()).is_some_and(|binding| binding.span == sensor.span)
                 })?;
-                Some(((member.span.start, member.span.end), input))
+                let signal = NetRef::Input(crate::saturating_index(input));
+                Some(((member.span.start, member.span.end), signal))
             })
             .collect();
         let sensors = resolved
             .iter()
             .filter(|member| SENSOR_HOSTS.contains(&member.role.as_str()))
             .flat_map(|member| {
-                let input = inputs.get(&(member.span.start, member.span.end)).copied();
+                let sensor = SensorCell {
+                    keyword: member.role.as_str(),
+                    span: &member.span,
+                    signal: inputs.get(&(member.span.start, member.span.end)).copied(),
+                };
                 (member.resolved_state.iter().flat_map(ResolvedBlock::cells))
-                    .map(move |cell| (cell, (member.role.as_str(), &member.span, input)))
+                    .map(move |cell| (cell, sensor))
             })
             .collect();
         Self {
             array,
             edition: netlist.edition,
+            registry,
             sensors,
         }
     }
 
     /// Where the block at `cell` sends power, or `None` when it gives none.
-    fn reach(&self, cell: Cell) -> Option<Reach> {
+    fn spread(&self, cell: Cell) -> Option<Spread> {
         let state = state_at(self.array, cell)?;
-        match self.sensors.get(&cell) {
-            Some((keyword, _, _)) => reach::of_sensor(keyword, state),
-            None => reach::of_block(self.edition, state),
+        if let Some(sensor) = self.sensors.get(&cell) {
+            return spread::of_sensor(sensor.keyword, state);
         }
+        Some(match spread::of_block(self.edition, state)? {
+            Giver::Settled(spread) => spread,
+            Giver::Dust { dot } => {
+                spread::of_dust(self.array, cell, self.edition, dot, self.registry)
+            }
+        })
     }
 }
 
 /// The terminals of `netlist` in `array`, the struct `members` lowered to, over a circuit `layers`
-/// deep, with `registry` saying which floor blocks pass power; a component that cannot reach the
-/// circuit is a finding.
+/// deep, with `registry` saying which blocks pass power and what the blocks around a dust are to
+/// the rules joining it; a component that cannot reach the circuit is a finding.
 pub(crate) fn couple(
     netlist: &EditionNetlistIr,
     members: &[Member],
@@ -297,7 +315,7 @@ pub(crate) fn couple(
     registry: Option<&dyn TargetRegistry>,
 ) -> (Coupled, Vec<Diagnostic>) {
     let candidates = patch_candidates(members);
-    let givers = Givers::of(array, netlist, resolved, &candidates);
+    let givers = Givers::of(array, netlist, resolved, &candidates, registry);
     let painted = painted(resolved, netlist.edition);
     let surface = surface(array, resolved, &givers, &painted);
     let top = i32::try_from(layers).unwrap_or(i32::MAX) - 1;
@@ -312,6 +330,11 @@ pub(crate) fn couple(
             Floor::Insulates(state)
         }
         Some(_) => Floor::Passes,
+    };
+    let passes = |cell: Cell| {
+        state_at(array, cell).is_some_and(|state| {
+            registry.and_then(|registry| registry.conducts(state)) == Some(true)
+        })
     };
     let mut coupled = Coupled {
         surface,
@@ -361,7 +384,6 @@ pub(crate) fn couple(
         let Some(component) = component(host, &built, &lifts) else {
             continue;
         };
-        let passes = |cell: Cell| matches!(floor(cell), Floor::Passes);
         let shared = riser_for(&component, floor)
             .map_err(|reason| (reason, Vec::new()))
             .and_then(|column| unshared(&component, column, array, &painted))
@@ -483,12 +505,12 @@ fn unshared<'a, 'b>(
 const POWERED_OUTSIDE: &str =
     "a block outside the circuit gives it power as well, so it would not follow its signal alone";
 const FIX_POWERED_OUTSIDE: &str = "move it, or what gives it power, so that no block that gives \
-                                   power stands beside it or powers a block beside it, but a \
-                                   sensor whose signal drives it unchanged";
+                                   power stands beside it or powers a block beside it, other \
+                                   than a sensor whose signal drives it unchanged";
 
 /// The members that lay a block giving `component` power from outside the circuit, beside it or
 /// through a block beside it that `passes` power, each with its note; a sensor whose signal is
-/// `driver`, the net that drives `component`, only gives early what the circuit gives.
+/// `driver`, the net that drives `component`, only gives it, earlier, the power the circuit gives.
 fn powered_outside<'a>(
     component: &Component<'_>,
     driver: NetRef,
@@ -498,44 +520,43 @@ fn powered_outside<'a>(
 ) -> Vec<Sharing<'a>> {
     let dims = givers.array.dims;
     let own: BTreeSet<Cell> = component.cells.iter().copied().collect();
-    let touches = |cell: &Cell| own.contains(cell);
+    // A piston takes no power through its front.
+    let front = (component.keyword == "piston")
+        .then(|| step(component.cell, component.facing?, dims))
+        .flatten();
+    let enters = |from: Cell, to: Cell| own.contains(&to) && Some(from) != front;
     let near: BTreeSet<Cell> = own
         .iter()
-        .flat_map(|&cell| reach::beside(cell, dims))
-        .flat_map(|cell| reach::beside(cell, dims).into_iter().chain([cell]))
-        .filter(|cell| !touches(cell))
+        .flat_map(|&cell| beside(cell, dims))
+        .flat_map(|cell| beside(cell, dims).into_iter().chain([cell]))
+        .filter(|cell| !own.contains(cell))
         .collect();
     let mut found: BTreeMap<(usize, usize), (&'a Span, bool)> = BTreeMap::new();
     for source in near {
-        let Some(reach) = givers.reach(source) else {
+        let Some(spread) = givers.spread(source) else {
             continue;
         };
-        let through: Vec<Cell> = (reach.through.iter())
-            .filter_map(|&(face, _)| step(source, face, dims))
-            .collect();
-        let direct = (reach.into.iter())
-            .filter_map(|&face| step(source, face, dims))
-            .chain(through.iter().copied())
-            .any(|cell| touches(&cell));
-        let via_block = through
-            .into_iter()
+        let direct = toward(source, spread.gives, dims).any(|cell| enters(source, cell));
+        let via_block = toward(source, spread.through, dims)
             .filter(|&block| passes(block))
-            .any(|block| reach::beside(block, dims).iter().any(touches));
+            .any(|block| {
+                beside(block, dims)
+                    .into_iter()
+                    .any(|cell| enters(block, cell))
+            });
         if !direct && !via_block {
             continue;
         }
-        let span = if let Some(&(_, span, input)) = givers.sensors.get(&source) {
-            let input = input.map(|input| NetRef::Input(crate::saturating_index(input)));
-            if input == Some(driver) {
-                continue;
+        let span = match givers.sensors.get(&source) {
+            Some(sensor) if sensor.signal == Some(driver) => continue,
+            Some(sensor) => sensor.span,
+            None => {
+                let laid = state_at(givers.array, source);
+                let Some(span) = laid.and_then(|state| laid_by(resolved, state, source)) else {
+                    continue;
+                };
+                span
             }
-            span
-        } else {
-            let laid = state_at(givers.array, source);
-            let Some(span) = laid.and_then(|state| laid_by(resolved, state, source)) else {
-                continue;
-            };
-            span
         };
         let entry = found
             .entry((span.start, span.end))
@@ -559,7 +580,7 @@ fn powered_outside<'a>(
         .collect()
 }
 
-/// A member whose block the riser would drive besides its actuator, and the note at its line.
+/// A member a refusal names besides its component, and the note at its line.
 struct Sharing<'a> {
     span: &'a Span,
     note: String,
@@ -628,9 +649,9 @@ fn surface(
             let cell = (x, 0, z);
             let overhead = match state_at(array, cell) {
                 None => Overhead::Air,
-                Some(state) if givers.reach(cell).is_some_and(|reach| reach.powers_under()) => {
+                Some(state) if givers.spread(cell).is_some_and(Spread::powers_under) => {
                     let laid = match givers.sensors.get(&cell) {
-                        Some((keyword, span, _)) => Some((format!("`{keyword}`"), *span)),
+                        Some(sensor) => Some((format!("`{}`", sensor.keyword), sensor.span)),
                         None => laid_by(resolved, state, cell)
                             .map(|span| (format!("`{}`", block_named(state)), span)),
                     };

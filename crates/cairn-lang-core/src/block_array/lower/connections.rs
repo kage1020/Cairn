@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use crate::block_array::joins::{Face, JoinKind, Joins};
 use crate::block_array::material::TargetRegistry;
+use crate::block_array::wire::{Wire, spread_wires, wire_toward};
 use crate::block_array::{BlockState, PaletteIndex};
 
 use super::canvas::{Canvas, ScopePalette};
@@ -34,33 +35,6 @@ impl Height {
             Self::None => "none",
             Self::Low => "low",
             Self::Tall => "tall",
-        }
-    }
-}
-
-/// How a redstone dust's side joins the block toward it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Wire {
-    None,
-    Side,
-    Up,
-}
-
-impl Wire {
-    fn from_value(value: &str) -> Option<Self> {
-        Some(match value {
-            "none" => Self::None,
-            "side" => Self::Side,
-            "up" => Self::Up,
-            _ => return None,
-        })
-    }
-
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Side => "side",
-            Self::Up => "up",
         }
     }
 }
@@ -143,10 +117,11 @@ impl Grid<'_> {
             .is_none_or(|slot| self.palette.state(usize::from(slot.0)).is_air())
     }
 
-    /// Whether `cell` holds redstone dust.
-    fn holds_dust(&self, cell: Option<Cell>) -> bool {
-        cell.and_then(|cell| self.canvas.slot_at(cell))
-            .is_some_and(|slot| self.joins[usize::from(slot.0)].kind == Some(JoinKind::Dust))
+    /// What the block at `cell` is to the rules.
+    fn joins_at(&self, cell: Cell) -> Joins {
+        self.canvas
+            .slot_at(cell)
+            .map_or_else(Joins::default, |slot| self.joins[usize::from(slot.0)])
     }
 }
 
@@ -300,45 +275,21 @@ fn joins_toward(grid: &Grid<'_>, cell: Cell, kind: JoinKind, side: Face) -> bool
 /// A dust's sides: each its line does not write joins what the game joins dust to, and a dust
 /// joined on neither side of one axis then joins both sides of the other.
 fn wires(grid: &Grid<'_>, cell: Cell, state: &BlockState) -> [Wire; 4] {
-    let open_above = grid.holds_nothing(stepped(cell, Face::Up));
-    let mut wires = Face::SIDES.map(|side| {
+    let near = |(dx, dy, dz): (i32, i32, i32)| {
+        let at = (
+            cell.0.checked_add_signed(dx)?,
+            cell.1.checked_add_signed(dy)?,
+            cell.2.checked_add_signed(dz)?,
+        );
+        (!grid.holds_nothing(Some(at))).then(|| grid.joins_at(at))
+    };
+    spread_wires(Face::SIDES.map(|side| {
         state
             .properties
             .get(side.as_str())
             .and_then(|value| Wire::from_value(value))
-            .unwrap_or_else(|| wire_toward(grid, cell, side, open_above))
-    });
-    let [north, east, south, west] = wires.map(|wire| wire != Wire::None);
-    let (across, along) = (!north && !south, !east && !west);
-    for (i, wire) in wires.iter_mut().enumerate() {
-        let east_west = i % 2 == 1;
-        if *wire == Wire::None && (if east_west { across } else { along }) {
-            *wire = Wire::Side;
-        }
-    }
-    wires
-}
-
-/// How dust at `cell` joins the block toward `side`, read as `RedStoneWireBlock` does, with a
-/// block in the way of a diagonal taken to cut it.
-fn wire_toward(grid: &Grid<'_>, cell: Cell, side: Face, open_above: bool) -> Wire {
-    let Some(next) = stepped(cell, side) else {
-        return Wire::None;
-    };
-    let (_, beside) = grid.joins_beside(cell, side);
-    if open_above && beside.sturdy.contains(Face::Up) && grid.holds_dust(stepped(next, Face::Up)) {
-        return if beside.sturdy.contains(side.opposite()) {
-            Wire::Up
-        } else {
-            Wire::Side
-        };
-    }
-    let joins_it = beside.kind == Some(JoinKind::Dust) || beside.dust.contains(side.opposite());
-    if joins_it || (grid.holds_nothing(Some(next)) && grid.holds_dust(stepped(next, Face::Down))) {
-        Wire::Side
-    } else {
-        Wire::None
-    }
+            .unwrap_or_else(|| wire_toward(near, side))
+    }))
 }
 
 /// Whether two sideways faces lie on different axes, as a gate facing one spans the other.

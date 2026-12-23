@@ -14,7 +14,7 @@ use cairn_lang_core::intent::{Actuator, IntentModule, Member, SENSOR_HOSTS};
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::logic_ir::ScopeKind;
-use crate::reach::{self, Cell, beside, state_at, step};
+use crate::spread::{self, Cell, beside, state_at, step, toward};
 use crate::synth::{actuator_host, patch_candidates, signal_named_by};
 
 /// An `E_NO_PORTABLE_IMPL` for each component of `built` whose behaviour on `edition` depends on
@@ -302,19 +302,15 @@ impl<'a> Body<'a> {
     /// sensor that it gives off a signal into, and those beside the block it powers whole.
     fn sources(&self, sensor: &Component<'_>) -> Vec<(Cell, Vec<Cell>)> {
         let dims = self.array.dims;
-        let Some((at, reach)) = sensor.cell().and_then(|at| {
+        let Some((at, spread)) = sensor.cell().and_then(|at| {
             let state = state_at(self.array, at)?;
-            Some((at, reach::of_sensor(sensor.keyword(), state)?))
+            Some((at, spread::of_sensor(sensor.keyword(), state)?))
         }) else {
             return Vec::new();
         };
-        let gives_off = reach.into.iter().filter_map(|&face| step(at, face, dims));
-        let mut sources = vec![(at, gives_off.collect())];
+        let mut sources = vec![(at, toward(at, spread.gives, dims).collect())];
         sources.extend(
-            reach
-                .through
-                .iter()
-                .filter_map(|&(face, _)| step(at, face, dims))
+            toward(at, spread.through, dims)
                 .filter(|&block| self.conducts(block))
                 .map(|block| (block, beside(block, dims))),
         );
