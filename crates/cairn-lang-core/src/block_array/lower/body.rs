@@ -2,7 +2,7 @@
 //! its members phase by phase.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use indexmap::IndexMap;
 
@@ -22,8 +22,7 @@ use crate::block_array::{
 };
 
 use super::bed::split_beds;
-use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
-use super::cell_box::Cell;
+use super::canvas::{Canvas, Overflow, Pruned, ScopePalette, prune_unreferenced};
 use super::circuit::{recognize_actuator_patch, recognize_circuit_region, refused_sensor_selector};
 use super::connections::derive_connections;
 use super::constraints::{Built, PlacedEntity, constraint_findings, entity_findings};
@@ -39,7 +38,6 @@ use super::place::reads_a_slot;
 use super::repeat::is_imported;
 use super::sizing::{Raisers, max_wall_top, painting_walls, tallest_walls};
 use super::token_diag::{NamedBy, diag_derived_state_domain, diag_state_unmapped};
-use super::waterlogged::keep_dry;
 use super::written::{Written, written_members};
 
 /// What every body of one run is lowered against.
@@ -164,15 +162,16 @@ pub(super) fn lower_body_to_block_array<'a>(
 
     report_phase_conflicts(&flattened, &canvas, stand_in, &split_doors, diagnostics);
     let cut = cut_openings(&flattened, &canvas.wrote);
-    let (voxels, never_painted) = prune_unreferenced(&mut palette, &canvas);
+    let pruned = prune_unreferenced(&mut palette, &canvas);
     debug_assert!(
-        never_painted.is_empty(),
-        "palette slots {never_painted:?} of `{}` were claimed but no voxel was ever painted \
-         with one; a generator is interning a material for geometry it does not emit",
+        pruned.never_painted.is_empty(),
+        "palette slots {:?} of `{}` were claimed but no voxel was ever painted with one; a \
+         generator is interning a material for geometry it does not emit",
+        pruned.never_painted,
         body.scope_label,
     );
 
-    let mut array = finished_array(dims, palette, voxels, body.source_scope, overhang, &derived);
+    let mut array = finished_array(dims, palette, pruned, body.source_scope, overhang, derived);
     array.block_entities = canvas.block_entities();
     let placed = kept_entities(&canvas, &flattened, &array, bodies, raised, diagnostics);
     array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
@@ -377,57 +376,36 @@ fn split_across_phases(split: u32, canvas: &Canvas) -> Option<SplitAcross> {
     (took != Phase::Raw).then_some(SplitAcross { taker, built, took })
 }
 
-/// The body's array over the pruned `voxels`, its palette put in canonical order, with the keys
-/// `derived` set at its cells and `at=0,0,0` naming the footprint corner `overhang` cells in along
-/// x and z.
+/// The body's array over the `pruned` grid, its palette put in canonical order, with the keys
+/// `derived` per slot before the prune and `at=0,0,0` naming the footprint corner `overhang` cells
+/// in along x and z.
 fn finished_array(
     dims: Dims,
     palette: Palette,
-    voxels: Vec<PaletteIndex>,
+    pruned: Pruned,
     source_scope: String,
     overhang: u32,
-    derived: &HashMap<Cell, Vec<String>>,
+    derived: Vec<Vec<String>>,
 ) -> BlockArray {
+    let mut kept_derived = vec![Vec::new(); palette.entries.len()];
+    for (slot, keys) in derived.into_iter().enumerate() {
+        if let Some(Some(kept)) = pruned.kept.get(slot) {
+            kept_derived[usize::from(kept.0)] = keys;
+        }
+    }
     let mut array = BlockArray {
         dims,
         palette,
-        voxels,
+        voxels: pruned.voxels,
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope,
         at_origin: (overhang, 0, overhang),
-        derived: Vec::new(),
+        derived: kept_derived,
     };
     // After the prune, so dropped entries are not sorted and the grid is renumbered once.
     array.canonicalize_palette();
-    array.derived = derived_by_slot(&array, derived);
     array
-}
-
-/// Per slot of `array`, the keys `derived` set at every cell that holds it, without the run of
-/// slots past the last that has one.
-fn derived_by_slot(array: &BlockArray, derived: &HashMap<Cell, Vec<String>>) -> Vec<Vec<String>> {
-    if derived.is_empty() {
-        return Vec::new();
-    }
-    let mut by_slot: Vec<Option<Vec<String>>> = vec![None; array.palette.entries.len()];
-    for (index, slot) in array.voxels.iter().enumerate() {
-        let cell = array
-            .dims
-            .position(index)
-            .expect("a voxel's index lies in the dims it was laid out by");
-        let here = derived.get(&cell).map_or(&[][..], Vec::as_slice);
-        match &mut by_slot[usize::from(slot.0)] {
-            Some(keys) => keys.retain(|key| here.contains(key)),
-            unseen @ None => *unseen = Some(here.to_vec()),
-        }
-    }
-    let mut by_slot: Vec<Vec<String>> =
-        by_slot.into_iter().map(Option::unwrap_or_default).collect();
-    while by_slot.last().is_some_and(Vec::is_empty) {
-        by_slot.pop();
-    }
-    by_slot
 }
 
 /// The spans of the doors and windows of `flattened` that `wrote` says cut their opening.
@@ -556,14 +534,14 @@ fn resolved_members(
 
 /// Paint one body's members onto a fresh canvas, phase by phase in `spec/compilation` "Phase
 /// evaluation" order, then set the connection states the painted blocks derive and dry what no
-/// water reaches; with the `door` members left holding one of their two cells, and the keys
-/// derived at each cell.
+/// water reaches; with the `door` members left holding one of their two cells, and per palette
+/// slot the keys derived at every cell that holds it.
 fn paint_phases(
     buckets: PhaseBuckets<'_>,
     ctx: &StructCtx<'_>,
     palette: &mut ScopePalette,
     diagnostics: &mut Vec<Diagnostic>,
-) -> (Canvas, SplitDoors, HashMap<Cell, Vec<String>>) {
+) -> (Canvas, SplitDoors, Vec<Vec<String>>) {
     let PhaseBuckets {
         by_phase,
         phases,
@@ -609,12 +587,9 @@ fn paint_phases(
             Phase::Fluids => pour_fluids(bucket, ctx, palette, &mut canvas, diagnostics),
         }
     }
-    let derived = ctx.registry.map_or_else(HashMap::new, |registry| {
+    let derived = ctx.registry.map_or_else(Vec::new, |registry| {
         derive_connections(&mut canvas, palette, registry, &keeps_state)
     });
-    if let Some(registry) = ctx.registry {
-        keep_dry(registry, palette, &mut canvas);
-    }
     let all = doors_holding(&openings.hung, 1, &canvas);
     let later = all
         .iter()

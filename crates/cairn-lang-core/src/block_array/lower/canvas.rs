@@ -13,18 +13,23 @@ use crate::block_array::{
 
 use super::phase::Phase;
 
+/// What [`prune_unreferenced`] leaves of a body's grid.
+pub(super) struct Pruned {
+    /// The voxels, renumbered onto the slots kept.
+    pub(super) voxels: Vec<PaletteIndex>,
+    /// Per slot before the prune, the slot it was renumbered to, or `None` for one dropped.
+    pub(super) kept: Vec<Option<PaletteIndex>>,
+    /// The slots no write ever named, which only a generator bug leaves, for the caller to check.
+    pub(super) never_painted: Vec<usize>,
+}
+
 /// Drop the palette slots a later phase covered, and remap the voxels onto the survivors.
-///
-/// A slot never painted at all is a generator bug, kept and returned for the caller to check.
-pub(super) fn prune_unreferenced(
-    palette: &mut Palette,
-    canvas: &Canvas,
-) -> (Vec<PaletteIndex>, Vec<usize>) {
+pub(super) fn prune_unreferenced(palette: &mut Palette, canvas: &Canvas) -> Pruned {
     let mut referenced = vec![false; palette.entries.len()];
     for v in &canvas.voxels {
         referenced[usize::from(v.0)] = true;
     }
-    let mut remap: Vec<PaletteIndex> = vec![PaletteIndex::AIR; palette.entries.len()];
+    let mut remap: Vec<Option<PaletteIndex>> = vec![None; palette.entries.len()];
     let mut kept = Vec::with_capacity(palette.entries.len());
     let mut never_painted = Vec::new();
     for (slot, state) in palette.entries.drain(..).enumerate() {
@@ -35,18 +40,22 @@ pub(super) fn prune_unreferenced(
             }
             never_painted.push(slot);
         }
-        remap[slot] = PaletteIndex(
+        remap[slot] = Some(PaletteIndex(
             u16::try_from(kept.len()).expect("the kept palette is no longer than the original"),
-        );
+        ));
         kept.push(state);
     }
     palette.entries = kept;
     let voxels = canvas
         .voxels
         .iter()
-        .map(|v| remap[usize::from(v.0)])
+        .map(|v| remap[usize::from(v.0)].expect("a referenced slot is kept"))
         .collect();
-    (voxels, never_painted)
+    Pruned {
+        voxels,
+        kept: remap,
+        never_painted,
+    }
 }
 
 /// The palette one body is painted against, answering air past its capacity and recording the
@@ -321,19 +330,28 @@ impl Canvas {
         &self.owners
     }
 
+    /// The extent of the grid.
+    pub(super) fn dims(&self) -> Dims {
+        self.dims
+    }
+
+    /// Per palette slot up to the highest any cell holds, how many cells hold it, an unwritten cell
+    /// holding air.
+    pub(super) fn cells_per_slot(&self) -> Vec<usize> {
+        let mut held = Vec::new();
+        for slot in &self.voxels {
+            let slot = usize::from(slot.0);
+            if held.len() <= slot {
+                held.resize(slot + 1, 0);
+            }
+            held[slot] += 1;
+        }
+        held
+    }
+
     /// The palette slot `pos` holds, or `None` outside the grid.
     pub(super) fn slot_at(&self, pos: (u32, u32, u32)) -> Option<PaletteIndex> {
         Some(self.voxels[self.dims.index(pos.0, pos.1, pos.2)?])
-    }
-
-    /// Every cell a member wrote, with the slot it holds.
-    pub(super) fn cells(&self) -> impl Iterator<Item = ((u32, u32, u32), PaletteIndex)> + '_ {
-        self.voxels
-            .iter()
-            .zip(&self.owners)
-            .enumerate()
-            .filter(|(_, (_, owner))| **owner != 0)
-            .filter_map(|(i, (slot, _))| Some((self.dims.position(i)?, *slot)))
     }
 
     /// Every cell one of `members` of the flattened paint list wrote last.
