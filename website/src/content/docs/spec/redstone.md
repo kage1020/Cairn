@@ -584,16 +584,16 @@ left. Every choice in them is ordered, so one source lays one circuit.
    its nets join: the spot whose ports and outputs lie least far, in all, from those of the tiles
    already laid that share a net with it, then the least `z`, the least `x`, and the turns in the
    order east, south, west, north. A spot is free when the tile stays inside the reservation and
-   under its top layer, lays no dust under a block of the floor row that powers the block under it
-   whole, keeps a margin of clear columns from every other tile, and leaves every port and output
-   laid so far a side a wire can still reach it from. The cells are laid at margins of 2,
-   1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles they share nets with
-   is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at its `logic` line, and
-   the message names the columns its tile needs. A tile the region holds in no turn is offered only
-   a wider `size=WxH`. Any other is also offered a deeper `void` while `void` is under 5, since the
-   pads and risers stand in the top two layers and come nearer the cells' ports the shallower the
-   reservation, and splitting the logic across several scopes where the scope's logic has more than
-   one cell.
+   under its top layer, lays no dust in the layer under the top one under a block of the floor row
+   that powers the block under it whole, keeps a margin of clear columns from every other tile, and
+   leaves every port and output laid so far a side a wire can still reach it from. The cells are
+   laid at margins of 2, 1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles
+   they share nets with is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at
+   its `logic` line, and the message names the columns its tile needs. A tile the region holds in
+   no turn is offered only a wider `size=WxH`. Any other is also offered a deeper `void` while
+   `void` is under 5, since the pads and risers stand in the top two layers and come nearer the
+   cells' ports the shallower the reservation, and splitting the logic across several scopes where
+   the scope's logic has more than one cell.
 
    A `pulse` of more than 6 stages or a `counter` of more than 4 is `E_ATTENUATION_LIMIT` at its
    `logic` line before anything is laid. The operand inverted runs a block of dust past each of a

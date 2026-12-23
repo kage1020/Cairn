@@ -64,7 +64,7 @@ pub(crate) fn of_block(edition: Edition, state: &BlockState) -> Option<Reach> {
 
 /// Where the block the canonical id `name` spells sends power, in the state `state` writes.
 fn by_name(name: &str, state: &BlockState) -> Option<Reach> {
-    // An unwritten property is the game's default state, which the writers fill in.
+    // An unwritten property holds the block's default value.
     let property = |key: &str, unwritten: &'static str| {
         state.properties.get(key).map_or(unwritten, String::as_str)
     };
