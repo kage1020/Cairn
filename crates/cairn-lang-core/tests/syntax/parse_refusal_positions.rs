@@ -416,6 +416,51 @@ fn a_requires_member_with_a_body_still_parses_where_no_floor_may_stand() {
 
 /// A selector is the one list whose arguments all need their `=`, so both kinds are listed.
 #[test]
+fn a_line_indented_under_one_that_opens_no_body_names_the_line_and_the_fix() {
+    for (source, line, above) in [
+        ("@cairn 2026.6\n  struct s size=3x3\n", 2, "a directive"),
+        (
+            "theme t\n  slot wall -> @stone\n    floor\n",
+            3,
+            "a `slot` row",
+        ),
+        (
+            "theme t\n  window[id=a] -> frame=@stone\n    floor\n",
+            3,
+            "a `theme` selector row",
+        ),
+        (
+            "struct s size=3x3\n  logic a.b = c\n    floor\n",
+            3,
+            "a `logic` line",
+        ),
+        (
+            "struct s size=3x3\n  assert truth(a.b -> c.d) {\n    0 -> 1\n  }\n    floor\n",
+            5,
+            "an `assert` line",
+        ),
+        (
+            "edit window[0] set y=1\n  edit door[0] set y=2\n",
+            2,
+            "an `edit` line",
+        ),
+    ] {
+        assert_eq!(
+            refusal(source),
+            format!(
+                "{line}:1: this line is indented under {above}, which opens no body: dedent it to \
+                 that line's level"
+            )
+        );
+    }
+    assert_eq!(
+        refusal("  struct s size=3x3\n    floor\n"),
+        "1:1: the first line of a file is indented, but no line above it opens a body: remove its \
+         indent"
+    );
+}
+
+#[test]
 fn a_size_with_no_height_is_named_as_one() {
     for (source, at) in [
         ("struct s size=3x3\n  floor[size=9x] mat=f\n", "2:14"),
