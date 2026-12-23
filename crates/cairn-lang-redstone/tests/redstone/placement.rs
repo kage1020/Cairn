@@ -8,7 +8,13 @@ use cairn_lang_core::Edition;
 use cairn_lang_redstone::geometry::{Rel, Voxel};
 use cairn_lang_redstone::{EditionCell, LayoutStage, PadKind, PlacementOutput, TileKind};
 
-use crate::common::{EXAMPLES, Finding, findings, load_example, placed, placement_of};
+use cairn_lang_core::block_array::{
+    BlockIdSet, BlockState, Face, Faces, JoinKind, Joins, TargetRegistry,
+};
+
+use crate::common::{
+    EXAMPLES, Finding, Named, findings, load_example, placed, placement_against, placement_of,
+};
 
 /// A floored and walled struct `room size=15x11`, `body` after its walls.
 fn room(body: &str) -> String {
@@ -1019,12 +1025,17 @@ fn a_level_at_y_0_lifts_nothing_and_one_onto_a_floor_block_keeps_a_component_in_
 /// A room with a lamp in its floor row and `beside` the line of a member, bound to `@{token}`
 /// through the slot `b`, that lays a block beside the lamp.
 fn lamp_beside(token: &str, beside: &str) -> String {
+    lamp_at(0, token, beside)
+}
+
+/// [`lamp_beside`] with the lamp at `y`.
+fn lamp_at(y: u32, token: &str, beside: &str) -> String {
     format!(
         "theme t:\n  slot wall -> @oak_planks\n  slot b -> @{token}\n\n\
          struct room size=15x11\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
          door id=d side=front at=center\n  \
          lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
-         lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a\n  \
+         lamp id=m at=inside.left offset=4 y={y} lit_by=sig.a\n  \
          {beside}\n  circuit region=floor void=3\n"
     )
 }
@@ -1051,6 +1062,11 @@ fn an_actuator_beside_or_under_a_block_that_power_moves_is_refused_whatever_memb
         ),
         ("note_block", "fill mat_slot=b from=1,1,4 to=1,1,4", both),
         ("redstone_wire", "fill mat_slot=b from=2,0,4 to=2,0,4", both),
+        (
+            "redstone_wall_torch",
+            "fill mat_slot=b from=2,0,4 to=2,0,4",
+            both,
+        ),
         ("piglin_head", "fill mat_slot=b from=2,0,4 to=2,0,4", both),
         ("noteblock", "fill mat_slot=b from=2,0,4 to=2,0,4", bedrock),
         ("trapdoor", "fill mat_slot=b from=2,0,4 to=2,0,4", bedrock),
@@ -1102,15 +1118,13 @@ fn an_actuator_beside_or_under_a_block_that_power_moves_is_refused_whatever_memb
     }
 }
 
+/// An observer gives power only to the block at its back, which faces away from the lamp.
 #[test]
-fn an_actuator_beside_a_block_that_only_gives_power_or_that_power_does_not_move_is_placed() {
+fn an_actuator_beside_a_block_that_gives_it_no_power_and_that_power_does_not_move_is_placed() {
+    let both = [Edition::Java, Edition::Bedrock].as_slice();
     let cases = [
-        (
-            "redstone_block",
-            [Edition::Java, Edition::Bedrock].as_slice(),
-        ),
-        ("lever", &[Edition::Java, Edition::Bedrock]),
-        ("waxed_lightning_rod", &[Edition::Java, Edition::Bedrock]),
+        ("stone", both),
+        ("observer[facing=north]", both),
         ("noteblock", &[Edition::Java]),
         ("trapdoor", &[Edition::Java]),
     ];
@@ -1123,6 +1137,422 @@ fn an_actuator_beside_a_block_that_only_gives_power_or_that_power_does_not_move_
                 "{edition:?}\n{source}",
             );
         }
+    }
+}
+
+const POWERED_OUTSIDE_FIX: &str = "Fix: move it, or what gives it power, so that no block that \
+                                   gives power stands beside it or powers a block beside it, \
+                                   other than a sensor whose signal drives it unchanged";
+
+/// The refusal of `named` at `y`, on the line `line`, for power from outside the circuit that the
+/// blocks `notes` lay give it, each beside it with `true`.
+fn powered_outside<'a>(
+    line: &'a str,
+    named: &str,
+    y: u32,
+    notes: &[(&'a str, bool)],
+) -> Finding<'a> {
+    (
+        "E_ROUTE_UNREACHABLE_COMPONENT",
+        line,
+        format!(
+            "struct=room: {named} at y={y} cannot reach the circuit under the floor: a block \
+             outside the circuit gives it power as well, so it would not follow its signal alone"
+        ),
+        notes
+            .iter()
+            .map(|&(laid, beside)| {
+                let note = if beside {
+                    format!("a block laid here gives {named} power from outside the circuit")
+                } else {
+                    format!(
+                        "a block laid here powers a block beside {named}, which gives it power \
+                         from outside the circuit"
+                    )
+                };
+                (Some(laid), note)
+            })
+            .chain([(None, POWERED_OUTSIDE_FIX.to_owned())])
+            .collect(),
+    )
+}
+
+#[test]
+fn an_actuator_beside_a_block_that_gives_power_is_refused_whatever_member_lays_it() {
+    let both = [Edition::Java, Edition::Bedrock].as_slice();
+    let floor_row = "fill mat_slot=b from=2,0,4 to=2,0,4";
+    let row_over = "fill mat_slot=b from=2,1,4 to=2,1,4";
+    let unread = "lever id=k at=inside.left offset=5 y=0 -> sig.unread";
+    let cases = [
+        ("redstone_block", 0, floor_row, both),
+        ("lever", 0, floor_row, both),
+        ("waxed_lightning_rod", 0, floor_row, both),
+        ("target", 0, floor_row, both),
+        ("daylight_detector", 0, floor_row, both),
+        ("observer[facing=east]", 0, floor_row, both),
+        (
+            "daylight_detector_inverted",
+            0,
+            floor_row,
+            &[Edition::Bedrock],
+        ),
+        ("redstone_block", 1, row_over, both),
+        ("redstone_torch", 1, row_over, both),
+        ("stone", 0, unread, both),
+    ];
+    for (token, y, beside, editions) in cases {
+        let source = lamp_at(y, token, beside);
+        let lamp = format!("lamp id=m at=inside.left offset=4 y={y} lit_by=sig.a");
+        for &edition in editions {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [powered_outside(&lamp, "the lamp `m`", y, &[(beside, true)])],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// A lever hung on one face of a wall block and a lamp on the other.
+const LEVER_BEHIND_LAMP: &str = "\
+theme t:
+  slot wall -> @cobblestone
+struct room size=16x12
+  floor mat_slot=wall
+  walls mat_slot=wall height=4
+  roof kind=flat mat_slot=wall overhang=1
+  lever id=la at=inside.front offset=5 y=0 -> sig.a
+  lamp id=o at=front.outside offset=5 y=0 lit_by=sig.o
+  logic sig.o = not sig.a
+  circuit region=floor void=4
+";
+
+/// A plate nothing reads, at `y=1` on the floor block beside a lamp.
+const PLATE_BY_LAMP: &str = "\
+theme t:
+  slot wall -> @cobblestone
+struct room size=16x12
+  floor mat_slot=wall
+  walls mat_slot=wall height=4
+  roof kind=flat mat_slot=wall overhang=1
+  pressure_plate id=pa at=inside.back offset=6 y=1
+  lever id=lb at=inside.front offset=3 y=0 -> sig.b
+  lamp id=o at=inside.back offset=7 y=0 lit_by=sig.o
+  logic sig.o = sig.b
+  circuit region=floor void=4
+";
+
+#[test]
+fn an_actuator_beside_a_block_a_sensor_powers_whole_is_refused() {
+    let cases = [
+        (
+            LEVER_BEHIND_LAMP,
+            "lamp id=o at=front.outside offset=5 y=0 lit_by=sig.o",
+            "lever id=la at=inside.front offset=5 y=0 -> sig.a",
+        ),
+        (
+            PLATE_BY_LAMP,
+            "lamp id=o at=inside.back offset=7 y=0 lit_by=sig.o",
+            "pressure_plate id=pa at=inside.back offset=6 y=1",
+        ),
+    ];
+    for (source, lamp, sensor) in cases {
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                findings(source, &placement_of(source, edition).diagnostics),
+                [powered_outside(lamp, "the lamp `o`", 0, &[(sensor, false)])],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// A sensor whose signal drives an actuator unchanged only gives it, earlier, the power the circuit
+/// gives it.
+#[test]
+fn an_actuator_beside_a_sensor_whose_signal_drives_it_unchanged_is_placed() {
+    let renamed = LEVER_BEHIND_LAMP.replace("logic sig.o = not sig.a", "logic sig.o = sig.a");
+    let bound = LEVER_BEHIND_LAMP
+        .replace("lit_by=sig.o", "lit_by=sig.a")
+        .replace("  logic sig.o = not sig.a\n", "");
+    for source in [renamed, bound] {
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_sensor_whose_signal_drives_the_actuator_leaves_another_that_gives_it_power_refused() {
+    let k = "lever id=k at=front.outside offset=6 y=0 -> sig.u";
+    let source = LEVER_BEHIND_LAMP
+        .replace("lit_by=sig.o", "lit_by=sig.a")
+        .replace("  logic sig.o = not sig.a\n", &format!("  {k}\n"));
+    let lamp = "lamp id=o at=front.outside offset=5 y=0 lit_by=sig.a";
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(&source, &placement_of(&source, edition).diagnostics),
+            [powered_outside(lamp, "the lamp `o`", 0, &[(k, true)])],
+            "{edition:?}\n{source}",
+        );
+    }
+}
+
+/// Glass passes none of the lever's power to the lamp on its other face, and a block the target
+/// cannot say of is taken to pass none.
+#[test]
+fn an_actuator_beside_a_block_a_sensor_powers_that_passes_no_power_is_placed() {
+    for wall in ["@glass", "@dirt"] {
+        let source = LEVER_BEHIND_LAMP.replace("@cobblestone", wall);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// The lever the fill lays by the lamp gives it power, and the one by the floor block beside the
+/// lamp powers that block, so the fill's one note says it gives the lamp power.
+#[test]
+fn a_member_laying_several_blocks_that_give_an_actuator_power_has_one_note() {
+    let fill = "fill mat_slot=b from=2,0,3 to=2,0,4";
+    let source = lamp_at(0, "lever[face=wall,facing=east]", fill);
+    let lamp = "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a";
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(&source, &placement_of(&source, edition).diagnostics),
+            [powered_outside(lamp, "the lamp `m`", 0, &[(fill, true)])],
+            "{edition:?}\n{source}",
+        );
+    }
+}
+
+/// The lever hangs on the wall block beside the door's upper half.
+#[test]
+fn an_actuator_of_two_cells_is_refused_for_power_its_upper_cell_takes() {
+    let k = "lever id=k at=inside.front offset=6 y=2";
+    let source = room(&format!(
+        "  door id=d side=front at=center opened_by=sig.a\n  \
+         lever id=l at=inside.back offset=4 y=0 -> sig.a\n  {k}\n  \
+         circuit region=floor void=3\n"
+    ));
+    let door = "door id=d side=front at=center opened_by=sig.a";
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(&source, &placement_of(&source, edition).diagnostics),
+            [powered_outside(door, "the door `d`", 1, &[(k, false)])],
+            "{edition:?}\n{source}",
+        );
+    }
+}
+
+/// A torch gives no power to the block it is attached to, on top of the lamp or hung on its side.
+#[test]
+fn an_actuator_a_torch_is_attached_to_is_placed() {
+    for torch in [
+        "redstone_torch at=1,2,4",
+        "redstone_torch at=2,1,4 facing=east",
+    ] {
+        let source = lamp_at(1, "stone", torch);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// [`lamp_at`] at `y=0` with a piston looking up in place of the lamp.
+fn piston_beside(token: &str, beside: &str) -> String {
+    lamp_at(0, token, beside).replace(
+        "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a",
+        PISTON_UP,
+    )
+}
+
+const PISTON_UP: &str = "piston id=m at=inside.left offset=4 y=0 facing=up powered_by=sig.a";
+
+/// A redstone block on the piston's head, or a lever hung on the block there, gives it no power.
+#[test]
+fn a_piston_given_power_only_through_its_front_is_placed() {
+    let cases = [
+        ("redstone_block", "fill mat_slot=b from=1,1,4 to=1,1,4"),
+        (
+            "lever[face=wall,facing=east]",
+            "fill mat_slot=wall from=1,1,4 to=1,1,4\n  fill mat_slot=b from=2,1,4 to=2,1,4",
+        ),
+    ];
+    for (token, lines) in cases {
+        let source = piston_beside(token, lines);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(
+                findings(&source, &placement_of(&source, edition).diagnostics),
+                [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_piston_given_power_through_a_side_is_refused() {
+    let fill = "fill mat_slot=b from=2,0,4 to=2,0,4";
+    let source = piston_beside("redstone_block", fill);
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(&source, &placement_of(&source, edition).diagnostics),
+            [powered_outside(
+                PISTON_UP,
+                "the piston `m`",
+                0,
+                &[(fill, true)]
+            )],
+            "{edition:?}\n{source}",
+        );
+    }
+}
+
+/// [`Named`], spelling `redstone_dust` as the game's `redstone_wire`, with what dust, a redstone
+/// block and a full block are to the rules joining dust.
+struct Joining;
+
+impl TargetRegistry for Joining {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        match token.split('.').next()? {
+            "redstone_dust" => Some(BlockState::bare("minecraft:redstone_wire")),
+            _ => Named.lookup(token),
+        }
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Named.known_tokens()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        None
+    }
+
+    fn conducts(&self, state: &BlockState) -> Option<bool> {
+        Named.conducts(state)
+    }
+
+    fn joins(&self, state: &BlockState) -> Option<Joins> {
+        let sides: Faces = Face::SIDES.into_iter().collect();
+        Some(match state.id.strip_prefix("minecraft:")? {
+            "redstone_wire" => Joins {
+                kind: Some(JoinKind::Dust),
+                ..Joins::default()
+            },
+            "redstone_block" => Joins {
+                sturdy: Faces::ALL,
+                dust: sides,
+                ..Joins::default()
+            },
+            "oak_planks" | "stone" | "redstone_lamp" => Joins {
+                sturdy: Faces::ALL,
+                ..Joins::default()
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// Dust a redstone block joins runs straight through, into the lamp on its other side, whatever
+/// sides its state writes; on Bedrock, which keeps no dot, a lone dust is a cross.
+#[test]
+fn an_actuator_dust_runs_into_is_refused_whatever_sides_the_dust_writes() {
+    let both = [Edition::Java, Edition::Bedrock].as_slice();
+    let block = "fill mat_slot=b from=3,1,4 to=3,1,4";
+    let cases = [
+        ("redstone_dust at=2,1,4 connect=none", Some(block), both),
+        (
+            "raw_block mat=minecraft:redstone_wire at=2,1,4",
+            Some(block),
+            both,
+        ),
+        (
+            "raw_block mat=minecraft:redstone_wire[north=side,south=side,east=none,west=none] \
+             at=2,1,4",
+            Some(block),
+            both,
+        ),
+        ("redstone_dust at=2,1,4", Some(block), both),
+        ("redstone_dust at=2,1,4", None, both),
+        (
+            "redstone_dust at=2,1,4 connect=none",
+            None,
+            &[Edition::Bedrock],
+        ),
+    ];
+    for (dust, block, editions) in cases {
+        let lines = block.map_or_else(|| dust.to_owned(), |block| format!("{dust}\n  {block}"));
+        let source = lamp_at(1, "redstone_block", &lines);
+        let lamp = "lamp id=m at=inside.left offset=4 y=1 lit_by=sig.a";
+        for &edition in editions {
+            assert_eq!(
+                findings(
+                    &source,
+                    &placement_against(&source, edition, &Joining).diagnostics
+                ),
+                [powered_outside(lamp, "the lamp `m`", 1, &[(dust, true)])],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// Java keeps a dot that nothing joins a dot, and a line of dust beside the lamp runs past it.
+#[test]
+fn an_actuator_beside_dust_that_does_not_run_into_it_is_placed() {
+    let cases = [
+        (
+            "redstone_dust at=2,1,4 connect=none",
+            [Edition::Java].as_slice(),
+        ),
+        (
+            "redstone_dust at=1,1,3\n  redstone_dust at=2,1,3",
+            &[Edition::Java, Edition::Bedrock],
+        ),
+    ];
+    for (lines, editions) in cases {
+        let source = lamp_at(1, "stone", lines);
+        for &edition in editions {
+            assert_eq!(
+                findings(
+                    &source,
+                    &placement_against(&source, edition, &Joining).diagnostics
+                ),
+                [],
+                "{edition:?}\n{source}",
+            );
+        }
+    }
+}
+
+/// The dust on the floor block beside the lamp powers that block, which gives the lamp power.
+#[test]
+fn an_actuator_beside_a_block_dust_runs_into_is_refused() {
+    let dust = "redstone_dust at=2,1,4 connect=none";
+    let source = lamp_at(0, "stone", dust);
+    let lamp = "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.a";
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(
+                &source,
+                &placement_against(&source, edition, &Joining).diagnostics
+            ),
+            [powered_outside(lamp, "the lamp `m`", 0, &[(dust, false)])],
+            "{edition:?}\n{source}",
+        );
     }
 }
 
@@ -1416,15 +1846,11 @@ fn an_actuator_level_y_1_stands_over_a_floor_block_the_riser_would_drive_is_move
     }
 }
 
-/// `target` gives power and power does not move it, so it may stand under an actuator.
+/// A floor block that power does not move and that gives no power may stand under an actuator.
 #[test]
 fn an_actuator_over_a_floor_block_power_does_not_move_is_placed_with_its_riser() {
     let both = [Edition::Java, Edition::Bedrock].as_slice();
-    for (token, editions) in [
-        ("stone", both),
-        ("target", both),
-        ("noteblock", &[Edition::Java]),
-    ] {
+    for (token, editions) in [("stone", both), ("noteblock", &[Edition::Java])] {
         let source = over_floor(
             &format!("  slot b -> @{token}\n"),
             &format!("  {}\n", fill(UNDER_LAMP, UNDER_LAMP)),
@@ -1454,8 +1880,8 @@ fn upper_block_column(source: &str, edition: Edition) -> (i32, i32) {
     (at.x, at.z)
 }
 
-/// The lamp's riser turns towards the reservation's middle, its upper block under `2,0,4`, when
-/// that cell lets it. A block that power moves there refuses the lamp itself.
+/// The riser of a lamp over the floor turns towards the reservation's middle, its upper block
+/// under `2,0,4`, when that cell lets it, which is not beside the lamp.
 #[test]
 fn a_riser_hangs_its_upper_torch_only_under_a_cell_holding_no_component_and_no_block_giving_power()
 {
@@ -1468,7 +1894,7 @@ fn a_riser_hangs_its_upper_torch_only_under_a_cell_holding_no_component_and_no_b
         ("redstone_block", format!("{block}\n  {sensor}"), (1, 3)),
     ];
     for (token, beside, column) in cases {
-        let source = lamp_beside(token, &beside);
+        let source = lamp_at(1, token, &beside);
         for edition in [Edition::Java, Edition::Bedrock] {
             assert_eq!(
                 upper_block_column(&source, edition),
@@ -1642,8 +2068,8 @@ fn a_component_over_a_floor_block_that_passes_power_or_that_the_target_cannot_sa
     }
 }
 
-/// The lever beside the lamp takes no power from the block the riser lights, so the lamp is not
-/// refused for it, but the lever's pad and the riser's torches have no room side by side.
+/// The lever beside the lamp gives it power, but its signal drives the lamp unchanged, so the lamp
+/// is not refused for it; the lever's pad and the riser's torches have no room side by side.
 #[test]
 fn a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor() {
     let source = room(
@@ -1672,6 +2098,25 @@ fn a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor() {
                 )],
             )],
             "{edition:?}",
+        );
+    }
+}
+
+/// [`a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor`] with the lever's signal
+/// inverted before it drives the lamp.
+#[test]
+fn a_sensor_beside_an_actuator_its_signal_drives_changed_gives_it_power_from_outside() {
+    let lever = "lever id=l at=inside.left offset=5 y=0 -> sig.a";
+    let lamp = "lamp id=m at=inside.left offset=4 y=0 lit_by=sig.o";
+    let source = room(&format!(
+        "  door id=d side=front at=center\n  {lever}\n  {lamp}\n  logic sig.o = not sig.a\n  \
+         circuit region=floor void=3\n"
+    ));
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            findings(&source, &placement_of(&source, edition).diagnostics),
+            [powered_outside(lamp, "the lamp `m`", 0, &[(lever, true)])],
+            "{edition:?}\n{source}",
         );
     }
 }

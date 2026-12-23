@@ -269,8 +269,18 @@ pub fn coord(value: u32) -> i32 {
 
 /// The placement pass over `source`, its findings kept.
 pub fn placement_of(source: &str, edition: Edition) -> PlacementOutput {
+    placement_against(source, edition, &Named)
+}
+
+/// The placement pass over `source`, built and placed against `target`.
+pub fn placement_against(
+    source: &str,
+    edition: Edition,
+    target: &dyn TargetRegistry,
+) -> PlacementOutput {
     let (netlist, intent) = edition_netlist_from_source(source, edition);
-    compile_placement(&netlist, &intent, &built(&intent, edition), Some(&Named))
+    let built = built_against(&intent, edition, target);
+    compile_placement(&netlist, &intent, &built, Some(target))
 }
 
 /// The placement pass over `source`, its findings kept, failing on any error lowering reports.

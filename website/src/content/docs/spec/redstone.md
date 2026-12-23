@@ -482,18 +482,18 @@ block that passes power, the row or the floor block for one already looking up, 
 other. A component at `y = 1` over a floor block that passes no power is refused the same way: the
 message names the block, a note points at the member that lays it, and the fix offers `y=0`, or a
 floor block that passes power, which alone helps a door. So is a `piston` looking down, which would
-push into the torch under it, and an actuator whose riser would drive another component as well.
-The cell the riser's torch powers, the actuator itself in the floor row or the block under it at
-`y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or
-block that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since
-power moves no sensor. Under an actuator at `y = 1` that cell is a floor block, which may not be one
-that power moves, whichever member lays it, nor one a Tier 0 part or raw member lays: a `fill` of
-`@note_block` there would ring each time the riser drives the actuator. The message names that
-block, a note points at the member that lays it, and the fix offers `y=0`, which a door lacks, or
-what the floor block needs: a block that power does not move, or a member that is no Tier 0 part or
-raw member to lay it. When what stands beside that floor block is refused too, one finding names
-both, with a note at each member involved, and its fix moves the actuator or rebuilds both, since
-`y=0` or a new floor block alone would leave the other.
+push into the torch under it, and an actuator whose riser would drive another component as well. The
+cell the riser's torch powers, the actuator itself in the floor row or the block under it at
+`y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or block
+that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since power moves
+no sensor, though its own power is bound by the rule below. Under an actuator at `y = 1` that cell
+is a floor block, which may not be one that power moves, whichever member lays it, nor one a Tier 0
+part or raw member lays: a `fill` of `@note_block` there would ring each time the riser drives the
+actuator. The message names that block, a note points at the member that lays it, and the fix offers
+`y=0`, which a door lacks, or what the floor block needs: a block that power does not move, or a
+member that is no Tier 0 part or raw member to lay it. When what stands beside that floor block is
+refused too, one finding names both, with a note at each member involved, and its fix moves the
+actuator or rebuilds both, since `y=0` or a new floor block alone would leave the other.
 
 ```text
 room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
@@ -527,12 +527,45 @@ sensor. Power moves a door, a trapdoor, a fence gate, a note block, a redstone l
 dispenser, a dropper, a hopper, a crafter, a powered or activator rail, TNT, a bell, a copper bulb,
 a command block, a big dripleaf, and a dragon or piglin head. A redstone block, a lever, a button, a
 pressure plate, a tripwire hook, a trapped chest, a daylight detector, an observer, a target, a
-lectern, a detector rail, a sculk sensor and a lightning rod give power. Dust, a repeater, a
-comparator and a redstone torch do both, and a Tier 0 part or a raw member is taken to do both
-whatever its block. Either edition reads them by their canonical tokens' ids, and Bedrock also by
-the ids it writes in their place, such as `noteblock`, `trapdoor` and `golden_rail`. So a lamp
-driven from under the floor is refused when a trapdoor stands beside it, as it is when a second lamp
-does, and a floor of redstone blocks keeps the top layer's dust from under it.
+lectern, a detector rail, a sculk sensor, a calibrated sculk sensor and a lightning rod give power.
+Dust, a repeater, a comparator and a redstone torch do both, and a Tier 0 part or a raw member is
+taken to do both whatever its block. Either edition reads them by their canonical tokens' ids, and
+Bedrock also by the ids it writes in their place, such as `noteblock`, `trapdoor` and `golden_rail`.
+So a lamp driven from under the floor is refused when a trapdoor stands beside it, as it is when a
+second lamp does, and a floor of redstone blocks keeps the top layer's dust from under it.
+
+Nothing outside the circuit may power an actuator a riser drives, or the actuator would follow that
+power as well as its signal. A block that gives power, whatever member lays it and wherever it
+stands, gives power to each block beside it, but an observer only to the block at its back, a
+repeater or comparator only to the block in front of it, and a redstone torch not to the block it is
+attached to, under it when it stands or behind it when it hangs on a wall. It may also power blocks
+through: a pressure plate, a trapped chest, a lectern, a detector rail, a sculk sensor and a
+calibrated sculk sensor the block under it; a lever, a button, a tripwire hook and a lightning rod
+the block it hangs or stands on; an observer the block at its back; a repeater or comparator the
+block in front of it; and a redstone torch the block over it. A redstone block, a daylight detector
+and a target power none through. Dust gives power to the block under it and to each block it points
+into, and powers each of them through. The game decides where dust points from the blocks around it,
+as [Blockstate Model §6.1](/spec/blockstate/#connections) derives a dust's sides, so coupling
+derives them the same way, whatever sides the dust's state writes. The one exception is a dot, all
+four sides `none`, that nothing joins: Java keeps it a dot, which points into nothing, while
+Bedrock, which keeps no dot, makes it a cross like any lone dust. A sensor member's cells are read
+as the sensor its keyword names, whichever block the target spells it with. A block powered through
+gives that power to each block beside it when the target's table says it passes power. Where the
+table cannot say, it passes none: there the compiler rather than the source is the incomplete side,
+so no error is raised ([Lint §11.3](/spec/lint/#113-error-vs-warning)), and a check that pins no
+version refuses an actuator only where every target refuses it. A piston takes no power through its
+front. An actuator that a block giving power reaches, beside it or through a block beside it, is
+`E_ROUTE_UNREACHABLE_COMPONENT` at its line, with a note at the member that lays each such block,
+unless that block is a sensor whose signal drives the actuator unchanged, by its binding or through
+`logic` that only renames it: such a sensor only gives the actuator, earlier, the power the circuit
+gives it. A `fill` of `@redstone_block` beside a lamp is refused so, and so is a lever hung on the
+wall behind a lamp that `logic` drives with the lever's signal inverted:
+
+```text
+room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lamp `o` at y=0 cannot reach the circuit under the floor: a block outside the circuit gives it power as well, so it would not follow its signal alone
+room.crn:7:3:   note: a block laid here powers a block beside the lamp `o`, which gives it power from outside the circuit
+  note: Fix: move it, or what gives it power, so that no block that gives power stands beside it or powers a block beside it, other than a sensor whose signal drives it unchanged
+```
 
 The top layer stays clear of what the struct powers, since dust under a powered block reads that
 power. Dust runs there only under a **quiet** cell of the floor row: air or a block that no

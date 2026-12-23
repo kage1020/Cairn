@@ -26,6 +26,7 @@ pub mod placement_ir;
 pub mod portable;
 pub mod routing;
 pub(crate) mod sim;
+pub(crate) mod spread;
 pub mod synth;
 pub mod tile;
 pub mod verify;
