@@ -77,6 +77,7 @@ cargo eval compare baseline.json proposal.json
 | `website` | Astro + Starlight のドキュメントサイト。仕様・チュートリアル・ガイドを英語と日本語で、開発者ガイドを英語で公開し、プレイグラウンドも置いています。サイトの Markdown ページを `cairn docs` 用に埋め込む `cairn-lang-docs` クレートもここにあります |
 | `examples` | `.crn` ソース (ロックファイルは生成物なので追跡しません) |
 | `eval` | `cargo eval` で実行する評価ハーネス。仕様の評価フレームワークのプロンプト集、モデルのバックエンド、指標 |
+| `xtask` | `cargo xtask lint` が走らせる規則。README の表、仕様の引用、マニフェストなどのファイルをコードと突き合わせる |
 
 クレート間の依存関係のルールは[開発者ガイド](https://cairn.kage1020.com/development/) (英語のみ) で詳しく説明しています。
 
