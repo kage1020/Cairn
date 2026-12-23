@@ -503,14 +503,12 @@ fn surface(
             let overhead = match state_at(array, cell) {
                 None => Overhead::Air,
                 Some(state) if powers_under(state) || plates.contains_key(&cell) => {
-                    let named = if powers_under(state) {
-                        format!("`{}`", block_named(state))
-                    } else {
-                        "pressure plate".to_owned()
+                    let laid = match plates.get(&cell) {
+                        Some(span) => Some(("`pressure_plate`".to_owned(), *span)),
+                        None => laid_by(resolved, state, cell)
+                            .map(|span| (format!("`{}`", block_named(state)), span)),
                     };
-                    let span =
-                        laid_by(resolved, state, cell).or_else(|| plates.get(&cell).copied());
-                    if let Some(span) = span {
+                    if let Some((named, span)) = laid {
                         let block = PoweringBlock {
                             named,
                             span: span.clone(),

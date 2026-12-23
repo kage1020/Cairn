@@ -1676,20 +1676,23 @@ fn a_pad_and_a_riser_side_by_side_have_no_room_under_the_floor() {
     }
 }
 
-/// A lamp in a corner whose riser could turn only two ways the reservation holds, with a trapped
-/// chest on the floor row over where each of those would run its dust, lit by `sensor`'s signal.
-fn riser_under_trapped_chests(sensor: &str) -> String {
+/// A lamp in a corner whose riser could turn only two ways the reservation holds, with `west` and a
+/// trapped chest on the floor row over where each of those would run its dust, lit by `sensor`'s
+/// signal.
+fn riser_cornered(west: &str, sensor: &str) -> String {
     format!(
         "theme t:\n  slot wall -> @cobblestone\n  slot chest -> @trapped_chest\n\
          struct s size=16x14\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
          roof kind=flat mat_slot=wall overhang=1\n  \
-         {WEST_CHEST}\n  {SOUTH_CHEST}\n  {sensor}\n  \
+         {west}\n  {SOUTH_CHEST}\n  {sensor}\n  \
          lamp id=o at=inside.back offset=2 y=0 lit_by=sig.b\n  \
          circuit region=floor void=4\n"
     )
 }
 
 const WEST_CHEST: &str = "fill mat_slot=chest from=10,0,1 to=10,0,1";
+
+const WEST_PLATE: &str = "pressure_plate id=sa at=inside.back offset=5 y=0";
 
 const SOUTH_CHEST: &str = "fill mat_slot=chest from=13,0,4 to=13,0,4";
 
@@ -1700,16 +1703,34 @@ const SOUTH_CHEST: &str = "fill mat_slot=chest from=13,0,4 to=13,0,4";
 fn a_riser_whose_every_turn_runs_dust_under_a_powered_circuit_block_names_what_powers_it() {
     let plate = "pressure_plate id=sb at=inside.left offset=11 y=0 -> sig.b";
     let lever = "lever id=l at=inside.back offset=3 y=0 -> sig.b";
-    let note = "the `minecraft:trapped_chest` this lays on the floor row powers the circuit block \
-                under it whole, and dust under that block would read it";
-    for (sensor, noted) in [
-        (plate, vec![WEST_CHEST, SOUTH_CHEST]),
-        (lever, vec![SOUTH_CHEST]),
-    ] {
-        let source = riser_under_trapped_chests(sensor);
+    let note = |block: &str| {
+        format!(
+            "the `{block}` this lays on the floor row powers the circuit block under it whole, \
+             and dust under that block would read it"
+        )
+    };
+    let chest = note("minecraft:trapped_chest");
+    let cases = [
+        (
+            WEST_CHEST,
+            plate,
+            vec![(WEST_CHEST, chest.clone()), (SOUTH_CHEST, chest.clone())],
+        ),
+        (WEST_CHEST, lever, vec![(SOUTH_CHEST, chest.clone())]),
+        (
+            WEST_PLATE,
+            plate,
+            vec![
+                (WEST_PLATE, note("pressure_plate")),
+                (SOUTH_CHEST, chest.clone()),
+            ],
+        ),
+    ];
+    for (west, sensor, noted) in cases {
+        let source = riser_cornered(west, sensor);
         let notes: Vec<_> = noted
             .into_iter()
-            .map(|line| (Some(line), note.to_owned()))
+            .map(|(line, note)| (Some(line), note))
             .chain([(
                 None,
                 "Fix: move the component away from the struct's edge, from the other components \
@@ -1732,7 +1753,7 @@ fn a_riser_whose_every_turn_runs_dust_under_a_powered_circuit_block_names_what_p
                         .to_owned(),
                     notes.clone(),
                 )],
-                "{edition:?} {sensor}",
+                "{edition:?} {west} {sensor}",
             );
         }
     }
