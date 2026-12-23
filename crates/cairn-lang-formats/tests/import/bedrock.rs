@@ -328,6 +328,152 @@ fn a_shared_block_version_no_map_spells_whole_is_stamped_with_the_oldest_that_sp
 }
 
 #[test]
+fn a_shared_block_version_is_stamped_with_the_target_that_declares_every_block_when_neither_spells_it()
+ {
+    let mut root = mcstructure_root(
+        &spelled_array(
+            "slab",
+            Dims { x: 2, y: 1, z: 1 },
+            &["minecraft:dirt", "minecraft:stone"],
+        ),
+        "1.26.60",
+    );
+    let Tag::Compound(slab) = &mut block_palette(&mut root)[1] else {
+        panic!("a compound");
+    };
+    slab.insert(
+        "name",
+        Tag::String("minecraft:lime_wool_double_slab".to_owned()),
+    );
+    let mut half = Compound::new();
+    half.insert("minecraft:vertical_half", Tag::String("top".to_owned()));
+    slab.insert("states", Tag::Compound(half));
+    let import = imported(&root, "slab.mcstructure");
+    assert_eq!(import.decoded.stamp.mc_version(), "1.26.60");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [loss(
+            "slab",
+            LossKind::Unspelled,
+            "`minecraft:lime_wool_double_slab[minecraft:vertical_half=top]` (1 cell) has no \
+             canonical state at bedrock 1.26.60, so it is written by its id alone and builds that \
+             block's default states"
+        )]
+    );
+}
+
+/// A `.mcstructure` of `minecraft:chain`, which bedrock 1.21.60 declares and 1.26.60 does not,
+/// then each of `slabs` as a wool double slab with `vertical_half` at `half`, which only 1.26.60
+/// declares, at the block version the two share.
+fn chain_and_slabs(slabs: &[&str], half: &str) -> Compound {
+    let mut cells = vec!["minecraft:chain[axis=y]"];
+    cells.extend(std::iter::repeat_n("minecraft:stone", slabs.len()));
+    let dims = Dims {
+        x: u32::try_from(cells.len()).expect("a few cells"),
+        y: 1,
+        z: 1,
+    };
+    let mut root = mcstructure_root(&spelled_array("mixed", dims, &cells), "1.21.60");
+    let palette = block_palette(&mut root);
+    assert_eq!(palette.len(), 3, "air, the chain and one stone entry");
+    let Tag::Compound(stone) = palette.pop().expect("the stone entry") else {
+        panic!("a compound");
+    };
+    for colour in slabs {
+        let mut slab = stone.clone();
+        slab.insert(
+            "name",
+            Tag::String(format!("minecraft:{colour}_wool_double_slab")),
+        );
+        let mut states = Compound::new();
+        states.insert("minecraft:vertical_half", Tag::String(half.to_owned()));
+        slab.insert("states", Tag::Compound(states));
+        palette.push(Tag::Compound(slab));
+    }
+    for (cell, index) in layer(&mut root, 0).iter_mut().skip(1).zip(2..) {
+        *cell = Tag::Int(index);
+    }
+    root
+}
+
+/// The bedrock target `root` is stamped with.
+fn stamped(root: &Compound) -> String {
+    decode_structure(
+        mcstructure_bytes(root).as_slice(),
+        ImportFormat::Mcstructure,
+        "mixed.mcstructure",
+    )
+    .expect("the file decodes")
+    .stamp
+    .mc_version()
+    .to_owned()
+}
+
+/// The target `root`'s import is refused at, with the code and line of each error.
+fn refused(root: &Compound) -> (String, Vec<(String, String)>) {
+    let error = import_raw(
+        mcstructure_bytes(root).as_slice(),
+        ImportFormat::Mcstructure,
+        "mixed.mcstructure",
+    )
+    .expect_err("the stamped target refuses a block");
+    let ImportError::Transliterate(TransliterateError::Refused {
+        target,
+        source,
+        errors,
+    }) = &error
+    else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    let found = errors
+        .iter()
+        .map(|e| {
+            (
+                e.code.as_str().to_owned(),
+                source[e.span.clone()].to_owned(),
+            )
+        })
+        .collect();
+    (target.clone(), found)
+}
+
+#[test]
+fn a_shared_block_version_no_target_declares_whole_is_stamped_with_the_one_declaring_the_most() {
+    let root = chain_and_slabs(&["lime", "black"], "top");
+    assert_eq!(stamped(&root), "1.26.60");
+    assert_eq!(
+        refused(&root),
+        (
+            "bedrock 1.26.60".to_owned(),
+            vec![("E_UNKNOWN_ID".to_owned(), "minecraft:chain".to_owned())]
+        )
+    );
+}
+
+#[test]
+fn a_shared_block_version_whose_targets_tie_on_what_they_declare_and_spell_takes_the_oldest() {
+    let mut root = chain_and_slabs(&["lime"], "bottom");
+    assert_eq!(stamped(&root), "1.21.60");
+    let palette = block_palette(&mut root);
+    let Some(Tag::Compound(slab)) = palette.last() else {
+        panic!("the slab entry");
+    };
+    let mut black = slab.clone();
+    black.insert(
+        "name",
+        Tag::String("minecraft:black_wool_double_slab".to_owned()),
+    );
+    palette.push(Tag::Compound(black));
+    let unplaced = stamped(&root);
+    layer(&mut root, 1)[0] = Tag::Int(3);
+    assert_eq!(
+        (unplaced, stamped(&root)),
+        ("1.21.60".to_owned(), "1.21.60".to_owned()),
+        "a block no cell of the first layer holds is no block the file places"
+    );
+}
+
+#[test]
 fn a_state_stored_as_a_tag_no_state_map_reads_is_reported_by_its_key() {
     let mut root = mcstructure_root(
         &spelled_array("bed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:dirt"]),
