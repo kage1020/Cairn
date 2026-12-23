@@ -424,14 +424,27 @@ fn unsupported_reason(reason: &UnsupportedReason) -> String {
             suggestion,
             aliases,
             mapped,
+            shared,
         } => {
             let absent = "no supported version of this edition declares the block";
             // The state map's spelling, with the block's states, beats the alias row naming the
-            // same block, and either beats an edit-distance guess.
-            match (mapped.as_slice(), aliases.as_slice(), suggestion) {
-                ([], [], None) => absent.to_owned(),
-                ([], [], Some(suggestion)) => format!("{absent}; {}", did_you_mean(suggestion)),
-                ([], spellings, _) => format!(
+            // same block, either beats the block it shares, and all beat an edit-distance guess.
+            match (
+                mapped.as_slice(),
+                aliases.as_slice(),
+                shared.as_slice(),
+                suggestion,
+            ) {
+                ([], [], [], None) => absent.to_owned(),
+                ([], [], [], Some(suggestion)) => {
+                    format!("{absent}; {}", did_you_mean(suggestion))
+                }
+                ([], [], blocks, _) => format!(
+                    "no supported version of this edition declares that id; it writes the block \
+                     as {} together with other blocks, so no id there names it alone",
+                    candidate_list(blocks),
+                ),
+                ([], spellings, ..) => format!(
                     "no supported version of this edition declares that id; it spells the \
                      block {}",
                     candidate_list(spellings),

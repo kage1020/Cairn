@@ -103,9 +103,8 @@ fn raw_state(
         return None;
     };
     match validated_id(block_id_state(id), ctx.registry, &IdOrigin::Authored) {
-        Ok(state) => {
-            check_state_literal(written, &state, ctx.registry, diagnostics).then_some(state)
-        }
+        Ok(state) => check_state_literal(written, &state, IdSite::Raw, ctx.registry, diagnostics)
+            .then_some(state),
         Err(unknown) => {
             diagnostics.push(diag_undeclared_id(
                 written.span.clone(),

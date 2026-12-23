@@ -9,10 +9,12 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Halves `target/`, which is the cache each job restores and saves; a backtrace keeps its lines.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   check:
-    name: ${{ matrix.os }} / fmt + clippy + test
+    name: ${{ matrix.os }} / clippy + test
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -31,27 +33,20 @@ jobs:
           shared-key: ci-${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
 
-      - name: Format check
-        run: cargo fmt --all -- --check
-
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build
-        run: cargo build --workspace --locked
-
       - name: Test
-        # bash: pwsh, Windows' default, passes a step whose first command failed. `--workspace`
-        # leaves out the benches, whose fixture checks run only under `--bench`. `--ignored` runs
-        # the tests marked `#[ignore]` as too slow for a plain `cargo test`. Every command runs
-        # whatever an earlier one reported, so one run shows every failing target.
+        # bash: pwsh, Windows' default, passes a step whose first command failed. `--all-targets`
+        # runs each bench once as an untimed test, for its fixture checks, and leaves out the
+        # doctests, which the second command runs. `--include-ignored` adds the tests marked
+        # `#[ignore]` as too slow for a plain `cargo test`. The second command runs whatever the
+        # first reported, so one run shows every failing target.
         shell: bash
         run: |
           status=0
-          cargo test --workspace --locked --no-fail-fast || status=1
-          cargo test --workspace --locked --no-fail-fast -- --ignored || status=1
-          cargo test -p cairn-lang-core --bench lowering || status=1
-          cargo test -p cairn-lang-redstone --bench place_and_route || status=1
+          cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored || status=1
+          cargo test --workspace --locked --no-fail-fast --doc || status=1
           exit "$status"
 
   lint:
@@ -70,6 +65,9 @@ jobs:
         with:
           shared-key: lint
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
+
+      - name: Format check
+        run: cargo fmt --all -- --check
 
       - name: Repository lint
         run: cargo xtask lint
