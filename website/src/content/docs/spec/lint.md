@@ -328,8 +328,9 @@ absence is not reported, and its name is not looked up, so a label written there
 
 `E_MISSING_MATERIAL` applies to the roles that put nothing anywhere without one. `floor`, `walls`
 and a `fill` with no `fluid=` reach the palette through the applied theme's slot map and have no
-default block, so a bare one contributes no voxel. A `fill` with a `fluid=` pours that fluid and is
-not reported. A `window` without a `mat_slot=` is an **opening**, carved to air, and is not
+default block, so a bare one contributes no voxel. A `block_display` and a `hologram` take what they
+show only from the slot, so a bare one shows nothing. A `fill` with a `fluid=` pours that fluid and
+is not reported. A `window` without a `mat_slot=` is an **opening**, carved to air, and is not
 reported; that is how a narrow slit is punched through a wall without choosing a species for it. A
 `roof`, `stair`, `beam`, `column`, `arch`, `door`, `pressure_plate`, `button`, `chest`, `trapdoor`,
 `sign` or `bed` paints a default block and is not reported either, and a `raw_block` or `raw_fill`

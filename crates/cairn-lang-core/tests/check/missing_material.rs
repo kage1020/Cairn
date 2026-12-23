@@ -1,5 +1,6 @@
-//! `E_MISSING_MATERIAL`: a `floor`, `walls` or material `fill` with no `mat_slot=` paints nothing,
-//! so it is an error at the member; a present but unusable `mat_slot=` is another code's finding.
+//! `E_MISSING_MATERIAL`: a `floor`, `walls`, material `fill`, `block_display` or `hologram` with no
+//! `mat_slot=` puts nothing down, so it is an error at the member; a present but unusable
+//! `mat_slot=` is another code's finding.
 
 use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::check::{Diagnostic, DiagnosticCode, Severity};
@@ -69,6 +70,31 @@ fn a_fill_with_neither_a_material_nor_a_fluid_is_offered_both() {
                 "or write `fluid=water` to pour water into the box, which needs no `mat_slot=`",
             ],
         )],
+    );
+}
+
+#[test]
+fn a_display_with_no_mat_slot_shows_nothing() {
+    let src = format!(
+        "{THEME}struct s size=5x5\n  block_display at=2,1,2\n  hologram text=\"hi\" at=2,2,2\n"
+    );
+    let diagnostics = of_code(&src, DiagnosticCode::MissingMaterial);
+    let found: Vec<(&str, &str)> = diagnostics
+        .iter()
+        .map(|d| (&src[d.span.clone()], d.primary.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "block_display at=2,1,2",
+                "`block_display` has no `mat_slot=`, so it shows nothing",
+            ),
+            (
+                "hologram text=\"hi\" at=2,2,2",
+                "`hologram` has no `mat_slot=`, so it shows nothing",
+            ),
+        ],
     );
 }
 

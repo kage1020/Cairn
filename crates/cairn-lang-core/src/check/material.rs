@@ -136,10 +136,14 @@ fn diagnose(member: &Member, has_a_theme: bool) -> Diagnostic {
                 .to_owned(),
         });
     }
+    let without_one = match member.role {
+        MemberRole::BlockDisplay | MemberRole::Hologram => "shows nothing",
+        _ => "paints nothing",
+    };
     Diagnostic {
         code: DiagnosticCode::MissingMaterial,
         span: member.span.clone(),
-        primary: format!("`{keyword}` has no `mat_slot=`, so it paints nothing"),
+        primary: format!("`{keyword}` has no `mat_slot=`, so it {without_one}"),
         notes,
         data: None,
     }
