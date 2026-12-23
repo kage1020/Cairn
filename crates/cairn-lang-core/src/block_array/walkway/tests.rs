@@ -59,6 +59,50 @@ fn route_path_unobstructed_is_shortest() {
     assert_eq!(path.len(), manhattan(from, to) + 1);
 }
 
+/// `cells` on plane 0, as `route` takes them.
+fn on_plane(cells: &[(i32, i32)]) -> HashSet<(i32, i32, i32)> {
+    cells.iter().map(|&(x, z)| (x, 0, z)).collect()
+}
+
+/// `cells` on plane 0, as `route` returns them.
+fn walked(cells: &[(i32, i32)]) -> Vec<(i32, i32, i32)> {
+    cells.iter().map(|&(x, z)| (x, 0, z)).collect()
+}
+
+#[test]
+fn route_path_takes_the_first_step_direction_of_two_equal_ls() {
+    assert_eq!(
+        route((0, 0, 1), (2, 0, 0), &HashSet::new()),
+        Ok(walked(&[(0, 1), (1, 1), (2, 1), (2, 0)])),
+    );
+}
+
+#[test]
+fn route_path_settles_a_state_by_the_first_of_two_equal_costs_queued() {
+    assert_eq!(
+        route((3, 0, 1), (0, 0, 0), &on_plane(&[(0, 1), (3, 0)])),
+        Ok(walked(&[(3, 1), (2, 1), (1, 1), (1, 0), (0, 0)])),
+    );
+}
+
+#[test]
+fn route_path_expands_a_cell_in_step_order_round_a_hook() {
+    assert_eq!(
+        route((2, 0, 1), (0, 0, 1), &on_plane(&[(1, 1), (2, 0), (2, 2)])),
+        Ok(walked(&[
+            (2, 1),
+            (3, 1),
+            (3, 2),
+            (3, 3),
+            (2, 3),
+            (1, 3),
+            (0, 3),
+            (0, 2),
+            (0, 1),
+        ])),
+    );
+}
+
 #[test]
 fn route_path_detours_around_a_wall() {
     // The z=±3 detours exist only through the search rectangle's one-cell margin.
