@@ -119,7 +119,7 @@ fn an_id_a_later_version_adds_is_answered_with_that_version() {
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_of(&out));
 }
 
-/// Bedrock 1.21.0 writes every head as `skull`, the kind kept in its block entity.
+/// Bedrock 1.21.0 writes every floor head as `skull`, the kind kept in its block entity.
 #[test]
 fn an_id_is_checked_against_the_version_and_not_the_edition() {
     let old = Fixture::new(&source_binding("skeleton_skull"));
@@ -130,14 +130,15 @@ fn an_id_is_checked_against_the_version_and_not_the_edition() {
     assert!(
         stderr.contains(
             "error[E_UNKNOWN_ID]: `minecraft:skeleton_skull` is not a block in `bedrock \
-             1.21.0`\n  note: `bedrock 1.21.0` spells this block `minecraft:skull`, per the \
-             registry pack's alias table\n  note: the first target that writes \
+             1.21.0`\n  note: `bedrock 1.21.0` writes `minecraft:skeleton_skull` as \
+             `minecraft:skull` together with other blocks, so no block id there names it alone, \
+             and no material token builds it there\n  note: the first target that writes \
              `minecraft:skeleton_skull` is bedrock 1.21.60: build with `--target 1.21.60` or \
              another target that writes it, or declare `@requires bedrock version>=V`, with V the \
              first release that writes it (1.21.60 at the latest), so a target that does not write \
              it is refused at the floor\n"
         ),
-        "1.21.0 points at its own spelling, then at the first target that has this one: {stderr}",
+        "1.21.0 names the id every head shares, then the first target that has this one: {stderr}",
     );
 
     let new = Fixture::new(&source_binding("skeleton_skull"));

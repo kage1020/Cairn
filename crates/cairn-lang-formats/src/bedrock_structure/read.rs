@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 use std::io::Read;
 
-use cairn_lang_core::block_array::{Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex};
+use cairn_lang_core::block_array::{
+    BlockState, Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex,
+};
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use indexmap::IndexMap;
@@ -13,7 +15,7 @@ use thiserror::Error;
 use crate::dims::{read_extents, saturating_volume};
 use crate::read_stream::{Held, HeldError, ReadOnce, next_inside};
 use crate::volume::MAX_HELD_NBT;
-use crate::volume::{StoredBlockEntity, VolumeError};
+use crate::volume::{StoredBlockEntity, VolumeError, take_block_entity_id};
 
 /// The `format_version` read, the only one the game saves.
 const FORMAT_VERSION: i32 = 1;
@@ -596,7 +598,16 @@ fn decode(fields: Fields) -> Result<StoredMcStructure, McStructureReadError> {
     let liquids = reorder(dims, volume, 1, &liquids, palette.len())?;
     let (block_entities, other_position_data) = match default.block_position_data {
         None => (Vec::new(), Vec::new()),
-        Some(StoredPositionData::Entries(entries)) => position_data(entries, dims)?,
+        Some(StoredPositionData::Entries(entries)) => {
+            let block_at = |(x, y, z)| {
+                let at = dims.index(x, y, z).expect("a key names a voxel of the box");
+                blocks[at].map_or_else(
+                    || BlockState::STRUCTURE_VOID_ID.to_owned(),
+                    |slot| palette[usize::from(slot.0)].name.clone(),
+                )
+            };
+            position_data(entries, dims, block_at)?
+        }
         Some(StoredPositionData::Mistyped) => {
             return Err(malformed(
                 format!("{palette_path}.block_position_data"),
@@ -699,11 +710,13 @@ fn reorder(
 /// What `block_position_data` holds: block entities, and each other key with its voxel count.
 type PositionData = (Vec<StoredBlockEntity>, Vec<(String, usize)>);
 
-/// Each `block_entity_data` of `block_position_data`'s `entries`, at the voxel its key names, and
-/// each other key its entries hold, with how many hold it.
+/// Each `block_entity_data` of `block_position_data`'s `entries`, at the voxel its key names and
+/// named by `block_at` there when it stores no string `id`, and each other key its entries hold,
+/// with how many hold it.
 fn position_data(
     entries: Vec<(String, Tag)>,
     dims: Dims,
+    block_at: impl Fn((u32, u32, u32)) -> String,
 ) -> Result<PositionData, McStructureReadError> {
     let path = "structure.palette.default.block_position_data";
     let mut out = Vec::new();
@@ -754,12 +767,7 @@ fn position_data(
                 ));
             }
         };
-        let Some(Tag::String(id)) = block.entries.shift_remove("id") else {
-            return Err(malformed(
-                format!("{path}.{key}.block_entity_data.id"),
-                "the block entity's id",
-            ));
-        };
+        let id = take_block_entity_id(&mut block).unwrap_or_else(|| block_at(position));
         for axis in ["x", "y", "z"] {
             block.entries.shift_remove(axis);
         }

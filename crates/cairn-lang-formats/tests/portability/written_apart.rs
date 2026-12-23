@@ -54,9 +54,56 @@ fn a_java_block_bedrock_writes_apart_is_portable_and_one_it_cannot_tell_apart_is
                 suggestion: None,
                 aliases: Vec::new(),
                 mapped: Vec::new(),
+                shared: vec!["minecraft:flower_pot".to_owned()],
             }
         )],
     );
+}
+
+/// Bedrock keeps a bed's colour in the block entity, so the report names the block a dyed bed is
+/// written as, never a block whose id is merely near (`red_sand`, `blue_ice`, `straw_bed`).
+#[test]
+fn a_block_bedrock_writes_as_one_it_writes_others_as_is_answered_with_that_block() {
+    let pack = builtin_pack(Edition::Bedrock);
+    for (token, shared) in [
+        ("red_bed", "minecraft:bed"),
+        ("blue_bed", "minecraft:bed"),
+        ("gray_bed", "minecraft:bed"),
+    ] {
+        let ir = lower_source(
+            &format!(
+                "theme t:\n  slot floor -> @{token}\nstruct s size=3x3\n  floor mat_slot=floor\n"
+            ),
+            Edition::Bedrock,
+            None,
+        );
+        let report = portability_for_bedrock(
+            &ir,
+            pack.blocks(),
+            pack.aliases(),
+            pack.absent(),
+            pack.states(),
+        )
+        .expect("the palette carries no blockstate a pack would have refused");
+        let unsupported: Vec<(&str, &UnsupportedReason)> = report
+            .unsupported()
+            .iter()
+            .map(|entry| (entry.id.as_str(), &entry.reason))
+            .collect();
+        assert_eq!(
+            unsupported,
+            [(
+                format!("minecraft:{token}").as_str(),
+                &UnsupportedReason::AbsentFromEdition {
+                    suggestion: None,
+                    aliases: Vec::new(),
+                    mapped: Vec::new(),
+                    shared: vec![shared.to_owned()],
+                }
+            )],
+            "{token}",
+        );
+    }
 }
 
 /// A raw block names the id it writes, so only a version declaring `oak_sign` could build it.
@@ -98,6 +145,7 @@ fn a_raw_block_bedrock_only_writes_as_a_token_is_unsupported() {
                 suggestion: None,
                 aliases: vec!["minecraft:standing_sign".to_owned()],
                 mapped: vec!["minecraft:standing_sign".to_owned()],
+                shared: Vec::new(),
             }
         )],
     );
@@ -134,6 +182,7 @@ fn a_raw_block_of_the_others_spelling_is_answered_with_the_block_the_state_map_p
                 suggestion: None,
                 aliases: Vec::new(),
                 mapped: vec!["minecraft:redstone_wall_torch[facing=north,lit=false]".to_owned()],
+                shared: Vec::new(),
             },
         ),
     );
@@ -156,6 +205,7 @@ fn a_raw_block_of_the_others_spelling_is_answered_with_the_block_the_state_map_p
                 suggestion: None,
                 aliases: Vec::new(),
                 mapped: vec!["minecraft:unlit_redstone_torch[facing=north,lit=false]".to_owned()],
+                shared: Vec::new(),
             },
         ),
     );
@@ -194,6 +244,7 @@ fn a_raw_block_is_answered_with_the_newest_bedrock_spelling_of_the_block_the_map
                 suggestion: None,
                 aliases: light_blocks,
                 mapped: vec!["minecraft:light_block_15".to_owned()],
+                shared: Vec::new(),
             }
         )],
     );

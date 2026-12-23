@@ -624,8 +624,7 @@ fn an_abstract_token_is_offered_with_what_it_resolves_to_in_each_edition() {
         offered(&complete_material("floor.stone.smooth")),
         [(
             "floor.stone.smooth",
-            "java minecraft:stone_bricks; bedrock minecraft:stone_bricks \
-             (1.21.0: minecraft:stonebrick)",
+            "java minecraft:stone_bricks; bedrock minecraft:stone_bricks",
         )],
     );
     assert_eq!(
@@ -641,6 +640,32 @@ fn an_abstract_token_is_offered_with_what_it_resolves_to_in_each_edition() {
             ),
         ],
     );
+}
+
+#[test]
+fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds() {
+    let catalog: cairn_lang_formats::registry::MaterialsCatalog = serde_json::from_str(
+        r#"{ "schema_version": 1, "namespace": "minecraft", "entries": [
+            { "token": "wood.pale", "block": "pale_oak_planks",
+              "overrides": [{ "mc_version": "1.20.4", "block": "birch_planks" },
+                            { "mc_version": "1.21", "block": "birch_planks" }] },
+            { "token": "wood.dark", "block": "dark_oak_planks" }
+        ] }"#,
+    )
+    .expect("the catalog parses");
+    let catalog = MaterialsIndex::from_catalog(catalog).expect("the catalog loads");
+    assert_eq!(
+        resolution_in(Edition::Java, &catalog, "wood.pale").as_deref(),
+        Some(
+            "java minecraft:pale_oak_planks (1.20.4: minecraft:birch_planks, 1.21: \
+             minecraft:birch_planks)"
+        ),
+    );
+    assert_eq!(
+        resolution_in(Edition::Java, &catalog, "wood.dark").as_deref(),
+        Some("java minecraft:dark_oak_planks"),
+    );
+    assert_eq!(resolution_in(Edition::Java, &catalog, "wood.none"), None);
 }
 
 #[test]

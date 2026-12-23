@@ -27,6 +27,7 @@ unicode-normalization = "0.1.26"
 [dev-dependencies]
 criterion.workspace = true
 insta = { workspace = true, features = ["yaml"] }
+peak_alloc = "0.3.0"
 strum = { workspace = true, features = ["derive"] }
 
 [[bench]]

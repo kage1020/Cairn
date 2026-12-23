@@ -27,7 +27,7 @@ pub struct MaterialEntry {
     pub token: String,
     /// The block id, namespaced by [`MaterialsCatalog::namespace`] when it names none.
     pub block: String,
-    /// Per-version spellings, for an id that changes inside the edition's supported range.
+    /// The versions that build another block, such as one that lacks `block`.
     #[serde(default)]
     pub overrides: Vec<MaterialOverride>,
     /// The canonical block the token stands for where the edition spells several as `block`, as
@@ -39,7 +39,7 @@ pub struct MaterialEntry {
 /// One `overrides` row of a [`MaterialEntry`].
 #[derive(Debug, Clone, Deserialize)]
 pub struct MaterialOverride {
-    /// The version this spelling applies to, matched exactly.
+    /// The version that builds this row's block, matched exactly.
     pub mc_version: String,
     /// The id for that version, namespaced as [`MaterialEntry::block`] is.
     pub block: String,
@@ -57,7 +57,7 @@ pub struct MaterialsIndex {
 struct MaterialMapping {
     /// The id for every version without an override.
     default: String,
-    /// `mc_version → id`, for the versions that spell it differently.
+    /// `mc_version → id`, for the versions that build another block.
     by_version: IndexMap<String, String>,
     /// The canonical block the id stands for, where it stands for one of several.
     canonical: Option<String>,
@@ -121,7 +121,7 @@ impl MaterialsIndex {
         self.by_token.get(token).map(|m| m.default.as_str())
     }
 
-    /// The id for `token` as `mc_version` spells it, or the default without an override.
+    /// The id `token` builds at `mc_version`: its override there, or the default without one.
     #[must_use]
     pub fn lookup_id_for(&self, token: &str, mc_version: Option<&str>) -> Option<&str> {
         let mapping = self.by_token.get(token)?;

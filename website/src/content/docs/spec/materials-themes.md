@@ -171,8 +171,10 @@ theme exact_oak:
 ```
 
 An abstract token resolves through the registry pack's `materials` catalog, which maps it to a
-block, and an entry's `overrides` name the versions that spell that block differently
-([Versioning and Editions §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)).
+block that a pinned target reads as a canonical token's
+([§7.3](#73-mappings-across-version-and-edition)), and an entry's `overrides` name the versions
+that build another block instead ([Versioning and Editions
+§10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)).
 A token the catalog does not declare is `E_UNKNOWN_ABSTRACT_TOKEN` ([Lint](/spec/lint/)) wherever a
 pack is offered: at a pinned target, and in `cairn lower` and `cairn info`.
 
@@ -256,7 +258,8 @@ target's registry pack tables answer the token first, in this order:
    `stonebrick[stone_brick_type=default]`, a merge resolved per target. The palette keeps the Java
    block and its states, which the writer maps as it maps any other's. A bed is not written so:
    Bedrock keeps every bed's colour, and every flower pot's plant, in the block entity, so its
-   blocks cannot tell them apart and `@black_bed` stays `E_UNKNOWN_ID` there.
+   blocks cannot tell them apart and `@black_bed` stays `E_UNKNOWN_ID` there, whose note names
+   `@bed.black`, the catalog token a `bed` member builds it from.
 
 A token none of them answers is `E_UNKNOWN_ID`, with a note naming the target's spelling from the
 Bedrock state map or the pack's `aliases` where either has one: `@stonebrick` on Bedrock 1.21.60 is
@@ -270,8 +273,11 @@ what a pinned build writes nor miss what every pinned build raises on it: a `she
 read through these tables ([§7.4](#74-raw-blocks)), so a meaning token is no state of it and
 `raw_block mat=minecraft:cauldron[fluid=water]` is `E_STATE_DOMAIN`, since `cauldron` has no
 `fluid`. An abstract token resolves through its catalog entry and that entry's `overrides`
-([§7.2](#72-canonical-vocabulary)). `cairn info` names each token a version writes under another ID,
-with the ID it writes ([Versioning and Editions](/spec/versioning-editions/#the-respelled-row)).
+([§7.2](#72-canonical-vocabulary)), and the block it maps is then read through these tables as a
+canonical token's is: `@floor.stone.smooth`, whose entry maps `stone_bricks`, is written at Bedrock
+1.21.0 as `stonebrick[stone_brick_type=default]`, as `@stone_bricks` is. `cairn info` names each
+canonical token a version writes under another ID, with the ID it writes ([Versioning and
+Editions](/spec/versioning-editions/#the-respelled-row)).
 
 No floor is inferred for a new block: `@pale_oak_planks` with no `@requires` checks clean on Java
 1.21.4 and is `E_UNKNOWN_ID` on a target that lacks it, naming 1.21.4 as the first target that
@@ -309,7 +315,16 @@ id and its states as it checks any block's: an id the target does not declare is
 and a state outside the block's is `E_STATE_DOMAIN` ([Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)). On Bedrock the
 states are the canonical vocabulary, which the state map writes as a canonical token's
-([§7.2](#72-canonical-vocabulary)), so a state the map has no form for is `E_STATE_UNMAPPED`.
+([§7.2](#72-canonical-vocabulary)), so a state the map has no form for is `E_STATE_UNMAPPED`. A
+state the pinned version's own block table gives the ID, such as `stone_brick_type` on Bedrock
+1.21.0's `stonebrick`, is no canonical state, and where dropping it would build another block its
+`E_STATE_DOMAIN` names the canonical token the target writes as that state, to bind through a theme
+slot: `stonebrick[stone_brick_type=mossy]` is answered with `@mossy_stone_bricks` ([Versioning and
+Editions §10.4](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)).
+An `E_UNKNOWN_ID` on a raw block whose canonical token the state map writes apart, such as
+`mossy_stone_bricks` at 1.21.0 ([§7.3](#73-mappings-across-version-and-edition)), names that token,
+and neither an alias nor the nearest ID, which without the state would build another block: the
+alias `stonebrick` is plain stone bricks.
 
 The block is written as given. The `raw` phase runs after every other, so a raw block replaces
 whatever another member put in its cell, air included, and none of its states is derived: water

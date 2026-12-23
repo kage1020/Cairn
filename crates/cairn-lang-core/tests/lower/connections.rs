@@ -339,6 +339,11 @@ fn a_wall_reads_a_connecting_block_above_by_the_sides_it_joins() {
         wall_under("@cobblestone_wall[east=none,west=none,up=false]"),
         wall("low", "none", "none", false, "low"),
     );
+    // A wall above whose post is down still covers the post under it when a side joins.
+    assert_eq!(
+        wall_under("@cobblestone_wall[north=low,south=low,east=none,west=none,up=false]"),
+        wall("low", "none", "none", true, "low"),
+    );
 }
 
 #[test]
@@ -976,6 +981,91 @@ fn derived_at(array: &BlockArray, x: u32, y: u32, z: u32) -> Vec<&str> {
         .derived
         .get(slot)
         .map_or_else(Vec::new, |keys| keys.iter().map(String::as_str).collect())
+}
+
+#[test]
+fn a_slot_painted_at_cells_that_derived_different_keys_records_only_the_keys_every_cell_derived() {
+    // Three panes in a row, their cells in index order, end up one state: the middle one wrote
+    // `north=false`, which the two either side of it derived.
+    let src = "theme t:\n  slot wall -> @cobblestone\n  slot glass -> @glass_pane\n  \
+               slot shut -> @glass_pane[north=false]\n\n\
+               struct s size=5x3\n  walls mat_slot=wall height=2\n  \
+               window side=front offset=1 y=1 size=1x1 mat_slot=glass\n  \
+               window side=front offset=2 y=1 size=1x1 mat_slot=shut\n  \
+               window side=front offset=3 y=1 size=1x1 mat_slot=glass\n";
+    let out = lowered_with(src, &Rules);
+    assert_eq!(out.diagnostics, []);
+    let ba = only_structure(&out);
+    let pane = "minecraft:glass_pane[east=true,north=false,south=false,west=true]";
+    for x in 1..=3 {
+        assert_eq!(
+            (at(ba, x, 1, 2), derived_at(ba, x, 1, 2)),
+            (pane.to_owned(), vec!["east", "south", "west"]),
+            "x={x}"
+        );
+    }
+}
+
+/// [`Rules`], with a glass pane the target builds waterlogged when its state leaves it out.
+struct WetPanes;
+
+impl TargetRegistry for WetPanes {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        Rules.lookup(token)
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Rules.known_tokens()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        None
+    }
+
+    fn state_domain(&self, state: &BlockState) -> StateDomain {
+        Rules.state_domain(state)
+    }
+
+    fn joins(&self, state: &BlockState) -> Option<Joins> {
+        Rules.joins(state)
+    }
+
+    fn waterlogged_by_default(&self, state: &BlockState) -> Option<bool> {
+        Some(state.id == "minecraft:glass_pane")
+    }
+}
+
+#[test]
+fn a_derived_state_the_target_builds_waterlogged_is_dried_unless_a_raw_member_painted_it() {
+    let out = lowered_with(
+        &yard(
+            "@cobblestone",
+            1,
+            "window side=front offset=1 y=1 size=1x1 mat_slot=glass\n  \
+             raw_block mat=minecraft:glass_pane at=3,1,2 origin=imported",
+        ),
+        &WetPanes,
+    );
+    assert_eq!(out.diagnostics, []);
+    let ba = only_structure(&out);
+    assert_eq!(
+        [
+            (at(ba, 1, 1, 2), derived_at(ba, 1, 1, 2)),
+            (at(ba, 3, 1, 2), derived_at(ba, 3, 1, 2)),
+        ],
+        [
+            (
+                "minecraft:glass_pane[east=true,north=false,south=false,west=true,\
+                 waterlogged=false]"
+                    .to_owned(),
+                vec!["east", "north", "south", "west"],
+            ),
+            (
+                "minecraft:glass_pane[east=true,north=false,south=false,west=true]".to_owned(),
+                vec!["east", "north", "south", "west"],
+            ),
+        ]
+    );
 }
 
 #[test]

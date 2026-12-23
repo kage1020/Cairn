@@ -4,7 +4,7 @@
 use super::joins::{Face, JoinKind, Joins};
 
 /// How a redstone dust's side joins the block toward it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Wire {
     /// It joins nothing there.
     None,
