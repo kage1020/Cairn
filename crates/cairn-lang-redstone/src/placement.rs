@@ -10,13 +10,14 @@ use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::{self, IntentModule, Member};
 use indexmap::IndexMap;
 
-use crate::coupling::{self, Coupled};
+use crate::coupling::{self, Coupled, PoweringBlock};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, error_with_footer};
 use crate::edition_netlist_ir::{EditionCell, EditionNetlistIr, ScopedEditionNetlistIr};
 use crate::geometry::{Rel, Rotation, SIDES, Voxel};
 use crate::grid::{Grid, Label, Slot, labels};
 use crate::logic_ir::ScopeKind;
 use crate::netlist_ir::NetRef;
+use crate::part::Part;
 use crate::placement_ir::{
     CircuitLayout, CircuitNet, LayoutStage, MAX_CIRCUIT_LAYERS, NetSink, PlacedTile, Reservation,
     ScopedCircuitLayout, TileInput, TileKind,
@@ -511,16 +512,60 @@ fn lay_fixed(
                 TileKind::Riser => "the torches that carry its signal up to it",
                 _ => "the pad its signal enters the circuit by",
             };
-            Err(error_with_footer(
+            let in_the_way = powering_in_the_way(layout, tile);
+            if in_the_way.is_empty() {
+                return Err(error_with_footer(
+                    DiagnosticCode::RouteCongestion,
+                    tile.span.clone(),
+                    format!(
+                        "{scope} the layers under this component have no room for {what}: each way of laying them leaves the reservation or meets another component's"
+                    ),
+                    "Fix: move the component away from the struct's edge and from the other components beside it",
+                ));
+            }
+            let diagnostic = Diagnostic::new(
                 DiagnosticCode::RouteCongestion,
                 tile.span.clone(),
                 format!(
-                    "{scope} the layers under this component have no room for {what}: each way of laying them leaves the reservation or meets another component's"
+                    "{scope} the layers under this component have no room for {what}: each way of laying them leaves the reservation, meets another component's or runs dust under the circuit block that a floor-row block powers whole"
                 ),
-                "Fix: move the component away from the struct's edge and from the other components beside it",
-            ))
+            );
+            Err(in_the_way
+                .into_iter()
+                .fold(diagnostic, |diagnostic, block| {
+                    diagnostic.with_note(
+                        block.span.clone(),
+                        format!(
+                            "the {} this lays on the floor row powers the circuit block under it whole, and dust under that block would read it",
+                            block.named
+                        ),
+                    )
+                })
+                .with_footer(
+                    "Fix: move the component away from the struct's edge, from the other components beside it and from the floor-row blocks noted, or move those blocks",
+                ))
         }
     }
+}
+
+/// The floor-row blocks that a turn of `tile` keeping room for its parts would run dust under in
+/// the layer under the top one, in the order of their lines.
+fn powering_in_the_way<'a>(layout: &'a CircuitLayout, tile: &PlacedTile) -> Vec<&'a PoweringBlock> {
+    let template = tile.kind.template();
+    let mut blocks: Vec<&PoweringBlock> = Vec::new();
+    for rotation in Rotation::ALL {
+        let mut turned = tile.clone();
+        turned.rotation = rotation;
+        if keeps_room(layout, &turned, &template) {
+            blocks.extend(
+                powered_dust_columns(layout, &turned, &template)
+                    .filter_map(|(x, z)| layout.surface.powering(x, z)),
+            );
+        }
+    }
+    blocks.sort_by_key(|block| (block.span.start, block.span.end));
+    blocks.dedup();
+    blocks
 }
 
 /// `grid` with the tiles of `fixed` laid on it in order, or the tile no turn of which fits.
@@ -587,10 +632,17 @@ fn lead(tile: &PlacedTile, template: &Template) -> Rel {
     }
 }
 
+/// Whether a pad or riser turned as `tile` is [keeps room](keeps_room) for its parts, and its dust
+/// in the layer under the top one from under a block of the base plane that powers the top layer's
+/// block whole, but for a pad's own sensor.
+fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+    keeps_room(layout, tile, template) && !dust_under_powered(layout, tile, template)
+}
+
 /// Whether a pad or riser turned as `tile` is keeps its parts inside the reservation, any part
 /// beside its origin in the top layer under columns quiet but for its own sensor, and a riser's
 /// upper block under a plain one.
-fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+fn keeps_room(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
     let top = layout.region.top();
     template.parts.iter().all(|(rel, _)| {
         let at = tile.at(*rel);
@@ -607,6 +659,31 @@ fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) ->
             TileKind::Riser => column.plain,
             _ => column.quiet_but_for((tile.origin.x, tile.origin.z)),
         }
+    })
+}
+
+/// Whether `tile` lays dust in the layer under the top one under a block of the base plane that
+/// powers the top layer's block between them whole, a pad's own dust under its sensor excepted.
+fn dust_under_powered(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+    powered_dust_columns(layout, tile, template)
+        .next()
+        .is_some()
+}
+
+/// The columns where `tile` lays the dust [`dust_under_powered`] finds.
+fn powered_dust_columns<'a>(
+    layout: &'a CircuitLayout,
+    tile: &'a PlacedTile,
+    template: &'a Template,
+) -> impl Iterator<Item = (i32, i32)> + 'a {
+    let under_top = layout.region.top() - 1;
+    let own = matches!(tile.kind, TileKind::Pad { .. }).then_some((tile.origin.x, tile.origin.z));
+    template.parts.iter().filter_map(move |(rel, part)| {
+        let at = tile.at(*rel);
+        (*part == Part::Dust
+            && at.y == under_top
+            && layout.surface.powers_dust_under(at.x, at.z, own))
+        .then_some((at.x, at.z))
     })
 }
 
@@ -703,6 +780,9 @@ pub(crate) fn lay_cells(
                         continue;
                     }
                     tile.origin = Voxel::new(x, 1, z);
+                    if dust_under_powered(layout, &tile, &template) {
+                        continue;
+                    }
                     candidates.push(Reverse((ties.cost(&tile), z, x, turn)));
                 }
             }

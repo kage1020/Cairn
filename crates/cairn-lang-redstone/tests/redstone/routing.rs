@@ -12,7 +12,10 @@ use cairn_lang_redstone::{
     CircuitLayout, LayoutStage, PlacedTile, ScopedCircuitLayout, TileKind, compile_routing,
 };
 
-use crate::common::{EXAMPLES, LONG_WIRE_SOURCE, built, findings, legalized, load_example, placed};
+use crate::common::{
+    EXAMPLES, LONG_WIRE_SOURCE, UNREAD_POWERING, built, coord, findings, legalized, load_example,
+    placed, routed, unread_over_a_circuit,
+};
 
 /// A lever and a plate through an `or` to a door down a 40-wide floor, with a raw block on the
 /// floor row beside where the wire would run straight.
@@ -62,6 +65,7 @@ fn routed_sources() -> Vec<String> {
             ]
             .map(|(token, y)| floor_row_with(token, y)),
         )
+        .chain(UNREAD_POWERING.map(|row| unread_over_a_circuit("trapped_chest", row)))
         .collect()
 }
 
@@ -145,11 +149,7 @@ fn components(built: &BlockArrayIr, key: &str) -> (Cells, Cells) {
                 (ends(&MOVED) || ends(&GIVING), ends(&GIVING))
             };
             for (x, y, z) in block.cells() {
-                let cell = (
-                    i32::try_from(x).expect("small"),
-                    i32::try_from(y).expect("small"),
-                    i32::try_from(z).expect("small"),
-                );
+                let cell = (coord(x), coord(y), coord(z));
                 if holds && y == 0 {
                     held.insert(cell);
                 }
@@ -269,6 +269,35 @@ fn dust_runs_in_the_top_layer_only_under_a_floor_cell_nothing_powers_but_its_own
                     );
                 }
             }
+        }
+    }
+}
+
+/// The floor-row columns of each [`UNREAD_POWERING`] source whose blocks power the block under
+/// them whole: the unread block's, then the plate's whose signal the circuit reads.
+const UNREAD_POWERING_COLUMNS: [[(i32, i32); 2]; 5] = [
+    [(5, 2), (2, 12)],
+    [(5, 2), (2, 12)],
+    [(5, 2), (2, 12)],
+    [(11, 2), (2, 12)],
+    [(3, 2), (2, 12)],
+];
+
+/// No signal's wire runs in the layer under the top one under a floor-row block that powers the
+/// block under it whole.
+#[test]
+fn no_wire_runs_under_the_top_layer_under_a_floor_cell_that_powers_the_block_under_it_whole() {
+    for (row, powering) in UNREAD_POWERING.into_iter().zip(UNREAD_POWERING_COLUMNS) {
+        let source = unread_over_a_circuit("trapped_chest", row);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let layout = &routed(&source, edition).scopes[0].ir;
+            let under_top = layout.region.top() - 1;
+            let read: Vec<Voxel> = (layout.nets.iter())
+                .flat_map(|net| &net.wire.dust)
+                .filter(|at| at.y == under_top && powering.contains(&(at.x, at.z)))
+                .copied()
+                .collect();
+            assert_eq!(read, [], "{edition:?}: {}", row.0);
         }
     }
 }

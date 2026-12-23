@@ -1,7 +1,9 @@
 //! The blocks that power moves and the blocks that give power, by their canonical tokens' ids and
-//! the ids Bedrock writes in their place (`spec/redstone` "Place-and-route").
+//! the ids Bedrock writes in their place, and the floor-row blocks that power the block under them
+//! whole, by their ids and states (`spec/redstone` "Place-and-route").
 
 use cairn_lang_core::Edition;
+use cairn_lang_core::block_array::BlockState;
 
 /// What power does with a block of the floor row or the row over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,5 +98,34 @@ fn bedrock(name: &str) -> Option<Powered> {
         | "powered_comparator"
         | "unlit_redstone_torch" => Some(Powered::Both),
         _ => None,
+    }
+}
+
+/// Whether the block `state` of the floor row powers the block under it whole, matching the ids
+/// either edition spells it with.
+pub(super) fn powers_under(state: &BlockState) -> bool {
+    let Some(name) = state.id.strip_prefix("minecraft:") else {
+        return false;
+    };
+    // An unwritten property holds the block's default value.
+    let property = |key: &str, unwritten: &'static str| {
+        state.properties.get(key).map_or(unwritten, String::as_str)
+    };
+    if name == "lever" || name.ends_with("_button") {
+        property("face", "wall") == "floor"
+    } else if name == "observer" {
+        property("facing", "south") == "up"
+    } else if name.ends_with("lightning_rod") {
+        property("facing", "up") == "up"
+    } else {
+        name.ends_with("_pressure_plate")
+            || matches!(
+                name,
+                "trapped_chest"
+                    | "lectern"
+                    | "detector_rail"
+                    | "sculk_sensor"
+                    | "calibrated_sculk_sensor"
+            )
     }
 }

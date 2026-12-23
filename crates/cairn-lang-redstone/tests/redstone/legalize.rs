@@ -9,11 +9,14 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{BlockIdSet, BlockState, TargetRegistry};
 use cairn_lang_redstone::geometry::{Rel, Voxel};
 use cairn_lang_redstone::{
-    CircuitBlock, CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind, compile_legalize,
+    CircuitBlock, CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind, compile_delay,
+    compile_legalize, compile_placement, compile_routing,
 };
 
 use crate::common::{
-    COMPILER_BUG_FIX, EXAMPLES, LONG_WIRE_SOURCE, delayed, findings, load_example,
+    COMPILER_BUG_FIX, EXAMPLES, LONG_WIRE_SOURCE, Named, UNREAD_FILL, UNREAD_POWERING,
+    built_against, coord, delayed, edition_netlist_from_source, findings, load_example,
+    unread_over_a_circuit,
 };
 
 /// A target that spells every token `test:<token>`.
@@ -115,10 +118,8 @@ fn each_example_legalizes_to_one_block_per_part_inside_its_reservation() {
                     "{name}: {block:?}",
                 );
             }
-            let floor = (0..i32::try_from(layout.region.depth).expect("small"))
-                .flat_map(|z| {
-                    (0..i32::try_from(layout.region.width).expect("small")).map(move |x| (x, z))
-                })
+            let floor = (0..coord(layout.region.depth))
+                .flat_map(|z| (0..coord(layout.region.width)).map(move |x| (x, z)))
                 .all(|(x, z)| block_at(&layout, Voxel::new(x, 0, z)).state.id == "minecraft:stone");
             assert!(floor, "{name}: the bottom layer is laid whole");
         }
@@ -132,8 +133,8 @@ fn drawn(layout: &CircuitLayout) -> String {
     let mut out = String::new();
     for y in (0..=layout.region.top()).rev() {
         writeln!(out, "y={y}").expect("a String takes every write");
-        for z in 0..i32::try_from(layout.region.depth).expect("small") {
-            for x in 0..i32::try_from(layout.region.width).expect("small") {
+        for z in 0..coord(layout.region.depth) {
+            for x in 0..coord(layout.region.width) {
                 let block = layout
                     .blocks
                     .iter()
@@ -209,6 +210,191 @@ fn a_riser_rests_with_its_lower_torch_lit_and_the_one_under_the_actuator_out() {
             "minecraft:redstone_wire[east=side,north=none,power=0,south=none,west=side]",
         ],
     );
+}
+
+/// A target that spells every token as [`Named`] does but a pressure plate, which it spells
+/// `minecraft:stone`.
+struct PlateAsStone;
+
+impl TargetRegistry for PlateAsStone {
+    fn lookup(&self, token: &str) -> Option<BlockState> {
+        if token.split('.').next() == Some("pressure_plate") {
+            Some(BlockState::bare("minecraft:stone"))
+        } else {
+            Named.lookup(token)
+        }
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        None
+    }
+
+    fn conducts(&self, state: &BlockState) -> Option<bool> {
+        Named.conducts(state)
+    }
+}
+
+/// The blocks `[top, top - 1]` of the circuit `source` lays against `target`, under the floor-row
+/// cell of the member on the line `line` starts.
+fn under_member(
+    source: &str,
+    edition: Edition,
+    target: &dyn TargetRegistry,
+    line: &str,
+) -> Vec<Option<String>> {
+    let (netlist, intent) = edition_netlist_from_source(source, edition);
+    let built = built_against(&intent, edition, target);
+    let placed = compile_placement(&netlist, &intent, &built, Some(target));
+    let routed = compile_routing(&placed.scoped);
+    let delayed = compile_delay(&routed.scoped);
+    let legalized = compile_legalize(&delayed.scoped, None);
+    let found = [
+        &placed.diagnostics,
+        &routed.diagnostics,
+        &delayed.diagnostics,
+        &legalized.diagnostics,
+    ];
+    assert!(
+        found.iter().all(|found| found.is_empty()),
+        "{edition:?}: {found:#?}"
+    );
+    let start = source.find(line).expect("the member's line");
+    let (x, _, z) = built.members["struct::s"]
+        .iter()
+        .find(|member| member.span.start == start)
+        .and_then(|member| member.resolved_state.first())
+        .and_then(|block| block.cells().next())
+        .expect("the member's block");
+    let layout = &legalized.scoped.scopes[0].ir;
+    let top = layout.region.top();
+    [top, top - 1]
+        .into_iter()
+        .map(|y| {
+            let at = Voxel::new(coord(x), y, coord(z));
+            let block = layout.blocks.iter().find(|block| block.at == at);
+            block.map(|block| spelled(&block.state))
+        })
+        .collect()
+}
+
+/// The plate whose signal [`unread_over_a_circuit`] runs to its lamp.
+const READ_PLATE: &str = "pressure_plate id=sb";
+
+const CIRCUIT_BLOCK: &str = "minecraft:stone[]";
+
+/// The dust [`UNREAD_FILL`]'s wire runs under its cell when that cell powers no block under it.
+const WIRE_ALONG_X: &str =
+    "minecraft:redstone_wire[east=side,north=none,power=0,south=none,west=side]";
+
+/// The dust the plate [`READ_PLATE`]'s pad lays under it.
+const PAD_DUST: &str = "minecraft:redstone_wire[east=none,north=side,power=0,south=side,west=none]";
+
+/// A floor-row block that powers the block under it whole stands over the circuit block, and no
+/// signal's dust lies under that block to read it, but for the read plate's own pad.
+#[test]
+fn no_dust_lies_under_the_circuit_block_a_floor_cell_nothing_reads_powers_whole() {
+    let mut columns = Vec::new();
+    for powering in UNREAD_POWERING {
+        let (unread, _, _) = powering;
+        let source = unread_over_a_circuit("trapped_chest", powering);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let under = |line| under_member(&source, edition, &Named, line);
+            columns.push((unread, edition, under(unread), under(READ_PLATE)));
+        }
+    }
+    let expected: Vec<_> = UNREAD_POWERING
+        .into_iter()
+        .flat_map(|(unread, _, _)| {
+            [Edition::Java, Edition::Bedrock].map(|edition| {
+                let read = vec![Some(CIRCUIT_BLOCK.to_owned()), Some(PAD_DUST.to_owned())];
+                (
+                    unread,
+                    edition,
+                    vec![Some(CIRCUIT_BLOCK.to_owned()), None],
+                    read,
+                )
+            })
+        })
+        .collect();
+    assert_eq!(columns, expected);
+}
+
+/// Whether a floor-row block powers the block under it whole, by its id and state.
+const POWERS_UNDER: [(&str, bool); 27] = [
+    ("stone", false),
+    ("redstone_block", false),
+    ("lever", false),
+    ("lever[face=wall]", false),
+    ("lever[face=ceiling]", false),
+    ("lever[face=floor]", true),
+    ("stone_button", false),
+    ("stone_button[face=wall]", false),
+    ("stone_button[face=floor]", true),
+    ("wooden_button[face=floor]", true),
+    ("observer", false),
+    ("observer[facing=north]", false),
+    ("observer[facing=down]", false),
+    ("observer[facing=up]", true),
+    ("lightning_rod", true),
+    ("lightning_rod[facing=up]", true),
+    ("lightning_rod[facing=down]", false),
+    ("lightning_rod[facing=north]", false),
+    ("lectern", true),
+    ("detector_rail", true),
+    ("sculk_sensor", true),
+    ("calibrated_sculk_sensor", true),
+    ("stone_pressure_plate", true),
+    ("heavy_weighted_pressure_plate", true),
+    ("wooden_pressure_plate", true),
+    ("trapped_chest", true),
+    ("chest", false),
+];
+
+/// Dust runs under a floor-row block in the layer under the top one unless the block, by its id
+/// and state, powers the block under it whole.
+#[test]
+fn dust_runs_under_the_top_layer_under_each_floor_block_that_powers_no_block_under_it_whole() {
+    let (fill, _, _) = UNREAD_FILL;
+    let mut columns = Vec::new();
+    for (token, _) in POWERS_UNDER {
+        let source = unread_over_a_circuit(token, UNREAD_FILL);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            columns.push((token, edition, under_member(&source, edition, &Named, fill)));
+        }
+    }
+    let expected: Vec<_> = POWERS_UNDER
+        .into_iter()
+        .flat_map(|(token, powers)| {
+            let under = (!powers).then(|| WIRE_ALONG_X.to_owned());
+            [Edition::Java, Edition::Bedrock].map(|edition| {
+                (
+                    token,
+                    edition,
+                    vec![Some(CIRCUIT_BLOCK.to_owned()), under.clone()],
+                )
+            })
+        })
+        .collect();
+    assert_eq!(columns, expected);
+}
+
+/// A `pressure_plate` member powers the block under it whole whatever block the target spells it
+/// with.
+#[test]
+fn no_dust_lies_under_a_pressure_plate_member_the_target_spells_as_stone() {
+    let row @ (unread, _, _) = UNREAD_POWERING[0];
+    let source = unread_over_a_circuit("trapped_chest", row);
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            under_member(&source, edition, &PlateAsStone, unread),
+            [Some(CIRCUIT_BLOCK.to_owned()), None],
+            "{edition:?}",
+        );
+    }
 }
 
 /// The delay alone takes 264 ticks to light the riser.
