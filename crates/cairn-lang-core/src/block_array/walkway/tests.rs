@@ -51,12 +51,11 @@ fn turn_count(path: &[(i32, i32, i32)]) -> usize {
 }
 
 #[test]
-fn route_path_unobstructed_is_shortest() {
-    let blocked: HashSet<(i32, i32, i32)> = HashSet::new();
-    let (from, to) = ((0, 0, 0), (3, 0, 2));
-    let path = route(from, to, &blocked).expect("open plane routes");
-    assert_route_shape(&path, from, to, &blocked);
-    assert_eq!(path.len(), manhattan(from, to) + 1);
+fn route_path_unobstructed_walks_the_x_first_l() {
+    assert_eq!(
+        route((0, 0, 0), (3, 0, 2), &HashSet::new()),
+        Ok(walked(&[(0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2)])),
+    );
 }
 
 /// `cells` on plane 0, as `route` takes them.
