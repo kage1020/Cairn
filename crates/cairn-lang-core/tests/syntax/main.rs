@@ -1,9 +1,11 @@
 //! The lexer and the parser: tokens, refusals, spans and positions.
 
 use std::num::NonZeroU32;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
-use cairn_lang_core::ast::{Item, Statement, ValueKind};
-use cairn_lang_core::error::Position;
+use cairn_lang_core::ast::{Item, Module, Statement, ValueKind};
+use cairn_lang_core::error::{ParseError, Position};
 use cairn_lang_core::lex::{TokenKind, lex};
 use cairn_lang_core::parse;
 
@@ -67,4 +69,24 @@ fn member_refusal(member: &str) -> (String, u32) {
     let source = format!("struct s size=5x5\n  {member}\n");
     let err = parse(&source).expect_err("the member line is malformed");
     (err.user_message(), err.position().col.get())
+}
+
+/// How long a parse may run before its test fails.
+const DEADLINE: Duration = Duration::from_secs(30);
+
+/// `parse(source)` on a thread of its own, so a parse of `what` that runs past [`DEADLINE`] fails
+/// the test.
+fn parsed_in_time(what: &str, source: String) -> Result<Module, ParseError> {
+    let (tx, rx) = mpsc::channel();
+    let parsing = std::thread::spawn(move || {
+        let _ = tx.send(parse(&source));
+    });
+    match rx.recv_timeout(DEADLINE) {
+        Ok(parsed) => parsed,
+        Err(RecvTimeoutError::Timeout) => panic!("{what} were not parsed within {DEADLINE:?}"),
+        Err(RecvTimeoutError::Disconnected) => match parsing.join() {
+            Err(payload) => std::panic::resume_unwind(payload),
+            Ok(()) => panic!("the parsing thread ended without a result"),
+        },
+    }
 }

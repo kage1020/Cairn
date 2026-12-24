@@ -1,5 +1,5 @@
-//! The `material` pass: a `floor`, `walls` or material `fill` without `mat_slot=`, which reads its
-//! block only from the theme's slot map and so contributes no voxel.
+//! The `material` pass: a member that reads what it builds only from the theme's slot map, written
+//! without `mat_slot=`.
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::{BodyKind, IntentModule, Member, MemberRole};
@@ -25,8 +25,8 @@ fn walk(
         if matches!(member.role, MemberRole::Other(_)) || !member.role.is_read_in(body) {
             continue;
         }
-        if names_no_material(member) {
-            sink.push(diagnose(member, has_a_theme));
+        if let Some(outcome) = outcome_without_a_material(member) {
+            sink.push(diagnose(member, outcome, has_a_theme));
         }
         if super::nesting::body_reaches_the_build(member, inside_level) {
             for child in &member.children.members {
@@ -38,16 +38,27 @@ fn walk(
     }
 }
 
-/// `mat_slot` is also `None` for a value that failed to hoist, which another code reports.
-fn names_no_material(member: &Member) -> bool {
-    member.mat_slot.is_none()
-        && !member.arguments.contains_key("mat_slot")
-        && matches!(without_a_material(member), WithoutAMaterial::PaintsNothing)
+/// What a member that needs a `mat_slot=` and writes none does, as the finding says it.
+fn outcome_without_a_material(member: &Member) -> Option<&'static str> {
+    // `mat_slot` is also `None` for a value that failed to hoist, which another code reports.
+    if member.mat_slot.is_some() || member.arguments.contains_key("mat_slot") {
+        return None;
+    }
+    match without_a_material(member) {
+        WithoutAMaterial::PaintsNothing => Some("paints nothing"),
+        WithoutAMaterial::ShowsNothing => Some("shows nothing"),
+        WithoutAMaterial::Carves
+        | WithoutAMaterial::PaintsAFallback
+        | WithoutAMaterial::BuildsItsOwnBlock
+        | WithoutAMaterial::NamesItsMaterialElsewhere
+        | WithoutAMaterial::PutsNothingDown => None,
+    }
 }
 
 /// What a member does to the build when it carries no `mat_slot=`.
 enum WithoutAMaterial {
     PaintsNothing,
+    ShowsNothing,
     Carves,
     PaintsAFallback,
     BuildsItsOwnBlock,
@@ -60,13 +71,10 @@ enum WithoutAMaterial {
 fn without_a_material(member: &Member) -> WithoutAMaterial {
     match &member.role {
         MemberRole::Fill if member.pours_fluid() => WithoutAMaterial::NamesItsMaterialElsewhere,
+        MemberRole::Floor | MemberRole::Walls | MemberRole::Fill => WithoutAMaterial::PaintsNothing,
         // A block display shows the block its slot binds, and a hologram is built as the member
         // form its slot binds.
-        MemberRole::Floor
-        | MemberRole::Walls
-        | MemberRole::Fill
-        | MemberRole::BlockDisplay
-        | MemberRole::Hologram => WithoutAMaterial::PaintsNothing,
+        MemberRole::BlockDisplay | MemberRole::Hologram => WithoutAMaterial::ShowsNothing,
         // A `window` without `mat_slot=` is an opening carved to air.
         MemberRole::Window => WithoutAMaterial::Carves,
         MemberRole::Roof
@@ -114,7 +122,7 @@ fn without_a_material(member: &Member) -> WithoutAMaterial {
     }
 }
 
-fn diagnose(member: &Member, has_a_theme: bool) -> Diagnostic {
+fn diagnose(member: &Member, outcome: &str, has_a_theme: bool) -> Diagnostic {
     let keyword = member.role.keyword();
     let advice = if has_a_theme {
         format!("add `mat_slot=NAME` to the `{keyword}`, naming a slot the applied theme declares")
@@ -139,7 +147,7 @@ fn diagnose(member: &Member, has_a_theme: bool) -> Diagnostic {
     Diagnostic {
         code: DiagnosticCode::MissingMaterial,
         span: member.span.clone(),
-        primary: format!("`{keyword}` has no `mat_slot=`, so it paints nothing"),
+        primary: format!("`{keyword}` has no `mat_slot=`, so it {outcome}"),
         notes,
         data: None,
     }
