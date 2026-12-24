@@ -12,6 +12,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use unicode_normalization::UnicodeNormalization as _;
 
+use crate::yaml_value::{IDENTIFIER, Text};
+
 /// Failure modes for [`PlaceId`] / [`PortId`] / [`SiteName`] construction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -342,7 +344,7 @@ macro_rules! ident_newtype {
 
         impl<'de> Deserialize<'de> for $Name {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let s = String::deserialize(deserializer)?;
+                let s = deserializer.deserialize_any(Text::any(IDENTIFIER))?;
                 Self::new(s).map_err(serde::de::Error::custom)
             }
         }

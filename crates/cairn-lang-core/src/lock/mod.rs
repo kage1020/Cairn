@@ -99,7 +99,9 @@ impl Lockfile {
     /// [`LockError::Yaml`] when the shape does not match [`Lockfile`].
     pub fn from_yaml(body: &str) -> Result<Self, LockError> {
         gate_schema_version(body)?;
-        Ok(serde_norway::from_str(body)?)
+        let lock = serde_norway::from_str(body)?;
+        schema::refuse_tags(body)?;
+        Ok(lock)
     }
 }
 
