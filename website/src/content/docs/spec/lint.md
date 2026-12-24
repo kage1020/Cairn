@@ -922,7 +922,7 @@ language server, which lays no circuit, reports the ones synthesis raises
 | `E_LOGIC_MULTIPLE_DRIVERS` | Two sensors or `logic` lines drive one signal. |
 | `E_LOGIC_CYCLE` | A signal depends on itself through the `logic` lines that define it ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | A `logic` expression takes a form the logic lowering has no cell for. |
-| `E_LOGIC_NESTING_TOO_DEEP` | A chain of `logic` lines, each written before the line it reads, nests deeper than the logic lowering descends ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). An expression that nests too deep on its own line is `E_PARSE`. |
+| `E_LOGIC_NESTING_TOO_DEEP` | `logic` lines lowered one inside another, from a line that reads a line written after it, nest deeper than the logic lowering descends ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). An expression nested too deep within one `logic` line is `E_PARSE`. |
 | `W_LOGIC_UNUSED_SIGNAL` | A signal a `logic` line defines that nothing reads. |
 | `E_LOGIC_INVALID_SIGNAL` | A place that names a signal holds something other than `sig.` and one segment, on an actuator patch only under `cairn synth` ([Redstone §14.2](/spec/redstone/#142-signal-binding)). |
 | `E_LOGIC_MISPLACED_BINDING` | An actuator key inside its component's `[selector]`, under `cairn synth`, or on a member a `theme` selector made read it. |

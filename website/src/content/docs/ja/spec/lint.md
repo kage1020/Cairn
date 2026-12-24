@@ -312,7 +312,7 @@ struct の回路を組み上げるどのコマンドも、これらを報告し�
 | `E_LOGIC_MULTIPLE_DRIVERS` | 2 つのセンサーまたは `logic` 行が 1 つの信号を駆動している。 |
 | `E_LOGIC_CYCLE` | 信号が、それを定義する `logic` 行を通して自分自身に依存している ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。 |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | `logic` の式が、論理の lowering にセルのない形を取っている。 |
-| `E_LOGIC_NESTING_TOO_DEEP` | どの行も自分が読む行より前に書いた `logic` 行の連なりの入れ子が、論理の lowering がたどる深さを超えている ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。1 行の式の中で入れ子が深すぎる場合は `E_PARSE` になる。 |
+| `E_LOGIC_NESTING_TOO_DEEP` | 後に書いた行を読む `logic` 行から、まだ lowering していない行を内側へたどった入れ子が、論理の lowering がたどる深さを超えている ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。1 つの `logic` 行の式だけで深すぎる入れ子は `E_PARSE` になる。 |
 | `W_LOGIC_UNUSED_SIGNAL` | `logic` 行が定義した信号を、何も読まない。 |
 | `E_LOGIC_INVALID_SIGNAL` | 信号を挙げる位置に、`sig.` と 1 つのセグメント以外のものがある。アクチュエーターのパッチでは `cairn synth` のときだけ ([レッドストーン §14.2](/ja/spec/redstone/#142-信号バインディング))。 |
 | `E_LOGIC_MISPLACED_BINDING` | アクチュエーターのキーが、`cairn synth` のときにその部品の `[selector]` の中にあるか、`theme` のセレクタがそのキーを読ませたメンバーにある。 |
