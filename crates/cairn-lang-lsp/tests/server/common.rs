@@ -30,6 +30,7 @@ theme t:
 struct s size=3x3
   walls mat_slot=wall height=2
 ";
+/// The document every test opens.
 pub const TEST_URI: &str = "file:///test.crn";
 
 /// How long a test waits for a message, so one that never arrives fails rather than hangs.
@@ -37,10 +38,35 @@ const READ_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A spawned `cairn-lsp` whose stdout and stderr are drained by threads.
 pub struct Server {
-    pub child: Child,
-    pub stdin: ChildStdin,
+    child: Child,
+    stdin: ChildStdin,
     messages: Receiver<serde_json::Value>,
-    pub stderr: Receiver<String>,
+    stderr: Receiver<String>,
+}
+
+/// How a [`Server`] left.
+pub struct Ended {
+    /// The exit code, or `None` when a signal ended the process.
+    pub code: Option<i32>,
+    /// The messages the test had not read.
+    pub messages: Vec<serde_json::Value>,
+    /// The stderr lines the test had not read.
+    pub logged: Vec<String>,
+}
+
+impl Ended {
+    fn wait(
+        mut child: Child,
+        messages: &Receiver<serde_json::Value>,
+        stderr: &Receiver<String>,
+    ) -> Self {
+        let status = child.wait().expect("wait for server exit");
+        Self {
+            code: status.code(),
+            messages: messages.iter().collect(),
+            logged: stderr.iter().collect(),
+        }
+    }
 }
 
 impl Server {
@@ -144,7 +170,7 @@ impl Server {
     }
 
     /// The stderr lines that have already arrived, for panic messages only: a line can still be in
-    /// flight, so a test waits with [`Server::read_stderr_line`] or collects the channel.
+    /// flight, so a test waits with [`Server::read_stderr_line`] or reads [`Ended::logged`].
     fn drain_stderr(&mut self) -> Vec<String> {
         self.stderr.try_iter().collect()
     }
@@ -166,6 +192,7 @@ impl Server {
         }
     }
 
+    /// Open [`TEST_URI`] with `text` as its revision `version`.
     pub fn did_open(&mut self, text: &str, version: i32) {
         self.send(&serde_json::json!({
             "jsonrpc": "2.0",
@@ -206,30 +233,34 @@ impl Server {
         }
     }
 
-    /// Send `exit` and assert the process leaves with `code`.
-    pub fn exit_expecting(mut self, code: i32) {
-        self.send(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "exit",
-        }));
-        let status = self.child.wait().expect("wait for server exit");
-        assert_eq!(status.code(), Some(code), "unexpected exit code");
+    /// Send `exit` and wait for the process to leave.
+    pub fn exit(mut self) -> Ended {
+        self.send(&serde_json::json!({ "jsonrpc": "2.0", "method": "exit" }));
+        Ended::wait(self.child, &self.messages, &self.stderr)
     }
 
-    /// Run the `shutdown`/`exit` handshake and assert the process exits 0.
+    /// Close stdin, as a client that dies does, and wait for the process to leave.
+    pub fn close_stdin(self) -> Ended {
+        drop(self.stdin);
+        Ended::wait(self.child, &self.messages, &self.stderr)
+    }
+
+    /// Run the `shutdown`/`exit` handshake and assert the process exits 0 with no further line on
+    /// stderr.
     pub fn shutdown(mut self) {
         self.request_shutdown();
-        self.exit_expecting(0);
+        let ended = self.exit();
+        assert_eq!(ended.code, Some(0), "unexpected exit code");
+        assert_eq!(ended.logged, Vec::<String>::new());
     }
 
     /// Send `shutdown` and `exit` without reading, assert the process exits 0, and return every
     /// message it wrote that the test had not read, `shutdown`'s answer among them.
     pub fn end(mut self) -> Vec<serde_json::Value> {
         self.send(&serde_json::json!({ "jsonrpc": "2.0", "id": 99, "method": "shutdown" }));
-        self.send(&serde_json::json!({ "jsonrpc": "2.0", "method": "exit" }));
-        let status = self.child.wait().expect("wait for server exit");
-        assert_eq!(status.code(), Some(0), "unexpected exit code");
-        self.messages.iter().collect()
+        let ended = self.exit();
+        assert_eq!(ended.code, Some(0), "unexpected exit code");
+        ended.messages
     }
 }
 
@@ -272,16 +303,4 @@ pub fn label(message: &serde_json::Value) -> String {
         Some(method) => method.to_owned(),
         None => format!("answer to {}", message["id"]),
     }
-}
-
-/// A diagnostic's code and where it is, as `CODE line:character-line:character`.
-pub fn finding(diagnostic: &serde_json::Value) -> String {
-    let position =
-        |end: &str| ["line", "character"].map(|axis| diagnostic["range"][end][axis].to_string());
-    format!(
-        "{} {}-{}",
-        diagnostic["code"].as_str().expect("a string code"),
-        position("start").join(":"),
-        position("end").join(":"),
-    )
 }

@@ -2,7 +2,12 @@
 //! logs, and the diagnostics route and client commands `initialize` settles. What the dispatch loop
 //! answers is tested beside `server.rs`.
 
-use crate::common::{CLEAN, DUPLICATE, FLOOR, Server, TEST_URI, diagnostics_of, finding, label};
+use std::str::FromStr;
+
+use cairn_lang_lsp::diagnostics::compute_diagnostics;
+use cairn_lang_lsp::pin::Pin;
+
+use crate::common::{CLEAN, DUPLICATE, FLOOR, Server, TEST_URI, diagnostics_of, label};
 
 #[test]
 fn initialize_advertises_sync_completion_hover_quick_fixes_and_pulled_diagnostics_and_shuts_down_clean()
@@ -90,16 +95,12 @@ fn a_client_that_declares_pulled_diagnostics_is_answered_and_not_published_to() 
 
 #[test]
 fn exit_without_shutdown_exits_nonzero() {
-    let (mut server, _) = Server::start();
-    server.send(&serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "exit",
-    }));
-    let status = server.child.wait().expect("wait for server exit");
+    let (server, _) = Server::start();
+    let ended = server.exit();
+    assert_eq!(ended.code, Some(1));
     assert_eq!(
-        status.code(),
-        Some(1),
-        "exit before shutdown should exit non-zero",
+        ended.logged,
+        ["error: exit notification received before shutdown request"]
     );
 }
 
@@ -166,16 +167,10 @@ fn closing_stdin_without_exit_says_the_session_ended_abnormally() {
     let (mut server, _) = Server::start();
     server.did_open(CLEAN, 1);
     server.read_until_method("textDocument/publishDiagnostics");
-    drop(server.stdin);
-    let status = server.child.wait().expect("wait for server exit");
+    let ended = server.close_stdin();
+    assert_eq!(ended.code, Some(0), "there is nobody to report an error to");
     assert_eq!(
-        status.code(),
-        Some(0),
-        "there is nobody to report an error to"
-    );
-    let logged: Vec<String> = server.stderr.iter().collect();
-    assert_eq!(
-        logged,
+        ended.logged,
         ["cairn-lsp: client closed stdin without `shutdown`; the session ended abnormally"]
     );
 }
@@ -186,14 +181,9 @@ fn closing_stdin_after_shutdown_is_not_abnormal() {
     server.did_open(CLEAN, 1);
     server.read_until_method("textDocument/publishDiagnostics");
     server.request_shutdown();
-    drop(server.stdin);
-    let status = server.child.wait().expect("wait for server exit");
-    assert_eq!(status.code(), Some(0));
-    let logged: Vec<String> = server.stderr.iter().collect();
-    assert!(
-        logged.is_empty(),
-        "the client said `shutdown`, so the teardown was orderly, got: {logged:?}",
-    );
+    let ended = server.close_stdin();
+    assert_eq!(ended.code, Some(0));
+    assert_eq!(ended.logged, Vec::<String>::new());
 }
 
 #[test]
@@ -202,45 +192,31 @@ fn a_clean_session_says_nothing_on_stderr() {
     server.did_open(CLEAN, 1);
     server.read_until_method("textDocument/publishDiagnostics");
     server.request_shutdown();
-    server.send(&serde_json::json!({ "jsonrpc": "2.0", "method": "exit" }));
-    let status = server.child.wait().expect("wait for server exit");
-    assert_eq!(status.code(), Some(0));
-    let logged: Vec<String> = server.stderr.iter().collect();
-    assert!(
-        logged.is_empty(),
-        "a clean session is quiet, got: {logged:?}"
-    );
+    let ended = server.exit();
+    assert_eq!(ended.code, Some(0));
+    assert_eq!(ended.logged, Vec::<String>::new());
 }
 
 #[test]
-fn the_stdio_flag_a_client_appends_still_starts_the_server() {
+fn the_stdio_flag_a_client_appends_starts_the_same_server() {
+    let (bare, expected) = Server::start();
+    bare.shutdown();
     let (mut server, response) = Server::start_with_args(&["--stdio"]);
-    assert_eq!(response.get("id"), Some(&serde_json::json!(1)));
-    assert_eq!(
-        response["result"]["capabilities"]["textDocumentSync"]["change"],
-        serde_json::json!(1),
-        "`--stdio` should answer `initialize` like the bare command: {response}",
-    );
+    assert_eq!(response, expected);
     server.did_open(DUPLICATE, 1);
     let message = server.read_until_method("textDocument/publishDiagnostics");
-    let published: Vec<String> = diagnostics_of(&message).iter().map(finding).collect();
+    let uri = lsp_types::Uri::from_str(TEST_URI).expect("valid uri");
+    let findings = compute_diagnostics(&uri, DUPLICATE, &Pin::Nothing);
+    assert!(!findings.is_empty(), "the document has nothing to publish");
     assert_eq!(
-        published,
-        [
-            "E_DUPLICATE_SIZE 0:18-0:26",
-            "E_MISSING_MATERIAL 1:2-1:25",
-            "E_DUPLICATE_ARG 1:17-1:25",
-            "E_DUPLICATE_ID 3:7-3:15",
-            "E_INVALID_MEMBER 2:2-2:15",
-            "E_INVALID_MEMBER 3:2-3:15",
-        ]
+        serde_json::json!(diagnostics_of(&message)),
+        serde_json::json!(findings)
     );
     server.shutdown();
 }
 
 #[test]
 fn a_refused_revision_is_logged_with_the_event_and_the_lines_there_were() {
-    // The second revision's insert is applied before its refused event, so the text has 5 lines.
     let (mut server, _) = Server::start();
     server.did_open("@cairn 2026.06\nstruct s size=3x3\n  bogus!!\n", 1);
     server.read_until_method("textDocument/publishDiagnostics");
@@ -265,6 +241,7 @@ fn a_refused_revision_is_logged_with_the_event_and_the_lines_there_were() {
              5:0..5:0, but the text it applies to has 4 lines (0 to 3)"
         )
     );
+    // This revision's insert is applied before its refused event, so the text has 5 lines.
     server.send(&serde_json::json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",
@@ -299,23 +276,26 @@ fn a_refused_revision_is_logged_with_the_event_and_the_lines_there_were() {
 }
 
 #[test]
-fn an_unreadable_frame_is_not_reported_as_the_client_closing_stdin() {
+fn an_unreadable_frame_is_an_error_that_says_when_no_shutdown_came_first() {
     for frame in [
         &b"Content-Length: 10\r\n\r\n{not json}"[..],
         &b"Content-Length: abc\r\n\r\n"[..],
     ] {
-        let (mut server, _) = Server::start();
-        server.send_raw(frame);
-        drop(server.stdin);
-        let status = server.child.wait().expect("wait for server exit");
-        assert_eq!(status.code(), Some(1), "the transport failed");
-        let logged: Vec<String> = server.stderr.iter().collect();
-        // What stands between the two is `lsp-server`'s wording.
-        assert!(
-            logged.len() == 1
-                && logged[0].starts_with("error: ")
-                && logged[0].ends_with("; the session ended without `shutdown`"),
-            "the reader's error should be the one line, got: {logged:?}",
+        let [before, after] = [false, true].map(|shut_down| {
+            let (mut server, _) = Server::start();
+            if shut_down {
+                server.request_shutdown();
+            }
+            server.send_raw(frame);
+            let ended = server.close_stdin();
+            assert_eq!(ended.code, Some(1), "the transport failed");
+            assert_eq!(ended.logged.len(), 1, "{:?}", ended.logged);
+            ended.logged.concat()
+        });
+        assert!(after.starts_with("error: "), "{after}");
+        assert_eq!(
+            before,
+            format!("{after}; the session ended without `shutdown`")
         );
     }
 }
