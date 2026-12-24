@@ -993,31 +993,98 @@ fn a_version_label_outside_printable_ascii_is_refused_naming_its_row() {
             err.to_string(),
             format!(
                 "registry pack `data_versions` row `{row}` holds {found}, which is not printable \
-                 ASCII; a lock records the label and refuses one outside printable ASCII, so \
-                 spell it with characters from the space to `~`"
+                 ASCII; spell it as a version, as in `1.21.4`, which a lock can record"
             ),
             "{escape}",
         );
     }
 }
 
-#[test]
-fn a_version_label_of_printable_ascii_from_the_space_to_the_tilde_loads() {
+/// Loading a Java pack whose table is `label`, at `data_version`, after 1.20.4.
+fn with_row(label: &str, data_version: i32) -> Result<RegistryPack, RegistryError> {
     let dir = pack_dir();
+    let table = format!(
+        r#"{{
+            "schema_version": 1,
+            "latest": "1.20.4",
+            "versions": [
+                {{ "mc_version": "1.20.4", "data_version": 1 }},
+                {{ "mc_version": "{label}", "data_version": {data_version} }}
+            ]
+        }}"#
+    );
+    write_pack(dir.path(), good_manifest(), &table);
+    load_from_dir(dir.path())
+}
+
+#[test]
+fn a_version_label_a_floor_cannot_name_is_refused_naming_its_row() {
+    let shape = "A version is dot-separated components of letters and digits, each beginning with \
+                 a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`";
+    for (label, found) in [
+        (
+            "latest",
+            format!("has the component `latest`, which does not begin with a digit. {shape}"),
+        ),
+        (
+            "27,1",
+            format!("has the component `27,1`, which holds more than letters and digits. {shape}"),
+        ),
+        (
+            "1.22 ",
+            format!("has the component `22 `, which holds more than letters and digits. {shape}"),
+        ),
+        (
+            "1..22",
+            "has an empty component; a version is dot-separated components that each begin with \
+             a digit, as in `1.21.4`"
+                .to_owned(),
+        ),
+        (
+            "1.22-",
+            "ends in `-` with no pre-release tag after it, as in `1.21.4-rc1`".to_owned(),
+        ),
+    ] {
+        let err = with_row(label, 4000).expect_err("the label is refused");
+        assert_eq!(
+            err.to_string(),
+            format!("registry pack `data_versions` row `{label}`: version `{label}` {found}"),
+        );
+    }
+    for label in ["26.3", "1.21.5-pre1", "26.3-rc-1", "24w14a"] {
+        let pack = with_row(label, 4000).expect("a version label loads");
+        assert_eq!(pack.targetable_versions(), ["1.20.4", label]);
+    }
+}
+
+#[test]
+fn a_version_number_below_one_is_refused_naming_its_row() {
+    for value in [0, -1] {
+        assert_eq!(
+            with_row("1.21.4", value)
+                .expect_err("the number is refused")
+                .to_string(),
+            format!(
+                "registry pack `data_versions` row `1.21.4` has data_version {value}; every \
+                 release's is above 0"
+            ),
+        );
+    }
     let table = r#"{
-        "schema_version": 1,
-        "latest": " 1.21.5-pre1~",
-        "versions": [ { "mc_version": " 1.21.5-pre1~", "data_version": 4189 } ]
+        "schema_version": 3,
+        "latest": "1.21.60",
+        "versions": [
+            { "mc_version": "1.21.60", "data_version": 18168832, "block_version": -1 }
+        ]
     }"#;
-    write_pack(dir.path(), good_manifest(), table);
-    let pack = load_from_dir(dir.path()).expect("a printable label loads");
-    let labels: Vec<&str> = pack
-        .data_versions()
-        .versions
-        .iter()
-        .map(|entry| entry.mc_version.as_str())
-        .collect();
-    assert_eq!(labels, [" 1.21.5-pre1~"]);
+    let bedrock = good_manifest().replace("\"java\"", "\"bedrock\"");
+    assert_eq!(
+        bedrock_dir(|dir| write_pack(dir, &bedrock, table))
+            .expect_err("the number is refused")
+            .to_string(),
+        "registry pack `data_versions` row `1.21.60` has block_version -1; every release's is \
+         above 0",
+    );
 }
 
 #[test]

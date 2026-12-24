@@ -234,7 +234,7 @@ fn trailing_tokens_are_refused() {
 #[test]
 fn a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
     let letters_and_digits = "A version is dot-separated components of letters and digits, each \
-                              beginning with one, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`";
+                              beginning with a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`";
     for (header, reason) in [
         (
             "@requires version>=1.21 \u{7f}\n",
