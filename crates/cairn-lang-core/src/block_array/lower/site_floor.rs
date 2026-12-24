@@ -36,28 +36,60 @@ pub(super) struct PlacedBody {
     pub(super) judged: bool,
 }
 
-/// What one site's placements take up on one walk plane: cells its walkways may not overwrite,
-/// and the placements that take up each.
+/// What one site's placements take up on one walk plane.
 pub(super) struct FloorPlan {
-    /// World cells every placement of the site takes up on the plane: on a row from its ground row
-    /// to its top, every cell of its footprint and every block it builds there.
-    pub(super) cells: HashSet<Cell>,
-    /// For each cell in [`Self::cells`], who takes it up, in placement order.
+    /// The placements whose boxes hold each world cell of the plane, in placement order.
     pub(super) owners: HashMap<Cell, Vec<FloorOwner>>,
-    /// The box each placement's cells span, under its `site::SITE::PLACE_ID` key.
+    /// The box each placement spans on the plane, under its `site::SITE::PLACE_ID` key.
     pub(super) extents: IndexMap<String, FloorExtent>,
 }
 
-/// One placement taking up a cell of [`FloorPlan::cells`].
+impl FloorPlan {
+    /// Each cell a box holds, with whether it is open to no walkway, as one under eaves alone is
+    /// to its placements' own.
+    pub(super) fn taken(&self) -> impl Iterator<Item = (Cell, bool)> + '_ {
+        self.owners.iter().map(|(&cell, owners)| {
+            let shut = owners.iter().any(|owner| owner.holds != Holding::Eaves);
+            (cell, shut)
+        })
+    }
+
+    /// Whether the walkway joining the placements `ends` may cross `cell`: no box holds it, or only
+    /// the eaves of those two do.
+    pub(super) fn is_open(&self, cell: Cell, ends: [usize; 2]) -> bool {
+        self.owners
+            .get(&cell)
+            .is_none_or(|owners| owners.iter().all(|owner| owner.is_open_to(ends)))
+    }
+}
+
+/// One placement whose box holds a cell of the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FloorOwner {
     /// The placement's index in `placed`.
     pub(super) placement: usize,
-    /// The block it lays there, as an index into its palette, or `None` for air in its footprint.
-    pub(super) voxel: Option<PaletteIndex>,
+    pub(super) holds: Holding,
 }
 
-/// The world-space box one placement's cells in [`FloorPlan::cells`] span.
+impl FloorOwner {
+    /// Whether it lets the walkway joining the placements `ends` cross the cell.
+    pub(super) fn is_open_to(self, ends: [usize; 2]) -> bool {
+        self.holds == Holding::Eaves && ends.contains(&self.placement)
+    }
+}
+
+/// What a placement has at a cell of its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Holding {
+    /// A block, as an index into its palette.
+    Block(PaletteIndex),
+    /// Air inside its footprint.
+    Room,
+    /// Air in the overhang ring round its footprint, where its own ports stand.
+    Eaves,
+}
+
+/// The world-space box one placement spans on a walk plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FloorExtent {
     /// The walk plane the cells lie on.
@@ -75,7 +107,6 @@ pub(super) fn collect_floor_cells(
     site: &SiteName,
     plane: i32,
 ) -> FloorPlan {
-    let mut cells: HashSet<Cell> = HashSet::new();
     let mut owners: HashMap<Cell, Vec<FloorOwner>> = HashMap::new();
     let mut extents: IndexMap<String, FloorExtent> = IndexMap::new();
     for (index, (key, body)) in placed.iter().enumerate() {
@@ -113,10 +144,11 @@ pub(super) fn collect_floor_cells(
                     );
                     continue;
                 };
-                let voxel = Some(ba.voxels[i]).filter(|&voxel| voxel != PaletteIndex::AIR);
-                if voxel.is_none() && !encloses(x, z) {
-                    continue;
-                }
+                let holds = match ba.voxels[i] {
+                    PaletteIndex::AIR if encloses(x, z) => Holding::Room,
+                    PaletteIndex::AIR => Holding::Eaves,
+                    voxel => Holding::Block(voxel),
+                };
                 let world = |origin: i32, local: u32| {
                     i32::try_from(local)
                         .ok()
@@ -134,11 +166,9 @@ pub(super) fn collect_floor_cells(
                     );
                     continue;
                 };
-                let cell = (wx, plane, wz);
-                cells.insert(cell);
-                owners.entry(cell).or_default().push(FloorOwner {
+                owners.entry((wx, plane, wz)).or_default().push(FloorOwner {
                     placement: index,
-                    voxel,
+                    holds,
                 });
                 extents
                     .entry(key.clone())
@@ -158,11 +188,7 @@ pub(super) fn collect_floor_cells(
             }
         }
     }
-    FloorPlan {
-        cells,
-        owners,
-        extents,
-    }
+    FloorPlan { owners, extents }
 }
 
 /// Whether array column `(x, z)` of a body of `dims` is inside `footprint`, with the overhang

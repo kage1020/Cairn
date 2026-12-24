@@ -1,8 +1,8 @@
-//! Two `place` rows of one site whose boxes share a cell, and a walkway laid inside a placement it
-//! does not join, are `E_PLACEMENT_OVERLAP` (`spec/entities` "Anchor conventions"); a walkway
-//! whose every cell a placement takes lays none.
+//! Two `place` rows of one site whose boxes share a cell are `E_PLACEMENT_OVERLAP` (`spec/entities`
+//! "Anchor conventions"), and a walkway lays no cell inside the box of a placement it does not
+//! join (`spec/components-editing-sites` "Ports and `connect`").
 
-use cairn_lang_core::block_array::{BlockArrayIr, BlockState, PaletteIndex};
+use cairn_lang_core::block_array::{BlockArrayIr, BlockState, Footprint, PaletteIndex};
 use cairn_lang_core::resolve;
 
 use crate::common::{ir, lowered, slice};
@@ -27,9 +27,7 @@ const PRELUDE: &str = "theme t:\n  \
                        floor mat_slot=wall\n  \
                        walls mat_slot=wall height=2\n  \
                        door id=front side=front at=center\n  \
-                       roof kind=flat mat_slot=wall overhang=1\n\n\
-                       def yard size=9x9:\n  \
-                       floor mat_slot=wall\n\n";
+                       roof kind=flat mat_slot=wall overhang=1\n\n";
 
 /// `site` after the shared defs, lowered.
 fn lowered_site(site: &str) -> (String, BlockArrayIr) {
@@ -86,16 +84,6 @@ fn gap_fix(gap: u32, toward: &str, earlier: &str) -> String {
     format!(
         "{SHARE_NO_CELL}; write `gap={gap}` on this row to move it, and every row placed relative \
          to it, {toward} of `place id={earlier}`"
-    )
-}
-
-/// The note on a strip laid inside `place id={id}` by the walkway from `from` to `to`.
-fn strip_fix(id: &str, from: &str, to: &str) -> String {
-    format!(
-        "a walkway may lay no cell inside a placement other than the two it joins: `place \
-         id={id}`'s file writes air in every cell its body does not fill, so whichever of it and \
-         the walkway is placed second decides what those cells hold; move `place id={id}` off the \
-         route between `{from}` and `{to}`"
     )
 }
 
@@ -284,106 +272,72 @@ fn rows_of_a_later_site_are_compared_past_the_rows_of_an_earlier_one() {
     );
 }
 
-/// A walkway from `a` to `b` that rounds the floor of the eaved `c` under its eaves, with `extra`
-/// rows placed before `c`.
-fn under_eaves(extra: &str) -> String {
-    format!(
+/// Every cell `out`'s walkway `key` lays, by z, then x.
+fn strip(out: &BlockArrayIr, key: &str) -> Vec<(i32, i32, i32)> {
+    let ((x0, y, z0), array) = (out.walkways[key].origin, &out.structures[key]);
+    let Footprint { x: wide, z: deep } = out.walkways[key].footprint;
+    let offset = |low: i32, by: u32| low + i32::try_from(by).expect("a small offset");
+    (0..deep)
+        .flat_map(|z| (0..wide).map(move |x| (x, z)))
+        .filter(|&(x, z)| {
+            let voxel = array.voxels[array.dims.index(x, 0, z).expect("in the box")];
+            array.palette.entries[usize::from(voxel.0)].id == "minecraft:cobblestone"
+        })
+        .map(|(x, z)| (offset(x0, x), y, offset(z0, z)))
+        .collect()
+}
+
+#[test]
+fn a_walkway_rounds_the_eaves_of_a_placement_it_does_not_join() {
+    // `c` spans (3, 0, 0) to (7, 3, 4) and its walls stop at z=3.
+    let (_, out) = lowered_site(
         "site s:\n  \
          place id=a use=hut theme=t at=origin\n  \
-         {extra}\
          place id=c use=eaved theme=t east_of=a\n  \
          place id=b use=hut theme=t east_of=c\n  \
-         connect a.front to b.front path=@cobblestone\n",
-    )
-}
-
-const UNDER_EAVES_CONNECT: &str = "connect a.front to b.front path=@cobblestone";
-
-/// The finding on the strip [`under_eaves`] lays under `c`'s eaves, `fix` its last note.
-fn strip_under_c(fix: &str) -> Overlap<'_> {
-    (
-        "E_PLACEMENT_OVERLAP",
-        UNDER_EAVES_CONNECT,
-        "walkway `a.front ↔ b.front` lays 5 cells inside `place id=c`, within (3, 0, 4) to \
-         (7, 0, 4)",
-        vec![
-            (
-                Some("place id=c use=eaved theme=t east_of=a"),
-                "`place id=c` spans (3, 0, 0) to (7, 3, 4)",
-            ),
-            (None, fix),
-        ],
-    )
+         connect a.front to b.front path=@cobblestone\n  \
+         connect a.front to c.front path=@cobblestone\n",
+    );
+    assert_eq!(out.diagnostics, []);
+    let mut rounded = vec![(1, 0, 3), (9, 0, 3), (1, 0, 4), (9, 0, 4)];
+    rounded.extend((1..=9).map(|x| (x, 0, 5)));
+    assert_eq!(strip(&out, "walkway::s::a.front__b.front"), rounded);
+    let mut joined = vec![(1, 0, 3)];
+    joined.extend((1..=5).map(|x| (x, 0, 4)));
+    assert_eq!(strip(&out, "walkway::s::a.front__c.front"), joined);
 }
 
 #[test]
-fn a_walkway_routed_under_the_eaves_of_a_third_placement_is_reported() {
-    // `o` stands off the route and comes first, so `c` is reached past a placement with no strip.
-    let (source, out) = lowered_site(&under_eaves("place id=o use=hut theme=t north_of=a\n  "));
-    let fix = strip_fix("c", "a.front", "b.front");
-    assert_eq!(overlaps(&source, &out), [strip_under_c(&fix)]);
-}
-
-#[test]
-fn a_walkway_under_the_eaves_of_two_third_placements_is_reported_for_each() {
+fn a_port_under_the_eaves_of_a_placement_its_walkway_does_not_join_is_blocked() {
+    // `c` spans (0, 0, -5) to (4, 3, -1), and `a`'s back port is at (1, 0, -1).
     let (source, out) = lowered_site(
         "site s:\n  \
-         place id=a use=hut theme=t at=origin\n  \
-         place id=c use=eaved theme=t east_of=a\n  \
-         place id=d use=eaved theme=t east_of=c\n  \
-         place id=b use=hut theme=t east_of=d\n  \
-         connect a.front to b.front path=@cobblestone\n",
-    );
-    let (c_fix, d_fix) = (
-        strip_fix("c", "a.front", "b.front"),
-        strip_fix("d", "a.front", "b.front"),
+         place id=a use=rear theme=t at=origin\n  \
+         place id=b use=hut theme=t east_of=a gap=4\n  \
+         place id=c use=eaved theme=t north_of=a gap=0\n  \
+         connect a.back to b.front path=@cobblestone\n",
     );
     assert_eq!(
         overlaps(&source, &out),
-        [
-            (
-                "E_PLACEMENT_OVERLAP",
-                UNDER_EAVES_CONNECT,
-                "walkway `a.front ↔ b.front` lays 5 cells inside `place id=c`, within \
-                 (3, 0, 4) to (7, 0, 4)",
-                vec![
-                    (
-                        Some("place id=c use=eaved theme=t east_of=a"),
-                        "`place id=c` spans (3, 0, 0) to (7, 3, 4)",
-                    ),
-                    (None, c_fix.as_str()),
-                ],
-            ),
-            (
-                "E_PLACEMENT_OVERLAP",
-                UNDER_EAVES_CONNECT,
-                "walkway `a.front ↔ b.front` lays 5 cells inside `place id=d`, within \
-                 (8, 0, 4) to (12, 0, 4)",
-                vec![
-                    (
-                        Some("place id=d use=eaved theme=t east_of=c"),
-                        "`place id=d` spans (8, 0, 0) to (12, 3, 4)",
-                    ),
-                    (None, d_fix.as_str()),
-                ],
-            ),
-        ],
+        [(
+            "W_WALKWAY_BLOCKED",
+            "connect a.back to b.front path=@cobblestone",
+            "walkway `a.back ↔ b.front` skipped 7 cells that overlapped an existing structure",
+            vec![(
+                None,
+                "port `a.back` stands on a cell placement `c` takes up on that row; move that \
+                 door/window to an unobstructed wall or pull the placements apart",
+            )],
+        )],
+    );
+    assert_eq!(
+        strip(&out, "walkway::s::a.back__b.front"),
+        [(5, 0, -1), (6, 0, -1), (7, 0, -1), (8, 0, -1), (8, 0, 3)],
     );
 }
 
 #[test]
-fn floors_of_another_site_on_the_route_leave_the_finding_as_it_is() {
-    // `p` floors over `a`'s port and every cell the strip lays under `c`'s eaves.
-    let (source, out) = lowered_site(&format!(
-        "{}\nsite r:\n  place id=p use=yard theme=t at=origin\n",
-        under_eaves(""),
-    ));
-    let fix = strip_fix("c", "a.front", "b.front");
-    assert_eq!(overlaps(&source, &out), [strip_under_c(&fix)]);
-}
-
-#[test]
-fn the_cells_a_blocked_walkway_skips_are_not_compared() {
+fn a_port_inside_a_placement_its_walkway_does_not_join_is_blocked() {
     // `c` floors over `a`'s back port, so the row falls back to the straight L through `c` and `b`.
     let (source, out) = lowered_site(
         "site s:\n  \
@@ -408,17 +362,19 @@ fn the_cells_a_blocked_walkway_skips_are_not_compared() {
 }
 
 #[test]
-fn a_walkway_through_the_eaves_of_its_own_ends_or_another_site_is_not_reported() {
+fn a_walkway_crosses_the_eaves_of_its_own_ends_and_of_another_site() {
+    let (_, out) = lowered_site(
+        "site s:\n  \
+         place id=a use=eaved theme=t at=origin\n  \
+         place id=b use=eaved theme=t east_of=a\n  \
+         connect a.front to b.front path=@cobblestone\n\n\
+         site r:\n  \
+         place id=p use=eaved theme=t at=origin\n",
+    );
+    assert_eq!(out.diagnostics, []);
     assert_eq!(
-        primaries_of(
-            "site s:\n  \
-             place id=a use=eaved theme=t at=origin\n  \
-             place id=b use=eaved theme=t east_of=a\n  \
-             connect a.front to b.front path=@cobblestone\n\n\
-             site r:\n  \
-             place id=p use=eaved theme=t at=origin\n",
-        ),
-        Vec::<String>::new(),
+        strip(&out, "walkway::s::a.front__b.front"),
+        (2..=7).map(|x| (x, 0, 4)).collect::<Vec<_>>(),
     );
 }
 

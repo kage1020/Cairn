@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::*;
 use crate::block_array::PaletteIndex;
 
@@ -37,7 +39,8 @@ fn route(
     to: (i32, i32, i32),
     blocked: &HashSet<(i32, i32, i32)>,
 ) -> Result<Vec<(i32, i32, i32)>, RoutePathError> {
-    route_path(from, to, &BlockedIndex::new(blocked))
+    let taken = TakenIndex::new(blocked.iter().map(|&cell| (cell, false)));
+    route_path(from, to, &taken, |cell| !blocked.contains(&cell))
 }
 
 fn turn_count(path: &[(i32, i32, i32)]) -> usize {
@@ -414,11 +417,10 @@ fn sample_key() -> WalkwayScopeKey {
 #[test]
 fn a_walkway_array_lays_its_path_and_leaves_every_other_cell_of_its_box_a_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (1, 0, 1)];
-    let blocked: HashSet<(i32, i32, i32)> = HashSet::new();
     let layout = build_walkway_array(
         &path,
         BlockState::bare("minecraft:gravel"),
-        &blocked,
+        |_| true,
         &sample_key(),
     );
     assert_eq!(layout.blocked_count, 0);
@@ -449,7 +451,7 @@ fn a_walkway_array_of_a_material_sorting_after_the_structure_void_puts_the_void_
     let layout = build_walkway_array(
         &path,
         BlockState::bare(BlockState::WATER_ID),
-        &HashSet::new(),
+        |_| true,
         &sample_key(),
     );
     assert_eq!(
@@ -477,7 +479,7 @@ fn a_walkway_array_that_lays_its_whole_box_holds_no_structure_void() {
     let layout = build_walkway_array(
         &path,
         BlockState::bare("minecraft:gravel"),
-        &HashSet::new(),
+        |_| true,
         &sample_key(),
     );
     assert_eq!(
@@ -490,12 +492,10 @@ fn a_walkway_array_that_lays_its_whole_box_holds_no_structure_void() {
 #[test]
 fn a_walkway_array_leaves_a_blocked_cell_a_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (2, 0, 0)];
-    let mut blocked: HashSet<(i32, i32, i32)> = HashSet::new();
-    blocked.insert((1, 0, 0));
     let layout = build_walkway_array(
         &path,
         BlockState::bare("minecraft:gravel"),
-        &blocked,
+        |cell| cell != (1, 0, 0),
         &sample_key(),
     );
     assert_eq!(layout.blocked_count, 1);

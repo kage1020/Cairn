@@ -379,11 +379,12 @@ its box reaches into, a block, a door or another entity, is the constraint check
 body is its own structure, written with air in every cell it does not fill, so placing one over the
 other erases what was there and there is nothing to merge. Once the coordinate solver has placed
 every row of a site, two rows whose boxes share a cell are `E_PLACEMENT_OVERLAP` on the later row
-([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and a cell its
-strip lays inside the box of a placement other than the two it joins is the same error. Its two ends
-are left out: the strip starts one block outside each port's wall, which an `overhang=` puts inside
-that placement's box. So a strip that runs on under the eaves of a placement it joins is not
-reported, though that placement's file writes air there too. The cells of the walkway's box that
+([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and its strip
+lays no cell inside the box of a placement other than the two it joins ([Components, Editing and
+Sites §9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). Its two ends are left out:
+the strip starts one block outside each port's wall, which an `overhang=` puts inside that
+placement's box. So a strip that runs on under the eaves of a placement it joins is not reported,
+though that placement's file writes air there too. The cells of the walkway's box that
 its strip does not lay are structure voids, which placing its file leaves as the world has them
 ([Lint](/spec/lint/#sites-and-placements)).
 
