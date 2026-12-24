@@ -6,11 +6,12 @@
 use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{Constraint, Face, Faces, Support, Vertical};
+use cairn_lang_core::block_array::{Constraint, Face, Faces, HANGING_ENTITIES, Support, Vertical};
 use cairn_lang_core::lock::HashHex;
 use cairn_lang_core::resolve::{FloorPlacement, VersionOrder};
 use indexmap::IndexMap;
-use serde::Deserialize;
+use serde::de::{Error as _, Unexpected};
+use serde::{Deserialize, Deserializer};
 
 use super::blocks::BlocksIndex;
 use crate::block_id::namespaced;
@@ -29,6 +30,7 @@ pub struct ConstraintsCatalog {
     /// What the catalog holds and where it comes from.
     pub description: String,
     /// The namespace of every id the catalog names without one.
+    #[serde(deserialize_with = "catalog_namespace")]
     pub namespace: String,
     /// The blocks whose meaning changes across a boundary version.
     #[serde(default)]
@@ -48,6 +50,27 @@ pub struct ConstraintsCatalog {
     /// Each entity's box.
     #[serde(default)]
     pub entity_aabb: Vec<EntityAabbRow>,
+}
+
+/// Reads a catalog's `namespace`, refusing one no id the game loads is in.
+fn catalog_namespace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let namespace = String::deserialize(deserializer)?;
+    if is_location_part(&namespace, false) {
+        Ok(namespace)
+    } else {
+        Err(D::Error::invalid_value(
+            Unexpected::Str(&namespace),
+            &"a namespace of lower-case letters, digits, `_`, `-` and `.`",
+        ))
+    }
+}
+
+/// Whether `part` is a resource location's namespace, or, with `path`, what follows its `:`.
+fn is_location_part(part: &str, path: bool) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.') || (path && c == '/'))
 }
 
 /// One row of [`ConstraintsCatalog::semantic_sensitivity`].
@@ -554,6 +577,25 @@ impl ConstraintIndex {
                 depth: row.depth,
             };
             for entity in entities {
+                let problem = if !entity.split_once(':').is_some_and(|(ns, path)| {
+                    is_location_part(ns, false) && is_location_part(path, true)
+                }) {
+                    Some(
+                        "no entity has the id: a namespace and a path hold only lower-case letters, \
+                         digits, `_`, `-` and `.`, and a path `/` too",
+                    )
+                } else if HANGING_ENTITIES.contains(&entity.as_str()) {
+                    row.depth
+                        .is_none()
+                        .then_some("the entity hangs on a face, so the row gives its `depth`")
+                } else {
+                    row.depth
+                        .is_some()
+                        .then_some("only an entity that hangs on a face has a `depth`")
+                };
+                if let Some(problem) = problem {
+                    return Err(malformed(table, &[entity], problem));
+                }
                 if self.entities.insert(entity.clone(), entity_box).is_some() {
                     return Err(malformed(
                         table,

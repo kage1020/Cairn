@@ -295,6 +295,81 @@ fn a_row_that_names_nothing_or_no_block_is_refused() {
 }
 
 #[test]
+fn an_entity_id_the_game_could_not_load_is_refused() {
+    let refused = |id: &str| ConstraintsError::MalformedRow {
+        table: "entity_aabb",
+        id: id.to_owned(),
+        problem: "no entity has the id: a namespace and a path hold only lower-case letters, \
+                  digits, `_`, `-` and `.`, and a path `/` too"
+            .to_owned(),
+    };
+    for (written, id) in [
+        ("", "minecraft:"),
+        ("Armor_Stand", "minecraft:Armor_Stand"),
+        ("armor stand", "minecraft:armor stand"),
+        ("Mod:golem", "Mod:golem"),
+        ("mod:a:b", "mod:a:b"),
+    ] {
+        let tables =
+            format!(r#""entity_aabb": [{{"entities": ["{written}"], "width": 1, "height": 1}}]"#);
+        assert_eq!(catalog(&tables).err(), Some(refused(id)), "{written}");
+    }
+    let modded = catalog(
+        r#""entity_aabb": [{"entities": ["mod:golem/stone-2.0"], "width": 1, "height": 1}]"#,
+    )
+    .expect("an id of a namespace and a path loads");
+    assert!(modded.entity_box("mod:golem/stone-2.0").is_some());
+}
+
+#[test]
+fn an_entity_box_has_a_depth_when_and_only_when_the_entity_hangs() {
+    for id in ["glow_item_frame", "item_frame", "painting"] {
+        assert_eq!(
+            catalog(&format!(
+                r#""entity_aabb": [{{"entities": ["{id}"], "width": 1, "height": 1}}]"#
+            ))
+            .err(),
+            Some(malformed(
+                "entity_aabb",
+                id,
+                "the entity hangs on a face, so the row gives its `depth`",
+            )),
+        );
+    }
+    assert_eq!(
+        catalog(
+            r#""entity_aabb": [{"entities": ["painting", "armor_stand"], "width": 0.5,
+                "height": 2, "depth": 0.1}]"#
+        )
+        .err(),
+        Some(malformed(
+            "entity_aabb",
+            "armor_stand",
+            "only an entity that hangs on a face has a `depth`",
+        )),
+    );
+}
+
+#[test]
+fn a_namespace_no_id_is_in_is_refused() {
+    for namespace in ["", "Minecraft", "mine craft", "a/b"] {
+        let text = format!(
+            r#"{{"schema_version": 1, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
+        );
+        let column = text.len();
+        assert_eq!(
+            parsed(&text).err(),
+            Some(ConstraintsError::Parse {
+                message: format!(
+                    "invalid value: string \"{namespace}\", expected a namespace of lower-case \
+                     letters, digits, `_`, `-` and `.` at line 1 column {column}"
+                )
+            }),
+        );
+    }
+}
+
+#[test]
 fn a_key_no_table_or_row_has_is_refused() {
     for tables in [
         r#""suport": []"#,

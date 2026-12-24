@@ -1606,12 +1606,16 @@ default, so a state the build leaves unwritten meets the same rows whichever row
 
 The loader refuses a catalog whose `schema_version` it does not read, one that lacks a key the
 catalog or a row requires (`schema_version`, `name`, `description` and `namespace` at the top), a
-key no table or row has, a row that names no block or entity, an id no Java version declares, in
-`ids` or `also_on`, a `when` or `defaults` value no Java version gives the block, a state a row
-reads with no default or a default it does not read, two rows of a block that give one state
-different defaults, a state of a block that meets two rules, a `boundary` its edition's version
-table cannot place, a `reason` that is empty, a `width` or `height` below 0, a `depth` that is not
-above 0, and an entity given two boxes. A build never reads a half-understood catalog.
+key no table or row has, a `namespace` that is empty or holds a character other than a lower-case
+letter, a digit, `_`, `-` and `.`, a row that names no block or entity, an id no Java version
+declares, in `ids` or `also_on`, a `when` or `defaults` value no Java version gives the block, a
+state a row reads with no default or a default it does not read, two rows of a block that give one
+state different defaults, a state of a block that meets two rules, a `boundary` its edition's
+version table cannot place, a `reason` that is empty, a `width` or `height` below 0, a `depth` that
+is not above 0, a painting or an item frame, glowing or not, with no `depth` or another entity with
+one, an entity id with an empty part or a character no resource location holds, and an entity given
+two boxes. No pack lists the entities, so the loader accepts a well-formed id that names none of the
+game's. A build never reads a half-understood catalog.
 
 The built-in catalog's `semantic_sensitivity` has three rows, all Java's, each listing the blocks
 a build of either side of its boundary may hold for one meaning: walls, whose connection states
