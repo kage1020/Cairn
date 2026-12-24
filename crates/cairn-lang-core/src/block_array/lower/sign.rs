@@ -6,7 +6,6 @@ use indexmap::IndexMap;
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
-use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{
     UnreadArgument, diag_invalid_member, ident_or_ignore, read_or_ignore, strings_or_ignore,
@@ -17,12 +16,12 @@ use crate::block_array::material::is_stand_in;
 use crate::block_array::{BlockEntityData, BlockState, SIGN_FACE_LINES, SignText};
 
 use super::canvas::{MemberCanvas, ScopePalette};
-use super::fixture::{Fixture, Refusal, Toward, fixture_cell, outside_the_array};
+use super::fixture::{Fixture, Refusal, fixture_cell, outside_the_array};
 use super::geometry_material::{
     Family, GeometryMemberDescription, geometry_material_id, wall_sign_at,
 };
 use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state};
-use super::stand::{COMPASS, COMPASS_FACES, Stand, stand_of, triple_cell};
+use super::stand::{Stand, compass_facing, stand_of, triple_cell};
 
 /// Catalog token of the standing sign a `sign` is built from when no `mat_slot=` binds one.
 const STANDING_TOKEN: &str = "sign.oak";
@@ -37,7 +36,7 @@ const WALL_TOKEN: &str = "sign.oak_wall";
 const WALL_BASE_ID: &str = "minecraft:oak_wall_sign";
 
 /// How a sign's findings name it.
-const SIGN: Fixture = Fixture {
+pub(super) const SIGN: Fixture = Fixture {
     keyword: "sign",
     noun: "sign",
 };
@@ -143,6 +142,7 @@ fn place_sign(
     canvas: &mut MemberCanvas<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Option<Stand>, Refusal> {
+    let fixture = SIGN.on_the_line_of(member);
     for key in ["text", "back"] {
         // Counted before any line's kind is judged, so a list too long is refused whatever it holds.
         let lines = member.written(key).map_or(0, |raw| match &raw.value.kind {
@@ -152,24 +152,30 @@ fn place_sign(
         if lines > SIGN_FACE_LINES {
             return Err(Box::new(diag_invalid_member(
                 member,
-                format!("sign `{key}=` writes {lines} lines, more than a face of a sign holds"),
-                vec![format!(
+                format!(
+                    "{} `{key}=` writes {lines} lines, more than a face of a sign holds",
+                    fixture.keyword
+                ),
+                [format!(
                     "a face holds at most four lines; write `{key}=` as a list of up to four \
                      strings"
-                )],
+                )]
+                .into_iter()
+                .chain(SIGN.built_as(member))
+                .collect(),
             )));
         }
     }
-    let stand = stand_of(SIGN, "sign", member)?;
+    let stand = stand_of(fixture, fixture.noun, member)?;
     let hung = hung_facing(member, written.facing, stand)?;
     let (cell, facing, host_face) = match stand {
         Stand::Triple => (
-            triple_cell(SIGN, "sign", member, y_offset, ctx)?,
+            triple_cell(fixture, fixture.noun, member, y_offset, ctx)?,
             hung,
             None,
         ),
         Stand::ByWall => {
-            let (anchor, cell) = fixture_cell(SIGN, member, y_offset, ctx)?;
+            let (anchor, cell) = fixture_cell(fixture, member, y_offset, ctx)?;
             let away = anchor.host_face();
             (cell, Some(away), Some(away))
         }
@@ -198,7 +204,7 @@ fn place_sign(
     };
     // Interned only once the cell exists, so a refusal leaves no palette entry.
     if !canvas.try_paint_with_entity(cell, || palette.intern(state), entity) {
-        return Err(Box::new(outside_the_array(SIGN, member, ctx)));
+        return Err(Box::new(outside_the_array(fixture, member, ctx)));
     }
     Ok(Some(stand))
 }
@@ -213,39 +219,22 @@ fn hung_facing(
     let Some(word) = facing else {
         return Ok(None);
     };
+    let fixture = SIGN.on_the_line_of(member);
     if stand == Stand::ByWall {
         return Err(Box::new(diag_invalid_member(
             member,
             format!(
-                "sign `facing={word}` by a wall: the sign hangs on the wall's face, so `facing=` \
-                 has nothing to choose"
+                "{} `facing={word}` by a wall: the sign hangs on the wall's face, so `facing=` \
+                 has nothing to choose",
+                fixture.keyword
             ),
-            vec!["drop `facing=`; the sign faces away from the wall it hangs on".to_owned()],
+            ["drop `facing=`; the sign faces away from the wall it hangs on".to_owned()]
+                .into_iter()
+                .chain(SIGN.built_as(member))
+                .collect(),
         )));
     }
-    if let Some(face) = Face::from_name(word).filter(|face| COMPASS_FACES.contains(face)) {
-        return Ok(Some(face));
-    }
-    let mut notes = vec![COMPASS.to_owned()];
-    if Toward::HORIZONTAL
-        .iter()
-        .any(|toward| toward.name() == word)
-    {
-        notes.push(format!(
-            "`{word}` names a way from a wall, which a sign does not take: by a wall it hangs on \
-             the wall and faces away from it, with no `facing=`"
-        ));
-    } else {
-        notes.extend(
-            nearest_match(word, COMPASS_FACES.map(Face::as_str))
-                .map(|near| did_you_mean(&format!("facing={near}"))),
-        );
-    }
-    Err(Box::new(diag_invalid_member(
-        member,
-        format!("unknown sign `facing={word}` at a coordinate triple"),
-        notes,
-    )))
+    compass_facing(fixture, member, word).map(Some)
 }
 
 /// The block a sign is built from: the standing sign its `mat_slot=` binds, as its wall sign where

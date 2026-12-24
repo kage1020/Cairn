@@ -249,8 +249,8 @@ fn a_sign_line_the_sign_cannot_take_is_refused_and_it_is_not_built() {
             "unknown sign `facing=in` at a coordinate triple",
             vec![
                 COMPASS,
-                "`in` names a way from a wall, which a sign does not take: by a wall it hangs on \
-                 the wall and faces away from it, with no `facing=`",
+                "`in` names a way from a wall, which the sign does not take: by a wall it faces \
+                 away from it, with no `facing=`",
             ],
         ),
         (

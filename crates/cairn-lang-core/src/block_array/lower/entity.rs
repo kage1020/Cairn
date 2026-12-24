@@ -16,7 +16,7 @@ use super::canvas::MemberCanvas;
 use super::cell_box::Named;
 use super::fixture::{Fixture, Refusal, fixture_spot};
 use super::members::StructCtx;
-use super::stand::{COMPASS_FACES, Stand, stand_of, triple_spot};
+use super::stand::{Stand, compass_facing, stand_of, triple_spot};
 
 /// How far a hanging entity's point sits from its cell's middle toward the face it hangs on, in
 /// blocks: the game's own inset, 15/32.
@@ -118,6 +118,8 @@ pub(super) fn spot(
     ctx: &StructCtx<'_>,
     unread: &mut Vec<UnreadArgument>,
 ) -> Result<Spot, Refusal> {
+    let form = fixture;
+    let fixture = form.on_the_line_of(member);
     let stand = stand_of(fixture, fixture.noun, member)?;
     let written = read_or_ignore(
         member,
@@ -145,7 +147,13 @@ pub(super) fn spot(
                         Hold::Stands => "stands by",
                     },
                 ),
-                vec!["drop `facing=`, or place it at a coordinate triple, which takes one".into()],
+                [
+                    "drop `facing=`, or place it at a coordinate triple, which takes one"
+                        .to_owned(),
+                ]
+                .into_iter()
+                .chain(form.built_as(member))
+                .collect(),
             )));
         }
         let (anchor, cell) = fixture_spot(fixture, member, y_offset, ctx)?;
@@ -157,12 +165,9 @@ pub(super) fn spot(
         });
     }
     let cell = triple_spot(fixture, fixture.noun, member, y_offset, ctx)?;
-    let faces: &[Face] = match hold {
-        Hold::Hangs { faces } => faces,
-        Hold::Stands => &COMPASS_FACES,
-    };
-    let facing = match written {
-        Some(word) => {
+    let facing = match (written, hold) {
+        (Some(word), Hold::Stands) => compass_facing(fixture, member, word)?,
+        (Some(word), Hold::Hangs { faces }) => {
             let Some(face) = Face::from_name(word).filter(|face| faces.contains(face)) else {
                 let names: Vec<&str> = faces.iter().map(|face| face.as_str()).collect();
                 let mut notes = vec![format!("`facing=` takes {}", names.join(", "))];
@@ -178,8 +183,8 @@ pub(super) fn spot(
             };
             face
         }
-        None if hold == Hold::Stands => Face::South,
-        None => {
+        (None, Hold::Stands) => Face::South,
+        (None, Hold::Hangs { faces }) => {
             return Err(Box::new(diag_invalid_member(
                 member,
                 format!(
