@@ -201,8 +201,11 @@ to compare.
 | `W_PREVIOUSLY_VERIFIED_TARGET` | The lock being replaced records a different `(edition, version)`; the line names both ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). A lock whose `verified` is `false` verified nothing, so the line says `recorded for` in place of `verified for`, with `(not verified)` after its target. |
 | `W_SEMANTIC_SENSITIVITY` | After `W_PREVIOUSLY_VERIFIED_TARGET`, the members of this build that may resolve differently at the new target: those whose block a `semantic_sensitivity` row lists at a boundary version lying between the version the lock records and the target ([§10.6](/spec/versioning-editions/#106-provenance-and-lock)). |
 
-The last three are `cairn compile`'s alone: they are about the artifact and the lock it writes, so
-they carry no span and no other command raises them.
+None of the last three carries a span, since each is about the artifact or its lock rather than a
+line. `W_INTENT_DEGRADED` is raised by the commands that run the target's backend, `cairn compile`
+and `cairn diff-blocks` ([Ecosystem Interop §12.2.4](/spec/ecosystem-interop/#1224-the-report)).
+`W_PREVIOUSLY_VERIFIED_TARGET` and `W_SEMANTIC_SENSITIVITY` are about the lock `cairn compile`
+replaces, and no other command raises them.
 
 `E_UNKNOWN_ID`, `E_PARITY_UNSUPPORTED`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED` and
 `E_INCOMPATIBLE_MATERIAL` are raised during block-array lowering, which `cairn compile`, `cairn
