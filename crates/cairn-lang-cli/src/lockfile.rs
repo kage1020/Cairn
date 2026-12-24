@@ -7,7 +7,7 @@ use cairn_lang_core::lock::{
     LOCK_SCHEMA_VERSION, LockError, LockInputs, LockPlacement, LockTarget, LockWalkway, Lockfile,
     LockfileRead, MemberSensitivity, hash_resolved_ir, hash_source,
 };
-use cairn_lang_core::resolve::{FloorVerdict, SemanticSensitiveFinding};
+use cairn_lang_core::resolve::{FloorVerdict, SemanticSensitiveFinding, compare_versions};
 use cairn_lang_core::{CAIRN_VERSION, Edition};
 use cairn_lang_formats::data_version::ResolvedTarget;
 use cairn_lang_formats::registry::{builtin_constraints, builtin_pack};
@@ -97,7 +97,7 @@ fn report_target_change(
         mc_version: target.mc_version().to_owned(),
         data_version: target.version_int(),
     };
-    if *recorded == now {
+    if is_same_target(recorded, &now) {
         return;
     }
     let show_edition = recorded.edition != now.edition;
@@ -129,6 +129,14 @@ fn report_target_change(
         if listed.len() == 1 { "" } else { "s" },
         listed.join(", "),
     );
+}
+
+/// Whether two targets are one, their labels read as `spec/versioning-editions` "The target is a
+/// compile-time parameter" reads them: `1.21.0` is `1.21`.
+fn is_same_target(a: &LockTarget, b: &LockTarget) -> bool {
+    a.edition == b.edition
+        && a.data_version == b.data_version
+        && compare_versions(&a.mc_version, &b.mc_version).is_eq()
 }
 
 /// What `finding` says changes, and where: `item format at 1.20.5`.

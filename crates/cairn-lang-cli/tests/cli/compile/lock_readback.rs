@@ -198,6 +198,35 @@ fn a_retarget_on_one_side_of_every_boundary_names_no_member() {
 }
 
 #[test]
+fn a_lock_spelling_the_targets_version_another_way_records_no_other_target() {
+    for label in ["1.21.0", "1.021"] {
+        let relabelled = format!("  mc_version: '{label}'\n");
+        let second = recompile_store(
+            "1.21",
+            |written| with_line(written, "  mc_version: '1.21'\n", &relabelled),
+            "1.21",
+        );
+        assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+        assert_eq!(second.stderr, "", "{label}");
+    }
+}
+
+#[test]
+fn a_lock_recording_another_data_version_for_the_targets_version_is_named() {
+    let second = recompile_store(
+        "1.21",
+        |written| with_line(written, "  data_version: 3953\n", "  data_version: 3952\n"),
+        "1.21",
+    );
+    assert_eq!(
+        warning_lines(&second.stderr),
+        ["W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.21/DataVersion 3952, now 1.21/3953."],
+        "stderr: {}",
+        second.stderr,
+    );
+}
+
+#[test]
 fn a_verified_version_the_table_does_not_know_names_every_sensitive_member() {
     // Where the lock's version stood cannot be told, so every boundary may have been crossed.
     let second = recompile_store(
