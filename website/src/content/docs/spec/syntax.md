@@ -321,8 +321,9 @@ look alike.
 ## 5.2 Nesting
 
 Keep nesting shallow: `struct` / `def` / `level` / `theme` / `site`. Deep nesting increases LLM
-generation errors. (`room` is not on this list; it is still open, so writing one today is
-`E_UNKNOWN_KEYWORD`. See [Open Issues](/spec/open-issues/).)
+generation errors. (`room` is not on this list, so writing one is `E_UNKNOWN_KEYWORD`: a room is
+laid out with `inside.<side>` and the furniture library. See [Open Issues
+§15.1](/spec/open-issues/#151-choices-to-settle-at-implementation-time).)
 
 Inside a body, `level y=N` is the only member that groups other members, and only in a `struct` or a
 `def`. A `raw_repeat` holds lines too, but only the `raw_block` and `raw_fill` lines it writes

@@ -117,7 +117,7 @@ tree-sitter の文法は、3 つの点で既知の例外です。1 つ目に、�
 
 ## 5.2 ネスト
 
-ネストは浅く保ちます (`struct` / `def` / `level` / `theme` / `site`)。ネストが深いほど、LLM の生成の誤りが増えるからです。(`room` はこの一覧にありません。まだ決まっていないので、今書くと `E_UNKNOWN_KEYWORD` になります。[未決事項](/ja/spec/open-issues/)を参照してください。)
+ネストは浅く保ちます (`struct` / `def` / `level` / `theme` / `site`)。ネストが深いほど、LLM の生成の誤りが増えるからです。(`room` はこの一覧にないので、書くと `E_UNKNOWN_KEYWORD` になります。部屋は `inside.<side>` と家具のライブラリで整えます。[未決事項 §15.1](/ja/spec/open-issues/#151-実装時に決めること) を参照してください。)
 
 本体の中でほかのメンバーをまとめられるのは `level y=N` だけで、それも `struct` か `def` の中に限ります。`raw_repeat` も行を持ちますが、持てるのは繰り返し書く `raw_block` と `raw_fill` の行だけで、どれもその下にインデントして 1 行ずつ書きます ([マテリアルとテーマ §7.4](/ja/spec/materials-themes/#74-生のブロック))。その下のほかの行は `E_UNSUPPORTED_NESTING` で、`raw_repeat` 自身の行の `:` の後に書いたメンバーは `E_PARSE` です。`site` の本体は `place` と `connect` の行を平らに並べたもので、まとめるための構文はありません。それ以外の場所でインデントした本体を書くと、黙って捨てるのではなく `E_UNSUPPORTED_NESTING` にします。その本体はブロックを生成せず、何も配置せず、通路も敷きません。
 

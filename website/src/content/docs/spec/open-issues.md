@@ -50,15 +50,21 @@ file at least one release to move, so an opt-in would add a second bound and kee
 revision's rules alive in the compiler. "Edition" already names Java or Bedrock, and `@cairn` stays
 provenance.
 
+**Interiors:** the wall-relative `inside.<side>` with a library of furniture, or a `room` construct
+that groups what a room holds. Decided: the first. A member such as a `chest` or a `bed` stands by
+a wall at `inside.<side>`, a body's `place` builds a piece of the furniture library against a wall
+or at a cell ([Components, Editing, and Multi-building
+§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)), and a `fill` lays the rest,
+such as a bar counter. That writes every request of the prompt set's interiors topic. A `room`
+would be a second member that groups others beside `level`, where the language keeps nesting shallow
+([Syntax §5.2](/spec/syntax/#52-nesting)), and a vocabulary addition is adopted on runs that show it
+improves the metrics ([Evaluation Framework §13.3](/spec/evaluation/#133-operating-rule)). A
+proposal that cites such runs can bring it back; the interiors topic and its edit prompts measure
+how a model builds without it.
+
 ## 15.2 Untouched topics
 
 **Primitive promotion.** Which shapes beyond `column`, `arch` and `window shape=arch` should
 become semantic primitives. The decision rests on experimental data from the [Evaluation
 Framework](/spec/evaluation/): the prompt set's columns and arches topic and its edit prompts
 measure how a model builds with the primitives there are.
-
-**Interiors.** Furniture is served by a `def` library, which a body's `place` builds against a
-wall or at a cell ([Components, Editing, and Multi-building
-§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). Whether the `inside.front`
-prefix suffices to lay a room out, or a higher-level `room` concept is needed, stays open. The
-prompt set's interiors topic and its edit prompts measure how a model builds them.
