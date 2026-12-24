@@ -90,7 +90,7 @@ suggested patch, reaching block IoU 1.000, state_accuracy 1.000, residual raw 0%
 error[E_DECOMPILE_DIFF]: block IoU = 0.982 < threshold 0.985
 ```
 
-リフトは、block IoU ≥ 0.985、`state_accuracy` ≥ 0.995、残った raw ≤ 5% で収束します。完全な一致は求めません。残差は `raw_fill id=residual_* origin=imported` として明示的に残します。
+リフトは、block IoU ≥ 0.985、`state_accuracy` ≥ 0.995、残った raw ≤ 5% で収束します。完全な一致は求めません。リフトが生のまま残すものは、`origin=imported` の印が付いた生のメンバーとして明示的に残ります ([§12.3.1](#1231-取り込みが書き出すもの))。
 
 ### 12.2.1 リフトの差分
 

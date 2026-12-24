@@ -220,7 +220,8 @@ error[E_DECOMPILE_DIFF]: block IoU = 0.982 < threshold 0.985
 ```
 
 A lift converges at block IoU ≥ 0.985, `state_accuracy` ≥ 0.995, and residual raw ≤ 5%. An exact
-match is not required, and the residue stays explicit as `raw_fill id=residual_* origin=imported`.
+match is not required, and what the lift leaves raw stays explicit as raw members marked
+`origin=imported` ([§12.3.1](#1231-what-an-import-writes)).
 
 ### 12.2.1 Diffing a lift
 
