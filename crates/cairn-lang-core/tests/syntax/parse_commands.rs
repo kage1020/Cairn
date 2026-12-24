@@ -278,7 +278,7 @@ fn a_selectors_brackets_hold_attributes_only() {
             format!("{}: {}", err.position(), err.user_message()),
             format!(
                 "{at}: a selector's brackets hold `key=value` attributes only, got {got}: write \
-                 an attribute, as in `[id=a]`, or delete it"
+                 an attribute in place of the value, as in `[id=a]`, or delete the value"
             ),
             "{source:?}"
         );

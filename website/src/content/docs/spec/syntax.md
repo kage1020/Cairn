@@ -455,8 +455,8 @@ and read as one: `door[id=a][class=b]` is `door[id=a,class=b]`, and an actuator 
 `class=` either way, as `E_INVALID_MEMBER` ([Redstone §14.2](/spec/redstone/#142-signal-binding)).
 Every `[` right after the keyword or after one of the selector's `]`, with a space before it or
 none, opens a bracket of the selector. A bracket of a selector holds attributes only, so
-`door[id=a] [1,2]` is `E_PARSE` at the `1`, and its fix writes an attribute there, as in `[id=a]`,
-or deletes the value.
+`door[id=a] [1,2]` is `E_PARSE` at the `1`. The fix writes an attribute in place of the value, as
+`door[id=a]` for `door[1]`, or deletes the value, as `door[id=a]` for `door[id=a] [1,2]`.
 
 **`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall. The
 `front` and `back` walls anchor at low `x`, `front` from the +z viewpoint and `back` mirrored along

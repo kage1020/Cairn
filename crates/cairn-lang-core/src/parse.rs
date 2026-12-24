@@ -1753,7 +1753,7 @@ impl<'a> Parser<'a> {
             {
                 return Err(self.syntax_here(&format!(
                     "a selector's brackets hold `key=value` attributes only, got {}: write an \
-                     attribute, as in `[id=a]`, or delete it",
+                     attribute in place of the value, as in `[id=a]`, or delete the value",
                     token.kind
                 )));
             }
