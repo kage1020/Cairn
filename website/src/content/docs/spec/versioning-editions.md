@@ -1981,7 +1981,7 @@ Windows in double quotes. PowerShell and `cmd` both read a Windows path back fro
 unless it holds `$`, a backtick, `%` or a curly double quote, and no quoting they share keeps one
 that does, so such a path is offered as the folder alone, not as an argument. A world is often
 received rather than made locally, so every message quotes the release its `level.dat` names and its
-folder's name as a finding quotes an id ([Quoting an id](/spec/lint/#quoting-an-id)). A folder whose
+folder's name as a finding quotes an id ([Lint](/spec/lint/)). A folder whose
 name holds a character written as its escape is offered escaped and alone, not as an argument, since
 the escape names no folder. Every file is checked before any is written, and the run reports each
 refusal it finds. The files are written together, so a run that refuses one installs none, and
