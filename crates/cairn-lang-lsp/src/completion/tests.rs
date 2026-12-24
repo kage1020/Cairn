@@ -669,7 +669,24 @@ fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds()
 }
 
 #[test]
-fn a_canonical_id_only_the_blocks_tables_declare_is_offered_with_who_declares_it() {
+fn a_canonical_id_is_offered_with_the_versions_that_build_it_under_whichever_id() {
+    for id in ["oak_sign", "bricks", "chain", "stone_bricks"] {
+        assert_eq!(
+            offered(&complete_material(id))[0],
+            (
+                id,
+                "java 1.20.4, 1.21, 1.21.4, 26.3; bedrock 1.21.0, 1.21.40, 1.21.60, 1.26.60"
+            ),
+        );
+    }
+    assert_eq!(
+        offered(&complete_material("cherry_wood"))[0],
+        (
+            "cherry_wood",
+            "java 1.20.4, 1.21, 1.21.4, 26.3; bedrock 1.21.0, 1.21.60, 1.26.60"
+        ),
+        "bedrock 1.21.40 declares the id and has no form for the block",
+    );
     assert_eq!(
         offered(&complete_material("cherry_planks")),
         [(

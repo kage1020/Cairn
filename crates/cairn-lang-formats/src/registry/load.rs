@@ -748,23 +748,8 @@ impl<'a> PackView<'a> {
     /// states, or no version is pinned.
     #[must_use]
     pub fn respelling(&self, token: &BlockState) -> Option<Respelling> {
-        let version = self.mc_version?;
-        let meant = self.meanings.meant(token);
-        let state = meant.as_ref().unwrap_or(token);
-        let (palette, through) = match self.respelled_here(version, &state.id) {
-            Some(Respelled::Renamed(spelling)) => (
-                BlockState {
-                    id: spelling.to_owned(),
-                    properties: state.properties.clone(),
-                },
-                SpellingTable::Aliases,
-            ),
-            Some(Respelled::Apart) => (state.clone(), SpellingTable::StateMap),
-            None if meant.is_some() && self.ids.is_some_and(|ids| contains(ids, &state.id)) => {
-                (state.clone(), SpellingTable::Meanings)
-            }
-            None => return None,
-        };
+        let (palette, through) = self.palette_entry(token)?;
+        let through = through?;
         if matches!(self.state_domain(&palette), StateDomain::Checked(outside) if !outside.is_empty())
         {
             return None;
@@ -774,6 +759,48 @@ impl<'a> PackView<'a> {
             None => palette.id,
         };
         (written != token.id).then_some(Respelling { written, through })
+    }
+
+    /// The id the pinned version writes the canonical token `token` under, that of its block alone
+    /// where the version has no such state of it; `None` when the version refuses the block, or no
+    /// version is pinned.
+    #[must_use]
+    pub fn written_id(&self, token: &BlockState) -> Option<String> {
+        let (palette, _) = self.palette_entry(token)?;
+        let Some(map) = self.states else {
+            return Some(palette.id);
+        };
+        match map.resolve(&palette) {
+            Ok(form) => Some(form.id),
+            Err(StateRefusal::Unmapped { .. }) => None,
+            Err(StateRefusal::UnknownProperty { .. } | StateRefusal::UnknownValue { .. }) => map
+                .resolve(&BlockState::bare(palette.id))
+                .ok()
+                .map(|form| form.id),
+        }
+    }
+
+    /// The palette entry the pinned version holds for the canonical token `token`, with the table
+    /// that maps the token there, `None` where it is the token's own block under its own id.
+    fn palette_entry(&self, token: &BlockState) -> Option<(BlockState, Option<SpellingTable>)> {
+        let version = self.mc_version?;
+        let meant = self.meanings.meant(token);
+        let through_meaning = meant.is_some().then_some(SpellingTable::Meanings);
+        let state = meant.unwrap_or_else(|| token.clone());
+        match self.respelled_here(version, &state.id) {
+            Some(Respelled::Renamed(spelling)) => Some((
+                BlockState {
+                    id: spelling.to_owned(),
+                    properties: state.properties,
+                },
+                Some(SpellingTable::Aliases),
+            )),
+            Some(Respelled::Apart) => Some((state, Some(SpellingTable::StateMap))),
+            None if self.ids.is_some_and(|ids| contains(ids, &state.id)) => {
+                Some((state, through_meaning))
+            }
+            None => None,
+        }
     }
 
     /// The default state of the block `id` at the pinned version, each of its properties with the
