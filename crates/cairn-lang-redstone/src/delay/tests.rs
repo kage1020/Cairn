@@ -287,6 +287,71 @@ fn a_net_a_comparator_and_drives_runs_from_the_strength_it_passes_on() {
     );
 }
 
+/// A lamp in a `size` struct over five circuit layers, lit by what `logic` makes of three levers.
+fn lit_by(size: &str, logic: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\nstruct s size={size}\n  floor mat_slot=wall\n  \
+         walls mat_slot=wall height=4\n  roof kind=flat mat_slot=wall overhang=1\n  \
+         lever id=la at=inside.front offset=2 y=0 -> sig.a\n  \
+         lever id=lb at=inside.left offset=2 y=0 -> sig.b\n  \
+         lever id=lc at=inside.right offset=3 y=0 -> sig.c\n  \
+         lamp id=o at=inside.back offset=2 y=0 lit_by=sig.o\n  \
+         {logic}\n  circuit region=floor void=5\n"
+    )
+}
+
+/// The net of `layout` that carries `signal`.
+fn carrying(layout: &CircuitLayout, signal: &str) -> usize {
+    let (_, source) = layout
+        .signal_defs
+        .iter()
+        .find(|(name, _)| name.to_string() == signal)
+        .expect("the source defines the signal");
+    layout
+        .nets
+        .iter()
+        .position(|net| net.source == *source)
+        .expect("something reads the signal")
+}
+
+#[test]
+fn an_input_a_comparator_feeds_is_lifted_by_a_buffer_in_the_net_the_comparator_reads_at_its_rear() {
+    let routed = routed(&lit_by("12x10", "logic sig.o = sig.a and sig.b"));
+    let layout = &routed.scopes[0].ir;
+    let grid = Grid::of(layout).expect("the routed circuit lays");
+    let short = buffered(layout, &grid, &Levels::new()).expect_err("the lamp reads too little");
+    assert_eq!(short.net, carrying(layout, "sig.o"));
+    let out = compile_delay(&routed);
+    assert_eq!(out.diagnostics, []);
+    let delayed = &out.scoped.scopes[0].ir;
+    assert_eq!(
+        ["sig.a", "sig.b", "sig.o"]
+            .map(|signal| delayed.nets[carrying(delayed, signal)].wire.buffers.len()),
+        [1, 0, 0],
+    );
+}
+
+#[test]
+fn a_comparator_needs_more_at_its_rear_where_the_comparator_it_feeds_does_and_its_net_has_no_spot()
+{
+    let logic = "logic sig.m = sig.a and sig.b\n  logic sig.n = sig.b and sig.c\n  \
+                 logic sig.o = sig.m and sig.n";
+    let mut routed = routed(&lit_by("13x12", logic));
+    let needs = |routed: &ScopedCircuitLayout| {
+        let layout = &routed.scopes[0].ir;
+        let grid = Grid::of(layout).expect("the routed circuit lays");
+        let needs = rear_needs(layout, &grid);
+        ["sig.m", "sig.n", "sig.o"].map(|signal| {
+            let rear = rear_input(layout, carrying(layout, signal));
+            needs[&rear.expect("a comparator drives the signal")]
+        })
+    };
+    assert_eq!(needs(&routed), [2, 2, 5]);
+    let net = carrying(&routed.scopes[0].ir, "sig.m");
+    strand_beside(&mut routed, net, |_| true);
+    assert_eq!(needs(&routed), [6, 2, 5]);
+}
+
 #[test]
 fn a_wire_laid_over_another_part_is_refused_as_a_compiler_bug_naming_where() {
     let mut routed = routed(LONG_WIRE);
