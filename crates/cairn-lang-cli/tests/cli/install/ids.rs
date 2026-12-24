@@ -98,6 +98,7 @@ fn an_id_the_game_does_not_load_is_refused_with_one_it_does() {
             "--name aux_.v2",
         ),
         ("CON", "the name `CON` holds `C`", character, "--name con_"),
+        ("-X", "the name `-X` holds `X`", character, "--name=-x"),
         (
             "houses/",
             "the name `houses/` has an empty folder or file name",
@@ -117,7 +118,8 @@ fn an_id_the_game_does_not_load_is_refused_with_one_it_does() {
             "install it under another name with `--name`",
         ),
     ] {
-        let run = saves.install(&[&structure, "--world", &world, "--name", name]);
+        let named = format!("--name={name}");
+        let run = saves.install(&[&structure, "--world", &world, &named]);
         assert_eq!(run.code, Some(1), "{name}");
         assert_eq!(run.stdout, "", "{name}");
         assert_eq!(

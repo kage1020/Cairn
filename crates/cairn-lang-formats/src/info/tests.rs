@@ -200,6 +200,37 @@ fn a_lock_named_at_the_default_path_is_still_the_one_compile_is_told_to_write() 
 }
 
 #[test]
+fn a_lock_path_in_a_command_is_quoted_as_the_shell_reads_it_back() {
+    let commands = if cfg!(windows) {
+        [
+            r#"`cairn compile --lock "my hut.lock"`"#,
+            r#"`cairn compile --lock "it's.lock"`"#,
+            r"`cairn compile --lock .\-x.lock`",
+            "`cairn compile` with `--lock` naming it",
+        ]
+    } else {
+        [
+            "`cairn compile --lock 'my hut.lock'`",
+            r"`cairn compile --lock 'it'\''s.lock'`",
+            "`cairn compile --lock ./-x.lock`",
+            r#""cairn compile --lock 'a`b.lock'""#,
+        ]
+    };
+    for (lock, command) in ["my hut.lock", "it's.lock", "-x.lock", "a`b.lock"]
+        .into_iter()
+        .zip(commands)
+    {
+        let (_, sent) = run_with(HUT, Some(Path::new(lock)), ReportFormat::Json);
+        assert_eq!(
+            sent,
+            [format!(
+                "note: no lockfile at {lock}, so no target is verified; {command} writes one"
+            )],
+        );
+    }
+}
+
+#[test]
 fn a_warning_is_sent_to_the_sink_and_the_source_is_still_reported_on() {
     for format in [ReportFormat::Text, ReportFormat::Json] {
         let (result, sent) = run(WARNED, format);

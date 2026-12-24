@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
+use cairn_lang_formats::shell::shell_argument;
 use cairn_lang_formats::write_path::WritePath;
 
 use crate::folders::{make_folders, remove_folders};
@@ -58,11 +60,14 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
     let (edition, version) = (stamp.edition(), stamp.mc_version());
+    let target = format!("--edition {edition} --target {version}");
+    let compile = shell_argument(&out).map_or_else(
+        || format!("`cairn compile` with `{target}`"),
+        |argument| code_span(&format!("cairn compile {argument} {target}")),
+    );
     errln!(
-        "note: stamped {edition} {version}: {}; `cairn compile {} --edition {edition} --target \
-         {version}` builds it",
+        "note: stamped {edition} {version}: {}; {compile} builds it",
         stamp.reason(),
-        out.display(),
     );
     outln!("wrote {}", out.display());
     ExitCode::SUCCESS

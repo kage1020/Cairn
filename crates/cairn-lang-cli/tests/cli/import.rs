@@ -4,6 +4,8 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::Command;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -11,6 +13,8 @@ use flate2::write::GzEncoder;
 use crate::common::{
     Run, cairn_argv, compile, entries, example_in_tempdir, folds_case, nbt_body, write_source,
 };
+#[cfg(unix)]
+use crate::common::{cairn_in, cargo_bin};
 
 /// The warning every import prints first.
 const INTENT_LOSS: &str = "warning[W_SEMANTIC_LOSS]: an import recovers blocks and their \
@@ -478,4 +482,45 @@ fn an_out_the_file_system_cannot_answer_for_is_refused() {
             looped.display(),
         ),
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_compile_an_import_names_runs_as_a_shell_reads_it() {
+    let (_tmp, artifact) = built("cottage.crn", "java", "1.21.4", "cottage.nbt");
+    let dir = artifact.parent().expect("a directory");
+    let bin = cargo_bin();
+    let bin = bin.parent().expect("a directory").display();
+    for (stem, offered) in [
+        ("my cottage", "`cairn compile 'my cottage.raw.crn' FLAGS`"),
+        ("it's", r"`cairn compile 'it'\''s.raw.crn' FLAGS`"),
+        ("-x", "`cairn compile ./-x.raw.crn FLAGS`"),
+        ("a`b", r#""cairn compile 'a`b.raw.crn' FLAGS""#),
+    ] {
+        let file = format!("{stem}.nbt");
+        fs::copy(&artifact, dir.join(&file)).expect("copy the artifact");
+
+        let run = cairn_in(dir, &["import", "--", &file]);
+
+        assert_eq!(run.code, Some(0), "{stem}: {}", run.stderr);
+        let offered = offered.replace("FLAGS", "--edition java --target 1.21.4");
+        assert_eq!(
+            run.stderr.lines().last(),
+            Some(
+                format!(
+                    "note: stamped java 1.21.4: the shipped target the file was saved at; \
+                     {offered} builds it"
+                )
+                .as_str()
+            ),
+        );
+        let command = &offered[1..offered.len() - 1];
+        let compiled = Command::new("sh")
+            .current_dir(dir)
+            .args(["-c", &format!("PATH='{bin}'; {command}")])
+            .output()
+            .expect("run a shell");
+        assert_eq!(compiled.status.code(), Some(0), "{stem}");
+        assert!(dir.join(format!("{stem}.raw.crn.lock")).is_file(), "{stem}");
+    }
 }

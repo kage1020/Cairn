@@ -10,6 +10,7 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::suggest::{candidate_list, code_span, did_you_mean, nearest_match};
 use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
+use cairn_lang_formats::shell::shell_argument;
 use cairn_lang_formats::world::{
     CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
     StructureFileError, StructureId, StructureIdError, WorldVersion, read_level_dat,
@@ -689,33 +690,6 @@ fn path_span(path: &Path) -> String {
     code_span(&path.display().to_string())
 }
 
-/// `path` as one argument the shell running `cairn` reads back as `path`, `None` when no quoting
-/// does.
-fn shell_argument(path: &Path) -> Option<String> {
-    shell_word(&path.display().to_string(), cfg!(windows))
-}
-
-/// `text` as one shell word: bare when every character is one no shell reads, otherwise in POSIX
-/// single quotes, or on Windows in the double quotes PowerShell and `cmd` share; `None` on Windows
-/// when it holds a character either of those still reads inside them.
-fn shell_word(text: &str, windows: bool) -> Option<String> {
-    let plain = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
-    if !windows {
-        return Some(if !text.is_empty() && text.chars().all(plain) {
-            text.to_owned()
-        } else {
-            format!("'{}'", text.replace('\'', r"'\''"))
-        });
-    }
-    if !text.is_empty() && text.chars().all(|c| plain(c) || matches!(c, '\\' | ':')) {
-        return Some(text.to_owned());
-    }
-    // Inside double quotes PowerShell expands `$` and escapes with a backtick, and ends them at a
-    // curly double quote as at `"`; `cmd` expands `%`. Single quotes are no word to `cmd`.
-    let read_inside = ['$', '`', '%', '"', '\u{201c}', '\u{201d}', '\u{201e}'];
-    (!text.contains(read_inside)).then(|| format!("\"{text}\""))
-}
-
 fn report_structure_file(
     path: &Path,
     err: &StructureFileError,
@@ -756,7 +730,7 @@ fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
     );
     errln!("  note: {}", rule_broken(err));
     match suggested(IdPart::Namespace, namespace) {
-        Some(namespace) => errln!("  fix: --namespace {namespace}"),
+        Some(namespace) => errln!("  fix: {}", with_value("--namespace", &namespace)),
         None => errln!("  fix: --namespace {DEFAULT_NAMESPACE}"),
     }
 }
@@ -792,10 +766,19 @@ fn report_name_fix(fixed: Option<String>, args: &InstallArgs) {
         return;
     };
     if args.structures.len() == 1 {
-        errln!("  fix: --name {fixed}");
+        errln!("  fix: {}", with_value("--name", &fixed));
     } else {
-        errln!("  fix: install it in a run of its own with `--name {fixed}`, or rename the file");
+        errln!(
+            "  fix: install it in a run of its own with `{}`, or rename the file",
+            with_value("--name", &fixed),
+        );
     }
+}
+
+/// `flag` given `value`, joined by `=` when a value of its own would read as another flag.
+fn with_value(flag: &str, value: &str) -> String {
+    let joint = if value.starts_with('-') { '=' } else { ' ' };
+    format!("{flag}{joint}{value}")
 }
 
 /// The rule of a structure id `err` breaks, as a note states it.

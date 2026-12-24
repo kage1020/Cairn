@@ -12,6 +12,7 @@ use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic};
 use cairn_lang_core::lock::{LockReading, UnreadableKind};
 use cairn_lang_core::resolve::{VersionAxes, compute_axes, resolve};
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_core::{Edition, Severity, lower, parse};
 use serde::Serialize;
 
@@ -24,6 +25,7 @@ use crate::lock_path::{
     suggested_lock_path,
 };
 use crate::registry::builtin_pack;
+use crate::shell::shell_argument;
 use crate::write_path::{Reached, WritePath};
 
 pub use requested::{EditionsRefused, RequestedEditions, requested_editions};
@@ -292,7 +294,10 @@ fn verified_target_notes(
     let path = lock.display();
     let compile = match writer {
         LockWriter::Plain => Some("`cairn compile`".to_owned()),
-        LockWriter::Flagged => Some(format!("`cairn compile --lock {path}`")),
+        LockWriter::Flagged => Some(shell_argument(lock).map_or_else(
+            || "`cairn compile` with `--lock` naming it".to_owned(),
+            |argument| code_span(&format!("cairn compile --lock {argument}")),
+        )),
         LockWriter::DefaultRefused(_)
         | LockWriter::FlagRefused(_)
         | LockWriter::Unidentified(_) => None,
