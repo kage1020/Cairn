@@ -126,12 +126,12 @@ pub(crate) enum Command {
                 to answer. The constraint catalog's checks run there too (`W_NO_ATTACHMENT_FACE`, \
                 `W_UNSUPPORTED_BLOCK`, `W_WATER_SPILL`, `W_ENTITY_CLIPPING`), since what holds a \
                 block, and what an entity's box reaches into, is the pinned version's answer. A \
-                version the edition does not ship \
-                still lowers, against the same unpinned view `cairn lower` uses, so every finding \
-                that needs no id table is reported before the target is refused. Leaving the flag \
-                off still lowers, with no target, and reports the findings every target that \
-                reads their line raises, plus each edition's errors when no `--edition` is pinned \
-                and every edition refuses the file (see `--edition`)."
+                version the edition does not ship still lowers, against the same unpinned view \
+                `cairn lower` uses, so every finding that needs no id table is reported before the \
+                target is refused. Leaving the flag off still lowers, with no target, and reports \
+                the findings every target that reads their line raises, plus each edition's errors \
+                when no `--edition` is pinned and every edition refuses the file (see \
+                `--edition`)."
         )]
         target: Option<String>,
         /// Output format for the diagnostics.
