@@ -525,16 +525,18 @@ out of the answer, so `minecraft:redstone_wall_torch[facing=up]` is answered as 
 block no state of its Bedrock ID tells apart, such as a bed, whose colour Bedrock keeps in its block
 entity, gets no answer from the map. On Java, a Bedrock ID is answered with each Java block the
 target declares that a Bedrock version's map writes as it, keeping those that take the line's states
-where any version's does. Each is spelled with the states that pick that ID among the block's
-Bedrock forms, which include a state the block's family holds only away from the block's default,
-and with those of the line's states it takes, and is kept only where that version's map writes the
-spelling as the ID: `minecraft:oak_double_slab` is answered with `minecraft:oak_slab[type=double]`,
-`minecraft:flowing_water` with `minecraft:water[level=1]`, since a bare `water` is the source block
-Bedrock writes as `water`, and `minecraft:unlit_redstone_torch` with
-`minecraft:redstone_torch[lit=false]` and `minecraft:redstone_wall_torch[lit=false]`. Java reads the
-map of the Bedrock pack Cairn ships. The map's answer stands in the note in place of an alias row's,
-which names the same block without its states; unlike an alias, it also keeps the distance guess out
-of the payload.
+where any version's does, whether the line names the Java block's states or Bedrock's. Each is
+spelled with the states that pick that ID among the block's Bedrock forms, which include a state the
+block's family holds only away from the block's default, and with those of the line's states it
+takes, or the Java states a line of Bedrock's fixes, and is kept only where that version's map
+writes the spelling as the ID: `minecraft:oak_double_slab` is answered with
+`minecraft:oak_slab[type=double]`, `minecraft:flowing_water` with `minecraft:water[level=1]`, since
+a bare `water` is the source block Bedrock writes as `water`, and `minecraft:unlit_redstone_torch`
+with `minecraft:redstone_torch[lit=false]` and `minecraft:redstone_wall_torch[lit=false]`, but
+`minecraft:unlit_redstone_torch[torch_facing_direction=north]` with
+`minecraft:redstone_wall_torch[facing=south,lit=false]` alone. Java reads the map of the Bedrock
+pack Cairn ships. The map's answer stands in the note in place of an alias row's, which names the
+same block without its states; unlike an alias, it also keeps the distance guess out of the payload.
 
 The third kind is a real block at the wrong version: one a later release adds, or one a later
 release drops. A version **writes** an ID when its table declares the ID and, on Bedrock, its state

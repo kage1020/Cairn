@@ -1228,11 +1228,12 @@ and counts the rest; the payload is where the whole set lives. See [Versioning a
 the map pairs with the ID, as a state literal whose ID the target declares, such as
 `minecraft:unlit_redstone_torch[facing=north,lit=false]` for a raw
 `redstone_wall_torch[facing=north,lit=false]` on Bedrock, or `minecraft:redstone_torch[lit=false]`
-and `minecraft:redstone_wall_torch[lit=false]` for a raw `unlit_redstone_torch` on Java. It is
-absent when the map pairs the ID with no block, and for an ID the target's pack lists as a block
-only the other edition has. When it is present, the rendered note names it in place of `aliases`,
-which the payload still carries
-([Versioning and Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
+and `minecraft:redstone_wall_torch[lit=false]` for a raw `unlit_redstone_torch` on Java. States
+written on the ID leave only the blocks that take them, where some block does. It is absent when the
+map pairs the ID with no block, and for an ID the target's pack lists as a block only the other
+edition has. When it is present, the rendered note names it in place of `aliases`, which the payload
+still carries ([Versioning and
+Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)).
 
 `since` and `until` are the targets of the edition nearest the pinned one that write the ID, as bare
 version labels: `since` the first after it and `until` the last before it. A target writes an ID
