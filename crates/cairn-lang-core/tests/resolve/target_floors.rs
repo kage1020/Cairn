@@ -568,6 +568,33 @@ fn a_floor_the_table_cannot_place_is_named_ahead_of_one_the_target_is_below() {
 }
 
 #[test]
+fn a_parts_unplaceable_floor_is_offered_the_other_edition_on_its_own_line() {
+    let source = "theme t:\n  slot a -> @oak_planks\n\ntheme u:\n  requires version>=1.21.40\n  \
+                  slot a -> @oak_planks\n\ndef blob size=3x3:\n  requires version>=1.21.40\n  \
+                  walls mat_slot=a height=3\n\nsite v:\n  \
+                  place id=a use=blob theme=THEME at=origin\n";
+    let by_theme = source
+        .replace("THEME", "u")
+        .replace("size=3x3:\n  requires version>=1.21.40\n", "size=3x3:\n");
+    for (source, part) in [
+        (source.replace("THEME", "t"), "def blob"),
+        (by_theme, "theme u"),
+    ] {
+        let d = weighed(&source, "1.20.4").expect("1.21.40 names no Java release");
+        assert_eq!(d.code.as_str(), "E_REQUIRES_UNORDERABLE");
+        assert_eq!(
+            d.primary,
+            format!("`{part}` requires version>=1.21.40, which names no java release"),
+        );
+        assert_eq!(slice(&source, &d), "requires version>=1.21.40");
+        assert_eq!(
+            notes(&d).last(),
+            Some(&"fix: `requires bedrock version>=1.21.40`, or name a java release"),
+        );
+    }
+}
+
+#[test]
 fn an_unplaceable_floor_scoped_to_the_edition_is_not_offered_the_other_one() {
     let source = format!("@requires java version>=1.21.40\n{BUILD}");
     let d = weighed(&source, "26.3").expect("1.21.40 names no Java release");

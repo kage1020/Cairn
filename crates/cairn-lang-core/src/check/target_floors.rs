@@ -192,7 +192,8 @@ fn requires_unorderable(
             floor.version,
         ));
         notes.push(format!(
-            "fix: `@requires {other} version>={}`, or name a {edition} release",
+            "fix: `{} {other} version>={}`, or name a {edition} release",
+            floor.keyword().trim_matches('`'),
             floor.version,
         ));
     } else {
