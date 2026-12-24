@@ -64,7 +64,7 @@ module.exports = grammar({
 
   externals: $ => [
     $._indent, $._dedent, $._newline, $._file_start, $._size_x, $._line_start,
-    $._file_end, $.bit_pattern, $.bit, $._error_sentinel,
+    $._file_end, $.bit_pattern, $.bit, $._row_break, $._row_cut, $._error_sentinel,
   ],
 
   word: $ => $.identifier,
@@ -175,7 +175,8 @@ module.exports = grammar({
       optional(field('positional', $.positional_list)),
     ),
 
-    // A line break may stand between rows; the scanner measures no indent inside the braces.
+    // A line break may stand between rows; the scanner measures no indent inside the braces. It is
+    // a token of its own, so error recovery at the end of a body line never lands in a table.
     truth_form: $ => seq(
       'truth', '(',
       field('inputs', $.signal_list),
@@ -183,9 +184,14 @@ module.exports = grammar({
       field('output', $._dotted_ref),
       ')',
       '{',
-      repeat(choice($._newline, seq($.truth_row, optional(';')))),
-      '}',
+      repeat(choice($._row_break, seq($.truth_row, optional(';')))),
+      choice('}', seq(alias($._unfinished_row, $.truth_row), alias($._row_cut, '}'))),
     ),
+
+    // A row its line cuts short, in the last line of a table still being typed. The scanner never
+    // finds a `_row_cut`, so this is no table until recovery puts one in as missing, which ends the
+    // error at the line's break: recovery puts in one token there, not an output and a `}`.
+    _unfinished_row: $ => seq(field('inputs', $.bit_pattern), optional('->')),
 
     signal_list: $ => seq($._dotted_ref, repeat(seq(',', $._dotted_ref))),
 

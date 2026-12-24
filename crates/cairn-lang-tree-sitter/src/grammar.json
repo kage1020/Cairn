@@ -814,7 +814,7 @@
             "members": [
               {
                 "type": "SYMBOL",
-                "name": "_newline"
+                "name": "_row_break"
               },
               {
                 "type": "SEQ",
@@ -841,8 +841,61 @@
           }
         },
         {
-          "type": "STRING",
-          "value": "}"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "}"
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_unfinished_row"
+                  },
+                  "named": true,
+                  "value": "truth_row"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_row_cut"
+                  },
+                  "named": false,
+                  "value": "}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "_unfinished_row": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "inputs",
+          "content": {
+            "type": "SYMBOL",
+            "name": "bit_pattern"
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "->"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -3490,6 +3543,14 @@
     {
       "type": "SYMBOL",
       "name": "bit"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_row_break"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_row_cut"
     },
     {
       "type": "SYMBOL",

@@ -3314,6 +3314,38 @@ fn a_broken_body_line_keeps_its_error_to_itself() {
     ]);
 }
 
+/// A truth table cut short on its last line, at each point a row can stop.
+#[test]
+fn an_unfinished_truth_table_keeps_its_error_to_its_line() {
+    for table in [
+        "{",
+        "{ 0",
+        "{ 0 ->",
+        "{ 0 -> 1",
+        "{ 0 -> 1;",
+        "{ 0 -> 1; 1 ->",
+    ] {
+        let source = format!(
+            "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}\n\n  \
+             # note\n  door side=front at=center\n  lamp id=m y=1\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 7)],
+            &[(2, 2)],
+            &[(1, "floor"), (1, "door"), (1, "lamp")],
+        )]);
+    }
+    // The table goes on below the row, so only the row is broken.
+    for row in ["101", "101 ->"] {
+        let source = format!(
+            "struct s size=5x5\n  assert truth(a.b, a.c, a.d -> e.f) {{\n    {row}\n\n    \
+             # note\n    111 -> 1\n  }}\n  door side=front at=center\n"
+        );
+        assert_recovered(&[(&source, &[("struct_decl", 0, 8)], &[(2, 2)], &[(1, "door")])]);
+    }
+}
+
 /// A broken top-level line's error starts at that line, past every declaration before it.
 #[test]
 fn a_broken_top_level_line_spares_the_declarations_before_it() {
