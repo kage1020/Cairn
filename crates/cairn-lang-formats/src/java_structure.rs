@@ -6,11 +6,11 @@ mod entities;
 mod read;
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 
 use cairn_lang_core::block_array::{
     AtCell, BlockArray, BlockEntityData, BlockState, Dims, PaletteIndex, SIGN_FACE_LINES, SignText,
 };
+use cairn_lang_core::ids::excerpt;
 pub use cairn_lang_nbt::Compound;
 use cairn_lang_nbt::tag::{List, Tag};
 use cairn_lang_nbt::{
@@ -23,7 +23,7 @@ use crate::data_version::JavaTarget;
 use crate::dims::{
     VolumeError, cell_span, dim_to_i32, dims_to_i32, fits_list_limit, list_volume, outside_fix,
 };
-use crate::nbt_text::{compound_of, excerpt, first_unencodable};
+use crate::nbt_text::{TEXT_COMPONENTS_FROM, compound_of, first_unencodable, text_component};
 
 pub use read::{StoredStructure, StructureReadError, read_structure};
 
@@ -634,10 +634,6 @@ pub(crate) fn java_entity_id(data: &BlockEntityData) -> &str {
     }
 }
 
-/// The first `DataVersion` that saves text, a sign's messages among it, as text components,
-/// 1.21.5's.
-const TEXT_COMPONENTS_FROM: i32 = 4325;
-
 /// A block entity at `at` as the game saves one in a structure's `blocks`, without the position its
 /// block entry already gives; `None` for one whose block holds all of it, as a bed's id names its
 /// colour.
@@ -692,33 +688,6 @@ fn sign_text(text: &SignText, data_version: i32) -> Compound {
     face.insert("color", Tag::String("black".to_owned()));
     face.insert("has_glowing_text", Tag::Byte(i8::from(text.glowing)));
     face
-}
-
-/// `text` as `data_version` saves a text component: a plain string, a JSON one before 1.21.5.
-fn text_component(text: &str, data_version: i32) -> String {
-    if data_version >= TEXT_COMPONENTS_FROM {
-        text.to_owned()
-    } else {
-        json_string(text)
-    }
-}
-
-/// `text` as a JSON string.
-fn json_string(text: &str) -> String {
-    let mut json = String::with_capacity(text.len() + 2);
-    json.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => json.push_str("\\\""),
-            '\\' => json.push_str("\\\\"),
-            c if u32::from(c) < 0x20 => {
-                write!(json, "\\u{:04x}", u32::from(c)).expect("a `String` takes any write");
-            }
-            c => json.push(c),
-        }
-    }
-    json.push('"');
-    json
 }
 
 fn blocks_list(

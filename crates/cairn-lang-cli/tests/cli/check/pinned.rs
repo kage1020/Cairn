@@ -257,6 +257,43 @@ fn the_json_report_carries_the_unknown_id_payload() {
     assert_eq!(first["data"]["origin"], "authored", "got: {stdout}");
 }
 
+#[test]
+fn a_string_longer_than_an_nbt_string_holds_is_refused_by_check_and_compile_alike() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = fixture(
+        tmp.path(),
+        &format!(
+            "theme t:\n  slot m -> @cobblestone\n\nstruct s size=4x4\n  walls mat_slot=m height=3\n  \
+         sign at=1,1,1 text=\"{}\"\n",
+            "é".repeat(32_768)
+        ),
+    );
+    let path = src.to_str().unwrap();
+    let refusal = |encoding: &str| {
+        format!(
+            "{path}:6:3: error[E_INVALID_MEMBER]: `sign` at 1,1,1 keeps the string `{}…`, which \
+             takes 65536 bytes of {encoding}, past the 65535 an NBT string holds\n  \
+             note: shorten the string\n",
+            "é".repeat(32),
+        )
+    };
+    for (edition, target, encoding) in [
+        ("java", "26.3", "Modified UTF-8"),
+        ("bedrock", "1.21.60", "UTF-8"),
+    ] {
+        let pin = [path, "--edition", edition, "--target", target];
+        for command in ["check", "compile"] {
+            let run = cairn(command, &pin);
+            let stderr = String::from_utf8(run.stderr).expect("utf-8");
+            assert_eq!(
+                (run.status.code(), stderr),
+                (Some(1), refusal(encoding)),
+                "{command} {edition}",
+            );
+        }
+    }
+}
+
 /// `cairn check` and `cairn compile` pinned to one Bedrock `target`, as their exit codes.
 fn check_and_compile_exits(src: &std::path::Path, target: &str) -> (Option<i32>, Option<i32>) {
     let out = tempfile::TempDir::new().expect("out tempdir");

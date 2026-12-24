@@ -11,9 +11,9 @@ use crate::resolve::{Resolution, TokenKind, classify_token};
 use crate::state_literal::split_folded;
 use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 
-use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
 use super::joins::{Face, Joins};
+use super::{BlockEntityData, BlockState, Entity};
 
 /// A block state the pinned target's state map has no form for, as
 /// [`TargetRegistry::unmapped_state`] reports it.
@@ -25,6 +25,29 @@ pub struct UnmappedState {
     pub reason: String,
     /// The edition's other targetable versions whose state maps have a form for it, oldest first.
     pub mapped_at: Vec<String>,
+}
+
+/// What a member keeps strings in, for [`TargetRegistry::overlong_string`] to measure.
+#[derive(Debug, Clone, Copy)]
+pub enum Kept<'a> {
+    /// The block entity beside its block.
+    BlockEntity(&'a BlockEntityData),
+    /// An entity.
+    Entity(&'a Entity),
+}
+
+/// A string longer than the pinned target's NBT holds, as [`TargetRegistry::overlong_string`]
+/// finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlongString {
+    /// The string, before the target quotes it.
+    pub text: String,
+    /// The bytes it takes as the target saves it.
+    pub bytes: usize,
+    /// The encoding of those bytes, `"Modified UTF-8"` or `"UTF-8"`.
+    pub encoding: &'static str,
+    /// Whether the target saves it as a JSON string, whose quotes and escapes `bytes` counts.
+    pub as_json: bool,
 }
 
 /// What the registry pack tells lowering, for one compile.
@@ -202,6 +225,13 @@ pub trait TargetRegistry {
     /// when the registry gives it none.
     fn entity_box(&self, id: &str) -> Option<EntityBox> {
         let _ = id;
+        None
+    }
+
+    /// The first string of `kept` that is longer than an NBT string holds as the pinned target
+    /// saves it (`spec/entities` "Two tiers"), or `None` when each fits or no version is pinned.
+    fn overlong_string(&self, kept: Kept<'_>) -> Option<OverlongString> {
+        let _ = kept;
         None
     }
 

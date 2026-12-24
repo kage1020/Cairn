@@ -281,20 +281,23 @@ impl Canvas {
             .collect()
     }
 
-    /// Each block entity whose member still holds its cell, in the order of their cells, as
-    /// [`Dims::index`] lays them out, and in the order they were set within one cell.
-    pub(super) fn block_entities(&self) -> Vec<BlockEntity> {
-        let mut kept: Vec<(usize, BlockEntity)> = self
+    /// Each block entity whose member still holds its cell, after that member's index, in the
+    /// order of their cells, as [`Dims::index`] lays them out, and in the order they were set
+    /// within one cell.
+    pub(super) fn block_entities(&self) -> Vec<(u32, BlockEntity)> {
+        let mut kept: Vec<(usize, u32, BlockEntity)> = self
             .block_entities
             .iter()
             .filter_map(|(member, entity)| {
                 let (x, y, z) = entity.pos;
                 let cell = self.dims.index(x, y, z)?;
-                (self.owner_of(cell) == Some(*member)).then(|| (cell, entity.clone()))
+                (self.owner_of(cell) == Some(*member)).then(|| (cell, *member, entity.clone()))
             })
             .collect();
-        kept.sort_by_key(|(cell, _)| *cell);
-        kept.into_iter().map(|(_, entity)| entity).collect()
+        kept.sort_by_key(|(cell, _, _)| *cell);
+        kept.into_iter()
+            .map(|(_, member, entity)| (member, entity))
+            .collect()
     }
 
     /// Record that a write named `slot`, for a state a member settled on in a cell it no longer

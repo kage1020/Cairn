@@ -32,6 +32,7 @@ use super::fill::pour_fluids;
 use super::frame::lay_frames;
 use super::hanging::refuse_taken_frame_cells;
 use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
+use super::overlong::overlong_strings;
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
 use super::place::reads_a_slot;
@@ -173,9 +174,7 @@ pub(super) fn lower_body_to_block_array<'a>(
     );
 
     let mut array = finished_array(dims, palette, pruned, body.source_scope, overhang, derived);
-    array.block_entities = canvas.block_entities();
-    let placed = kept_entities(&canvas, &flattened, &array, bodies, raised, diagnostics);
-    array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
+    let placed = keep_entities(&canvas, &flattened, &mut array, bodies, raised, diagnostics);
     let members = resolved_members(&flattened, &canvas, &array, &placed);
     let built = Built {
         members: &members,
@@ -193,12 +192,13 @@ pub(super) fn lower_body_to_block_array<'a>(
     })
 }
 
-/// The entities `canvas` placed, less the item frames a Bedrock build of `bodies` refuses in their
-/// cells of `array`, where the body's findings start at `raised`.
-fn kept_entities(
+/// Give `array` the block entities and entities `canvas` placed, less the item frames a Bedrock
+/// build of `bodies` refuses in their cells, where the body's findings start at `raised`. Returns
+/// the entities, each after the index of its member in `flattened`.
+fn keep_entities(
     canvas: &Canvas,
     flattened: &[(u32, &Member)],
-    array: &BlockArray,
+    array: &mut BlockArray,
     bodies: BodyInputs<'_>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
@@ -207,6 +207,21 @@ fn kept_entities(
     if bodies.edition == Some(Edition::Bedrock) {
         refuse_taken_frame_cells(flattened, canvas, array, &mut placed, raised, diagnostics);
     }
+    let block_entities = canvas.block_entities();
+    if let Some(registry) = bodies.registry {
+        diagnostics.extend(overlong_strings(
+            flattened,
+            &placed,
+            &block_entities,
+            array,
+            registry,
+        ));
+    }
+    array.block_entities = block_entities
+        .into_iter()
+        .map(|(_, entity)| entity)
+        .collect();
+    array.entities = placed.iter().map(|(_, entity)| entity.clone()).collect();
     placed
 }
 

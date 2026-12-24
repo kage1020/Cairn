@@ -10,8 +10,8 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
-    StateDomain, Support, TargetRegistry, UnmappedState,
+    Joins, Kept, NativePair, NativeState, OutOfDomain, OverlongString, PaintingLookup,
+    PaintingVariant, SharedSpelling, StateDomain, Support, TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -40,6 +40,7 @@ use super::meanings::{MeaningIndex, MeaningsError};
 use super::paintings::{PaintingIndex, PaintingsError};
 use super::respelled::{Respelled, respelled_at};
 use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
+use crate::nbt_text::{Saving, overlong_string};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
 /// block takes `waterlogged=true`.
@@ -164,6 +165,8 @@ pub struct PackView<'a> {
     absent: &'a AbsentIndex,
     meanings: &'a MeaningIndex,
     mc_version: Option<&'a str>,
+    /// How the pinned version saves a string; `None` unpinned.
+    saving: Option<Saving>,
     /// The pinned version's sorted ids; `None` unpinned or without a `blocks` component.
     ids: Option<&'a [String]>,
     /// The pinned version's state map; `None` unpinned or without a `states` component.
@@ -568,6 +571,10 @@ impl TargetRegistry for PackView<'_> {
         self.mc_version?;
         self.constraints?;
         Some(self.sturdy(state)? == Faces::ALL)
+    }
+
+    fn overlong_string(&self, kept: Kept<'_>) -> Option<OverlongString> {
+        overlong_string(kept, self.saving?)
     }
 
     fn entity_box(&self, id: &str) -> Option<EntityBox> {
@@ -1820,6 +1827,14 @@ impl RegistryPack {
             absent: &self.absent,
             meanings: &self.meanings,
             mc_version,
+            saving: mc_version.and_then(|version| match self.manifest.edition {
+                Edition::Bedrock => Some(Saving::Bedrock),
+                Edition::Java => {
+                    let mut rows = self.data_versions.versions.iter();
+                    rows.find(|row| row.mc_version == version)
+                        .map(|row| Saving::Java(row.data_version))
+                }
+            }),
             ids,
             states: mc_version.and_then(|version| self.states.as_ref()?.at(version)),
             state_maps: self.states.as_ref(),

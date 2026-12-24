@@ -728,24 +728,23 @@ a `struct` or `def` body, is not deferred: lowering builds nothing for it and ad
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
 member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` written
-directly in a `struct` or `def` body with nothing under it whose `y=` is not a non-negative
-integer, `walls` with no positive `height=`, a
-`raw_block` whose `mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw
-member under it), a value
-outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave `stair`
-whose `half=` is an identifier other than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a
-`step=0,0,0` over more than one copy, a raw member's `origin=` other than `imported`), or arguments
-that put it outside its struct as written: a `window` past the end of its wall, a `door` or `window`
-whose rows no course of the walls holds, an eave `stair` above the struct or on one where no `roof`
-has an `overhang=` of at least 1, a `fill` or `raw_fill` with a corner outside the struct, or a
-`raw_block` whose `at=` is outside it, by any copy a `raw_repeat` writes ([Syntax
-§5.1.1](/spec/syntax/#511-literals-and-separators)). The struct as written is every member at the
-size its line asks for, whether or not it builds: a `roof` that draws nothing still rises and
-overhangs as its line says, and an unreadable value counts as the default its `W_IGNORED_ARGUMENT`
-puts in its place. A `roof` whose `kind=` or `slope_to=` does not read may rise as far as any roof
-on its footprint, and `walls` under a `level` that is not placed may hold any row, so a member only
-they could hold is deferred to them. A `circuit` line that reserves no region and an actuator patch
-that binds no component are refused the same way. [Redstone
+directly in a `struct` or `def` body with nothing under it whose `y=` is not a non-negative integer,
+`walls` with no positive `height=`, a `raw_block` whose `mat=` is no block id, a `raw_repeat` with
+no `count=` or `step=` or with no raw member under it), a value outside the ones its key takes (a
+`roof kind=` that names no kind, `side=middle`, an eave `stair` whose `half=` is an identifier other
+than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a `step=0,0,0` over more than one copy, a
+raw member's `origin=` other than `imported`), a string longer than the pinned target's NBT holds
+([Entities §8.1](/spec/entities/#81-two-tiers)), or arguments that put it outside its struct as
+written: a `window` past the end of its wall, a `door` or `window` whose rows no course of the walls
+holds, an eave `stair` above the struct or on one where no `roof` has an `overhang=` of at least 1,
+a `fill` or `raw_fill` with a corner outside the struct, or a `raw_block` whose `at=` is outside it,
+by any copy a `raw_repeat` writes ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)). The
+struct as written is every member at the size its line asks for, whether or not it builds: a `roof`
+that draws nothing still rises and overhangs as its line says, and an unreadable value counts as the
+default its `W_IGNORED_ARGUMENT` puts in its place. A `roof` whose `kind=` or `slope_to=` does not
+read may rise as far as any roof on its footprint, and `walls` under a `level` that is not placed
+may hold any row, so a member only they could hold is deferred to them. A `circuit` line that
+reserves no region and an actuator patch that binds no component are refused the same way. [Redstone
 §14.2](/spec/redstone/#142-signal-binding) lists the lines that put a `pressure_plate` nowhere,
 which put a `chest`, a `trapdoor` set by a wall and every other sensor or actuator but `door`
 nowhere too, and for a sensor or actuator the drop reaches past the block array as well: its binding

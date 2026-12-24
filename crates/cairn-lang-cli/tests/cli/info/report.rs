@@ -223,6 +223,34 @@ fn a_floor_naming_no_release_of_an_edition_makes_none_of_it_buildable() {
 }
 
 #[test]
+fn a_string_longer_than_an_nbt_string_holds_makes_no_target_buildable() {
+    let fixture = Fixture::new(&format!(
+        "theme t:\n  slot m -> @cobblestone\n\nstruct s size=4x4\n  walls mat_slot=m height=3\n  \
+         sign at=1,1,1 text=\"{}\"\n",
+        "é".repeat(32_768)
+    ));
+    let path = fixture.source();
+    let out = cairn(
+        "info",
+        &[path.to_str().unwrap(), "--editions", "java,bedrock"],
+    );
+    let stdout = String::from_utf8(out.stdout).expect("utf-8");
+    let row = stdout
+        .lines()
+        .find(|line| line.starts_with("buildable targets:"));
+    assert_eq!(
+        (out.status.code(), row),
+        (
+            Some(0),
+            Some(
+                "buildable targets:         Java: none (1.20.4, 1.21, 1.21.4, 26.3 all refuse)   \
+                 Bedrock: none (1.21.0, 1.21.40, 1.21.60, 1.26.60 all refuse)"
+            )
+        ),
+    );
+}
+
+#[test]
 fn a_scoped_floor_is_weighed_only_against_its_own_edition() {
     let fixture = Fixture::new(&format!("@requires java version>=1.21.4\n{PAINTED_STRUCT}"));
     let path = fixture.source();
