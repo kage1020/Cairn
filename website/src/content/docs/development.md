@@ -275,6 +275,14 @@ or removed block fails the catalog's load test until its row follows. Its hash i
 the pack hashes, and the `the_builtin_catalog_loads_and_hashes_its_text` snapshot moves with every
 edit.
 
+The retired spellings, `registry-data/retired.json`, are written by hand for both editions too: the
+ids releases older than any target used, each with the ids its blocks go by since
+([Versioning and
+Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)). The loader
+refuses a listed id some version's `blocks.json` declares and a spelling none does. When a target is
+dropped, add a row for each id only it declared. No hash covers the file, since it only words an
+error.
+
 ### The evaluation harness
 
 `cargo eval` runs the loop of the [Evaluation Framework](/spec/evaluation/) over the prompt set in

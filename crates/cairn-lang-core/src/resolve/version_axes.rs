@@ -332,7 +332,8 @@ pub enum UnsupportedReason {
         /// The nearest id the edition declares, when close enough to be a plausible typo.
         suggestion: Option<String>,
         /// The ids this edition declares for the same block, from the registry pack's alias table,
-        /// less any in `shared`, which stand for other blocks too.
+        /// or for the blocks a retired spelling named, less any in `shared`, which stand for
+        /// other blocks too.
         aliases: Vec<String>,
         /// The blocks the Bedrock state map pairs with the entry, each as a state literal this
         /// edition declares the id of.

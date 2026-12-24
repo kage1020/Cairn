@@ -18,7 +18,7 @@ use thiserror::Error;
 
 use crate::bedrock_state::{BedrockStateError, translate_states};
 use crate::registry::{
-    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, respelled_at,
+    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, builtin_retired, respelled_at,
 };
 
 /// One edition's portability counts and the entries behind them. The fields are private so each
@@ -294,9 +294,9 @@ fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
 }
 
 /// The entry for a block the tables refute: the pack's reason when the block is the other
-/// edition's, or else the edition-wide aliases, the `mapped` blocks of the state map and the
-/// blocks it writes the block as together with others, `shared`, and with neither of those, the
-/// nearest id, as `E_UNKNOWN_ID` would offer them.
+/// edition's, or else the edition-wide aliases or the successors of a retired id, the `mapped`
+/// blocks of the state map and those it writes the block as together with others, `shared`, and
+/// with no word from any table, the nearest id, as `E_UNKNOWN_ID` would offer them.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
@@ -305,16 +305,17 @@ fn absent_entry(
     mapped: &[BlockState],
     shared: &[&str],
 ) -> UnsupportedEntry {
+    let retired = builtin_retired().spellings_of(&state.id);
     let reason = match absent.reason_for(&state.id) {
         Some(detail) => UnsupportedReason::NoCounterpart {
             detail: detail.to_owned(),
         },
         None => UnsupportedReason::AbsentFromEdition {
-            suggestion: (mapped.is_empty() && shared.is_empty())
+            suggestion: (mapped.is_empty() && shared.is_empty() && retired.is_none())
                 .then(|| nearest_namespaced_id(&state.id, blocks.declared_ids()))
                 .flatten(),
-            aliases: aliases
-                .spellings_of(&state.id)
+            aliases: retired
+                .unwrap_or_else(|| aliases.spellings_of(&state.id))
                 .iter()
                 .filter(|spelling| {
                     blocks.declared_by_some_version(spelling) == Some(true)

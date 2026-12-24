@@ -491,12 +491,14 @@ pub enum DiagnosticData {
         #[serde(skip_serializing_if = "Option::is_none")]
         token: Option<String>,
         /// Nearest id the target does declare, when one is within the suggestion cap, no other
-        /// version of the edition writes the id, the id is not a block only the other edition
-        /// has, `mapped` is empty, and the state map does not write it alongside other blocks.
+        /// version of the edition or older release writes the id, the id is not a block only the
+        /// other edition has, `mapped` is empty, and the state map does not write it alongside
+        /// other blocks.
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion: Option<String>,
-        /// Ids the pack's alias table declares for the same block, less any the state map writes
-        /// other blocks as too: facts, unlike `suggestion`.
+        /// Ids the pack's alias table declares for the same block, or the retired spellings for
+        /// the blocks the id named in older releases, less any the state map writes other blocks
+        /// as too: facts, unlike `suggestion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
         /// The blocks the Bedrock state map pairs with the id, each as a state literal the target

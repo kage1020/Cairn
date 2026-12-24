@@ -1035,8 +1035,8 @@ declares is named. The note reads ``did you mean `X`?``, with `X` written as the
 fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
 with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. The nearest block answers a typo only: another edition's spelling is
-answered as [Versioning and
+writes the ID, that target. The nearest block answers a typo only: another edition's spelling, or
+one only releases older than any target used, is answered as [Versioning and
 Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to) says, never with a
 block that is merely near it. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
 lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
@@ -1060,7 +1060,8 @@ the nearest blocks to `grass` and `wood` are `glass` and `loom`, which would bui
 finding, a meaning-breaking substitution
 [Materials and Themes §7.2](/spec/materials-themes/#72-canonical-vocabulary) forbids, while an
 abstract token is a choice a theme policy may downgrade anyway. So `stne` and `grass` are answered
-with nothing. Its note lists what the slot takes as the values that would be valid, since a member
+with nothing, while the token `@grass` is an `E_UNKNOWN_ID` naming the blocks `grass` once was.
+Its note lists what the slot takes as the values that would be valid, since a member
 of another keyword whose slot binds a member form is refused, and so is a `hologram` whose slot
 binds a token ([Materials and Themes](/spec/materials-themes/)). The nearest keyword, argument key
 and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
@@ -1207,20 +1208,24 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
 the ID, `mapped` names a block, or the Bedrock state map writes the ID as a block it writes other
-IDs as too or writes the ID's canonical token apart, any of which makes it no typo. A rename is normally past the threshold, and a renamed ID
+IDs as too or writes the ID's canonical token apart, or the ID is a retired spelling, any of which
+makes it no typo. A rename is normally past the threshold, and a renamed ID
 near its replacement carries both only when no version of the edition declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
 names are one block, so a quick-fix may apply an alias unasked when it is the only one, and should
-not apply a suggestion. It holds every ID the target declares for that block, the closed set, never
+not apply a suggestion. For a retired spelling, one only releases older than any target used, it is
+the IDs of the blocks that spelling named, from the table beside the packs instead.
+It holds every ID the target declares for that block, the closed set, never
 a pick from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock
 state map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor
 head on Bedrock 1.21.0, which would build a head of no kind. Where the state map writes the ID's
 canonical token apart, under an ID with a state a raw block's literal cannot name, every alias is
 left out, and the rendered note names the token instead: on Bedrock 1.21.0 `mossy_stone_bricks` is
-`stonebrick[stone_brick_type=mossy]`, and its alias `stonebrick` would build plain stone bricks. A set of two or more is a block the
-target split, and picking one of them is the author's choice. The rendered note prints the first few
+`stonebrick[stone_brick_type=mossy]`, and its alias `stonebrick` would build plain stone bricks. A
+set of two or more is a block the target split, or the several a retired spelling named, and
+picking one of them is the author's choice. The rendered note prints the first few
 and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 

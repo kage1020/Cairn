@@ -1,7 +1,7 @@
 //! Registry packs: the JSON files of `DataVersion`s, materials, block ids, aliases, absences,
 //! meanings, state maps, connection tables, conductor tables and default states a compile depends
 //! on, and the constraint catalog beside them, each hashed into the lockfile so a build is
-//! reproducible.
+//! reproducible; and the retired spellings, which only answer a refused id.
 
 pub mod absent;
 pub mod aliases;
@@ -19,6 +19,7 @@ pub mod materials;
 pub mod meanings;
 pub mod paintings;
 mod respelled;
+pub mod retired;
 pub mod states;
 
 pub use absent::{AbsentCatalog, AbsentEntry, AbsentError, AbsentIndex, SUPPORTED_ABSENT_SCHEMA};
@@ -48,13 +49,16 @@ pub use hash::pack_hash;
 pub use load::{
     BuiltinEditions, PackSource, PackView, RegistryError, RegistryPack, Respelling,
     SUPPORTED_DATA_VERSIONS_SCHEMA, SUPPORTED_MANIFEST_SCHEMA, builtin_constraints, builtin_pack,
-    builtin_version_tables, builtin_view, load_builtin_constraints, load_builtin_pack,
-    load_from_dir, parse_constraints,
+    builtin_retired, builtin_version_tables, builtin_view, load_builtin_constraints,
+    load_builtin_pack, load_builtin_retired, load_from_dir, parse_constraints, parse_retired,
 };
 pub use manifest::{PackFiles, PackManifest};
 pub use paintings::{
     MAX_PAINTING_SIDE, Painting, PaintingIndex, PaintingRow, PaintingTable, PaintingsCatalog,
     PaintingsError, SUPPORTED_PAINTINGS_SCHEMA,
+};
+pub use retired::{
+    RetiredCatalog, RetiredError, RetiredIndex, RetiredRow, SUPPORTED_RETIRED_SCHEMA,
 };
 pub use states::{
     BedrockForm, CanonicalSpelling, DroppedState, EntityStates, NoCanonicalSpelling,

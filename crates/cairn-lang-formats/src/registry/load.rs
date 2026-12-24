@@ -39,6 +39,7 @@ use super::materials::{MaterialsError, MaterialsIndex};
 use super::meanings::{MeaningIndex, MeaningsError};
 use super::paintings::{PaintingIndex, PaintingsError};
 use super::respelled::{Respelled, respelled_at};
+use super::retired::{RetiredCatalog, RetiredError, RetiredIndex};
 use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
@@ -395,6 +396,18 @@ impl TargetRegistry for PackView<'_> {
             .filter(|spelling| contains(ids, spelling))
             .cloned()
             .collect()
+    }
+
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let ids = self.ids?;
+        let spellings = builtin_retired().spellings_of(id)?;
+        Some(
+            spellings
+                .iter()
+                .filter(|spelling| contains(ids, spelling))
+                .cloned()
+                .collect(),
+        )
     }
 
     fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
@@ -1950,6 +1963,59 @@ pub fn builtin_constraints() -> &'static ConstraintIndex {
     CATALOG.get_or_init(|| {
         load_builtin_constraints()
             .expect("built-in constraint catalog failed to load — this is a build invariant")
+    })
+}
+
+/// The built-in retired spellings' text.
+const BUILTIN_RETIRED: &str = include_str!("../../registry-data/retired.json");
+
+/// Parse and validate `text` as a table of retired spellings against the registry packs.
+///
+/// # Errors
+///
+/// [`RetiredError`] when `text` does not parse or validate.
+pub fn parse_retired(
+    text: &str,
+    java: &RegistryPack,
+    bedrock: &RegistryPack,
+) -> Result<RetiredIndex, RetiredError> {
+    let catalog: RetiredCatalog =
+        serde_json::from_str(text).map_err(|err| RetiredError::Parse {
+            message: err.to_string(),
+        })?;
+    RetiredIndex::from_catalog(
+        catalog,
+        [
+            (Edition::Java, java.blocks()),
+            (Edition::Bedrock, bedrock.blocks()),
+        ],
+    )
+}
+
+/// Parse the built-in retired spellings against the built-in packs, returning the error
+/// [`builtin_retired`] panics on.
+///
+/// # Errors
+///
+/// [`RetiredError`] when the embedded table is corrupt.
+pub fn load_builtin_retired() -> Result<RetiredIndex, RetiredError> {
+    parse_retired(
+        BUILTIN_RETIRED,
+        builtin_pack(Edition::Java),
+        builtin_pack(Edition::Bedrock),
+    )
+}
+
+/// The built-in retired spellings, parsed once per process.
+///
+/// # Panics
+///
+/// When the embedded table fails to load, which means the build itself is broken.
+pub fn builtin_retired() -> &'static RetiredIndex {
+    static TABLE: OnceLock<RetiredIndex> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        load_builtin_retired()
+            .expect("built-in retired spellings failed to load — this is a build invariant")
     })
 }
 
