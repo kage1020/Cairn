@@ -7,6 +7,7 @@ use crate::ast::{Header, Module};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::intent::IntentModule;
 use crate::resolve::{VersionFloor, declared_version_floors, versions_satisfying};
 use crate::suggest::TokenVocabulary;
@@ -163,6 +164,15 @@ fn weigh<'a>(
         .map_or(Verdict::Buildable, Verdict::BelowFloor)
 }
 
+/// The label of each pair as a message quotes it, joined by commas.
+fn shown_labels<T>(labelled: &[(&str, T)]) -> String {
+    labelled
+        .iter()
+        .map(|(label, _)| shown_text(label))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The cap finding, when any intended version is below a floor.
 fn capped(
     weighed: &[(&str, Verdict<'_>)],
@@ -186,11 +196,7 @@ fn capped(
         .filter(|(_, verdict)| matches!(verdict, Verdict::Buildable | Verdict::BelowFloor(_)))
         .count();
     let every = below.len() == buildable;
-    let named = below
-        .iter()
-        .map(|(target, _)| *target)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = shown_labels(&below);
     let code = if every {
         DiagnosticCode::IntendedTargetCap
     } else {
@@ -214,7 +220,8 @@ fn capped(
         .map(|(target, floor)| DiagnosticNote {
             span: Some(floor.span.clone()),
             message: format!(
-                "{target} is below `{}`, which {} declares",
+                "{} is below `{}`, which {} declares",
+                shown_text(target),
                 floor.rendered(),
                 floor.declarer(),
             ),
@@ -266,16 +273,12 @@ fn unsupported(
     if outside.is_empty() {
         return None;
     }
-    let named = outside
-        .iter()
-        .map(|(target, _)| *target)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = shown_labels(&outside);
     let mut notes: Vec<DiagnosticNote> = outside
         .iter()
         .map(|(target, reason)| DiagnosticNote {
             span: None,
-            message: format!("`{target}` {reason}"),
+            message: format!("`{}` {reason}", shown_text(target)),
         })
         .collect();
     notes.push(DiagnosticNote {

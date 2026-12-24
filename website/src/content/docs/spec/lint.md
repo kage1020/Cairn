@@ -1087,13 +1087,14 @@ entity, entity or `nbt=` compound it cannot write all name cells this way. A wri
 block entity or item frame outside the grid, which only an array built by hand reaches, names its
 position in the array's own coordinates instead.
 
-### Quoting an id
+### Quoting source text
 
-A finding that quotes a member's `id=`, a value that names one, or a string value of a selector
-writes each control, format and whitespace character other than a space in it as its escape, such
-as `\u{202e}` or `\u{a0}`. `id=` accepts a string literal, so an id may hold a character that prints
-as nothing or reorders the text around it, and the escape keeps the finding legible and on one
-line. A `place id=` holding such a character is refused besides, as "Sites and placements" says.
+A finding that quotes text the source wrote, such as a member's `id=`, the value of any other key, a
+selector or a version of `@intended_targets`, writes each control, format and whitespace character
+other than a space in it as its escape, such as `\u{202e}` or `\u{a0}`. A string literal holds any
+character but a line break, so a value may hold one that prints as nothing, reorders the text around
+it or drives the terminal, and the escape keeps the finding legible and on one line. A `place id=`
+holding such a character is refused besides, as "Sites and placements" says.
 
 ## 11.2 Machine-readable payload
 

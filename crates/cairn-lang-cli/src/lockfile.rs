@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use cairn_lang_core::block_array::BlockArrayIr;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::lock::{
     LOCK_SCHEMA_VERSION, LockError, LockInputs, LockPlacement, LockTarget, LockWalkway, Lockfile,
     LockfileRead, MemberSensitivity, hash_resolved_ir, hash_source,
@@ -117,7 +118,11 @@ fn report_target_change(
             let crossed = crossed(findings, recorded, edition, target);
             let first = crossed.first()?;
             let changes: Vec<String> = crossed.iter().map(|finding| change(finding)).collect();
-            Some(format!("{} ({})", first.member, changes.join(", ")))
+            Some(format!(
+                "{} ({})",
+                shown_text(&first.member),
+                changes.join(", ")
+            ))
         })
         .collect();
     if listed.is_empty() {

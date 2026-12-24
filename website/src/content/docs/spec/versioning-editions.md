@@ -926,12 +926,16 @@ Bedrock writes the `@oak_sign` it paints as `standing_sign`, which the `respelle
 Java's. The `recommended test targets` row names no Java version, since none builds, and the oldest
 and newest Bedrock versions that do, since no Bedrock boundary lies between them.
 
-`intended targets` is the file's own `@intended_targets` line, verbatim, and the one row that is a
-declaration rather than an answer. It sits beside `buildable targets` because that is the row it can
-contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates the comparison for the half
-that is decidable, and the reader makes it for the rest. A file declaring none gets `(none
-declared)` rather than a missing row. `--format json` carries the row as `intended_targets`, the
-versions the line names, verbatim and in source order, or an empty list.
+`intended targets` is the versions the file's own `@intended_targets` line names, in source order,
+and the one row that is a declaration rather than an answer. It sits beside `buildable targets`
+because that is the row it can contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates
+the comparison for the half that is decidable, and the reader makes it for the rest. A file
+declaring none gets `(none declared)` rather than a missing row. `--format json` carries the row as
+`intended_targets`, the versions the line names, verbatim and in source order, or an empty list.
+
+A row that prints a string the source wrote, here a version and in the `semantic-sensitive` row a
+member's `id=`, escapes it as a finding does ([Lint §11.1](/spec/lint/#quoting-source-text)), and
+`--format json` carries it as written.
 
 The rows go to stdout, one line each; what each figure is made of goes to stderr as `note:` lines.
 A pipeline reading the rows sees the same rows in the same order every time `cairn info` runs to
