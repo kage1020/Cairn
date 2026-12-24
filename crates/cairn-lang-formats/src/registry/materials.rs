@@ -11,6 +11,7 @@ pub const SUPPORTED_MATERIALS_SCHEMA: u32 = 1;
 
 /// The body of `materials.json`.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MaterialsCatalog {
     /// The catalog's schema version.
     pub schema_version: u32,
@@ -22,6 +23,7 @@ pub struct MaterialsCatalog {
 
 /// One row of [`MaterialsCatalog::entries`].
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MaterialEntry {
     /// The token without its leading `@`.
     pub token: String,
@@ -38,6 +40,7 @@ pub struct MaterialEntry {
 
 /// One `overrides` row of a [`MaterialEntry`].
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MaterialOverride {
     /// The version that builds this row's block, matched exactly.
     pub mc_version: String,

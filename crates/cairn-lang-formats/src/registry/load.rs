@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::sync::OnceLock;
 
 use cairn_lang_core::Edition;
@@ -20,26 +20,30 @@ use cairn_lang_core::resolve::{
 };
 use cairn_lang_core::suggest::{IdReading, TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
-use super::absent::{AbsentError, AbsentIndex};
-use super::aliases::{AliasError, AliasIndex};
-use super::blocks::{BlockStates, BlocksError, BlocksIndex};
-use super::conductors::{ConductorIndex, ConductorsError};
-use super::connections::{ConnectionIndex, ConnectionsError};
+use super::absent::{AbsentError, AbsentIndex, SUPPORTED_ABSENT_SCHEMA};
+use super::aliases::{AliasError, AliasIndex, SUPPORTED_ALIASES_SCHEMA};
+use super::blocks::{BlockStates, BlocksError, BlocksIndex, SUPPORTED_BLOCKS_SCHEMA};
+use super::conductors::{ConductorIndex, ConductorsError, SUPPORTED_CONDUCTORS_SCHEMA};
+use super::connections::{ConnectionIndex, ConnectionsError, SUPPORTED_CONNECTIONS_SCHEMA};
 use super::constraints::{ConstraintIndex, ConstraintsCatalog, ConstraintsError};
 use super::data_versions::{
     BedrockTarget, DataVersionEntry, DataVersionTable, JavaTarget, UnsupportedTarget,
 };
-use super::defaults::{DefaultIndex, DefaultsError};
+use super::defaults::{DefaultIndex, DefaultsError, SUPPORTED_DEFAULTS_SCHEMA};
 use super::hash::pack_hash;
 use super::manifest::PackManifest;
-use super::materials::{MaterialsError, MaterialsIndex};
-use super::meanings::{MeaningIndex, MeaningsError};
-use super::paintings::{PaintingIndex, PaintingsError};
+use super::materials::{MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA};
+use super::meanings::{MeaningIndex, MeaningsError, SUPPORTED_MEANINGS_SCHEMA};
+use super::paintings::{PaintingIndex, PaintingsError, SUPPORTED_PAINTINGS_SCHEMA};
 use super::respelled::{Respelled, respelled_at};
-use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
+use super::states::{
+    SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, StateMapIndex, StateRefusal,
+    StatesError, VersionStates, WATER_LAYER_STATE,
+};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
 /// block takes `waterlogged=true`.
@@ -1079,12 +1083,24 @@ pub enum RegistryError {
         #[source]
         source: std::io::Error,
     },
-    /// The manifest or `data_versions` declared a schema newer than this build reads.
+    /// The manifest names a component file that is not inside the pack directory.
+    #[error(
+        "registry pack manifest: `files.{key}` = `{}` is outside the pack directory; name a file \
+         inside it, such as `{key}.json`",
+        .file.escape_debug()
+    )]
+    FileOutsidePack {
+        /// The component's key under `files`, such as `"aliases"`.
+        key: &'static str,
+        /// The path the manifest gives it.
+        file: String,
+    },
+    /// The manifest or a component declared a schema newer than this build reads.
     #[error(
         "unsupported registry pack {kind} schema_version {got}; this Cairn supports up to {supported}"
     )]
     UnsupportedSchemaVersion {
-        /// `"manifest"` or `"data_versions"`.
+        /// `"manifest"`, or the component, such as `"data_versions"`.
         kind: &'static str,
         /// The declared version.
         got: u32,
@@ -2101,25 +2117,66 @@ enum Component {
 }
 
 impl Component {
-    fn parse_error(self, source: serde_json::Error) -> RegistryError {
-        let file = match self {
-            Component::Manifest => return RegistryError::Manifest { source },
-            Component::DataVersions => "data_versions",
-            Component::Materials => "materials",
-            Component::Blocks => "blocks",
-            Component::Aliases => "aliases",
-            Component::Absent => "absent",
-            Component::Meanings => "meanings",
-            Component::States => "states",
-            Component::Sensitivity => "sensitivity",
-            Component::Connections => "connections",
-            Component::Conductors => "conductors",
-            Component::Paintings => "paintings",
-            Component::Defaults => "defaults",
-        };
-        RegistryError::File {
-            file: file.to_owned(),
-            source,
+    /// The component's key under `files`, or `manifest` for `pack.json` itself.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Manifest => "manifest",
+            Self::DataVersions => "data_versions",
+            Self::Materials => "materials",
+            Self::Blocks => "blocks",
+            Self::Aliases => "aliases",
+            Self::Absent => "absent",
+            Self::Meanings => "meanings",
+            Self::States => "states",
+            Self::Sensitivity => "sensitivity",
+            Self::Connections => "connections",
+            Self::Conductors => "conductors",
+            Self::Paintings => "paintings",
+            Self::Defaults => "defaults",
+        }
+    }
+
+    /// The highest `schema_version` this build reads the component at.
+    fn supported_schema(self) -> u32 {
+        match self {
+            Self::Manifest => SUPPORTED_MANIFEST_SCHEMA,
+            Self::DataVersions => SUPPORTED_DATA_VERSIONS_SCHEMA,
+            Self::Materials => SUPPORTED_MATERIALS_SCHEMA,
+            Self::Blocks => SUPPORTED_BLOCKS_SCHEMA,
+            Self::Aliases => SUPPORTED_ALIASES_SCHEMA,
+            Self::Absent => SUPPORTED_ABSENT_SCHEMA,
+            Self::Meanings => SUPPORTED_MEANINGS_SCHEMA,
+            Self::States => SUPPORTED_STATES_SCHEMA,
+            Self::Sensitivity => SUPPORTED_SENSITIVITY_SCHEMA,
+            Self::Connections => SUPPORTED_CONNECTIONS_SCHEMA,
+            Self::Conductors => SUPPORTED_CONDUCTORS_SCHEMA,
+            Self::Paintings => SUPPORTED_PAINTINGS_SCHEMA,
+            Self::Defaults => SUPPORTED_DEFAULTS_SCHEMA,
+        }
+    }
+
+    /// The refusal of `text`, which `source` says does not deserialise: its schema when that is
+    /// newer than this build reads, since a newer one may declare the key `source` is about.
+    fn parse_error(self, text: &str, source: serde_json::Error) -> RegistryError {
+        #[derive(Deserialize)]
+        struct Schema {
+            schema_version: u32,
+        }
+        let kind = self.key();
+        let supported = self.supported_schema();
+        match serde_json::from_str::<Schema>(text) {
+            Ok(Schema {
+                schema_version: got,
+            }) if got > supported => RegistryError::UnsupportedSchemaVersion {
+                kind,
+                got,
+                supported,
+            },
+            _ if self == Self::Manifest => RegistryError::Manifest { source },
+            _ => RegistryError::File {
+                file: kind.to_owned(),
+                source,
+            },
         }
     }
 }
@@ -2163,7 +2220,16 @@ impl ComponentSource for BuiltinFiles {
 struct PackDir<'a>(&'a Path);
 
 impl ComponentSource for PackDir<'_> {
-    fn read_text(&self, _component: Component, file: &str) -> Result<Cow<'_, str>, RegistryError> {
+    fn read_text(&self, component: Component, file: &str) -> Result<Cow<'_, str>, RegistryError> {
+        let inside = Path::new(file)
+            .components()
+            .all(|part| matches!(part, path::Component::Normal(_) | path::Component::CurDir));
+        if !inside {
+            return Err(RegistryError::FileOutsidePack {
+                key: component.key(),
+                file: file.to_owned(),
+            });
+        }
         let path = self.0.join(file);
         let bytes = std::fs::read(&path).map_err(|source| RegistryError::Io {
             path: path.clone(),
@@ -2368,7 +2434,7 @@ fn parse_component<T: DeserializeOwned>(
     text: &str,
     component: Component,
 ) -> Result<T, RegistryError> {
-    serde_json::from_str(text).map_err(|source| component.parse_error(source))
+    serde_json::from_str(text).map_err(|source| component.parse_error(text, source))
 }
 
 /// Refuses an alias group no version declares a single spelling of. One is enough, since a group

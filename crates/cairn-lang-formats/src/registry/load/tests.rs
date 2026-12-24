@@ -462,6 +462,194 @@ fn load_from_dir_err(label: &str, write: impl FnOnce(&Path)) -> RegistryError {
     }
 }
 
+/// The files of a pack that loads, with a row of each kind its catalogs hold.
+const EVERY_CATALOG: [(&str, &str); 5] = [
+    (
+        "pack.json",
+        r#"{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "extracted": { "blocks": "a server jar" },
+            "files": {
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "aliases": "aliases.json",
+                "absent": "absent.json"
+            }
+        }"#,
+    ),
+    (
+        "data_versions.json",
+        r#"{
+            "schema_version": 1,
+            "latest": "1.21.4",
+            "versions": [{ "mc_version": "1.21.4", "data_version": 4189, "targetable": true }]
+        }"#,
+    ),
+    (
+        "materials.json",
+        r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "entries": [{
+                "token": "a.b",
+                "block": "oak_planks",
+                "overrides": [{ "mc_version": "1.21.4", "block": "stone" }]
+            }]
+        }"#,
+    ),
+    (
+        "aliases.json",
+        r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "groups": [{ "spellings": ["chain", "iron_chain"] }]
+        }"#,
+    ),
+    (
+        "absent.json",
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "entries": [{ "ids": ["frame"], "reason": "Java hangs an entity" }],
+            "entities": [{ "ids": ["npc"], "reason": "Java has none" }]
+        }"#,
+    ),
+];
+
+/// What loading [`EVERY_CATALOG`] answers with `from` written as `to` in `file`.
+fn every_catalog_with(file: &str, from: &str, to: &str) -> Result<RegistryPack, RegistryError> {
+    let dir = pack_dir();
+    for (name, body) in EVERY_CATALOG {
+        let body = if name == file {
+            assert!(body.contains(from), "{name} holds {from}");
+            body.replacen(from, to, 1)
+        } else {
+            body.to_owned()
+        };
+        std::fs::write(dir.path().join(name), body).expect("write a pack file");
+    }
+    load_from_dir(dir.path())
+}
+
+#[test]
+fn a_key_no_schema_declares_is_refused_in_every_file_of_a_pack() {
+    every_catalog_with("pack.json", "", "").expect("the pack loads as written");
+    for (file, component, key, typo) in [
+        ("pack.json", None, "extracted", "extractd"),
+        ("pack.json", None, "aliases", "alias"),
+        (
+            "data_versions.json",
+            Some("data_versions"),
+            "latest",
+            "newest",
+        ),
+        (
+            "data_versions.json",
+            Some("data_versions"),
+            "targetable",
+            "targetabel",
+        ),
+        (
+            "materials.json",
+            Some("materials"),
+            "namespace",
+            "namespcae",
+        ),
+        ("materials.json", Some("materials"), "overrides", "overides"),
+        ("materials.json", Some("materials"), "mc_version", "version"),
+        ("aliases.json", Some("aliases"), "groups", "group"),
+        ("aliases.json", Some("aliases"), "spellings", "spelling"),
+        ("absent.json", Some("absent"), "entities", "entites"),
+        ("absent.json", Some("absent"), "reason", "why"),
+    ] {
+        let from = format!("\"{key}\":");
+        let to = format!("\"{typo}\":");
+        let err = every_catalog_with(file, &from, &to).expect_err("the key is refused");
+        let source = match (err, component) {
+            (RegistryError::Manifest { source }, None) => source,
+            (RegistryError::File { file, source }, Some(component)) if file == component => source,
+            (other, _) => panic!("{file} {typo}: {other}"),
+        };
+        let refusal = source.to_string();
+        assert!(
+            refusal.starts_with(&format!("unknown field `{typo}`, expected ")),
+            "{file}: {refusal}",
+        );
+    }
+}
+
+#[test]
+fn a_file_of_a_newer_schema_is_refused_for_its_schema_ahead_of_a_key_it_adds() {
+    for (file, component, read, newer, supported) in [
+        ("pack.json", "manifest", 1, 2, SUPPORTED_MANIFEST_SCHEMA),
+        (
+            "data_versions.json",
+            "data_versions",
+            1,
+            4,
+            SUPPORTED_DATA_VERSIONS_SCHEMA,
+        ),
+        (
+            "materials.json",
+            "materials",
+            1,
+            2,
+            SUPPORTED_MATERIALS_SCHEMA,
+        ),
+        ("aliases.json", "aliases", 1, 2, SUPPORTED_ALIASES_SCHEMA),
+        ("absent.json", "absent", 2, 3, SUPPORTED_ABSENT_SCHEMA),
+    ] {
+        let err = every_catalog_with(
+            file,
+            &format!("\"schema_version\": {read}"),
+            &format!("\"schema_version\": {newer}, \"added\": []"),
+        )
+        .expect_err("the schema is refused");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "unsupported registry pack {component} schema_version {newer}; this Cairn \
+                 supports up to {supported}"
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_component_file_outside_the_pack_is_refused_by_the_key_that_names_it() {
+    let elsewhere = pack_dir();
+    let outside = elsewhere.path().join("aliases.json");
+    std::fs::write(
+        &outside,
+        r#"{ "schema_version": 1, "namespace": "a", "groups": [] }"#,
+    )
+    .expect("write a file outside the pack");
+    let absolute = outside
+        .to_str()
+        .expect("a UTF-8 temp dir")
+        .replace('\\', "/");
+    for path in [
+        absolute.as_str(),
+        "../aliases.json",
+        "sub/../../aliases.json",
+    ] {
+        let err = every_catalog_with("pack.json", "\"aliases.json\"", &format!("{path:?}"))
+            .expect_err("the path is refused");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "registry pack manifest: `files.aliases` = `{path}` is outside the pack \
+                 directory; name a file inside it, such as `aliases.json`"
+            ),
+        );
+    }
+    every_catalog_with("pack.json", "\"aliases.json\"", "\"./aliases.json\"")
+        .expect("a path inside the pack loads");
+}
+
 #[test]
 fn the_builtin_java_pack_loads() {
     let pack = load_builtin_pack(Edition::Java).expect("builtin pack");
