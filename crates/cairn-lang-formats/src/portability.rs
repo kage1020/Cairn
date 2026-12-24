@@ -18,7 +18,7 @@ use thiserror::Error;
 
 use crate::bedrock_state::{BedrockStateError, translate_states};
 use crate::registry::{
-    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, builtin_retired, respelled_at,
+    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, respelled_at, retired_spellings,
 };
 
 /// One edition's portability counts and the entries behind them. The fields are private so each
@@ -305,7 +305,7 @@ fn absent_entry(
     mapped: &[BlockState],
     shared: &[&str],
 ) -> UnsupportedEntry {
-    let retired = builtin_retired().spellings_of(&state.id);
+    let retired = retired_spellings(&state.id);
     let reason = match absent.reason_for(&state.id) {
         Some(detail) => UnsupportedReason::NoCounterpart {
             detail: detail.to_owned(),
@@ -315,6 +315,7 @@ fn absent_entry(
                 .then(|| nearest_namespaced_id(&state.id, blocks.declared_ids()))
                 .flatten(),
             aliases: retired
+                .as_deref()
                 .unwrap_or_else(|| aliases.spellings_of(&state.id))
                 .iter()
                 .filter(|spelling| {

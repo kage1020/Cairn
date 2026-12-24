@@ -4,7 +4,7 @@
 use cairn_lang_core::block_array::TargetRegistry;
 use cairn_lang_core::check::DiagnosticData;
 use cairn_lang_core::{DiagnosticCode, Edition};
-use cairn_lang_formats::registry::{builtin_pack, builtin_retired};
+use cairn_lang_formats::registry::builtin_pack;
 
 use crate::common::{lower_source, supported_versions};
 
@@ -77,10 +77,22 @@ fn an_answer_keeps_the_spellings_the_target_declares() {
     }
 }
 
-/// No distance guess reaches an id a table knows, whatever block is near it.
+/// Each of these is within the cap of another block in at least one target's table.
 #[test]
-fn every_retired_id_is_refused_without_a_guess() {
-    for id in builtin_retired().ids() {
+fn a_retired_id_gets_no_guess_whatever_block_is_near_it() {
+    for path in [
+        "carpet",
+        "coral",
+        "grass",
+        "leaves",
+        "log2",
+        "stained_glass",
+        "stone_slab2",
+        "tallgrass",
+        "wood",
+        "wool",
+    ] {
+        let id = format!("minecraft:{path}");
         let source = format!("struct s size=3x3\n  raw_block mat={id} at=1,0,1\n");
         for edition in [Edition::Java, Edition::Bedrock] {
             for version in supported_versions(builtin_pack(edition)) {
@@ -94,15 +106,15 @@ fn every_retired_id_is_refused_without_a_guess() {
                     [(
                         DiagnosticCode::UnknownId,
                         Some(DiagnosticData::UnknownId {
-                            id: id.to_owned(),
+                            id: id.clone(),
                             registry: format!("{edition} {version}"),
                             origin: "authored".to_owned(),
                             token: None,
                             suggestion: None,
-                            aliases: builtin_pack(edition)
-                                .view(Some(version))
-                                .retired_spellings(id)
-                                .expect("the id is retired"),
+                            aliases: answered(edition, version, path)
+                                .into_iter()
+                                .map(|spelling| format!("minecraft:{spelling}"))
+                                .collect(),
                             mapped: Vec::new(),
                             since: None,
                             until: None,

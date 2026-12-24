@@ -500,12 +500,12 @@ writes the ID is named after this answer as after any other.
 A rename can also be older than any target. `grass` was Java's grass block before 1.13 and its short
 grass until 1.20.2, `wood` was the wood of every tree on Bedrock, stripped or not, and no version of
 either edition the packs carry declares them, so no pack's table pairs them with a block and the
-nearest ID is another block's: `glass` and `loom`. Such a **retired** ID is listed in
-`registry-data/retired.json`, one hand-written file beside the packs for both editions, with every
-block it named, spelled for both. The error is answered with the spellings the pinned target
-declares, `grass_block` and `short_grass` for `grass`, or says that no ID of the target replaces it,
-and no distance search runs. The set is never written in the ID's place, as a target's own rename
-is, since it decides nothing but this answer; no hash covers the file.
+nearest ID is another block's: `glass` and `loom`. The compiler holds one hand-written table of such
+**retired** IDs for both editions, each with every block it named, spelled for both. The error is
+answered with the spellings the pinned target declares, `grass_block` and `short_grass` for `grass`,
+or says that no ID of the target replaces it, and no distance search runs. The set is never written
+in the ID's place, as a target's own rename is. It decides nothing but this answer, so no hash
+covers the table.
 
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
 across one edition's own range, including the several IDs one old spelling split into.

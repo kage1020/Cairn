@@ -65,9 +65,8 @@ pub use portability::{
 };
 pub use registry::{
     BuiltinEditions, ConstraintIndex, ConstraintsError, PackFiles, PackManifest, PackSource,
-    RegistryError, RegistryPack, RetiredError, RetiredIndex, builtin_constraints, builtin_pack,
-    builtin_retired, builtin_version_tables, builtin_view, load_builtin_constraints,
-    load_builtin_pack, load_builtin_retired, load_from_dir, parse_constraints, parse_retired,
+    RegistryError, RegistryPack, builtin_constraints, builtin_pack, builtin_version_tables,
+    builtin_view, load_builtin_constraints, load_builtin_pack, load_from_dir, parse_constraints,
 };
 pub use schem::{
     Schem, SchemError, SchemFile, SchemReadError, SpongeSchematic, prepare_schem, read_schem,

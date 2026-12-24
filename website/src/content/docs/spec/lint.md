@@ -1216,7 +1216,7 @@ near its replacement carries both only when no version of the edition declares i
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
 names are one block, so a quick-fix may apply an alias unasked when it is the only one, and should
 not apply a suggestion. For a retired spelling, one only releases older than any target used, it is
-the IDs of the blocks that spelling named, from the table beside the packs instead.
+the IDs of the blocks that spelling named, from the table of retired IDs instead.
 It holds every ID the target declares for that block, the closed set, never
 a pick from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock
 state map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor
