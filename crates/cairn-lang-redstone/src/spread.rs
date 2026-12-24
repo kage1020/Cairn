@@ -94,20 +94,25 @@ pub(crate) fn of_dust(
     dot: bool,
     registry: Option<&dyn TargetRegistry>,
 ) -> Spread {
-    let near = |(dx, dy, dz): (i32, i32, i32)| {
+    let block = |(dx, dy, dz): (i32, i32, i32)| {
         let at = (
             cell.0.checked_add_signed(dx)?,
             cell.1.checked_add_signed(dy)?,
             cell.2.checked_add_signed(dz)?,
         );
-        let state = state_at(array, at)?;
-        Some(
-            registry
-                .and_then(|registry| registry.joins(state))
-                .unwrap_or_default(),
-        )
+        state_at(array, at)
     };
-    let joined = Face::SIDES.map(|side| wire_toward(near, side));
+    let near = |step| {
+        block(step)
+            .and_then(|state| registry?.joins(state))
+            .unwrap_or_default()
+    };
+    let cuts = |step| {
+        block(step).is_some_and(|state| {
+            !state.is_air() && registry.and_then(|registry| registry.conducts(state)) != Some(false)
+        })
+    };
+    let joined = Face::SIDES.map(|side| wire_toward(near, cuts, side));
     let lone = joined.iter().all(|&wire| wire == Wire::None);
     let wires = if dot && lone && edition == Edition::Java {
         joined
