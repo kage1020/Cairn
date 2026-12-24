@@ -63,8 +63,11 @@ the monthly schedule shifts.
 
 ## Shipped so far
 
-Each minor release by its headline. The patches and the full lists are in the CHANGELOG, which
-files the first release under `2026.7.0`; its tag and GitHub release are `v2026.7.1`.
+Each minor release by its headline. The full lists are in the CHANGELOG, which files the first
+release under `2026.7.0`; its tag and GitHub release are `v2026.7.1`. Of the patches it lists only
+2026.8.2: the commits between the tags are the record of
+[2026.7.2](https://github.com/kage1020/Cairn/compare/v2026.7.1...v2026.7.2) and
+[2026.9.2](https://github.com/kage1020/Cairn/compare/v2026.9.0...v2026.9.2).
 
 | Release | What it brought |
 |---|---|
