@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use cairn_lang_core::ast::{Item, ThemeRule};
-use cairn_lang_core::parse;
+use cairn_lang_core::{DiagnosticCode, check, parse};
 
 use super::*;
 
@@ -158,11 +158,81 @@ fn only_a_theme_selector_row_takes_a_binding_key() {
 }
 
 #[test]
-fn nested_block_body_offers_the_enclosing_items_keywords() {
-    let source = "struct t size=5x5\n  level h=4\n    flo";
-    let items = complete(source, "    flo");
-    assert_eq!(labels(&items), struct_body_keywords());
-    assert!(!labels(&items).contains(&"slot"));
+fn a_line_under_a_level_offers_each_member_check_takes_there_and_no_other() {
+    let body = "struct t size=5x5\n  level y=1\n    ";
+    let items = complete(body, "=1\n    ");
+    let taken: Vec<&str> = struct_body_keywords()
+        .into_iter()
+        .filter(|keyword| {
+            let source = format!("{body}{keyword}\n");
+            // A bare `logic` or `assert` does not parse.
+            parse(&source).map_or(true, |ast| {
+                !check(&ast, &cairn_lang_core::lower(&ast), None)
+                    .iter()
+                    .any(|found| {
+                        matches!(
+                            found.code,
+                            DiagnosticCode::UnsupportedNesting | DiagnosticCode::MisplacedMember
+                        )
+                    })
+            })
+        })
+        .collect();
+    assert_eq!(labels(&items), taken);
+    let left_out: Vec<&str> = struct_body_keywords()
+        .into_iter()
+        .filter(|keyword| !taken.contains(keyword))
+        .collect();
+    assert_eq!(left_out, ["level", "circuit"]);
+}
+
+#[test]
+fn a_line_under_a_member_that_groups_nothing_offers_no_member() {
+    for (source, offered) in [
+        (
+            "struct s size=5x5\n  floor mat_slot=a\n    ",
+            &["logic", "assert"][..],
+        ),
+        (
+            "def d size=5x5:\n  floor mat_slot=a\n    ",
+            &["logic", "assert"],
+        ),
+        (
+            "struct s size=5x5\n  level y=1\n    floor mat_slot=a\n      ",
+            &["logic", "assert"],
+        ),
+        (
+            "struct s size=5x5\n  level y=1\n    level y=1\n      ",
+            &["logic", "assert"],
+        ),
+        (
+            "struct s size=3x3\n  @edition java\n    raw_block at=1,0,1\n      ",
+            &[],
+        ),
+        ("site v:\n  place use=d at=0,0\n    ", &[]),
+    ] {
+        let end = LineIndex::new(source).position(source, source.len());
+        let items = completions(source, end)
+            .expect("a position in the document")
+            .items;
+        assert_eq!(labels(&items), offered, "for {source:?}");
+    }
+}
+
+#[test]
+fn a_line_under_one_that_holds_no_line_offers_nothing() {
+    for source in [
+        "struct s size=5x5\n  logic sig.a = sig.b\n    ",
+        "struct s size=5x5\n  assert latency(a -> b) <= 4\n    ",
+        "def d size=5x5:\n  requires version>=1.21\n    ",
+        "theme t:\n  slot a -> @oak_planks\n    ",
+    ] {
+        let end = LineIndex::new(source).position(source, source.len());
+        let items = completions(source, end)
+            .expect("a position in the document")
+            .items;
+        assert_eq!(labels(&items), Vec::<&str>::new(), "for {source:?}");
+    }
 }
 
 #[test]
@@ -174,6 +244,11 @@ fn a_body_line_offers_after_its_members_each_other_keyword_whose_line_stands_the
             .collect::<Vec<_>>()
     };
     let geometry = members(BodyKind::Geometry.allowed_keywords(), "member command");
+    let grouped: Vec<_> = geometry
+        .iter()
+        .copied()
+        .filter(|(keyword, _)| !["level", "circuit"].contains(keyword))
+        .collect();
     let theme = [("slot", "slot binding")]
         .into_iter()
         .chain(members(
@@ -194,7 +269,7 @@ fn a_body_line_offers_after_its_members_each_other_keyword_whose_line_stands_the
         (
             "struct s size=2x2\n  level y=2\n    ",
             "=2\n    ",
-            &geometry,
+            &grouped,
             vec![logic, assert],
         ),
         (
@@ -206,14 +281,8 @@ fn a_body_line_offers_after_its_members_each_other_keyword_whose_line_stands_the
         (
             "def d size=2x2:\n  level y=2\n    ",
             "=2\n    ",
-            &geometry,
+            &grouped,
             vec![logic, assert],
-        ),
-        (
-            "struct s size=3x3\n  @edition java\n    raw_block at=1,0,1\n      ",
-            "=1,0,1\n      ",
-            &geometry,
-            vec![],
         ),
         (
             "theme t:\n  slot f -> @oak_planks\n  ",
