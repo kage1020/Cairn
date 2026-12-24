@@ -32,7 +32,9 @@ use crate::dims::{VolumeError, cell_span, dims_to_i32, fits_list_limit, list_vol
 use crate::java_structure::java_entity_id;
 use crate::nbt_text::{compound_of, excerpt, first_unencodable, put_over};
 use crate::registry::{BedrockForm, NoCanonicalSpelling, VersionStates, builtin_pack};
-use crate::unspelled::{derived_connections, spelled_line, unspelled_form_loss};
+use crate::unspelled::{
+    derived_connections, grouped, same_for_others, same_reason, spelled_line, unspelled_form_loss,
+};
 
 pub use read::{
     BedrockBlock, BedrockVolume, McStructureReadError, StoredMcStructure, read_mcstructure,
@@ -353,17 +355,20 @@ pub fn frames_as_blocks(block_ir: &BlockArrayIr) -> BlockArrayIr {
 pub struct ReadBack {
     /// The build, each block as the import spells it.
     pub block_ir: BlockArrayIr,
-    /// Each block of the build whose Bedrock form the import writes by its id alone, in the order
-    /// of the palette entries first holding it.
+    /// The blocks of the build whose Bedrock form the import writes by its id alone, those of one
+    /// id and form's id with one reason together, in the order of the palette entries first holding
+    /// them.
     pub by_id_alone: Vec<ReadByIdAlone>,
 }
 
-/// A block a build holds whose Bedrock form no canonical state at the target writes.
+/// Blocks of one id a build holds whose Bedrock forms, of one id too, no canonical state at the
+/// target writes, for one reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadByIdAlone {
-    /// The block as the build holds it, spelled as a state literal writes it.
-    pub block: String,
-    /// The warning an import gives a file's block of that form.
+    /// Each block as the build holds it, spelled as a state literal writes it; at least one.
+    pub blocks: Vec<String>,
+    /// The warning an import gives a file's block of the first one's form, ending with how many
+    /// more it speaks for.
     pub why: String,
 }
 
@@ -426,19 +431,30 @@ pub fn read_back(block_ir: &BlockArrayIr, target: &BedrockTarget) -> ReadBack {
             }
         }
     }
+    let alike = grouped(&by_id_alone, |(block, form, why, _), (b, f, w, _)| {
+        block.id == b.id && form.id == f.id && same_reason(why, w)
+    });
     ReadBack {
         block_ir: saved,
-        by_id_alone: by_id_alone
+        by_id_alone: alike
             .into_iter()
-            .map(|(block, form, why, cells)| ReadByIdAlone {
-                block: spelled_line(&block),
-                why: unspelled_form_loss(
-                    &form,
-                    &why,
-                    cells,
+            .map(|alike| {
+                let (block, form, why, cells) = alike[0];
+                let loss = unspelled_form_loss(
+                    form,
+                    why,
+                    *cells,
                     !derived_connections(&view, &form.id).is_empty(),
                     &target.mc_version,
-                ),
+                );
+                let others = alike[1..].iter().map(|(.., cells)| *cells);
+                ReadByIdAlone {
+                    blocks: alike
+                        .iter()
+                        .map(|(block, ..)| spelled_line(block))
+                        .collect(),
+                    why: loss + &same_for_others(&block.id, others),
+                }
             })
             .collect(),
     }

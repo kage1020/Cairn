@@ -27,7 +27,9 @@ use crate::litematic::{LitematicReadError, read_litematic};
 use crate::registry::states::and_list;
 use crate::registry::{PackView, builtin_pack};
 use crate::schem::{SchemReadError, read_schem};
-use crate::unspelled::{builds_by_id_alone, cells_word, no_spelling_loss};
+use crate::unspelled::{
+    builds_by_id_alone, cells_word, grouped, no_spelling_loss, same_for_others,
+};
 use crate::volume::StoredBlockEntity;
 
 pub(crate) use stamp::stamps_of_a_file_written_at;
@@ -815,10 +817,10 @@ fn bedrock_losses(
             what,
         });
     };
-    for unspelled in &volume_losses.unspelled {
+    for alike in grouped(&volume_losses.unspelled, grid::Unspelled::is_lost_as) {
         lose(
             LossKind::Unspelled,
-            unspelled_loss(unspelled, stamp.mc_version()),
+            unspelled_loss(&alike, stamp.mc_version()),
         );
     }
     if volume_losses.dried > 0 {
@@ -864,16 +866,17 @@ fn bedrock_losses(
     }
 }
 
-/// What the loss of `unspelled`, which no canonical state at bedrock `version` writes, says: why,
-/// and that it is written by its id alone.
-fn unspelled_loss(unspelled: &grid::Unspelled, version: &str) -> String {
+/// What the loss of `alike`, states of one id no canonical state at bedrock `version` writes for
+/// one reason, says: why, of the first, that it is written by its id alone, and how many are.
+fn unspelled_loss(alike: &[&grid::Unspelled], version: &str) -> String {
     let grid::Unspelled {
+        id,
         block,
         why,
         cells,
         derives_connections,
-    } = unspelled;
-    match why {
+    } = alike[0];
+    let loss = match why {
         grid::Unwritten::Untyped { keys } => {
             let quoted: Vec<String> = keys.iter().map(|key| format!("`{key}`")).collect();
             let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
@@ -889,7 +892,8 @@ fn unspelled_loss(unspelled: &grid::Unspelled, version: &str) -> String {
         grid::Unwritten::NoSpelling(why) => {
             no_spelling_loss(block, why, *cells, *derives_connections, version)
         }
-    }
+    };
+    loss + &same_for_others(id, alike[1..].iter().map(|other| other.cells))
 }
 
 /// How many of the cells `marked` sets, in [`Dims::index`] order over `dims`, lie in no chunk of

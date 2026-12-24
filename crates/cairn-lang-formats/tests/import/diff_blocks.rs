@@ -739,7 +739,7 @@ fn a_built_block_no_canonical_state_writes_is_compared_by_its_id_alone_and_named
         )
     };
     let named = |block: &str, why: String| ReadByIdAlone {
-        block: format!("minecraft:{block}"),
+        blocks: vec![format!("minecraft:{block}")],
         why,
     };
     let cases = [
@@ -836,8 +836,9 @@ fn a_built_block_no_canonical_state_writes_is_compared_by_its_id_alone_and_named
 #[test]
 fn a_built_wall_read_by_its_id_alone_is_named_as_building_its_derived_connection_states() {
     let read = ReadByIdAlone {
-        block: "minecraft:andesite_wall[east=none,north=none,south=none,up=true,west=none]"
-            .to_owned(),
+        blocks: vec![
+            "minecraft:andesite_wall[east=none,north=none,south=none,up=true,west=none]".to_owned(),
+        ],
         why: "`minecraft:cobblestone_wall[wall_block_type=andesite,wall_connection_type_east=none,\
               wall_connection_type_north=none,wall_connection_type_south=none,\
               wall_connection_type_west=none,wall_post_bit=1]` (1 cell) is a state of \
@@ -854,6 +855,37 @@ fn a_built_wall_read_by_its_id_alone_is_named_as_building_its_derived_connection
     assert_eq!(
         read_by_id_alone("andesite_wall", "andesite_wall", "1.21.0"),
         (true, vec![read]),
+    );
+}
+
+#[test]
+fn built_states_of_one_block_read_by_its_id_alone_are_named_together() {
+    let row = "theme t:\n  slot b -> @andesite_wall\n\nstruct s size=4x1\n  floor mat_slot=b\n";
+    let structure = written(row, Edition::Bedrock, "1.21.0");
+    let compared = diff_blocks(row, &structure)
+        .outcome
+        .expect("the row is compared");
+    let [read] = compared.by_id_alone.as_slice() else {
+        panic!("{:?}", compared.by_id_alone);
+    };
+    let wall = |east: &str, up: &str, west: &str| {
+        format!("minecraft:andesite_wall[east={east},north=none,south=none,up={up},west={west}]")
+    };
+    assert_eq!(
+        read.blocks,
+        [
+            wall("low", "false", "low"),
+            wall("low", "true", "none"),
+            wall("none", "true", "low"),
+        ]
+    );
+    let (_, others) = read
+        .why
+        .split_once("as the rules derive them")
+        .expect("a wall builds derived connections");
+    assert_eq!(
+        others,
+        "; the same goes for 2 more states of `minecraft:andesite_wall` (2 cells)"
     );
 }
 

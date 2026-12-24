@@ -17,6 +17,41 @@ pub(crate) fn derived_connections(
         .map_or(&[], |kind| kind.connection_keys())
 }
 
+/// `items` in groups `alike` holds within, in the order each group's first is met.
+pub(crate) fn grouped<T>(items: &[T], alike: impl Fn(&T, &T) -> bool) -> Vec<Vec<&T>> {
+    let mut groups: Vec<Vec<&T>> = Vec::new();
+    for item in items {
+        match groups.iter_mut().find(|group| alike(group[0], item)) {
+            Some(group) => group.push(item),
+            None => groups.push(vec![item]),
+        }
+    }
+    groups
+}
+
+/// Whether `a` and `b` give one reason, whatever state of its block each was found for.
+pub(crate) fn same_reason(a: &NoCanonicalSpelling, b: &NoCanonicalSpelling) -> bool {
+    match (a, b) {
+        (
+            NoCanonicalSpelling::JavaUndeclared { java: a, .. },
+            NoCanonicalSpelling::JavaUndeclared { java: b, .. },
+        ) => a == b,
+        (a, b) => a == b,
+    }
+}
+
+/// What ends the loss of one state of `id` that also speaks for others, each in as many cells as
+/// `others` gives.
+pub(crate) fn same_for_others(id: &str, others: impl ExactSizeIterator<Item = usize>) -> String {
+    let states = match others.len() {
+        0 => return String::new(),
+        1 => "1 more state".to_owned(),
+        states => format!("{states} more states"),
+    };
+    let cells = cells_word(others.sum());
+    format!("; the same goes for {states} of `{id}` ({cells})")
+}
+
 /// The tail of an unspelled block's loss: what an import writes and builds in its place, with its
 /// connection states where the rules derive any.
 pub(crate) const fn builds_by_id_alone(derives_connections: bool) -> &'static str {
