@@ -111,6 +111,10 @@ impl TargetRegistry for Paintings {
             reason: "Bedrock has no display entity".to_owned(),
         })
     }
+
+    fn admits_id(&self, id: &str) -> bool {
+        self.bedrock || id == id.to_ascii_lowercase()
+    }
 }
 
 #[test]
@@ -551,8 +555,8 @@ fn an_unread_argument_of_a_refused_bedrock_frame_says_the_frame_is_not_built() {
         (
             DiagnosticCode::IgnoredArgument,
             "4",
-            "`item=` must be an id such as `diamond` or `minecraft:diamond`, not integer `4`; the \
-             value was ignored",
+            "`item=` must be an id in lower case, such as `diamond` or `minecraft:diamond`, not \
+             integer `4`; the value was ignored",
             vec![note],
         )
     };
@@ -927,6 +931,92 @@ fn a_trade_is_kept_by_each_edition_whose_guard_holds_a_villager_of_its_id() {
 }
 
 #[test]
+fn an_id_of_the_minecraft_namespace_in_upper_case_is_no_id() {
+    let src = room(
+        "spawn at=1,1,1 type=Cat\n  spawn at=2,1,1 type=minecraft:Text_Display\n  \
+         spawn at=3,1,1 type=Minecraft:cat\n  item_display at=4,1,1 item=Diamond\n  \
+         villager id=v at=5,1,1\n  trade villager=v buy=Emerald sell=book\n  \
+         trade villager=v buy=emerald sell=book enchant=Mending\n  \
+         item_frame at=inside.front offset=2 y=1 item=Diamond",
+    );
+    let refused = |at, said, fix| (DiagnosticCode::InvalidMember, at, said, vec![fix]);
+    let ignored = |at, said, note| (DiagnosticCode::IgnoredArgument, at, said, vec![note]);
+    let spawned = "write `type=` with the entity's id, such as `type=cat`";
+    let out = lowered(&src);
+    assert_eq!(
+        findings(&src, &out),
+        [
+            refused(
+                "spawn at=1,1,1 type=Cat",
+                "spawn `type=` must be an entity id in lower case, not identifier `Cat`",
+                spawned,
+            ),
+            refused(
+                "spawn at=2,1,1 type=minecraft:Text_Display",
+                "spawn `type=` must be an entity id in lower case, not block id \
+                 `minecraft:Text_Display`",
+                spawned,
+            ),
+            refused(
+                "spawn at=3,1,1 type=Minecraft:cat",
+                "spawn `type=` must be an entity id in lower case, not block id `Minecraft:cat`",
+                spawned,
+            ),
+            refused(
+                "item_display at=4,1,1 item=Diamond",
+                "item_display `item=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not identifier `Diamond`",
+                "write `item=` with the item's id, such as `item=diamond_sword`",
+            ),
+            refused(
+                "trade villager=v buy=Emerald sell=book",
+                "trade `buy=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not identifier `Emerald`",
+                "write `buy=` with the item's id",
+            ),
+            ignored(
+                "Mending",
+                "`enchant=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not identifier `Mending`; the value was ignored",
+                "the item it sells carries no enchantment",
+            ),
+            ignored(
+                "Diamond",
+                "`item=` must be an id in lower case, such as `diamond` or `minecraft:diamond`, \
+                 not identifier `Diamond`; the value was ignored",
+                "the frame is hung empty",
+            ),
+        ],
+    );
+    assert_eq!(
+        cells(&out),
+        [
+            ("minecraft:villager".to_owned(), (5, 1, 1)),
+            ("minecraft:item_frame".to_owned(), (2, 1, 3)),
+        ],
+    );
+}
+
+#[test]
+fn an_id_of_another_namespace_in_upper_case_is_one_where_the_edition_admits_it() {
+    let src = room("spawn at=1,1,1 type=mymod:Golem");
+    let bedrock = lowered_with(&src, &Paintings { bedrock: true });
+    assert_eq!(findings(&src, &bedrock), Vec::<Finding<'_>>::new());
+    assert_eq!(cells(&bedrock), [("mymod:Golem".to_owned(), (1, 1, 1))]);
+    let java = lowered_with(&src, &Paintings { bedrock: false });
+    assert_eq!(
+        findings(&src, &java),
+        [(
+            DiagnosticCode::InvalidMember,
+            "spawn at=1,1,1 type=mymod:Golem",
+            "spawn `type=` must be an entity id in lower case, not block id `mymod:Golem`",
+            vec!["write `type=` with the entity's id, such as `type=cat`"],
+        )],
+    );
+    assert_eq!(cells(&java), []);
+}
+
+#[test]
 fn an_item_display_that_names_no_item_is_refused() {
     let src = room("item_display at=2,1,2\n  item_display at=3,1,2 item=\"sword\" scale=2");
     let out = lowered(&src);
@@ -943,8 +1033,8 @@ fn an_item_display_that_names_no_item_is_refused() {
             (
                 DiagnosticCode::InvalidMember,
                 "item_display at=3,1,2 item=\"sword\" scale=2",
-                "item_display `item=` must be an id such as `diamond` or `minecraft:diamond`, not \
-                 string `\"sword\"`",
+                "item_display `item=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not string `\"sword\"`",
                 vec![fix],
             ),
         ],

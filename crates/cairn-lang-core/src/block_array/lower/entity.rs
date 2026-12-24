@@ -9,7 +9,7 @@ use crate::suggest::{did_you_mean, nearest_match};
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
 use crate::block_array::geometry::Declared;
 use crate::block_array::joins::{Compass, Face};
-use crate::block_array::material::AbsentEntity;
+use crate::block_array::material::{AbsentEntity, TargetRegistry};
 use crate::block_array::{Entity, EntityData, Item, StackCount};
 
 use super::canvas::MemberCanvas;
@@ -265,25 +265,34 @@ pub(super) fn nbt_of(member: &Member, unread: &mut Vec<UnreadArgument>) -> Optio
     })
 }
 
-/// An item or enchantment id as a key writes it, namespaced: `diamond` or `minecraft:diamond`.
-pub(super) fn id_value(kind: &ValueKind) -> Option<String> {
-    match kind {
-        ValueKind::Ident(name) => Some(format!("minecraft:{name}")),
-        ValueKind::BlockId(id) if !id.contains('[') => Some(id.clone()),
-        _ => None,
-    }
+/// An entity, item or enchantment id as a key writes it, namespaced: `diamond` or
+/// `minecraft:diamond`; `None` for one the target can have nothing of (`spec/entities`
+/// "Two tiers").
+pub(super) fn id_value(kind: &ValueKind, registry: Option<&dyn TargetRegistry>) -> Option<String> {
+    let id = match kind {
+        ValueKind::Ident(name) => format!("minecraft:{name}"),
+        ValueKind::BlockId(id) if !id.contains('[') => id.clone(),
+        _ => return None,
+    };
+    let has_upper_case = id.contains(|c: char| c.is_ascii_uppercase());
+    let is_the_games_own = id
+        .split_once(':')
+        .is_some_and(|(namespace, _)| namespace.eq_ignore_ascii_case("minecraft"));
+    let admitted = registry.is_none_or(|registry| registry.admits_id(&id));
+    (admitted && !(has_upper_case && is_the_games_own)).then_some(id)
 }
 
 /// What [`id_value`] reads, completing "`key=` must be …".
-pub(super) const AN_ID: &str = "an id such as `diamond` or `minecraft:diamond`";
+pub(super) const AN_ID: &str = "an id in lower case, such as `diamond` or `minecraft:diamond`";
 
 /// The item `key=` names, one of it with no enchantment; a value of another kind joins `unread`.
 pub(super) fn item_of(
     member: &Member,
     key: &'static str,
+    registry: Option<&dyn TargetRegistry>,
     unread: &mut Vec<UnreadArgument>,
 ) -> Option<Item> {
-    read_or_ignore(member, key, id_value, AN_ID)
+    read_or_ignore(member, key, |kind| id_value(kind, registry), AN_ID)
         .unwrap_or_else(|argument| {
             unread.push(argument);
             None

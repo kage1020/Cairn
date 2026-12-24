@@ -445,7 +445,7 @@ pub(super) fn fill_item_frame(
         ctx,
         &mut unread,
     );
-    let item = item_of(member, "item", &mut unread);
+    let item = item_of(member, "item", ctx.registry, &mut unread);
     let glowing = read_or_ignore(
         member,
         "glowing",

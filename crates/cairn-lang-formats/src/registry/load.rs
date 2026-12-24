@@ -643,6 +643,11 @@ impl TargetRegistry for PackView<'_> {
             })
     }
 
+    fn admits_id(&self, id: &str) -> bool {
+        // A Java identifier is lower case, and a Bedrock add-on's holds any letter.
+        self.edition == Edition::Bedrock || !id.contains(|c: char| c.is_ascii_uppercase())
+    }
+
     fn contents(&self, state: &BlockState) -> Option<Contents> {
         self.agreed_of(state, |read| Contents::of_id(&read.id))
     }
@@ -2071,6 +2076,10 @@ impl EditionTables for BuiltinEditions {
 
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
         builtin_pack(edition).view(None).absent_entity(id)
+    }
+
+    fn admits_id(&self, edition: Edition, id: &str) -> bool {
+        builtin_pack(edition).view(None).admits_id(id)
     }
 }
 

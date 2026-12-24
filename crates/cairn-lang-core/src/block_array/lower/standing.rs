@@ -8,7 +8,7 @@ use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
-use crate::block_array::material::AbsentEntity;
+use crate::block_array::material::{AbsentEntity, TargetRegistry};
 use crate::block_array::{
     Compass, Enchantment, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
 };
@@ -113,31 +113,30 @@ pub(super) fn fill_spawn(
         ctx,
         canvas,
         diagnostics,
-        |member| match member.written("type").map(|raw| &raw.value.kind) {
-            Some(kind) if id_value(kind).is_some() => {
-                let id = id_value(kind).expect("checked by the guard");
-                match ctx
-                    .registry
-                    .and_then(|registry| registry.absent_entity(&id))
-                {
-                    Some(absent) => Err(Box::new(diag_absent_spawn(member, &id, &absent))),
-                    None => Ok((id, |facing| EntityData::Spawn { facing })),
-                }
+        |member| {
+            let written = member.written("type");
+            let Some(id) = written.and_then(|raw| id_value(&raw.value.kind, ctx.registry)) else {
+                return Err(Box::new(diag_invalid_member(
+                    member,
+                    match written {
+                        None => {
+                            "spawn has no `type=`, so nothing says which entity it places".into()
+                        }
+                        Some(raw) => format!(
+                            "spawn `type=` must be an entity id in lower case, not {}",
+                            raw.value.describe()
+                        ),
+                    },
+                    vec!["write `type=` with the entity's id, such as `type=cat`".into()],
+                )));
+            };
+            match ctx
+                .registry
+                .and_then(|registry| registry.absent_entity(&id))
+            {
+                Some(absent) => Err(Box::new(diag_absent_spawn(member, &id, &absent))),
+                None => Ok((id, |facing| EntityData::Spawn { facing })),
             }
-            written => Err(Box::new(diag_invalid_member(
-                member,
-                match written {
-                    None => "spawn has no `type=`, so nothing says which entity it places".into(),
-                    Some(_) => format!(
-                        "spawn `type=` must be an entity id, not {}",
-                        member
-                            .written("type")
-                            .map(|raw| raw.value.describe())
-                            .unwrap_or_default()
-                    ),
-                },
-                vec!["write `type=` with the entity's id, such as `type=cat`".into()],
-            ))),
         },
     );
 }
@@ -317,8 +316,8 @@ fn read_trade(
             notes,
         )));
     };
-    let buy = traded(member, "buy")?;
-    let sell = traded(member, "sell")?;
+    let buy = traded(member, "buy", ctx.registry)?;
+    let sell = traded(member, "sell", ctx.registry)?;
     let buy_count = count_of(member, "count", unread);
     let sell_count = count_of(member, "sell_count", unread);
     Ok((
@@ -332,16 +331,20 @@ fn read_trade(
             sell: Item {
                 id: sell,
                 count: sell_count,
-                enchantment: enchantment_of(member, unread, diagnostics),
+                enchantment: enchantment_of(member, ctx.registry, unread, diagnostics),
             },
         },
     ))
 }
 
 /// The item a trade's `key=` names, or the refusal of a line that names none.
-fn traded(member: &Member, key: &'static str) -> Result<String, Refusal> {
+fn traded(
+    member: &Member,
+    key: &'static str,
+    registry: Option<&dyn TargetRegistry>,
+) -> Result<String, Refusal> {
     match member.written(key) {
-        Some(raw) => id_value(&raw.value.kind).ok_or_else(|| {
+        Some(raw) => id_value(&raw.value.kind, registry).ok_or_else(|| {
             Box::new(diag_invalid_member(
                 member,
                 format!(
@@ -382,13 +385,15 @@ fn count_of(member: &Member, key: &'static str, unread: &mut Vec<UnreadArgument>
 /// The enchantment a trade's `enchant=` and `enchant_level=` put on the item it sells.
 fn enchantment_of(
     member: &Member,
+    registry: Option<&dyn TargetRegistry>,
     unread: &mut Vec<UnreadArgument>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Enchantment> {
-    let enchant = read_or_ignore(member, "enchant", id_value, AN_ID).unwrap_or_else(|argument| {
-        unread.push(argument);
-        None
-    });
+    let enchant = read_or_ignore(member, "enchant", |kind| id_value(kind, registry), AN_ID)
+        .unwrap_or_else(|argument| {
+            unread.push(argument);
+            None
+        });
     let level = read_or_ignore(
         member,
         "enchant_level",

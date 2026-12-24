@@ -6,6 +6,7 @@ use crate::diagnostic::Diagnostic;
 use crate::intent::{Member, MemberRole};
 
 use crate::block_array::args::{diag_invalid_member, read_or_ignore, strings_or_ignore};
+use crate::block_array::material::TargetRegistry;
 use crate::block_array::{Billboard, EntityData, Item, StackCount};
 
 use super::canvas::{MemberCanvas, ScopePalette};
@@ -236,7 +237,7 @@ pub(super) fn fill_item_display(
     }
     let mut unread = Vec::new();
     let scale = scale_of(member, &mut unread);
-    let built = match shown_item(member).and_then(|item| {
+    let built = match shown_item(member, ctx.registry).and_then(|item| {
         let placed = place(
             ITEM_DISPLAY,
             Hold::Stands,
@@ -277,9 +278,9 @@ pub(super) fn fill_item_display(
 }
 
 /// The item an item display's `item=` names, one of it, or the refusal of a line that names none.
-fn shown_item(member: &Member) -> Result<Item, Refusal> {
+fn shown_item(member: &Member, registry: Option<&dyn TargetRegistry>) -> Result<Item, Refusal> {
     let written = member.written("item");
-    match written.and_then(|raw| id_value(&raw.value.kind)) {
+    match written.and_then(|raw| id_value(&raw.value.kind, registry)) {
         Some(id) => Ok(Item {
             id,
             count: StackCount::ONE,
