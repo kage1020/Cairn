@@ -479,3 +479,74 @@ fn an_out_the_file_system_cannot_answer_for_is_refused() {
         ),
     );
 }
+
+/// [`built`]'s cottage copied beside itself under `stem`.
+fn built_as(stem: &str) -> (tempfile::TempDir, PathBuf) {
+    let (tmp, artifact) = built("cottage.crn", "java", "1.21.4", "cottage.nbt");
+    let copy = artifact.with_file_name(format!("{stem}.nbt"));
+    fs::copy(&artifact, &copy).expect("copy the artifact");
+    (tmp, copy)
+}
+
+#[test]
+fn a_source_whose_lock_name_is_too_long_is_offered_a_compile_with_a_lock_that_fits() {
+    let stem = "b".repeat(240);
+    let (_tmp, artifact) = built_as(&stem);
+    let source = artifact.with_file_name(format!("{stem}.raw.crn"));
+    let lock = artifact.with_file_name(format!("{stem}.lock"));
+
+    let run = import(&[&artifact]);
+
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let note = run.stderr.lines().last().expect("a closing note");
+    assert_eq!(
+        note,
+        format!(
+            "note: stamped java 1.21.4: the shipped target the file was saved at; `cairn compile \
+             {0} --edition java --target 1.21.4 --lock {1}` builds it, with a shorter lock path \
+             than `{0}.lock`, which the file system does not take",
+            source.display(),
+            lock.display(),
+        ),
+    );
+
+    let out = artifact.with_file_name("out");
+    let without = Run::from(compile(&source, "java", "1.21.4", &out, None));
+    let untaken = artifact.with_file_name(format!("{stem}.raw.crn.lock.tmp"));
+    let error = fs::metadata(&untaken).expect_err("the name is too long");
+    assert_eq!(
+        (without.code, without.stderr),
+        (
+            Some(1),
+            format!(
+                "error: lockfile `{}.lock` cannot be written: the file system does not take `{}`: \
+                 {error}\n  note: give `--lock` a `.lock` path it takes, such as a shorter one\n",
+                source.display(),
+                untaken.display(),
+            )
+        ),
+    );
+    let with = Run::from(compile(&source, "java", "1.21.4", &out, Some(&lock)));
+    assert_eq!((with.code, with.stderr.as_str()), (Some(0), ""));
+}
+
+#[test]
+fn an_out_whose_name_is_too_long_is_to_be_given_a_shorter_one() {
+    let stem = "b".repeat(244);
+    let (_tmp, artifact) = built_as(&stem);
+    let source = artifact.with_file_name(format!("{stem}.raw.crn"));
+    let untaken = artifact.with_file_name(format!("{stem}.raw.crn.tmp"));
+    let error = fs::metadata(&untaken).expect_err("the name is too long");
+
+    assert_import_refused(
+        &artifact,
+        &[],
+        1,
+        &format!(
+            "error: source `{}` cannot be written: the file system does not take `{}`: {error}\n  \
+             note: give `--out` a `.crn` path it takes, such as a shorter one\n",
+            source.display(),
+            untaken.display(),
+        ),
+    );
+}

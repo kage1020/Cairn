@@ -8,6 +8,7 @@ use cairn_lang_core::{CAIRN_VERSION, Edition, UnknownEdition};
 use serde_json::json;
 
 use super::*;
+use crate::write_path::scratch_paths;
 
 /// A source two editions lower apart: Bedrock's theme variant leaves a slot unbound.
 const EDITION_SPECIFIC: &str = "@cairn 2026.06\n\n\
@@ -496,6 +497,33 @@ fn a_lock_path_the_file_system_cannot_answer_for_names_no_compile() {
                 "note: `cairn compile` refuses to write {lock}, since it cannot tell {looped} \
                  from {file}, the source ({error}); check that {looped} can be read, or give \
                  `--lock` a `.lock` path elsewhere"
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_lock_path_too_long_for_the_file_system_is_to_be_given_a_shorter_one() {
+    let (dir, _) = hut_on_disk();
+    // The lock's own name fits, and its `.tmp` scratch path does not.
+    let file = dir.path().join(format!("{}.crn", "b".repeat(243)));
+    std::fs::write(&file, HUT).expect("write source");
+    let lock = default_lock_path(&file);
+    let [staged, _] = scratch_paths(&lock);
+    let error = std::fs::metadata(&staged).expect_err("the name is too long");
+
+    let (document, sent) = run_on_disk(&file, None);
+
+    assert_eq!(document.verified_target.reading, LockReading::Missing);
+    let (lock, staged) = (lock.display(), staged.display());
+    assert_eq!(
+        sent,
+        [
+            format!("note: no lockfile at {lock}, so no target is verified"),
+            format!(
+                "note: `cairn compile` refuses to write {lock}, since the file system does not \
+                 take {staged} ({error}); give `--lock` a `.lock` path it takes, such as a \
+                 shorter one"
             ),
         ],
     );

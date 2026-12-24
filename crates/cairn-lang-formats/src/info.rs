@@ -377,6 +377,14 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
     let linked = "a link makes them one file, so give `--lock` a `.lock` path elsewhere";
     let (why, fix) = match writer {
         LockWriter::Plain | LockWriter::Flagged => return None,
+        LockWriter::Unidentified(unidentified) if unidentified.is_untakable() => {
+            return Some(format!(
+                "note: `cairn compile` refuses to write {shown}, since the file system does not \
+                 take {} ({}); give `--lock` a `.lock` path it takes, such as a shorter one",
+                unidentified.path.display(),
+                unidentified.error,
+            ));
+        }
         LockWriter::Unidentified(Unidentified { path, error }) => {
             return Some(format!(
                 "note: `cairn compile` refuses to write {shown}, since it cannot tell {} from \

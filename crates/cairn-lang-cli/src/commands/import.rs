@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
+use cairn_lang_formats::lock_path::{default_lock_path, default_lock_refusal, shorter_lock_path};
 use cairn_lang_formats::write_path::WritePath;
 
 use crate::folders::{make_folders, remove_folders};
@@ -58,14 +59,35 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
     let (edition, version) = (stamp.edition(), stamp.mc_version());
+    let (lock, why) = lock_flag(&out);
     errln!(
         "note: stamped {edition} {version}: {}; `cairn compile {} --edition {edition} --target \
-         {version}` builds it",
+         {version}{lock}` builds it{why}",
         stamp.reason(),
         out.display(),
     );
     outln!("wrote {}", out.display());
     ExitCode::SUCCESS
+}
+
+/// The `--lock` flag a compile of the source at `out` needs, and why: the file system does not take
+/// a path `<out>.lock` is written through. Both are empty where the compile writes that lock.
+fn lock_flag(out: &Path) -> (String, String) {
+    match default_lock_refusal(out) {
+        Err(unidentified) if unidentified.is_untakable() => {}
+        _ => return (String::new(), String::new()),
+    }
+    let lock = shorter_lock_path(out);
+    (
+        format!(
+            " --lock {}",
+            lock.as_deref().unwrap_or(Path::new("LOCK")).display()
+        ),
+        format!(
+            ", with a shorter lock path than `{}`, which the file system does not take",
+            default_lock_path(out).display(),
+        ),
+    )
 }
 
 /// Refuse an import that would write its source at `out`, which `--out` names when `flag` is
@@ -111,6 +133,14 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
 /// Say that the file system cannot tell `unidentified`'s path, one the source at `out` is written
 /// through, from `file`, the structure file being imported.
 fn report_unidentified(file: &Path, out: &Path, unidentified: &Unidentified) -> ExitCode {
+    if unidentified.is_untakable() {
+        errln!(
+            "error: source `{}` cannot be written: the file system does not take {unidentified}",
+            out.display(),
+        );
+        errln!("  note: {}", Kind::Source.takable_path());
+        return ExitCode::from(1);
+    }
     errln!(
         "error: cannot tell whether source `{}` would be written over `{}`, the file being \
          imported: {unidentified}",

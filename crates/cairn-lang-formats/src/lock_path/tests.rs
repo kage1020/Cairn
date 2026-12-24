@@ -217,3 +217,38 @@ fn a_lock_path_the_file_system_cannot_answer_for_is_unidentified() {
     let unidentified = default_lock_refusal(&file).expect_err("a loop is no answer");
     assert_eq!(unidentified.path, dir.path().join("hut.crn.lock.bak"));
 }
+
+#[test]
+fn a_shorter_lock_path_keeps_as_much_of_the_name_as_its_scratch_paths_leave_room_for() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let shorter = |source: &str| {
+        shorter_lock_path(&dir.path().join(source)).map(|lock| {
+            let name = lock.file_name().expect("a file name");
+            name.to_str().expect("UTF-8").to_owned()
+        })
+    };
+
+    let stem = "b".repeat(243);
+    assert_eq!(
+        shorter(&format!("{stem}.raw.crn")),
+        Some(format!("{stem}.lock")),
+    );
+    assert_eq!(
+        shorter(&format!("{}.crn", "b".repeat(247))),
+        Some(format!("{}.lock", "b".repeat(246))),
+    );
+    assert_eq!(
+        shorter(&format!("{}.crn", "木".repeat(83))),
+        Some(format!("{}.lock", "木".repeat(82))),
+    );
+}
+
+#[test]
+fn a_source_whose_name_the_file_system_does_not_take_refuses_no_lock_path() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let source = dir.path().join(format!("{}.crn", "b".repeat(300)));
+    assert_eq!(
+        lock_path_refusal(&source, &dir.path().join("x.lock")).expect("identified"),
+        None,
+    );
+}

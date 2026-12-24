@@ -74,6 +74,20 @@ pub fn suggested_lock_path(lock: &Path) -> PathBuf {
     }
 }
 
+/// A lock path for `source` shorter than `<source>.lock`, for one whose name is too long for the
+/// file system, or `None` when no such path is known to be one `cairn compile` writes.
+#[must_use]
+pub fn shorter_lock_path(source: &Path) -> Option<PathBuf> {
+    /// The most bytes a lock's stem takes: the 255 a file name holds, less the longest scratch
+    /// suffix.
+    const MAX_STEM_BYTES: usize = 255 - ".lock.tmp".len();
+    let stem = source.file_stem()?.to_str()?;
+    let stem = stem.strip_suffix(".raw").unwrap_or(stem);
+    let stem = &stem[..stem.floor_char_boundary(MAX_STEM_BYTES)];
+    let lock = source.with_file_name(format!("{stem}.lock"));
+    matches!(lock_path_refusal(source, &lock), Ok(None)).then_some(lock)
+}
+
 /// Whether a file `name` ends in `.crn`, in any case.
 fn names_a_source(name: &OsStr) -> bool {
     // Windows drops a name's trailing dots and spaces, so `other.crn.` opens `other.crn`.

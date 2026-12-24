@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use cairn_lang_formats::file_identity::is_absent;
+use cairn_lang_formats::file_identity::{is_absent, is_untakable};
 use cairn_lang_formats::write_path::{Scratch, scratch_paths};
 
 /// What a staged file is going to become, so a failure can name it.
@@ -16,6 +16,18 @@ pub enum Kind {
     Lockfile,
     Source,
     Structure,
+}
+
+impl Kind {
+    /// The fix for a file of this kind whose path the file system does not take.
+    pub fn takable_path(self) -> &'static str {
+        match self {
+            Self::Artifact => "compile with `--out` naming a directory with a shorter path",
+            Self::Lockfile => "give `--lock` a `.lock` path it takes, such as a shorter one",
+            Self::Source => "give `--out` a `.crn` path it takes, such as a shorter one",
+            Self::Structure => "install it under a shorter `--name`",
+        }
+    }
 }
 
 impl fmt::Display for Kind {
@@ -177,6 +189,13 @@ impl ScratchBlocked {
                      the entry may be one an earlier run left behind"
                 );
                 errln!("  fix: move `{at}` aside, then {command} again");
+            }
+            Some(err) if is_untakable(err) => {
+                errln!(
+                    "error: {kind} `{shown}` cannot be written: the file system does not take \
+                     `{at}`: {err}"
+                );
+                errln!("  note: {}", kind.takable_path());
             }
             Some(err) => {
                 errln!(

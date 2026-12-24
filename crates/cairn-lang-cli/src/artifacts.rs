@@ -436,16 +436,12 @@ pub(crate) fn check_source_is_left_alone(
         .map(|(path, _)| (staging::Kind::Artifact, path.as_path()));
     for (kind, output) in artifacts.chain([(staging::Kind::Lockfile, lock_path)]) {
         let shown = output.display();
-        let elsewhere = match kind {
-            staging::Kind::Lockfile => "give `--lock` a `.lock` path elsewhere",
-            _ => "compile with `--out` naming another directory",
-        };
+        let elsewhere = elsewhere(kind);
         let reached = match WritePath::reaching(&source, output) {
             Ok(None) => continue,
             Ok(Some(reached)) => reached,
             Err(unidentified) => {
-                let what = format!("{kind} `{shown}`");
-                report_unidentified(&what, file, &unidentified, &format!(", or {elsewhere}"));
+                report_unidentified_output(kind, output, file, &unidentified);
                 return Err(ExitCode::from(1));
             }
         };
@@ -499,7 +495,7 @@ pub(crate) fn check_scratch_is_free(
 
 /// Say that the file system cannot tell `unidentified`'s path, one `what` is written through, from
 /// the source `file`, and that the path should be readable, with `fix` after.
-pub(crate) fn report_unidentified(what: &str, file: &Path, unidentified: &Unidentified, fix: &str) {
+fn report_unidentified(what: &str, file: &Path, unidentified: &Unidentified, fix: &str) {
     errln!(
         "error: cannot tell whether {what} would be written over `{}`, the source being \
          compiled: {unidentified}",
@@ -509,6 +505,31 @@ pub(crate) fn report_unidentified(what: &str, file: &Path, unidentified: &Uniden
         "  note: check that `{}` can be read{fix}",
         unidentified.path.display()
     );
+}
+
+/// Where to have a compile write a file of `kind` in place of the path it has.
+fn elsewhere(kind: staging::Kind) -> &'static str {
+    match kind {
+        staging::Kind::Lockfile => "give `--lock` a `.lock` path elsewhere",
+        _ => "compile with `--out` naming another directory",
+    }
+}
+
+/// Say that the `kind` at `output` cannot be written, since the file system cannot tell one of its
+/// paths from the source `file`, or does not take it as a path.
+pub(crate) fn report_unidentified_output(
+    kind: staging::Kind,
+    output: &Path,
+    file: &Path,
+    unidentified: &Unidentified,
+) {
+    let what = format!("{kind} `{}`", output.display());
+    if !unidentified.is_untakable() {
+        let fix = format!(", or {}", elsewhere(kind));
+        return report_unidentified(&what, file, unidentified, &fix);
+    }
+    errln!("error: {what} cannot be written: the file system does not take {unidentified}",);
+    errln!("  note: {}", kind.takable_path());
 }
 
 /// Refuse a `--lock` that would land on a path the artifacts already own, scratch names included.

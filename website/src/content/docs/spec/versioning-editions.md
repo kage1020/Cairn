@@ -1538,7 +1538,9 @@ A path that reaches nothing, because a component is missing or is a file, does n
 One the file system cannot answer for, such as a loop of symbolic links or a file it refuses to
 open, is never taken for another file: the compile is refused with exit 1 where a path naming the
 source would be, before the source is read for a `--lock` and once it is lowered for an artifact or
-`<source>.lock`, and the refusal names the path and the file system's answer.
+`<source>.lock`, and the refusal names the path and the file system's answer. A path the file system
+does not take, as one whose name is too long, refuses the compile the same way, and the note asks
+for a shorter path.
 
 Each refusal's note gives a fix that works for the way the path names the source. A path that names
 it by name takes another name: a `.lock` path for a `--lock`, and for an artifact an `--out` naming

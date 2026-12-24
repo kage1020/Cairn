@@ -18,7 +18,7 @@ use cairn_lang_formats::write_path::WritePath;
 
 use crate::artifacts::{
     Backend, PrepareRefusal, check_lock_path_is_free, check_scratch_is_free,
-    check_source_is_left_alone, prepare_artifacts, prepare_out_dir, report_unidentified,
+    check_source_is_left_alone, prepare_artifacts, prepare_out_dir, report_unidentified_output,
     write_artifacts_and_lock,
 };
 use crate::cli::StructureFormat;
@@ -27,6 +27,7 @@ use crate::lockfile::{report_previous_target, sensitive_members};
 use crate::name_case::NameCase;
 use crate::pipeline::load_and_lower;
 use crate::report::{report_diagnostics, report_run_level};
+use crate::staging::Kind;
 
 pub(crate) fn run_compile(
     file: &Path,
@@ -52,12 +53,7 @@ pub(crate) fn run_compile(
                 return ExitCode::from(2);
             }
             Err(unidentified) => {
-                report_unidentified(
-                    &format!("lockfile `{}`", lock.display()),
-                    file,
-                    &unidentified,
-                    ", or give `--lock` a `.lock` path elsewhere",
-                );
+                report_unidentified_output(Kind::Lockfile, lock, file, &unidentified);
                 return ExitCode::from(1);
             }
         }

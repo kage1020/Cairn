@@ -185,10 +185,11 @@ The source is checked before it is written. It is compiled against the target it
 ([§12.4](#124-import-stamping-and-pitfalls)), a scope that lowers to air and structure voids alone
 refused as `cairn compile` refuses it, and compared with the file cell by cell, so `cairn compile`
 at that target builds the blocks the file holds; the note `cairn import` prints last names the
-`--edition` and `--target` that do. Two blocks compare as the target builds them: a state the target
-builds the same at any value is not compared, and on Bedrock a block compares as the canonical block
-its state map reads it as. A file whose blocks the stamped target does not declare is refused with
-the errors that compile raises, each with the line it would have written, and a note that saving the
+`--edition` and `--target` that do, and a `--lock` when the name of `<stem>.raw.crn.lock` is too
+long for the file system. Two blocks compare as the target builds them: a state the target builds
+the same at any value is not compared, and on Bedrock a block compares as the canonical block its
+state map reads it as. A file whose blocks the stamped target does not declare is refused with the
+errors that compile raises, each with the line it would have written, and a note that saving the
 file in that release renames a block an older one spelled otherwise. A cell no raw member builds as
 the file holds it refuses the import rather than writing it wrong. So does a structure whose blocks
 take more palette entries than a block array holds, counting a block that stands in water apart from
