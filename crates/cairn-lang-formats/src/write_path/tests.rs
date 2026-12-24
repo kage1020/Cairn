@@ -72,6 +72,59 @@ fn a_scratch_path_linked_to_a_file_reaches_it_through_the_link() {
     );
 }
 
+#[test]
+fn a_path_that_is_or_asks_for_a_directory_is_no_files() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let at = |path: &str| {
+        let why = NotAFile::at(&dir.path().join(path));
+        why.map(|why| why.to_string())
+    };
+    std::fs::create_dir(dir.path().join("locks")).expect("make directory");
+    std::fs::write(dir.path().join("x.lock"), "").expect("write file");
+
+    for (path, why) in [
+        ("locks", Some("is a directory")),
+        ("locks/", Some("is a directory")),
+        (".", Some("is a directory")),
+        ("locks/..", Some("is a directory")),
+        (
+            "x.lock/",
+            Some("ends in a separator as a directory's path does"),
+        ),
+        (
+            "missing/",
+            Some("ends in a separator as a directory's path does"),
+        ),
+        ("missing/.", Some("names no file")),
+        ("missing/..", Some("names no file")),
+        ("x.lock", None),
+        ("missing", None),
+        ("missing/x.", None),
+    ] {
+        assert_eq!(at(path).as_deref(), why, "{path}");
+    }
+    assert_eq!(NotAFile::at(Path::new("")), Some(NotAFile::Unnamed));
+}
+
+#[test]
+fn each_scratch_path_holding_an_entry_is_occupied() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("hut.nbt");
+    let occupied = || -> Vec<(PathBuf, bool)> {
+        occupied_scratch(&file)
+            .into_iter()
+            .map(|scratch| (scratch.path, scratch.unlookable.is_some()))
+            .collect()
+    };
+    assert_eq!(occupied(), []);
+
+    let [staged, backup] = scratch_paths(&file);
+    std::fs::create_dir(&backup).expect("make directory");
+    assert_eq!(occupied(), [(backup.clone(), false)]);
+    std::fs::write(&staged, "").expect("write file");
+    assert_eq!(occupied(), [(staged, false), (backup, false)]);
+}
+
 /// Every [`OutputExt`]: a variant added to it fails this match until it is listed here too.
 fn every_ext() -> [OutputExt; 4] {
     let every = [

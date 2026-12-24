@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
-use cairn_lang_formats::write_path::WritePath;
+use cairn_lang_formats::write_path::{NotAFile, WritePath};
 
 use crate::folders::{make_folders, remove_folders};
 use crate::report::report_diagnostics;
@@ -25,6 +25,10 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     let out = out.map_or_else(|| default_out(file), Path::to_path_buf);
     if let Err(code) = check_file_is_left_alone(file, flag, &out) {
         return code;
+    }
+    if let Some(why) = NotAFile::at(&out) {
+        report_not_a_file(file, flag, &out, why);
+        return ExitCode::from(1);
     }
     let blocked = blocked_scratch(Kind::Source, &out);
     if !blocked.is_empty() {
@@ -106,6 +110,33 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
     };
     errln!("  note: {fix}{leave_out}");
     Err(ExitCode::from(2))
+}
+
+/// Say why no source can be written at `out`, which `--out` names when `flag` is given, and which
+/// path to give instead.
+fn report_not_a_file(file: &Path, flag: Option<&Path>, out: &Path, why: NotAFile) {
+    let shown = out.display();
+    errln!("error: source `{shown}` {why}");
+    let without_separator = out.components().as_path();
+    let inside = default_out(file)
+        .file_name()
+        .map(|name| out.join(name).display().to_string());
+    let fix = match (why, inside) {
+        _ if flag.is_none() => {
+            format!("move `{shown}` aside, or give `--out` a `.crn` path elsewhere")
+        }
+        (NotAFile::TrailingSeparator, _) if without_separator.is_file() => {
+            format!(
+                "give `--out` a `.crn` path, such as `{}`",
+                without_separator.display()
+            )
+        }
+        (NotAFile::Directory | NotAFile::TrailingSeparator, Some(inside)) => {
+            format!("give `--out` a `.crn` path, such as `{inside}`")
+        }
+        _ => "give `--out` a `.crn` path".to_owned(),
+    };
+    errln!("  note: {fix}");
 }
 
 /// Say that the file system cannot tell `unidentified`'s path, one the source at `out` is written

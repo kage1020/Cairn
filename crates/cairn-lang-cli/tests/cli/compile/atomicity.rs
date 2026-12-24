@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use crate::check::parity::{all_fixtures, compile_target};
 use crate::common::{
-    Fixture, HUT, assert_stream, cairn_in, compile, compile_as, entries, examples_dir, folds_case,
-    nbt_body, snapshot, stderr_of,
+    Fixture, HUT, Run, assert_stream, cairn_in, compile, compile_as, entries, examples_dir,
+    folds_case, nbt_body, snapshot, stderr_of,
 };
 
 struct Build {
@@ -104,7 +104,7 @@ fn change_the_source(source: &Path) {
 
 /// Where a directory gets planted, and therefore which step fails or which check refuses the build.
 const OBSTRUCTIONS: &[&str] = &[
-    // Commit fails on the lockfile, after every artifact has been staged.
+    // A directory at the lockfile's path refuses the build before anything is staged.
     "lockfile",
     // Commit fails on one artifact, with others already committed.
     "artifact",
@@ -281,6 +281,88 @@ fn a_lock_in_a_missing_directory_is_refused_before_anything_is_written() {
     assert_eq!(build.scratch(), Vec::<String>::new(), "stderr={stderr}");
 }
 
+#[test]
+fn a_lock_path_that_is_no_files_is_refused_before_anything_is_written() {
+    let build = first_successful_build();
+    let before = snapshot(&build.out_dir);
+    let before_lock = fs::read(&build.lock).expect("read lockfile");
+    change_the_source(&build.source);
+    let locks = build.lock_dir().join("locks");
+    fs::create_dir(&locks).expect("make directory");
+    let name = build.lock.file_name().expect("a file name");
+    let default = build.lock.display();
+
+    for (lock, why, such) in [
+        (
+            locks.clone(),
+            "is a directory",
+            format!(", such as `{}`", locks.join(name).display()),
+        ),
+        (
+            build.lock_dir().join("x.lock/"),
+            "ends in a separator as a directory's path does",
+            format!(", such as `{}`", build.lock_dir().join("x.lock").display()),
+        ),
+        (
+            build.lock_dir().join("missing").join(".."),
+            "names no file",
+            String::new(),
+        ),
+    ] {
+        let run = Run::from(compile(
+            &build.source,
+            "java",
+            "latest",
+            &build.out_dir,
+            Some(&lock),
+        ));
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(1),
+                "",
+                format!(
+                    "error: lockfile `{}` {why}\n  note: give `--lock` a `.lock` path{such}, or \
+                     leave it out to write `{default}`\n",
+                    lock.display(),
+                )
+            ),
+        );
+        assert_eq!(snapshot(&build.out_dir), before, "{why}");
+        assert_eq!(fs::read(&build.lock).ok().as_ref(), Some(&before_lock));
+        assert_eq!(build.scratch(), Vec::<String>::new(), "{why}");
+    }
+    assert_eq!(entries(&locks), Vec::<String>::new());
+}
+
+#[test]
+fn a_directory_at_the_default_lock_is_to_be_moved_aside() {
+    let fixture = Fixture::new(THEME_ONLY);
+    fs::create_dir(fixture.lock()).expect("make directory");
+
+    let run = Run::from(compile(
+        &fixture.source(),
+        "java",
+        "latest",
+        &fixture.out(),
+        None,
+    ));
+    let lock = fixture.lock();
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error: lockfile `{0}` is a directory\n  note: move `{0}` aside, or give `--lock` \
+                 a `.lock` path elsewhere\n",
+                lock.display(),
+            )
+        ),
+    );
+    assert!(!fixture.out().exists());
+}
+
 /// A source of no struct, which builds no artifact and writes only its lockfile.
 const THEME_ONLY: &str = "theme t:\n  slot w -> @stone\n";
 
@@ -376,30 +458,36 @@ fn a_lock_in_the_out_directory_the_compile_makes_is_written_there() {
     assert!(written.starts_with("lock_schema_version: "), "{written}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
-fn a_compile_that_fails_after_staging_removes_the_directories_it_made_for_out() {
+fn a_compile_that_fails_after_staging_an_artifact_removes_the_directories_it_made_for_out() {
     let tmp = TempDir::new().expect("tempdir");
     fs::write(tmp.path().join("hut.crn"), HUT).expect("write source");
-    // The lockfile is committed last, after the artifact, and cannot replace a directory.
-    fs::create_dir(tmp.path().join("hut.crn.lock")).expect("plant the obstruction");
 
+    // The lockfile is staged last, and no file can be made in `/proc`, not even by root.
     let run = cairn_in(
         tmp.path(),
-        &["compile", "hut.crn", "--edition", "java", "--out", "a/b"],
+        &[
+            "compile",
+            "hut.crn",
+            "--edition",
+            "java",
+            "--out",
+            "a/b",
+            "--lock",
+            "/proc/hut.lock",
+        ],
     );
 
     assert_eq!(run.code, Some(1), "stderr={}", run.stderr);
     assert!(
-        run.stderr
-            .contains("error: writing lockfile `hut.crn.lock`: "),
-        "the commit fails: {}",
+        run.stderr.starts_with(
+            "error: creating scratch file `/proc/hut.lock.tmp` for lockfile `/proc/hut.lock`: "
+        ),
+        "staging the lockfile fails: {}",
         run.stderr,
     );
-    assert_eq!(entries(tmp.path()), ["hut.crn", "hut.crn.lock"]);
-    assert_eq!(
-        entries(&tmp.path().join("hut.crn.lock")),
-        Vec::<String>::new()
-    );
+    assert_eq!(entries(tmp.path()), ["hut.crn"]);
 }
 
 #[test]
@@ -409,16 +497,13 @@ fn a_failed_first_build_leaves_nothing_at_all() {
     fs::copy(examples_dir().join("village.crn"), &source).expect("copy example");
     let out_dir = tmp.path().join("out");
     fs::create_dir_all(&out_dir).expect("create out dir");
-    let lock = tmp.path().join("village.crn.lock");
-    fs::create_dir_all(&lock).expect("plant the obstruction");
+    // The commit fails here, with `home1.nbt` already in place.
+    fs::create_dir(out_dir.join("home2.nbt")).expect("plant the obstruction");
 
-    let run = compile(&source, "java", "latest", &out_dir, Some(&lock));
+    let run = compile(&source, "java", "latest", &out_dir, None);
     assert_eq!(run.status.code(), Some(1), "{}", stderr_of(&run));
-    assert!(
-        snapshot(&out_dir).is_empty(),
-        "a build that never completed must not leave artifacts: {:?}",
-        snapshot(&out_dir).keys().collect::<Vec<_>>(),
-    );
+    assert_eq!(entries(&out_dir), ["home2.nbt"]);
+    assert_eq!(entries(tmp.path()), ["out", "village.crn"]);
 }
 
 #[test]

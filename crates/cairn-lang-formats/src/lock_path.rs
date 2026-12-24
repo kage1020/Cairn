@@ -5,7 +5,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::file_identity::{NamedFile, Unidentified};
-use crate::write_path::{Reached, WritePath};
+use crate::write_path::{
+    NotAFile, OccupiedScratch, Reached, WritePath, nearest_entry, occupied_scratch,
+};
 
 /// `<source>.lock`, keeping `.crn` so no two sources share a lock.
 #[must_use]
@@ -63,6 +65,60 @@ pub fn default_lock_refusal(source: &Path) -> Result<Option<WritePath>, Unidenti
     // Every path `<source>.lock` is written through is named apart from the source, so only a
     // link makes one of them the source.
     Ok(reaching_source(source, &default_lock_path(source))?.map(|reached| reached.path))
+}
+
+/// What stands in the way of writing a lock at a path [`lock_path_refusal`] allows.
+#[derive(Debug)]
+pub enum LockObstacle {
+    /// The path cannot be a file's.
+    NotAFile(NotAFile),
+    /// The directory the lock is written into does not exist.
+    MissingDir,
+    /// This entry is where the directory the lock is written into, or one above it, should be.
+    NotADir(PathBuf),
+    /// These scratch paths, one or both, are taken or cannot be looked at.
+    Scratch(Vec<OccupiedScratch>),
+}
+
+impl LockObstacle {
+    /// What stands in the way of a lock at `lock`, or `None` when `cairn compile` can write one.
+    #[must_use]
+    pub fn at(lock: &Path) -> Option<Self> {
+        if let Some(why) = NotAFile::at(lock) {
+            return Some(Self::NotAFile(why));
+        }
+        let dir = lock_dir(lock);
+        if !dir.is_dir() {
+            return Some(match nearest_entry(dir) {
+                Some(entry) if !entry.is_dir() => Self::NotADir(entry.to_path_buf()),
+                _ => Self::MissingDir,
+            });
+        }
+        let taken = occupied_scratch(lock);
+        (!taken.is_empty()).then_some(Self::Scratch(taken))
+    }
+}
+
+/// Whether `cairn compile` without `--lock` writes `<source>.lock`, so a note may offer leaving
+/// the flag out.
+#[must_use]
+pub fn default_lock_is_writable(source: &Path) -> bool {
+    matches!(default_lock_refusal(source), Ok(None))
+        && LockObstacle::at(&default_lock_path(source)).is_none()
+}
+
+/// The `.lock` path to give for `source` in place of `lock`, which [`NotAFile`] says is no
+/// file's: one inside a directory, or the file a separator follows. `None` when neither is known.
+#[must_use]
+pub fn lock_path_for_directory(source: &Path, lock: &Path) -> Option<PathBuf> {
+    if lock.is_dir() {
+        return default_lock_path(source)
+            .file_name()
+            .map(|name| lock.join(name));
+    }
+    let file = lock.components().as_path();
+    (NotAFile::at(file).is_none() && file.extension() == Some(OsStr::new("lock")))
+        .then(|| file.to_path_buf())
 }
 
 /// The `.lock` path to give in place of a `--lock` refused as [`LockPathRefusal::SourceName`].

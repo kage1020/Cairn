@@ -6,8 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use cairn_lang_formats::file_identity::is_absent;
-use cairn_lang_formats::write_path::{Scratch, scratch_paths};
+use cairn_lang_formats::write_path::{OccupiedScratch, Scratch, occupied_scratch};
 
 /// What a staged file is going to become, so a failure can name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,9 +152,7 @@ enum Occupant {
 pub struct ScratchBlocked {
     kind: Kind,
     final_path: PathBuf,
-    scratch: PathBuf,
-    /// Why the path could not be looked at, or `None` for an entry there.
-    unlookable: Option<io::Error>,
+    occupied: OccupiedScratch,
 }
 
 impl ScratchBlocked {
@@ -164,10 +161,9 @@ impl ScratchBlocked {
         let Self {
             kind,
             final_path,
-            scratch,
-            unlookable,
+            occupied: OccupiedScratch { path, unlookable },
         } = self;
-        let (shown, at) = (final_path.display(), scratch.display());
+        let (shown, at) = (final_path.display(), path.display());
         match unlookable {
             None => {
                 errln!("error: {kind} `{shown}` is written through `{at}`, which already exists");
@@ -189,25 +185,14 @@ impl ScratchBlocked {
     }
 }
 
-/// Each scratch path beside `final_path` that holds an entry, a symbolic link included, or that
-/// the file system cannot look at.
+/// Each scratch path beside `final_path` that a write cannot go through.
 pub fn blocked_scratch(kind: Kind, final_path: &Path) -> Vec<ScratchBlocked> {
-    scratch_paths(final_path)
+    occupied_scratch(final_path)
         .into_iter()
-        .filter_map(|scratch| {
-            let unlookable = match fs::symlink_metadata(&scratch) {
-                // Under a file where a directory should be, a later check or the write reports
-                // the real fault.
-                Err(err) if is_absent(&err) => return None,
-                Ok(_) => None,
-                Err(err) => Some(err),
-            };
-            Some(ScratchBlocked {
-                kind,
-                final_path: final_path.to_path_buf(),
-                scratch,
-                unlookable,
-            })
+        .map(|occupied| ScratchBlocked {
+            kind,
+            final_path: final_path.to_path_buf(),
+            occupied,
         })
         .collect()
 }

@@ -395,32 +395,23 @@ fn a_lockfile_that_does_not_parse_is_reported_rather_than_discarded() {
 }
 
 #[test]
-fn a_lock_path_that_cannot_be_read_is_reported_without_a_promise_to_replace_it() {
+fn a_lock_that_is_not_utf_8_is_reported_without_a_promise_to_replace_it() {
     let (_tmp_src, src) = example_in_tempdir("cottage.crn");
     let out_dir = TempDir::new().expect("out");
     let lock = out_dir.path().join("cottage.lock");
-    fs::create_dir(&lock).expect("a directory at the lock path");
+    fs::write(&lock, [0xff]).expect("write lock");
 
     let run = Run::from(compile(&src, "java", "1.21.4", out_dir.path(), Some(&lock)));
-    assert_eq!(run.code, Some(1), "stderr={}", run.stderr);
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    let [warning, error] = lines.as_slice() else {
-        panic!(
-            "a warning and the write's error expected, got: {}",
-            run.stderr
-        );
-    };
     assert_eq!(
-        *warning,
-        format!(
-            "warning: {}: the existing lockfile could not be read (lockfile I/O: a directory, not \
-             a file), so its target is not compared with this build's",
-            lock.display(),
+        (run.code, run.stderr),
+        (
+            Some(0),
+            format!(
+                "warning: {}: the existing lockfile could not be read (lockfile I/O: stream did \
+                 not contain valid UTF-8), so its target is not compared with this build's\n",
+                lock.display(),
+            )
         ),
-    );
-    assert!(
-        error.starts_with(&format!("error: writing lockfile `{}`: ", lock.display())),
-        "the write fails with the platform's own words: {error}",
     );
 }
 

@@ -15,7 +15,7 @@ use cairn_lang_formats::world::{
     StructureFileError, StructureId, StructureIdError, WorldVersion, read_level_dat,
     read_structure_data_version, recompile_target, worlds_in,
 };
-use cairn_lang_formats::write_path::scratch_paths;
+use cairn_lang_formats::write_path::{ends_in_separator, scratch_paths};
 
 use crate::cli::InstallArgs;
 use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_folders};
@@ -189,13 +189,8 @@ fn check_structure(
 
 /// How to name a structure file in place of `path`, which could not be read.
 fn unreadable_fix(path: &Path) -> String {
-    let ends_in_separator = path
-        .as_os_str()
-        .as_encoded_bytes()
-        .last()
-        .is_some_and(|&byte| std::path::is_separator(char::from(byte)));
     let file = path.components().as_path();
-    if ends_in_separator && file.is_file() {
+    if ends_in_separator(path) && file.is_file() {
         format!(
             "name it {}: a path ending in a separator asks for a directory",
             path_span(file)

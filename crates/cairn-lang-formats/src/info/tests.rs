@@ -8,6 +8,7 @@ use cairn_lang_core::{CAIRN_VERSION, Edition, UnknownEdition};
 use serde_json::json;
 
 use super::*;
+use crate::write_path::scratch_paths;
 
 /// A source two editions lower apart: Bedrock's theme variant leaves a slot unbound.
 const EDITION_SPECIFIC: &str = "@cairn 2026.06\n\n\
@@ -134,10 +135,14 @@ fn a_report_carries_the_lock_it_read_and_sends_the_note_explaining_it() {
     );
     assert_eq!(
         sent,
-        [format!(
-            "note: no lockfile at {LOCK}, so no target is verified; no/such/dir is not a \
-             directory, so `cairn compile --lock {LOCK}` cannot write one there"
-        )],
+        [
+            format!("note: no lockfile at {LOCK}, so no target is verified"),
+            format!(
+                "note: `cairn compile` refuses `--lock {LOCK}`, whose directory no/such/dir does \
+                 not exist; create no/such/dir, or give `--lock` a path in a directory that \
+                 exists, or leave it out to read probe.crn.lock"
+            ),
+        ],
     );
 }
 
@@ -327,6 +332,81 @@ fn a_lock_flag_whose_scratch_file_is_the_source_gives_the_fix_rather_than_a_comp
                 "note: `cairn compile` refuses `--lock {lock}`, whose scratch file {file} names \
                  {file}, the source; give `--lock` a `.lock` path, or leave it out to read \
                  {file}.lock"
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_taken_scratch_path_names_the_entry_to_move_aside_rather_than_a_compile() {
+    let (dir, file) = hut_on_disk();
+    let lock = dir.path().join("hut.crn.lock");
+    let [staged, backup] = scratch_paths(&lock);
+    std::fs::write(&staged, "").expect("write scratch");
+    std::fs::write(&backup, "").expect("write scratch");
+    let missing = format!(
+        "note: no lockfile at {}, so no target is verified",
+        lock.display()
+    );
+    let refused = |asked: &str, scratch: &Path| {
+        format!(
+            "note: `cairn compile` refuses {asked}, whose scratch path {0} already holds an \
+             entry; move {0} aside",
+            scratch.display(),
+        )
+    };
+
+    for (flag, asked) in [
+        (None, format!("to write {}", lock.display())),
+        (Some(lock.as_path()), format!("`--lock {}`", lock.display())),
+    ] {
+        assert_eq!(
+            run_on_disk(&file, flag).1,
+            [
+                missing.clone(),
+                refused(&asked, &staged),
+                refused(&asked, &backup),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_lock_flag_naming_a_directory_gives_a_file_in_it_rather_than_a_compile() {
+    let (dir, file) = hut_on_disk();
+    let locks = dir.path().join("locks");
+    std::fs::create_dir(&locks).expect("make directory");
+    let unread = |path: &Path| {
+        format!(
+            "note: {}: the lockfile could not be read (lockfile I/O: a directory, not a file)",
+            path.display(),
+        )
+    };
+
+    assert_eq!(
+        run_at(&file, &locks).1,
+        [
+            unread(&locks),
+            format!(
+                "note: `cairn compile` refuses `--lock {}`, which is a directory; give `--lock` a \
+                 `.lock` path, such as {}, or leave it out to read {}.lock",
+                locks.display(),
+                locks.join("hut.crn.lock").display(),
+                file.display(),
+            ),
+        ],
+    );
+
+    let default = dir.path().join("hut.crn.lock");
+    std::fs::create_dir(&default).expect("make directory");
+    assert_eq!(
+        run_on_disk(&file, None).1,
+        [
+            unread(&default),
+            format!(
+                "note: `cairn compile` refuses to write {0}, which is a directory; move {0} \
+                 aside, or give `--lock` a `.lock` path elsewhere",
+                default.display(),
             ),
         ],
     );
