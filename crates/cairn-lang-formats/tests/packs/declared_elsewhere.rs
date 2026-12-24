@@ -2,18 +2,25 @@
 //! on either side (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{DeclaredElsewhere, TargetRegistry};
+use cairn_lang_core::block_array::TargetRegistry;
 use cairn_lang_formats::registry::builtin_pack;
 
-fn around(edition: Edition, version: &str, id: &str) -> Option<DeclaredElsewhere> {
-    builtin_pack(edition)
+/// The edition of an answer, its last version before the target and its first after it.
+type Nearest = (Edition, Option<String>, Option<String>);
+
+fn around(edition: Edition, version: &str, id: &str) -> Option<Nearest> {
+    let elsewhere = builtin_pack(edition)
         .view(Some(version))
-        .declared_elsewhere(&format!("minecraft:{id}"))
+        .declared_elsewhere(&format!("minecraft:{id}"))?;
+    Some((
+        elsewhere.edition(),
+        elsewhere.until().map(str::to_owned),
+        elsewhere.since().map(str::to_owned),
+    ))
 }
 
-fn declared(edition: Edition, until: Option<&str>, since: Option<&str>) -> DeclaredElsewhere {
-    DeclaredElsewhere::new(edition, until.map(str::to_owned), since.map(str::to_owned))
-        .expect("a version on one side at least")
+fn declared(edition: Edition, until: Option<&str>, since: Option<&str>) -> Nearest {
+    (edition, until.map(str::to_owned), since.map(str::to_owned))
 }
 
 #[test]

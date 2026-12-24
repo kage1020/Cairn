@@ -15,6 +15,7 @@ mod material;
 mod openings;
 mod ports;
 mod roof;
+mod stamped;
 mod walkway;
 mod wall_column;
 mod wire;
@@ -41,6 +42,7 @@ pub use material::{
     bound_canonical_tokens, resolve_block_state,
 };
 pub use roof::is_stair;
+pub use stamped::StampedFile;
 pub use wire::{Wire, spread_wires, wire_toward};
 // `port_world_position` stays private: it needs the wall column the body was lowered against.
 

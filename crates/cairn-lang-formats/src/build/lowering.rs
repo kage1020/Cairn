@@ -1,7 +1,9 @@
 //! A source lowered for a build: against a pinned target's id table, or with no target for the
 //! findings `cairn check` reports without one.
 
-use cairn_lang_core::block_array::{BlockArrayIr, findings_without_target, lower_to_block_array};
+use cairn_lang_core::block_array::{
+    BlockArrayIr, StampedFile, findings_without_target, lower_to_block_array,
+};
 use cairn_lang_core::intent::IntentModule;
 use cairn_lang_core::resolve::{VersionFloor, declared_version_floors, resolve};
 use cairn_lang_core::{Diagnostic, Edition, Module, Resolution, Severity, lower};
@@ -93,6 +95,17 @@ pub fn gate_for_target<'a>(
     target: Option<&'a ResolvedTarget>,
     set_target: &dyn Fn(&str) -> String,
 ) -> Gated<'a> {
+    gate_pinned(module, edition, target, None, set_target)
+}
+
+/// [`gate_for_target`], with `stamped` the structure file whose stamp is `target`.
+fn gate_pinned<'a>(
+    module: &Module,
+    edition: Edition,
+    target: Option<&'a ResolvedTarget>,
+    stamped: Option<StampedFile>,
+    set_target: &dyn Fn(&str) -> String,
+) -> Gated<'a> {
     let floors = declared_version_floors(module, edition);
     let refusal = target.and_then(|target| {
         let other_floors = declared_version_floors(module, edition.other());
@@ -104,7 +117,10 @@ pub fn gate_for_target<'a>(
         .map(ResolvedTarget::mc_version);
     let ir = lower(module);
     let resolution = resolve(&ir, Some(edition));
-    let registry = builtin_view(edition, mc_version);
+    let mut registry = builtin_view(edition, mc_version);
+    if let Some(file) = stamped {
+        registry = registry.stamped_by(file);
+    }
     let mut block_ir = lower_to_block_array(&ir, &resolution, Some(&registry));
     // `check`'s gate, so a build never certifies a source `check` rejects.
     block_ir.diagnostics = build_diagnostics(
@@ -154,6 +170,23 @@ pub fn lower_for_target(
     edition: Edition,
     target: Result<ResolvedTarget, UnsupportedTarget>,
 ) -> Lowered {
+    lower_pinned(module, edition, target, None)
+}
+
+/// [`lower_for_target`] at the stamp of `file`, whose findings' fixes save the file again where
+/// a build at another target would clear them.
+#[must_use]
+pub(crate) fn lower_at_stamp(module: &Module, file: StampedFile) -> Lowered {
+    let target = resolve_target(file.edition, &file.mc_version);
+    lower_pinned(module, file.edition, target, Some(file))
+}
+
+fn lower_pinned(
+    module: &Module,
+    edition: Edition,
+    target: Result<ResolvedTarget, UnsupportedTarget>,
+    stamped: Option<StampedFile>,
+) -> Lowered {
     let Gated {
         ir,
         resolution,
@@ -161,7 +194,7 @@ pub fn lower_for_target(
         registry,
         mut block_ir,
         floor_refusal: refusal,
-    } = gate_for_target(module, edition, target.as_ref().ok(), &|version| {
+    } = gate_pinned(module, edition, target.as_ref().ok(), stamped, &|version| {
         format!("--target {version}")
     });
     let mc_version = registry.mc_version();

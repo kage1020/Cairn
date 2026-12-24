@@ -6,7 +6,7 @@ use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
 use cairn_lang_formats::bedrock_structure::{ReadByIdAlone, frames_as_blocks};
 use cairn_lang_formats::build::artifact::prepare_artifact;
-use cairn_lang_formats::build::finding::render_findings;
+use cairn_lang_formats::build::finding::{Found, render_findings};
 use cairn_lang_formats::build::run_level::{RunLevelKind, RunLevelMessage};
 use cairn_lang_formats::data_version::resolve_target;
 use cairn_lang_formats::diff_blocks::{DiffBlocksRefusal, DiffBlocksRun, diff_blocks};
@@ -1191,6 +1191,57 @@ fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_th
             "  fix: lower this floor to 1.21.60 or below",
             "  note: `cairn diff-blocks` builds the source at the stamp of `s.mcstructure`, \
              bedrock 1.21.60, so its floors must admit that target",
+        ],
+    );
+}
+
+/// The notes of the one finding that refuses `source` at the stamp of `structure`.
+fn refused_with(source: &str, structure: &DecodedStructure) -> Vec<String> {
+    let run = diff_blocks(source, structure);
+    assert!(matches!(
+        run.outcome,
+        Err(DiffBlocksRefusal::Findings { .. })
+    ));
+    let [Found::Core(finding)] = run.findings.as_slice() else {
+        panic!("one finding: {:?}", run.findings);
+    };
+    finding
+        .notes
+        .iter()
+        .map(|note| note.message.clone())
+        .collect()
+}
+
+#[test]
+fn a_block_the_stamp_lacks_is_offered_a_resave_whose_every_stamp_writes_it() {
+    let raw = |id: &str| format!("struct s size=1x1\n  raw_block mat=minecraft:{id} at=0,0,0\n");
+    assert_eq!(
+        refused_with(
+            &raw("pale_oak_planks"),
+            &written(STONE, Edition::Java, "1.20.4")
+        ),
+        [
+            "the first target that writes `minecraft:pale_oak_planks` is java 1.21.4, and the \
+             source is built at the stamp of `s.nbt`, java 1.20.4: pick a block java 1.20.4 has, \
+             or save `s.nbt` at java 1.21.4"
+        ],
+    );
+    // 1.21.60 and 1.26.60 save one block version, and both write the first block.
+    let bedrock = written(STONE, Edition::Bedrock, "1.21.40");
+    assert_eq!(
+        refused_with(&raw("pale_oak_planks"), &bedrock),
+        [
+            "the first target that writes `minecraft:pale_oak_planks` is bedrock 1.21.60, and \
+             the source is built at the stamp of `s.mcstructure`, bedrock 1.21.40: pick a block \
+             bedrock 1.21.40 has, or save `s.mcstructure` at bedrock 1.21.60"
+        ],
+    );
+    assert_eq!(
+        refused_with(&raw("bush"), &bedrock),
+        [
+            "the first target that writes `minecraft:bush` is bedrock 1.26.60, and the source is \
+             built at the stamp of `s.mcstructure`, bedrock 1.21.40: pick a block bedrock \
+             1.21.40 has"
         ],
     );
 }

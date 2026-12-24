@@ -11,7 +11,7 @@ use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
     Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
-    StateDomain, Support, TargetRegistry, UnmappedState,
+    StampedFile, StateDomain, Support, TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -164,6 +164,8 @@ pub struct PackView<'a> {
     absent: &'a AbsentIndex,
     meanings: &'a MeaningIndex,
     mc_version: Option<&'a str>,
+    /// The structure file whose stamp pins [`Self::mc_version`].
+    stamped: Option<StampedFile>,
     /// The pinned version's sorted ids; `None` unpinned or without a `blocks` component.
     ids: Option<&'a [String]>,
     /// The pinned version's state map; `None` unpinned or without a `states` component.
@@ -268,13 +270,19 @@ impl TargetRegistry for PackView<'_> {
                         !matches!(map.resolve(&bare), Err(StateRefusal::Unmapped { .. }))
                     })
         };
-        let until = self.targetable[..at].iter().rev().find(writes);
-        let since = self.targetable[at + 1..].iter().find(writes);
-        DeclaredElsewhere::new(
+        let writing = |versions: &[&str]| -> Vec<String> {
+            let written = versions.iter().filter(writes);
+            written.map(|version| (*version).to_owned()).collect()
+        };
+        DeclaredElsewhere::among(
             self.edition,
-            until.map(|version| (*version).to_owned()),
-            since.map(|version| (*version).to_owned()),
+            writing(&self.targetable[..at]),
+            writing(&self.targetable[at + 1..]),
         )
+    }
+
+    fn stamped_file(&self) -> Option<&StampedFile> {
+        self.stamped.as_ref()
     }
 
     fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
@@ -700,6 +708,15 @@ impl<'a> PackView<'a> {
     pub fn with_constraints(self, catalog: &'a ConstraintIndex) -> Self {
         Self {
             constraints: Some(catalog),
+            ..self
+        }
+    }
+
+    /// This view, pinned by the stamp of `file`, whose findings' fixes save the file again.
+    #[must_use]
+    pub(crate) fn stamped_by(self, file: StampedFile) -> Self {
+        Self {
+            stamped: Some(file),
             ..self
         }
     }
@@ -1820,6 +1837,7 @@ impl RegistryPack {
             absent: &self.absent,
             meanings: &self.meanings,
             mc_version,
+            stamped: None,
             ids,
             states: mc_version.and_then(|version| self.states.as_ref()?.at(version)),
             state_maps: self.states.as_ref(),

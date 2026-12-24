@@ -14,6 +14,7 @@ use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
 use super::joins::{Face, Joins};
+use super::stamped::StampedFile;
 
 /// A block state the pinned target's state map has no form for, as
 /// [`TargetRegistry::unmapped_state`] reports it.
@@ -96,6 +97,12 @@ pub trait TargetRegistry {
     /// (`spec/versioning-editions` "Java / Bedrock portability").
     fn unmapped_state(&self, state: &BlockState) -> Option<UnmappedState> {
         let _ = state;
+        None
+    }
+
+    /// The structure file whose stamp pins the target, which a fix naming another target saves
+    /// again; `None` when `--target` pins it.
+    fn stamped_file(&self) -> Option<&StampedFile> {
         None
     }
 
@@ -669,18 +676,19 @@ pub struct AbsentConcept {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredElsewhere {
     edition: Edition,
-    sides: Sides,
+    before: Vec<String>,
+    after: Vec<String>,
 }
 
 /// Which sides of the target a version writing the id lies on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Sides {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sides<'a> {
     /// Only before it: the last version that does.
-    Until(String),
+    Until(&'a str),
     /// Only after it: the first version that does.
-    Since(String),
+    Since(&'a str),
     /// Both: the last before and the first after.
-    Both { until: String, since: String },
+    Both { until: &'a str, since: &'a str },
 }
 
 impl DeclaredElsewhere {
@@ -688,13 +696,22 @@ impl DeclaredElsewhere {
     /// after it, write; `None` when neither does.
     #[must_use]
     pub fn new(edition: Edition, until: Option<String>, since: Option<String>) -> Option<Self> {
-        let sides = match (until, since) {
-            (Some(until), Some(since)) => Sides::Both { until, since },
-            (Some(until), None) => Sides::Until(until),
-            (None, Some(since)) => Sides::Since(since),
-            (None, None) => return None,
-        };
-        Some(Self { edition, sides })
+        Self::among(
+            edition,
+            until.into_iter().collect(),
+            since.into_iter().collect(),
+        )
+    }
+
+    /// The answer for an id each version of `before` the target and of `after` it writes, both
+    /// oldest first; `None` when both are empty.
+    #[must_use]
+    pub fn among(edition: Edition, before: Vec<String>, after: Vec<String>) -> Option<Self> {
+        (!before.is_empty() || !after.is_empty()).then_some(Self {
+            edition,
+            before,
+            after,
+        })
     }
 
     /// The pinned target's edition.
@@ -706,23 +723,26 @@ impl DeclaredElsewhere {
     /// The last version before the target that writes the id.
     #[must_use]
     pub fn until(&self) -> Option<&str> {
-        match &self.sides {
-            Sides::Until(until) | Sides::Both { until, .. } => Some(until),
-            Sides::Since(_) => None,
-        }
+        self.before.last().map(String::as_str)
     }
 
     /// The first version after the target that writes the id.
     #[must_use]
     pub fn since(&self) -> Option<&str> {
-        match &self.sides {
-            Sides::Since(since) | Sides::Both { since, .. } => Some(since),
-            Sides::Until(_) => None,
+        self.after.first().map(String::as_str)
+    }
+
+    pub(crate) fn sides(&self) -> Sides<'_> {
+        match (self.until(), self.since()) {
+            (Some(until), Some(since)) => Sides::Both { until, since },
+            (Some(until), None) => Sides::Until(until),
+            (None, since) => Sides::Since(since.expect("some version writes the id")),
         }
     }
 
-    pub(crate) fn sides(&self) -> &Sides {
-        &self.sides
+    /// Every version that writes the id, oldest first.
+    pub(crate) fn versions(&self) -> Vec<String> {
+        self.before.iter().chain(&self.after).cloned().collect()
     }
 }
 
