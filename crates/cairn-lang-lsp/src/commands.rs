@@ -1,6 +1,6 @@
 //! The `workspace/executeCommand` commands, run over the documents the editor holds open.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cairn_lang_core::check::LineStarts;
 use cairn_lang_formats::build::finding::Found;
@@ -61,41 +61,90 @@ struct DiffBlocksArguments {
     structure: lsp_types::Uri,
 }
 
-/// Runs the command `params` names over the documents `store` holds, returning its result.
-///
-/// # Errors
-///
-/// A [`CommandRefused`] for params that are not `ExecuteCommandParams`, a command this server
-/// does not run, or arguments the command refuses.
-pub fn execute_command(
-    store: &DocumentStore,
-    params: serde_json::Value,
-) -> Result<serde_json::Value, CommandRefused> {
-    let params: lsp_types::ExecuteCommandParams =
-        serde_json::from_value(params).map_err(|err| {
-            CommandRefused::invalid_params(format!(
-                "malformed `workspace/executeCommand` params: {err}"
-            ))
-        })?;
-    match params.command.as_str() {
-        INFO => run_info(store, params.arguments),
-        DIFF_BLOCKS => run_diff_blocks(store, params.arguments),
-        other => Err(CommandRefused::invalid_params(format!(
-            "unknown command `{other}`; this server runs {}",
-            COMMANDS
-                .iter()
-                .map(|command| format!("`{command}`"))
-                .collect::<Vec<_>>()
-                .join(", "),
-        ))),
+/// A command ready to run, with the text its document held when the request came.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    /// [`INFO`] on the document at `uri`, the file `file`.
+    Info {
+        /// The document's URI.
+        uri: lsp_types::Uri,
+        /// The path `uri` names.
+        file: PathBuf,
+        /// The document's text.
+        source: String,
+        /// The editions to report on.
+        editions: RequestedEditions,
+    },
+    /// [`DIFF_BLOCKS`] on the document at `uri` and a structure file.
+    DiffBlocks {
+        /// The document's URI.
+        uri: lsp_types::Uri,
+        /// The document's text.
+        source: String,
+        /// The structure file's path.
+        structure: PathBuf,
+    },
+}
+
+impl Command {
+    /// The command `params` names, over a document `store` holds.
+    ///
+    /// # Errors
+    ///
+    /// A [`CommandRefused`] for params that are not `ExecuteCommandParams`, a command this server
+    /// does not run, or arguments the command refuses.
+    pub fn from_params(
+        store: &DocumentStore,
+        params: serde_json::Value,
+    ) -> Result<Self, CommandRefused> {
+        let params: lsp_types::ExecuteCommandParams =
+            serde_json::from_value(params).map_err(|err| {
+                CommandRefused::invalid_params(format!(
+                    "malformed `workspace/executeCommand` params: {err}"
+                ))
+            })?;
+        match params.command.as_str() {
+            INFO => info_command(store, params.arguments),
+            DIFF_BLOCKS => diff_blocks_command(store, params.arguments),
+            other => Err(CommandRefused::invalid_params(format!(
+                "unknown command `{other}`; this server runs {}",
+                COMMANDS
+                    .iter()
+                    .map(|command| format!("`{command}`"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ))),
+        }
+    }
+
+    /// Runs the command, returning its result.
+    ///
+    /// # Errors
+    ///
+    /// A [`CommandRefused`] for a structure file that does not decode, or a run with no document
+    /// to answer with.
+    pub fn run(&self) -> Result<serde_json::Value, CommandRefused> {
+        match self {
+            Self::Info {
+                uri,
+                file,
+                source,
+                editions,
+            } => run_info(uri, file, source, editions),
+            Self::DiffBlocks {
+                uri,
+                source,
+                structure,
+            } => run_diff_blocks(uri, source, structure),
+        }
     }
 }
 
-/// `cairn.info` over the open document its argument names.
-fn run_info(
+/// The `cairn.info` `arguments` ask for, on a document `store` holds.
+fn info_command(
     store: &DocumentStore,
     arguments: Vec<serde_json::Value>,
-) -> Result<serde_json::Value, CommandRefused> {
+) -> Result<Command, CommandRefused> {
     let usage = "takes one argument, `{ \"uri\": <document>, \"editions\"?: [...] }`";
     let [argument] = <[serde_json::Value; 1]>::try_from(arguments).map_err(|arguments| {
         CommandRefused::invalid_params(format!("`{INFO}` {usage}, and got {}", arguments.len()))
@@ -115,10 +164,25 @@ fn run_info(
             uri.as_str(),
         ))
     })?;
+    Ok(Command::Info {
+        source: source.to_owned(),
+        uri,
+        file,
+        editions,
+    })
+}
+
+/// `cairn.info` on `source`, the text of the document at `uri`, which `file` is.
+fn run_info(
+    uri: &lsp_types::Uri,
+    file: &Path,
+    source: &str,
+    editions: &RequestedEditions,
+) -> Result<serde_json::Value, CommandRefused> {
     let request = InfoRequest {
-        file: &file,
+        file,
         source,
-        editions: &editions,
+        editions,
         lock: None,
         format: ReportFormat::Json,
     };
@@ -140,11 +204,11 @@ fn run_info(
     document.map_err(|err| unserialisable(INFO, &err))
 }
 
-/// `cairn.diffBlocks` over the open document and the structure file its argument names.
-fn run_diff_blocks(
+/// The `cairn.diffBlocks` `arguments` ask for, on a document `store` holds.
+fn diff_blocks_command(
     store: &DocumentStore,
     arguments: Vec<serde_json::Value>,
-) -> Result<serde_json::Value, CommandRefused> {
+) -> Result<Command, CommandRefused> {
     let usage = "takes one argument, `{ \"uri\": <document>, \"structure\": <file> }`";
     let [argument] = <[serde_json::Value; 1]>::try_from(arguments).map_err(|arguments| {
         CommandRefused::invalid_params(format!(
@@ -155,14 +219,27 @@ fn run_diff_blocks(
     let DiffBlocksArguments { uri, structure } = serde_json::from_value(argument)
         .map_err(|err| CommandRefused::invalid_params(format!("`{DIFF_BLOCKS}` {usage}: {err}")))?;
     let source = open_document(store, DIFF_BLOCKS, &uri)?;
-    let path = file_path(&structure).ok_or_else(|| {
+    let structure = file_path(&structure).ok_or_else(|| {
         CommandRefused::invalid_params(format!(
             "`{DIFF_BLOCKS}` reads the structure file from disk, so `structure` needs a local \
              `file:` URI, and got {}",
             structure.as_str(),
         ))
     })?;
-    let decoded = decode_structure_file(&path).map_err(|err| {
+    Ok(Command::DiffBlocks {
+        source: source.to_owned(),
+        uri,
+        structure,
+    })
+}
+
+/// `cairn.diffBlocks` on `source`, the text of the document at `uri`, and the file `structure`.
+fn run_diff_blocks(
+    uri: &lsp_types::Uri,
+    source: &str,
+    structure: &Path,
+) -> Result<serde_json::Value, CommandRefused> {
+    let decoded = decode_structure_file(structure).map_err(|err| {
         CommandRefused::invalid_params(format!("`{DIFF_BLOCKS}` `structure`: {err}"))
     })?;
     let run = diff_blocks(source, &decoded);
@@ -170,7 +247,7 @@ fn run_diff_blocks(
         Ok(_) | Err(DiffBlocksRefusal::Findings { .. }) => {}
         // No finding to put in the document, and no exit code to say the run was refused.
         Err(refusal) => {
-            let file = file_path(&uri).map_or_else(
+            let file = file_path(uri).map_or_else(
                 || uri.as_str().to_owned(),
                 |file| file.display().to_string(),
             );
