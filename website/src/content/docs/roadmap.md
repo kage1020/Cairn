@@ -107,9 +107,9 @@ The release strategy itself is automated:
    `vYYYY.M.*` tag yet → next is `YYYY.M.0`, otherwise the next in-month patch. The job writes it
    into the workspace `Cargo.toml`, unless a maintainer running it by hand gives the version.
 3. **release-plz** writes the changelog section from the commits and opens the release PR against
-   `main`. The job then brings the tree-sitter and VS Code manifests to the same version and the
-   specification's title to its minor, regenerates the parser, and folds the `changelog.d/`
-   fragments into `CHANGELOG.md`.
+   `main`. The job then brings the tree-sitter and VS Code manifests and the READMEs' `cairn info`
+   sample to the same version and the specification's title to its minor, regenerates the parser,
+   and folds the `changelog.d/` fragments into `CHANGELOG.md`.
 4. **Human review** merges the release PR into `main`, for a patch as for a minor.
 5. **Publish** runs on that merge: `cargo publish` every crate except `xtask` and `eval` to
    crates.io and tag `vYYYY.M.N`; build binaries for Linux, macOS, and Windows on `x86_64` and

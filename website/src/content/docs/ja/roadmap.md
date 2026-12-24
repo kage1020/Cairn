@@ -63,7 +63,7 @@ M6 は 2026.12.0 で続きました。`cairn compile` が各 struct の回路を
 
 1. **毎月の昇格 PR** は、`canary` から `main` に向けて、毎月 1 日の `04:17 UTC` に GitHub Actions の cron が作ります。GitHub Actions の cron は毎時 0 分ちょうどに遅れたりスキップされたりしやすいので、あえて時刻をずらしています。パッチでは、同じジョブを手動で動かすか、ホットフィックスを `main` に入れます。公開するのは `main` だけなので、`canary` にあるものは昇格するまで利用者に届きません。
 2. **バージョン** は、昇格やホットフィックスが `main` に入ったときに、既存のタグから計算します。`vYYYY.M.*` のタグがまだなければ次は `YYYY.M.0`、すでにあればその月の次のパッチになります。計算したバージョンは、ワークスペースの `Cargo.toml` に書き込みます。ジョブを手動で動かすメンテナは、使うバージョンを指定することもできます。
-3. **release-plz** がコミットから changelog の節を書き、`main` に向けてリリース PR を開きます。続けてジョブが、tree-sitter と VS Code のマニフェストを同じバージョンに、仕様の題をそのマイナーバージョンに揃え、パーサを生成し直し、`changelog.d/` のフラグメントを `CHANGELOG.md` にまとめます。
+3. **release-plz** がコミットから changelog の節を書き、`main` に向けてリリース PR を開きます。続けてジョブが、tree-sitter と VS Code のマニフェストと、README にある `cairn info` の出力例を同じバージョンに、仕様の題をそのマイナーバージョンに揃え、パーサを生成し直し、`changelog.d/` のフラグメントを `CHANGELOG.md` にまとめます。
 4. **人によるレビュー** を経て、リリース PR を `main` にマージします。パッチでもマイナーでも同じです。
 5. **公開** は、このマージをきっかけに実行します。`xtask` と `eval` 以外のすべてのクレートを crates.io に `cargo publish` して `vYYYY.M.N` のタグを打ちます。Linux・macOS・Windows の `x86_64` と `aarch64` 向けのバイナリを、ターゲットごとのランナーでビルドします。すべてのアーカイブを SHA-256 のチェックサムとともに GitHub Release に添付し、Windows の `aarch64` 版を除く各アーカイブには sigstore の署名バンドルも添えます。署名付きの CycloneDX 形式の SBOM も添付します。VS Code 拡張をパッケージして、`.vsix` をチェックサムと sigstore の署名バンドルとともに添付し、同じファイルを Visual Studio Marketplace と Open VSX に公開します。tree-sitter の文法を npm に公開し、最後に `main` を `canary` に戻す PR を開きます。リリースの実行はこれらのビルドを待ち、どれかが成功しなければ失敗します。
 
