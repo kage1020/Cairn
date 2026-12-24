@@ -323,6 +323,39 @@ impl TargetRegistry for PackView<'_> {
         said.all(|wet| wet == first).then_some(first)
     }
 
+    fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
+        let by_target: Vec<(&str, &IndexMap<String, String>)> = self
+            .targetable
+            .iter()
+            .filter_map(|version| Some((*version, self.defaults_at(version, state)?)))
+            .collect();
+        let Some((_, oldest)) = by_target.first() else {
+            return Vec::new();
+        };
+        let moves = |key: &str, value: &str| {
+            by_target
+                .iter()
+                .any(|(_, defaults)| defaults.get(key).is_none_or(|other| other != value))
+        };
+        let every_target_takes = |key: &str, value: &str| {
+            by_target.iter().all(|(version, _)| {
+                self.domain_at(version, &state.id, Reading::Entry)
+                    .and_then(|domain| domain.get(key).map(|held| held.iter().any(|v| v == value)))
+                    .unwrap_or(false)
+            })
+        };
+        oldest
+            .iter()
+            .filter(|(key, value)| {
+                key.as_str() != WATER_LAYER_STATE
+                    && !state.properties.contains_key(*key)
+                    && moves(key, value)
+                    && every_target_takes(key, value)
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
+
     fn holds_water(&self, state: &BlockState) -> Option<bool> {
         let (key, filled) = DOUBLE_SLAB;
         let fills_its_cell = self.agreed_of(state, |read| {
@@ -869,6 +902,22 @@ impl<'a> PackView<'a> {
                     })
                     .collect()
             })
+    }
+
+    /// The default state of the block `state` names at `version`: Java's from the `defaults` table,
+    /// Bedrock's from the state map; `None` when neither gives it one.
+    fn defaults_at(
+        &self,
+        version: &'a str,
+        state: &BlockState,
+    ) -> Option<&'a IndexMap<String, String>> {
+        match self.edition {
+            Edition::Java => self.defaults.default_state(version, &state.id),
+            Edition::Bedrock => self
+                .state_maps?
+                .at(version)?
+                .default_state(&state.id, &state.properties),
+        }
     }
 
     /// Whether `version` places `state`, which leaves `waterlogged` out, waterlogged where

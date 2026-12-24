@@ -19,6 +19,7 @@ mod component;
 mod connect;
 mod connections;
 mod constraints;
+mod defaults;
 mod diag;
 mod display;
 mod door;

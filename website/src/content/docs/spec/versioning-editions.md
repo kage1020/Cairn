@@ -316,15 +316,17 @@ share a row, and a block that takes no property has none:
 ```
 
 A default can move between versions: a standing sign's `rotation` is `0` up to 1.21.4 and `8` at
-26.3. Bedrock's defaults are its state maps', each family's `defaults`, so a Bedrock pack names no
-`defaults` component. The loader refuses a Bedrock pack that names one, a component with no rows, a
-row that names no block, no version or no property, a block named twice at one version, and a
-table that misses a targetable version or names one the version table lacks. Checked against the
-block table, it also refuses a block the version does not declare, which every block of a version
-with no block table is, a property the block does not take there or a value outside its values, a
-default state that leaves out a property of its block, and a block that takes a property and has no
-default state at the version. A connection or conductor row whose default for a block is not the
-value the block's default state holds is refused too.
+26.3. Lowering writes such a property, so one source builds one block at every target ([Blockstate
+Model §6.4](/spec/blockstate/#64-defaults-that-move-between-targets)). Bedrock's defaults are its
+state maps', each family's `defaults`, so a Bedrock pack names no `defaults` component. The loader
+refuses a Bedrock pack that names one, a component with no rows, a row that names no block, no
+version or no property, a block named twice at one version, and a table that misses a targetable
+version or names one the version table lacks. Checked against the block table, it also refuses a
+block the version does not declare, which every block of a version with no block table is, a
+property the block does not take there or a value outside its values, a default state that leaves
+out a property of its block, and a block that takes a property and has no default state at the
+version. A connection or conductor row whose default for a block is not the value the block's
+default state holds is refused too.
 
 Both packs carry a `paintings` component too: the paintings each targetable version has, each with
 its `width` and `height` in blocks, which a `painting`'s `variant=` names and hangs by ([Entities

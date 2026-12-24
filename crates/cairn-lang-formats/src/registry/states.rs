@@ -947,6 +947,23 @@ impl<'a> VersionStates<'a> {
         states
     }
 
+    /// The default state of the one canonical block [`Self::java_ids`] reads `id` with the states
+    /// `given` as, or `None` where it reads as none or as several.
+    #[must_use]
+    pub fn default_state(
+        &self,
+        id: &str,
+        given: &IndexMap<String, String>,
+    ) -> Option<&'a IndexMap<String, String>> {
+        let [java] = self.java_ids(id, given)[..] else {
+            return None;
+        };
+        let map: &'a VersionMap = self.map;
+        let index: &'a StateMapIndex = self.index;
+        let &(_, family) = map.from.get(java)?.first()?;
+        Some(&index.families[family].defaults)
+    }
+
     /// Each Java block [`Self::java_ids`] reads `id` with the states `given` as, as the canonical
     /// state a token writes to name it: `given`, and each other state every family mapping it onto
     /// `id` holds at one value off the Java default. Its own Java block is left out where no family

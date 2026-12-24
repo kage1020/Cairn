@@ -1055,8 +1055,8 @@ fn a_derived_state_the_target_builds_waterlogged_is_dried_unless_a_raw_member_pa
         ],
         [
             (
-                "minecraft:glass_pane[east=true,north=false,south=false,west=true,\
-                 waterlogged=false]"
+                "minecraft:glass_pane[east=true,north=false,south=false,waterlogged=false,\
+                 west=true]"
                     .to_owned(),
                 vec!["east", "north", "south", "west"],
             ),
