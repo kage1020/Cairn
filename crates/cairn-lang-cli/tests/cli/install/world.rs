@@ -240,3 +240,35 @@ fn a_bedrock_world_is_refused() {
     );
     assert!(!saves.path().join(&world).join("generated").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_world_folder_name_that_breaks_the_line_is_escaped_and_offered_as_no_argument() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    saves.java_world("a\nerror[E_FAKE]: forged", 3700, "1.20.4");
+
+    let run = saves.install(&[&structure, "--world", "saves"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(2),
+            "",
+            "error[E_WORLD_UNREADABLE]: `saves` holds no `level.dat`, so it is no world's folder\n  \
+             note: it holds the worlds `a\\nerror[E_FAKE]: forged`\n  fix: name the world's own \
+             folder, `saves/a\\nerror[E_FAKE]: forged`, with `--world`\n"
+        ),
+    );
+
+    let run = saves.install(&[&structure, "--world", "saves/a\nerror[E_FAKE]: forge"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(2),
+            "",
+            "error[E_WORLD_UNREADABLE]: `saves/a\\nerror[E_FAKE]: forge` holds no `level.dat`, so \
+             it is no world's folder\n  note: did you mean `saves/a\\nerror[E_FAKE]: forged`?\n  \
+             fix: name the folder that holds the world's `level.dat`\n"
+        ),
+    );
+}

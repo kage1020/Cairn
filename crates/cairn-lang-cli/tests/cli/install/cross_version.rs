@@ -242,3 +242,20 @@ fn a_world_saved_since_26_1_snapshot_6_takes_it_in_its_structure_folder() {
     let older = structure_at(&world, "structures", "minecraft", &["cottage.nbt"]);
     assert_eq!(saves.read(&older), None);
 }
+
+#[test]
+fn a_release_name_that_breaks_or_reorders_the_line_is_escaped() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    let world = saves.java_world("New World", 3953, "1.21\nerror: \u{202e}forged");
+    let run = saves.install(&[&structure, "--world", &world]);
+    assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""));
+    assert_eq!(
+        run.stderr.lines().next(),
+        Some(
+            "error[E_CROSS_VERSION_UPGRADE]: `1.20.4/cottage.nbt` is built for DataVersion 3700 \
+             (1.20.4), older than the world's 3953 (1.21\\nerror: \\u{202e}forged)"
+        ),
+    );
+    assert_eq!(run.stderr.lines().count(), 3, "{}", run.stderr);
+}

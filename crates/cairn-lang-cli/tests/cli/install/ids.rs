@@ -99,6 +99,12 @@ fn an_id_the_game_does_not_load_is_refused_with_one_it_does() {
         ),
         ("CON", "the name `CON` holds `C`", character, "--name con_"),
         (
+            "a\u{202e}b",
+            r"the name `a\u{202e}b` holds `\u{202e}`",
+            character,
+            "--name a_b",
+        ),
+        (
             "houses/",
             "the name `houses/` has an empty folder or file name",
             "  note: each folder and the file name in a name holds at least one character\n",
@@ -124,7 +130,8 @@ fn an_id_the_game_does_not_load_is_refused_with_one_it_does() {
             run.stderr,
             format!(
                 "error[E_INVALID_STRUCTURE_ID]: `1.20.4/cottage.nbt` would install as \
-                 `minecraft:{name}`, which the game does not load: {refusal}\n{note}  fix: {fix}\n"
+                 `minecraft:{}`, which the game does not load: {refusal}\n{note}  fix: {fix}\n",
+                name.replace('\u{202e}', r"\u{202e}"),
             ),
             "{name}"
         );
