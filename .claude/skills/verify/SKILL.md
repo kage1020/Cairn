@@ -39,9 +39,9 @@ for `canary` in a hotfix. `check` reads every fragment in the tree, as the relea
 
 Add these when the change reaches them:
 
-- `grammar.js`, `src/scanner.c`, the corpus or `queries/` in `crates/cairn-lang-tree-sitter/`, or
-  `examples/cottage.crn`: in that crate's directory, `pnpm install`, `pnpm run generate` (the
-  generated files must come out unchanged after you commit them), `pnpm test`, and
+- Anything in `crates/cairn-lang-tree-sitter/`, or `examples/cottage.crn`: in that crate's
+  directory, `pnpm install --frozen-lockfile`, `pnpm run generate` (the generated files must come out
+  unchanged after you commit them), `pnpm test`, and
   `CAIRN_REQUIRE_TREE_SITTER_CLI=1 cargo test -p cairn-lang-tree-sitter`. Without that variable a
   missing `tree-sitter` CLI skips the comparison of `cottage.crn`'s highlighting with
   `tests/data/cottage.ansi`. When the highlighting changes on purpose, regenerate that file with
