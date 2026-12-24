@@ -448,8 +448,8 @@ impl<'a> Parser<'a> {
         self.skip_newlines();
         if self.peek_is(&TokenKind::Indent) {
             return Err(self.syntax_here(
-                "the first line of a file is indented, but no line above it opens a body: remove \
-                 its indent",
+                "this line is indented, but no line above it opens a body: dedent it and any lines \
+                 under it by one level",
             ));
         }
         while self.peek_is(&TokenKind::At) {
@@ -2493,8 +2493,8 @@ impl<'a> Parser<'a> {
     fn refuse_body_under(&self, line: &str) -> Result<(), ParseError> {
         if self.peek_is(&TokenKind::Indent) {
             return Err(self.syntax_here(&format!(
-                "this line is indented under {line}, which opens no body: dedent it to that \
-                 line's level"
+                "this line is indented under {line}, which opens no body: dedent it and any lines \
+                 under it by one level"
             )));
         }
         Ok(())
