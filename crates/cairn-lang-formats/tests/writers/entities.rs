@@ -3,7 +3,7 @@
 //! (`spec/entities` "Two tiers").
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Entity, EntityData};
+use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Dims, Entity, EntityData};
 use cairn_lang_formats::bedrock_structure::{BedrockStructureError, build_mcstructure_tag};
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::{
@@ -13,7 +13,8 @@ use cairn_lang_nbt::read_java_gzip;
 use cairn_lang_nbt::tag::{Compound, Tag};
 
 use crate::common::{
-    lower_source, position_data, snbt, states_for, structure_compound, written_palette,
+    array_of, item_frame_at, lower_source, position_data, snbt, states_for, structure_compound,
+    written_palette,
 };
 
 /// A 7x5 room, its front wall `z=4`: a librarian who sells a book of mending, an armor stand, a
@@ -625,6 +626,29 @@ fn a_bedrock_frame_in_a_cell_another_frame_hangs_in_is_refused_naming_that_frame
         ),
         other => panic!("expected FrameCellTaken, got {other:?}"),
     }
+}
+
+#[test]
+fn a_bedrock_frame_outside_the_grid_is_refused_naming_the_grid_and_a_fix() {
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    let refusal = |dims: Dims, slots: &[u16]| {
+        let mut array = array_of("wall", dims, &["minecraft:stone"], slots);
+        array.entities.push(item_frame_at((3, 0, 0)));
+        build_mcstructure_tag(&array, &target, &states_for(&target))
+            .expect_err("no cell holds the frame")
+            .to_string()
+    };
+    assert_eq!(
+        refusal(Dims { x: 2, y: 1, z: 3 }, &[1; 6]),
+        "the `minecraft:item_frame` at (3, 0, 0) hangs outside the 2x1x3 grid; the grid's cells \
+         run from (0, 0, 0) to (1, 0, 2). Fix: move it onto one of those cells, or widen the grid \
+         to hold it"
+    );
+    assert_eq!(
+        refusal(Dims { x: 2, y: 0, z: 3 }, &[]),
+        "the `minecraft:item_frame` at (3, 0, 0) hangs outside the 2x0x3 grid; the grid holds no \
+         cell. Fix: widen the grid to hold it"
+    );
 }
 
 #[test]

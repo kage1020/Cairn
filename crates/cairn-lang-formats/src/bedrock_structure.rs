@@ -207,12 +207,21 @@ pub enum BedrockStructureError {
         block: String,
     },
     /// An item frame whose cell is outside the grid, reachable only through the public fields.
-    #[error("the `{id}` at {pos:?} hangs outside the structure's grid")]
+    #[error(
+        "the `{id}` at {pos:?} hangs outside the {}x{}x{} grid; {}. Fix: {}",
+        .dims.0,
+        .dims.1,
+        .dims.2,
+        cell_span(*.dims, "grid"),
+        outside_fix(*.dims, "grid")
+    )]
     FrameOutsideGrid {
         /// The frame's entity id.
         id: String,
         /// Its cell.
         pos: (u32, u32, u32),
+        /// The grid's extents.
+        dims: (u32, u32, u32),
     },
     /// An enchantment Bedrock saves by a number this writer does not know.
     #[error(
@@ -630,12 +639,14 @@ fn hang_frames(
     let mut frame_entities = Vec::with_capacity(frames.len());
     for frame in frames {
         let (x, y, z) = frame.pos;
-        let index = block_array.dims.index(x, y, z).ok_or_else(|| {
-            BedrockStructureError::FrameOutsideGrid {
+        let dims = block_array.dims;
+        let index = dims
+            .index(x, y, z)
+            .ok_or_else(|| BedrockStructureError::FrameOutsideGrid {
                 id: frame.entity.clone(),
                 pos: frame.pos,
-            }
-        })?;
+                dims: (dims.x, dims.y, dims.z),
+            })?;
         let voxel = block_array
             .voxels
             .get(index)
