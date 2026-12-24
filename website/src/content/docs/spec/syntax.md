@@ -632,10 +632,10 @@ would be a name the author never wrote and cannot point at.
 
 ## 5.6 Keyword reference
 
-Each item and member keyword, and each `key=` a member's line accepts, in one line with the
-section that specifies it. That section is normative, and this list is its index:
-``cairn docs spec/syntax "`door`"`` prints one entry with the keys nested under it, and the
-language server shows the entry's own line on hover.
+Each item and member keyword, those of an `edit` line, and each `key=` a member's line accepts, in
+one line with the section that specifies it. That section is normative, and this list is its index:
+``cairn docs spec/syntax "`door`"`` prints one entry with the keys nested under it, and the language
+server shows the entry's own line on hover.
 
 **Items.**
 
@@ -650,6 +650,12 @@ language server shows the entry's own line on hover.
 - **`site`.** Places `def`s beside one another and lays walkways between them. See
   [Components, Editing, and Multi-building
   §9.3](/spec/components-editing-sites/#93-multi-building-with-site).
+
+**Top-level lines.**
+
+- **`edit`.** Changes the members its target selects, wherever they are written. See [Components,
+  Editing, and Multi-building §9.2](/spec/components-editing-sites/#92-editing-model).
+  - **`set`.** Opens the `key=value` pairs those members take, each a key their own lines accept.
 
 **Keys every member accepts.**
 

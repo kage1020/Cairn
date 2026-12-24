@@ -744,6 +744,75 @@ fn a_cursor_inside_a_word_shows_what_its_first_byte_does() {
 }
 
 #[test]
+fn an_edit_line_shows_the_entries_of_its_keywords_and_of_the_keys_it_sets() {
+    let source = "\
+struct s size=7x7
+  walls mat_slot=a height=3
+edit door[id=entry] set hinge=right mat_slot=b
+edit level[0].window@front[0] set shape=arch
+";
+    let nested = |name: &str, keyword: &str| {
+        let own = own_text(entry(name, Some(keyword)).expect("the keyword's own key"));
+        format!("{own}\n\n{}", quoted(keyword))
+    };
+    for (needle, text, at) in [
+        ("edit door", quoted("edit"), range(2, 0, 4)),
+        ("door[", quoted("door"), range(2, 5, 9)),
+        ("set hinge", nested("set", "edit"), range(2, 20, 23)),
+        ("hinge=", nested("hinge=", "door"), range(2, 24, 29)),
+        ("mat_slot=b", quoted("mat_slot="), range(2, 36, 44)),
+        ("level[0]", quoted("level"), range(3, 5, 10)),
+        ("window@", quoted("window"), range(3, 14, 20)),
+        ("shape=", nested("shape=", "window"), range(3, 34, 39)),
+    ] {
+        assert_eq!(shown(source, needle), Some((text, at)), "{needle}");
+    }
+    for (needle, past) in [
+        ("[id=entry]", 1),
+        ("right", 0),
+        ("@front", 1),
+        (" set hinge", 0),
+    ] {
+        assert_eq!(shown_inside(source, needle, past), None, "{needle}");
+    }
+}
+
+#[test]
+fn a_slot_row_s_member_form_shows_its_entry_and_those_of_the_keys_it_takes() {
+    let source = "\
+theme t:
+  slot a -> sign glowing=true text=lost
+  slot b -> text_display billboard=center scale=1.5
+  slot c -> level
+";
+    let nested = |key: &str, keyword: &str| {
+        let own = own_text(entry(key, Some(keyword)).expect("the keyword's own key"));
+        format!("{own}\n\n{}", quoted(keyword))
+    };
+    for (needle, text, at) in [
+        ("sign", quoted("sign"), range(1, 12, 16)),
+        ("glowing=", nested("glowing=", "sign"), range(1, 17, 24)),
+        ("text_display", quoted("text_display"), range(2, 12, 24)),
+        (
+            "billboard=",
+            nested("billboard=", "text_display"),
+            range(2, 25, 34),
+        ),
+        ("scale=", nested("scale=", "text_display"), range(2, 42, 47)),
+    ] {
+        assert_eq!(shown(source, needle), Some((text, at)), "{needle}");
+    }
+    for (needle, what) in [
+        ("text=", "a key the form does not take"),
+        ("true", "a key's value"),
+        ("level", "a member keyword that is no member form"),
+        ("a ->", "a slot's name"),
+    ] {
+        assert_eq!(shown(source, needle), None, "{what}");
+    }
+}
+
+#[test]
 fn nothing_is_shown_where_no_entry_or_value_describes_what_is_there() {
     let unknown = "struct s size=3x3\n  tower x=1\n";
     let broken = "struct s size=\n  walls height=3\n";
@@ -779,7 +848,8 @@ fn counted(name: &str, within: Option<&str>) -> usize {
 #[test]
 fn every_keyword_and_key_has_one_entry_and_no_entry_names_anything_else() {
     let page = cairn_lang_docs::page(REFERENCE).expect("the reference's page");
-    let mut expected = BTreeSet::new();
+    let mut expected = BTreeSet::from(["`edit`".to_owned()]);
+    assert_eq!(counted("set", Some("edit")), 1, "`edit`'s `set`");
     for kind in ItemKind::ALL {
         expected.insert(format!("`{}`", kind.keyword()));
     }
