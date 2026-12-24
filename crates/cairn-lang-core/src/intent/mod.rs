@@ -9,6 +9,7 @@ mod keyword_table;
 mod lower;
 mod member;
 mod patch;
+mod refused_port;
 mod select;
 mod semantic_level;
 
@@ -35,6 +36,7 @@ pub use self::member::{
 };
 pub(crate) use self::patch::patched_actuator;
 pub use self::patch::{PatchTargetError, actuator_patch_target};
+pub(crate) use self::refused_port::RefusedPort;
 pub(crate) use self::select::{
     SelectorKeys, compares_as_label, levels_under, selector_keys, selects,
 };
@@ -60,6 +62,9 @@ pub struct IntentModule {
     /// [`Self::structs`] and [`Self::defs`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<EditIr>,
+    /// The `connect` ends that name a door or window an `@edition` guard refuses.
+    #[serde(skip)]
+    pub(crate) refused_ports: Vec<RefusedPort>,
     /// The module as its lines write it, before any edit; `None` when there is no edit.
     #[serde(skip)]
     pub(crate) as_written: Option<Box<IntentModule>>,

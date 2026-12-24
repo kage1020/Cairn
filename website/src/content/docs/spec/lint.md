@@ -105,13 +105,13 @@ finding reports. A line under it that an `@edition` guard refuses counts as none
 check reads a refused line.
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
-escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
-edit that would select the line, or one indented under it, were every guard's lines written outside
-it; anything indented under that line goes with it. No other check reads the refused line or what
-goes with it, so it draws no other finding. An unknown keyword under a guard is `E_UNKNOWN_KEYWORD`
-instead, offered the keywords a guard may hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the
-Tier 0 parts and the entities that read `nbt=`, or nothing in a `site` body, where none of them
-builds.
+escape hatch. Reported once at the outermost refused line, with a note at the guard and, were every
+guard's lines written outside it, at each edit that would select the line or one indented under it
+and at each `connect` end that would name either as a port; anything indented under that line goes
+with it. No other check reads the refused line or what goes with it, so it draws no other finding.
+An unknown keyword under a guard is `E_UNKNOWN_KEYWORD` instead, offered the keywords a guard may
+hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the Tier 0 parts and the entities that read
+`nbt=`, or nothing in a `site` body, where none of them builds.
 
 `E_NBT_OUTSIDE_EDITION_GUARD`: a compound spells one edition's field names, so it stands under that
 edition's guard, as a raw id does ([Entities §8.1](/spec/entities/#81-two-tiers)). Reported at the
@@ -615,7 +615,7 @@ findings point at the value they are about, as do `E_UNRESOLVED_PLACE_REF` on th
 
 | Code | Meaning |
 |---|---|
-| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. |
+| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. An id only a door or window refused under an `@edition` guard carries is noted on that line's `E_SEMANTIC_IN_EDITION_GUARD` instead. |
 | `E_AMBIGUOUS_PORT` | The port id matches more than one door or window of the referenced def's body or of a `level` directly in it. |
 | `E_SELF_CONNECT` | A `connect` names one port at both ends, as `connect a.door to a.door`, so its walkway joins nothing. |
 | `E_MISSING_PATH_MATERIAL` | A `connect` row carries no `path=`, or a `path=` that is not a material token (`path=gravel` for `path=@gravel`), so the walkway has no material to lay. |

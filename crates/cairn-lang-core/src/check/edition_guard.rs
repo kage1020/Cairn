@@ -5,9 +5,7 @@
 
 use crate::ast::{Item, Module, Statement, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
-use crate::intent::{
-    BodyKind, EditIr, IntentModule, Member, MemberRole, RefusedLine, refused_lines,
-};
+use crate::intent::{BodyKind, IntentModule, Member, MemberRole, RefusedLine, refused_lines};
 
 use super::DiagnosticSink;
 
@@ -16,7 +14,7 @@ pub(super) fn run(module: &Module, ir: &IntentModule, sink: &mut DiagnosticSink)
         match item {
             Item::Struct { body, .. } | Item::Def { body, .. } | Item::Site { body, .. } => {
                 for refused in refused_lines(body) {
-                    sink.push(refusal(&refused, &ir.edits));
+                    sink.push(refusal(&refused, ir));
                 }
             }
             Item::Theme { .. } => {}
@@ -75,9 +73,10 @@ fn unguarded_nbt(
     }
 }
 
-/// The finding on `refused`, noting each of `edits` that selects no member and would select the
-/// line, or one indented under it, were every guard's lines written outside it.
-fn refusal(refused: &RefusedLine<'_>, edits: &[EditIr]) -> Diagnostic {
+/// The finding on `refused`, noting each edit that selects no member and each `connect` end that
+/// names no port, and would the line, or one indented under it, were every guard's lines written
+/// outside it.
+fn refusal(refused: &RefusedLine<'_>, ir: &IntentModule) -> Diagnostic {
     let what = match refused.line {
         Statement::Generic { keyword, .. } => format!("a `{keyword}`"),
         Statement::Logic { .. } | Statement::UnboundLogic { .. } => "a `logic` line".to_owned(),
@@ -102,7 +101,7 @@ fn refusal(refused: &RefusedLine<'_>, edits: &[EditIr]) -> Diagnostic {
         },
     ];
     notes.extend(
-        edits
+        ir.edits
             .iter()
             .filter(|edit| edit.refused_lines.contains(refused.line.span()))
             .map(|edit| DiagnosticNote {
@@ -110,6 +109,18 @@ fn refusal(refused: &RefusedLine<'_>, edits: &[EditIr]) -> Diagnostic {
                 message: "this edit would select this line, or one indented under it, were every \
                           guard's lines written outside it, so it changes nothing while the line \
                           stands under the guard"
+                    .into(),
+            }),
+    );
+    notes.extend(
+        ir.refused_ports
+            .iter()
+            .filter(|port| port.line == *refused.line.span())
+            .map(|port| DiagnosticNote {
+                span: Some(port.end.clone()),
+                message: "this end of the `connect` would name this line, or one indented under \
+                          it, were every guard's lines written outside it, so it names no port \
+                          while the line stands under the guard"
                     .into(),
             }),
     );

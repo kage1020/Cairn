@@ -278,7 +278,7 @@ N + y … N + y + size.h - 1 のすべての段が 1 つの層の中にある  #
 | コード | 原因 |
 |---|---|
 | `E_CONNECT_ARITY` | 行の形が `FROM.PORT to TO.PORT` ではない。端点を読み取れないとその行の通路が失われるので、解決の前に検査します。 |
-| `E_UNRESOLVED_PORT` | ドットの右のポート id が、参照先の def の本体の door と window も、その直下の `level` の door と window も指していない。綴りの差の上限に収まる候補があれば、最も近い候補の note を付けます。その id が `level` の中の `level` の下にある door か window のもの、または本体か、どの深さでもその中の `level` にあるほかのメンバーのものなら、代わりにそのことを示し、そのメンバーを指す note を付けます。 |
+| `E_UNRESOLVED_PORT` | ドットの右のポート id が、参照先の def の本体の door と window も、その直下の `level` の door と window も指していない。綴りの差の上限に収まる候補があれば、最も近い候補の note を付けます。その id が `level` の中の `level` の下にある door か window のもの、または本体か、どの深さでもその中の `level` にあるほかのメンバーのものなら、代わりにそのことを示し、そのメンバーを指す note を付けます。すべてのガードの行がガードの外に書かれていれば、`@edition` ガードの下で拒否された door か window だけがその id を持つなら、`E_UNRESOLVED_PORT` にはなりません。直すべきなのは拒否された行のほうで、その `E_SEMANTIC_IN_EDITION_GUARD` に端点への注記が付きます。 |
 | `E_AMBIGUOUS_PORT` | def が同じ `id=` を、本体とその直下の `level` にある複数の door と window で公開している。重複している名前を変えてください。 |
 | `E_SELF_CONNECT` | 両端が同じポートを指しており、何もつながない。note は、その配置の def が公開するほかのポートを 3 つまで挙げます。2 つの door か window が持つ id は挙げません。ほかにポートがなければ、別の配置のポートを指すよう求めます。 |
 | `E_MISSING_PATH_MATERIAL` | 行に `path=` がないか、その値が `@TOKEN` ではない (`path=gravel`) ため、通路の lowering で敷くものがない。 |

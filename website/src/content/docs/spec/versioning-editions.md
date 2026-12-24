@@ -1833,11 +1833,13 @@ at the outermost such line, taking anything indented under it along. So is a `lo
 line under a guarded line of that layer, which outside a guard would still reach redstone synthesis.
 No build and no other check reads a refused line or what goes with it, so it draws that finding
 alone. An edit that selects no member, and would select such a line or one indented under it were
-every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a
-note at the edit ([Components, Editing, and
-Multi-building §9.2](/spec/components-editing-sites/#92-editing-model)). A line of that layer in a
-`site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there holds nothing
-that builds.
+every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a note
+at the edit ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)). A `connect` end whose port only such a
+door or window would be is noted the same way in place of `E_UNRESOLVED_PORT`
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). A line of that layer in a `site`
+body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there holds nothing that
+builds.
 
 A pinned build keeps the lines under its own edition's guards and drops the other edition's, with
 the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)),

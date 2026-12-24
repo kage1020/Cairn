@@ -847,3 +847,85 @@ fn an_nbt_compound_on_a_line_refused_for_where_it_stands_draws_only_that_refusal
         ],
     );
 }
+
+/// Two placements of a def whose body is a floor and then `lines`, joined at the port `d`.
+fn joined(lines: &str) -> String {
+    format!(
+        "{THEME}def hut size=5x5\n  floor mat_slot=f\n{lines}\nsite v\n  \
+         place id=a use=hut theme=t at=origin\n  place id=b use=hut theme=t east_of=a gap=3\n  \
+         connect a.d to b.d path=@stone\n"
+    )
+}
+
+/// Each finding of `source` as its code, the text it points at, and the text each of its notes
+/// does.
+fn located_notes(source: &str) -> Vec<(&'static str, &str, Vec<&str>)> {
+    diagnose(source)
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().filter_map(|n| n.span.clone());
+            (
+                d.code.as_str(),
+                slice(source, d),
+                notes.map(|span| &source[span]).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_connect_end_naming_a_refused_door_is_noted_on_the_doors_line() {
+    for edition in ["java", "bedrock"] {
+        let guard = format!("@edition {edition}");
+        let source = joined(&format!("  {guard}\n    door id=d side=front at=center\n"));
+        assert_eq!(
+            located_notes(&source),
+            [(
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "door id=d side=front at=center",
+                vec![guard.as_str(), "a.d", "b.d"],
+            )],
+        );
+        assert_eq!(
+            diagnose(&source)[0].notes[2].message,
+            "this end of the `connect` would name this line, or one indented under it, were every \
+             guard's lines written outside it, so it names no port while the line stands under the \
+             guard",
+        );
+    }
+}
+
+#[test]
+fn a_connect_end_naming_a_door_under_a_refused_level_is_noted_on_the_level() {
+    let source = joined("  @edition java\n    level y=0\n      door id=d side=front at=center\n");
+    assert_eq!(
+        located_notes(&source),
+        [(
+            "E_SEMANTIC_IN_EDITION_GUARD",
+            "level y=0",
+            vec!["@edition java", "a.d", "b.d"],
+        )],
+    );
+}
+
+#[test]
+fn a_connect_end_no_refused_door_answers_is_unresolved() {
+    let refused_walls = joined("  @edition java\n    walls id=d mat_slot=f height=2\n");
+    let read_walls = joined(
+        "  walls id=d mat_slot=f height=2\n  @edition java\n    door id=d side=front at=center\n",
+    );
+    for (source, refused) in [
+        (&refused_walls, "walls id=d mat_slot=f height=2"),
+        (&read_walls, "door id=d side=front at=center"),
+    ] {
+        assert_eq!(
+            located(source),
+            [
+                ("E_SEMANTIC_IN_EDITION_GUARD", refused),
+                ("E_UNRESOLVED_PORT", "a.d"),
+                ("E_UNRESOLVED_PORT", "b.d"),
+            ],
+        );
+        assert_eq!(located_notes(source)[0].2, ["@edition java"]);
+    }
+}
