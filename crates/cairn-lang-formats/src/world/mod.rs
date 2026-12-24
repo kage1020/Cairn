@@ -10,7 +10,7 @@ mod structure_id;
 
 pub use level_dat::{LEVEL_DAT, LevelDatError, WorldVersion, read_level_dat, worlds_in};
 pub use structure_file::{
-    MissingLists, StructureFileError, StructureList, read_structure_data_version,
+    MissingLists, SchematicFormat, StructureFileError, StructureList, read_structure_data_version,
 };
 pub use structure_id::{DEFAULT_NAMESPACE, IdPart, Namespace, StructureId, StructureIdError};
 

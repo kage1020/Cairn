@@ -2,8 +2,8 @@
 //! is no Java world.
 
 use std::fs;
-use std::path::Path;
 
+use crate::common::cairn_in;
 use crate::install::{Saves, bedrock_level_dat, java_level_dat};
 
 /// The note and fix of a `level.dat` that does not decode.
@@ -123,30 +123,79 @@ fn a_world_path_holding_a_backtick_is_suggested_without_a_backtick_span() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_level_dat_that_cannot_be_read_is_refused_with_the_fix_to_make_it_readable() {
     let saves = Saves::new();
     let structure = saves.compiled("java", "1.20.4");
+    let world = saves.path().join("saves/World");
+    fs::create_dir_all(&world).expect("mkdir");
+    // A link to itself, which not even a privileged user reads.
+    std::os::unix::fs::symlink("level.dat", world.join("level.dat")).expect("link");
+    let reason = fs::read(world.join("level.dat")).expect_err("the link reaches no file");
+    let run = saves.install(&[&structure, "--world", "saves/World"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!(
+                "error[E_WORLD_UNREADABLE]: `saves/World` has a `level.dat` that cannot be read: \
+                 {reason}\n  fix: make `saves/World/level.dat` readable, then install again\n"
+            )
+        ),
+    );
+}
+
+#[test]
+fn a_folder_at_level_dat_is_no_worlds() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
     fs::create_dir_all(saves.path().join("saves/World/level.dat")).expect("mkdir");
     let run = saves.install(&[&structure, "--world", "saves/World"]);
-    assert_eq!(run.code, Some(1));
-    assert_eq!(run.stdout, "");
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    let [error, fix] = lines.as_slice() else {
-        panic!("expected an error and a fix line, got {:?}", run.stderr);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (
+            Some(1),
+            "",
+            "error[E_WORLD_UNREADABLE]: `saves/World` has a folder at `level.dat`, where a world \
+             keeps a file\n  fix: name the folder of a world a Java release saved\n"
+        ),
+    );
+}
+
+#[test]
+fn a_world_named_by_its_level_dat_is_offered_by_its_folder() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    let world = saves.java_world("New World", 3700, "1.20.4");
+    let refused = |named: &str, offered: &str| {
+        format!(
+            "error[E_WORLD_UNREADABLE]: `{named}` is a file, not a world's folder\n  fix: name \
+             the world's own folder, as `{offered}`\n"
+        )
     };
-    // The reason after the prefix is the OS's own message, which differs between platforms.
-    let prefix = "error[E_WORLD_UNREADABLE]: `saves/World` has a `level.dat` that cannot be read: ";
-    assert!(
-        error.starts_with(prefix) && error.len() > prefix.len(),
-        "{error}"
+
+    let named = format!("{world}/level.dat");
+    let run = saves.install(&[&structure, "--world", &named]);
+    let offered = if cfg!(windows) {
+        r#"--world "saves/New World""#
+    } else {
+        "--world 'saves/New World'"
+    };
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (Some(2), "", refused(&named, offered)),
+    );
+
+    let structure = format!("../../{structure}");
+    let run = cairn_in(
+        &saves.path().join(&world),
+        &["install", &structure, "--world", "level.dat"],
     );
     assert_eq!(
-        *fix,
-        format!(
-            "  fix: make `{}` readable, then install again",
-            Path::new("saves/World").join("level.dat").display(),
-        )
+        (run.code, run.stdout.as_str(), run.stderr),
+        (Some(2), "", refused("level.dat", "--world .")),
     );
 }
 

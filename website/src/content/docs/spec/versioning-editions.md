@@ -1963,26 +1963,28 @@ looked up is read after that.
 
 A file already at the path is `E_STRUCTURE_EXISTS` unless `--replace` is given, and a folder there
 is `E_STRUCTURE_EXISTS` even with it. The file is written beside the path with `.tmp` added, and a
-file it replaces is moved aside with `.bak` added until the new one is in place, so a file at
-either of those paths is `E_STRUCTURE_EXISTS` too, with or without `--replace`. A path the world
-cannot take, because a file stands where one of its folders goes or a folder on it cannot be read
-or written, is `E_WORLD_UNWRITABLE`, whether the checks find it or the write does. The checks try
-each path by making the first entry its write makes, the outermost folder missing on it or, when
-every folder is there, the file with `.tmp` added, and removing that entry again, so they find a
-folder the install may not write; an entry they make but cannot remove again is refused too. A
-write that fails once they pass, as on a full disk, is found by the write alone, and is
-`E_WORLD_UNWRITABLE` as well. A world folder with no `level.dat`, or one whose `level.dat` cannot
-be read, does not decode or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is
-no Java structure is `E_STRUCTURE_UNREADABLE`. For a folder with no `level.dat`, the world the
-refusal offers, the first one inside the folder or the one beside it spelled nearly as it is, is
-written as a `--world` argument the shell reads back as that folder: bare when it holds only
-letters, digits and `/._-` (and `\` and `:` on Windows), and otherwise in single quotes, with each
-`'` written `'\''`, or on Windows in double quotes. PowerShell and `cmd` both read a Windows path
-back from double quotes unless it holds `$`, a backtick, `%` or a curly double quote, and no quoting
-they share keeps one that does, so such a path is offered as the folder alone, not as an argument.
-Every file is checked before any is written, and the run reports each refusal it finds. The files
-are written together, so a run that refuses one installs none, and `--dry-run` checks the same,
-exits as the run would on what the checks find, and installs nothing.
+file it replaces is moved aside with `.bak` added until the new one is in place, so a file at either
+of those paths is `E_STRUCTURE_EXISTS` too, with or without `--replace`. A path the world cannot
+take, because a file stands where one of its folders goes or a folder on it cannot be read or
+written, is `E_WORLD_UNWRITABLE`, whether the checks find it or the write does. The checks try each
+path by making the first entry its write makes, the outermost folder missing on it or, when every
+folder is there, the file with `.tmp` added, and removing that entry again, so they find a folder
+the install may not write; an entry they make but cannot remove again is refused too. A write that
+fails once they pass, as on a full disk, is found by the write alone, and is `E_WORLD_UNWRITABLE` as
+well. A world folder with no `level.dat`, or one whose `level.dat` cannot be read, does not decode
+or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is no Java structure is
+`E_STRUCTURE_UNREADABLE`, whose fix for a `.litematic` or `.schem` is to compile its source to the
+`.nbt` the game loads. For a folder with no `level.dat`, the world the refusal offers, the first one
+inside the folder or the one beside it spelled nearly as it is, is written as a `--world` argument
+the shell reads back as that folder: bare when it holds only letters, digits and `/._-` (and `\` and
+`:` on Windows), and otherwise in single quotes, with each `'` written `'\''`, or on Windows in
+double quotes. PowerShell and `cmd` both read a Windows path back from double quotes unless it holds
+`$`, a backtick, `%` or a curly double quote, and no quoting they share keeps one that does, so such
+a path is offered as the folder alone, not as an argument. A `--world` that names a `level.dat` is
+offered the folder it is in, written the same way. Every file is checked before any is written, and
+the run reports each refusal it finds. The files are written together, so a run that refuses one
+installs none, and `--dry-run` checks the same, exits as the run would on what the checks find, and
+installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures

@@ -201,7 +201,7 @@ fn unreadable_fix(path: &Path) -> String {
             path_span(file)
         )
     } else {
-        "name a structure file `cairn compile --edition java` wrote".to_owned()
+        "name a `.nbt` structure file `cairn compile --edition java` wrote".to_owned()
     }
 }
 
@@ -606,6 +606,14 @@ fn report_world(world: &Path, err: &LevelDatError) {
                  pack's `structures` folder, which `/structure load` reads"
             );
         }
+        LevelDatError::Missing if world.is_file() && world.ends_with(LEVEL_DAT) => {
+            errln!("error[E_WORLD_UNREADABLE]: {shown} is a file, not a world's folder");
+            let folder = match world.parent() {
+                Some(folder) if !folder.as_os_str().is_empty() => folder,
+                _ => Path::new("."),
+            };
+            errln!("  fix: name the world's own folder, {}", offered(folder));
+        }
         LevelDatError::Missing => {
             errln!("error[E_WORLD_UNREADABLE]: {shown} {err}, so it is no world's folder");
             report_worlds_near(world);
@@ -643,17 +651,10 @@ fn report_worlds_near(world: &Path) {
     let inside = worlds_in(world);
     if let Some(first) = inside.first() {
         errln!("  note: it holds the worlds {}", candidate_list(&inside));
-        let folder = world.join(first);
-        match shell_argument(&folder) {
-            Some(argument) => errln!(
-                "  fix: name the world's own folder, as {}",
-                code_span(&format!("--world {argument}")),
-            ),
-            None => errln!(
-                "  fix: name the world's own folder, {}, with `--world`",
-                path_span(&folder),
-            ),
-        }
+        errln!(
+            "  fix: name the world's own folder, {}",
+            offered(&world.join(first)),
+        );
         return;
     }
     let parent = world.parent().unwrap_or(Path::new(""));
@@ -682,6 +683,14 @@ fn report_worlds_near(world: &Path) {
         ),
     }
     errln!("  fix: name the folder that holds the world's `level.dat`");
+}
+
+/// `folder` as the end of a fix that offers it, written as a `--world` argument where one names it.
+fn offered(folder: &Path) -> String {
+    match shell_argument(folder) {
+        Some(argument) => format!("as {}", code_span(&format!("--world {argument}"))),
+        None => format!("{}, with `--world`", path_span(folder)),
+    }
 }
 
 /// `path` in a code span, quoted by [`code_span`].
@@ -740,13 +749,21 @@ fn report_structure_file(
         }
         return;
     }
+    if matches!(err, StructureFileError::Schematic(_)) {
+        errln!("error[E_STRUCTURE_UNREADABLE]: {shown} {err}, which the game does not load");
+        errln!(
+            "  fix: compile its source with `--edition java --structure-format nbt` and install \
+             the `.nbt` it writes; `cairn import` writes a source for a schematic without one"
+        );
+        return;
+    }
     errln!("error[E_STRUCTURE_UNREADABLE]: {shown} {err}");
     errln!(
         "  note: a Java structure file is gzip NBT whose root holds `size`, `blocks`, a `palette` \
          or `palettes` list and an integer `DataVersion`, as `cairn compile --edition java` \
-         writes it"
+         writes it by default"
     );
-    errln!("  fix: name a structure file `cairn compile --edition java` wrote");
+    errln!("  fix: name a `.nbt` structure file `cairn compile --edition java` wrote");
 }
 
 fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
