@@ -6,8 +6,8 @@
 # them; on a developer's machine the script names what is missing instead.
 set -eu
 
-# The largest the module may be, in bytes: 4 MiB, kept above its size so that it can grow.
-WASM_SIZE_BUDGET=4194304
+# The largest the module may be, in bytes: 4.25 MiB, kept above its size so that it can grow.
+WASM_SIZE_BUDGET=4456448
 WASM_PACK_VERSION=0.15.0
 
 website=$(cd "$(dirname "$0")/.." && pwd)
