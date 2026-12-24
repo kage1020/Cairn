@@ -186,7 +186,7 @@ to compare.
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
 | `W_INTENDED_TARGET_UNSUPPORTED` | `@intended_targets` names a version no `--target` of the edition can build. |
 | `E_INCOMPATIBLE_MATERIAL` | A member whose geometry attaches blockstates is bound to a material that cannot carry them, or a `pressure_plate` to a block that is no pressure plate. |
-| `E_MISSING_MATERIAL` | A member whose only route to a block is `mat_slot=` was written without one. |
+| `E_MISSING_MATERIAL` | A member whose only route to what it builds is `mat_slot=` was written without one. |
 | `E_UNRESOLVED_SLOT` | A member whose role reads a `mat_slot=` names a slot the bound theme does not declare. |
 | `E_UNKNOWN_SLOT_TARGET` | A `slot NAME -> VALUE` whose value is neither a canonical nor an abstract material token nor a member form a `hologram` is built as, or a key a `theme` selector row's keyword binds ([Materials and Themes](/spec/materials-themes/#selector-bindings)) whose value is neither a canonical nor an abstract material token ([Materials and Themes](/spec/materials-themes/)). |
 | `E_THEME_SELECTOR_UNMATCHED` | A `theme` selector row that matches no member of the scopes the theme is bound to. A theme no scope binds is not checked. |
@@ -332,13 +332,14 @@ absence is not reported, and its name is not looked up, so a label written there
 `E_MISSING_MATERIAL` applies to the roles that put nothing anywhere without one. `floor`, `walls`
 and a `fill` with no `fluid=` reach the palette through the applied theme's slot map and have no
 default block, so a bare one contributes no voxel. A `fill` with a `fluid=` pours that fluid and is
-not reported. A `window` without a `mat_slot=` is an **opening**, carved to air, and is not
-reported; that is how a narrow slit is punched through a wall without choosing a species for it. A
-`roof`, `stair`, `beam`, `column`, `arch`, `door`, `pressure_plate`, `button`, `chest`, `trapdoor`,
-`sign` or `bed` paints a default block and is not reported either, and a `raw_block` or `raw_fill`
-names its block with `mat=`, whose absence is `E_INVALID_MEMBER`. `cairn check` raises it, before
-any lowering, and it needs no theme: a module that declares none is still told which of its members
-name no material.
+not reported. A `block_display` shows the block its slot binds, and a `hologram` is built as the
+member form its slot binds, so a bare one shows nothing. A `window` without a `mat_slot=` is an
+**opening**, carved to air, and is not reported; that is how a narrow slit is punched through a wall
+without choosing a species for it. A `roof`, `stair`, `beam`, `column`, `arch`, `door`,
+`pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` paints a default block and is not
+reported either, and a `raw_block` or `raw_fill` names its block with `mat=`, whose absence is
+`E_INVALID_MEMBER`. `cairn check` raises it, before any lowering, and it needs no theme: a module
+that declares none is still told which of its members name no material.
 
 `E_UNRESOLVED_SLOT` is reported **at most once per member per bound theme**. A `def` body is
 resolved once as its own scope and once again for every `place` that instantiates it, and each of
