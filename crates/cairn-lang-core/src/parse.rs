@@ -446,15 +446,23 @@ impl<'a> Parser<'a> {
         let mut items = Vec::new();
         let mut edits = Vec::new();
         self.skip_newlines();
+        if self.peek_is(&TokenKind::Indent) {
+            return Err(self.syntax_here(
+                "this line is indented, but no line above it opens a body: dedent it and any lines \
+                 under it by one level",
+            ));
+        }
         while self.peek_is(&TokenKind::At) {
             headers.push(self.parse_header()?);
             self.skip_newlines();
+            self.refuse_body_under("a directive")?;
         }
         while !self.at_eof() {
             if self.peek_is_ident(edit::EDIT) {
                 let start_byte = self.current_byte();
                 self.advance();
                 edits.push(self.parse_edit(start_byte)?);
+                self.refuse_body_under("an `edit` line")?;
             } else {
                 items.push(self.parse_item()?);
             }
@@ -656,6 +664,7 @@ impl<'a> Parser<'a> {
             };
             let span = start_byte..self.last_byte();
             self.expect_newline()?;
+            self.refuse_body_under("a `slot` row")?;
             return Ok(ThemeRule::Slot {
                 slot,
                 value,
@@ -681,6 +690,7 @@ impl<'a> Parser<'a> {
         let (bindings, positional) = self.parse_line_tail(None)?;
         let span = start_byte..self.last_byte();
         self.expect_newline()?;
+        self.refuse_body_under("a `theme` selector row")?;
         Ok(ThemeRule::Selector {
             keyword: kw,
             attrs,
@@ -1005,6 +1015,7 @@ impl<'a> Parser<'a> {
         let rhs = self.parse_expr()?;
         let span = start_byte..self.last_byte();
         self.expect_operand_end(&[TokenKind::Newline])?;
+        self.refuse_body_under("a `logic` line")?;
         Ok(if binds {
             Statement::Logic { lhs, rhs, span }
         } else {
@@ -1016,7 +1027,7 @@ impl<'a> Parser<'a> {
         // A misspelt form is wrong in the word after `assert`, so point there.
         let position = self.position();
         let head = self.expect_ident()?;
-        match AssertKind::ALL
+        let assertion = match AssertKind::ALL
             .into_iter()
             .find(|kind| kind.keyword() == head)
         {
@@ -1031,7 +1042,9 @@ impl<'a> Parser<'a> {
                         .unwrap_or_default()
                 ),
             }),
-        }
+        }?;
+        self.refuse_body_under("an `assert` line")?;
+        Ok(assertion)
     }
 
     fn parse_assert_truth(&mut self, start_byte: usize) -> Result<Statement, ParseError> {
@@ -1753,8 +1766,8 @@ impl<'a> Parser<'a> {
                     .filter(|token| !matches!(token.kind, TokenKind::Ident(_)))
             {
                 return Err(self.syntax_here(&format!(
-                    "a selector's brackets hold `key=value` attributes only, got {}: put the \
-                     value after a key, as in `door[id=a] at=[1,2]`, or delete it",
+                    "a selector's brackets hold `key=value` attributes only, got {}: write an \
+                     attribute in place of the value, as in `[id=a]`, or delete the value",
                     token.kind
                 )));
             }
@@ -2475,6 +2488,17 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         self.expect(&TokenKind::Newline)
+    }
+
+    /// Refuse a line indented under the one just read, `line`, which opens no body.
+    fn refuse_body_under(&self, line: &str) -> Result<(), ParseError> {
+        if self.peek_is(&TokenKind::Indent) {
+            return Err(self.syntax_here(&format!(
+                "this line is indented under {line}, which opens no body: dedent it and any lines \
+                 under it by one level"
+            )));
+        }
+        Ok(())
     }
 
     fn expect_ident(&mut self) -> Result<String, ParseError> {

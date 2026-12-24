@@ -2347,6 +2347,12 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  fill from=1,2,3x4\n",
         Accept,
     ),
+    // Likewise the bound ends at `4`, and `x4` is a word after the assertion.
+    (
+        "latency_bound_running_into_a_size",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4x4\n",
+        Accept,
+    ),
     // -- a decimal that runs into a word ---------------------------------
     // As for a size, ending the literal before the tail needs negative lookahead.
     (
