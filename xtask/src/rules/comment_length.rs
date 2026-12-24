@@ -134,6 +134,15 @@ impl Run {
     }
 }
 
+/// A trimmed line up to the `//` comment after its code.
+fn without_comment(trimmed: &str) -> &str {
+    trimmed
+        .match_indices("//")
+        .map(|(at, _)| &trimmed[..at])
+        .find(|code| code.matches('"').count().is_multiple_of(2))
+        .map_or(trimmed, str::trim_end)
+}
+
 /// Each problem with the comments in `source`, at the comment's first line (1-based).
 fn problems(source: &str) -> Vec<(usize, Problem)> {
     let mut found = Vec::new();
@@ -143,10 +152,6 @@ fn problems(source: &str) -> Vec<(usize, Problem)> {
     let mut in_attribute = false;
     for (index, line) in source.lines().enumerate() {
         let trimmed = line.trim();
-        if in_attribute {
-            in_attribute = !trimmed.starts_with(")]");
-            continue;
-        }
         let comment = Kind::of(trimmed);
         if let Some((Kind::Line, text)) = comment {
             Run::add(&mut plain, index + 1, Kind::Line, text);
@@ -158,12 +163,19 @@ fn problems(source: &str) -> Vec<(usize, Problem)> {
                 Run::close(&mut doc, &mut found);
             }
             Run::add(&mut doc, index + 1, kind, text);
-        } else if trimmed.starts_with('#') && trimmed.ends_with(['(', ']']) {
-            in_attribute = trimmed.ends_with('(');
         } else if !trimmed.is_empty() {
-            Run::close(&mut doc, &mut found);
             if let Some(kind) = Kind::of_block(trimmed) {
                 found.push((index + 1, Problem::Block(kind)));
+            }
+            let code = without_comment(trimmed);
+            if in_attribute {
+                in_attribute = !(code.starts_with(')') && code.ends_with(']'));
+            } else if (code.starts_with("#[") || code.starts_with("#!["))
+                && code.ends_with(['(', ']'])
+            {
+                in_attribute = code.ends_with('(');
+            } else {
+                Run::close(&mut doc, &mut found);
             }
         }
     }

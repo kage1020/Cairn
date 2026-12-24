@@ -23,8 +23,13 @@ fn a_doc_runs_on_over_what_rustdoc_joins_it_across() {
     for between in [
         "",
         "#[inline]",
+        "#[inline] // why",
+        "#[doc = \"a // b\"]",
         "// why",
         "#[expect(\n    dead_code,\n    reason = \"a\"\n)]",
+        "#[expect( // why\n    dead_code\n)] // why",
+        "#[cfg(any(\n    a,\n    b\n))]",
+        "#[a(\n    b = [\n        c\n    ]\n)]",
     ] {
         let source = format!("/// a\n/// b\n/// c\n{between}\n/// d\n/// e\nfn f() {{}}\n");
         assert_eq!(
@@ -33,11 +38,57 @@ fn a_doc_runs_on_over_what_rustdoc_joins_it_across() {
             "{between}"
         );
     }
-    let header = format!("{}\n{}", "//! a\n".repeat(6), "//! b\n".repeat(5));
+    for between in ["", "#![expect(a)]", "#![expect(\n    a\n)]"] {
+        let source = format!("{}{between}\n{}", "//! a\n".repeat(6), "//! b\n".repeat(5));
+        assert_eq!(
+            problems(&source),
+            [(1, Problem::OverBudget(Kind::Module, 11))],
+            "{between}"
+        );
+    }
+}
+
+#[test]
+fn a_doc_and_a_plain_comment_inside_it_are_reported_in_line_order() {
+    let source = "/// a\n/// b\n/// c\n// w\n// x\n// y\n// z\n/// d\n/// e\nfn f() {}\n";
     assert_eq!(
-        problems(&header),
-        [(1, Problem::OverBudget(Kind::Module, 11))]
+        problems(source),
+        [
+            (1, Problem::OverBudget(Kind::Item, 5)),
+            (4, Problem::OverBudget(Kind::Line, 4)),
+        ]
     );
+}
+
+#[test]
+fn an_attribute_ends_at_its_closing_line() {
+    for attribute in [
+        "#[a(\n    b\n)]",
+        "#[a(b(\n    c\n))]",
+        "#[a(\n    b\n)] // why",
+    ] {
+        let source = format!("/// a\n/// b\n/// c\n{attribute}\nfn f() {{}}\n/// d\n/// e\n");
+        assert_eq!(problems(&source), [], "{attribute}");
+    }
+}
+
+#[test]
+fn comments_inside_an_attribute_are_checked() {
+    let source = "#[a(\n    b,\n    // c\n    // d\n    // e\n    // f\n    /* g */\n    h\n)]\n";
+    assert_eq!(
+        problems(source),
+        [
+            (3, Problem::OverBudget(Kind::Line, 4)),
+            (7, Problem::Block(Kind::Line)),
+        ]
+    );
+}
+
+#[test]
+fn a_hash_without_a_bracket_opens_no_attribute() {
+    let string = "const A: &str = \"\n# a (\n\";\n";
+    let source = format!("{string}/// a\n/// b\n/// c\nfn f() {{}}\n/// d\n/// e\nfn g() {{}}\n");
+    assert_eq!(problems(&source), []);
 }
 
 #[test]
