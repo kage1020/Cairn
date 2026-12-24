@@ -1580,18 +1580,20 @@ version `1`. A document declaring a higher version is refused rather than read a
 names still meant the same thing. Keys the schema does not declare are refused wherever they
 appear.
 
-Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes:
-a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
-character outside printable ASCII (the space to `~`), or a hash whose hex digits are not lower case.
-Every version table spells its labels in printable ASCII, and the registry pack loader refuses a
-table with a label that does not. A lock is often received rather than written locally, and
-`cairn info` prints both versions inside one row of its report, where a line break would let the
-lock add a row of its own and a bidirectional control would reorder what the row shows. For the same
-reason, the note `cairn info` and the warning `cairn compile` print for a document the schema
-refuses quote the key or value they name with each control, format and whitespace character other
-than a space written as its escape, such as `\n` or `\u{202e}`. An identifier the lock records is
-refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in a source.
-`source_hash` is compared as text, so one spelled in upper case would read as a source that changed.
+Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes: a
+`cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` that is empty or
+holds a character outside printable ASCII (the space to `~`), a `path_material` that is not a block
+ID, or a hash whose hex digits are not lower case. Every version table spells its labels in
+printable ASCII, and the registry pack loader refuses a table with a label that does not. A lock is
+often received rather than written locally, and `cairn info` prints both versions inside one row of
+its report, where a line break would let the lock add a row of its own and a bidirectional control
+would reorder what the row shows. For the same reason, the note `cairn info` and the warning
+`cairn compile` print for a document the schema refuses quote the key or value they name with each
+control, format and whitespace character other than a space written as its escape, such as `\n` or
+`\u{202e}`. An identifier the lock records is refused when it holds a format character, as
+`E_INVALID_PLACE_ID` refuses one in a source, and a `def` or `theme` when it is not a name a source
+can spell: ASCII letters, digits and `_`, no digit first. `source_hash` is compared as text, so one
+spelled in upper case would read as a source that changed.
 
 When the reader refuses a document for one of its values, the refusal names that value by its path
 in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and

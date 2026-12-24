@@ -826,6 +826,14 @@ fn an_mc_version_that_breaks_or_controls_its_line_is_refused() {
 }
 
 #[test]
+fn an_empty_mc_version_is_refused() {
+    assert_eq!(
+        LockReading::from_body(&with_mc_version(""), SOURCE),
+        refused_mc_version(""),
+    );
+}
+
+#[test]
 fn an_mc_version_of_printable_ascii_from_the_space_to_the_tilde_is_read() {
     assert_eq!(
         LockReading::from_body(&with_mc_version(" 1.21.5-pre1~"), SOURCE),
@@ -1295,6 +1303,59 @@ fn an_identifier_holding_a_format_character_is_refused_and_quoted_escaped() {
         assert_eq!(reading, read_as(true, Some(refused)));
         let carried = serde_json::to_value(&reading).expect("serialise");
         assert_eq!(carried["refused_identifier"], message);
+    }
+}
+
+#[test]
+fn a_def_or_theme_no_source_can_spell_is_refused_as_an_identifier() {
+    let lock = body(&lock_for_source());
+    for field in ["  def", "  theme"] {
+        for (written, name, ch) in [
+            (r#""d\u200b""#, "d\u{200b}", '\u{200b}'),
+            (r#""d\nX""#, "d\nX", '\n'),
+            (r#""t\u202e""#, "t\u{202e}", '\u{202e}'),
+            ("a-b", "a-b", '-'),
+            ("小屋", "小屋", '小'),
+            ("5th", "5th", '5'),
+        ] {
+            let refused = IdError::ForbiddenChar {
+                ident: name.to_owned(),
+                ch,
+            };
+            assert_eq!(
+                LockReading::from_body(&with_field(&lock, field, written), SOURCE),
+                read_as(true, Some(refused)),
+                "{field}: {written}",
+            );
+        }
+        assert_eq!(
+            LockReading::from_body(&with_field(&lock, field, "''"), SOURCE),
+            read_as(true, Some(IdError::Empty)),
+            "{field}",
+        );
+    }
+}
+
+#[test]
+fn a_path_material_that_is_no_block_id_is_refused() {
+    let lock = body(&lock_for_source());
+    for (written, quoted) in [
+        (r#""x\u202e\n""#, r"x\u{202e}\n"),
+        ("gravel", "gravel"),
+        ("'minecraft:'", "minecraft:"),
+        ("minecraft:gravel[axis=x]", "minecraft:gravel[axis=x]"),
+        ("''", ""),
+    ] {
+        let refused = with_field(&lock, "  path_material", written);
+        assert_eq!(
+            LockReading::from_body(&refused, SOURCE),
+            invalid(&format!(
+                "lockfile YAML: walkways[0].path_material: invalid value: string \"{quoted}\", \
+                 expected a block id, `namespace:path`, such as `minecraft:gravel` at line 37 \
+                 column 18"
+            )),
+            "{written}",
+        );
     }
 }
 

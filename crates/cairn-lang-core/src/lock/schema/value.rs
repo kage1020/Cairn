@@ -9,6 +9,7 @@ use serde::de::{
 };
 
 use crate::calver::parse_language_version;
+use crate::lex::is_word;
 
 /// Reads a string that `accepts` admits, described to a refusal as `expecting`.
 struct Text {
@@ -216,6 +217,25 @@ pub(super) fn version_label<'de, D: Deserializer<'de>>(
 ) -> Result<String, D::Error> {
     deserializer.deserialize_str(Text {
         expecting: "an `mc_version` of printable ASCII characters, such as `1.21.4`",
-        accepts: |label| unrecordable_label_char(label).is_none(),
+        accepts: |label| !label.is_empty() && unrecordable_label_char(label).is_none(),
+    })
+}
+
+/// A placement's `def` or `theme`, which a source spells as one word.
+pub(super) fn name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_str(Text {
+        expecting: "a name of ASCII letters, digits and `_`",
+        accepts: is_word,
+    })
+}
+
+/// A walkway's `path_material`.
+pub(super) fn block_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_str(Text {
+        expecting: "a block id, `namespace:path`, such as `minecraft:gravel`",
+        accepts: |id| {
+            id.split_once(':')
+                .is_some_and(|(namespace, path)| is_word(namespace) && is_word(path))
+        },
     })
 }
