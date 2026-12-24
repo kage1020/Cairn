@@ -699,6 +699,34 @@ fn a_document_with_errors_shows_what_makes_cairn_lower_refuse_it_in_place_of_a_r
 }
 
 #[test]
+fn a_document_synthesis_refuses_names_its_errors_only_when_the_passes_before_it_find_none() {
+    let shown_with = |walls: &str, needle: &str| {
+        let source = format!(
+            "theme t:\n  slot a -> @oak_planks\nstruct s size=7x7\n  \
+             walls mat_slot={walls} height=3\n  \
+             door side=front at=center opened_by=sig.open\n  \
+             logic sig.open = sig.missing and sig.other\n"
+        );
+        shown(&source, needle).map(|(text, _)| text)
+    };
+    let walls = |reason: &str| {
+        Some(format!(
+            "{}\n\n---\n\n**`intent_state`**: nothing written\n\n{}",
+            quoted("walls"),
+            refused(reason),
+        ))
+    };
+    assert_eq!(
+        shown_with("a", "walls"),
+        walls("for `E_LOGIC_UNBOUND_SIGNAL` on line 6, and 1 more error"),
+    );
+    assert_eq!(
+        shown_with("nope", "walls"),
+        walls("for `E_UNRESOLVED_SLOT` on this line"),
+    );
+}
+
+#[test]
 fn a_line_an_edition_guard_refuses_shows_its_entry_and_the_refusal() {
     let source = "struct s size=3x3\n  @edition java\n    walls height=3\n";
     assert_eq!(
