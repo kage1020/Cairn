@@ -1753,8 +1753,8 @@ impl<'a> Parser<'a> {
                     .filter(|token| !matches!(token.kind, TokenKind::Ident(_)))
             {
                 return Err(self.syntax_here(&format!(
-                    "a selector's brackets hold `key=value` attributes only, got {}: put the \
-                     value after a key, as in `door[id=a] at=[1,2]`, or delete it",
+                    "a selector's brackets hold `key=value` attributes only, got {}: write an \
+                     attribute in place of the value, as in `[id=a]`, or delete the value",
                     token.kind
                 )));
             }
