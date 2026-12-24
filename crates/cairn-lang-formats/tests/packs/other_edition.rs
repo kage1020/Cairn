@@ -2,7 +2,7 @@
 //! and the blocks only Bedrock declares, which the Java pack answers one way or another
 //! (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use cairn_lang_core::block_array::{BlockState, TargetRegistry};
 use cairn_lang_core::check::DiagnosticData;
@@ -70,7 +70,7 @@ fn unanswered(id: &str, registry: &str, since: Option<&str>) -> DiagnosticData {
         token: None,
         suggestion: None,
         aliases: Vec::new(),
-        refused: BTreeMap::new(),
+        refused: Vec::new(),
         mapped: Vec::new(),
         since: since.map(str::to_owned),
         until: None,
@@ -463,7 +463,7 @@ fn a_block_java_lists_as_absent_is_answered_with_its_reason_though_a_state_map_p
                 token: None,
                 suggestion: None,
                 aliases: Vec::new(),
-                refused: BTreeMap::new(),
+                refused: Vec::new(),
                 mapped: Vec::new(),
                 since: None,
                 until: None,

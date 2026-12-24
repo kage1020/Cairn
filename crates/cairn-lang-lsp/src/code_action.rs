@@ -2,7 +2,7 @@
 //! from the diagnostic's `data` payload and the text its range holds
 //! (`spec/lint` "Machine-readable payload").
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use cairn_lang_core::Span;
 use cairn_lang_core::check::DiagnosticData;
@@ -146,8 +146,9 @@ struct Answers<'a> {
     aliases: &'a [String],
     /// The nearest id by spelling.
     suggestion: Option<&'a str>,
-    /// The written pairs a block of `aliases` or `suggestion` does not take, by its id.
-    refused: &'a BTreeMap<String, Vec<String>>,
+    /// Each of `aliases` and `suggestion` that does not take every written pair, as a state
+    /// literal of those it does not.
+    refused: &'a [String],
 }
 
 /// Each block the state map pairs with an id the author wrote, replacing the id and its state
@@ -194,28 +195,32 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
     // `article` stands before the block in the title.
     let replaced = |id: &str, article: &str, preferred: bool| {
         let block = spelled(id);
-        let Some(dropped) = refused.get(id) else {
+        let Some(literal) = refused.iter().find_map(|refused| {
+            refused
+                .strip_prefix(id)
+                .filter(|rest| rest.starts_with('['))
+        }) else {
             return Fix {
                 title: format!("Replace `{text}` with {article}`{block}`"),
                 change: Change::Replace(written.clone(), block),
                 preferred,
             };
         };
-        let kept: Vec<String> = pairs_written
+        let refuses = state_pairs(literal);
+        let (dropped, kept): (Vec<_>, Vec<_>) = pairs_written
             .iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .filter(|pair| !dropped.contains(pair))
-            .collect();
+            .copied()
+            .partition(|pair| refuses.contains(pair));
         let block = if kept.is_empty() {
             block
         } else {
-            format!("{block}[{}]", kept.join(","))
+            format!("{block}[{}]", joined(&kept))
         };
         Fix {
             title: format!(
                 "Replace `{}` with {article}`{block}`, dropping `{}`",
                 &source[with_literal.clone()],
-                dropped.join(","),
+                joined(&dropped),
             ),
             change: Change::Replace(with_literal.clone(), block),
             preferred: false,
@@ -237,6 +242,15 @@ fn with_state_literal(source: &str, span: &Span, written: &Span) -> Option<Span>
     let rest = &source[written.end..span.end];
     (rest.is_empty() || rest.starts_with('[') && rest.ends_with(']'))
         .then_some(written.start..span.end)
+}
+
+/// `pairs` as a state literal writes them, `facing=north,lit=false`.
+fn joined(pairs: &[(&str, &str)]) -> String {
+    let pairs: Vec<String> = pairs
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    pairs.join(",")
 }
 
 /// The `key=value` pairs of a state literal such as `[facing=north, lit=false]`, each trimmed.

@@ -836,7 +836,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
             token: origin.token().map(str::to_owned),
             suggestion: suggestion.clone(),
             aliases: aliases.clone(),
-            refused: refused.clone(),
+            refused: refused.iter().map(BlockState::literal).collect(),
             mapped,
             since: elsewhere
                 .as_ref()

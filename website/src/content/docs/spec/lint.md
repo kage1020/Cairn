@@ -1224,13 +1224,14 @@ target split, and picking one of them is the author's choice. The rendered note 
 and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
-`refused` says what a state literal written after an `authored` ID would lose: for each of the
+`refused` says what a state literal written after an `authored` ID would lose: each of the
 `aliases` and the `suggestion` that does not take every pair of the literal at the target
 ([Versioning and
 Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)),
-the pairs it does not take, as `key=value`, keyed by its ID. For
-`@stonebrick[stone_brick_type=mossy]` on Bedrock 1.21.60, each of the four aliases refuses
-`stone_brick_type=mossy`. It is absent when there is no such pair.
+as a state literal of the pairs it does not take. For `@stonebrick[stone_brick_type=mossy]` on
+Bedrock 1.21.60 it lists all four aliases, the first as
+`minecraft:stone_bricks[stone_brick_type=mossy]`. It is absent when every one takes the whole
+literal.
 
 `mapped` is the Bedrock state map's word on the same question, with the block's states: each block
 the map pairs with the ID, as a state literal whose ID the target declares, such as
@@ -1283,7 +1284,7 @@ holds `2^130`.
 when it is the only one and its own literal holds every pair the written one does, or, with no
 `mapped`, each of its `aliases`, preferred only when it is the only one, then its `suggestion`,
 which is not preferred. Either replaces the ID alone and keeps a literal it takes whole; where
-`refused` lists pairs for it, it replaces the literal too, leaving those pairs out, names them in
+`refused` lists it, it replaces the literal too, leaving out the pairs listed there, names them in
 its title and is not preferred. A `catalog` or `builtin` one offers nothing, since the repair is in
 the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
 `suggestion`, not preferred. `E_VERSION_CAP` offers lowering `floor` to `target` on the floor's line

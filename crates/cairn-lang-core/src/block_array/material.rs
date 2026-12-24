@@ -1,7 +1,6 @@
 //! Translate a resolved theme-slot value into a [`BlockState`], and the pinned target's answers
 //! about its id and its states.
 
-use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use indexmap::IndexMap;
@@ -580,10 +579,9 @@ pub struct UnknownId {
     /// any [`Self::shared`] names, which stand for other blocks too; empty when
     /// [`Self::token_writes`] is set.
     pub aliases: Vec<String>,
-    /// The `key=value` pairs of the literal the author wrote after the id that a block of
-    /// [`Self::aliases`] or [`Self::suggestion`] does not take at the target, by that block's id;
-    /// a block that takes them all has no entry.
-    pub refused: BTreeMap<String, Vec<String>>,
+    /// Each block of [`Self::aliases`] and [`Self::suggestion`] that does not take every pair of
+    /// the literal the author wrote after the id, holding only the pairs it does not take.
+    pub refused: Vec<BlockState>,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
     pub mapped: Vec<BlockState>,
@@ -978,7 +976,7 @@ pub(crate) fn validated_id(
             reading,
         )
     } else {
-        BTreeMap::new()
+        Vec::new()
     };
     Err(Box::new(UnknownId {
         suggestion,
@@ -995,28 +993,27 @@ pub(crate) fn validated_id(
     }))
 }
 
-/// The pairs of `properties` each of `blocks`, read as `reading`, does not take at the target of
-/// `registry`, by its id, leaving out a block that takes them all.
+/// Each of `blocks`, read as `reading`, with the pairs of `properties` it does not take at the
+/// target of `registry`, leaving out a block that takes them all.
 fn refused_pairs<'a>(
     blocks: impl Iterator<Item = &'a String>,
     properties: &IndexMap<String, String>,
     registry: &dyn TargetRegistry,
     reading: IdReading,
-) -> BTreeMap<String, Vec<String>> {
+) -> Vec<BlockState> {
     blocks
         .filter_map(|id| {
-            let block = BlockState {
+            let mut block = BlockState {
                 id: id.clone(),
                 properties: properties.clone(),
             };
             let StateDomain::Checked(outside) = reading.domain(&block, registry) else {
                 return None;
             };
-            let pairs: Vec<String> = outside
-                .iter()
-                .map(|fault| format!("{}={}", fault.key, fault.value))
-                .collect();
-            (!pairs.is_empty()).then_some((block.id, pairs))
+            block
+                .properties
+                .retain(|key, _| outside.iter().any(|fault| fault.key == *key));
+            (!block.properties.is_empty()).then_some(block)
         })
         .collect()
 }

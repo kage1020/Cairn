@@ -108,15 +108,15 @@ fn each_alias_names_the_written_pairs_it_does_not_take() {
     };
     assert_eq!(
         payload("@timber[axis=x,skin=bark]"),
-        refused(json!({ "minecraft:brick": ["axis=x", "skin=bark"] })),
+        refused(json!(["minecraft:brick[axis=x,skin=bark]"])),
         "a token is read as its own block's states",
     );
     assert_eq!(
         payload("minecraft:timber[axis=x,skin=bark]"),
-        refused(json!({
-            "minecraft:brick": ["axis=x", "skin=bark"],
-            "minecraft:oak_log": ["skin=bark"],
-        })),
+        refused(json!([
+            "minecraft:brick[axis=x,skin=bark]",
+            "minecraft:oak_log[skin=bark]",
+        ])),
         "a raw block as every block written under the id",
     );
 }
@@ -131,7 +131,7 @@ fn the_nearest_id_names_the_written_pairs_it_does_not_take() {
             "registry": "java 2.0",
             "origin": "authored",
             "suggestion": "minecraft:brick",
-            "refused": { "minecraft:brick": ["axis=x"] },
+            "refused": ["minecraft:brick[axis=x]"],
         }),
     );
 }
