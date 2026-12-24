@@ -1,16 +1,13 @@
 //! `@cairn`, `@requires` and a part's `requires` take raw text to end of line; anywhere else the
 //! same text is refused with the error [`lex`] reports.
 
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
-
-use cairn_lang_core::ast::{Header, Item, Module};
+use cairn_lang_core::ast::{Header, Item};
 use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::error::ParseError;
 use cairn_lang_core::lex::lex;
 use cairn_lang_core::{check, lower, parse};
 
-use crate::pos;
+use crate::{parsed_in_time, pos};
 
 /// The body under every header fixture, so the header is the only variable.
 const BODY: &str = "\ntheme t:\n  slot wall -> @stone\n";
@@ -324,28 +321,8 @@ fn a_stray_past_a_raw_value_behind_a_parse_error_is_refused() {
     }
 }
 
-/// How long a parse may run before its test fails.
-const DEADLINE: Duration = Duration::from_secs(30);
-
-/// `parse(source)` on a thread of its own, so a parse of `what` that runs past [`DEADLINE`] fails
-/// the test.
-fn parsed_in_time(what: &str, source: String) -> Result<Module, ParseError> {
-    let (tx, rx) = mpsc::channel();
-    let parsing = std::thread::spawn(move || {
-        let _ = tx.send(parse(&source));
-    });
-    match rx.recv_timeout(DEADLINE) {
-        Ok(parsed) => parsed,
-        Err(RecvTimeoutError::Timeout) => panic!("{what} were not parsed within {DEADLINE:?}"),
-        Err(RecvTimeoutError::Disconnected) => match parsing.join() {
-            Err(payload) => std::panic::resume_unwind(payload),
-            Ok(()) => panic!("the parsing thread ended without a result"),
-        },
-    }
-}
-
-/// Lines enough that a debug build's parse taking time quadratic in them runs past [`DEADLINE`]
-/// several times over.
+/// Lines enough that a debug build's parse taking time quadratic in them runs past
+/// [`crate::DEADLINE`] several times over.
 const LINES: usize = 400_000;
 
 /// A `def` floor whose value the lexer cannot read.
