@@ -100,14 +100,23 @@ fn table_tokens(
         .skip_while(|(_, line)| !is_row(line))
         .take_while(|(_, line)| is_row(line))
         .collect();
+    let rows = body_rows(&table);
+    if rows.is_empty() {
+        findings.push(Finding::new(
+            path,
+            None,
+            format!(
+                "`### {title}` has no table with a body row; list each token in a code span in \
+                 the first cell of one"
+            ),
+        ));
+    }
     let mut tokens = Vec::new();
-    let mut unread = false;
-    for (line, row) in body_rows(&table) {
+    for (line, row) in rows {
         let spans = match first_cell_spans(row) {
             Ok(spans) => spans,
             Err(error) => {
                 findings.push(Finding::new(path, Some(line), error));
-                unread = true;
                 continue;
             }
         };
@@ -123,16 +132,8 @@ fn table_tokens(
                          spell it `@{span}`"
                     ),
                 ));
-                unread = true;
             }
         }
-    }
-    if tokens.is_empty() && !unread {
-        findings.push(Finding::new(
-            path,
-            None,
-            format!("the first table of `### {title}` names no token in its first column"),
-        ));
     }
     tokens
 }

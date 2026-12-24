@@ -47,18 +47,16 @@ fn is_delimiter_row(line: &str) -> bool {
     is_row(line) && line.contains('-') && line.trim().chars().all(|c| "|-: ".contains(c))
 }
 
-/// The table rows among `lines`, without each table's header and the `|---|` row under it.
+/// The table rows among `lines`, without the header and `|---|` row a table opens with.
 pub fn body_rows<'a>(lines: &[(usize, &'a str)]) -> Vec<(usize, &'a str)> {
-    let header = |index: usize| {
-        lines
-            .get(index + 1)
-            .is_some_and(|(_, next)| is_delimiter_row(next))
-    };
     lines
-        .iter()
-        .enumerate()
-        .filter(|&(index, (_, line))| is_row(line) && !is_delimiter_row(line) && !header(index))
-        .map(|(_, &row)| row)
+        .chunk_by(|(above, row), (below, next)| above + 1 == *below && is_row(row) && is_row(next))
+        .flat_map(|table| match table {
+            [_, (_, second), body @ ..] if is_delimiter_row(second) => body,
+            [(_, first), ..] if is_row(first) => table,
+            _ => &[],
+        })
+        .copied()
         .collect()
 }
 
@@ -67,12 +65,9 @@ pub fn first_cell_spans(row: &str) -> Result<Vec<&str>, String> {
     let row = row.trim();
     let cell = row.strip_prefix('|').unwrap_or(row);
     let cell = cell.split('|').next().unwrap_or_default().trim();
-    if cell.is_empty() {
-        return Err(format!("a table row's first cell is empty: {row:?}"));
-    }
     if !cell.matches('`').count().is_multiple_of(2) {
         return Err(format!(
-            "unpaired backtick in a table row's first cell: {row:?}"
+            "unpaired backtick in a table row's first cell: {row:?}; close each code span"
         ));
     }
     let bare = cell
@@ -83,10 +78,17 @@ pub fn first_cell_spans(row: &str) -> Result<Vec<&str>, String> {
         .find(|text| !text.is_empty());
     if let Some(bare) = bare {
         return Err(format!(
-            "a table row's first cell writes `{bare}` outside a code span; put it in backticks"
+            "a table row's first cell writes `{bare}` outside a code span; write each name as a \
+             code span, separate them with `,`, `、` or `/`, and move other text to a later cell"
         ));
     }
-    Ok(code_spans(cell).map(str::trim).collect())
+    let spans: Vec<&str> = code_spans(cell).map(str::trim).collect();
+    if spans.is_empty() {
+        return Err(format!(
+            "a table row's first cell names nothing: {row:?}; name the row's entry in a code span"
+        ));
+    }
+    Ok(spans)
 }
 
 #[cfg(test)]
@@ -103,6 +105,7 @@ Prose with `a::B` is not a row.
 | Item | Role |
 |---|---|
 | `tag::Tag` / `tag::List` | Two items. |
+| `tag::Kind`、`tag::Id` | Two more. |
 
 ```text
 | `fenced::Row` | Not a row. |
@@ -126,7 +129,16 @@ Prose with `a::B` is not a row.
 
     #[test]
     fn a_section_runs_to_the_next_heading_of_its_level_and_skips_fences() {
-        assert_eq!(rows(README), ["tag::Tag", "tag::List", "nested::Row"]);
+        assert_eq!(
+            rows(README),
+            [
+                "tag::Tag",
+                "tag::List",
+                "tag::Kind",
+                "tag::Id",
+                "nested::Row"
+            ]
+        );
     }
 
     #[test]
@@ -158,37 +170,55 @@ Prose with `a::B` is not a row.
             (4, "| - | A dash. |"),
             (5, ""),
             (6, "| `b` | No header. |"),
+            (7, "| | |"),
+            (8, "|---|---|"),
+            (9, "Prose."),
+            (10, "| Item | Role |"),
+            (12, "|---|---|"),
         ];
         assert_eq!(
             body_rows(&lines),
             [
                 (3, "| `a` | One. |"),
                 (4, "| - | A dash. |"),
-                (6, "| `b` | No header. |")
+                (6, "| `b` | No header. |"),
+                (7, "| | |"),
+                (8, "|---|---|"),
+                (10, "| Item | Role |"),
+                (12, "|---|---|"),
             ]
         );
     }
 
     #[test]
     fn a_first_cell_that_is_not_a_list_of_code_spans_is_refused() {
+        let bare = |text: &str| {
+            format!(
+                "a table row's first cell writes `{text}` outside a code span; write each name as \
+                 a code span, separate them with `,`, `、` or `/`, and move other text to a later \
+                 cell"
+            )
+        };
+        let nothing = |row: &str| {
+            format!(
+                "a table row's first cell names nothing: {row:?}; name the row's entry in a code \
+                 span"
+            )
+        };
         for (row, error) in [
             (
                 "| `tag::Tag`, `tag::List | x |",
-                "unpaired backtick in a table row's first cell: \"| `tag::Tag`, `tag::List | x |\"",
+                "unpaired backtick in a table row's first cell: \"| `tag::Tag`, `tag::List | x \
+                 |\"; close each code span"
+                    .to_owned(),
             ),
-            (
-                "| `tag::Tag`, tag::List | x |",
-                "a table row's first cell writes `tag::List` outside a code span; put it in \
-                 backticks",
-            ),
-            (
-                "| tag::Tag | x |",
-                "a table row's first cell writes `tag::Tag` outside a code span; put it in \
-                 backticks",
-            ),
-            ("| | x |", "a table row's first cell is empty: \"| | x |\""),
+            ("| `tag::Tag`, tag::List | x |", bare("tag::List")),
+            ("| tag::Tag | x |", bare("tag::Tag")),
+            ("| `tag::Tag` and `tag::List` | x |", bare("and")),
+            ("| | x |", nothing("| | x |")),
+            ("| , | x |", nothing("| , | x |")),
         ] {
-            assert_eq!(first_cell_spans(row), Err(error.to_owned()));
+            assert_eq!(first_cell_spans(row), Err(error));
         }
     }
 }

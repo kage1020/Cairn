@@ -63,22 +63,23 @@ fn table_names(
         ));
         return Vec::new();
     };
-    let mut names = Vec::new();
-    for (line, row) in body_rows(&lines) {
-        match first_cell_spans(row) {
-            Ok(spans) => names.extend(spans.into_iter().map(|span| (line, span.to_owned()))),
-            Err(error) => findings.push(Finding::new(readme, Some(line), error)),
-        }
-    }
-    if names.is_empty() {
+    let rows = body_rows(&lines);
+    if rows.is_empty() {
         findings.push(Finding::new(
             readme,
             None,
             format!(
-                "`## {title}` has no table rows; a row is a line starting with `|` whose first \
-                 cell holds code spans"
+                "`## {title}` has no table with a body row; give each entry a row that names it \
+                 in a code span in the first cell"
             ),
         ));
+    }
+    let mut names = Vec::new();
+    for (line, row) in rows {
+        match first_cell_spans(row) {
+            Ok(spans) => names.extend(spans.into_iter().map(|span| (line, span.to_owned()))),
+            Err(error) => findings.push(Finding::new(readme, Some(line), error)),
+        }
     }
     names
 }
