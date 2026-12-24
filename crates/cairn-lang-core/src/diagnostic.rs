@@ -3,7 +3,7 @@
 mod agreement;
 pub(crate) use agreement::{EditionFindings, agreed};
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -499,6 +499,10 @@ pub enum DiagnosticData {
         /// other blocks as too: facts, unlike `suggestion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
+        /// The pairs of the literal written after the id that a block of `aliases` or
+        /// `suggestion` does not take at the target, by that block's id.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        refused: BTreeMap<String, Vec<String>>,
         /// The blocks the Bedrock state map pairs with the id, each as a state literal the target
         /// declares the id of.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -2,7 +2,7 @@
 //! from the diagnostic's `data` payload and the text its range holds
 //! (`spec/lint` "Machine-readable payload").
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use cairn_lang_core::Span;
 use cairn_lang_core::check::DiagnosticData;
@@ -79,6 +79,7 @@ fn fixes(
                 origin,
                 suggestion,
                 aliases,
+                refused,
                 mapped,
                 ..
             },
@@ -90,6 +91,7 @@ fn fixes(
                 mapped: &mapped,
                 aliases: &aliases,
                 suggestion: suggestion.as_deref(),
+                refused: &refused,
             },
         ),
         (
@@ -144,11 +146,14 @@ struct Answers<'a> {
     aliases: &'a [String],
     /// The nearest id by spelling.
     suggestion: Option<&'a str>,
+    /// The written pairs a block of `aliases` or `suggestion` does not take, by its id.
+    refused: &'a BTreeMap<String, Vec<String>>,
 }
 
 /// Each block the state map pairs with an id the author wrote, replacing the id and its state
 /// literal, preferred when it is the only one and keeps every pair of that literal, else each of
-/// its aliases, preferred when it is the only one, then the nearest spelling.
+/// its aliases, preferred when it is the only one and takes every such pair, then the nearest
+/// spelling.
 fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<Fix> {
     let Some(written) = written_id(source, span, id) else {
         return Vec::new();
@@ -170,6 +175,7 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         mapped,
         aliases,
         suggestion,
+        refused,
     } = *answers;
     let pairs_written = state_pairs(&source[written.end..with_literal.end]);
     let mapped_fixes = mapped.iter().map(|block| {
@@ -185,22 +191,40 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         }
     });
     let aliases = if mapped.is_empty() { aliases } else { &[] };
-    let alias_fixes = aliases.iter().map(|alias| {
-        let alias = spelled(alias);
+    // `article` stands before the block in the title.
+    let replaced = |id: &str, article: &str, preferred: bool| {
+        let block = spelled(id);
+        let Some(dropped) = refused.get(id) else {
+            return Fix {
+                title: format!("Replace `{text}` with {article}`{block}`"),
+                change: Change::Replace(written.clone(), block),
+                preferred,
+            };
+        };
+        let kept: Vec<String> = pairs_written
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .filter(|pair| !dropped.contains(pair))
+            .collect();
+        let block = if kept.is_empty() {
+            block
+        } else {
+            format!("{block}[{}]", kept.join(","))
+        };
         Fix {
-            title: format!("Replace `{text}` with its alias `{alias}`"),
-            change: Change::Replace(written.clone(), alias),
-            preferred: aliases.len() == 1,
-        }
-    });
-    let suggestion_fix = suggestion.map(|suggestion| {
-        let suggestion = spelled(suggestion);
-        Fix {
-            title: format!("Replace `{text}` with `{suggestion}`"),
-            change: Change::Replace(written.clone(), suggestion),
+            title: format!(
+                "Replace `{}` with {article}`{block}`, dropping `{}`",
+                &source[with_literal.clone()],
+                dropped.join(","),
+            ),
+            change: Change::Replace(with_literal.clone(), block),
             preferred: false,
         }
-    });
+    };
+    let alias_fixes = aliases
+        .iter()
+        .map(|alias| replaced(alias, "its alias ", aliases.len() == 1));
+    let suggestion_fix = suggestion.map(|suggestion| replaced(suggestion, "", false));
     mapped_fixes
         .chain(alias_fixes)
         .chain(suggestion_fix)

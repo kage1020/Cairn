@@ -1,0 +1,5 @@
+- *(lsp)* The quick-fixes for an `E_UNKNOWN_ID` leave out the pairs of the state literal written
+  after the id that the alias or the nearest block does not take, and name them in their title:
+  `@stonebrick[stone_brick_type=mossy]` on Bedrock 1.21.60 becomes `@stone_bricks`. They kept the
+  whole literal, so every fix traded the error for an `E_STATE_DOMAIN`. A fix that drops a pair is
+  never preferred. The `unknown_id` payload carries the pairs as `refused`.

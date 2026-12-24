@@ -1,7 +1,10 @@
 //! Translate a resolved theme-slot value into a [`BlockState`], and the pinned target's answers
 //! about its id and its states.
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
+
+use indexmap::IndexMap;
 
 use crate::Edition;
 use crate::ast::{Value, ValueKind};
@@ -577,6 +580,10 @@ pub struct UnknownId {
     /// any [`Self::shared`] names, which stand for other blocks too; empty when
     /// [`Self::token_writes`] is set.
     pub aliases: Vec<String>,
+    /// The `key=value` pairs of the literal the author wrote after the id that a block of
+    /// [`Self::aliases`] or [`Self::suggestion`] does not take at the target, by that block's id;
+    /// a block that takes them all has no entry.
+    pub refused: BTreeMap<String, Vec<String>>,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
     pub mapped: Vec<BlockState>,
@@ -896,11 +903,15 @@ pub(crate) fn validated_spelling(
     {
         return Ok(respelled);
     }
-    validated_id(state, Some(registry), origin)
+    let reading = match origin {
+        IdOrigin::Authored => IdReading::Token,
+        IdOrigin::Catalog { .. } | IdOrigin::Builtin { .. } => IdReading::Entry,
+    };
+    validated_id(state, Some(registry), origin, reading)
 }
 
-/// Refuse `state` when the pinned target does not declare its id; pass it when none is pinned,
-/// as a stand-in when no version the registry covers declares it.
+/// Refuse `state`, whose id is read as `reading`, when the pinned target does not declare the id;
+/// pass it when none is pinned, as a stand-in when no version the registry covers declares it.
 ///
 /// # Errors
 ///
@@ -909,6 +920,7 @@ pub(crate) fn validated_id(
     state: BlockState,
     registry: Option<&dyn TargetRegistry>,
     origin: &IdOrigin,
+    reading: IdReading,
 ) -> Result<BlockState, Box<UnknownId>> {
     let Some(registry) = registry else {
         return Ok(state);
@@ -951,15 +963,27 @@ pub(crate) fn validated_id(
     if let Some(shared) = &shared {
         aliases.retain(|alias| !shared.blocks().contains(alias));
     }
+    let suggestion = (elsewhere.is_none()
+        && absent.is_none()
+        && mapped.is_empty()
+        && shared.is_none()
+        && !token_writes)
+        .then(|| nearest_namespaced_id(&state.id, ids.iter()))
+        .flatten();
+    let refused = if matches!(origin, IdOrigin::Authored) {
+        refused_pairs(
+            aliases.iter().chain(&suggestion),
+            &state.properties,
+            registry,
+            reading,
+        )
+    } else {
+        BTreeMap::new()
+    };
     Err(Box::new(UnknownId {
-        suggestion: (elsewhere.is_none()
-            && absent.is_none()
-            && mapped.is_empty()
-            && shared.is_none()
-            && !token_writes)
-            .then(|| nearest_namespaced_id(&state.id, ids.iter()))
-            .flatten(),
+        suggestion,
         aliases,
+        refused,
         mapped,
         shared,
         token_writes,
@@ -969,6 +993,32 @@ pub(crate) fn validated_id(
         origin: origin.clone(),
         id: state.id,
     }))
+}
+
+/// The pairs of `properties` each of `blocks`, read as `reading`, does not take at the target of
+/// `registry`, by its id, leaving out a block that takes them all.
+fn refused_pairs<'a>(
+    blocks: impl Iterator<Item = &'a String>,
+    properties: &IndexMap<String, String>,
+    registry: &dyn TargetRegistry,
+    reading: IdReading,
+) -> BTreeMap<String, Vec<String>> {
+    blocks
+        .filter_map(|id| {
+            let block = BlockState {
+                id: id.clone(),
+                properties: properties.clone(),
+            };
+            let StateDomain::Checked(outside) = reading.domain(&block, registry) else {
+                return None;
+            };
+            let pairs: Vec<String> = outside
+                .iter()
+                .map(|fault| format!("{}={}", fault.key, fault.value))
+                .collect();
+            (!pairs.is_empty()).then_some((block.id, pairs))
+        })
+        .collect()
 }
 
 /// The state a block id names as written, `minecraft:light[level=15]` with its literal's

@@ -265,6 +265,61 @@ fn the_nearest_spelling_of_an_id_is_offered_but_not_preferred() {
 }
 
 #[test]
+fn a_pair_an_alias_does_not_take_is_dropped_from_the_literal_and_named_in_the_title() {
+    let written = "@stonebrick[stone_brick_type=mossy]";
+    let source = SIGN.replace("@standing_sign", written);
+    let replaced = |alias: &str| {
+        edit(
+            &format!(
+                "Replace `stonebrick[stone_brick_type=mossy]` with its alias `{alias}`, dropping \
+                 `stone_brick_type=mossy`"
+            ),
+            false,
+            SIGN.replace("@standing_sign", &format!("@{alias}")),
+        )
+    };
+    assert_eq!(
+        offered(&source, &bedrock("1.21.60"), false),
+        [
+            replaced("stone_bricks"),
+            replaced("chiseled_stone_bricks"),
+            replaced("cracked_stone_bricks"),
+            replaced("mossy_stone_bricks"),
+        ],
+    );
+}
+
+#[test]
+fn an_ids_only_alias_that_drops_a_pair_keeps_the_others_and_is_not_preferred() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x, lit=true] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:chain[axis=x, lit=true]` with its alias \
+             `minecraft:iron_chain[axis=x]`, dropping `lit=true`",
+            false,
+            source.replace(
+                "minecraft:chain[axis=x, lit=true]",
+                "minecraft:iron_chain[axis=x]"
+            ),
+        )],
+    );
+}
+
+#[test]
+fn a_pair_the_nearest_spelling_does_not_take_is_dropped_from_the_literal() {
+    let source = SIGN.replace("@standing_sign", "@oak_plank[axis=x]");
+    assert_eq!(
+        offered(&source, &java("1.21.4"), false),
+        [edit(
+            "Replace `oak_plank[axis=x]` with `oak_planks`, dropping `axis=x`",
+            false,
+            SIGN.replace("@standing_sign", "@oak_planks"),
+        )],
+    );
+}
+
+#[test]
 fn a_misspelled_keyword_is_offered_the_one_it_resembles() {
     let source = "struct s size=3x3\n  wals height=2\n";
     assert_eq!(
