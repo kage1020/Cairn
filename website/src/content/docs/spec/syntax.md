@@ -459,10 +459,19 @@ none, opens a bracket of the selector. A bracket of a selector holds attributes 
 `door[id=a] [1,2]` is `E_PARSE` at the `1`, and its fix puts the value after a key, as in
 `door[id=a] at=[1,2]`.
 
-**`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall. The
-`front` and `back` walls anchor at low `x`, `front` from the +z viewpoint and `back` mirrored along
-x so a `sym=true` opening looks symmetric from either side. The `left` and `right` walls anchor at
-low `z` and mirror the same way.
+**`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall, for a
+member at `inside.<side>` as for an opening. `back` and `right` therefore count down from the high
+end. In a `size=WxH` body, the column `offset=N` names is:
+
+| Wall | `offset=N` |
+|---|---|
+| `front` | `x = N` |
+| `back` | `x = W - 1 - N` |
+| `left` | `z = N` |
+| `right` | `z = H - 1 - N` |
+
+In a `size=7x7` struct, `chest at=inside.back offset=1` stands at `x = 5`, and `offset=5` at
+`x = 1`.
 
 **`anchor=` window anchors.** `offset=` and `y=` place one cell of a window, and `anchor=` names
 which, seen from outside the wall:
