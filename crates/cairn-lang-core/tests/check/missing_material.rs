@@ -1,5 +1,5 @@
 //! `E_MISSING_MATERIAL`: a `floor`, `walls`, material `fill`, `block_display` or `hologram` with no
-//! `mat_slot=` puts nothing down, so it is an error at the member; a present but unusable
+//! `mat_slot=` paints or shows nothing, so it is an error at the member; a present but unusable
 //! `mat_slot=` is another code's finding.
 
 use cairn_lang_core::block_array::lower_to_block_array;
@@ -74,7 +74,7 @@ fn a_fill_with_neither_a_material_nor_a_fluid_is_offered_both() {
 }
 
 #[test]
-fn a_display_with_no_mat_slot_shows_nothing() {
+fn a_block_display_or_hologram_with_no_mat_slot_shows_nothing() {
     let src = format!(
         "{THEME}struct s size=5x5\n  block_display at=2,1,2\n  hologram text=\"hi\" at=2,2,2\n"
     );
