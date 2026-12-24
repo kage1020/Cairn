@@ -1085,8 +1085,9 @@ impl<'a> Parser<'a> {
                 return Err(ParseError::Syntax {
                     position: pattern_position,
                     message: format!(
-                        "truth-table input pattern `{inputs_lex}` is {width} bits wide, \
+                        "truth-table input pattern `{inputs_lex}` is {width} bit{bits} wide, \
                          but the table has {want} input{plural}{hint}",
+                        bits = if width == 1 { "" } else { "s" },
                         want = inputs.len(),
                         plural = if inputs.len() == 1 { "" } else { "s" },
                     ),
