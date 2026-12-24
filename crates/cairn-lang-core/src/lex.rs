@@ -599,7 +599,7 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    /// Read the compound whose `{` is at `start`, or refuse it with its line up to a comment.
+    /// Read the compound whose `{` is at `start`, or refuse it up to its [`snbt::refused_end`].
     fn scan_nbt(&mut self, start: usize, position: Position) -> Result<(), LexError> {
         match snbt::scan(self.src, start) {
             Ok(end) => {
@@ -609,11 +609,14 @@ impl<'src> Lexer<'src> {
                 Ok(())
             }
             Err(refusal) => {
+                // A refusal at the `#` of a comment stands past the spaces the end leaves out.
+                let (pos, col) = (self.pos, self.col);
                 self.advance_to(refusal.at);
-                let at = self.position();
+                let position = self.position();
+                (self.pos, self.col) = (pos, col);
                 self.advance_to(snbt::refused_end(self.src, start));
                 Err(LexError::InvalidNbt {
-                    position: at,
+                    position,
                     reason: refusal.reason,
                 })
             }

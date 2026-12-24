@@ -738,6 +738,8 @@ fn a_line_scan_finds_the_comment_and_an_open_literal_as_the_lexer_reads_them() {
         ("floor nbt={a:\"x\\\"y\"}", scan(None, false)),
         ("floor nbt={a:'it", scan(None, true)),
         ("floor nbt={a:1,} # note", scan(Some(17), false)),
+        ("floor nbt={a:01} \"b\\\" # note", scan(Some(22), false)),
+        ("floor nbt={a:01} y", scan(None, false)),
         ("floor nbt={a:1, ", scan(None, true)),
         ("floor nbt={a:'it # note", scan(None, true)),
         ("logic sig.a = {sig.b} # note", scan(Some(22), false)),

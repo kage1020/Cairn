@@ -90,6 +90,7 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"draft # see\tlater\n",
         Reject,
     ),
+    // An open brace does not take the `#`, so the tab after it is in the comment.
     (
         "cairn_tab_in_a_comment_behind_an_open_brace",
         "@cairn 2026.6 a={ # see\tnotes\n",
@@ -98,6 +99,17 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
     (
         "requires_tab_in_a_comment_behind_an_open_brace",
         "@requires version>=1.21 x={a: # \tnote\n",
+        Accept,
+    ),
+    // Nor does the `'` of a word, or any `'` behind a compound's closing brace.
+    (
+        "requires_tab_in_a_comment_behind_an_apostrophe_in_a_brace",
+        "@requires x={it's # \tnote\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_a_comment_behind_an_apostrophe_past_a_refused_compound",
+        "@requires x={a:01} 'b # \tnote\n",
         Accept,
     ),
     // Whitespace but a space is refused in a value like a tab; a byte-order mark is no whitespace.
@@ -2393,9 +2405,9 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "theme t dark:\n  slot a -> @b\n",
         Reject,
     ),
-    // -- a tab in a single-quoted string of a raw value's NBT compound ---
-    // Core keeps the compound after `feature=` as one token. The grammar reads the value as text,
-    // where it cannot tell a `'` that opens a string from a stray one, so it refuses the tab.
+    // -- a single-quoted string of a raw value's NBT compound ------------
+    // Core keeps the compound as one token. The grammar reads text, where a `'` that opens a string
+    // and a stray one look alike, so a tab in it, or in a comment behind its unpaired `"`, is refused.
     (
         "header_nbt_string_holding_a_tab",
         "@requires feature={a:'\t'}\n",
@@ -2404,6 +2416,16 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
     (
         "def_member_requires_nbt_string_holding_a_tab",
         "def d size=2x2:\n  requires feature={a:'\t'}\n",
+        Reject,
+    ),
+    (
+        "header_tab_in_a_comment_behind_an_nbt_string_holding_a_quote",
+        "@requires feature={a:'\"'} # \tnote\n",
+        Reject,
+    ),
+    (
+        "header_tab_in_a_comment_behind_an_open_brace_and_a_string_holding_a_quote",
+        "@requires feature={'\"' # \tnote\n",
         Reject,
     ),
     // -- a state literal naming one property twice ----------------------
