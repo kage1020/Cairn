@@ -225,6 +225,7 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
@@ -240,6 +241,34 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
             vec![("E_UNKNOWN_ID", "minecraft:not_a_block")]
         )
     );
+}
+
+#[test]
+fn a_refused_block_is_fixed_by_a_resave_only_when_the_file_was_not_saved_at_its_stamp() {
+    let array = array_of("odd", Dims { x: 1, y: 1, z: 1 }, &["mymod:thing"], &[1]);
+    let resave = |target: &str| {
+        format!(
+            "Fix: open and save the file in {target}, which renames a block an older release \
+             spelled otherwise, or replace each block {target} does not declare"
+        )
+    };
+    for (data_version, fix) in [
+        (
+            4189,
+            "Fix: replace each block java 1.21.4 does not declare".to_owned(),
+        ),
+        (3800, resave("java 1.21")),
+        (1500, resave("java 1.20.4")),
+    ] {
+        let error = import_raw(
+            nbt_bytes(&array, "1.21.4", data_version).as_slice(),
+            ImportFormat::Nbt,
+            "odd.nbt",
+        )
+        .expect_err("the target refuses the block")
+        .to_string();
+        assert_eq!(error.lines().last(), Some(fix.as_str()), "{data_version}");
+    }
 }
 
 /// A Java 1.21.4 structure 3 blocks long of two palettes, the first `first` alone and the second

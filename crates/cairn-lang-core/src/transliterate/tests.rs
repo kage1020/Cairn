@@ -118,6 +118,7 @@ fn java() -> Stamp {
     Stamp {
         edition: Edition::Java,
         mc_version: "1.21.4".to_owned(),
+        saved_there: true,
         comment: vec!["from a test".to_owned()],
     }
 }
@@ -136,7 +137,11 @@ fn written(units: &[GridUnit]) -> Transliteration {
 }
 
 fn refused(units: &[GridUnit]) -> TransliterateError {
-    match transliterate(units, &java(), &Panes::new()) {
+    refused_at(&java(), units)
+}
+
+fn refused_at(stamp: &Stamp, units: &[GridUnit]) -> TransliterateError {
+    match transliterate(units, stamp, &Panes::new()) {
         Ok(out) => panic!("expected a refusal, wrote:\n{}", out.source),
         Err(error) => error,
     }
@@ -780,9 +785,8 @@ fn a_block_the_target_does_not_declare_is_refused_with_the_compile_errors() {
         error.to_string(),
         "the written source does not compile at the stamped target, java 1.21.4:\n  \
          error[E_UNKNOWN_ID]: `minecraft:dirt` is not a block in `test 1.0` (at `raw_block \
-         mat=minecraft:dirt at=0,0,0 origin=imported`)\nFix: open and save the file in java \
-         1.21.4, which renames a block an older release spelled otherwise, or replace each block \
-         no java 1.21.4 declares"
+         mat=minecraft:dirt at=0,0,0 origin=imported`)\nFix: replace each block java 1.21.4 does \
+         not declare"
     );
 }
 
@@ -939,8 +943,8 @@ fn a_cell_no_raw_member_writes_as_the_grid_holds_it_is_refused() {
 }
 
 #[test]
-fn a_refusal_gives_one_fix_for_each_kind_of_error_raised() {
-    let error = refused(&[unit(
+fn a_refusal_gives_one_fix_for_each_kind_of_error_with_the_resave_a_file_saved_elsewhere_needs() {
+    let units = [unit(
         "odd",
         grid(
             Dims { x: 3, y: 1, z: 1 },
@@ -951,7 +955,8 @@ fn a_refusal_gives_one_fix_for_each_kind_of_error_raised() {
                 ('t', GridEntry::exact(state("minecraft:oak_log[axis=x]"))),
             ],
         ),
-    )]);
+    )];
+    let error = refused(&units);
     let TransliterateError::Refused { source, errors, .. } = &error else {
         panic!("expected the compile's refusal, got {error:?}");
     };
@@ -966,17 +971,30 @@ fn a_refusal_gives_one_fix_for_each_kind_of_error_raised() {
             ("E_STATE_DOMAIN", "minecraft:oak_log[axis=w]")
         ]
     );
-    assert_eq!(
-        error.to_string(),
-        "the written source does not compile at the stamped target, java 1.21.4:\n  \
+    let raised = "the written source does not compile at the stamped target, java 1.21.4:\n  \
          error[E_UNKNOWN_ID]: `minecraft:dirt` is not a block in `test 1.0` (at `raw_block \
          mat=minecraft:dirt at=0,0,0 origin=imported`)\n  error[E_STATE_DOMAIN]: \
          `minecraft:oak_log` takes no `axis=w` at test 1.0; `axis` takes x, y, z (at `raw_block \
-         mat=minecraft:oak_log[axis=w] at=1,0,0 origin=imported`)\nFix: open and save the file \
-         in java 1.21.4, which renames a block an older release spelled otherwise, or replace \
-         each block no java 1.21.4 declares\nFix: open and save the file in java 1.21.4, which \
-         rewrites a state an older release stored otherwise, or replace each state java 1.21.4 \
-         does not build"
+         mat=minecraft:oak_log[axis=w] at=1,0,0 origin=imported`)\n";
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{raised}Fix: replace each block java 1.21.4 does not declare\nFix: replace each \
+             state java 1.21.4 does not build"
+        )
+    );
+    let elsewhere = Stamp {
+        saved_there: false,
+        ..java()
+    };
+    assert_eq!(
+        refused_at(&elsewhere, &units).to_string(),
+        format!(
+            "{raised}Fix: open and save the file in java 1.21.4, which renames a block an older \
+             release spelled otherwise, or replace each block java 1.21.4 does not declare\nFix: \
+             open and save the file in java 1.21.4, which rewrites a state an older release \
+             stored otherwise, or replace each state java 1.21.4 does not build"
+        )
     );
 }
 

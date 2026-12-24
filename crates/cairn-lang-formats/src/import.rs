@@ -702,6 +702,10 @@ pub fn import_raw<R: Read>(
     let stamp = Stamp {
         edition: decoded.stamp.edition(),
         mc_version: decoded.stamp.mc_version().to_owned(),
+        saved_there: decoded
+            .stamp
+            .saved()
+            .is_some_and(|saved| saved.fit == StampFit::Exact),
         comment: decoded.header(),
     };
     let transliteration = transliterate(&decoded.units, &stamp, &decoded.registry())?;

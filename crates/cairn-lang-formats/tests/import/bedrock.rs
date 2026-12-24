@@ -421,6 +421,7 @@ fn refused(root: &Compound) -> (String, Vec<(String, String)>) {
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
@@ -579,6 +580,7 @@ fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");

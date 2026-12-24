@@ -188,14 +188,15 @@ at that target builds the blocks the file holds; the note `cairn import` prints 
 `--edition` and `--target` that do. Two blocks compare as the target builds them: a state the target
 builds the same at any value is not compared, and on Bedrock a block compares as the canonical block
 its state map reads it as. A file whose blocks the stamped target does not declare is refused with
-the errors that compile raises, each with the line it would have written, and a note that saving the
-file in that release renames a block an older one spelled otherwise. A cell no raw member builds as
-the file holds it refuses the import rather than writing it wrong. So does a structure whose blocks
-take more palette entries than a block array holds, counting a block that stands in water apart from
-the same block dry, and so does a block whose id or state no `mat=` value can spell, such as an id
-with a `-` in it, which the refusal names. So does a body cut into chunks whose chunks of air and
-structure voids alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it
-stood ([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no block other than
+the errors that compile raises, each with the line it would have written, and a fix: replacing those
+blocks, or, for a file not saved at that target, opening and saving it in that release, which
+renames a block an older one spelled otherwise. A cell no raw member builds as the file holds it
+refuses the import rather than writing it wrong. So does a structure whose blocks take more palette
+entries than a block array holds, counting a block that stands in water apart from the same block
+dry, and so does a block whose id or state no `mat=` value can spell, such as an id with a `-` in
+it, which the refusal names. So does a body cut into chunks whose chunks of air and structure voids
+alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it stood
+([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no block other than
 `minecraft:air` and `minecraft:structure_void` is refused too, naming each, since an import does not
 write such a body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader
 refuses included, is exit 1, and nothing is written.
