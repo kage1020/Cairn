@@ -157,8 +157,9 @@ fn sample_findings(path: &Path, text: &str, version: &str) -> Vec<Finding> {
         findings.push(Finding::new(
             path,
             None,
-            "no `cairn info` sample prints `written by Cairn <version>`; drop the file from \
-             `SAMPLE_COPIES` if the sample is gone for good",
+            "no `cairn info` sample prints `written by Cairn <version>`; restore the line, or drop \
+             the file from `SAMPLE_COPIES` and from the README loop in \
+             `.github/workflows/release.yml`",
         ));
     }
     findings
@@ -199,7 +200,8 @@ mod tests {
             found("a\n"),
             [
                 "README.md: versions: no `cairn info` sample prints `written by Cairn <version>`; \
-                 drop the file from `SAMPLE_COPIES` if the sample is gone for good",
+                 restore the line, or drop the file from `SAMPLE_COPIES` and from the README loop \
+                 in `.github/workflows/release.yml`",
             ],
         );
     }
