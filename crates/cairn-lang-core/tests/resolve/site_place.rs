@@ -262,6 +262,25 @@ fn a_use_or_theme_naming_nothing_is_unresolved_at_its_value() {
 }
 
 #[test]
+fn a_row_whose_use_and_theme_both_name_nothing_is_told_both() {
+    let source = site(&[
+        "place id=a use=qqqqqq theme=zzzzzz at=origin",
+        "place id=b use=d theme=t east_of=a",
+    ]);
+    let told: Vec<(DiagnosticCode, &str)> = found(&source, None)
+        .into_iter()
+        .map(|(code, at, _, _)| (code, at))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (DiagnosticCode::UnresolvedPlaceRef, "qqqqqq"),
+            (DiagnosticCode::UnresolvedThemeRef, "zzzzzz"),
+        ],
+    );
+}
+
+#[test]
 fn a_theme_a_pin_rebinds_is_noticed_at_its_value() {
     let source = site(&["place id=a use=d theme=t_java at=origin"]);
     let rebound: Vec<(DiagnosticCode, &str)> = found(&source, Some(Edition::Java))

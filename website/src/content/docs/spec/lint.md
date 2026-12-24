@@ -594,9 +594,10 @@ builds should not depend on it. Every site is held to it, one that places nothin
 site declared twice is reported once, beside its `E_DUPLICATE_ITEM`. The limit counts bytes, not
 characters, so a place id past ASCII reaches it sooner: `é` takes two.
 
-`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
-one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
-something for the name would build a site the source did not describe.
+`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when one
+fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting something
+for the name would build a site the source did not describe. A `place` row whose `use=` and `theme=`
+both name nothing gets both, since they are independent fix sites.
 
 An `east_of=` / `north_of=` naming the id of a row further down its site is `E_UNRESOLVED_PLACE_REF`
 as well, since a row is placed only beside one above it. The id is spelled as that row writes it,
