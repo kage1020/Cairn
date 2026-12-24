@@ -270,7 +270,7 @@ fn a_lock_path_for_a_directory_is_a_file_inside_it_or_the_file_before_the_separa
         lock_path_for_directory(&file, &dir.path().join("x.lock/")),
         Some(dir.path().join("x.lock")),
     );
-    for unknown in ["missing/", "missing/.."] {
+    for unknown in ["missing/", "missing/absent/.."] {
         assert_eq!(
             lock_path_for_directory(&file, &dir.path().join(unknown)),
             None,

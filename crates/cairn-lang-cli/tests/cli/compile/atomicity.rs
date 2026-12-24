@@ -304,7 +304,7 @@ fn a_lock_path_that_is_no_files_is_refused_before_anything_is_written() {
             format!(", such as `{}`", build.lock_dir().join("x.lock").display()),
         ),
         (
-            build.lock_dir().join("missing").join(".."),
+            build.lock_dir().join("missing").join("absent").join(".."),
             "names no file",
             String::new(),
         ),

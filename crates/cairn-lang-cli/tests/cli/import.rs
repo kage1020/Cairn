@@ -506,7 +506,11 @@ fn an_out_that_is_no_files_is_refused_naming_a_file_to_write() {
             "ends in a separator as a directory's path does",
             Some(file.clone()),
         ),
-        (dir.join("missing").join(".."), "names no file", None),
+        (
+            dir.join("missing").join("absent").join(".."),
+            "names no file",
+            None,
+        ),
     ] {
         let such = such.map_or_else(String::new, |path| {
             format!(", such as `{}`", path.display())

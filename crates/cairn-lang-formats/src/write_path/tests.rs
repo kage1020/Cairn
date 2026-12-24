@@ -96,7 +96,7 @@ fn a_path_that_is_or_asks_for_a_directory_is_no_files() {
             Some("ends in a separator as a directory's path does"),
         ),
         ("missing/.", Some("names no file")),
-        ("missing/..", Some("names no file")),
+        ("missing/absent/..", Some("names no file")),
         ("x.lock", None),
         ("missing", None),
         ("missing/x.", None),
