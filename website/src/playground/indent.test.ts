@@ -39,21 +39,48 @@ describe("Enter", () => {
     ["an empty table", "  assert truth(a -> b) {| }", "  assert truth(a -> b) {\n  |}"],
     ["a row", "  assert truth(a -> b) {\n    0 -> 1|}", "  assert truth(a -> b) {\n    0 -> 1\n  |}"],
     ["a selected row", "  assert truth(a -> b) {|\n    0 -> 1|}", "  assert truth(a -> b) {\n  |}"],
-    ["nothing on its line", "    0 -> 1\n  |}", "    0 -> 1\n  \n  |}"],
+    [
+      "nothing on its line",
+      "  assert truth(a -> b) {\n    0 -> 1\n    |}",
+      "  assert truth(a -> b) {\n    0 -> 1\n    \n  |}",
+    ],
+    [
+      "the last row of a one-line table",
+      "  assert truth(a -> b) { 0->0; 1->1 |}",
+      "  assert truth(a -> b) { 0->0; 1->1 \n  |}",
+    ],
   ])("puts a `}` at its opener's indent after %s", (_, source, expected) => {
     expect(edited(source, enter)).toBe(expected);
+  });
+
+  it("keeps the indent before a `}` no table is open for", () => {
+    expect(edited("struct s\n  floor|}", enter)).toBe("struct s\n  floor\n  |}");
   });
 });
 
 describe("a typed `}`", () => {
+  const opener = "struct s\n  assert truth(a -> b) {";
+
   it.each([
-    ["under a row", "    0 -> 1\n    |", "    0 -> 1\n  }|"],
-    ["under a row, already outdented", "    0 -> 1\n  |", "    0 -> 1\n  }|"],
-    ["under a row and a blank line", "    0 -> 1\n\n|", "    0 -> 1\n\n  }|"],
-    ["under its opener", "  assert truth(a -> b) {\n    |", "  assert truth(a -> b) {\n  }|"],
+    ["its opener", ""],
+    ["a row", "\n    0 -> 1"],
+    ["a row at its opener's indent", "\n  0 -> 1"],
+    ["a row and a blank line", "\n    0 -> 1\n"],
+    ["a comment naming a brace at column 0", "\n    0 -> 1\n# }"],
+    ["rows that start with `1`, `-` and `;`", "\n1 -> 0\n- -> 0\n; 0 -> 1"],
+  ])("goes to its opener's indent under %s", (_, rows) => {
+    for (const indent of ["", "  ", "    "]) {
+      expect(edited(`${opener}${rows}\n${indent}|`, closeTable)).toBe(`${opener}${rows}\n  }|`);
+    }
+  });
+
+  it.each([
     ["at the start of the source", "|\nstruct s", "}|\nstruct s"],
-    ["after a row", "    0 -> 1 |", "    0 -> 1 }|"],
-  ])("%s", (_, source, expected) => {
+    ["after a row", `${opener}\n    0 -> 1 |`, `${opener}\n    0 -> 1 }|`],
+    ["under a closed table", `${opener}\n    0 -> 1\n  }\n    |`, `${opener}\n    0 -> 1\n  }\n    }|`],
+    ["under a line no table holds", `${opener}\n  floor\n    |`, `${opener}\n  floor\n    }|`],
+    ["under a string holding a `{`", '  sign text="{"\n    |', '  sign text="{"\n    }|'],
+  ])("stays where it is typed %s", (_, source, expected) => {
     expect(edited(source, closeTable)).toBe(expected);
   });
 });
