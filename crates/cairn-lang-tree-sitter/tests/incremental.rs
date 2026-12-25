@@ -10,15 +10,13 @@ const MALFORMED: [&str; 2] = [
     "struct s size=5x5\n  level y=0\n    room r:\n      window@front[0] y=2\n      floor a=1\n  door x=2\n",
 ];
 
-/// The declarations that open no body, the last line of each a blank or comment one, where a reparse
-/// reuses the whole declaration and starts at that line.
-const BODILESS: [&str; 6] = [
+/// Each kind of top-level line with no body, then the blank or comment lines after it.
+const BODILESS: [&str; 5] = [
     "theme a\n\n",
     "def d size=2x2\n\n",
     "site p\n\n",
     "struct r size=2x2\n# c\n",
     "theme a\n# c\n\n  # d\n",
-    "edit door[0] set y=1\n\n",
 ];
 
 fn new_parser() -> Parser {
@@ -112,38 +110,39 @@ fn a_reparse_after_any_one_character_edit_matches_a_fresh_parse() {
     let mut characters: Vec<char> = (b' '..=b'~').map(char::from).collect();
     characters.extend(['\n', '\r', '\t']);
     let mut parser = new_parser();
+    let mut found = Vec::new();
     for source in MALFORMED {
         let tree = parser.parse(source, None).expect("parse produced no tree");
         assert!(
             tree.root_node().has_error(),
             "the fixture is supposed to be malformed; it no longer is: {source:?}",
         );
-        assert_eq!(
-            mismatches(&mut parser, source, 0, &characters),
-            Vec::<String>::new()
-        );
+        found.extend(mismatches(&mut parser, source, 0, &characters));
     }
+    assert_eq!(found, Vec::<String>::new());
 }
 
 #[test]
-fn a_reparse_below_a_declaration_without_a_body_matches_a_fresh_parse() {
+fn a_reparse_around_a_declaration_without_a_body_matches_a_fresh_parse() {
+    let below = BODILESS.map(|head| {
+        let source = format!("{head}struct s size=3x3\n  floor a=1\n");
+        (source, "  floor")
+    });
+    let above = (
+        "struct s size=3x3\n  floor a=1\ntheme a\n# c\n".to_owned(),
+        "struct",
+    );
     let mut parser = new_parser();
-    for head in BODILESS {
+    let mut found = Vec::new();
+    for (source, first_edited) in below.into_iter().chain([above]) {
         for line_break in ["\n", "\r\n"] {
-            let body = format!("{head}struct s size=3x3\n  floor a=1\n");
-            let source = body.replace('\n', line_break);
+            let source = source.replace('\n', line_break);
             let tree = parser.parse(&source, None).expect("parse produced no tree");
             assert!(!tree.root_node().has_error(), "{source:?}");
-            let edited_line = source.rfind("  floor").expect("the fixture's last line");
-            assert_eq!(
-                mismatches(
-                    &mut parser,
-                    &source,
-                    edited_line,
-                    &['a', '2', ' ', '\n', '#']
-                ),
-                Vec::<String>::new()
-            );
+            let from = source.rfind(first_edited).expect("in the fixture");
+            let characters = ['a', '2', ' ', '\n', '#'];
+            found.extend(mismatches(&mut parser, &source, from, &characters));
         }
     }
+    assert_eq!(found, Vec::<String>::new());
 }

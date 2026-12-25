@@ -309,6 +309,13 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
     return false;
   }
 
+  // A comment line after a directive or an `edit` line is a node, which crossing it would lose at
+  // the end of a file.
+  if (lexer->lookahead == '#' && valid_symbols[NEWLINE] &&
+      !(valid_symbols[INDENT] || valid_symbols[DEDENT])) {
+    return false;
+  }
+
   // Crosses blank and comment-only lines to the next line's level. A comment crossed here becomes
   // no node, so `crossed_comment` hands it back wherever a NEWLINE could carry it. `spaces` is
   // counted, not read off `get_column()`, which a lone `\r` does not restart.
