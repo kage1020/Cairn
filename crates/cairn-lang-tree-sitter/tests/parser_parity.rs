@@ -3104,7 +3104,7 @@ fn an_indent_past_sixteen_bits_of_levels_is_refused() {
 }
 
 /// `MAX_INDENT_DEPTH` in `src/scanner.c`: the most levels its stack holds, level 0 among them.
-const MAX_INDENT_DEPTH: usize = 509;
+const MAX_INDENT_DEPTH: usize = 507;
 
 /// A declaration with a body, so the scanner must indent again from level 0 after the deep block.
 const AFTER_THE_DEEP_BLOCK: &str = "struct t size=3x3\n  floor a=1\n";
@@ -3349,14 +3349,98 @@ fn a_broken_body_line_keeps_its_error_to_itself() {
             &[(2, 3), (3, 3)],
             &[(1, "level"), (2, "floor"), (2, "walls"), (1, "door")],
         ),
-        // A truth row cut in two.
-        (
-            "struct s size=3x3\n  assert truth(sig.a -> sig.out) {\n    0 ->\n    1\n  }\n  door x=1\n",
-            &[("struct_decl", 0, 6)],
-            &[(2, 2), (3, 3)],
-            &[(1, "door")],
-        ),
     ]);
+}
+
+/// A truth table cut short on its last line, at each point a row can stop, and the errors that
+/// leaves.
+const UNFINISHED_TABLES: [(&str, usize); 13] = [
+    ("{", 1),
+    ("{ 0", 1),
+    ("{ 0 ->", 1),
+    ("{ 0 -> 1", 1),
+    ("{ 0 -> 1;", 1),
+    ("{ 0 -> 1; 1 ->", 1),
+    // What no row takes there, and the missing `}`.
+    ("{ 0 -", 2),
+    ("{ 0 - 1", 2),
+    ("{ 0 -> 1; 1- -", 2),
+    ("{ 0 -> 1;;", 2),
+    ("{ ; # c", 2),
+    ("{ 2 -> 1", 2),
+    ("{ x", 2),
+];
+
+#[test]
+fn an_unfinished_truth_table_keeps_its_error_to_its_line() {
+    for (table, errors) in UNFINISHED_TABLES {
+        let source = format!(
+            "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}\n\n  \
+             # note\n  door side=front at=center\n  lamp id=m y=1\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 7)],
+            &vec![(2, 2); errors],
+            &[(1, "floor"), (1, "door"), (1, "lamp")],
+        )]);
+    }
+}
+
+#[test]
+fn an_unfinished_truth_table_ending_the_file_keeps_its_error_to_its_line() {
+    for (table, errors) in UNFINISHED_TABLES {
+        let source =
+            format!("struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}");
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 2)],
+            &vec![(2, 2); errors],
+            &[(1, "floor")],
+        )]);
+    }
+}
+
+/// A line indented past the `assert` stays in the table, whatever it starts with, closed or not.
+#[test]
+fn a_broken_line_in_a_truth_table_keeps_its_error_to_itself() {
+    let no_rows = [
+        ("    x", 1),
+        ("    x -> 1", 1),
+        ("    2", 1),
+        ("    floor c=d", 1),
+        ("    ;", 1),
+        ("   x", 1),
+        // The tab has an error of its own inside the line's.
+        ("\tx", 2),
+    ];
+    for &(row, errors) in [("    101", 1), ("    101 ->", 1)].iter().chain(&no_rows) {
+        let source = format!(
+            "struct s size=5x5\n  assert truth(a.b, a.c, a.d -> e.f) {{\n{row}\n\n    \
+             # note\n    111 -> 1\n  }}\n  door side=front at=center\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 8)],
+            &vec![(2, 2); errors],
+            &[(1, "door")],
+        )]);
+    }
+    for (row, errors) in no_rows {
+        for above in ["", " 0 -> 1"] {
+            let source = format!(
+                "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {{{above}\n\
+                 {row}\n\n  # note\n  door side=front at=center\n  lamp id=m y=1\n"
+            );
+            // The line's, and the missing `}`.
+            assert_recovered(&[(
+                &source,
+                &[("struct_decl", 0, 8)],
+                &vec![(3, 3); errors + 1],
+                &[(1, "floor"), (1, "door"), (1, "lamp")],
+            )]);
+        }
+    }
 }
 
 /// A broken top-level line's error starts at that line, past every declaration before it.

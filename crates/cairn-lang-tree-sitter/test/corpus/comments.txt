@@ -167,3 +167,32 @@ edit door[0] set y=1
         (identifier)
         (integer))))
   (comment))
+
+==================
+A comment ending the file below a body line is a node
+==================
+
+struct s size=3x3
+  floor a=1
+# c
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (integer)))))
+      (comment))))

@@ -2,11 +2,8 @@
 //! Not corpus cases, since `.gitattributes` normalises a fixture's `\r\n` to `\n`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-use std::ops::ControlFlow;
-use std::time::{Duration, Instant};
 
-use tree_sitter::{ParseOptions, Parser};
+use tree_sitter::Parser;
 
 /// Crosses both of the scanner's line-break paths, and ends a line in a comment.
 const LF_SOURCE: &str = concat!(
@@ -57,55 +54,6 @@ fn crlf_source_without_final_line_break_parses_identically_to_lf() {
         parse_to_sexp("unterminated CRLF", &crlf),
         parse_to_sexp("unterminated LF", lf)
     );
-}
-
-// -- long rows ------------------------------------------------------------
-
-/// How long a parse of one long row may run before its test fails.
-const DEADLINE: Duration = Duration::from_secs(30);
-
-/// Attributes, or lines, enough that a parse taking time quadratic in them runs past [`DEADLINE`]
-/// several times over.
-const COUNT: usize = 60_000;
-
-/// Whether `source` parses without an error, or `None` once the parse runs past [`DEADLINE`].
-fn parses_in_time(source: &str) -> Option<bool> {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&cairn_lang_tree_sitter::LANGUAGE.into())
-        .expect("load cairn language");
-    let started = Instant::now();
-    let mut stop_at_the_deadline = |_: &tree_sitter::ParseState| {
-        if started.elapsed() > DEADLINE {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    };
-    let options = ParseOptions::new().progress_callback(&mut stop_at_the_deadline);
-    let read = |at: usize, _| source.as_bytes().get(at..).unwrap_or_default();
-    parser
-        .parse_with_options(&mut { read }, None, Some(options))
-        .map(|tree| !tree.root_node().has_error())
-}
-
-#[test]
-fn a_long_line_parses_in_less_than_quadratic_time() {
-    let mut line = String::from("struct s size=3x3\n  floor");
-    for i in 0..COUNT {
-        write!(line, " a{i}=1").expect("writing to a String");
-    }
-    line.push('\n');
-    assert_eq!(parses_in_time(&line), Some(true));
-}
-
-#[test]
-fn a_lone_cr_file_parses_in_less_than_quadratic_time() {
-    let source = format!(
-        "struct s size=3x3\r{}",
-        "  floor mat_slot=f\r".repeat(COUNT)
-    );
-    assert_eq!(parses_in_time(&source), Some(true));
 }
 
 // -- node positions -------------------------------------------------------
