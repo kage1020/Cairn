@@ -3311,6 +3311,13 @@ fn a_broken_body_line_keeps_its_error_to_itself() {
             &[(2, 3), (3, 3)],
             &[(1, "level"), (2, "floor"), (2, "walls"), (1, "door")],
         ),
+        // A truth row cut in two.
+        (
+            "struct s size=3x3\n  assert truth(sig.a -> sig.out) {\n    0 ->\n    1\n  }\n  door x=1\n",
+            &[("struct_decl", 0, 6)],
+            &[(2, 2), (3, 3)],
+            &[(1, "door")],
+        ),
     ]);
 }
 
@@ -3451,6 +3458,36 @@ fn a_bad_indent_errors_on_its_own_row() {
             tree.root_node().to_sexp(),
         );
     }
+}
+
+/// The line above holds only a comment, or nothing.
+#[test]
+fn a_refused_line_right_below_no_construct_recovers_the_same_under_every_line_ending() {
+    assert_recovered(&[
+        (
+            "site p:\n# c\n floor mat_slot=f\n",
+            &[("site_decl", 0, 1), ("comment", 1, 1), ("ERROR", 1, 3)],
+            &[(1, 2), (1, 3), (2, 3)],
+            &[],
+        ),
+        (
+            "struct s size=3x3\n  # c\n    theme t:\n",
+            &[
+                ("struct_decl", 0, 1),
+                ("comment", 1, 1),
+                ("ERROR", 1, 2),
+                ("theme_decl", 2, 3),
+            ],
+            &[(1, 2), (1, 2)],
+            &[],
+        ),
+        (
+            "\n\tfloor a=1\nsite p:\n",
+            &[("ERROR", 1, 3)],
+            &[(1, 1), (1, 2), (1, 3), (2, 3)],
+            &[],
+        ),
+    ]);
 }
 
 /// Every `member_stmt` in the tree, inside an `ERROR` or not.
