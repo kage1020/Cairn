@@ -681,3 +681,45 @@ fn with_no_version_pinned_a_wall_sign_no_version_writes_stands_in_for_its_block(
         ],
     );
 }
+
+#[test]
+fn a_target_without_the_default_sign_is_reported_at_a_sign_and_at_a_hologram_built_as_one() {
+    let registry = pinned(&["minecraft:cobblestone"], &[]);
+    for (stand, primary, no_row) in [
+        (
+            "at=3,1,2",
+            "`minecraft:oak_sign` is not a block in `test 2.0`",
+            "the registry pack declares no `sign.oak`, so lowering fell back to the id compiled \
+             into the compiler; the pack needs that row",
+        ),
+        (
+            "at=inside.front offset=2 y=1",
+            "`minecraft:oak_wall_sign` is not a block in `test 2.0`",
+            "the registry pack declares no `sign.oak_wall`, so lowering fell back to the id \
+             compiled into the compiler; the pack needs that row",
+        ),
+    ] {
+        let no_block = "no block in `test 2.0` is near enough to suggest; pick a block this target \
+                        has";
+        let built_as = "the hologram is built as a `sign`, the member form its slot binds";
+        for (line, notes) in [
+            (format!("sign {stand} text=\"x\""), vec![no_row, no_block]),
+            (
+                format!("hologram {stand} text=\"x\" mat_slot=holo"),
+                vec![no_row, no_block, built_as],
+            ),
+        ] {
+            let src = format!(
+                "theme t:\n  slot wall -> @cobblestone\n  slot holo -> sign\n\n\
+                 struct s size=7x5\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+                 {line}\n"
+            );
+            let out = lowered_with(&src, &registry);
+            assert_eq!(
+                findings(&src, &out),
+                [(DiagnosticCode::UnknownId, line.as_str(), primary, notes)],
+            );
+            assert_eq!(signs(&out), []);
+        }
+    }
+}

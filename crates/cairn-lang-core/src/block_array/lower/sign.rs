@@ -4,7 +4,7 @@
 use indexmap::IndexMap;
 
 use crate::ast::ValueKind;
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::Member;
 
 use crate::block_array::args::{
@@ -264,11 +264,19 @@ fn sign_block_id(
         resolved.as_ref(),
         || {
             fell_back = true;
-            if hangs {
-                default_block_id(member, ctx.registry, WALL_TOKEN, WALL_BASE_ID)
+            let (token, base_id) = if hangs {
+                (WALL_TOKEN, WALL_BASE_ID)
             } else {
-                default_block_id(member, ctx.registry, STANDING_TOKEN, STANDING_BASE_ID)
-            }
+                (STANDING_TOKEN, STANDING_BASE_ID)
+            };
+            default_block_id(member, ctx.registry, token, base_id).map_err(|mut refusal| {
+                let built_as = SIGN.built_as(member);
+                refusal.notes.extend(built_as.map(|message| DiagnosticNote {
+                    span: None,
+                    message,
+                }));
+                refusal
+            })
         },
         &GeometryMemberDescription {
             subject: "sign".to_owned(),
