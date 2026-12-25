@@ -37,7 +37,7 @@ function namedOperands(primitive, operands) {
 // inside a pair is text, and any other whitespace but a space ends the run.
 const RAW_RUN = String.raw`([^#"\p{White_Space}]|"[^"\r\n]*")+`;
 
-// A last unpaired quote, which takes the rest of the line, a `#` included, as core's unlexed text does.
+// A last unpaired quote, which takes the rest of the line, a `#` included, as core's open string does.
 const RAW_OPEN_QUOTE = String.raw`"[^"\p{White_Space}]*( +[^"\p{White_Space}]+)*`;
 
 // An `[X; ...]` array, whose every element is the one number `element` matches.

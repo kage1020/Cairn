@@ -186,7 +186,7 @@ to compare.
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
 | `W_INTENDED_TARGET_UNSUPPORTED` | `@intended_targets` names a version no `--target` of the edition can build. |
 | `E_INCOMPATIBLE_MATERIAL` | A member whose geometry attaches blockstates is bound to a material that cannot carry them, or a `pressure_plate` to a block that is no pressure plate. |
-| `E_MISSING_MATERIAL` | A member whose only route to a block is `mat_slot=` was written without one. |
+| `E_MISSING_MATERIAL` | A member whose only route to what it builds is `mat_slot=` was written without one. |
 | `E_UNRESOLVED_SLOT` | A member whose role reads a `mat_slot=` names a slot the bound theme does not declare. |
 | `E_UNKNOWN_SLOT_TARGET` | A `slot NAME -> VALUE` whose value is neither a canonical nor an abstract material token nor a member form a `hologram` is built as, or a key a `theme` selector row's keyword binds ([Materials and Themes](/spec/materials-themes/#selector-bindings)) whose value is neither a canonical nor an abstract material token ([Materials and Themes](/spec/materials-themes/)). |
 | `E_THEME_SELECTOR_UNMATCHED` | A `theme` selector row that matches no member of the scopes the theme is bound to. A theme no scope binds is not checked. |
@@ -201,8 +201,11 @@ to compare.
 | `W_PREVIOUSLY_VERIFIED_TARGET` | The lock being replaced records a different `(edition, version)`; the line names both ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). A lock whose `verified` is `false` verified nothing, so the line says `recorded for` in place of `verified for`, with `(not verified)` after its target. |
 | `W_SEMANTIC_SENSITIVITY` | After `W_PREVIOUSLY_VERIFIED_TARGET`, the members of this build that may resolve differently at the new target: those whose block a `semantic_sensitivity` row lists at a boundary version lying between the version the lock records and the target ([§10.6](/spec/versioning-editions/#106-provenance-and-lock)). |
 
-The last three are `cairn compile`'s alone: they are about the artifact and the lock it writes, so
-they carry no span and no other command raises them.
+None of the last three carries a span, since each is about the artifact or its lock rather than a
+line. `W_INTENT_DEGRADED` is raised by the commands that run the target's backend, `cairn compile`
+and `cairn diff-blocks` ([Ecosystem Interop §12.2.4](/spec/ecosystem-interop/#1224-the-report)).
+`W_PREVIOUSLY_VERIFIED_TARGET` and `W_SEMANTIC_SENSITIVITY` are about the lock `cairn compile`
+replaces, and no other command raises them.
 
 `E_UNKNOWN_ID`, `E_PARITY_UNSUPPORTED`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED` and
 `E_INCOMPATIBLE_MATERIAL` are raised during block-array lowering, which `cairn compile`, `cairn
@@ -329,13 +332,14 @@ absence is not reported, and its name is not looked up, so a label written there
 `E_MISSING_MATERIAL` applies to the roles that put nothing anywhere without one. `floor`, `walls`
 and a `fill` with no `fluid=` reach the palette through the applied theme's slot map and have no
 default block, so a bare one contributes no voxel. A `fill` with a `fluid=` pours that fluid and is
-not reported. A `window` without a `mat_slot=` is an **opening**, carved to air, and is not
-reported; that is how a narrow slit is punched through a wall without choosing a species for it. A
-`roof`, `stair`, `beam`, `column`, `arch`, `door`, `pressure_plate`, `button`, `chest`, `trapdoor`,
-`sign` or `bed` paints a default block and is not reported either, and a `raw_block` or `raw_fill`
-names its block with `mat=`, whose absence is `E_INVALID_MEMBER`. `cairn check` raises it, before
-any lowering, and it needs no theme: a module that declares none is still told which of its members
-name no material.
+not reported. A `block_display` shows the block its slot binds, and a `hologram` is built as the
+member form its slot binds, so a bare one shows nothing. A `window` without a `mat_slot=` is an
+**opening**, carved to air, and is not reported; that is how a narrow slit is punched through a wall
+without choosing a species for it. A `roof`, `stair`, `beam`, `column`, `arch`, `door`,
+`pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` paints a default block and is not
+reported either, and a `raw_block` or `raw_fill` names its block with `mat=`, whose absence is
+`E_INVALID_MEMBER`. `cairn check` raises it, before any lowering, and it needs no theme: a module
+that declares none is still told which of its members name no material.
 
 `E_UNRESOLVED_SLOT` is reported **at most once per member per bound theme**. A `def` body is
 resolved once as its own scope and once again for every `place` that instantiates it, and each of
@@ -407,18 +411,18 @@ nothing whatever the theme: a `floor` or `roof` above `y=0`, or any member of a 
 is `E_UNSUPPORTED_NESTING`.
 
 The three `@intended_targets` codes weigh the file's stated intent against its own floor
-([versioning-editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)). A
-version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed against
-a floor: "this target does not exist here" is what the author acts on, and a cap beside it would
-send them to edit a line that is not what stops the build. The rest, the versions the edition *can*
-build, are counted among themselves. *Every* one of them below a floor is `E_INTENDED_TARGET_CAP`,
-since the file can then be built for nothing it says it is for and the first `cairn compile
---target` naming any of them is `E_VERSION_CAP`. *Some* of them is `W_INTENDED_TARGET_CAP`, because
-the header is a hint ([§5.3](/spec/syntax/#53-headers)) and the versions above the floor still
-build. A version that was never buildable is not in that count either way: it answers for none of
-the list, and letting it would report a file nothing can build as half a problem. One header can
-earn a cap code and the unsupported code at once; the versions it names are not all wrong in the
-same way.
+([Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)).
+A version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed
+against a floor: "this target does not exist here" is what the author acts on, and a cap beside it
+would send them to edit a line that is not what stops the build. The rest, the versions the edition
+*can* build, are counted among themselves. *Every* one of them below a floor is
+`E_INTENDED_TARGET_CAP`, since the file can then be built for nothing it says it is for and the
+first `cairn compile --target` naming any of them is `E_VERSION_CAP`. *Some* of them is
+`W_INTENDED_TARGET_CAP`, because the header is a hint ([§5.3](/spec/syntax/#53-headers)) and the
+versions above the floor still build. A version that was never buildable is not in that count either
+way: it answers for none of the list, and letting it would report a file nothing can build as half a
+problem. One header can earn a cap code and the unsupported code at once; the versions it names are
+not all wrong in the same way.
 
 All three are per-edition answers, since a floor and a target label are ordered in one edition's
 `DataVersion` table. Every command that gates on `cairn check` (`check`, `info`, `lower`, `compile`,
@@ -922,7 +926,7 @@ language server, which lays no circuit, reports the ones synthesis raises
 | `E_LOGIC_MULTIPLE_DRIVERS` | Two sensors or `logic` lines drive one signal. |
 | `E_LOGIC_CYCLE` | A signal depends on itself through the `logic` lines that define it ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | A `logic` expression takes a form the logic lowering has no cell for. |
-| `E_LOGIC_NESTING_TOO_DEEP` | A `logic` expression nests deeper than the logic lowering descends. |
+| `E_LOGIC_NESTING_TOO_DEEP` | `logic` lines lowered one inside another, from a line that reads a line written after it, nest deeper than the logic lowering descends ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). An expression nested too deep within one `logic` line is `E_PARSE`. |
 | `W_LOGIC_UNUSED_SIGNAL` | A signal a `logic` line defines that nothing reads. |
 | `E_LOGIC_INVALID_SIGNAL` | A place that names a signal holds something other than `sig.` and one segment, on an actuator patch only under `cairn synth` ([Redstone §14.2](/spec/redstone/#142-signal-binding)). |
 | `E_LOGIC_MISPLACED_BINDING` | An actuator key inside its component's `[selector]`, under `cairn synth`, or on a member a `theme` selector made read it. |

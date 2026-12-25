@@ -91,7 +91,7 @@ title: "11. Lint と制約検証"
 | `W_INTENDED_TARGET_CAP` | そのうちの一部だけが下回っている。 |
 | `W_INTENDED_TARGET_UNSUPPORTED` | `@intended_targets` が、そのエディションのどの `--target` でもビルドできないバージョンを挙げている。 |
 | `E_INCOMPATIBLE_MATERIAL` | ブロックステートを付けるジオメトリを持つメンバーが、そのステートを持てないマテリアルに割り当てられている。または `pressure_plate` が感圧板ではないブロックに割り当てられている。 |
-| `E_MISSING_MATERIAL` | ブロックを得る手段が `mat_slot=` しかないメンバーが、`mat_slot=` なしで書かれている。 |
+| `E_MISSING_MATERIAL` | 組み上げるものを決める手段が `mat_slot=` しかないメンバーが、`mat_slot=` なしで書かれている。 |
 | `E_UNRESOLVED_SLOT` | `mat_slot=` を読む役割のメンバーが、割り当てられたテーマの宣言していないスロットを指している。 |
 | `E_UNKNOWN_SLOT_TARGET` | `slot NAME -> VALUE` の値が正規トークンでも抽象マテリアルトークンでも `hologram` を組み上げるメンバーの形でもないか、`theme` のセレクタ行でそのキーワードが割り当てるキーの値 ([マテリアルとテーマ](/ja/spec/materials-themes/#セレクタのバインディング)) が正規トークンでも抽象マテリアルトークンでもない ([マテリアルとテーマ](/ja/spec/materials-themes/))。 |
 | `E_THEME_SELECTOR_UNMATCHED` | `theme` のセレクタ行が、そのテーマを割り当てたスコープのどのメンバーにもマッチしない。どのスコープにも割り当てられていないテーマは検査しない。 |
@@ -106,7 +106,7 @@ title: "11. Lint と制約検証"
 | `W_PREVIOUSLY_VERIFIED_TARGET` | 置き換えるロックが、別の `(edition, version)` を記録していた。行には両方が示される ([バージョンとエディション §10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。`verified` が `false` のロックは何も検証していないので、行は `verified for` の代わりに `recorded for` と書き、ターゲットの後に `(not verified)` を付ける。 |
 | `W_SEMANTIC_SENSITIVITY` | `W_PREVIOUSLY_VERIFIED_TARGET` に続けて、このビルドのメンバーのうち、新しいターゲットでは解決が変わりうるものを示す。ロックが記録しているバージョンとターゲットの間にある境界バージョンで、`semantic_sensitivity` の行がそのブロックを挙げているメンバーである ([§10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。 |
 
-最後の 3 つは `cairn compile` だけが出します。書き出す成果物とロックについての警告なので、スパンを持たず、ほかのコマンドは出しません。
+最後の 3 つは、行ではなく成果物かそのロックについての警告なので、スパンを持ちません。`W_INTENT_DEGRADED` は、ターゲットのバックエンドを走らせる `cairn compile` と `cairn diff-blocks` が出します ([エコシステム連携 §12.2.4](/ja/spec/ecosystem-interop/#1224-レポート))。`W_PREVIOUSLY_VERIFIED_TARGET` と `W_SEMANTIC_SENSITIVITY` は `cairn compile` が置き換えるロックについての警告で、ほかのコマンドは出しません。
 
 `E_UNKNOWN_ID`、`E_PARITY_UNSUPPORTED`、`E_STATE_DOMAIN`、`E_STATE_UNMAPPED`、`E_INCOMPATIBLE_MATERIAL` は、block-array lowering の段階で発生します。この lowering は `cairn compile`、`cairn lower`、`cairn info`、`cairn check` のどれでも行われ、言語サーバーでも行われます。ただし `E_UNKNOWN_ID`、ブロックについての `E_PARITY_UNSUPPORTED`、`E_STATE_DOMAIN`、`E_STATE_UNMAPPED` には固定したターゲットが必要なので、実際に出せるのは `cairn compile --target`、`cairn check --edition E --target V`、`cairn lower --edition E --target V`、`cairn info` の 4 つです。`cairn info` は `buildable targets` の行のために、サポート対象のバージョンごとに 1 回ずつ lowering し、拒否したバージョンの指摘を `note: <edition> <version> refuses this source` の下に出力します。それでも終了コードは 0 のままです ([バージョンとエディション](/ja/spec/versioning-editions/#buildable-targets-の行))。言語サーバーも、クライアントの設定がターゲットを固定していれば、これらを出します (後述)。`--target` なしの `lower` はバージョンを固定せずに lowering します。`info` のレポートのほかの部分と、ファイルの下限がターゲットを拒否する `compile` も同じです ([バージョンとエディション](/ja/spec/versioning-editions/#宣言した下限は強制される) を参照)。`--target` なしの `cairn check` と、ターゲットを固定していない言語サーバーは、ターゲットをまったく持たずに lowering するので、`E_INCOMPATIBLE_MATERIAL` はいずれかの出荷済みバージョンが宣言するか別の ID で書く正規トークンについてだけ、`E_PARITY_UNSUPPORTED` はエディションが持たないエンティティについてだけ出し、`E_UNKNOWN_ID`、`E_STATE_DOMAIN`、`E_STATE_UNMAPPED` は出しません ([§11.3](#113-エラーと警告の区分))。
 
@@ -126,7 +126,7 @@ title: "11. Lint と制約検証"
 
 `E_MISSING_MATERIAL` と `E_UNRESOLVED_SLOT` は 1 つの切り分けの両側で、両方が付くメンバーはありません。前者はキーがない場合、後者はキーがあるが使えない場合です。直し方が違うのでコードも分けています。`place` 行における `E_INCOMPLETE_PLACE` と `E_TYPE_MISMATCH_LABEL` と同じ分け方です。この切り分けは、`mat_slot=` を読むキーワードだけに当てはまります。読まないキーワードには、どちらも当てはまりません。キーを読むものがないので、キーがなくても報告せず、名前もテーマで引かれないので、そこに書いたラベルはどのスロットを指していても `W_IGNORED_ARGUMENT` になります ([§11.3](#113-エラーと警告の区分))。
 
-`E_MISSING_MATERIAL` の対象は、マテリアルがないと何も置かない役割のメンバーです。`floor`、`walls`、`fluid=` のない `fill` は適用されたテーマのスロット表を通じてパレットに到達し、既定のブロックを持たないので、`mat_slot=` がなければボクセルを 1 つも作りません。`fluid=` を書いた `fill` はその流体を注ぐので、報告しません。`mat_slot=` のない `window` は **開口** で、空気で彫られるので報告しません。樹種を選ばずに壁へ細い狭間を開けるための書き方です。`roof` / `stair` / `beam` / `column` / `arch` / `door` / `pressure_plate` / `button` / `chest` / `trapdoor` / `sign` / `bed` は既定のブロックで塗るので、これも報告しません。`raw_block` と `raw_fill` は `mat=` でブロックを名指し、`mat=` がなければ `E_INVALID_MEMBER` になります。この指摘は `cairn check` が lowering の前に出し、テーマも必要としません。テーマを 1 つも宣言しないモジュールでも、どのメンバーがマテリアルを指定していないかがわかります。
+`E_MISSING_MATERIAL` の対象は、マテリアルがないと何も置かない役割のメンバーです。`floor`、`walls`、`fluid=` のない `fill` は適用されたテーマのスロット表を通じてパレットに到達し、既定のブロックを持たないので、`mat_slot=` がなければボクセルを 1 つも作りません。`fluid=` を書いた `fill` はその流体を注ぐので、報告しません。`block_display` はスロットが束縛するブロックを見せ、`hologram` はスロットが束縛するメンバーの形として組み上げられるので、`mat_slot=` がなければ何も見せません。`mat_slot=` のない `window` は **開口** で、空気で彫られるので報告しません。樹種を選ばずに壁へ細い狭間を開けるための書き方です。`roof` / `stair` / `beam` / `column` / `arch` / `door` / `pressure_plate` / `button` / `chest` / `trapdoor` / `sign` / `bed` は既定のブロックで塗るので、これも報告しません。`raw_block` と `raw_fill` は `mat=` でブロックを名指し、`mat=` がなければ `E_INVALID_MEMBER` になります。この指摘は `cairn check` が lowering の前に出し、テーマも必要としません。テーマを 1 つも宣言しないモジュールでも、どのメンバーがマテリアルを指定していないかがわかります。
 
 `E_UNRESOLVED_SLOT` は **メンバーごと、割り当てられたテーマごとに多くて 1 回** 報告します。`def` の本体は、それ自身のスコープとして 1 回、さらにそれをインスタンス化する `place` ごとに 1 回解決され、そのどれもがテーマを割り当てます。あるメンバーについて報告済みのテーマに対する繰り返しは捨てます。2 つの配置が別々のテーマを名指した場合は、指摘が 2 つになります。それぞれが自分の対象テーマを示し、直す場所も別々だからです。同じテーマを割り当てた 2 つの解決が、下に述べる緩和によって、同じスロットについて別の判断に至ることもあります。そのときは緩和された解決の指摘を残します。その指摘が示す修正は、もう一方の修正を含むからです。
 
@@ -312,7 +312,7 @@ struct の回路を組み上げるどのコマンドも、これらを報告し�
 | `E_LOGIC_MULTIPLE_DRIVERS` | 2 つのセンサーまたは `logic` 行が 1 つの信号を駆動している。 |
 | `E_LOGIC_CYCLE` | 信号が、それを定義する `logic` 行を通して自分自身に依存している ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。 |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | `logic` の式が、論理の lowering にセルのない形を取っている。 |
-| `E_LOGIC_NESTING_TOO_DEEP` | `logic` の式の入れ子が、論理の lowering がたどる深さを超えている。 |
+| `E_LOGIC_NESTING_TOO_DEEP` | 後に書いた行を読む `logic` 行から、まだ lowering していない行を内側へたどった入れ子が、論理の lowering がたどる深さを超えている ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。1 つの `logic` 行の式だけで深すぎる入れ子は `E_PARSE` になる。 |
 | `W_LOGIC_UNUSED_SIGNAL` | `logic` 行が定義した信号を、何も読まない。 |
 | `E_LOGIC_INVALID_SIGNAL` | 信号を挙げる位置に、`sig.` と 1 つのセグメント以外のものがある。アクチュエーターのパッチでは `cairn synth` のときだけ ([レッドストーン §14.2](/ja/spec/redstone/#142-信号バインディング))。 |
 | `E_LOGIC_MISPLACED_BINDING` | アクチュエーターのキーが、`cairn synth` のときにその部品の `[selector]` の中にあるか、`theme` のセレクタがそのキーを読ませたメンバーにある。 |

@@ -421,20 +421,18 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
 
   // Crosses blank and comment-only lines to the next line's level. `spaces` is counted, not read
   // off `get_column()`, which a lone `\r` does not restart.
-  if (valid_symbols[INDENT] || valid_symbols[DEDENT]) {
-    for (;;) {
-      if (lexer->lookahead == '#') {
-        while (!at_line_break(lexer)) skip(lexer);
-      }
-      if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
-        if (lexer->lookahead == '\r') { skip(lexer); if (lexer->lookahead == '\n') skip(lexer); }
-        else { skip(lexer); }
-        spaces = 0;
-        while (lexer->lookahead == ' ') { skip(lexer); spaces++; }
-        continue;
-      }
-      break;
+  for (;;) {
+    if (lexer->lookahead == '#') {
+      while (!at_line_break(lexer)) skip(lexer);
     }
+    if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
+      if (lexer->lookahead == '\r') { skip(lexer); if (lexer->lookahead == '\n') skip(lexer); }
+      else { skip(lexer); }
+      spaces = 0;
+      while (lexer->lookahead == ' ') { skip(lexer); spaces++; }
+      continue;
+    }
+    break;
   }
 
   // EOF behind crossed layout. A comment crossed on the way is lost from the tree, since declining
