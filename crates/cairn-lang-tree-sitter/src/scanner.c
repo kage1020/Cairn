@@ -14,20 +14,33 @@ enum TokenType {
   ERROR_SENTINEL,
 };
 
+// How to tell whether the scan stands at the start of a line. `get_column()` walks the row up to
+// the scan, and a lone `\r` ends a line and no row, so a file of them is one row to walk.
+enum LinePosition {
+  // The line starts its row: column 0 is its start.
+  ASK_COLUMN,
+  // The line follows a lone `\r`, and no external token has been read on it.
+  AT_LINE_START,
+  // The same on a line that holds only a comment. The grammar's lexer reads the comment and leaves
+  // no other trace here, so the scan is past the start once it stands at the line's end.
+  AT_COMMENT_LINE_START,
+  // The line follows a lone `\r`, and one has.
+  PAST_LINE_START,
+};
+
 // The deepest `indent_stack` that `serialize()` fits in its buffer beside the other fields. An
 // INDENT past it is refused, since a short `serialize()` would read back as no state at all.
 #define MAX_INDENT_DEPTH                                            \
   ((TREE_SITTER_SERIALIZATION_BUFFER_SIZE - sizeof(uint16_t) * 2 -  \
-    sizeof(uint32_t) - sizeof(uint8_t)) /                           \
+    sizeof(uint8_t) * 2) /                                          \
    sizeof(uint16_t))
 
 typedef struct {
   Array(uint16_t) indent_stack;
   // Dedents still owed by the current line, whose leading spaces are already behind the lexer.
   uint16_t pending_dedents;
-  // `get_column()` where the current line began: not 0 after a lone `\r`, since tree-sitter counts
-  // columns from `\n` alone.
-  uint32_t line_start_column;
+  // A `LinePosition`.
+  uint8_t line_position;
   // Caps a `repeat1($._newline)` at EOF to one zero-width NEWLINE; an EOF-path DEDENT resets it,
   // so each enclosing body gets its own.
   bool eof_newline_used;
@@ -41,7 +54,7 @@ void *tree_sitter_cairn_external_scanner_create(void) {
   array_init(&s->indent_stack);
   array_push(&s->indent_stack, 0);
   s->pending_dedents = 0;
-  s->line_start_column = 0;
+  s->line_position = ASK_COLUMN;
   s->eof_newline_used = false;
   return s;
 }
@@ -68,9 +81,9 @@ unsigned tree_sitter_cairn_external_scanner_serialize(void *payload, char *buffe
   if (size + sizeof(s->pending_dedents) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
   memcpy(buffer + size, &s->pending_dedents, sizeof(s->pending_dedents));
   size += sizeof(s->pending_dedents);
-  if (size + sizeof(s->line_start_column) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
-  memcpy(buffer + size, &s->line_start_column, sizeof(s->line_start_column));
-  size += sizeof(s->line_start_column);
+  if (size + sizeof(uint8_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
+  memcpy(buffer + size, &s->line_position, sizeof(s->line_position));
+  size += sizeof(s->line_position);
   if (size + sizeof(uint8_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
   uint8_t eof_flag = s->eof_newline_used ? 1 : 0;
   memcpy(buffer + size, &eof_flag, sizeof(eof_flag));
@@ -83,7 +96,7 @@ static void reset_to_sentinel(Scanner *s) {
   array_clear(&s->indent_stack);
   array_push(&s->indent_stack, 0);
   s->pending_dedents = 0;
-  s->line_start_column = 0;
+  s->line_position = ASK_COLUMN;
   s->eof_newline_used = false;
 }
 
@@ -95,7 +108,7 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
   }
   array_clear(&s->indent_stack);
   s->pending_dedents = 0;
-  s->line_start_column = 0;
+  s->line_position = ASK_COLUMN;
   s->eof_newline_used = false;
   unsigned offset = 0;
   uint16_t len;
@@ -123,9 +136,9 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
     memcpy(&s->pending_dedents, buffer + offset, sizeof(s->pending_dedents));
     offset += sizeof(s->pending_dedents);
   }
-  if (offset + sizeof(s->line_start_column) <= length) {
-    memcpy(&s->line_start_column, buffer + offset, sizeof(s->line_start_column));
-    offset += sizeof(s->line_start_column);
+  if (offset + sizeof(s->line_position) <= length) {
+    memcpy(&s->line_position, buffer + offset, sizeof(s->line_position));
+    offset += sizeof(s->line_position);
   }
   if (offset + sizeof(uint8_t) <= length) {
     uint8_t eof_flag;
@@ -139,6 +152,15 @@ static bool at_line_break(TSLexer *lexer) {
   return lexer->lookahead == '\n' || lexer->lookahead == '\r' || lexer->eof(lexer);
 }
 
+static bool at_line_start(const Scanner *s, TSLexer *lexer) {
+  switch (s->line_position) {
+    case ASK_COLUMN: return lexer->get_column(lexer) == 0;
+    case AT_LINE_START: return true;
+    case AT_COMMENT_LINE_START: return !at_line_break(lexer);
+    default: return false;
+  }
+}
+
 // Closes one open level. Callers reach here only above the bottom `0` sentinel.
 static bool emit_dedent(Scanner *s, TSLexer *lexer) {
   (void)array_pop(&s->indent_stack);
@@ -149,20 +171,24 @@ static bool emit_dedent(Scanner *s, TSLexer *lexer) {
 
 // Consumes the line break at the lookahead, `\r\n` as one, and starts the next line there.
 static bool emit_newline(Scanner *s, TSLexer *lexer) {
+  s->line_position = ASK_COLUMN;
   if (lexer->lookahead == '\r') {
     advance(lexer);
-    if (lexer->lookahead == '\n') advance(lexer);
+    if (lexer->lookahead == '\n') {
+      advance(lexer);
+    } else {
+      lexer->mark_end(lexer);
+      while (lexer->lookahead == ' ') advance(lexer);
+      s->line_position = lexer->lookahead == '#' ? AT_COMMENT_LINE_START : AT_LINE_START;
+    }
   } else {
     advance(lexer);
   }
-  s->line_start_column = lexer->get_column(lexer);
   lexer->result_symbol = NEWLINE;
   return true;
 }
 
-bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
-  Scanner *s = (Scanner *)payload;
-
+static bool scan_token(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // Error recovery offers every external token at once, `_error_sentinel` among them. Only a
   // body line's break is answered, so the line's error ends there; at the top level the break
   // would fold every declaration above into the error.
@@ -249,7 +275,7 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
       if (spaces > 0) return false;
       break;
     }
-    s->line_start_column = lexer->get_column(lexer);
+    s->line_position = lexer->get_column(lexer) == 0 ? ASK_COLUMN : AT_LINE_START;
     lexer->result_symbol = FILE_START;
     return true;
   }
@@ -260,9 +286,10 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
     s->pending_dedents = 0;
   }
 
-  // At a line start the run below is indentation, elsewhere a separator; asked before `skip()`
-  // moves the column.
-  bool at_line_start = lexer->get_column(lexer) == s->line_start_column;
+  // At a line start the run below is indentation, elsewhere a separator. Asked before `skip()` moves
+  // the column, and only where a layout token could stand, so a long line is not walked per token.
+  bool layout = valid_symbols[INDENT] || valid_symbols[DEDENT] || valid_symbols[LINE_START];
+  bool line_start = layout && at_line_start(s, lexer);
 
   // Read here so a line ending in spaces still reaches the EOF and NEWLINE branches.
   uint32_t spaces = 0;
@@ -298,16 +325,12 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
 
   // Mid-line, a construct follows the INDENT or DEDENT that measured its line. Sound only while
   // `grammar.js` writes `_line_start` directly in front of a construct and nowhere else.
-  if (valid_symbols[LINE_START] && !at_line_start) {
+  if (valid_symbols[LINE_START] && !line_start) {
     lexer->result_symbol = LINE_START;
     return true;
   }
 
-  if (!at_line_start) return false;
-  // LINE_START too: a declaration after a body is asked for where neither indent token is valid.
-  if (!(valid_symbols[INDENT] || valid_symbols[DEDENT] || valid_symbols[LINE_START])) {
-    return false;
-  }
+  if (!line_start) return false;
 
   // A comment line after a directive or an `edit` line is a node, which crossing it would lose at
   // the end of a file.
@@ -389,4 +412,12 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
   }
 
   return false;
+}
+
+bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
+  Scanner *s = (Scanner *)payload;
+  if (!scan_token(s, lexer, valid_symbols)) return false;
+  bool starts_a_line = lexer->result_symbol == NEWLINE || lexer->result_symbol == FILE_START;
+  if (!starts_a_line && s->line_position != ASK_COLUMN) s->line_position = PAST_LINE_START;
+  return true;
 }
