@@ -1,5 +1,7 @@
-//! Sources that repeat one line many times, each parsed within a deadline.
+//! Sources that repeat one line, or one attribute of a line, many times, each parsed within a
+//! deadline.
 
+use std::fmt::Write as _;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
@@ -51,6 +53,25 @@ fn comments_inside_a_truth_table_parse_in_less_than_quadratic_time() {
     let source = format!(
         "struct s size=3x3\n  assert truth(a.b -> c.d) {{\n{}    0 -> 1\n  }}\n",
         "# c\n\n".repeat(COUNT)
+    );
+    assert_eq!(parses_in_time(&source), Some(true));
+}
+
+#[test]
+fn a_long_line_parses_in_less_than_quadratic_time() {
+    let mut line = String::from("struct s size=3x3\n  floor");
+    for i in 0..COUNT {
+        write!(line, " a{i}=1").expect("writing to a String");
+    }
+    line.push('\n');
+    assert_eq!(parses_in_time(&line), Some(true));
+}
+
+#[test]
+fn a_lone_cr_file_parses_in_less_than_quadratic_time() {
+    let source = format!(
+        "struct s size=3x3\r{}",
+        "  floor mat_slot=f\r".repeat(COUNT)
     );
     assert_eq!(parses_in_time(&source), Some(true));
 }
