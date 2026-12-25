@@ -131,3 +131,39 @@ theme a:
 (source_file
   (theme_decl
     (identifier)))
+
+==================
+A comment ending the file after a directive is a node
+==================
+
+@cairn 0.1
+# c
+
+---
+
+(source_file
+  (directive
+    (directive_name)
+    (directive_literal))
+  (comment))
+
+==================
+A comment ending the file after an edit line is a node
+==================
+
+edit door[0] set y=1
+# c
+
+---
+
+(source_file
+  (edit_stmt
+    (member_address
+      (address_step
+        (identifier)
+        (integer)))
+    (attribute_list
+      (attribute
+        (identifier)
+        (integer))))
+  (comment))
