@@ -313,10 +313,12 @@ a double's range; and an NBT compound that names one key twice, holds a list of 
 number past its type's range, or nests past 64. And it refuses two forms the parser accepts. One is
 a bare value after the name on a `site` or `theme` header, which the parser reads and reports as
 `E_UNEXPECTED_POSITIONAL`, because taking one there would let error recovery read an over-indented
-first body line into the header. The other is a tab inside a single-quoted string of an NBT compound
-in a header's value or a part's `requires` line, such as one between the quotes of `@requires
-feature={a:''}`: the parser reads the compound as one token, while the grammar reads the value as
-text, where a `'` that opens a string and a stray `'` look alike.
+first body line into the header. The other is a tab on a line whose header value, or whose part's
+`requires` value, holds a single-quoted string of an NBT compound: a tab inside that string, as
+between the quotes of `@requires feature={a:''}`, or in a comment behind it when the string holds an
+unpaired `"`, as behind `@requires feature={a:'"'}`. The parser reads the compound as one token,
+while the grammar reads the value as text, where a `'` that opens a string and a stray `'` look
+alike.
 
 ## 5.2 Nesting
 
