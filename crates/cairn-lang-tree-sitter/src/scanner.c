@@ -11,27 +11,19 @@ enum TokenType {
   FILE_END,
   BIT_PATTERN,
   BIT,
+  TABLE_START,
+  TABLE_END,
   ROW_BREAK,
-  // Never emitted: recovery puts it in as missing.
-  ROW_CUT,
+  TABLE_CUT,
+  NO_BRACE,
   ERROR_SENTINEL,
-};
-
-// How far a truth table has been read, for the line break that comes next.
-enum TablePosition {
-  // No row read since the last NEWLINE.
-  NO_TABLE,
-  AFTER_ROW,
-  // A ROW_BREAK looked past every blank and comment line to a line that goes on with the table, so
-  // their own breaks need not look again.
-  BEFORE_ROW,
 };
 
 // The deepest `indent_stack` that `serialize()` fits in its buffer beside the other fields. An
 // INDENT past it is refused, since a short `serialize()` would read back as no state at all.
 #define MAX_INDENT_DEPTH                                            \
   ((TREE_SITTER_SERIALIZATION_BUFFER_SIZE - sizeof(uint16_t) * 2 -  \
-    sizeof(uint32_t) - sizeof(uint8_t) * 2) /                       \
+    sizeof(uint32_t) - sizeof(uint8_t) * 2 - sizeof(uint16_t)) /    \
    sizeof(uint16_t))
 
 typedef struct {
@@ -44,8 +36,12 @@ typedef struct {
   // Caps a `repeat1($._newline)` at EOF to one zero-width NEWLINE; an EOF-path DEDENT resets it,
   // so each enclosing body gets its own.
   bool eof_newline_used;
-  // A `TablePosition`.
-  uint8_t table_position;
+  // Whether the statement has opened a truth table. Error recovery is offered every token anywhere,
+  // so `valid_symbols` does not tell it.
+  bool in_table;
+  // The line breaks left before the table's next line, counted by one look ahead: a look at each
+  // would take time quadratic in the blank and comment lines.
+  uint16_t row_breaks;
 } Scanner;
 
 static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -58,7 +54,8 @@ void *tree_sitter_cairn_external_scanner_create(void) {
   s->pending_dedents = 0;
   s->line_start_column = 0;
   s->eof_newline_used = false;
-  s->table_position = NO_TABLE;
+  s->in_table = false;
+  s->row_breaks = 0;
   return s;
 }
 
@@ -92,8 +89,12 @@ unsigned tree_sitter_cairn_external_scanner_serialize(void *payload, char *buffe
   memcpy(buffer + size, &eof_flag, sizeof(eof_flag));
   size += sizeof(eof_flag);
   if (size + sizeof(uint8_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
-  memcpy(buffer + size, &s->table_position, sizeof(s->table_position));
-  size += sizeof(s->table_position);
+  uint8_t in_table = s->in_table ? 1 : 0;
+  memcpy(buffer + size, &in_table, sizeof(in_table));
+  size += sizeof(in_table);
+  if (size + sizeof(s->row_breaks) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
+  memcpy(buffer + size, &s->row_breaks, sizeof(s->row_breaks));
+  size += sizeof(s->row_breaks);
   return size;
 }
 
@@ -104,7 +105,8 @@ static void reset_to_sentinel(Scanner *s) {
   s->pending_dedents = 0;
   s->line_start_column = 0;
   s->eof_newline_used = false;
-  s->table_position = NO_TABLE;
+  s->in_table = false;
+  s->row_breaks = 0;
 }
 
 void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {
@@ -117,7 +119,8 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
   s->pending_dedents = 0;
   s->line_start_column = 0;
   s->eof_newline_used = false;
-  s->table_position = NO_TABLE;
+  s->in_table = false;
+  s->row_breaks = 0;
   unsigned offset = 0;
   uint16_t len;
   if (offset + sizeof(len) > length) {
@@ -154,9 +157,15 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
     offset += sizeof(eof_flag);
     s->eof_newline_used = eof_flag != 0;
   }
-  if (offset + sizeof(s->table_position) <= length) {
-    memcpy(&s->table_position, buffer + offset, sizeof(s->table_position));
-    offset += sizeof(s->table_position);
+  if (offset + sizeof(uint8_t) <= length) {
+    uint8_t in_table;
+    memcpy(&in_table, buffer + offset, sizeof(in_table));
+    offset += sizeof(in_table);
+    s->in_table = in_table != 0;
+  }
+  if (offset + sizeof(s->row_breaks) <= length) {
+    memcpy(&s->row_breaks, buffer + offset, sizeof(s->row_breaks));
+    offset += sizeof(s->row_breaks);
   }
 }
 
@@ -172,41 +181,73 @@ static bool emit_dedent(Scanner *s, TSLexer *lexer) {
   return true;
 }
 
-// Consumes the line break at the lookahead, `\r\n` as one, and starts the next line there.
-static bool emit_newline(Scanner *s, TSLexer *lexer) {
+// Consumes the line break at the lookahead, `\r\n` as one.
+static void advance_line_break(TSLexer *lexer) {
   if (lexer->lookahead == '\r') {
     advance(lexer);
     if (lexer->lookahead == '\n') advance(lexer);
   } else {
     advance(lexer);
   }
+}
+
+// Consumes the line break at the lookahead and starts the next line there.
+static bool emit_newline(Scanner *s, TSLexer *lexer) {
+  advance_line_break(lexer);
   s->line_start_column = lexer->get_column(lexer);
-  s->table_position = NO_TABLE;
   lexer->result_symbol = NEWLINE;
   return true;
 }
 
-// Whether the next line that is not blank or a comment goes on with a truth table, as core's
-// `continues_a_truth_table` tells. The token ends where this starts looking.
-static bool table_goes_on(TSLexer *lexer) {
-  lexer->mark_end(lexer);
-  for (;;) {
-    while (lexer->lookahead == ' ') advance(lexer);
+// The NEWLINE of the line break at the lookahead, or of a last line that has none.
+static bool emit_line_end(Scanner *s, TSLexer *lexer) {
+  if (!lexer->eof(lexer)) return emit_newline(s, lexer);
+  if (s->eof_newline_used) return false;
+  s->eof_newline_used = true;
+  lexer->result_symbol = NEWLINE;
+  return true;
+}
+
+// The line breaks before the table's next line, past blank and comment lines, or 0 when the table
+// has none. A line is the table's when core's `continues_a_truth_table` says so, and when spaces
+// past the `assert` or a tab indent it, as no member line is.
+static uint16_t breaks_to_the_next_row(const Scanner *s, TSLexer *lexer) {
+  uint32_t breaks = 0;
+  uint32_t spaces = 0;
+  while (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
+    advance_line_break(lexer);
+    breaks++;
+    spaces = 0;
+    while (lexer->lookahead == ' ') {
+      advance(lexer);
+      spaces++;
+    }
     if (lexer->lookahead == '#') {
       while (!at_line_break(lexer)) advance(lexer);
     }
-    if (lexer->lookahead != '\n' && lexer->lookahead != '\r') break;
-    advance(lexer);
   }
+  if (lexer->eof(lexer)) return 0;
   switch (lexer->lookahead) {
-    case '0': case '1': case '-': case ';': case '}': return true;
-    default: return false;
+    case '0': case '1': case '-': case ';': case '}': case '\t': break;
+    default: if (spaces <= 2u * *array_back(&s->indent_stack)) return 0;
   }
+  return breaks < UINT16_MAX ? (uint16_t)breaks : UINT16_MAX;
 }
 
-static bool emit_row_break(Scanner *s, TSLexer *lexer) {
-  s->table_position = BEFORE_ROW;
-  lexer->result_symbol = ROW_BREAK;
+// At a line break inside a table, or the end of the file. An empty token comes first, a ROW_BREAK
+// when the table goes on below and a TABLE_CUT when it does not, then a ROW_BREAK for each break.
+static bool scan_table_break(Scanner *s, TSLexer *lexer) {
+  if (s->row_breaks > 0) {
+    advance_line_break(lexer);
+    s->line_start_column = lexer->get_column(lexer);
+    s->row_breaks--;
+    lexer->result_symbol = ROW_BREAK;
+    return true;
+  }
+  lexer->mark_end(lexer);
+  s->row_breaks = breaks_to_the_next_row(s, lexer);
+  s->in_table = s->row_breaks > 0;
+  lexer->result_symbol = s->in_table ? ROW_BREAK : TABLE_CUT;
   return true;
 }
 
@@ -219,10 +260,9 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
   if (valid_symbols[ERROR_SENTINEL]) {
     if (s->indent_stack.size <= 1) return false;
     while (lexer->lookahead == ' ') skip(lexer);
+    if (s->in_table && at_line_break(lexer)) return scan_table_break(s, lexer);
     if (lexer->lookahead != '\n' && lexer->lookahead != '\r') return false;
-    bool in_table = s->table_position != NO_TABLE;
-    emit_newline(s, lexer);
-    return in_table && table_goes_on(lexer) ? emit_row_break(s, lexer) : true;
+    return emit_newline(s, lexer);
   }
 
   // The `x` of `9x7`: `word` would lex `x7` as an identifier. Taken before any space is skipped,
@@ -235,18 +275,30 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
     return true;
   }
 
+  if (valid_symbols[TABLE_START] || valid_symbols[TABLE_END]) {
+    s->in_table = valid_symbols[TABLE_START];
+    s->row_breaks = 0;
+    lexer->result_symbol = s->in_table ? TABLE_START : TABLE_END;
+    return true;
+  }
+
+  // Behind a TABLE_CUT. The line's end is no token this state takes, and recovery puts the missing `}`
+  // in front of it.
+  if (valid_symbols[NO_BRACE]) return emit_line_end(s, lexer);
+
+  // Between rows a break leaves no indentation behind: the next line's spaces are skipped below
+  // like any others, so no INDENT or DEDENT is measured inside a table.
+  if (valid_symbols[TABLE_CUT]) {
+    while (lexer->lookahead == ' ') skip(lexer);
+    if (at_line_break(lexer)) {
+      return s->in_table && scan_table_break(s, lexer) && valid_symbols[lexer->result_symbol];
+    }
+  }
+
   // A truth row's inputs, external so `mark_end` can stop before a `-` that is the arrow's. Spaces
   // are skipped and tabs are not, as core refuses a tab.
   if (valid_symbols[BIT_PATTERN]) {
     while (lexer->lookahead == ' ') skip(lexer);
-    // Between rows a break separates them, and leaves no indentation behind: the next line's
-    // spaces are skipped here like any others, so no INDENT or DEDENT is measured inside a table.
-    // A line that goes on with no table leaves this one unclosed, and its break ends the statement.
-    if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
-      bool looked = s->table_position == BEFORE_ROW;
-      emit_newline(s, lexer);
-      return (looked || table_goes_on(lexer)) && emit_row_break(s, lexer);
-    }
     bool scanned = false;
     for (;;) {
       if (lexer->lookahead == '0' || lexer->lookahead == '1') {
@@ -265,7 +317,6 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
       break;
     }
     if (scanned) {
-      s->table_position = AFTER_ROW;
       lexer->result_symbol = BIT_PATTERN;
       return true;
     }
@@ -365,14 +416,14 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
     return false;
   }
 
-  // Crosses blank and comment-only lines to the next line's level. A comment crossed here becomes
-  // no node, so `crossed_comment` hands it back wherever a NEWLINE could carry it. `spaces` is
-  // counted, not read off `get_column()`, which a lone `\r` does not restart.
-  bool crossed_comment = false;
+  // A comment crossed below becomes no node, so it is left alone wherever a NEWLINE can follow it.
+  if (lexer->lookahead == '#' && valid_symbols[NEWLINE]) return false;
+
+  // Crosses blank and comment-only lines to the next line's level. `spaces` is counted, not read
+  // off `get_column()`, which a lone `\r` does not restart.
   if (valid_symbols[INDENT] || valid_symbols[DEDENT]) {
     for (;;) {
       if (lexer->lookahead == '#') {
-        crossed_comment = true;
         while (!at_line_break(lexer)) skip(lexer);
       }
       if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
@@ -389,11 +440,6 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
   // EOF behind crossed layout. A comment crossed on the way is lost from the tree, since declining
   // would refuse files core accepts; `test/corpus/comments.txt` pins those trees.
   if (lexer->eof(lexer)) {
-    if (valid_symbols[NEWLINE] && !s->eof_newline_used) {
-      s->eof_newline_used = true;
-      lexer->result_symbol = NEWLINE;
-      return true;
-    }
     if (valid_symbols[DEDENT] && s->indent_stack.size > 1) {
       s->eof_newline_used = false;
       return emit_dedent(s, lexer);
@@ -404,8 +450,6 @@ bool tree_sitter_cairn_external_scanner_scan(void *payload, TSLexer *lexer, cons
     }
     return false;
   }
-
-  if (crossed_comment && valid_symbols[NEWLINE]) return false;
 
   // A comment-only line carries no indentation verdict.
   if (lexer->lookahead == '#') return false;
