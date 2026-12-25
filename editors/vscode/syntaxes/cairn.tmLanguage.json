@@ -136,7 +136,7 @@
       }
     },
     "version-floor": {
-      "match": "(?<![\\w.])(?:(java|bedrock)\\s+)?(version)\\s*(>=)\\s*(\\d+(?:\\.\\d+)*)",
+      "match": "(?<![\\w.])(?:(java|bedrock)\\s+)?(version)\\s*(>=)\\s*(\\d[0-9A-Za-z]*(?:\\.\\d[0-9A-Za-z]*)*(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?)",
       "captures": {
         "1": { "name": "constant.language.edition.cairn" },
         "2": { "name": "variable.language.version.cairn" },

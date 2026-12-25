@@ -181,6 +181,23 @@ describe("the playground's highlighter", () => {
     ]);
   });
 
+  it.each(["1.21", "24w14a", "1.21.4-rc1", "26.3-rc-1", "1.21-pre.2"])(
+    "highlights the label %s as one token",
+    async (label) => {
+      const floor: [string, string][] = [
+        ["version", "variable.language.version.cairn"],
+        [">=", COMPARISON],
+        [label, "constant.numeric.version.cairn"],
+      ];
+      expect(
+        await highlighted(`@requires version>=${label}\n  requires version >= ${label}`),
+      ).toEqual([
+        [["@requires", DIRECTIVE], ...floor],
+        [["requires", NON_MEMBER], ...floor],
+      ]);
+    },
+  );
+
   it("highlights a truth table's rows on lines of their own, then the next member", async () => {
     expect(
       await highlighted("  assert truth(sig.a -> sig.b) {\n    0 -> 1\n  }\n  floor"),
