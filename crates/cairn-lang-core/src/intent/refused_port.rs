@@ -8,14 +8,27 @@ use crate::error::Span;
 
 use super::{DefIr, IntentModule, Member, MemberRole};
 
-/// A `connect` end naming an `id=` that, in the def it reaches, only a door or window refused under
-/// an `@edition` guard carries.
+/// A `connect` end naming an `id=` that, in the def it reaches, a door or window refused under an
+/// `@edition` guard carries and no member a build reads does.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RefusedPort {
     /// The end, `PLACE.PORT` as the row writes it.
     pub(crate) end: Span,
     /// The refused line, which is the door or window or takes it along.
     pub(crate) line: Span,
+    /// What the end would name.
+    pub(crate) unguarded: UnguardedPort,
+}
+
+/// What a [`RefusedPort`]'s end would name, were every guard's lines written outside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnguardedPort {
+    /// One port.
+    One,
+    /// This many ports, so none in particular.
+    Ambiguous(usize),
+    /// A door or window where no port stands, such as under a `level` inside another.
+    NoPort,
 }
 
 /// The refused ports of `module`'s `connect` rows, `unguarded` and `refusals` as
@@ -40,19 +53,34 @@ pub(super) fn refused_ports(
                 let Some(unguarded) = unguarded.defs.iter().find(|d| d.span == def.span) else {
                     continue;
                 };
-                if carries(&def.members, port) {
+                let read = at_any_depth(&def.members);
+                if read.iter().any(|member| member.id.as_deref() == Some(port)) {
                     continue;
                 }
-                for (_, member) in unguarded.port_candidates() {
-                    if member.id.as_deref() == Some(port)
-                        && let Some(line) = refusals.get(&member.span.start)
-                    {
-                        out.push(RefusedPort {
-                            end: end.span.clone(),
-                            line: line.clone(),
-                        });
+                let refusal = |member: &Member| {
+                    let carrying = member.id.as_deref() == Some(port) && member.role.is_opening();
+                    carrying.then(|| refusals.get(&member.span.start)).flatten()
+                };
+                let ports: Vec<&Span> = unguarded
+                    .port_candidates()
+                    .filter_map(|(_, member)| refusal(member))
+                    .collect();
+                let (mut lines, unguarded) = match ports.len() {
+                    0 => {
+                        let members = at_any_depth(&unguarded.members);
+                        let lines = members.into_iter().filter_map(refusal).collect();
+                        (lines, UnguardedPort::NoPort)
                     }
-                }
+                    1 => (ports, UnguardedPort::One),
+                    n => (ports, UnguardedPort::Ambiguous(n)),
+                };
+                // One refused `level` may take along several.
+                lines.dedup();
+                out.extend(lines.into_iter().map(|line| RefusedPort {
+                    end: end.span.clone(),
+                    line: line.clone(),
+                    unguarded,
+                }));
             }
         }
     }
@@ -80,9 +108,10 @@ fn placed_def<'a>(
     Some((def, port.as_str()))
 }
 
-/// Whether a member of `members`, at any depth, carries `id`.
-fn carries(members: &[Member], id: &str) -> bool {
+/// Each of `members` and of those indented under them, in source order.
+fn at_any_depth(members: &[Member]) -> Vec<&Member> {
     members
         .iter()
-        .any(|member| member.id.as_deref() == Some(id) || carries(&member.children.members, id))
+        .flat_map(|member| std::iter::once(member).chain(at_any_depth(&member.children.members)))
+        .collect()
 }

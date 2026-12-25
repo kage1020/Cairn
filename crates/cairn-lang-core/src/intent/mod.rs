@@ -36,7 +36,7 @@ pub use self::member::{
 };
 pub(crate) use self::patch::patched_actuator;
 pub use self::patch::{PatchTargetError, actuator_patch_target};
-pub(crate) use self::refused_port::RefusedPort;
+pub(crate) use self::refused_port::{RefusedPort, UnguardedPort};
 pub(crate) use self::select::{
     SelectorKeys, compares_as_label, levels_under, selector_keys, selects,
 };

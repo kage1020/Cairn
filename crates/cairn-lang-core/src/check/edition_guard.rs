@@ -5,7 +5,9 @@
 
 use crate::ast::{Item, Module, Statement, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
-use crate::intent::{BodyKind, IntentModule, Member, MemberRole, RefusedLine, refused_lines};
+use crate::intent::{
+    BodyKind, IntentModule, Member, MemberRole, RefusedLine, UnguardedPort, refused_lines,
+};
 
 use super::DiagnosticSink;
 
@@ -73,9 +75,32 @@ fn unguarded_nbt(
     }
 }
 
-/// The finding on `refused`, noting each edit that selects no member and each `connect` end that
-/// names no port, and would the line, or one indented under it, were every guard's lines written
-/// outside it.
+/// The note, on a refused line, at a `connect` end whose `id=` the line, or one indented under it,
+/// carries.
+fn refused_port_message(unguarded: UnguardedPort) -> String {
+    match unguarded {
+        UnguardedPort::One => "this end of the `connect` would name this line, or one indented \
+                               under it, were every guard's lines written outside it, so it names \
+                               no port while the line stands under the guard"
+            .into(),
+        UnguardedPort::Ambiguous(n) => format!(
+            "this end of the `connect` would name {n} doors or windows, this line or one indented \
+             under it among them, were every guard's lines written outside it: rename all but one, \
+             so that each port is uniquely addressable"
+        ),
+        UnguardedPort::NoPort => {
+            "this end of the `connect` names the `id=` of this line, or of one indented under it, \
+             which would be no port even were every guard's lines written outside it: a port is a \
+             door or window in the body of the `def` or directly under one of its `level`s, so move \
+             it there too"
+                .into()
+        }
+    }
+}
+
+/// The finding on `refused`, noting each edit that selects no member and would the line, or one
+/// indented under it, were every guard's lines written outside it, and each `connect` end naming an
+/// `id=` that only such a line carries.
 fn refusal(refused: &RefusedLine<'_>, ir: &IntentModule) -> Diagnostic {
     let what = match refused.line {
         Statement::Generic { keyword, .. } => format!("a `{keyword}`"),
@@ -118,10 +143,7 @@ fn refusal(refused: &RefusedLine<'_>, ir: &IntentModule) -> Diagnostic {
             .filter(|port| port.line == *refused.line.span())
             .map(|port| DiagnosticNote {
                 span: Some(port.end.clone()),
-                message: "this end of the `connect` would name this line, or one indented under \
-                          it, were every guard's lines written outside it, so it names no port \
-                          while the line stands under the guard"
-                    .into(),
+                message: refused_port_message(port.unguarded),
             }),
     );
     Diagnostic {
