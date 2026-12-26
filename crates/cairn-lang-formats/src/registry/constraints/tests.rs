@@ -295,6 +295,88 @@ fn a_row_that_names_nothing_or_no_block_is_refused() {
 }
 
 #[test]
+fn an_entity_id_the_game_could_not_load_is_refused() {
+    let refused = |id: &str| ConstraintsError::MalformedRow {
+        table: "entity_aabb",
+        id: id.to_owned(),
+        problem: "no entity has the id: a namespace and a path are each one or more lower-case \
+                  letters, digits, `_`, `-` and `.`, and a path holds `/` too"
+            .to_owned(),
+    };
+    for (written, id) in [
+        ("", "minecraft:"),
+        (":", "minecraft:"),
+        ("mod:", "mod:"),
+        ("Armor_Stand", "minecraft:Armor_Stand"),
+        ("armor stand", "minecraft:armor stand"),
+        ("Mod:golem", "Mod:golem"),
+        ("mod:a:b", "mod:a:b"),
+    ] {
+        let tables =
+            format!(r#""entity_aabb": [{{"entities": ["{written}"], "width": 1, "height": 1}}]"#);
+        assert_eq!(catalog(&tables).err(), Some(refused(id)), "{written}");
+    }
+}
+
+#[test]
+fn an_entity_id_is_read_in_the_catalogs_namespace_unless_it_names_another() {
+    for (written, id) in [
+        ("armor_stand", "minecraft:armor_stand"),
+        (":armor_stand", "minecraft:armor_stand"),
+        ("mod:golem/stone-2.0", "mod:golem/stone-2.0"),
+    ] {
+        let tables =
+            format!(r#""entity_aabb": [{{"entities": ["{written}"], "width": 1, "height": 1}}]"#);
+        let index = catalog(&tables).expect("the id loads");
+        assert!(index.entity_box(id).is_some(), "{written}");
+    }
+}
+
+#[test]
+fn an_entity_box_has_a_depth_when_and_only_when_the_entity_hangs() {
+    for id in ["glow_item_frame", "item_frame", "painting"] {
+        assert_eq!(
+            catalog(&format!(
+                r#""entity_aabb": [{{"entities": ["{id}"], "width": 1, "height": 1}}]"#
+            ))
+            .err(),
+            Some(malformed(
+                "entity_aabb",
+                id,
+                "the entity hangs on a face, so the row gives its `depth`",
+            )),
+        );
+    }
+    assert_eq!(
+        catalog(
+            r#""entity_aabb": [{"entities": ["painting", "armor_stand"], "width": 0.5,
+                "height": 2, "depth": 0.1}]"#
+        )
+        .err(),
+        Some(malformed(
+            "entity_aabb",
+            "armor_stand",
+            "only an entity that hangs on a face has a `depth`",
+        )),
+    );
+}
+
+#[test]
+fn a_namespace_no_id_is_in_is_refused() {
+    for namespace in ["", "Minecraft", "mine craft", "a/b"] {
+        assert_eq!(
+            parsed(&format!(
+                r#"{{"schema_version": 1, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
+            ))
+            .err(),
+            Some(ConstraintsError::InvalidNamespace {
+                namespace: namespace.to_owned(),
+            }),
+        );
+    }
+}
+
+#[test]
 fn a_key_no_table_or_row_has_is_refused() {
     for tables in [
         r#""suport": []"#,
@@ -495,19 +577,17 @@ fn a_boundary_or_box_that_is_wrong_is_refused() {
 }
 
 #[test]
-fn a_schema_newer_than_this_build_is_refused() {
-    let text =
-        r#"{"schema_version": 2, "name": "t", "description": "d", "namespace": "minecraft"}"#;
-    assert_eq!(
-        parse_constraints(
-            text,
-            builtin_pack(Edition::Java),
-            builtin_pack(Edition::Bedrock)
-        )
-        .err(),
-        Some(ConstraintsError::UnsupportedSchemaVersion {
-            got: 2,
-            supported: SUPPORTED_CONSTRAINTS_SCHEMA,
-        }),
-    );
+fn a_schema_newer_than_this_build_is_refused_whatever_its_namespace() {
+    for namespace in ["minecraft", ""] {
+        assert_eq!(
+            parsed(&format!(
+                r#"{{"schema_version": 2, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
+            ))
+            .err(),
+            Some(ConstraintsError::UnsupportedSchemaVersion {
+                got: 2,
+                supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            }),
+        );
+    }
 }
