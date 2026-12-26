@@ -1095,6 +1095,18 @@ pub enum RegistryError {
         /// The path the manifest gives it.
         file: String,
     },
+    /// The path the manifest gives a component leads out of the pack directory through a link.
+    #[error(
+        "registry pack manifest: `files.{key}` = `{}` is a link out of the pack directory; put \
+         the file itself inside it",
+        .file.escape_debug()
+    )]
+    FileLinkedOutsidePack {
+        /// The component's key under `files`, such as `"aliases"`.
+        key: &'static str,
+        /// The path the manifest gives it.
+        file: String,
+    },
     /// The manifest or a component declared a schema newer than this build reads.
     #[error(
         "unsupported registry pack {kind} schema_version {got}; this Cairn supports up to {supported}"
@@ -2231,10 +2243,20 @@ impl ComponentSource for PackDir<'_> {
             });
         }
         let path = self.0.join(file);
-        let bytes = std::fs::read(&path).map_err(|source| RegistryError::Io {
+        let unread = |source| RegistryError::Io {
             path: path.clone(),
             source,
-        })?;
+        };
+        let followed = path.canonicalize().map_err(unread)?;
+        let pack = self.0.canonicalize().map_err(unread)?;
+        // The manifest is the file the caller named, wherever a link keeps it.
+        if component != Component::Manifest && !followed.starts_with(&pack) {
+            return Err(RegistryError::FileLinkedOutsidePack {
+                key: component.key(),
+                file: file.to_owned(),
+            });
+        }
+        let bytes = std::fs::read(&followed).map_err(unread)?;
         String::from_utf8(bytes)
             .map(Cow::Owned)
             .map_err(|err| RegistryError::Io {

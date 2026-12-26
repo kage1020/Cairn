@@ -650,6 +650,43 @@ fn a_component_file_outside_the_pack_is_refused_by_the_key_that_names_it() {
         .expect("a path inside the pack loads");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_component_file_linked_from_outside_the_pack_is_refused() {
+    use std::os::unix::fs::symlink;
+
+    let (pack, elsewhere) = (pack_dir(), pack_dir());
+    let outside = elsewhere.path().join("aliases.json");
+    std::fs::write(&outside, good_aliases()).expect("write a file outside the pack");
+    symlink(&outside, pack.path().join("linked.json")).expect("link the file");
+    symlink(elsewhere.path(), pack.path().join("sub")).expect("link its folder");
+    std::fs::write(pack.path().join("own.json"), good_aliases())
+        .expect("write a file inside the pack");
+    symlink("own.json", pack.path().join("own-link.json")).expect("link inside the pack");
+    write_pack_with_aliases(
+        pack.path(),
+        good_data_versions(),
+        good_blocks(),
+        good_aliases(),
+    );
+    let load = |path: &str| {
+        let manifest = manifest_with_aliases().replace("\"aliases.json\"", &format!("{path:?}"));
+        std::fs::write(pack.path().join("pack.json"), manifest).expect("write the manifest");
+        load_from_dir(pack.path())
+    };
+
+    for path in ["linked.json", "sub/aliases.json"] {
+        assert_eq!(
+            load(path).expect_err("the link is refused").to_string(),
+            format!(
+                "registry pack manifest: `files.aliases` = `{path}` is a link out of the pack \
+                 directory; put the file itself inside it"
+            ),
+        );
+    }
+    load("own-link.json").expect("a link inside the pack loads");
+}
+
 #[test]
 fn the_builtin_java_pack_loads() {
     let pack = load_builtin_pack(Edition::Java).expect("builtin pack");
