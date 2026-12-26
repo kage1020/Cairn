@@ -825,7 +825,10 @@ impl<'a> PackView<'a> {
                     properties: domain.keys().cloned().collect(),
                 },
                 Some(values) if !values.contains(value) => DomainFault::ValueOutside {
-                    values: values.clone(),
+                    values: match &self.states {
+                        Some(map) => in_java_order(map, id, reading == Reading::Entry, key, values),
+                        None => values.clone(),
+                    },
                 },
                 Some(_) => return None,
             };
@@ -1877,6 +1880,35 @@ pub fn builtin_pack(edition: Edition) -> &'static RegistryPack {
         load_builtin_pack(edition)
             .expect("built-in registry pack failed to load — this is a build invariant")
     })
+}
+
+/// `values`, those `key` takes on `id` in `map`, as the built-in Java pack's newest table with each
+/// of [`VersionStates::java_families`] lists them, one block after another.
+pub(crate) fn in_java_order(
+    map: &VersionStates<'_>,
+    id: &str,
+    with_sharers: bool,
+    key: &str,
+    values: &[String],
+) -> Vec<String> {
+    // A state map gives one Java block's values over several families, in no order of its own.
+    let read_as = map.java_families(id, with_sharers).unwrap_or_default();
+    let java = builtin_pack(Edition::Java).blocks();
+    let listed = read_as.iter().flat_map(|(block, _)| {
+        java.versions()
+            .filter_map(|version| java.states_of(version, block)?.domain(key))
+            .last()
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+    });
+    let mut ordered: Vec<String> = Vec::with_capacity(values.len());
+    for value in listed.chain(values.iter().cloned()) {
+        if values.contains(&value) && !ordered.contains(&value) {
+            ordered.push(value);
+        }
+    }
+    ordered
 }
 
 /// The built-in packs' version tables, for the core passes that weigh a version.

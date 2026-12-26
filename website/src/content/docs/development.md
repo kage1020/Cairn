@@ -19,6 +19,7 @@ language spec rather than the compiler, start at the [Specification](/spec/) and
 | `rustfmt.toml` | Edition 2024, `max_width = 100`. |
 | `crates/` | The Rust workspace (below). |
 | `eval/` | The evaluation harness and its prompt set ([below](#the-evaluation-harness)). |
+| `xtask/` | `cargo xtask lint`: the rules that hold files to each other. |
 | `editors/vscode/` | VS Code extension. |
 | `examples/` | Worked `.crn` examples. |
 | `website/` | This site: Astro + Starlight, including the specification, and the `cairn-lang-docs` crate that embeds its pages. |
@@ -37,6 +38,7 @@ Each crate maps back to the spec chapter it implements:
 | [`cairn-lang-tree-sitter`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-tree-sitter/README.md) | Grammar for editor highlighting, also published to npm | lib |
 | [`cairn-lang-docs`](https://github.com/kage1020/Cairn/blob/main/website/rust/README.md) | This site's Markdown pages, embedded for `cairn docs` | lib |
 | `eval` | The harness the [Evaluation Framework](/spec/evaluation/) calls for, run as `cargo eval` | lib + bin, unpublished |
+| `xtask` | The repository's own lint rules, run as `cargo xtask lint` | bin, unpublished |
 
 ## Dependency rules
 
@@ -170,13 +172,12 @@ pnpm run build:wasm
 ```
 
 The script, `website/scripts/build-wasm.sh`, writes the module to `src/playground/pkg/`, which git
-ignores, and fails when the module outgrows the size budget it sets. `--install` installs rustup,
-the target and `wasm-pack` first where they are missing, as the deploy does. `pnpm build` bundles
-the module when it is there; without it the site still builds, and the playground says it was
-built without one.
+ignores, and prints the size of the module. `--install` installs rustup, the target and `wasm-pack`
+first where they are missing, as the deploy does. `pnpm build` bundles the module when it is there;
+without it the site still builds, and the playground says it was built without one.
 
-CI's `WebAssembly` job builds the module, holds it to the budget, and runs the tests that only a
-wasm32 build compiles, in Node:
+CI's `WebAssembly` job builds the module, and runs the tests that only a wasm32 build compiles, in
+Node:
 
 ```sh
 wasm-pack test --node crates/cairn-lang-wasm

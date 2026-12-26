@@ -2864,7 +2864,600 @@
 
 ## 2026.10.0 — 2026-10-01
 
+### Breaking changes
+
+- *(core)* `cairn check` passed, and `cairn info` listed every supported version as buildable, for
+  a source whose artifacts share a file name, which `cairn compile` then refused at every target. A
+  `struct` and a `place` of one name both write `hut.nbt`:
+
+  ```
+  struct hut size=3x3
+    floor mat_slot=floor
+
+  site s:
+    place id=hut use=house theme=t at=origin
+  ```
+
+  ```
+  $ cairn check collide.crn --edition java --target 1.21.4; echo "exit=$?"
+  exit=0
+  $ cairn compile collide.crn --edition java --target 1.21.4 --out out; echo "exit=$?"
+  error: output filename `out/hut.nbt` collides between scopes `struct::hut` and `site::s::hut`
+  exit=1
+  ```
+
+  Only `compile` compared the names, after lowering, and its refusal carried no code for a
+  `--format json` consumer or a CI filter to match on. The names are now compared once the scopes
+  resolve, as `E_OUTPUT_NAME_COLLISION`, so `cairn check` reports it without a `--target`, `cairn
+  info` refuses the source instead of certifying it, and `cairn compile` refuses it with the code:
+
+  ```
+  $ cairn check collide.crn; echo "exit=$?"
+  collide.crn:13:3: error[E_OUTPUT_NAME_COLLISION]: `place id=hut` in site `s` would be written to the same file as `struct hut`
+  collide.crn:6:1:   note: `struct hut` is declared here
+    note: both would be written to `hut` in the output directory, with the edition's extension, and if both are built, a build can keep only one; rename one of them
+  exit=1
+  ```
+
+  The same code covers one `id=` placed in two sites, since a placement's file name leaves its site
+  out, and two walkways in one site whose names flatten alike (`x_y.entry to z.entry` and
+  `x.y_entry to z.entry`).
+
+  Two kinds of source that passed before are now refused. Names are compared ignoring case, so
+  `struct Hut` beside `struct hut`, which built as two files on Linux and was refused by `compile`
+  alone on macOS and Windows, whose default file systems make them one file, is now refused on every
+  host. And the names are compared before lowering, when not every scope lowering will drop is
+  known: a walkway whose search area is past the router's cap (`W_WALKWAY_BLOCKED`, not laid) and a
+  struct or placement past the volume budget (`W_STRUCTURE_TOO_LARGE`) still count. A source where
+  the name of such a scope matches another artifact's (`struct s_walkway_a_entry__c_entry` beside
+  `connect a.entry to c.entry` in site `s`) is now refused by `cairn check` with no `--target`,
+  which exited 0 on it. Its build is refused in this release either way, with `E_PARTIAL_BUILD` for
+  the lost scope, as the `Fixed` entry on a `connect` row that laid no walkway describes. The
+  finding says the two *would* be written to one file for this reason. A sizeless `struct`, a
+  `place` of a sizeless `def` and a walkway with an end on one are left out, since lowering drops
+  each before it writes a file, and two `connect` rows for one pair of ports, in either order, count
+  as the one walkway lowering lays.
+
+- *(core)* A `struct` / `def` header argument other than `size=` was read by nothing and checked by
+  nothing, so a typo on the header was dropped in silence:
+
+  ```
+  struct s size=5x5 hieght=3
+    floor mat_slot=wall
+  ```
+
+  `cairn check` exited 0 on it, and `compile` built the struct. A misspelled `size=` fared little
+  better. On `struct s siz=7x7`, a `cairn check` without `--edition` and `--target` reported
+  nothing, and a pinned `check` or `compile` reported only `W_STRUCT_NO_SIZE` / `W_DEF_NO_SIZE` on
+  the line, telling the author to add a `size=WxH` header to a line that already had one. The header
+  now has a closed vocabulary, `size=` and `class=`, and any other key is `E_UNKNOWN_ARGUMENT` with
+  the same `did you mean` note and closed-set list a member argument gets:
+
+  ```
+  b.crn:1:14: error[E_UNKNOWN_ARGUMENT]: `siz=` is not an argument a `struct` header reads
+    note: did you mean `size`?
+    note: expected one of: size, class
+  ```
+
+  Where block-array lowering runs, the missing-size warning still fires beside it, since the struct
+  really has no size, and is printed after the error.
+
+  `class=` is the key `spec/components-editing-sites` writes on a `def` header
+  (`def cottage class=house size=9x7:`), and no pass reads it yet, so it is reported as the
+  unreached-key case of `W_IGNORED_ARGUMENT`, as `window shape=` is. `examples/village.crn` and the
+  tutorial's copy of it drop their header `class=house` so the example stays warning-free. The
+  spec's own samples keep it, in `spec/components-editing-sites` and `spec/materials-themes`, and
+  now carry the warning that `spec/components-editing-sites` "`def`, the component construct"
+  documents: it states the header vocabulary as closed at `size=` / `class=` until a parameter
+  mechanism is specified. A source with any other key on a header, which compiled before, is now
+  refused. `spec/lint` states the header vocabulary and lists the header's `class=` among the
+  unreached keys, with the ja mirror.
+
+- *(core)* Two `connect` rows could lay one walkway between them. A `_` at the end of the `from`
+  port or at the start of the `to` place merges into the `__` that joins a walkway scope key's two
+  ends, so these rows both encoded to `walkway::s::a.p___b.p`:
+
+  ```
+  connect a.p_ to b.p path=@gravel
+  connect a.p to _b.p path=@gravel
+  ```
+
+  The second row replaced the first: one `.nbt` was written, the lockfile's `walkways:` had one
+  entry, and `W_DUPLICATE_WALKWAY` did not fire because the `(from, to)` pairs differ. A port named
+  `_` gave `walkway::s::a.___b._`, which splits back into an empty port, and `compile` panicked on
+  it in a debug build while `check` passed. `W_INVALID_WALKWAY_IDENT` already refused a segment
+  that contains `__`; it now also refuses a place or port that starts or ends with `_`, and names
+  the segment:
+
+  ```
+  alias.crn:13:3: warning[W_INVALID_WALKWAY_IDENT]: walkway `a.p_ ↔ b.p` was dropped because the port id `p_` starts or ends with `_`
+    note: a walkway's place and port ids may not start or end with `_` in either position, so the rule does not depend on which way the row is written; rename the port so it neither starts nor ends with `_`
+  alias.crn:14:3: warning[W_INVALID_WALKWAY_IDENT]: walkway `a.p ↔ _b.p` was dropped because the place id `_b` starts or ends with `_`
+    note: a walkway's place and port ids may not start or end with `_` in either position, so the rule does not depend on which way the row is written; rename the place so it neither starts nor ends with `_`
+  ```
+
+  Both ends of every place and port are refused. A row written either way round can put the start
+  of a place or the end of a port at the separator; the other four edges sit next to a `.` and
+  cannot merge, and are refused so the rule stays one sentence (`KeyConstructError::UnderscoreAtEdge`
+  gives the full argument). That reaches ids which never aliased: a
+  source whose only edge-`_` id is `place id=a_` in `connect a_.p to b.p` used to lay that walkway,
+  and now drops it with the warning above; `compile` refuses a build that lost a walkway with
+  `E_PARTIAL_BUILD`. The site is exempt: `::` separates it from both neighbours. A unit test builds
+  every key over endpoint segments of `a` and `_` up to three long and sites up to two, and parses
+  each accepted one back to the parts it came from. If two rows ever do encode to one key, a debug
+  build asserts, and a release build reports `W_INVALID_WALKWAY_IDENT` on the later row instead of
+  losing the earlier walkway silently. `spec/lint` "Connections and walkways" states the rule and
+  why it covers every edge, with the ja mirror.
+
+  The `__` finding's text changes too. It used to read ``contains `__`, which collides with the
+  walkway scope key's `from`/`to` separator``, with the note ``rename the offending id (e.g.
+  replace `__` with `_`) so the lowered walkway scope key is unambiguous``. It now reads ``contains
+  `__`, the separator between the walkway scope key's `from` and `to` halves``, and the note names
+  the role: ``a walkway's site, place and port ids may not contain `__`, so no id can be mistaken
+  for the separator; rename the port so it has no `__`, e.g. by replacing `__` with `_` ``.
+  `spec/compatibility` puts diagnostic prose in Evolving, so this is listed rather than deprecated.
+
+  **Breaking**: `KeyConstructError` and `KeyParseError` each gain an `UnderscoreAtEdge` variant,
+  and `KeyConstructError::ConsecutiveUnderscore`'s `role` changes from `&'static str` to the new
+  `KeySegmentRole` enum (`UnderscoreAtEdge` carries `EndpointSegmentRole`, which has no site arm,
+  since the site is exempt from that rule). An external exhaustive `match` on either error enum,
+  or a comparison of `role` against a string, no longer compiles; match the enum instead, or use
+  its `as_str()`. Both error enums are now `#[non_exhaustive]`, so the next variant costs no second
+  break. The Rust API is Internal tier per `spec/compatibility`, so no deprecation window is owed.
+
+- *(cli,core,formats)* `cairn info`'s `degraded` figure counted palette entries it could name and
+  did not:
+
+  ```console
+  $ cairn info examples/roof-hip.crn --editions bedrock
+  edition portability:     Bedrock: portable: 7  degraded: 4  unsupported: 0
+  ```
+
+  Which four, and what did each of them lose? The answer was in hand where the counter was raised
+  — `translate_states` returns the dropped intent and the fold read only whether the list was
+  empty — and it was dropped there. This is the shape `unsupported: N` had before
+  `unsupported_entries`, on the one figure of that row still carrying it. A build does name them,
+  as `W_INTENT_DEGRADED`, but `info` exists to be read *before* the build.
+
+  ```console
+  $ cairn info examples/roof-hip.crn --editions bedrock 2>&1 >/dev/null | head -2
+  note: what `degraded: 4` counts on bedrock:
+    note: `minecraft:spruce_stairs[facing=north,half=bottom,shape=outer_left]` — shape=outer_left has no Bedrock state; Bedrock stairs render straight, so corners show visual gaps
+  ```
+
+  Two lists rather than one under a category tag: `degraded` and `unsupported` answer different
+  questions — what was lost, against why there is no form at all — and keeping them apart is what
+  lets each be read against its own figure. `--format json` mirrors the note as
+  `edition_portability[].degraded_entries`, one element per unit of the count, in palette order,
+  the way `unsupported_entries` already is. `PortabilityReport` gained a second push site so the
+  new figure rises only beside its own entry, which is what makes the length *be* the count rather
+  than a second tally that has to agree.
+
+  An entry is `{id, states, dropped}`, and the `states` are not decoration. Degradation is a fact
+  about the state combination rather than the block: one id reaches the list once per combination
+  that loses something, and all four of `roof-hip`'s entries are `minecraft:spruce_stairs`. Keyed
+  by id alone the report would have printed the same line four times.
+
+  `dropped` carries `{key, value}` rather than the sentence about them, so a consumer reads which
+  property was lost without parsing English out of the field beside it — the rule `UnsupportedReason`
+  already states for its own variants. `StateTranslation.degraded` changes from `Vec<String>` to
+  carry those pieces, and the wording moves into `bedrock_state::degradation_detail`, which is now
+  the only place it is written: `W_INTENT_DEGRADED` composes its form from the same function, so
+  the build and the report cannot describe one loss two ways. A value the edition can express
+  never reaches the list at all — Bedrock's stairs are `straight`, so `shape=straight` drops
+  without an entry.
+
+  The figures are unchanged, the rows on stdout are unchanged, and the exit code is unchanged: the
+  names go to stderr beside every other `note:` the command prints. `spec/versioning-editions`
+  "The `edition portability` row" documents the payload, with the ja mirror.
+
+  Three Rust API changes come with it, all of them `spec/compatibility` "Internal", where "no
+  promise. Any release may change anything." — but breaking for anyone building on the crates.
+  `PortabilityReport::into_unsupported` is replaced by `into_entries() -> PortabilityEntries`,
+  since a caller now needs both lists and each `into_` would consume the report.
+  `StateTranslation.degraded` changes from `Vec<String>` to `Vec<DroppedIntent>`, which is a
+  closed set (`DroppedIntent::Shape { value }`) rather than a `{key, value}` pair so that the
+  renderer must match on it: the sentence written for a dropped `shape` talks about stairs, and
+  the day a second block family drops an intent it must bring its own wording rather than
+  inherit one about corners. On the wire that variant is the same `{"key": "shape", "value": …}`
+  object. And `EditionPortability` / `EditionReport` gain a `degraded_entries` field; neither is
+  `#[non_exhaustive]`, so struct-literal construction of either needs the new field.
+
+- *(redstone,cli)* The per-cell figure delay insertion writes is renamed `delay_ticks` →
+  `local_delay_ticks`: on the `PlacementPhase::Delayed` / `Legalized` variants, on
+  `PlacementPhase::delay_ticks()` and the `PlacedCellNode` / `PlacedOutputNode` accessors of the
+  same name, and as the JSON key in the `cairn synth --stage delay` and `--stage crossing` dumps.
+
+  The old name claimed something the number is not. It is the cell's base delay plus the implicit
+  buffer repeaters standing on every net that drives it, **summed over those nets** — what the wires
+  feeding one cell cost. A combinational cell's output is ready when the *last* of its inputs
+  settles, not after the sum of their arrivals, so a cell whose `a` port comes in over a segment
+  carrying one buffer and whose `b` port over one carrying two is recorded at `base + 3` and settles
+  at `base + 2`. Read as a latency the figure is off in both directions: it counts the buffers on
+  every incoming net where only the slowest matters, and it leaves out everything upstream of the
+  cell.
+
+  The sum is kept and the name corrected rather than the other way round, because the sum is what
+  stage 4 is held to: `local_delay_ticks - base_delay_ticks` is `BUFFER_REPEATER_TICKS` per block in
+  that cell's deduplicated `buffer_coords`, and that identity is the only check the two passes have
+  on each other. A `max` would leave the buffers on every shorter segment in no tick figure at all,
+  and those blocks are real. Path latency — `assert latency(sig.in -> sig.out)`, spec §14.7 — maxes
+  over the incoming nets and walks back through the upstream cells; it belongs to the pass that
+  evaluates the assertion against the headless per-tick simulator, and neither is built. The
+  assertion form is not parsed today either. The redstone stages reach no compiled artifact; what
+  moves is the name, the accessors, and
+  one key in the stage dumps.
+
+- *(core)* The palette is a **set with a canonical rendering**, not an insertion log. Slot `0` is
+  still air; every other entry is now placed by `(id, properties)` — the id, then the state
+  properties compared by name — and the voxel grid is renumbered onto the result.
+
+  `spec/compilation.md` §4.1 opens by promising that source may be written "flat and order-free".
+  The phase buckets close that across phases and the palette prune closes it for a member whose last
+  cell another one took, but neither reaches two members in one phase that share no voxel at all:
+  `Palette::intern` appends on first use, first use is a paint, and inside a phase the paints run in
+  the order the lines are written. So two windows on opposite walls interned in line order —
+
+  ```
+  struct t size=7x5
+    walls  mat_slot=wall height=3
+    window side=front y=1 offset=1 size=1x1 mat_slot=glass
+    window side=back  y=1 offset=1 size=1x1 mat_slot=deck
+  ```
+
+  — and swapping those two lines moved `oak_planks` past `glass_pane` in a palette the `.nbt` emits
+  verbatim, in the portability rows `cairn info` prints one per entry, and inside the
+  `resolved_ir_hash` that covers the whole array. Every voxel was identical and the artifact was
+  not, so a build cache keyed on that hash missed on an edit that changed nothing.
+
+  §4.1's grant of last-wins to "local overrides within the same phase" does not cover it, because
+  that grant is about *which block wins a cell* and these two members do not share a cell. Nothing
+  about the result depended on their order; only the numbering did. The two ways out were to sort,
+  or to say the palette order is part of what the source describes and that "order-free" is a claim
+  about voxels rather than about bytes. §4.8 now takes the first: the palette is derived from the
+  finished grid alone, so any permutation of the source that leaves the grid alone leaves the whole
+  `BlockArray` alone — which is the stronger reading §4.1 already reads as.
+
+  The sort consults the resolved state and nothing else — no spans, member ids, phases, or paint
+  order — so it is not a claim that two targets agree on the palette, only that one target's palette
+  does not depend on how the source was arranged. Property bags are compared by name rather than in
+  iteration order, because `IndexMap` compares as a map: two states carrying the same pairs in
+  different orders are already equal and fold onto one slot, and reading them in place would have
+  put the source-order dependence back in through the tie-break.
+
+  **Breaking**: the palette order of every structure Cairn emits changes, and with it the `.nbt`
+  bytes, the order of `cairn info`'s portability rows, `resolved_ir_hash`, and the letters
+  `cairn lower`'s ASCII preview draws — its glyphs come off the palette index, so `cottage.crn` now
+  reads `#` cobblestone, `a` glass_pane, `b` oak_planks where it read `#` oak_planks,
+  `a` cobblestone. `cottage.crn`'s palette went from
+  `[air, oak_planks, cobblestone, spruce_stairs…, glass_pane]` to `[air, cobblestone, glass_pane,
+  oak_planks, spruce_stairs…]`. Every `*.crn.lock` therefore reports a mismatch against
+  a build made with an older compiler and has to be regenerated; no example lockfile is committed to
+  this repository, so there was nothing here to refresh. The blocks in the file and where they sit
+  are unchanged — this moves numbering, not geometry, and a structure loaded into the game is the
+  same structure. `Palette::canonicalize` and `BlockArray::canonicalize_palette` are new and public
+  for anyone assembling an array outside the lowering pass; `BlockState::canonical_key` exposes the
+  order itself.
+
+- *(formats,core,cli)* A blockstate the registry pack was expected to refuse no longer counts as
+  ordinary portability. `cairn info`'s Bedrock fold sent every `translate_states` failure into
+  `unsupported` through a wildcard, and the three failures do not mean the same thing.
+  `UnmappableBlock` is a portability fact: the edition has the block and this compiler has no
+  Bedrock mapping for the states on it, which is what a build would hit as well. The other two are
+  not, and their own docs say so — a value outside the Java domain ("the registry pack should
+  reject these one layer up") and a key the translator does not read. Both mean a blockstate no
+  validated pack can produce reached the translator anyway.
+
+  Counted, such a leak printed as `unsupported: 1`: indistinguishable from a stair whose corner
+  shape Bedrock simply has no state for, and pointing the reader at a material to change rather
+  than at the pack bug it is. `portability_for_bedrock` now answers
+  `Result<PortabilityReport, InvalidPalette>`. The palette is walked to the end, so one run names
+  every leak rather than the first, and then the whole report is refused rather than published over
+  a palette that should not exist:
+
+  ```
+  error: the bedrock palette carries blockstates a registry pack is expected to refuse, so this edition gets no portability figure:
+    error: stair `minecraft:oak_stairs` has `facing=up`, which is not a valid Java `facing`. Valid `facing`: east, west, south, north. Fix: correct the source blockstate, or compile with `--edition java`
+    note: none of that is the source's to repair — a validated pack cannot produce these, so the leak is the pack's or this compiler's. The figure is withheld rather than counting a validation gap as ordinary portability
+  exit=1
+  ```
+
+  Each leak keeps the translator's own words, so it reads the same from the report as from the
+  build that would refuse the same entry, and the closing note is there because every one of those
+  sentences ends on a `Fix:` addressed to the author of a blockstate no source can carry.
+  `cairn info` exits 1 with no rows at all, which is the shape it already had for a finding that
+  refuses the command before a row is computed; the remaining editions are still walked first, so
+  one refusal does not hide another's findings.
+
+  The wildcard also removed the exhaustiveness check. The three variants are matched one by one, so
+  a fourth has to be classified at the fold rather than joining whichever bucket a `_` arm pointed
+  at.
+
+  Two surfaces move. `portability_for_bedrock` returns a `Result` and `UnsupportedReason` loses
+  `StateValueUnexpected` and `StateKeyUnread` — the Rust API, tier Internal. Nothing produces
+  those two now, and an enum of reasons an entry is unsupported should not carry two that are not
+  reasons an entry is unsupported. Dropping them also takes `"reason": "state_value_unexpected"`
+  and `"state_key_unread"` out of `edition_portability[].unsupported_entries`, and that is the
+  command output, tier Evolving. Neither tag has ever appeared in a real run, so the wire shape a
+  consumer has actually seen is unchanged.
+
+  No `.crn` reaches any of this today, so nothing that reports figures now stops reporting them:
+  stair properties are built from `Cardinal` and `StairShape` and are in domain by construction,
+  the lexer refuses an authored `@id[k=v]`, and a pack's `PackView::lookup` answers with
+  `BlockState::bare`. The shipped corpus is held to that — `example_portability.rs` fails the run
+  if any example on either edition ever leaks one.
+
+- *(core,cli)* `@intended_targets` is weighed against the version floors the same file declares.
+  The two headers used to be two inert statements, so `@requires version>=1.21` beside
+  `@intended_targets ["1.20.4"]` passed `cairn check` at exit 0 — while `cairn compile --target
+  1.20.4` refused it with `E_VERSION_CAP`. One of the two declarations decides a build and the
+  other decided nothing, and the ignored one was the header that reads like an instruction.
+
+  Each version the header names is now placed in the target edition's `DataVersion` table. One no
+  `--target` of the edition builds is `W_INTENDED_TARGET_UNSUPPORTED` — a release the pack ships no
+  block data for, or a label the table cannot place at all, which is what the other edition's
+  numbering looks like — and is not also weighed against a floor, because "this target does not
+  exist here" is what the author acts on. The rest, the versions the edition *can* build, are
+  counted among themselves: every one of them below a floor is `E_INTENDED_TARGET_CAP`, since the
+  file can then be built for nothing it says it is for, and some of them is
+  `W_INTENDED_TARGET_CAP`, because the header is a hint (`spec/syntax.md` §5.3) and the versions
+  above the floor still build. The floors are the composite fold, so a `def` in a library can
+  refuse the intent of the file that places it, and the finding names the part.
+
+  Each command weighs the header in the tables of the editions it is about — the one `--edition`
+  names, the ones `cairn info --editions` lists, or both where the command names none — so a report
+  scoped to one edition is not refused by the other's answer. One span carries one cap finding, and
+  two editions disagreeing about how far it reaches report the error.
+  `W_INTENDED_TARGET_UNSUPPORTED` waits until exactly one edition is in scope.
+
+  `cairn info` grew an `intended targets` row, beside the `buildable targets` it can contradict.
+  The report used to leave the header out entirely, so the one declaration that names versions was
+  the one the output never mentioned.
+
+  **Breaking**: a source declaring both headers in a way that cannot hold now exits 1 from
+  `cairn check`, `cairn info` and `cairn compile` where it exited 0. `VersionAxes` carries a new
+  `intended_targets` field, and `cairn info --format json` a matching key, which is additive on the
+  wire and a new field for anyone constructing the struct — it is `#[non_exhaustive]`, so the
+  addition compiles. `cairn info --format text` prints five rows where it printed four.
+
+- *(core,formats,cli)* `E_UNKNOWN_ID` answers a **rename**, not only a typo. The registry pack grew
+  an `aliases` component — groups of the spellings one block has worn — and a refused id is now
+  reported with the name the pinned target actually uses:
+
+  ```
+  $ cairn compile s.crn --edition bedrock --target 1.21.60   # slot floor -> @light
+  s.crn:2:17: error[E_UNKNOWN_ID]: `minecraft:light` is not a block in `bedrock 1.21.60`
+    note: `bedrock 1.21.60` spells this block `minecraft:light_block_0`,
+          `minecraft:light_block_1`, `minecraft:light_block_2`, `minecraft:light_block_3`
+          and 12 more, per the registry pack's alias table
+  ```
+
+  The suggestion was a Damerau-Levenshtein search over the target's own block table, capped at three
+  edits for a path of seven characters or more. That catches `oak_plank` → `oak_planks` and nothing
+  else, and every rename is well past the cap: `oak_sign` → `standing_sign` is seven edits,
+  `light` → `light_block_0` is eight. So the message an author was most likely to hit was the one
+  that said it had no candidate — honest, and no help at all against a table of a thousand ids.
+  `spec/versioning-editions.md` §10.4 asks an error to return "the closed set of candidates valid in
+  the target", and a distance search structurally cannot produce that set for two spellings that are
+  not textually related.
+
+  The real work was deciding what a row is keyed on. Java ids as the base, with Bedrock as
+  overriding diffs, is the obvious first cut and answers only half of it — it says nothing about
+  Bedrock 1.21.0 → 1.21.40, which is the same class of problem inside one edition. So a row is keyed
+  on nothing: it is a **group of spellings**, and which of them belongs to which
+  `(edition, version)` is a question the `blocks` tables already answer per version. A lookup keeps
+  the members the pinned target declares, and the same rows therefore answer Java → Bedrock and
+  Bedrock 1.21.0 → 1.21.40 alike. What the key cannot express is a spelling both editions declare
+  meaning different blocks — Bedrock's `snow` is Java's `snow_block` while Java's `snow` is
+  Bedrock's `snow_layer` — and such a pair gets no row rather than a wrong one.
+
+  An answer is the closed set and never a pick from it: `@light` on Bedrock 1.21.60 is reported with
+  all sixteen light levels, because choosing one would be the silent substitution §10.4 forbids. The
+  note prints the first four and counts the rest; the whole set is in the diagnostic's `data`
+  payload, under a new `aliases` key beside `suggestion`. The two stay apart because they are
+  different claims about the same span — an alias is the pack stating that two names are one block,
+  a suggestion is a guess from a string distance — so a quick-fix may apply the first unasked and
+  should not apply the second. `cairn info`'s `edition portability` row reads the same table, and an
+  entry the edition has under another name now names it instead of reporting a dead end.
+
+  The typo search is unchanged and still runs wherever the alias table says nothing, which includes
+  every pack that ships no `aliases` component: the message such a pack produces today is the one it
+  produced before. The built-in packs cover the Java/Bedrock spelling splits an author most often
+  walks into and the ids Bedrock's own 1.21.40 flattening wave retired. Breaking, and the first of
+  these reaches someone who never touches the API: both built-in packs gained a component, so
+  `inputs.registry_pack_hash` moves and a lockfile written by an older build records a different
+  pack than the one this build reads. For API consumers, `portability_for_java` /
+  `portability_for_bedrock` take the pack's `AliasIndex` as a third argument, and
+  `UnsupportedReason::AbsentFromEdition` and `DiagnosticData::UnknownId` each carry one more
+  field.
+
+- *(core,cli)* A `def` and a `theme` may declare `requires version>=X` on a line of their own, and
+  the minimum version of a composite is the max of its parts. `spec/versioning-editions.md` §10.4
+  has always said so; neither spelling parsed, so the sentence described a feature that existed at
+  no layer. A `def` is a template instantiated by `place`, so a floor on the `def` is a floor on
+  every site that uses it — which is how a library of templates carries its own requirements
+  instead of every consumer restating them. Module-level `@requires` cannot say that: it applies to
+  the whole file, not to the template.
+
+  The expression is the one `@requires` takes, edition scope and all, read by the same
+  `parse_requirement` and taken verbatim to end of line — so `24w14a` and `1.21.4-rc1` parse here as
+  they do there. `declared_version_floors` now walks the composite: the module's headers plus every
+  part the build instantiates, which is a `def` a `place use=` names and a `theme` a scope binds.
+  `cairn info`'s `registry compatibility` row runs the same fold, and `E_VERSION_CAP` names the part
+  that imposed the floor rather than only the number, because a target refused by a floor written
+  inside a template is not actionable as a bare version.
+
+  A `struct` and a `site` take no such line: each *is* the build rather than a part of one, so a
+  floor written inside one says what `@requires` already says. Nor does a member's own indented
+  child, whose repair is a dedent. Neither refusal fires on the word alone — `requires` stays an
+  ordinary keyword wherever it declares nothing.
+
+  **Breaking**: `ast::Item`'s `Def` and `Theme` variants each carry a new `requires` field, and
+  `resolve::VersionFloor` a new `origin`, so an external pattern naming every field of one of them
+  no longer compiles; adding `..` is the migration. Those two variants are now
+  `#[non_exhaustive]` themselves, so the next field costs no second break — the attribute on the
+  enum only ever covered adding a variant. The Rust API is Internal tier (compatibility C.2), so no
+  deprecation window is owed; the entry is here because C.3 requires one regardless of tier. The
+  serialized shape is unchanged: `requires` is skipped when empty and `VersionFloor` is not
+  `Serialize`, so `cairn parse`'s AST JSON and `cairn info`'s wire shape are byte-identical for any
+  source that does not use the new line.
+
+  One `.crn` source that parsed before does not: `requires` alone on a line in a `def` body was a
+  member with no arguments and is now `E_PARSE`, since a body that reads floors owns the failure of
+  a floor that states nothing. It was `E_UNKNOWN_KEYWORD` from `cairn check` either way; what
+  changes is that `cairn parse` now refuses it too.
+
+- *(core)* `TokenKind::Int` carries its `lexeme` only; the `value: i64` field is gone. The lexer
+  cannot tell an integer literal from a truth-table row's bit pattern — both are digits, and only
+  the grammar around them says which — so it no longer parses either into a number. Whoever needs
+  a value parses it into the type that position actually takes: `i64` in `parse_value`, `u32` for
+  a `within` bound. This is what lifts the ceiling that refused a truth table of twenty inputs
+  whose row read `11111111111111111111`, with a message about integer range for a table holding
+  no integers.
+
+  **Breaking**: `TokenKind` is re-exported from the crate root, and `#[non_exhaustive]` sits on the
+  enum rather than on the variant, so an external `TokenKind::Int { value, .. }` pattern no longer
+  compiles. The Rust API is Internal tier (compatibility C.2), so no deprecation window is owed —
+  the entry is here because C.3 requires one regardless of tier.
+
+  A digit run past `i64` in value position is still `E_PARSE` with the same `IntContext`, lexeme,
+  overflow kind and position; it is raised a layer later. Outside value position it now gets the
+  message for the position it is in — a `within` bound says "invalid `within` bound", a truth row
+  says the pattern holds only `0` and `1`, and `struct 99999999999999999999` says an identifier was
+  expected — instead of one message about integer range for all of them.
+
+- *(core)* A `connect` row anchors its ports to the masonry the placement actually painted, so the
+  strip and the opening it runs to are decided by one answer instead of two. `walkway` used to
+  rebuild its own wall column from the `def`'s top-level `walls` members and their `height=`, and
+  the two readings disagreed in both directions: over `walls` whose `mat_slot=` did not resolve the
+  openings pass deferred the cut and the strip was laid anyway — a path to a window that was never
+  cut, and to a doorway that was never carved, because the door branch consulted no column at all
+  — while `walls` declared inside a `level` were painted, cut into, and then refused as an anchor,
+  which told an author to move a window that was already in masonry.
+
+  **Breaking**: a source whose walls paint nothing loses walkways it used to get, alongside the
+  `W_DEFERRED_MEMBER` the member already earned; one whose walls sit in a `level` gains walkways it
+  used to be refused. `port_world_position` is also no longer exported from `cairn_lang_core`: it
+  can only be asked correctly with the column the body was lowered against, which nothing outside
+  the pass holds, and exporting it is what invited the second derivation.
+
+  The column now travels beside the placement, from the phase that painted it to the pass that
+  reads it. Nothing derives it twice, so the rule has nowhere left to drift: a level-scoped wall
+  and an unresolvable material change the port's verdict because they changed the wall, not because
+  a second copy of the rule was taught about them. The row's `W_DEFERRED_MEMBER` gains a fourth
+  note for the masonry contract, and it is the only one of the four whose repair is on another
+  line — so it says that the member that could not be built says so on its own line.
+
+- *(core, cli)* `@requires` floors are ordered by `DataVersion` in the target edition's version
+  table, the key `spec/versioning-editions.md` §10.1 makes canonical, instead of by comparing
+  version labels component-wise as dotted decimals. That comparison had no way to tell two
+  editions' numbering apart: Java ships `1.20.4 / 1.21 / 1.21.4` and Bedrock
+  `1.21.0 / 1.21.40 / 1.21.60`, so `@requires version>=1.21.4` read as satisfied by Bedrock
+  `1.21.40` on `40 > 4` and wrote a lock saying `verified: true` for a target the source rules out
+  — the same defect enforcing the floor exists to remove, one edition to the left.
+
+  A floor may now name the edition it is written in — `@requires java version>=1.21.4` — which
+  constrains that edition's build and is inert in the other's. An unscoped floor is a floor on
+  whichever edition is built and is resolved in that edition's table, so `@requires version>=1.21`
+  still means Java's `1.21` and Bedrock's `1.21.0`.
+
+  A floor the table cannot place — inside its span, naming no row, which is what a floor in the
+  other edition's numbering is — is the new `E_REQUIRES_UNORDERABLE` rather than a guess. A floor
+  below every row is met by every target and one above every row by none, since those two answers
+  hold whatever key each row carries.
+
+  **Breaking**: `resolve::declared_version_floor` is replaced by `declared_version_floors(module,
+  edition)`, which returns every floor that edition's build is held to instead of the strictest of
+  them — picking the strictest needs an ordering, and the ordering is now per edition.
+  `parse_requirement` / `parse_min_version` return a `Requirement` carrying the edition scope
+  rather than a bare `&str`. A Bedrock build of a source declaring a Java-shaped floor now fails
+  where it used to succeed, which is the point.
+
+- *(core)* `@requires` accepts every version-label shape `spec/versioning-editions.md` §10.1 says
+  will exist: the pre-release `1.21.4-rc1`, a snapshot `24w14a`, and whatever a date-based scheme
+  spells. A `-` is now a token rather than a lexer error, so the suffix reaches the directive at
+  all — a header's value is the raw source between its tokens, so a character the lexer refuses
+  never reaches the pass that would accept it. A pre-release sorts below the release it names.
+  Accepting a label is not a claim that it can be ordered: that is the target edition's table's
+  answer, given at `cairn compile --target`. `RequirementError` gains `UnknownEditionScope` and
+  `PreRelease`, and `E_INVALID_REQUIRES`'s `reason` payload gains `unknown_edition_scope` and
+  `prerelease_not_a_tag`.
+
+- *(formats)!* The registry pack's version table names every **release** of its edition, not only
+  the versions the pack can build for. A row says which it is with a new `targetable` column, and
+  `data_versions.schema_version` moves to `2` for it — a `schema_version: 1` table still loads and
+  still means what it meant, since every row of one was a buildable target and the column defaults
+  to `true`.
+
+  Ordering an `@requires` floor and building for a version are different questions, and answering
+  the first with the three-row sample the second needs is what made a floor naming a real release
+  the pack does not ship — `version>=1.21.1` on Java — indistinguishable from one naming another
+  edition's release. It refused a build that used to work, with a message that said `1.21.1` is not
+  a Java release. It is; the pack simply had no `DataVersion` for it. Both are fixed: the floor is
+  ordered, and the same shape of label that genuinely names no release of the edition being built
+  is still `E_REQUIRES_UNORDERABLE`.
+
+  The Java rows are the game's own version metadata (releases only, 1.14 onward, via
+  `misode/mcmeta`'s machine-generated summary); the Bedrock rows are Mojang's own
+  `bedrock-samples` release list, with the palette integer packed as
+  `(major << 24) | (minor << 16) | (patch << 8) | revision` and revision 0 on every row added
+  for ordering. `data_versions.json` records where its rows came from in a
+  new `source` field. The loader now also refuses a table whose keys are not unique and ascending,
+  or whose labels do not sort the same way by text as by key — the property placing a floor
+  *outside* the table's span actually rests on, which was previously stated in a doc comment as
+  "whatever key each row carries" and is not that.
+
+  `--target`, `cairn info`'s `buildable targets`, and the supported-target lists are unchanged:
+  they read the targetable rows.
+
+- *(formats,nbt,cli)* `cairn compile` built each structure's whole NBT tree before writing a
+  byte, one compound per voxel, so its memory grew with the volume far faster than the
+  block-array IR the volume bound was sized against: about 700 bytes a voxel for Java and 145 for
+  Bedrock, against the IR's 2. A cube at the bound (`size=256x256`, `walls height=255`) that
+  `check` accepts extrapolates to roughly 12 GB to compile for Java, and the allocator or the OOM
+  killer ended the build with no diagnostic. The per-voxel lists — Java's `blocks`, Bedrock's two
+  `block_indices` layers — are now encoded from the grid while the file is written, so writing
+  costs a fixed amount on top of lowering. Peak memory of `cairn compile` on that shape, debug
+  build, `N` for 256:
+
+  | `N` | Java before | Java after | Bedrock before | Bedrock after |
+  |---|---|---|---|---|
+  | 64 | 195 MB | 10 MB | 45 MB | 10 MB |
+  | 128 | 1,504 MB | 23 MB | 304 MB | 24 MB |
+  | 256 | not run | 136 MB | not run | 136 MB |
+
+  The files are byte-for-byte what they were. Every structure is still checked before any file is
+  written, so a refusal leaves nothing behind; the check no longer builds the tree to do it. A
+  backend refusal now reads ``error: checking `SCOPE`: …`` rather than `error: building …`.
+  Staged files are written through a buffer, so an uncompressed `.mcstructure` is no longer two
+  system calls per voxel.
+
+  `cairn-lang-nbt` gains a streaming form of each uncompressed writer (`stream_java_uncompressed`,
+  `stream_bedrock_uncompressed`, through `CompoundStream` and `ListStream`) and `check_string`,
+  the writers' string rule on its own. A streamed empty list declares `TAG_End` whatever type it
+  names, as `List::of_tags` does. `cairn-lang-formats` gains `prepare_structure` /
+  `JavaStructure` and `prepare_mcstructure` / `McStructure`, which check a structure without
+  building it and then write it streaming. `write_structure_gzip` now streams too.
+  `build_structure_tag` and `build_mcstructure_tag` still build the whole tree.
+
+  **Breaking**: the check now refuses every grid the write could not stream, and those refusals
+  are new variants. `JavaStructureError` and `BedrockStructureError` each gain `VolumeOverflow`
+  (`x * y * z` overflows `usize`), `ListTooLong` (a voxel count or palette past an NBT list's
+  `i32` length), `VoxelCountMismatch` (`voxels.len()` is not the dims' volume) and
+  `UnencodablePaletteString` (an id, property or state string the encoder refuses, named with its
+  palette entry). These were reachable only by building a `BlockArray` by hand, never from
+  `cairn compile`: a long volume failed inside the write with `LengthOverflow`, a short grid
+  panicked indexing past its end, and a bad Bedrock palette string was found only after the whole
+  volume was encoded. `build_structure_tag`, `build_mcstructure_tag` and `write_structure_gzip`
+  refuse them the same way, and `write_structure_gzip` refuses before writing to its writer.
+  The Bedrock check runs the palette before the grid, as Java's does, so an array with an
+  abstract palette entry and an out-of-range index now reports the palette entry on both
+  editions. An external exhaustive `match` on either enum no longer compiles. Both, and
+  `NbtIoError`, are now `#[non_exhaustive]`, so the next variant costs no second break. The Rust
+  API is Internal tier per `spec/compatibility`, so no deprecation window is owed.
+
 ### Added
+
 - *(core,tree-sitter)* read `-` as a don't-care in an `assert truth` row ([#336](https://github.com/kage1020/Cairn/pull/336))
 - *(core)* report the argument a sibling's value routed past ([#314](https://github.com/kage1020/Cairn/pull/314))
 - *(core)* [**breaking**] render the palette as a sorted set rather than an insertion log ([#299](https://github.com/kage1020/Cairn/pull/299))
@@ -2874,37 +3467,6 @@
 - *(core)* read the language version the `@cairn` header declares ([#290](https://github.com/kage1020/Cairn/pull/290))
 - *(core,cli)* [**breaking**] let a def or a theme declare its own version floor ([#293](https://github.com/kage1020/Cairn/pull/293))
 - *(core,cli)* [**breaking**] order @requires by DataVersion, and let a floor name its edition ([#291](https://github.com/kage1020/Cairn/pull/291))
-
-### Build
-- *(tree-sitter)* inherit the workspace lints and always compile the scanner ([#348](https://github.com/kage1020/Cairn/pull/348))
-
-### Changed
-- cite the spec by section name instead of section number ([#317](https://github.com/kage1020/Cairn/pull/317))
-- remove duplicated helpers, excessive comments, and unclear names across the workspace ([#316](https://github.com/kage1020/Cairn/pull/316))
-
-### Fixed
-- *(core)* report unreadable values and a refused row's body in the same compile ([#423](https://github.com/kage1020/Cairn/pull/423))
-- *(core)* [**breaking**] tighten the walkway edge-underscore rule after review ([#421](https://github.com/kage1020/Cairn/pull/421))
-- *(core)* report theme selector bindings no pass lowers ([#417](https://github.com/kage1020/Cairn/pull/417))
-- *(core)* report an unreadable `sym=`, stair state or `gap=` instead of building the default ([#416](https://github.com/kage1020/Cairn/pull/416))
-- *(core,cli)* refuse a path separator in a `place id=` ([#415](https://github.com/kage1020/Cairn/pull/415))
-- *(core)* refuse an inside pressure plate with no interior cell to sit on ([#414](https://github.com/kage1020/Cairn/pull/414))
-- *(core)* lay a north–south walkway in time linear in its length ([#413](https://github.com/kage1020/Cairn/pull/413))
-- *(core)* [**breaking**] refuse a walkway place or port id that starts or ends with `_` ([#412](https://github.com/kage1020/Cairn/pull/412))
-- *(core)* compare a truth-table row with every earlier row it overlaps ([#411](https://github.com/kage1020/Cairn/pull/411))
-- *(core)* step north_of back by the new placement's depth ([#409](https://github.com/kage1020/Cairn/pull/409))
-- *(core)* name the one rule a `connect` port broke instead of every rule a port has ([#350](https://github.com/kage1020/Cairn/pull/350))
-- *(core)* report a lowering diagnostic once, however many placements reach it ([#330](https://github.com/kage1020/Cairn/pull/330))
-- *(cli,core,formats)* [**breaking**] name the palette entries the degraded figure counts ([#323](https://github.com/kage1020/Cairn/pull/323))
-- *(cli)* say why `cairn info` found no buildable target ([#322](https://github.com/kage1020/Cairn/pull/322))
-- close the five open P1 bugs ([#318](https://github.com/kage1020/Cairn/pull/318))
-- *(core)* ask the wall column where the masonry is before carving a door ([#310](https://github.com/kage1020/Cairn/pull/310))
-- *(formats,core,cli)* [**breaking**] refuse the portability figure over a leaked blockstate ([#300](https://github.com/kage1020/Cairn/pull/300))
-- *(core)* [**breaking**] stop the lexer turning every digit run into an i64 ([#287](https://github.com/kage1020/Cairn/pull/287))
-- *(core,docs)* ask the column for the door carve, and correct five claims the review measured
-- *(core)* [**breaking**] anchor a walkway port to the masonry the openings pass cut
-
-### Added
 
 - *(core,tree-sitter)* A truth table that is partial on purpose had no way to say so. A table may
   leave combinations to the circuit deliberately, and `W_TRUTH_TABLE_PARTIAL` had no sentence the
@@ -3164,7 +3726,33 @@
   buffers. Reading back is for self-describing formats such as JSON: the flat form's key count
   varies with the stage, so a positional encoding cannot be read back.
 
+### Changed
+
+- cite the spec by section name instead of section number ([#317](https://github.com/kage1020/Cairn/pull/317))
+- remove duplicated helpers, excessive comments, and unclear names across the workspace ([#316](https://github.com/kage1020/Cairn/pull/316))
+
 ### Fixed
+
+- *(core)* report unreadable values and a refused row's body in the same compile ([#423](https://github.com/kage1020/Cairn/pull/423))
+- *(core)* [**breaking**] tighten the walkway edge-underscore rule after review ([#421](https://github.com/kage1020/Cairn/pull/421))
+- *(core)* report theme selector bindings no pass lowers ([#417](https://github.com/kage1020/Cairn/pull/417))
+- *(core)* report an unreadable `sym=`, stair state or `gap=` instead of building the default ([#416](https://github.com/kage1020/Cairn/pull/416))
+- *(core,cli)* refuse a path separator in a `place id=` ([#415](https://github.com/kage1020/Cairn/pull/415))
+- *(core)* refuse an inside pressure plate with no interior cell to sit on ([#414](https://github.com/kage1020/Cairn/pull/414))
+- *(core)* lay a north–south walkway in time linear in its length ([#413](https://github.com/kage1020/Cairn/pull/413))
+- *(core)* [**breaking**] refuse a walkway place or port id that starts or ends with `_` ([#412](https://github.com/kage1020/Cairn/pull/412))
+- *(core)* compare a truth-table row with every earlier row it overlaps ([#411](https://github.com/kage1020/Cairn/pull/411))
+- *(core)* step north_of back by the new placement's depth ([#409](https://github.com/kage1020/Cairn/pull/409))
+- *(core)* name the one rule a `connect` port broke instead of every rule a port has ([#350](https://github.com/kage1020/Cairn/pull/350))
+- *(core)* report a lowering diagnostic once, however many placements reach it ([#330](https://github.com/kage1020/Cairn/pull/330))
+- *(cli,core,formats)* [**breaking**] name the palette entries the degraded figure counts ([#323](https://github.com/kage1020/Cairn/pull/323))
+- *(cli)* say why `cairn info` found no buildable target ([#322](https://github.com/kage1020/Cairn/pull/322))
+- close the five open P1 bugs ([#318](https://github.com/kage1020/Cairn/pull/318))
+- *(core)* ask the wall column where the masonry is before carving a door ([#310](https://github.com/kage1020/Cairn/pull/310))
+- *(formats,core,cli)* [**breaking**] refuse the portability figure over a leaked blockstate ([#300](https://github.com/kage1020/Cairn/pull/300))
+- *(core)* [**breaking**] stop the lexer turning every digit run into an i64 ([#287](https://github.com/kage1020/Cairn/pull/287))
+- *(core,docs)* ask the column for the door carve, and correct five claims the review measured
+- *(core)* [**breaking**] anchor a walkway port to the masonry the openings pass cut
 
 - *(formats)* Bedrock `1.21.0` and `1.21.40` builds stamped a block-state `version` the game never
   wrote into every `.mcstructure` palette entry and into the lock's `data_version`: `18153472`
@@ -4533,597 +5121,9 @@
   columns, which leaves no room for that column. This change keeps the sizing, keeps the pads off
   the cells by moving the pads instead, and rewrites the section to the layout as built.
 
-### Breaking changes
+### Build
 
-- *(core)* `cairn check` passed, and `cairn info` listed every supported version as buildable, for
-  a source whose artifacts share a file name, which `cairn compile` then refused at every target. A
-  `struct` and a `place` of one name both write `hut.nbt`:
-
-  ```
-  struct hut size=3x3
-    floor mat_slot=floor
-
-  site s:
-    place id=hut use=house theme=t at=origin
-  ```
-
-  ```
-  $ cairn check collide.crn --edition java --target 1.21.4; echo "exit=$?"
-  exit=0
-  $ cairn compile collide.crn --edition java --target 1.21.4 --out out; echo "exit=$?"
-  error: output filename `out/hut.nbt` collides between scopes `struct::hut` and `site::s::hut`
-  exit=1
-  ```
-
-  Only `compile` compared the names, after lowering, and its refusal carried no code for a
-  `--format json` consumer or a CI filter to match on. The names are now compared once the scopes
-  resolve, as `E_OUTPUT_NAME_COLLISION`, so `cairn check` reports it without a `--target`, `cairn
-  info` refuses the source instead of certifying it, and `cairn compile` refuses it with the code:
-
-  ```
-  $ cairn check collide.crn; echo "exit=$?"
-  collide.crn:13:3: error[E_OUTPUT_NAME_COLLISION]: `place id=hut` in site `s` would be written to the same file as `struct hut`
-  collide.crn:6:1:   note: `struct hut` is declared here
-    note: both would be written to `hut` in the output directory, with the edition's extension, and if both are built, a build can keep only one; rename one of them
-  exit=1
-  ```
-
-  The same code covers one `id=` placed in two sites, since a placement's file name leaves its site
-  out, and two walkways in one site whose names flatten alike (`x_y.entry to z.entry` and
-  `x.y_entry to z.entry`).
-
-  Two kinds of source that passed before are now refused. Names are compared ignoring case, so
-  `struct Hut` beside `struct hut`, which built as two files on Linux and was refused by `compile`
-  alone on macOS and Windows, whose default file systems make them one file, is now refused on every
-  host. And the names are compared before lowering, when not every scope lowering will drop is
-  known: a walkway whose search area is past the router's cap (`W_WALKWAY_BLOCKED`, not laid) and a
-  struct or placement past the volume budget (`W_STRUCTURE_TOO_LARGE`) still count. A source where
-  the name of such a scope matches another artifact's (`struct s_walkway_a_entry__c_entry` beside
-  `connect a.entry to c.entry` in site `s`) is now refused by `cairn check` with no `--target`,
-  which exited 0 on it. Its build is refused in this release either way, with `E_PARTIAL_BUILD` for
-  the lost scope, as the `Fixed` entry on a `connect` row that laid no walkway describes. The
-  finding says the two *would* be written to one file for this reason. A sizeless `struct`, a
-  `place` of a sizeless `def` and a walkway with an end on one are left out, since lowering drops
-  each before it writes a file, and two `connect` rows for one pair of ports, in either order, count
-  as the one walkway lowering lays.
-
-- *(core)* A `struct` / `def` header argument other than `size=` was read by nothing and checked by
-  nothing, so a typo on the header was dropped in silence:
-
-  ```
-  struct s size=5x5 hieght=3
-    floor mat_slot=wall
-  ```
-
-  `cairn check` exited 0 on it, and `compile` built the struct. A misspelled `size=` fared little
-  better. On `struct s siz=7x7`, a `cairn check` without `--edition` and `--target` reported
-  nothing, and a pinned `check` or `compile` reported only `W_STRUCT_NO_SIZE` / `W_DEF_NO_SIZE` on
-  the line, telling the author to add a `size=WxH` header to a line that already had one. The header
-  now has a closed vocabulary, `size=` and `class=`, and any other key is `E_UNKNOWN_ARGUMENT` with
-  the same `did you mean` note and closed-set list a member argument gets:
-
-  ```
-  b.crn:1:14: error[E_UNKNOWN_ARGUMENT]: `siz=` is not an argument a `struct` header reads
-    note: did you mean `size`?
-    note: expected one of: size, class
-  ```
-
-  Where block-array lowering runs, the missing-size warning still fires beside it, since the struct
-  really has no size, and is printed after the error.
-
-  `class=` is the key `spec/components-editing-sites` writes on a `def` header
-  (`def cottage class=house size=9x7:`), and no pass reads it yet, so it is reported as the
-  unreached-key case of `W_IGNORED_ARGUMENT`, as `window shape=` is. `examples/village.crn` and the
-  tutorial's copy of it drop their header `class=house` so the example stays warning-free. The
-  spec's own samples keep it, in `spec/components-editing-sites` and `spec/materials-themes`, and
-  now carry the warning that `spec/components-editing-sites` "`def`, the component construct"
-  documents: it states the header vocabulary as closed at `size=` / `class=` until a parameter
-  mechanism is specified. A source with any other key on a header, which compiled before, is now
-  refused. `spec/lint` states the header vocabulary and lists the header's `class=` among the
-  unreached keys, with the ja mirror.
-
-- *(core)* Two `connect` rows could lay one walkway between them. A `_` at the end of the `from`
-  port or at the start of the `to` place merges into the `__` that joins a walkway scope key's two
-  ends, so these rows both encoded to `walkway::s::a.p___b.p`:
-
-  ```
-  connect a.p_ to b.p path=@gravel
-  connect a.p to _b.p path=@gravel
-  ```
-
-  The second row replaced the first: one `.nbt` was written, the lockfile's `walkways:` had one
-  entry, and `W_DUPLICATE_WALKWAY` did not fire because the `(from, to)` pairs differ. A port named
-  `_` gave `walkway::s::a.___b._`, which splits back into an empty port, and `compile` panicked on
-  it in a debug build while `check` passed. `W_INVALID_WALKWAY_IDENT` already refused a segment
-  that contains `__`; it now also refuses a place or port that starts or ends with `_`, and names
-  the segment:
-
-  ```
-  alias.crn:13:3: warning[W_INVALID_WALKWAY_IDENT]: walkway `a.p_ ↔ b.p` was dropped because the port id `p_` starts or ends with `_`
-    note: a walkway's place and port ids may not start or end with `_` in either position, so the rule does not depend on which way the row is written; rename the port so it neither starts nor ends with `_`
-  alias.crn:14:3: warning[W_INVALID_WALKWAY_IDENT]: walkway `a.p ↔ _b.p` was dropped because the place id `_b` starts or ends with `_`
-    note: a walkway's place and port ids may not start or end with `_` in either position, so the rule does not depend on which way the row is written; rename the place so it neither starts nor ends with `_`
-  ```
-
-  Both ends of every place and port are refused. A row written either way round can put the start
-  of a place or the end of a port at the separator; the other four edges sit next to a `.` and
-  cannot merge, and are refused so the rule stays one sentence (`KeyConstructError::UnderscoreAtEdge`
-  gives the full argument). That reaches ids which never aliased: a
-  source whose only edge-`_` id is `place id=a_` in `connect a_.p to b.p` used to lay that walkway,
-  and now drops it with the warning above; `compile` refuses a build that lost a walkway with
-  `E_PARTIAL_BUILD`. The site is exempt: `::` separates it from both neighbours. A unit test builds
-  every key over endpoint segments of `a` and `_` up to three long and sites up to two, and parses
-  each accepted one back to the parts it came from. If two rows ever do encode to one key, a debug
-  build asserts, and a release build reports `W_INVALID_WALKWAY_IDENT` on the later row instead of
-  losing the earlier walkway silently. `spec/lint` "Connections and walkways" states the rule and
-  why it covers every edge, with the ja mirror.
-
-  The `__` finding's text changes too. It used to read ``contains `__`, which collides with the
-  walkway scope key's `from`/`to` separator``, with the note ``rename the offending id (e.g.
-  replace `__` with `_`) so the lowered walkway scope key is unambiguous``. It now reads ``contains
-  `__`, the separator between the walkway scope key's `from` and `to` halves``, and the note names
-  the role: ``a walkway's site, place and port ids may not contain `__`, so no id can be mistaken
-  for the separator; rename the port so it has no `__`, e.g. by replacing `__` with `_` ``.
-  `spec/compatibility` puts diagnostic prose in Evolving, so this is listed rather than deprecated.
-
-  **Breaking**: `KeyConstructError` and `KeyParseError` each gain an `UnderscoreAtEdge` variant,
-  and `KeyConstructError::ConsecutiveUnderscore`'s `role` changes from `&'static str` to the new
-  `KeySegmentRole` enum (`UnderscoreAtEdge` carries `EndpointSegmentRole`, which has no site arm,
-  since the site is exempt from that rule). An external exhaustive `match` on either error enum,
-  or a comparison of `role` against a string, no longer compiles; match the enum instead, or use
-  its `as_str()`. Both error enums are now `#[non_exhaustive]`, so the next variant costs no second
-  break. The Rust API is Internal tier per `spec/compatibility`, so no deprecation window is owed.
-
-- *(cli,core,formats)* `cairn info`'s `degraded` figure counted palette entries it could name and
-  did not:
-
-  ```console
-  $ cairn info examples/roof-hip.crn --editions bedrock
-  edition portability:     Bedrock: portable: 7  degraded: 4  unsupported: 0
-  ```
-
-  Which four, and what did each of them lose? The answer was in hand where the counter was raised
-  — `translate_states` returns the dropped intent and the fold read only whether the list was
-  empty — and it was dropped there. This is the shape `unsupported: N` had before
-  `unsupported_entries`, on the one figure of that row still carrying it. A build does name them,
-  as `W_INTENT_DEGRADED`, but `info` exists to be read *before* the build.
-
-  ```console
-  $ cairn info examples/roof-hip.crn --editions bedrock 2>&1 >/dev/null | head -2
-  note: what `degraded: 4` counts on bedrock:
-    note: `minecraft:spruce_stairs[facing=north,half=bottom,shape=outer_left]` — shape=outer_left has no Bedrock state; Bedrock stairs render straight, so corners show visual gaps
-  ```
-
-  Two lists rather than one under a category tag: `degraded` and `unsupported` answer different
-  questions — what was lost, against why there is no form at all — and keeping them apart is what
-  lets each be read against its own figure. `--format json` mirrors the note as
-  `edition_portability[].degraded_entries`, one element per unit of the count, in palette order,
-  the way `unsupported_entries` already is. `PortabilityReport` gained a second push site so the
-  new figure rises only beside its own entry, which is what makes the length *be* the count rather
-  than a second tally that has to agree.
-
-  An entry is `{id, states, dropped}`, and the `states` are not decoration. Degradation is a fact
-  about the state combination rather than the block: one id reaches the list once per combination
-  that loses something, and all four of `roof-hip`'s entries are `minecraft:spruce_stairs`. Keyed
-  by id alone the report would have printed the same line four times.
-
-  `dropped` carries `{key, value}` rather than the sentence about them, so a consumer reads which
-  property was lost without parsing English out of the field beside it — the rule `UnsupportedReason`
-  already states for its own variants. `StateTranslation.degraded` changes from `Vec<String>` to
-  carry those pieces, and the wording moves into `bedrock_state::degradation_detail`, which is now
-  the only place it is written: `W_INTENT_DEGRADED` composes its form from the same function, so
-  the build and the report cannot describe one loss two ways. A value the edition can express
-  never reaches the list at all — Bedrock's stairs are `straight`, so `shape=straight` drops
-  without an entry.
-
-  The figures are unchanged, the rows on stdout are unchanged, and the exit code is unchanged: the
-  names go to stderr beside every other `note:` the command prints. `spec/versioning-editions`
-  "The `edition portability` row" documents the payload, with the ja mirror.
-
-  Three Rust API changes come with it, all of them `spec/compatibility` "Internal", where "no
-  promise. Any release may change anything." — but breaking for anyone building on the crates.
-  `PortabilityReport::into_unsupported` is replaced by `into_entries() -> PortabilityEntries`,
-  since a caller now needs both lists and each `into_` would consume the report.
-  `StateTranslation.degraded` changes from `Vec<String>` to `Vec<DroppedIntent>`, which is a
-  closed set (`DroppedIntent::Shape { value }`) rather than a `{key, value}` pair so that the
-  renderer must match on it: the sentence written for a dropped `shape` talks about stairs, and
-  the day a second block family drops an intent it must bring its own wording rather than
-  inherit one about corners. On the wire that variant is the same `{"key": "shape", "value": …}`
-  object. And `EditionPortability` / `EditionReport` gain a `degraded_entries` field; neither is
-  `#[non_exhaustive]`, so struct-literal construction of either needs the new field.
-
-- *(redstone,cli)* The per-cell figure delay insertion writes is renamed `delay_ticks` →
-  `local_delay_ticks`: on the `PlacementPhase::Delayed` / `Legalized` variants, on
-  `PlacementPhase::delay_ticks()` and the `PlacedCellNode` / `PlacedOutputNode` accessors of the
-  same name, and as the JSON key in the `cairn synth --stage delay` and `--stage crossing` dumps.
-
-  The old name claimed something the number is not. It is the cell's base delay plus the implicit
-  buffer repeaters standing on every net that drives it, **summed over those nets** — what the wires
-  feeding one cell cost. A combinational cell's output is ready when the *last* of its inputs
-  settles, not after the sum of their arrivals, so a cell whose `a` port comes in over a segment
-  carrying one buffer and whose `b` port over one carrying two is recorded at `base + 3` and settles
-  at `base + 2`. Read as a latency the figure is off in both directions: it counts the buffers on
-  every incoming net where only the slowest matters, and it leaves out everything upstream of the
-  cell.
-
-  The sum is kept and the name corrected rather than the other way round, because the sum is what
-  stage 4 is held to: `local_delay_ticks - base_delay_ticks` is `BUFFER_REPEATER_TICKS` per block in
-  that cell's deduplicated `buffer_coords`, and that identity is the only check the two passes have
-  on each other. A `max` would leave the buffers on every shorter segment in no tick figure at all,
-  and those blocks are real. Path latency — `assert latency(sig.in -> sig.out)`, spec §14.7 — maxes
-  over the incoming nets and walks back through the upstream cells; it belongs to the pass that
-  evaluates the assertion against the headless per-tick simulator, and neither is built. The
-  assertion form is not parsed today either. The redstone stages reach no compiled artifact; what
-  moves is the name, the accessors, and
-  one key in the stage dumps.
-
-- *(core)* The palette is a **set with a canonical rendering**, not an insertion log. Slot `0` is
-  still air; every other entry is now placed by `(id, properties)` — the id, then the state
-  properties compared by name — and the voxel grid is renumbered onto the result.
-
-  `spec/compilation.md` §4.1 opens by promising that source may be written "flat and order-free".
-  The phase buckets close that across phases and the palette prune closes it for a member whose last
-  cell another one took, but neither reaches two members in one phase that share no voxel at all:
-  `Palette::intern` appends on first use, first use is a paint, and inside a phase the paints run in
-  the order the lines are written. So two windows on opposite walls interned in line order —
-
-  ```
-  struct t size=7x5
-    walls  mat_slot=wall height=3
-    window side=front y=1 offset=1 size=1x1 mat_slot=glass
-    window side=back  y=1 offset=1 size=1x1 mat_slot=deck
-  ```
-
-  — and swapping those two lines moved `oak_planks` past `glass_pane` in a palette the `.nbt` emits
-  verbatim, in the portability rows `cairn info` prints one per entry, and inside the
-  `resolved_ir_hash` that covers the whole array. Every voxel was identical and the artifact was
-  not, so a build cache keyed on that hash missed on an edit that changed nothing.
-
-  §4.1's grant of last-wins to "local overrides within the same phase" does not cover it, because
-  that grant is about *which block wins a cell* and these two members do not share a cell. Nothing
-  about the result depended on their order; only the numbering did. The two ways out were to sort,
-  or to say the palette order is part of what the source describes and that "order-free" is a claim
-  about voxels rather than about bytes. §4.8 now takes the first: the palette is derived from the
-  finished grid alone, so any permutation of the source that leaves the grid alone leaves the whole
-  `BlockArray` alone — which is the stronger reading §4.1 already reads as.
-
-  The sort consults the resolved state and nothing else — no spans, member ids, phases, or paint
-  order — so it is not a claim that two targets agree on the palette, only that one target's palette
-  does not depend on how the source was arranged. Property bags are compared by name rather than in
-  iteration order, because `IndexMap` compares as a map: two states carrying the same pairs in
-  different orders are already equal and fold onto one slot, and reading them in place would have
-  put the source-order dependence back in through the tie-break.
-
-  **Breaking**: the palette order of every structure Cairn emits changes, and with it the `.nbt`
-  bytes, the order of `cairn info`'s portability rows, `resolved_ir_hash`, and the letters
-  `cairn lower`'s ASCII preview draws — its glyphs come off the palette index, so `cottage.crn` now
-  reads `#` cobblestone, `a` glass_pane, `b` oak_planks where it read `#` oak_planks,
-  `a` cobblestone. `cottage.crn`'s palette went from
-  `[air, oak_planks, cobblestone, spruce_stairs…, glass_pane]` to `[air, cobblestone, glass_pane,
-  oak_planks, spruce_stairs…]`. Every `*.crn.lock` therefore reports a mismatch against
-  a build made with an older compiler and has to be regenerated; no example lockfile is committed to
-  this repository, so there was nothing here to refresh. The blocks in the file and where they sit
-  are unchanged — this moves numbering, not geometry, and a structure loaded into the game is the
-  same structure. `Palette::canonicalize` and `BlockArray::canonicalize_palette` are new and public
-  for anyone assembling an array outside the lowering pass; `BlockState::canonical_key` exposes the
-  order itself.
-
-- *(formats,core,cli)* A blockstate the registry pack was expected to refuse no longer counts as
-  ordinary portability. `cairn info`'s Bedrock fold sent every `translate_states` failure into
-  `unsupported` through a wildcard, and the three failures do not mean the same thing.
-  `UnmappableBlock` is a portability fact: the edition has the block and this compiler has no
-  Bedrock mapping for the states on it, which is what a build would hit as well. The other two are
-  not, and their own docs say so — a value outside the Java domain ("the registry pack should
-  reject these one layer up") and a key the translator does not read. Both mean a blockstate no
-  validated pack can produce reached the translator anyway.
-
-  Counted, such a leak printed as `unsupported: 1`: indistinguishable from a stair whose corner
-  shape Bedrock simply has no state for, and pointing the reader at a material to change rather
-  than at the pack bug it is. `portability_for_bedrock` now answers
-  `Result<PortabilityReport, InvalidPalette>`. The palette is walked to the end, so one run names
-  every leak rather than the first, and then the whole report is refused rather than published over
-  a palette that should not exist:
-
-  ```
-  error: the bedrock palette carries blockstates a registry pack is expected to refuse, so this edition gets no portability figure:
-    error: stair `minecraft:oak_stairs` has `facing=up`, which is not a valid Java `facing`. Valid `facing`: east, west, south, north. Fix: correct the source blockstate, or compile with `--edition java`
-    note: none of that is the source's to repair — a validated pack cannot produce these, so the leak is the pack's or this compiler's. The figure is withheld rather than counting a validation gap as ordinary portability
-  exit=1
-  ```
-
-  Each leak keeps the translator's own words, so it reads the same from the report as from the
-  build that would refuse the same entry, and the closing note is there because every one of those
-  sentences ends on a `Fix:` addressed to the author of a blockstate no source can carry.
-  `cairn info` exits 1 with no rows at all, which is the shape it already had for a finding that
-  refuses the command before a row is computed; the remaining editions are still walked first, so
-  one refusal does not hide another's findings.
-
-  The wildcard also removed the exhaustiveness check. The three variants are matched one by one, so
-  a fourth has to be classified at the fold rather than joining whichever bucket a `_` arm pointed
-  at.
-
-  Two surfaces move. `portability_for_bedrock` returns a `Result` and `UnsupportedReason` loses
-  `StateValueUnexpected` and `StateKeyUnread` — the Rust API, tier Internal. Nothing produces
-  those two now, and an enum of reasons an entry is unsupported should not carry two that are not
-  reasons an entry is unsupported. Dropping them also takes `"reason": "state_value_unexpected"`
-  and `"state_key_unread"` out of `edition_portability[].unsupported_entries`, and that is the
-  command output, tier Evolving. Neither tag has ever appeared in a real run, so the wire shape a
-  consumer has actually seen is unchanged.
-
-  No `.crn` reaches any of this today, so nothing that reports figures now stops reporting them:
-  stair properties are built from `Cardinal` and `StairShape` and are in domain by construction,
-  the lexer refuses an authored `@id[k=v]`, and a pack's `PackView::lookup` answers with
-  `BlockState::bare`. The shipped corpus is held to that — `example_portability.rs` fails the run
-  if any example on either edition ever leaks one.
-
-- *(core,cli)* `@intended_targets` is weighed against the version floors the same file declares.
-  The two headers used to be two inert statements, so `@requires version>=1.21` beside
-  `@intended_targets ["1.20.4"]` passed `cairn check` at exit 0 — while `cairn compile --target
-  1.20.4` refused it with `E_VERSION_CAP`. One of the two declarations decides a build and the
-  other decided nothing, and the ignored one was the header that reads like an instruction.
-
-  Each version the header names is now placed in the target edition's `DataVersion` table. One no
-  `--target` of the edition builds is `W_INTENDED_TARGET_UNSUPPORTED` — a release the pack ships no
-  block data for, or a label the table cannot place at all, which is what the other edition's
-  numbering looks like — and is not also weighed against a floor, because "this target does not
-  exist here" is what the author acts on. The rest, the versions the edition *can* build, are
-  counted among themselves: every one of them below a floor is `E_INTENDED_TARGET_CAP`, since the
-  file can then be built for nothing it says it is for, and some of them is
-  `W_INTENDED_TARGET_CAP`, because the header is a hint (`spec/syntax.md` §5.3) and the versions
-  above the floor still build. The floors are the composite fold, so a `def` in a library can
-  refuse the intent of the file that places it, and the finding names the part.
-
-  Each command weighs the header in the tables of the editions it is about — the one `--edition`
-  names, the ones `cairn info --editions` lists, or both where the command names none — so a report
-  scoped to one edition is not refused by the other's answer. One span carries one cap finding, and
-  two editions disagreeing about how far it reaches report the error.
-  `W_INTENDED_TARGET_UNSUPPORTED` waits until exactly one edition is in scope.
-
-  `cairn info` grew an `intended targets` row, beside the `buildable targets` it can contradict.
-  The report used to leave the header out entirely, so the one declaration that names versions was
-  the one the output never mentioned.
-
-  **Breaking**: a source declaring both headers in a way that cannot hold now exits 1 from
-  `cairn check`, `cairn info` and `cairn compile` where it exited 0. `VersionAxes` carries a new
-  `intended_targets` field, and `cairn info --format json` a matching key, which is additive on the
-  wire and a new field for anyone constructing the struct — it is `#[non_exhaustive]`, so the
-  addition compiles. `cairn info --format text` prints five rows where it printed four.
-
-- *(core,formats,cli)* `E_UNKNOWN_ID` answers a **rename**, not only a typo. The registry pack grew
-  an `aliases` component — groups of the spellings one block has worn — and a refused id is now
-  reported with the name the pinned target actually uses:
-
-  ```
-  $ cairn compile s.crn --edition bedrock --target 1.21.60   # slot floor -> @light
-  s.crn:2:17: error[E_UNKNOWN_ID]: `minecraft:light` is not a block in `bedrock 1.21.60`
-    note: `bedrock 1.21.60` spells this block `minecraft:light_block_0`,
-          `minecraft:light_block_1`, `minecraft:light_block_2`, `minecraft:light_block_3`
-          and 12 more, per the registry pack's alias table
-  ```
-
-  The suggestion was a Damerau-Levenshtein search over the target's own block table, capped at three
-  edits for a path of seven characters or more. That catches `oak_plank` → `oak_planks` and nothing
-  else, and every rename is well past the cap: `oak_sign` → `standing_sign` is seven edits,
-  `light` → `light_block_0` is eight. So the message an author was most likely to hit was the one
-  that said it had no candidate — honest, and no help at all against a table of a thousand ids.
-  `spec/versioning-editions.md` §10.4 asks an error to return "the closed set of candidates valid in
-  the target", and a distance search structurally cannot produce that set for two spellings that are
-  not textually related.
-
-  The real work was deciding what a row is keyed on. Java ids as the base, with Bedrock as
-  overriding diffs, is the obvious first cut and answers only half of it — it says nothing about
-  Bedrock 1.21.0 → 1.21.40, which is the same class of problem inside one edition. So a row is keyed
-  on nothing: it is a **group of spellings**, and which of them belongs to which
-  `(edition, version)` is a question the `blocks` tables already answer per version. A lookup keeps
-  the members the pinned target declares, and the same rows therefore answer Java → Bedrock and
-  Bedrock 1.21.0 → 1.21.40 alike. What the key cannot express is a spelling both editions declare
-  meaning different blocks — Bedrock's `snow` is Java's `snow_block` while Java's `snow` is
-  Bedrock's `snow_layer` — and such a pair gets no row rather than a wrong one.
-
-  An answer is the closed set and never a pick from it: `@light` on Bedrock 1.21.60 is reported with
-  all sixteen light levels, because choosing one would be the silent substitution §10.4 forbids. The
-  note prints the first four and counts the rest; the whole set is in the diagnostic's `data`
-  payload, under a new `aliases` key beside `suggestion`. The two stay apart because they are
-  different claims about the same span — an alias is the pack stating that two names are one block,
-  a suggestion is a guess from a string distance — so a quick-fix may apply the first unasked and
-  should not apply the second. `cairn info`'s `edition portability` row reads the same table, and an
-  entry the edition has under another name now names it instead of reporting a dead end.
-
-  The typo search is unchanged and still runs wherever the alias table says nothing, which includes
-  every pack that ships no `aliases` component: the message such a pack produces today is the one it
-  produced before. The built-in packs cover the Java/Bedrock spelling splits an author most often
-  walks into and the ids Bedrock's own 1.21.40 flattening wave retired. Breaking, and the first of
-  these reaches someone who never touches the API: both built-in packs gained a component, so
-  `inputs.registry_pack_hash` moves and a lockfile written by an older build records a different
-  pack than the one this build reads. For API consumers, `portability_for_java` /
-  `portability_for_bedrock` take the pack's `AliasIndex` as a third argument, and
-  `UnsupportedReason::AbsentFromEdition` and `DiagnosticData::UnknownId` each carry one more
-  field.
-
-- *(core,cli)* A `def` and a `theme` may declare `requires version>=X` on a line of their own, and
-  the minimum version of a composite is the max of its parts. `spec/versioning-editions.md` §10.4
-  has always said so; neither spelling parsed, so the sentence described a feature that existed at
-  no layer. A `def` is a template instantiated by `place`, so a floor on the `def` is a floor on
-  every site that uses it — which is how a library of templates carries its own requirements
-  instead of every consumer restating them. Module-level `@requires` cannot say that: it applies to
-  the whole file, not to the template.
-
-  The expression is the one `@requires` takes, edition scope and all, read by the same
-  `parse_requirement` and taken verbatim to end of line — so `24w14a` and `1.21.4-rc1` parse here as
-  they do there. `declared_version_floors` now walks the composite: the module's headers plus every
-  part the build instantiates, which is a `def` a `place use=` names and a `theme` a scope binds.
-  `cairn info`'s `registry compatibility` row runs the same fold, and `E_VERSION_CAP` names the part
-  that imposed the floor rather than only the number, because a target refused by a floor written
-  inside a template is not actionable as a bare version.
-
-  A `struct` and a `site` take no such line: each *is* the build rather than a part of one, so a
-  floor written inside one says what `@requires` already says. Nor does a member's own indented
-  child, whose repair is a dedent. Neither refusal fires on the word alone — `requires` stays an
-  ordinary keyword wherever it declares nothing.
-
-  **Breaking**: `ast::Item`'s `Def` and `Theme` variants each carry a new `requires` field, and
-  `resolve::VersionFloor` a new `origin`, so an external pattern naming every field of one of them
-  no longer compiles; adding `..` is the migration. Those two variants are now
-  `#[non_exhaustive]` themselves, so the next field costs no second break — the attribute on the
-  enum only ever covered adding a variant. The Rust API is Internal tier (compatibility C.2), so no
-  deprecation window is owed; the entry is here because C.3 requires one regardless of tier. The
-  serialized shape is unchanged: `requires` is skipped when empty and `VersionFloor` is not
-  `Serialize`, so `cairn parse`'s AST JSON and `cairn info`'s wire shape are byte-identical for any
-  source that does not use the new line.
-
-  One `.crn` source that parsed before does not: `requires` alone on a line in a `def` body was a
-  member with no arguments and is now `E_PARSE`, since a body that reads floors owns the failure of
-  a floor that states nothing. It was `E_UNKNOWN_KEYWORD` from `cairn check` either way; what
-  changes is that `cairn parse` now refuses it too.
-
-- *(core)* `TokenKind::Int` carries its `lexeme` only; the `value: i64` field is gone. The lexer
-  cannot tell an integer literal from a truth-table row's bit pattern — both are digits, and only
-  the grammar around them says which — so it no longer parses either into a number. Whoever needs
-  a value parses it into the type that position actually takes: `i64` in `parse_value`, `u32` for
-  a `within` bound. This is what lifts the ceiling that refused a truth table of twenty inputs
-  whose row read `11111111111111111111`, with a message about integer range for a table holding
-  no integers.
-
-  **Breaking**: `TokenKind` is re-exported from the crate root, and `#[non_exhaustive]` sits on the
-  enum rather than on the variant, so an external `TokenKind::Int { value, .. }` pattern no longer
-  compiles. The Rust API is Internal tier (compatibility C.2), so no deprecation window is owed —
-  the entry is here because C.3 requires one regardless of tier.
-
-  A digit run past `i64` in value position is still `E_PARSE` with the same `IntContext`, lexeme,
-  overflow kind and position; it is raised a layer later. Outside value position it now gets the
-  message for the position it is in — a `within` bound says "invalid `within` bound", a truth row
-  says the pattern holds only `0` and `1`, and `struct 99999999999999999999` says an identifier was
-  expected — instead of one message about integer range for all of them.
-
-- *(core)* A `connect` row anchors its ports to the masonry the placement actually painted, so the
-  strip and the opening it runs to are decided by one answer instead of two. `walkway` used to
-  rebuild its own wall column from the `def`'s top-level `walls` members and their `height=`, and
-  the two readings disagreed in both directions: over `walls` whose `mat_slot=` did not resolve the
-  openings pass deferred the cut and the strip was laid anyway — a path to a window that was never
-  cut, and to a doorway that was never carved, because the door branch consulted no column at all
-  — while `walls` declared inside a `level` were painted, cut into, and then refused as an anchor,
-  which told an author to move a window that was already in masonry.
-
-  **Breaking**: a source whose walls paint nothing loses walkways it used to get, alongside the
-  `W_DEFERRED_MEMBER` the member already earned; one whose walls sit in a `level` gains walkways it
-  used to be refused. `port_world_position` is also no longer exported from `cairn_lang_core`: it
-  can only be asked correctly with the column the body was lowered against, which nothing outside
-  the pass holds, and exporting it is what invited the second derivation.
-
-  The column now travels beside the placement, from the phase that painted it to the pass that
-  reads it. Nothing derives it twice, so the rule has nowhere left to drift: a level-scoped wall
-  and an unresolvable material change the port's verdict because they changed the wall, not because
-  a second copy of the rule was taught about them. The row's `W_DEFERRED_MEMBER` gains a fourth
-  note for the masonry contract, and it is the only one of the four whose repair is on another
-  line — so it says that the member that could not be built says so on its own line.
-
-- *(core, cli)* `@requires` floors are ordered by `DataVersion` in the target edition's version
-  table, the key `spec/versioning-editions.md` §10.1 makes canonical, instead of by comparing
-  version labels component-wise as dotted decimals. That comparison had no way to tell two
-  editions' numbering apart: Java ships `1.20.4 / 1.21 / 1.21.4` and Bedrock
-  `1.21.0 / 1.21.40 / 1.21.60`, so `@requires version>=1.21.4` read as satisfied by Bedrock
-  `1.21.40` on `40 > 4` and wrote a lock saying `verified: true` for a target the source rules out
-  — the same defect enforcing the floor exists to remove, one edition to the left.
-
-  A floor may now name the edition it is written in — `@requires java version>=1.21.4` — which
-  constrains that edition's build and is inert in the other's. An unscoped floor is a floor on
-  whichever edition is built and is resolved in that edition's table, so `@requires version>=1.21`
-  still means Java's `1.21` and Bedrock's `1.21.0`.
-
-  A floor the table cannot place — inside its span, naming no row, which is what a floor in the
-  other edition's numbering is — is the new `E_REQUIRES_UNORDERABLE` rather than a guess. A floor
-  below every row is met by every target and one above every row by none, since those two answers
-  hold whatever key each row carries.
-
-  **Breaking**: `resolve::declared_version_floor` is replaced by `declared_version_floors(module,
-  edition)`, which returns every floor that edition's build is held to instead of the strictest of
-  them — picking the strictest needs an ordering, and the ordering is now per edition.
-  `parse_requirement` / `parse_min_version` return a `Requirement` carrying the edition scope
-  rather than a bare `&str`. A Bedrock build of a source declaring a Java-shaped floor now fails
-  where it used to succeed, which is the point.
-
-- *(core)* `@requires` accepts every version-label shape `spec/versioning-editions.md` §10.1 says
-  will exist: the pre-release `1.21.4-rc1`, a snapshot `24w14a`, and whatever a date-based scheme
-  spells. A `-` is now a token rather than a lexer error, so the suffix reaches the directive at
-  all — a header's value is the raw source between its tokens, so a character the lexer refuses
-  never reaches the pass that would accept it. A pre-release sorts below the release it names.
-  Accepting a label is not a claim that it can be ordered: that is the target edition's table's
-  answer, given at `cairn compile --target`. `RequirementError` gains `UnknownEditionScope` and
-  `PreRelease`, and `E_INVALID_REQUIRES`'s `reason` payload gains `unknown_edition_scope` and
-  `prerelease_not_a_tag`.
-
-- *(formats)!* The registry pack's version table names every **release** of its edition, not only
-  the versions the pack can build for. A row says which it is with a new `targetable` column, and
-  `data_versions.schema_version` moves to `2` for it — a `schema_version: 1` table still loads and
-  still means what it meant, since every row of one was a buildable target and the column defaults
-  to `true`.
-
-  Ordering an `@requires` floor and building for a version are different questions, and answering
-  the first with the three-row sample the second needs is what made a floor naming a real release
-  the pack does not ship — `version>=1.21.1` on Java — indistinguishable from one naming another
-  edition's release. It refused a build that used to work, with a message that said `1.21.1` is not
-  a Java release. It is; the pack simply had no `DataVersion` for it. Both are fixed: the floor is
-  ordered, and the same shape of label that genuinely names no release of the edition being built
-  is still `E_REQUIRES_UNORDERABLE`.
-
-  The Java rows are the game's own version metadata (releases only, 1.14 onward, via
-  `misode/mcmeta`'s machine-generated summary); the Bedrock rows are Mojang's own
-  `bedrock-samples` release list, with the palette integer packed as
-  `(major << 24) | (minor << 16) | (patch << 8) | revision` and revision 0 on every row added
-  for ordering. `data_versions.json` records where its rows came from in a
-  new `source` field. The loader now also refuses a table whose keys are not unique and ascending,
-  or whose labels do not sort the same way by text as by key — the property placing a floor
-  *outside* the table's span actually rests on, which was previously stated in a doc comment as
-  "whatever key each row carries" and is not that.
-
-  `--target`, `cairn info`'s `buildable targets`, and the supported-target lists are unchanged:
-  they read the targetable rows.
-
-- *(formats,nbt,cli)* `cairn compile` built each structure's whole NBT tree before writing a
-  byte, one compound per voxel, so its memory grew with the volume far faster than the
-  block-array IR the volume bound was sized against: about 700 bytes a voxel for Java and 145 for
-  Bedrock, against the IR's 2. A cube at the bound (`size=256x256`, `walls height=255`) that
-  `check` accepts extrapolates to roughly 12 GB to compile for Java, and the allocator or the OOM
-  killer ended the build with no diagnostic. The per-voxel lists — Java's `blocks`, Bedrock's two
-  `block_indices` layers — are now encoded from the grid while the file is written, so writing
-  costs a fixed amount on top of lowering. Peak memory of `cairn compile` on that shape, debug
-  build, `N` for 256:
-
-  | `N` | Java before | Java after | Bedrock before | Bedrock after |
-  |---|---|---|---|---|
-  | 64 | 195 MB | 10 MB | 45 MB | 10 MB |
-  | 128 | 1,504 MB | 23 MB | 304 MB | 24 MB |
-  | 256 | not run | 136 MB | not run | 136 MB |
-
-  The files are byte-for-byte what they were. Every structure is still checked before any file is
-  written, so a refusal leaves nothing behind; the check no longer builds the tree to do it. A
-  backend refusal now reads ``error: checking `SCOPE`: …`` rather than `error: building …`.
-  Staged files are written through a buffer, so an uncompressed `.mcstructure` is no longer two
-  system calls per voxel.
-
-  `cairn-lang-nbt` gains a streaming form of each uncompressed writer (`stream_java_uncompressed`,
-  `stream_bedrock_uncompressed`, through `CompoundStream` and `ListStream`) and `check_string`,
-  the writers' string rule on its own. A streamed empty list declares `TAG_End` whatever type it
-  names, as `List::of_tags` does. `cairn-lang-formats` gains `prepare_structure` /
-  `JavaStructure` and `prepare_mcstructure` / `McStructure`, which check a structure without
-  building it and then write it streaming. `write_structure_gzip` now streams too.
-  `build_structure_tag` and `build_mcstructure_tag` still build the whole tree.
-
-  **Breaking**: the check now refuses every grid the write could not stream, and those refusals
-  are new variants. `JavaStructureError` and `BedrockStructureError` each gain `VolumeOverflow`
-  (`x * y * z` overflows `usize`), `ListTooLong` (a voxel count or palette past an NBT list's
-  `i32` length), `VoxelCountMismatch` (`voxels.len()` is not the dims' volume) and
-  `UnencodablePaletteString` (an id, property or state string the encoder refuses, named with its
-  palette entry). These were reachable only by building a `BlockArray` by hand, never from
-  `cairn compile`: a long volume failed inside the write with `LengthOverflow`, a short grid
-  panicked indexing past its end, and a bad Bedrock palette string was found only after the whole
-  volume was encoded. `build_structure_tag`, `build_mcstructure_tag` and `write_structure_gzip`
-  refuse them the same way, and `write_structure_gzip` refuses before writing to its writer.
-  The Bedrock check runs the palette before the grid, as Java's does, so an array with an
-  abstract palette entry and an out-of-range index now reports the palette entry on both
-  editions. An external exhaustive `match` on either enum no longer compiles. Both, and
-  `NbtIoError`, are now `#[non_exhaustive]`, so the next variant costs no second break. The Rust
-  API is Internal tier per `spec/compatibility`, so no deprecation window is owed.
+- *(tree-sitter)* inherit the workspace lints and always compile the scanner ([#348](https://github.com/kage1020/Cairn/pull/348))
 
 ## 2026.9.0 — 2026-09-01
 

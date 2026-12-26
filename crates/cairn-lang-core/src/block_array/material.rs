@@ -452,7 +452,8 @@ pub enum DomainFault {
     },
     /// The block has the property, but it takes no such value.
     ValueOutside {
-        /// The values it takes, in its table's order.
+        /// The values it takes, on Bedrock in the order Java's table lists them and on Java in its
+        /// own table's.
         values: Vec<String>,
     },
 }

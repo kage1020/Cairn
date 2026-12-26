@@ -107,11 +107,12 @@ check reads a refused line.
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
 edit that would select the line, or one indented under it, were every guard's lines written outside
-it; anything indented under that line goes with it. No other check reads the refused line or what
-goes with it, so it draws no other finding. An unknown keyword under a guard is `E_UNKNOWN_KEYWORD`
-instead, offered the keywords a guard may hold: `raw_block`, `raw_fill`, `raw_repeat`, `spawn`, the
-Tier 0 parts and the entities that read `nbt=`, or nothing in a `site` body, where none of them
-builds.
+it; anything indented under that line goes with it. A `connect` end is noted too, when its port id
+is on a door or window that is the line or goes with it, and on no member a build reads. No other
+check reads the refused line or what goes with it, so it draws no other finding. An unknown keyword
+under a guard is `E_UNKNOWN_KEYWORD` instead, offered the keywords a guard may hold: `raw_block`,
+`raw_fill`, `raw_repeat`, `spawn`, the Tier 0 parts and the entities that read `nbt=`, or nothing in
+a `site` body, where none of them builds.
 
 `E_NBT_OUTSIDE_EDITION_GUARD`: a compound spells one edition's field names, so it stands under that
 edition's guard, as a raw id does ([Entities §8.1](/spec/entities/#81-two-tiers)). Reported at the
@@ -129,13 +130,14 @@ since they are independent fix sites.
 
 `E_INVALID_REQUIRES`: the accepted shape is an optional edition, `version`, `>=`, and a version
 label, with whitespace optional. The code covers a word before `version` that is not an edition, any
-other operator, a missing version, a component that does not begin with a digit or does not fit in a
-`u32`, a `-` with no readable pre-release tag after it, and text after the version. It does *not*
-cover a well-formed label the target edition has no `DataVersion` for; that is
-`E_REQUIRES_UNORDERABLE`, and it is not a syntax fact. Both spellings of the floor are checked, and
-by the same rule: the `@requires` header, and the member-level `requires` line a `def` or a `theme`
-may carry ([§10.4](/spec/versioning-editions/#a-part-may-declare-its-own-floor)). A part no build
-instantiates is checked too, because the mistake is in the line, not in whether anything reads it.
+other operator, a missing version, a component that does not begin with a digit, holds a character
+other than an ASCII letter or digit, or does not fit in a `u32`, a `-` with no readable pre-release
+tag after it, and text after the version. It does *not* cover a well-formed label the target edition
+has no `DataVersion` for; that is `E_REQUIRES_UNORDERABLE`, and it is not a syntax fact. Both
+spellings of the floor are checked, and by the same rule: the `@requires` header, and the
+member-level `requires` line a `def` or a `theme` may carry
+([§10.4](/spec/versioning-editions/#a-part-may-declare-its-own-floor)). A part no build instantiates
+is checked too, because the mistake is in the line, not in whether anything reads it.
 
 `W_INVALID_CAIRN_VERSION`: the accepted shape is `YYYY.M` or `YYYY.M.PATCH`: a four-digit year, a
 month `1 … 12`, and an optional patch, every component decimal digits. A leading zero on the month
@@ -179,14 +181,14 @@ to compare.
 | `E_PARITY_UNSUPPORTED` | A semantic member's `mat_slot=`, the value of a key a `theme` selector row's keyword binds, or a `connect … path=`, resolved to a block only the other edition has, which the pinned target's pack lists as absent ([Versioning and Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)), or a member places an entity only the other edition has, such as a display on Bedrock ([Entities §8.1](/spec/entities/#displays)). |
 | `E_STATE_UNMAPPED` | A block state a member or a walkway's `path=` built that the pinned target's state map has no form for ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
 | `E_STATE_DOMAIN` | A property or value of a block state a member resolves to that its block does not take at the pinned target, from a state literal, from a state a member's line writes, or from a state lowering derived ([Versioning and Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)). |
-| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` floor the source declares ([Versioning and Editions §10.4](/spec/versioning-editions/#the-declared-floor-is-enforced)). |
-| `E_REQUIRES_UNORDERABLE` | An `@requires` floor names a version the target edition's `DataVersion` table cannot place ([Versioning and Editions §10.4](/spec/versioning-editions/#ordering-is-by-dataversion-per-edition)). |
+| `E_VERSION_CAP` | `--target`, or the target the language server pins, is below an `@requires` or `requires` floor the source declares ([Versioning and Editions §10.4](/spec/versioning-editions/#the-declared-floor-is-enforced)). |
+| `E_REQUIRES_UNORDERABLE` | An `@requires` or `requires` floor names a version the target edition's `DataVersion` table cannot place ([Versioning and Editions §10.4](/spec/versioning-editions/#ordering-is-by-dataversion-per-edition)). |
 | `E_REQUIRES_CONFLICT` | An `@requires` floor lies above the edition's inferred range, and at or below the newest version the edition's pack carries: every version it admits lacks a block the build paints ([Versioning and Editions](/spec/versioning-editions/#a-floor-is-weighed-against-the-registry)). |
 | `E_INTENDED_TARGET_CAP` | Every version `@intended_targets` names is below a floor the same file declares. |
 | `W_INTENDED_TARGET_CAP` | Some, not all, of them are. |
 | `W_INTENDED_TARGET_UNSUPPORTED` | `@intended_targets` names a version no `--target` of the edition can build. |
 | `E_INCOMPATIBLE_MATERIAL` | A member whose geometry attaches blockstates is bound to a material that cannot carry them, or a `pressure_plate` to a block that is no pressure plate. |
-| `E_MISSING_MATERIAL` | A member whose only route to a block is `mat_slot=` was written without one. |
+| `E_MISSING_MATERIAL` | A member whose only route to what it builds is `mat_slot=` was written without one. |
 | `E_UNRESOLVED_SLOT` | A member whose role reads a `mat_slot=` names a slot the bound theme does not declare. |
 | `E_UNKNOWN_SLOT_TARGET` | A `slot NAME -> VALUE` whose value is neither a canonical nor an abstract material token nor a member form a `hologram` is built as, or a key a `theme` selector row's keyword binds ([Materials and Themes](/spec/materials-themes/#selector-bindings)) whose value is neither a canonical nor an abstract material token ([Materials and Themes](/spec/materials-themes/)). |
 | `E_THEME_SELECTOR_UNMATCHED` | A `theme` selector row that matches no member of the scopes the theme is bound to. A theme no scope binds is not checked. |
@@ -198,11 +200,14 @@ to compare.
 | `W_NO_THEME_BOUND` | A scope that reads a `mat_slot=` has no theme bound to it, so no `mat_slot=` it reads resolves to a block. |
 | `W_THEME_VARIANT_REBOUND` | A `site`'s `place theme=` names one edition's variant and the pinned edition bound a different one ([Versioning and Editions](/spec/versioning-editions/)). |
 | `W_INTENT_DEGRADED` | A palette entry lost an intent the pinned version has no form for, such as a stair's `shape` on Bedrock before 1.26.60, or a state a member wrote that the version works out itself, such as a dust's `connect=` there, in the words of the pack's `sensitivity`, or a Bedrock chest half's `type` where its other half does not stand beside it ([Entities §8.1](/spec/entities/#81-two-tiers)); one line per intent lost ([Versioning and Editions §10.7](/spec/versioning-editions/#107-java--bedrock-portability)). |
-| `W_PREVIOUSLY_VERIFIED_TARGET` | The lock being replaced records a different `(edition, version)`; the line names both ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). A lock whose `verified` is `false` verified nothing, so the line says `recorded for` in place of `verified for`, with `(not verified)` after its target. |
+| `W_PREVIOUSLY_VERIFIED_TARGET` | The lock being replaced records a different `(edition, version, data_version)`; the line names both ([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). A lock whose `verified` is `false` verified nothing, so the line says `recorded for` in place of `verified for`, with `(not verified)` after its target. |
 | `W_SEMANTIC_SENSITIVITY` | After `W_PREVIOUSLY_VERIFIED_TARGET`, the members of this build that may resolve differently at the new target: those whose block a `semantic_sensitivity` row lists at a boundary version lying between the version the lock records and the target ([§10.6](/spec/versioning-editions/#106-provenance-and-lock)). |
 
-The last three are `cairn compile`'s alone: they are about the artifact and the lock it writes, so
-they carry no span and no other command raises them.
+None of the last three carries a span, since each is about the artifact or its lock rather than a
+line. `W_INTENT_DEGRADED` is raised by the commands that run the target's backend, `cairn compile`
+and `cairn diff-blocks` ([Ecosystem Interop §12.2.4](/spec/ecosystem-interop/#1224-the-report)).
+`W_PREVIOUSLY_VERIFIED_TARGET` and `W_SEMANTIC_SENSITIVITY` are about the lock `cairn compile`
+replaces, and no other command raises them.
 
 `E_UNKNOWN_ID`, `E_PARITY_UNSUPPORTED`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED` and
 `E_INCOMPATIBLE_MATERIAL` are raised during block-array lowering, which `cairn compile`, `cairn
@@ -329,13 +334,14 @@ absence is not reported, and its name is not looked up, so a label written there
 `E_MISSING_MATERIAL` applies to the roles that put nothing anywhere without one. `floor`, `walls`
 and a `fill` with no `fluid=` reach the palette through the applied theme's slot map and have no
 default block, so a bare one contributes no voxel. A `fill` with a `fluid=` pours that fluid and is
-not reported. A `window` without a `mat_slot=` is an **opening**, carved to air, and is not
-reported; that is how a narrow slit is punched through a wall without choosing a species for it. A
-`roof`, `stair`, `beam`, `column`, `arch`, `door`, `pressure_plate`, `button`, `chest`, `trapdoor`,
-`sign` or `bed` paints a default block and is not reported either, and a `raw_block` or `raw_fill`
-names its block with `mat=`, whose absence is `E_INVALID_MEMBER`. `cairn check` raises it, before
-any lowering, and it needs no theme: a module that declares none is still told which of its members
-name no material.
+not reported. A `block_display` shows the block its slot binds, and a `hologram` is built as the
+member form its slot binds, so a bare one shows nothing. A `window` without a `mat_slot=` is an
+**opening**, carved to air, and is not reported; that is how a narrow slit is punched through a wall
+without choosing a species for it. A `roof`, `stair`, `beam`, `column`, `arch`, `door`,
+`pressure_plate`, `button`, `chest`, `trapdoor`, `sign` or `bed` paints a default block and is not
+reported either, and a `raw_block` or `raw_fill` names its block with `mat=`, whose absence is
+`E_INVALID_MEMBER`. `cairn check` raises it, before any lowering, and it needs no theme: a module
+that declares none is still told which of its members name no material.
 
 `E_UNRESOLVED_SLOT` is reported **at most once per member per bound theme**. A `def` body is
 resolved once as its own scope and once again for every `place` that instantiates it, and each of
@@ -407,18 +413,18 @@ nothing whatever the theme: a `floor` or `roof` above `y=0`, or any member of a 
 is `E_UNSUPPORTED_NESTING`.
 
 The three `@intended_targets` codes weigh the file's stated intent against its own floor
-([versioning-editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)). A
-version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed against
-a floor: "this target does not exist here" is what the author acts on, and a cap beside it would
-send them to edit a line that is not what stops the build. The rest, the versions the edition *can*
-build, are counted among themselves. *Every* one of them below a floor is `E_INTENDED_TARGET_CAP`,
-since the file can then be built for nothing it says it is for and the first `cairn compile
---target` naming any of them is `E_VERSION_CAP`. *Some* of them is `W_INTENDED_TARGET_CAP`, because
-the header is a hint ([§5.3](/spec/syntax/#53-headers)) and the versions above the floor still
-build. A version that was never buildable is not in that count either way: it answers for none of
-the list, and letting it would report a file nothing can build as half a problem. One header can
-earn a cap code and the unsupported code at once; the versions it names are not all wrong in the
-same way.
+([Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor)).
+A version the edition cannot build is `W_INTENDED_TARGET_UNSUPPORTED` and is not also weighed
+against a floor: "this target does not exist here" is what the author acts on, and a cap beside it
+would send them to edit a line that is not what stops the build. The rest, the versions the edition
+*can* build, are counted among themselves. *Every* one of them below a floor is
+`E_INTENDED_TARGET_CAP`, since the file can then be built for nothing it says it is for and the
+first `cairn compile --target` naming any of them is `E_VERSION_CAP`. *Some* of them is
+`W_INTENDED_TARGET_CAP`, because the header is a hint ([§5.3](/spec/syntax/#53-headers)) and the
+versions above the floor still build. A version that was never buildable is not in that count either
+way: it answers for none of the list, and letting it would report a file nothing can build as half a
+problem. One header can earn a cap code and the unsupported code at once; the versions it names are
+not all wrong in the same way.
 
 All three are per-edition answers, since a floor and a target label are ordered in one edition's
 `DataVersion` table. Every command that gates on `cairn check` (`check`, `info`, `lower`, `compile`,
@@ -594,9 +600,13 @@ builds should not depend on it. Every site is held to it, one that places nothin
 site declared twice is reported once, beside its `E_DUPLICATE_ITEM`. The limit counts bytes, not
 characters, so a place id past ASCII reaches it sooner: `é` takes two.
 
-`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
-one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
-something for the name would build a site the source did not describe.
+`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when one
+fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting something
+for the name would build a site the source did not describe. A `site`'s `place` row that its id and
+its origin do not refuse has its `theme=` judged whatever its `use=` holds, a name no def has, a
+value of another type or nothing at all, so a row whose `use=` and `theme=` both name nothing gets
+both errors. `W_THEME_VARIANT_REBOUND` says what a build bound, so only a row whose `use=` names a
+def gets it.
 
 An `east_of=` / `north_of=` naming the id of a row further down its site is `E_UNRESOLVED_PLACE_REF`
 as well, since a row is placed only beside one above it. The id is spelled as that row writes it,
@@ -615,7 +625,7 @@ findings point at the value they are about, as do `E_UNRESOLVED_PLACE_REF` on th
 
 | Code | Meaning |
 |---|---|
-| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. |
+| `E_UNRESOLVED_PORT` | A `connect A.PORT to B.PORT` names a port id that no door or window of the referenced def's body, or of a `level` directly in it, carries. A member under a `level` inside a `level` builds nothing, and any other member is no port: the finding says so when the id is on one. When no member a build reads carries the id, and a door or window refused under an `@edition` guard does, the end is noted on the refused line's `E_SEMANTIC_IN_EDITION_GUARD` instead. |
 | `E_AMBIGUOUS_PORT` | The port id matches more than one door or window of the referenced def's body or of a `level` directly in it. |
 | `E_SELF_CONNECT` | A `connect` names one port at both ends, as `connect a.door to a.door`, so its walkway joins nothing. |
 | `E_MISSING_PATH_MATERIAL` | A `connect` row carries no `path=`, or a `path=` that is not a material token (`path=gravel` for `path=@gravel`), so the walkway has no material to lay. |
@@ -854,11 +864,12 @@ it, while a bridge between upper floors stands only on what the site builds belo
 `path=@gravel` laid over air falls. A cell beside a strip is the site's on every row, so a
 `path=@water` on the ground row spills into the air beside it. A strip is not judged when a
 placement of its site is not judged, or when lowering or the resolver raises an error on a row of
-its site, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`) or a `path=` whose block
-the target lacks (`E_UNKNOWN_ID`): a refused row may build or lay nothing, and the cells it would
-have filled read as air. Each check reports the strip as it reports a member, at its `connect` row,
-taking its blocks by lowest `z`, then lowest `x`, and writes a cell as a world cell, the frame the
-lockfile records a walkway's origin in.
+its site or refuses one, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`), a `path=`
+whose block the target lacks (`E_UNKNOWN_ID`), or a theme with no variant for the pin, which is
+reported once, on a row that can be another site's (`E_THEME_VARIANT_MISSING`): a refused row may
+build or lay nothing, and the cells it would have filled read as air. Each check reports the strip
+as it reports a member, at its `connect` row, taking its blocks by lowest `z`, then lowest `x`, and
+writes a cell as a world cell, the frame the lockfile records a walkway's origin in.
 
 ### Truth tables
 
@@ -922,7 +933,7 @@ language server, which lays no circuit, reports the ones synthesis raises
 | `E_LOGIC_MULTIPLE_DRIVERS` | Two sensors or `logic` lines drive one signal. |
 | `E_LOGIC_CYCLE` | A signal depends on itself through the `logic` lines that define it ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | A `logic` expression takes a form the logic lowering has no cell for. |
-| `E_LOGIC_NESTING_TOO_DEEP` | A `logic` expression nests deeper than the logic lowering descends. |
+| `E_LOGIC_NESTING_TOO_DEEP` | `logic` lines lowered one inside another, from a line that reads a line written after it, nest deeper than the logic lowering descends ([Redstone §14.3](/spec/redstone/#143-the-logic-layer-is-a-dependency-dag)). An expression nested too deep within one `logic` line is `E_PARSE`. |
 | `W_LOGIC_UNUSED_SIGNAL` | A signal a `logic` line defines that nothing reads. |
 | `E_LOGIC_INVALID_SIGNAL` | A place that names a signal holds something other than `sig.` and one segment, on an actuator patch only under `cairn synth` ([Redstone §14.2](/spec/redstone/#142-signal-binding)). |
 | `E_LOGIC_MISPLACED_BINDING` | An actuator key inside its component's `[selector]`, under `cairn synth`, or on a member a `theme` selector made read it. |
@@ -1088,13 +1099,14 @@ entity, entity or `nbt=` compound it cannot write all name cells this way. A wri
 block entity or item frame outside the grid, which only an array built by hand reaches, names its
 position in the array's own coordinates instead.
 
-### Quoting an id
+### Quoting source text
 
-A finding that quotes a member's `id=`, a value that names one, or a string value of a selector
-writes each control, format and whitespace character other than a space in it as its escape, such
-as `\u{202e}` or `\u{a0}`. `id=` accepts a string literal, so an id may hold a character that prints
-as nothing or reorders the text around it, and the escape keeps the finding legible and on one
-line. A `place id=` holding such a character is refused besides, as "Sites and placements" says.
+A finding that quotes text the source wrote, such as a member's `id=`, the value of any other key, a
+selector or a version of `@intended_targets`, writes each control, format and whitespace character
+other than a space in it as its escape, such as `\u{202e}` or `\u{a0}`. A string literal holds any
+character but a line break, so a value may hold one that prints as nothing, reorders the text around
+it or drives the terminal, and the escape keeps the finding legible and on one line. A `place id=`
+holding such a character is refused besides, as "Sites and placements" says.
 
 ## 11.2 Machine-readable payload
 
@@ -1259,11 +1271,13 @@ Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)).
 `key` and `value` are the pair as the state carries it. `reason` is `unknown_property` when the
 block has no such property, and `valid` then lists the properties it has, or `value_outside` when it
 has the property but not the value, and `valid` lists the values the property takes; both are the
-pinned target's, in its table's order. `origin` is `literal` for a state literal, `argument` for a
-state a member's own `key=` wrote, such as a `note_block`'s `instrument=`, and `derived` for a state
-lowering wrote itself, which is a defect in Cairn or the pack rather than in the source.
-`suggestion` is the nearest of `valid` within the typo threshold, and `valid_at` lists the other
-versions of the edition whose tables take the pair, oldest first; each is absent when it is empty.
+pinned target's, in its table's order, except that a Bedrock property's values are in the order
+Java's table lists them, since the state map may split them over several blocks. `origin` is
+`literal` for a state literal, `argument` for a state a member's own `key=` wrote, such as a
+`note_block`'s `instrument=`, and `derived` for a state lowering wrote itself, which is a defect in
+Cairn or the pack rather than in the source. `suggestion` is the nearest of `valid` within the typo
+threshold, and `valid_at` lists the other versions of the edition whose tables take the pair, oldest
+first; each is absent when it is empty.
 
 `E_INCOMPATIBLE_MATERIAL` follows the same idea: `slot` is the `mat_slot=` name the member read and
 is absent when it carries no binding, and a dotted `token` (`roof.dark_wood`) means the pack's
