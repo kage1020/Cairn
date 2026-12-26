@@ -345,9 +345,14 @@ fn a_bedrock_id_is_answered_with_each_java_block_the_state_map_writes_as_it() {
             "minecraft:powered_repeater[delay=2,facing=east]",
             "`minecraft:repeater[delay=2,facing=east,powered=true]`",
         ),
-        // States no block takes leave every block the map writes as the ID.
+        // Bedrock's states narrow them too, and fix the Java states they are written from.
         (
             "minecraft:unlit_redstone_torch[torch_facing_direction=north]",
+            "`minecraft:redstone_wall_torch[facing=south,lit=false]`",
+        ),
+        // A state no block takes leaves every block the map writes as the ID.
+        (
+            "minecraft:unlit_redstone_torch[torch_facing_direction=up]",
             "`minecraft:redstone_torch[lit=false]`, `minecraft:redstone_wall_torch[lit=false]`",
         ),
         // A bare `water` is the source block, which Bedrock writes as `water`.
@@ -399,6 +404,152 @@ fn a_java_block_the_target_does_not_declare_is_no_answer() {
     slab.properties
         .insert("type".to_owned(), "double".to_owned());
     assert_eq!(java.view(Some("1.21.4")).mapped_spellings(&state), [slab]);
+}
+
+#[test]
+fn a_bedrock_literal_is_answered_with_the_java_blocks_it_picks_and_the_states_it_fixes() {
+    let java = builtin_pack(Edition::Java);
+    let view = java.view(Some("1.21.4"));
+    let answers = |id: &str, pairs: &[(&str, &str)]| -> Vec<String> {
+        view.mapped_spellings(&BlockState {
+            id: format!("minecraft:{id}"),
+            properties: pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        })
+        .iter()
+        .map(|block| format!("{}[{}]", block.id, block.properties_text()))
+        .collect()
+    };
+    for (id, pairs, expected) in [
+        (
+            "stonebrick",
+            &[("stone_brick_type", "mossy")][..],
+            &["minecraft:mossy_stone_bricks[]"][..],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("torch_facing_direction", "north")],
+            &["minecraft:redstone_wall_torch[facing=south,lit=false]"],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("torch_facing_direction", "south")],
+            &["minecraft:redstone_wall_torch[facing=north,lit=false]"],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("torch_facing_direction", "top")],
+            &["minecraft:redstone_torch[lit=false]"],
+        ),
+        (
+            "standing_sign",
+            &[("ground_sign_direction", "4")],
+            &["minecraft:oak_sign[rotation=4]"],
+        ),
+        (
+            "snow_layer",
+            &[("height", "3")],
+            &["minecraft:snow[layers=4]"],
+        ),
+        // A pair no Java block is written with is read past, and one of Java's stands beside
+        // Bedrock's.
+        (
+            "snow_layer",
+            &[("height", "3"), ("covered_bit", "true")],
+            &["minecraft:snow[layers=4]"],
+        ),
+        (
+            "coral_fan_hang3",
+            &[("coral_direction", "0"), ("dead_bit", "false")],
+            &["minecraft:horn_coral_wall_fan[facing=west]"],
+        ),
+        (
+            "coral_fan_hang3",
+            &[
+                ("coral_direction", "0"),
+                ("coral_hang_type_bit", "true"),
+                ("dead_bit", "false"),
+            ],
+            &["minecraft:horn_coral_wall_fan[facing=west]"],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("torch_facing_direction", "north"), ("lit", "false")],
+            &["minecraft:redstone_wall_torch[facing=south,lit=false]"],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("facing", "north"), ("torch_facing_direction", "north")],
+            &["minecraft:redstone_wall_torch[facing=north,lit=false]"],
+        ),
+    ] {
+        assert_eq!(answers(id, pairs), expected, "{id} {pairs:?}");
+    }
+}
+
+/// Every state of every block Java declares at `version`.
+fn java_states(version: &str) -> Vec<BlockState> {
+    let blocks = builtin_pack(Edition::Java).blocks();
+    let ids: BTreeSet<&str> = blocks.declared_ids().collect();
+    ids.into_iter()
+        .filter_map(|id| Some((id, blocks.states_of(version, id)?)))
+        .flat_map(|(id, table)| {
+            table
+                .properties()
+                .fold(vec![BlockState::bare(id)], |states, (key, values)| {
+                    states
+                        .iter()
+                        .flat_map(|state| {
+                            values.iter().map(move |value| {
+                                let mut state = state.clone();
+                                state.properties.insert(key.to_owned(), value.to_string());
+                                state
+                            })
+                        })
+                        .collect()
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn a_pair_some_java_state_is_written_with_is_answered_only_with_blocks_that_build_it() {
+    let maps = builtin_pack(Edition::Bedrock)
+        .states()
+        .expect("the Bedrock pack carries state maps");
+    let java = builtin_pack(Edition::Java).blocks();
+    let written_by = |state: &BlockState| -> BTreeSet<(String, String, String)> {
+        maps.versions()
+            .filter_map(|version| maps.at(version)?.resolve(state).ok())
+            .flat_map(|form| {
+                let id = form.id;
+                form.states
+                    .into_iter()
+                    .map(move |(key, value)| (id.clone(), key, value.to_string()))
+            })
+            .collect()
+    };
+    let written: BTreeSet<_> = java_states(latest(Edition::Java))
+        .iter()
+        .flat_map(written_by)
+        .filter(|(id, ..)| java.declared_by_some_version(id) == Some(false))
+        .collect();
+    assert!(!written.is_empty(), "no form is spelled as Bedrock's alone");
+    for pair in written {
+        let (id, key, value) = &pair;
+        let answers = maps.written_as(id, &IndexMap::from([(key.clone(), value.clone())]));
+        assert!(!answers.is_empty(), "{id}[{key}={value}] has no answer");
+        for block in answers {
+            assert!(
+                written_by(&block).contains(&pair),
+                "{id}[{key}={value}] is answered `{}[{}]`",
+                block.id,
+                block.properties_text(),
+            );
+        }
+    }
 }
 
 #[test]

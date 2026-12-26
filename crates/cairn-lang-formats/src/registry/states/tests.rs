@@ -1650,9 +1650,17 @@ fn a_bedrock_id_is_written_as_only_the_java_blocks_some_version_has_take_the_sta
             "minecraft:unlit_redstone_torch",
             &state_of(&[("torch_facing_direction", "north")]),
         ),
+        [block("minecraft:redstone_wall_torch", &[("lit", "false")])],
+    );
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("torch_facing_direction", "east")]),
+        ),
         [
             block("minecraft:redstone_torch", &[("lit", "false")]),
             block("minecraft:redstone_wall_torch", &[("lit", "false")]),
         ],
+        "no form of the id takes the value",
     );
 }

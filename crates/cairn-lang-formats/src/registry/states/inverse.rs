@@ -219,60 +219,128 @@ enum Nearest {
 /// Of `family`'s whole states whose Bedrock states are `states`, the one with the fewest
 /// properties off their default, with that count.
 fn closest(family: &Family, states: &[(String, StateValue)], water: bool) -> Nearest {
-    // A property the family holds only off its block's default, as an unlit torch's `lit`, is
-    // one of the values it holds.
-    let mut base: IndexMap<String, String> = family
-        .java
-        .iter()
-        .map(|(key, held)| {
-            let default = &family.defaults[key];
-            let value = if held.contains(default) {
-                default
-            } else {
-                &held[0]
-            };
-            (key.clone(), value.clone())
-        })
-        .collect();
+    let mut base = nearest_held(&family.java, &family.defaults);
     if let Some(held) = family.java.get(WATER_LAYER_STATE) {
         let wanted = if water { "true" } else { "false" };
         if held.iter().any(|value| value == wanted) {
             base.insert(WATER_LAYER_STATE.to_owned(), wanted.to_owned());
         }
     }
-    let read = read_keys(family);
-    let mut checks: Vec<Vec<Check<'_>>> = vec![Vec::new(); read.len()];
-    for (name, rule) in &family.states {
-        let Some(wanted) = states
-            .iter()
-            .find(|(state, _)| state == name)
-            .map(|(_, v)| v)
-        else {
-            return Nearest::NoState;
-        };
-        let first = match rule {
-            Rule::Lookup { reads, .. } => {
-                read.iter().position(|key| reads.iter().any(|r| r == key))
-            }
-            Rule::Constant(_) => None,
-        };
-        match first {
-            Some(first) => checks[first].push(Check { rule, wanted }),
-            None if rule.value(&base) == Some(wanted) => {}
-            None => return Nearest::NoState,
-        }
-    }
     if family.states.len() != states.len() {
         return Nearest::NoState;
     }
+    let mut all = Vec::with_capacity(states.len());
+    for (name, rule) in &family.states {
+        let Some((_, wanted)) = states.iter().find(|(state, _)| state == name) else {
+            return Nearest::NoState;
+        };
+        all.push(Check { rule, wanted });
+    }
+    nearest(&family.java, &family.defaults, base, &all)
+}
+
+/// How `family` reads the pairs of a line, each a Java property's or a Bedrock state's.
+#[derive(Debug)]
+pub(super) struct Reading {
+    /// How many of the pairs, read in order, a state of the family holds with those read before.
+    pub(super) taken: usize,
+    /// The Java properties those pairs fix.
+    pub(super) states: IndexMap<String, String>,
+}
+
+/// The [`Reading`] of `given` by `family`, a pair both could name read as the Java property's.
+pub(super) fn reading(family: &Family, given: &IndexMap<String, String>) -> Reading {
+    let mut held = family.java.clone();
+    let mut full = nearest_held(&held, &family.defaults);
+    let mut wanted: Vec<Check<'_>> = Vec::new();
+    let mut taken: Vec<&String> = Vec::new();
+    for (name, text) in given {
+        let mut narrowed = held.clone();
+        let mut checks = wanted.clone();
+        if held.get(name).is_some_and(|values| values.contains(text)) {
+            narrowed.insert(name.clone(), vec![text.clone()]);
+        } else if let Some(check) = check_of(family, name, text) {
+            checks.push(check);
+        } else {
+            continue;
+        }
+        let base = nearest_held(&narrowed, &family.defaults);
+        if let Nearest::Found(_, found) = nearest(&narrowed, &family.defaults, base, &checks) {
+            (held, wanted, full) = (narrowed, checks, found);
+            taken.push(name);
+        }
+    }
+    let is_fixed = |key: &String| {
+        taken.contains(&key)
+            || full[key] != family.defaults[key]
+            || held[key].iter().any(|value| {
+                let mut other = full.clone();
+                other.insert(key.clone(), value.clone());
+                wanted
+                    .iter()
+                    .any(|check| check.rule.value(&other) != Some(check.wanted))
+            })
+    };
+    Reading {
+        taken: taken.len(),
+        states: full
+            .iter()
+            .filter(|(key, _)| is_fixed(key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+    }
+}
+
+/// The Bedrock state `name` of `family` at the value `text` spells, or `None` when it writes none.
+fn check_of<'a>(family: &'a Family, name: &str, text: &str) -> Option<Check<'a>> {
+    let (_, rule) = family.states.iter().find(|(state, _)| state == name)?;
+    let wanted = rule.values().find(|value| value.is_spelled(text))?;
+    Some(Check { rule, wanted })
+}
+
+/// The whole state of the values `held` nearest `defaults`: a property held only off its default,
+/// as an unlit torch's `lit`, takes the first value held.
+fn nearest_held(held: &Held, defaults: &IndexMap<String, String>) -> IndexMap<String, String> {
+    held.iter()
+        .map(|(key, values)| {
+            let default = &defaults[key];
+            let value = if values.contains(default) {
+                default
+            } else {
+                &values[0]
+            };
+            (key.clone(), value.clone())
+        })
+        .collect()
+}
+
+/// Of the whole states of the values `held` that `wanted` holds of, the one with the fewest
+/// properties off `defaults`, with that count; a property no check of `wanted` reads is as in
+/// `base`.
+fn nearest(
+    held: &Held,
+    defaults: &IndexMap<String, String>,
+    base: IndexMap<String, String>,
+    wanted: &[Check<'_>],
+) -> Nearest {
+    let read = keys_read(held, |key| wanted.iter().any(|check| check.rule.reads(key)));
+    let mut checks: Vec<Vec<Check<'_>>> = vec![Vec::new(); read.len()];
+    for check in wanted {
+        match read.iter().position(|key| check.rule.reads(key)) {
+            Some(first) => checks[first].push(*check),
+            None if check.rule.value(&base) == Some(check.wanted) => {}
+            None => return Nearest::NoState,
+        }
+    }
     let combinations = read
         .iter()
-        .try_fold(1_usize, |n, key| n.checked_mul(family.java[*key].len()));
+        .try_fold(1_usize, |n, key| n.checked_mul(held[*key].len()));
     if combinations.is_none_or(|n| n > MOST_COMBINATIONS) {
         return Nearest::Unsearched;
     }
     let mut search = Search {
-        family,
+        held,
+        defaults,
         read: &read,
         checks: &checks,
         full: base,
@@ -284,10 +352,14 @@ fn closest(family: &Family, states: &[(String, StateValue)], water: bool) -> Nea
         .map_or(Nearest::NoState, |(off, full)| Nearest::Found(off, full))
 }
 
+/// The values each property of a Java block may take.
+type Held = IndexMap<String, Vec<String>>;
+
 /// A search for a family's whole state nearest its defaults whose Bedrock states are given; among
 /// as near, the first in a count whose first read property moves fastest.
 struct Search<'a> {
-    family: &'a Family,
+    held: &'a Held,
+    defaults: &'a IndexMap<String, String>,
     read: &'a [&'a str],
     /// Per read property, the lookups it is the first read of, checked once it is set.
     checks: &'a [Vec<Check<'a>>],
@@ -314,38 +386,33 @@ impl Search<'_> {
             return;
         };
         let key = self.read[at];
-        for value in &self.family.java[key] {
+        for value in &self.held[key] {
             self.full.insert(key.to_owned(), value.clone());
             let holds = self.checks[at]
                 .iter()
                 .all(|check| check.rule.value(&self.full) == Some(check.wanted));
             if holds {
-                let moved = usize::from(self.family.defaults.get(key) != Some(value));
+                let moved = usize::from(self.defaults.get(key) != Some(value));
                 self.set(at, off + moved);
             }
         }
     }
 }
 
-/// The properties some state of `family` reads, in its block's order.
-fn read_keys(family: &Family) -> Vec<&str> {
-    family
-        .java
-        .keys()
-        .filter(|key| {
-            family.states.iter().any(|(_, rule)| match rule {
-                Rule::Lookup { reads, .. } => reads.contains(key),
-                Rule::Constant(_) => false,
-            })
-        })
+/// The properties of `held` that `reads` holds of, in order.
+fn keys_read(held: &Held, reads: impl Fn(&str) -> bool) -> Vec<&str> {
+    held.keys()
         .map(String::as_str)
+        .filter(|key| reads(key))
         .collect()
 }
 
 /// The properties of `family` no state reads and that take their default in it, but the water
 /// layer's: a line leaving one out is written as `family` still.
 fn unread(family: &Family) -> Vec<String> {
-    let read = read_keys(family);
+    let read = keys_read(&family.java, |key| {
+        family.states.iter().any(|(_, rule)| rule.reads(key))
+    });
     family
         .java
         .iter()
