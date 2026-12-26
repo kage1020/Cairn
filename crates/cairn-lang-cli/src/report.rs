@@ -4,6 +4,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::{DiagnosticNote as Note, LineStarts};
+use cairn_lang_core::ids::shown_text;
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_core::{ParseError, Severity};
 use cairn_lang_formats::build::finding::{Finding, Found, render_findings};
 use cairn_lang_formats::build::gate::parse_failure;
@@ -33,6 +35,22 @@ impl InfoSink for Stderr<'_> {
     fn line(&mut self, line: &str) {
         errln!("{line}");
     }
+}
+
+/// `path` in a code span, as [`shown_path`] writes it and quoted by [`code_span`].
+pub(crate) fn path_span(path: &Path) -> String {
+    code_span(&shown_path(path))
+}
+
+/// `path` as a message writes it: as [`shown_text`], with each `\` doubled where it could read as
+/// the start of an escape.
+pub(crate) fn shown_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    // On Windows a `\` only separates folders, so a path with no escape in it reads as it is.
+    if cfg!(windows) && shown_text(&text) == text {
+        return text;
+    }
+    shown_text(&text.replace('\\', r"\\"))
 }
 
 /// Report one finding and its notes on stderr, gcc-style.

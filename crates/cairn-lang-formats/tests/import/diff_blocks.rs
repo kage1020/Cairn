@@ -1298,34 +1298,31 @@ fn a_floor_that_names_no_release_keeps_its_own_fix_ahead_of_the_note_naming_the_
 
 #[test]
 fn what_the_stamp_cannot_write_refuses_the_run_and_what_it_degrades_is_warned_of() {
-    // The target saves the line as a JSON string, so its quotes take it past 65,535 bytes.
-    let long = "a".repeat(usize::from(u16::MAX));
-    let sign = format!(
-        "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  walls mat_slot=wall \
-         height=3\n  sign at=inside.front offset=2 y=1 back=\"{long}\"\n{SPARE}"
+    let trade = format!(
+        "theme t:\n  slot wall -> @stone\n\nstruct s size=5x5\n  walls mat_slot=wall \
+         height=3\n  villager id=lib at=2,1,2 profession=librarian\n  trade villager=lib buy=emerald \
+         sell=enchanted_book enchant=mymod:glow\n{SPARE}"
     );
-    let run = diff_blocks(&sign, &java_structure(STONE));
+    let run = diff_blocks(&trade, &written(STONE, Edition::Bedrock, "1.21.60"));
     let Err(DiffBlocksRefusal::Backend(refusal)) = &run.outcome else {
         panic!(
-            "a sign the stamp cannot write refuses the run: {:?}",
+            "a trade the stamp cannot write refuses the run: {:?}",
             run.outcome
         );
     };
+    let lines = reported(refusal, &trade);
+    let [line] = lines.as_slice() else {
+        panic!("one line: {lines:?}");
+    };
+    let (refused, rest) = line.split_once("; it writes ").expect("the known ids");
+    let (_, fix) = rest.split_once(". Fix: ").expect("a fix");
     assert_eq!(
+        (refused, fix, found(&run, &trade), json(&run, &trade)),
         (
-            reported(refusal, &sign),
-            found(&run, &sign),
-            json(&run, &sign)
-        ),
-        (
-            vec![format!(
-                "error: checking `struct::s`: the sign at 2,1,3 has the line `{}…`, saved as \
-                 a JSON string with its quotes and escapes, which cannot be written as NBT: nbt: \
-                 the string takes 65537 bytes of Modified UTF-8, past the 65535 an NBT string \
-                 holds. Fix: shorten the sign's text",
-                "a".repeat(32)
-            )],
-            at(&[("W_UNUSED_DEF", 8, 1)]),
+            "error: checking `struct::s`: the `minecraft:villager` at 2,1,2 holds or trades an \
+             item enchanted with `mymod:glow`, which has no Bedrock number this writer knows",
+            "compile with `--edition java`, or write another enchantment",
+            at(&[("W_UNUSED_DEF", 9, 1)]),
             serde_json::json!({ "diagnostics": [] }),
         ),
     );

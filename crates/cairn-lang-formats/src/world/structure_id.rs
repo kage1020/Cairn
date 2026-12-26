@@ -4,6 +4,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_core::ids::shown_text;
 use thiserror::Error;
 
 use super::level_dat::WorldVersion;
@@ -110,7 +111,11 @@ pub enum StructureIdError {
         part: IdPart,
     },
     /// A character outside `a`-`z`, `0`-`9`, `_`, `-` and `.`, and `/` in a name.
-    #[error("the {part} `{value}` holds `{ch}`")]
+    #[error(
+        "the {part} `{}` holds `{}`",
+        shown_text(.value),
+        shown_text(.ch.encode_utf8(&mut [0; 4]))
+    )]
     Character {
         /// The part holding it.
         part: IdPart,
