@@ -17,7 +17,7 @@ use std::fmt;
 use indexmap::IndexMap;
 
 use crate::block_array::{BlockState, Dims, PaletteIndex, TargetRegistry};
-use crate::diagnostic::{Diagnostic, DiagnosticCode};
+use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData};
 use crate::edition::Edition;
 use crate::prose::and_list;
 
@@ -271,6 +271,9 @@ pub struct Stamp {
     /// The version its blocks are checked against, which `@requires` and `@intended_targets`
     /// name.
     pub mc_version: String,
+    /// Whether the file counts as saved at that version, whose game then rewrites nothing in it on
+    /// load.
+    pub saved_there: bool,
     /// Comment lines written at the top of the file, each without its `#`.
     pub comment: Vec<String>,
 }
@@ -339,6 +342,8 @@ pub enum TransliterateError {
     Refused {
         /// The stamped target, as `java 1.21.4`.
         target: String,
+        /// [`Stamp::saved_there`] of it.
+        saved_there: bool,
         /// The written source.
         source: String,
         /// The errors, with spans into [`Self::Refused::source`].
@@ -422,6 +427,7 @@ impl fmt::Display for TransliterateError {
             ),
             Self::Refused {
                 target,
+                saved_there,
                 source,
                 errors,
             } => {
@@ -440,7 +446,7 @@ impl fmt::Display for TransliterateError {
                         error.primary
                     )?;
                 }
-                refusal_fixes(f, target, errors)
+                refusal_fixes(f, target, *saved_there, errors)
             }
             Self::Unmatched {
                 unit,
@@ -481,23 +487,44 @@ impl fmt::Display for UnspellablePart {
     }
 }
 
-/// One `Fix:` line per kind of error among `errors` the stamped `target` raises.
-fn refusal_fixes(f: &mut fmt::Formatter<'_>, target: &str, errors: &[Diagnostic]) -> fmt::Result {
+/// One `Fix:` line per kind of error among `errors` the stamped `target` raises, with the resave
+/// there when the file was not `saved_there` and the game can rewrite what the errors refuse.
+fn refusal_fixes(
+    f: &mut fmt::Formatter<'_>,
+    target: &str,
+    saved_there: bool,
+    errors: &[Diagnostic],
+) -> fmt::Result {
+    let or_resave = |rewritable: bool, rewrites: &str| {
+        if saved_there || !rewritable {
+            String::new()
+        } else {
+            format!("open and save the file in {target}, which {rewrites}, or ")
+        }
+    };
     let raised = |codes: &[DiagnosticCode]| errors.iter().any(|error| codes.contains(&error.code));
     let blocks = [DiagnosticCode::UnknownId];
     let states = [DiagnosticCode::StateDomain, DiagnosticCode::StateUnmapped];
     if raised(&blocks) {
+        // The game renames no block outside its own namespace.
+        let vanilla = errors.iter().any(|error| {
+            matches!(&error.data, Some(DiagnosticData::UnknownId { id, .. })
+                if id.starts_with("minecraft:"))
+        });
         write!(
             f,
-            "\nFix: open and save the file in {target}, which renames a block an older release \
-             spelled otherwise, or replace each block no {target} declares"
+            "\nFix: {}replace each block {target} does not declare",
+            or_resave(
+                vanilla,
+                "renames a block an older release spelled otherwise"
+            )
         )?;
     }
     if raised(&states) {
         write!(
             f,
-            "\nFix: open and save the file in {target}, which rewrites a state an older release \
-             stored otherwise, or replace each state {target} does not build"
+            "\nFix: {}replace each state {target} does not build",
+            or_resave(true, "rewrites a state an older release stored otherwise")
         )?;
     }
     if errors

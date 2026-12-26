@@ -702,6 +702,7 @@ pub fn import_raw<R: Read>(
     let stamp = Stamp {
         edition: decoded.stamp.edition(),
         mc_version: decoded.stamp.mc_version().to_owned(),
+        saved_there: decoded.stamp.saved_there(),
         comment: decoded.header(),
     };
     let transliteration = transliterate(&decoded.units, &stamp, &decoded.registry())?;
@@ -724,7 +725,7 @@ fn java_stamp(data_version: i32) -> Result<ImportStamp, ImportError> {
         version: data_version,
         fit,
     };
-    Ok(ImportStamp::new(Edition::Java, version, Some(saved)))
+    Ok(ImportStamp::java(version, saved))
 }
 
 /// The Bedrock target `volume` is stamped with, and its grid there: of the shipped targets its
@@ -746,6 +747,10 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
         }
         None => (vec![pack.data_versions().latest.clone()], None),
     };
+    let uniform = volume
+        .palette()
+        .iter()
+        .all(|entry| entry.version == saved.map(|saved| saved.version));
     let held = held_ids(volume);
     let mut best: Option<((usize, usize), ImportStamp, grid::BedrockGrid)> = None;
     for version in versions {
@@ -755,7 +760,7 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
         let view = pack.view(Some(&version));
         let grid = grid::bedrock_grid(volume, &states, &view)
             .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
-        let stamp = ImportStamp::new(Edition::Bedrock, version.clone(), saved);
+        let stamp = ImportStamp::bedrock(version.clone(), saved, uniform);
         let undeclared = view
             .block_ids()
             .map_or(0, |ids| held.iter().filter(|id| !ids.contains(id)).count());

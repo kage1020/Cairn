@@ -33,15 +33,32 @@ pub struct ImportStamp {
     edition: Edition,
     mc_version: String,
     saved: Option<SavedVersion>,
+    saved_there: bool,
 }
 
 impl ImportStamp {
-    /// The stamp of `edition`'s shipped `mc_version` for a file saved at `saved`.
-    pub(super) fn new(edition: Edition, mc_version: String, saved: Option<SavedVersion>) -> Self {
+    /// The stamp of a Java file saved at `saved`, for the shipped `mc_version`.
+    pub(super) fn java(mc_version: String, saved: SavedVersion) -> Self {
         Self {
-            edition,
+            edition: Edition::Java,
+            mc_version,
+            saved: Some(saved),
+            saved_there: saved.fit == StampFit::Exact,
+        }
+    }
+
+    /// The stamp of a `.mcstructure` saved at `saved`, for the shipped `mc_version`, `uniform` when
+    /// every entry of its palette carries that version.
+    pub(super) fn bedrock(mc_version: String, saved: Option<SavedVersion>, uniform: bool) -> Self {
+        let saved_there = uniform
+            && saved.is_some_and(|saved| {
+                saved.fit == StampFit::Exact && BlockVersion(saved.version).release() == mc_version
+            });
+        Self {
+            edition: Edition::Bedrock,
             mc_version,
             saved,
+            saved_there,
         }
     }
 
@@ -62,6 +79,12 @@ impl ImportStamp {
     #[must_use]
     pub fn saved(&self) -> Option<SavedVersion> {
         self.saved
+    }
+
+    /// Whether the file counts as saved at [`Self::mc_version`], whose game then rewrites nothing in
+    /// it on load.
+    pub(super) fn saved_there(&self) -> bool {
+        self.saved_there
     }
 
     /// The saved version as a reader names it: `DataVersion 3955 (1.21.1)`, or
@@ -111,6 +134,14 @@ fn saved_label(edition: Edition, saved: Option<i32>) -> String {
 
 /// A packed Bedrock block-state version, printed `major.minor.patch.revision`.
 struct BlockVersion(i32);
+
+impl BlockVersion {
+    /// The release it is numbered after, the first to save it.
+    fn release(&self) -> String {
+        let [major, minor, patch, _] = self.0.to_be_bytes();
+        format!("{major}.{minor}.{patch}")
+    }
+}
 
 impl fmt::Display for BlockVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
