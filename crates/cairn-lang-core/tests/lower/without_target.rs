@@ -1332,7 +1332,8 @@ fn a_spawn_of_an_entity_one_edition_lacks_is_weighed_by_each_edition_apart() {
         absent: &no_bedrock_displays,
         ..DECLARED
     };
-    let facing = "`facing=` takes north, south, east, west";
+    let facing = "`facing=` takes one of north, south, east, west: north toward the `back` wall \
+                  and east toward the `right` one";
     let refused = [
         "Bedrock has no display entities",
         "the semantic layer is edition-neutral: write floating text as a `hologram` whose slot a \
@@ -1341,7 +1342,7 @@ fn a_spawn_of_an_entity_one_edition_lacks_is_weighed_by_each_edition_apart() {
         "or, since a `spawn` is the escape hatch, hold the line under `@edition java`, so that \
          only Java's build places it",
     ];
-    let unknown_facing = "unknown spawn `facing=sideways`";
+    let unknown_facing = "unknown spawn `facing=sideways` at a coordinate triple";
     let parity =
         "`minecraft:text_display` is an entity only Java has, so `bedrock` cannot build it";
     let java = findings_without_target(&ir, Some(Edition::Java), &tables);
@@ -1357,4 +1358,103 @@ fn a_spawn_of_an_entity_one_edition_lacks_is_weighed_by_each_edition_apart() {
     // Java's `E_INVALID_MEMBER` and Bedrock's `E_PARITY_UNSUPPORTED` fall on one line, so the
     // editions share no finding.
     assert_eq!(findings_without_target(&ir, None, &tables), []);
+}
+
+/// A struct with the hologram `line`, whose slot Java binds to a `text_display` and Bedrock to a
+/// `sign`.
+fn hologram_room(line: &str) -> String {
+    format!(
+        "theme t_java:\n  slot wall -> @stone\n  slot holo -> text_display billboard=center\n\n\
+         theme t_bedrock:\n  slot wall -> @stone\n  slot holo -> sign glowing=true\n\n\
+         struct room size=7x7\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  {line}\n"
+    )
+}
+
+#[test]
+fn a_hologram_misplaced_alike_as_either_form_is_reported_once() {
+    for (keys, primary) in [
+        (
+            "at=9,1,9",
+            "hologram `at=9,1,9` lies outside the struct's `size=7x7` footprint",
+        ),
+        (
+            "at=1,9,1",
+            "hologram `at=1,9,1` does not fit in the struct (dims.y=5)",
+        ),
+        (
+            "at=3,1,2 offset=1",
+            "hologram `offset=` beside a coordinate triple, which names the cell whole",
+        ),
+        (
+            "at=inside.back offset=30",
+            "hologram `offset=30` runs past the back wall (length 7)",
+        ),
+        (
+            "y=1",
+            "hologram has no `at=`, so nothing says where it stands",
+        ),
+        (
+            "at=3,1,2 facing=in",
+            "unknown hologram `facing=in` at a coordinate triple",
+        ),
+    ] {
+        let line = format!("hologram {keys} text=\"Yo\" mat_slot=holo");
+        let source = hologram_room(&line);
+        let found = without_target(&source, None);
+        assert_eq!(
+            worded(&source, &found)
+                .iter()
+                .map(|(code, at, primary, _)| (*code, *at, *primary))
+                .collect::<Vec<_>>(),
+            [("E_INVALID_MEMBER", line.as_str(), primary)],
+        );
+        for edition in [Edition::Java, Edition::Bedrock] {
+            assert_eq!(without_target(&source, Some(edition)), found, "{edition:?}");
+        }
+    }
+}
+
+#[test]
+fn a_hologram_finding_whose_rule_is_its_form_s_says_which_form_it_is_built_as() {
+    let line = "hologram at=inside.back offset=3 y=1 text=\"Yo\" mat_slot=holo facing=east";
+    let source = hologram_room(line);
+    assert_eq!(
+        worded(&source, &without_target(&source, None)),
+        [
+            (
+                "E_INVALID_MEMBER",
+                line,
+                "hologram `facing=east` by a wall: it stands by the wall and faces away from it, \
+                 so `facing=` has nothing to choose",
+                vec![
+                    "drop `facing=`, or place it at a coordinate triple, which takes one",
+                    "the hologram is built as a `text_display`, the member form its slot binds",
+                ],
+            ),
+            (
+                "E_INVALID_MEMBER",
+                line,
+                "hologram `facing=east` by a wall: the sign hangs on the wall's face, so \
+                 `facing=` has nothing to choose",
+                vec![
+                    "drop `facing=`; the sign faces away from the wall it hangs on",
+                    "the hologram is built as a `sign`, the member form its slot binds",
+                ],
+            ),
+        ],
+    );
+    let line = "hologram at=3,1,2 text=[\"a\", \"b\", \"c\", \"d\", \"e\"] mat_slot=holo";
+    let source = hologram_room(line);
+    assert_eq!(
+        worded(&source, &without_target(&source, Some(Edition::Bedrock))),
+        [(
+            "E_INVALID_MEMBER",
+            line,
+            "hologram `text=` writes 5 lines, more than a face of a sign holds",
+            vec![
+                "a face holds at most four lines; write `text=` as a list of up to four strings",
+                "the hologram is built as a `sign`, the member form its slot binds",
+            ],
+        )],
+    );
 }

@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::address::{AddressSegment, MemberAddress};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::logic_library::{LogicPrimitive, StageCount};
 
 /// A language version string captured verbatim from `@cairn`, its shape unchecked.
@@ -786,11 +787,12 @@ impl Value {
         }
     }
 
-    /// Kind and surface form as a noun phrase: `` identifier `a` `` or `a list`.
+    /// Kind and surface form as a noun phrase, `` identifier `a` `` or `a list`, each character of
+    /// it that would not read as itself escaped.
     #[must_use]
     pub fn describe(&self) -> String {
         match self.surface_form() {
-            Some(text) => format!("{} `{text}`", self.kind_name()),
+            Some(text) => format!("{} `{}`", self.kind_name(), shown_text(&text)),
             None => format!("a {}", self.kind_name()),
         }
     }

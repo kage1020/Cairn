@@ -12,22 +12,23 @@ use cairn_lang_formats::build::run_level::floor_refusal_message;
 use cairn_lang_formats::data_version::{ResolvedTarget, resolve_target};
 use cairn_lang_formats::file_identity::Reach;
 use cairn_lang_formats::lock_path::{
-    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_name_fix,
+    LockObstacle, LockPathRefusal, default_lock_path, lock_dir, lock_directory_fix, lock_name_fix,
     lock_path_refusal,
 };
 use cairn_lang_formats::write_path::WritePath;
 
 use crate::artifacts::{
     Backend, PrepareRefusal, check_lock_path_is_free, check_scratch_is_free,
-    check_source_is_left_alone, prepare_artifacts, prepare_out_dir, report_unidentified,
-    write_artifacts_and_lock,
+    check_source_is_left_alone, leave_out, prepare_artifacts, prepare_out_dir,
+    report_unidentified_output, write_artifacts_and_lock,
 };
 use crate::cli::StructureFormat;
-use crate::folders::{nearest_entry, remove_folders};
+use crate::folders::remove_folders;
 use crate::lockfile::{report_previous_target, sensitive_members};
 use crate::name_case::NameCase;
 use crate::pipeline::load_and_lower;
 use crate::report::{path_span, report_diagnostics, report_run_level};
+use crate::staging::Kind;
 
 pub(crate) fn run_compile(
     file: &Path,
@@ -53,12 +54,7 @@ pub(crate) fn run_compile(
                 return ExitCode::from(2);
             }
             Err(unidentified) => {
-                report_unidentified(
-                    &format!("lockfile `{}`", lock.display()),
-                    file,
-                    &unidentified,
-                    ", or give `--lock` a `.lock` path elsewhere",
-                );
+                report_unidentified_output(Kind::Lockfile, lock, file, &unidentified);
                 return ExitCode::from(1);
             }
         }
@@ -110,12 +106,22 @@ pub(crate) fn run_compile(
     code
 }
 
-/// Say that the lockfile `lock` of `file` would go in a directory that does not exist, which the
-/// compile does not make, or in or under an entry that is not a directory.
-fn report_unusable_lock_dir(file: &Path, lock: &Path) {
+/// Say why no lockfile of `file` can be written at `lock`, which `--lock` names when `flagged`,
+/// and return the failure, unless only a scratch path is in the way.
+fn check_lock_can_be_written(file: &Path, lock: &Path, flagged: bool) -> Result<(), ExitCode> {
     let (shown, dir) = (lock.display(), lock_dir(lock));
-    let fix = match nearest_entry(dir) {
-        Some(entry) if !entry.is_dir() => {
+    let fix = match LockObstacle::at(lock) {
+        // Reported with the artifacts' own scratch paths.
+        None | Some(LockObstacle::Scratch(_)) => return Ok(()),
+        Some(LockObstacle::NotAFile(why)) => {
+            errln!("error: lockfile `{shown}` {why}");
+            if flagged {
+                lock_directory_fix(file, lock)
+            } else {
+                format!("move `{shown}` aside, or give `--lock` a `.lock` path elsewhere")
+            }
+        }
+        Some(LockObstacle::NotADir(entry)) => {
             if entry == dir {
                 errln!(
                     "error: lockfile `{shown}` would be written in `{}`, which is not a directory",
@@ -131,7 +137,7 @@ fn report_unusable_lock_dir(file: &Path, lock: &Path) {
             }
             "give `--lock` a path in a directory".to_owned()
         }
-        _ => {
+        Some(LockObstacle::MissingDir) => {
             errln!(
                 "error: lockfile `{shown}` would be written in `{}`, which does not exist",
                 dir.display(),
@@ -143,7 +149,13 @@ fn report_unusable_lock_dir(file: &Path, lock: &Path) {
             )
         }
     };
-    errln!("  note: {fix}{}", leave_out(file));
+    let leave_out = if flagged {
+        leave_out(file)
+    } else {
+        String::new()
+    };
+    errln!("  note: {fix}{leave_out}");
+    Err(ExitCode::from(1))
 }
 
 /// Say why `--lock lock` cannot be the lockfile of `file`, and which paths it can be.
@@ -177,17 +189,6 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
     errln!("  note: {fix}{}", leave_out(file));
 }
 
-/// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
-fn leave_out(file: &Path) -> String {
-    match default_lock_refusal(file) {
-        Ok(None) => format!(
-            ", or leave it out to write {}",
-            path_span(&default_lock_path(file))
-        ),
-        Ok(Some(_)) | Err(_) => String::new(),
-    }
-}
-
 /// Check every structure, then write them all and the lockfile of `file`.
 fn check_and_write(
     file: &Path,
@@ -213,15 +214,16 @@ fn check_and_write(
     if let Err(code) = check_source_is_left_alone(file, &prepared, lock_path) {
         return code;
     }
+    // Compared as spelled: a `Path` drops the separator at the end of `hut.crn.lock/`.
+    let flagged = lock_path.as_os_str() != default_lock_path(file).as_os_str();
+    if let Err(code) = check_lock_can_be_written(file, lock_path, flagged) {
+        return code;
+    }
     if let Err(code) = check_lock_path_is_free(&prepared, lock_path, case) {
         return code;
     }
     if let Err(code) = check_scratch_is_free(&prepared, lock_path) {
         return code;
-    }
-    if !lock_dir(lock_path).is_dir() {
-        report_unusable_lock_dir(file, lock_path);
-        return ExitCode::from(1);
     }
     // Before the lockfile is replaced: it is the only record of what was verified before.
     report_previous_target(

@@ -217,3 +217,24 @@ fn an_artifact_the_file_system_cannot_answer_for_is_refused() {
         &["src", "out"],
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_artifact_whose_path_is_too_long_is_to_be_named_or_placed_so_that_it_fits() {
+    /// The most bytes Linux takes in a path.
+    const PATH_BYTES: usize = 4095;
+    let dir = sources_in("src", &["hut.crn"]);
+    // `<out>/hut.nbt` fits, and its `.tmp` scratch path does not.
+    let out = format!("{}/", "d".repeat(199)).repeat(PATH_BYTES / 200 + 1);
+    let out = &out[..PATH_BYTES - "/hut.nbt".len()];
+    let error = fs::metadata(format!("{out}/hut.nbt.tmp")).expect_err("the path is too long");
+
+    let stderr = format!(
+        "error: artifact `{out}/hut.nbt` cannot be written: the file system does not take \
+         `{out}/hut.nbt.tmp`: {error}\n  note: shorten the name of the struct, site or place it \
+         holds, or compile with `--out` naming a directory it fits in, such as one with a shorter \
+         path or on another file system\n"
+    );
+    let flags = ["--out", out];
+    assert_compile_refused(dir.path(), "src/hut.crn", &flags, 1, &stderr, &["src", "."]);
+}
