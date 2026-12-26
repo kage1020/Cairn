@@ -30,7 +30,6 @@ use crate::schem::{SchemReadError, read_schem};
 use crate::unspelled::{builds_by_id_alone, cells_word, no_spelling_loss};
 use crate::volume::StoredBlockEntity;
 
-pub(crate) use stamp::stamps_of_a_file_written_at;
 pub use stamp::{ImportStamp, SavedVersion, StampFit, UnshippedVersion};
 
 /// A structure file format an import reads.
