@@ -2,6 +2,8 @@
 //! compiles for (`spec/ecosystem-interop` "Reverse direction: the compiler transliterates, an LLM
 //! lifts").
 
+use std::ffi::OsStr;
+use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,7 +12,7 @@ use cairn_lang_core::check::LineStarts;
 use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
 use cairn_lang_formats::lock_path::{default_lock_path, default_lock_refusal, shorter_lock_path};
-use cairn_lang_formats::write_path::WritePath;
+use cairn_lang_formats::write_path::{NotAFile, WritePath};
 
 use crate::folders::{make_folders, remove_folders};
 use crate::report::report_diagnostics;
@@ -31,6 +33,10 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     };
     if let Err(code) = check_file_is_left_alone(file, flag, &out) {
         return code;
+    }
+    if let Some(why) = NotAFile::at(&out) {
+        report_not_a_file(file, flag, &out, why);
+        return ExitCode::from(1);
     }
     let blocked = blocked_scratch(Kind::Source, &out);
     if !blocked.is_empty() {
@@ -129,6 +135,46 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
     };
     errln!("  note: {fix}{leave_out}");
     Err(ExitCode::from(2))
+}
+
+/// Say why no source can be written at `out`, which `--out` names when `flag` is given, and which
+/// path to give instead.
+fn report_not_a_file(file: &Path, flag: Option<&Path>, out: &Path, why: NotAFile) {
+    let shown = out.display();
+    errln!("error: source `{shown}` {why}");
+    let fix = if flag.is_none() {
+        format!("move `{shown}` aside, or give `--out` a `.crn` path elsewhere")
+    } else {
+        let such = source_path_in_place_of(file, out, why).map_or_else(String::new, |path| {
+            format!(", such as `{}`", path.display())
+        });
+        format!("give `--out` a `.crn` path{such}")
+    };
+    errln!("  note: {fix}");
+}
+
+/// The `.crn` path to give an import of `file` in place of `out`, which is no file's for `why`: the
+/// file a separator follows or one inside a directory, or `None` when neither can be written.
+fn source_path_in_place_of(file: &Path, out: &Path, why: NotAFile) -> Option<PathBuf> {
+    let entry = out.components().as_path();
+    match why {
+        NotAFile::Unnamed => return None,
+        NotAFile::TrailingSeparator if entry.extension() == Some(OsStr::new("crn")) => {
+            return leaves_file_alone(file, entry).then(|| entry.to_path_buf());
+        }
+        NotAFile::TrailingSeparator if fs::symlink_metadata(entry).is_ok() => return None,
+        NotAFile::Directory | NotAFile::TrailingSeparator => {}
+    }
+    default_out(file).file_name().map(|name| out.join(name))
+}
+
+/// Whether no path a source at `out` is written through reaches `file`.
+fn leaves_file_alone(file: &Path, out: &Path) -> bool {
+    match NamedFile::at(file) {
+        Ok(Some(structure)) => matches!(WritePath::reaching(&structure, out), Ok(None)),
+        Ok(None) => true,
+        Err(_) => false,
+    }
 }
 
 /// Say that the file system cannot tell `unidentified`'s path, one the source at `out` is written

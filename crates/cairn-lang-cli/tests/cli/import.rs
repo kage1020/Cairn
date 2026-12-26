@@ -586,3 +586,88 @@ fn an_out_whose_name_is_too_long_is_to_be_given_a_shorter_one() {
         ),
     );
 }
+
+#[test]
+fn an_out_that_is_no_files_is_refused_naming_a_file_to_write() {
+    let (_tmp, artifact) = built("cottage.crn", "java", "1.21.4", "cottage.nbt");
+    let dir = artifact.parent().expect("a directory");
+    let folder = dir.join("raw");
+    fs::create_dir(&folder).expect("make directory");
+    let file = dir.join("kept.crn");
+    fs::write(&file, "mine").expect("write file");
+    let notes = dir.join("notes.md");
+    fs::write(&notes, "mine").expect("write file");
+    let linked = dir.join("linked.crn");
+    fs::hard_link(&artifact, &linked).expect("link the artifact");
+    let separated = |path: &Path| path.join("");
+
+    for (out, why, such) in [
+        (
+            folder.clone(),
+            "is a directory",
+            Some(folder.join("cottage.raw.crn")),
+        ),
+        (
+            separated(&dir.join("missing")),
+            "ends in a separator as a directory's path does",
+            Some(dir.join("missing").join("cottage.raw.crn")),
+        ),
+        (
+            separated(&file),
+            "ends in a separator as a directory's path does",
+            Some(file.clone()),
+        ),
+        (
+            separated(&dir.join("new.crn")),
+            "ends in a separator as a directory's path does",
+            Some(dir.join("new.crn")),
+        ),
+        (
+            separated(&notes),
+            "ends in a separator as a directory's path does",
+            None,
+        ),
+        (
+            separated(&artifact),
+            "ends in a separator as a directory's path does",
+            None,
+        ),
+        (
+            separated(&linked),
+            "ends in a separator as a directory's path does",
+            None,
+        ),
+        (
+            dir.join("missing").join("absent").join(".."),
+            "names no file",
+            None,
+        ),
+    ] {
+        let such = such.map_or_else(String::new, |path| {
+            format!(", such as `{}`", path.display())
+        });
+        assert_import_refused(
+            &artifact,
+            &[Path::new("--out"), &out],
+            1,
+            &format!(
+                "error: source `{}` {why}\n  note: give `--out` a `.crn` path{such}\n",
+                out.display(),
+            ),
+        );
+    }
+    assert_eq!(fs::read_to_string(&file).expect("read file"), "mine");
+
+    let default = artifact.with_file_name("cottage.raw.crn");
+    fs::create_dir(&default).expect("make directory");
+    assert_import_refused(
+        &artifact,
+        &[],
+        1,
+        &format!(
+            "error: source `{0}` is a directory\n  note: move `{0}` aside, or give `--out` a \
+             `.crn` path elsewhere\n",
+            default.display(),
+        ),
+    );
+}

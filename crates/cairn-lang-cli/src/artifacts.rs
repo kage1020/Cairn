@@ -13,7 +13,7 @@ use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
 use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
 use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
-use cairn_lang_formats::lock_path::{default_lock_path, default_lock_refusal};
+use cairn_lang_formats::lock_path::{default_lock_is_writable, default_lock_path};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
 use cairn_lang_formats::target::PreparedStructure;
 use cairn_lang_formats::write_path::{self, WritePath};
@@ -530,12 +530,13 @@ fn takable(kind: staging::Kind) -> &'static str {
 
 /// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
 pub(crate) fn leave_out(file: &Path) -> String {
-    match default_lock_refusal(file) {
-        Ok(None) => format!(
+    if default_lock_is_writable(file) {
+        format!(
             ", or leave it out to write `{}`",
             default_lock_path(file).display()
-        ),
-        Ok(Some(_)) | Err(_) => String::new(),
+        )
+    } else {
+        String::new()
     }
 }
 

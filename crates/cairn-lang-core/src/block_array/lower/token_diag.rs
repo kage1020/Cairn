@@ -30,7 +30,8 @@ pub(super) enum MemberFallback {
     /// [`fill_window`]: super::window::fill_window
     WallStays,
     /// A `roof`, an eave `stair`, a `beam`, a `column`, an `arch`, a `door`, a `pressure_plate`, a
-    /// `button`, a `chest`, a `trapdoor`, a `sign` or a `bed`: built from its default block.
+    /// `button`, a `chest`, a `trapdoor`, a `sign`, a `hologram` built as a `sign`, or a `bed`:
+    /// built from its default block.
     DefaultBlock,
     /// A `block_display`: it shows no block, so none is placed.
     Unplaced,
@@ -57,6 +58,7 @@ impl MemberFallback {
             | MemberRole::Chest
             | MemberRole::Trapdoor
             | MemberRole::Sign
+            | MemberRole::Hologram
             | MemberRole::Bed => Self::DefaultBlock,
             MemberRole::BlockDisplay => Self::Unplaced,
             MemberRole::Level
@@ -84,7 +86,6 @@ impl MemberFallback {
             | MemberRole::Trade
             | MemberRole::TextDisplay
             | MemberRole::ItemDisplay
-            | MemberRole::Hologram
             | MemberRole::Spawn
             | MemberRole::Other(_) => {
                 unreachable!(

@@ -221,6 +221,12 @@ jobs:
             mv "$file.tmp" "$file"
           done
 
+          for file in README.md README.ja.md; do
+            grep -q 'written by Cairn [0-9]' "$file" \
+              || { echo "$file has no \`written by Cairn <version>\` line — the sample changed shape" >&2; exit 1; }
+            sed -i -E "s/(written by Cairn )[0-9]+(\.[0-9]+)+/\1$version/" "$file"
+          done
+
           # spec/index "Two version axes": the specification carries its release's minor.
           minor="${version%.*}"
           for spec in \

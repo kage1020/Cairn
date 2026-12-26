@@ -120,10 +120,12 @@ fn sample() -> Lockfile {
     }
 }
 
-/// The seven identifier positions, in the order the probe checks them.
-const POSITIONS: [&str; 7] = [
+/// The nine identifier positions, in the order the probe checks them.
+const POSITIONS: [&str; 9] = [
     "placements.0.site",
     "placements.0.id",
+    "placements.0.def",
+    "placements.0.theme",
     "walkways.0.site",
     "walkways.0.from.place",
     "walkways.0.from.port",

@@ -149,15 +149,16 @@ The first step is built. `cairn import FILE --mode raw` reads a `.nbt`, `.litema
 `.mcstructure` file and writes `<stem>.raw.crn` beside it, or the path `--out` names, replacing a
 file already there. The extension, in any case, names the format, and the format the edition:
 `.mcstructure` is Bedrock's and the other three are Java's. An extension that names none of them is
-a usage error, exit 2, as are a file that is not there and an `--out` that would write over the
-file itself: one that reaches it, or whose `.tmp` or `.bak` scratch path the source is written
-through does, by any spelling or link, counted as the paths that reach a compile's source are
-([Versioning and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)).
-`<stem>.raw.crn` is refused the same way when a link makes one of its paths the file, and a path the
-file system cannot answer for refuses the import with exit 1. An entry already at either scratch
-path refuses the import as it refuses a compile, here with exit 1 before the file to import is
-read.
-`raw` is the one mode, since L1 is the compiler's ceiling
+a usage error, exit 2, as are a file that is not there and an `--out` that would write over the file
+itself: one that reaches it, or whose `.tmp` or `.bak` scratch path the source is written through
+does, by any spelling or link, counted as the paths that reach a compile's source are ([Versioning
+and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). `<stem>.raw.crn` is
+refused the same way when a link makes one of its paths the file, and a path the file system cannot
+answer for refuses the import with exit 1. An entry already at either scratch path refuses the
+import as it refuses a compile, here with exit 1 before the file to import is read. So does a path
+that is a directory, ends in a separator or names no file. The note gives a `.crn` path inside the
+directory, or the path without its separator when that ends in `.crn` and is not the file to import,
+and names no path where any other file is. `raw` is the one mode, since L1 is the compiler's ceiling
 ([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
 
 The four readers read blocks and block entities alike wherever their formats agree. Each Java
@@ -224,7 +225,8 @@ error[E_DECOMPILE_DIFF]: block IoU = 0.982 < threshold 0.985
 ```
 
 A lift converges at block IoU ≥ 0.985, `state_accuracy` ≥ 0.995, and residual raw ≤ 5%. An exact
-match is not required, and the residue stays explicit as `raw_fill id=residual_* origin=imported`.
+match is not required, and what the lift leaves raw stays explicit as raw members marked
+`origin=imported` ([§12.3.1](#1231-what-an-import-writes)).
 
 ### 12.2.1 Diffing a lift
 
@@ -655,12 +657,13 @@ Other rules:
   hand-written raw member does. A lift keeps the mark on what it leaves raw, so the residue stays
   explicit.
 - Litematica's regions are kept as provenance rather than flattened. Each that holds a block other
-  than `minecraft:air` is a struct of its own, named after the region, with its name and its minimum
-  corner in the schematic in a comment above it. A region does not read back as a `site` placement:
-  a `place` row sets a body beside another, not at a corner a schematic gives it ([Components,
-  Editing, and Multi-building §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and
-  two regions may overlap. `cairn diff-blocks` lays them at those corners to compare them with a
-  lift that builds one body ([§12.2.1](#1221-diffing-a-lift)).
+  than `minecraft:air` and `minecraft:structure_void` is a struct of its own, named after the
+  region, with its name and its minimum corner in the schematic in a comment above it. A region does
+  not read back as a `site` placement: a `place` row sets a body beside another, not at a corner a
+  schematic gives it ([Components, Editing, and Multi-building
+  §9.3.2](/spec/components-editing-sites/#932-origin-selectors)), and two regions may overlap.
+  `cairn diff-blocks` lays them at those corners to compare them with a lift that builds one body
+  ([§12.2.1](#1221-diffing-a-lift)).
 - For entity-bearing schematics, do not mark success on block IoU alone. Keep a separate entity
   metric and extract only first-class entities ([Entities](/spec/entities/)).
 - Huge schematics, wider or deeper than 48 blocks or whole villages, do not fit in an LLM's context

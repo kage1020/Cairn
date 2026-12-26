@@ -20,11 +20,12 @@ use crate::build::gate::{build_diagnostics, parse_failure};
 use crate::build::run_level::RunLevelMessage;
 use crate::file_identity::{Reach, Unidentified};
 use crate::lock_path::{
-    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_path_refusal,
+    LockObstacle, LockPathRefusal, default_lock_is_writable, default_lock_path,
+    default_lock_refusal, lock_dir, lock_path_for_directory, lock_path_refusal,
     suggested_lock_path,
 };
 use crate::registry::builtin_pack;
-use crate::write_path::{Reached, WritePath};
+use crate::write_path::{OccupiedScratch, Reached, WritePath};
 
 pub use requested::{EditionsRefused, RequestedEditions, requested_editions};
 
@@ -257,6 +258,11 @@ enum LockWriter {
     DefaultRefused(WritePath),
     /// None: `cairn compile` refuses the path `--lock` names.
     FlagRefused(LockPathRefusal),
+    /// None: this stands in the way of a lock at the path, which `--lock` names when `flagged`.
+    Obstructed {
+        flagged: bool,
+        obstacle: LockObstacle,
+    },
     /// None: `cairn compile` cannot tell a path the lock is written through from the source.
     Unidentified(Unidentified),
 }
@@ -273,9 +279,16 @@ impl LockWriter {
         };
         match (refused, lock) {
             (Ok(Some(refused)), _) => refused,
-            (Ok(None), None) => Self::Plain,
-            (Ok(None), Some(_)) => Self::Flagged,
             (Err(unidentified), _) => Self::Unidentified(unidentified),
+            (Ok(None), _) => {
+                let flagged = lock.is_some();
+                let at = lock.map_or_else(|| default_lock_path(source), Path::to_path_buf);
+                match (LockObstacle::at(&at), flagged) {
+                    (Some(obstacle), _) => Self::Obstructed { flagged, obstacle },
+                    (None, false) => Self::Plain,
+                    (None, true) => Self::Flagged,
+                }
+            }
         }
     }
 }
@@ -295,6 +308,7 @@ fn verified_target_notes(
         LockWriter::Flagged => Some(format!("`cairn compile --lock {path}`")),
         LockWriter::DefaultRefused(_)
         | LockWriter::FlagRefused(_)
+        | LockWriter::Obstructed { .. }
         | LockWriter::Unidentified(_) => None,
     };
     let next = |does: &str| {
@@ -304,15 +318,9 @@ fn verified_target_notes(
     };
     let mut notes = match reading {
         LockReading::Missing => {
-            let dir = lock_dir(lock);
-            let remedy = match &compile {
-                None => String::new(),
-                Some(compile) if dir.is_dir() => format!("; {compile} writes one"),
-                Some(compile) => format!(
-                    "; {} is not a directory, so {compile} cannot write one there",
-                    dir.display()
-                ),
-            };
+            let remedy = compile
+                .as_ref()
+                .map_or_else(String::new, |compile| format!("; {compile} writes one"));
             vec![format!(
                 "note: no lockfile at {path}, so no target is verified{remedy}"
             )]
@@ -359,13 +367,13 @@ fn verified_target_notes(
             "note: {path}: the lockfile could not be read ({error})"
         )],
     };
-    notes.extend(refused_lock_note(file, lock, writer));
+    notes.extend(refused_lock_notes(file, lock, writer));
     notes
 }
 
-/// The note saying why `cairn compile` writes no lock of `file` at `lock`, and what to pass
-/// instead, or `None` when it writes one there.
-fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<String> {
+/// The notes saying why `cairn compile` writes no lock of `file` at `lock`, each with the fix, or
+/// none when it writes one there.
+fn refused_lock_notes(file: &Path, lock: &Path, writer: &LockWriter) -> Vec<String> {
     let (shown, source) = (lock.display(), file.display());
     let names = |path: WritePath| match path {
         WritePath::Final => format!("which names {source}, the source"),
@@ -375,38 +383,35 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
         ),
     };
     let linked = "a link makes them one file, so give `--lock` a `.lock` path elsewhere";
-    let leave_out = match default_lock_refusal(file) {
-        Ok(None) => format!(
-            ", or leave it out to read {}",
-            default_lock_path(file).display()
-        ),
-        Ok(Some(_)) | Err(_) => String::new(),
-    };
     let (why, fix) = match writer {
-        LockWriter::Plain | LockWriter::Flagged => return None,
+        LockWriter::Plain | LockWriter::Flagged => return Vec::new(),
+        LockWriter::Obstructed { flagged, obstacle } => {
+            return obstructed_lock_notes(file, lock, *flagged, obstacle);
+        }
         LockWriter::Unidentified(unidentified) if unidentified.is_untakable() => {
-            return Some(format!(
+            return vec![format!(
                 "note: `cairn compile` refuses to write {shown}, since the file system does not \
-                 take {} ({}); give `--lock` a `.lock` path it takes, such as a shorter \
-                 one{leave_out}",
+                 take {} ({}); give `--lock` a `.lock` path it takes, such as a shorter one{}",
                 unidentified.path.display(),
                 unidentified.error,
-            ));
+                leave_out(file),
+            )];
         }
         LockWriter::Unidentified(Unidentified { path, error }) => {
-            return Some(format!(
+            return vec![format!(
                 "note: `cairn compile` refuses to write {shown}, since it cannot tell {} from \
                  {source}, the source ({error}); check that {} can be read, or give `--lock` a \
-                 `.lock` path elsewhere{leave_out}",
+                 `.lock` path elsewhere{}",
                 path.display(),
                 path.display(),
-            ));
+                leave_out(file),
+            )];
         }
         LockWriter::DefaultRefused(path) => {
-            return Some(format!(
+            return vec![format!(
                 "note: `cairn compile` refuses to write {shown}, {}; {linked}",
                 names(*path),
-            ));
+            )];
         }
         LockWriter::FlagRefused(LockPathRefusal::Source(Reached { path, by })) => (
             names(*path),
@@ -423,9 +428,94 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
             ),
         ),
     };
-    Some(format!(
-        "note: `cairn compile` refuses `--lock {shown}`, {why}; {fix}{leave_out}"
-    ))
+    vec![format!(
+        "note: `cairn compile` refuses `--lock {shown}`, {why}; {fix}{}",
+        leave_out(file),
+    )]
+}
+
+/// The notes saying that `obstacle` keeps `cairn compile` from writing a lock of `file` at `lock`,
+/// one for each scratch path in the way.
+fn obstructed_lock_notes(
+    file: &Path,
+    lock: &Path,
+    flagged: bool,
+    obstacle: &LockObstacle,
+) -> Vec<String> {
+    let shown = lock.display();
+    let dir = lock_dir(lock).display();
+    let reasons = match obstacle {
+        LockObstacle::NotAFile(why) => vec![(
+            format!("which {why}"),
+            if flagged {
+                let such = lock_path_for_directory(file, lock)
+                    .map_or_else(String::new, |path| format!(", such as {}", path.display()));
+                format!("give `--lock` a `.lock` path{such}")
+            } else {
+                format!("move {shown} aside, or give `--lock` a `.lock` path elsewhere")
+            },
+        )],
+        LockObstacle::MissingDir => vec![(
+            format!("whose directory {dir} does not exist"),
+            format!("create {dir}, or give `--lock` a path in a directory that exists"),
+        )],
+        LockObstacle::NotADir(entry) => vec![(
+            if entry == lock_dir(lock) {
+                format!("whose parent {dir} is not a directory")
+            } else {
+                let entry = entry.display();
+                format!("whose directory {dir} cannot be, since {entry} is not a directory")
+            },
+            "give `--lock` a path in a directory".to_owned(),
+        )],
+        LockObstacle::Scratch(taken) => taken
+            .iter()
+            .map(|OccupiedScratch { path, unlookable }| {
+                let path = path.display();
+                match unlookable {
+                    None => (
+                        format!("whose scratch path {path} already holds an entry"),
+                        format!("move {path} aside"),
+                    ),
+                    Some(err) => (
+                        format!("whose scratch path {path} cannot be looked at ({err})"),
+                        format!("check that {path} can be read"),
+                    ),
+                }
+            })
+            .collect(),
+    };
+    let refused = if flagged {
+        format!("`--lock {shown}`")
+    } else {
+        format!("to write {shown}")
+    };
+    let leave_out = match obstacle {
+        LockObstacle::NotAFile(_) | LockObstacle::MissingDir | LockObstacle::NotADir(_)
+            if flagged =>
+        {
+            leave_out(file)
+        }
+        _ => String::new(),
+    };
+    reasons
+        .into_iter()
+        .map(|(why, fix)| {
+            format!("note: `cairn compile` refuses {refused}, {why}; {fix}{leave_out}")
+        })
+        .collect()
+}
+
+/// ", or leave it out to read `<source>.lock`", when a compile of `file` would write that path.
+fn leave_out(file: &Path) -> String {
+    if default_lock_is_writable(file) {
+        format!(
+            ", or leave it out to read {}",
+            default_lock_path(file).display()
+        )
+    } else {
+        String::new()
+    }
 }
 
 /// Its own module, so [`requested_editions`] is the only way to build a [`RequestedEditions`].

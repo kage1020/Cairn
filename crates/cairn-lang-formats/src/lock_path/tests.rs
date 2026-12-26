@@ -2,7 +2,7 @@ use std::fs;
 
 use super::*;
 use crate::file_identity::Reach;
-use crate::write_path::Scratch;
+use crate::write_path::{Scratch, scratch_paths};
 
 /// A directory holding an empty `hut.crn`, removed when the test ends, and that file's path.
 fn hut() -> (tempfile::TempDir, PathBuf) {
@@ -267,4 +267,65 @@ fn a_source_whose_name_the_file_system_does_not_take_refuses_no_lock_path() {
         lock_path_refusal(&source, &dir.path().join("x.lock")).expect("identified"),
         None,
     );
+}
+
+#[test]
+fn a_lock_is_obstructed_by_what_keeps_a_file_from_being_written_there() {
+    let (dir, file) = hut();
+    let lock = dir.path().join("x.lock");
+    assert!(LockObstacle::at(&lock).is_none());
+
+    assert!(matches!(
+        LockObstacle::at(dir.path()),
+        Some(LockObstacle::NotAFile(NotAFile::Directory)),
+    ));
+    assert!(matches!(
+        LockObstacle::at(&dir.path().join("missing").join("x.lock")),
+        Some(LockObstacle::MissingDir),
+    ));
+    for under in [file.join("x.lock"), file.join("sub").join("x.lock")] {
+        assert!(
+            matches!(
+                LockObstacle::at(&under),
+                Some(LockObstacle::NotADir(entry)) if entry == file
+            ),
+            "{}",
+            under.display(),
+        );
+    }
+    let staged = Scratch::Staged.of(&lock);
+    fs::write(&staged, "").expect("write scratch");
+    assert!(matches!(
+        LockObstacle::at(&lock),
+        Some(LockObstacle::Scratch(taken)) if taken.len() == 1 && taken[0].path == staged
+    ));
+}
+
+#[test]
+fn the_default_lock_is_writable_until_something_stands_at_one_of_its_paths() {
+    let (_dir, file) = hut();
+    assert!(default_lock_is_writable(&file));
+    let scratch = Scratch::Backup.of(&default_lock_path(&file));
+    fs::write(scratch, "").expect("write scratch");
+    assert!(!default_lock_is_writable(&file));
+}
+
+#[test]
+fn a_lock_path_for_a_directory_is_a_file_inside_it_or_the_file_before_the_separator() {
+    let (dir, file) = hut();
+    assert_eq!(
+        lock_path_for_directory(&file, dir.path()),
+        Some(dir.path().join("hut.crn.lock")),
+    );
+    assert_eq!(
+        lock_path_for_directory(&file, &dir.path().join("x.lock/")),
+        Some(dir.path().join("x.lock")),
+    );
+    for unknown in ["missing/", "missing/absent/.."] {
+        assert_eq!(
+            lock_path_for_directory(&file, &dir.path().join(unknown)),
+            None,
+            "{unknown}",
+        );
+    }
 }
