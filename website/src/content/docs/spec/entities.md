@@ -80,9 +80,10 @@ enchantment's and a `spawn`'s `type=` are written as given, each a word the buil
 structure. Neither edition has an id of its own with an upper-case letter in it, so `Diamond`,
 `minecraft:Cat` and `Minecraft:cat` are no ids, whichever key writes them. In a Java build an id of
 any other namespace with one, such as `mymod:Golem`, is none either, since a Java identifier holds
-no upper-case letter, while a Bedrock build writes it as given. A `spawn` whose `type=` names an
-entity its edition's pack lists as lacking is the exception: it is `E_PARITY_UNSUPPORTED`, as
-`spawn type=text_display` is in a Bedrock build, and is not written.
+no upper-case letter, while a Bedrock build writes it as given, so a source built for both holds
+such a line under `@edition bedrock`. A `spawn` whose `type=` names an entity its edition's pack
+lists as lacking is the exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in
+a Bedrock build, and is not written.
 
 ### Hanging entities
 

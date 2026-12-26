@@ -217,40 +217,38 @@ fn a_spawn_of_a_display_under_an_edition_java_guard_is_refused_by_no_check() {
 
 #[test]
 fn an_id_of_another_namespace_in_upper_case_is_refused_by_a_java_build_alone() {
-    for (line, code, message) in [
-        (
-            "spawn at=4,1,3 type=mymod:Golem",
-            "E_INVALID_MEMBER",
-            "spawn `type=` must be an entity id in lower case, not block id `mymod:Golem`",
-        ),
-        (
-            "item_display at=4,1,3 item=mymod:Orb",
-            "E_INVALID_MEMBER",
-            "item_display `item=` must be an id in lower case, such as `diamond` or \
-             `minecraft:diamond`, not block id `mymod:Orb`",
-        ),
-    ] {
+    let refused_by_java = |line: &str, code, at: &str, said: &str| {
         let source = room_with(line);
-        let refused = [(code, line.to_owned(), message.to_owned())];
-        assert_eq!(checked_at(&source, Edition::Java, "26.3"), refused);
-        assert_eq!(checked(&source, Some(Edition::Java)), refused);
-    }
-
-    let source = room_with("item_frame at=inside.front offset=2 y=1 item=mymod:Orb");
-    let ignored = [(
+        let found = |registry: &str| [(code, at.to_owned(), said.replace("REGISTRY", registry))];
+        assert_eq!(
+            checked_at(&source, Edition::Java, "26.3"),
+            found("java 26.3")
+        );
+        assert_eq!(checked(&source, Some(Edition::Java)), found("java"));
+    };
+    let spawn = "spawn at=4,1,3 type=mymod:Golem";
+    refused_by_java(
+        spawn,
+        "E_INVALID_MEMBER",
+        spawn,
+        "spawn `type=` must be an id `REGISTRY` can have, not block id `mymod:Golem`",
+    );
+    let display = "item_display at=4,1,3 item=mymod:Orb";
+    refused_by_java(
+        display,
+        "E_INVALID_MEMBER",
+        display,
+        "item_display `item=` must be an id `REGISTRY` can have, not block id `mymod:Orb`",
+    );
+    let frame = "item_frame at=inside.front offset=2 y=1 item=mymod:Orb";
+    refused_by_java(
+        frame,
         "W_IGNORED_ARGUMENT",
-        "mymod:Orb".to_owned(),
-        "`item=` must be an id in lower case, such as `diamond` or `minecraft:diamond`, not \
-         block id `mymod:Orb`; the value was ignored"
-            .to_owned(),
-    )];
-    assert_eq!(checked_at(&source, Edition::Java, "26.3"), ignored);
-    assert_eq!(checked(&source, Some(Edition::Java)), ignored);
+        "mymod:Orb",
+        "`item=` must be an id `REGISTRY` can have, not block id `mymod:Orb`; the value was ignored",
+    );
 
-    for line in [
-        "spawn at=4,1,3 type=mymod:Golem",
-        "item_frame at=inside.front offset=2 y=1 item=mymod:Orb",
-    ] {
+    for line in [spawn, frame] {
         let source = room_with(line);
         assert_eq!(checked_at(&source, Edition::Bedrock, "1.26.60"), []);
         assert_eq!(checked(&source, Some(Edition::Bedrock)), []);

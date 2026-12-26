@@ -9,9 +9,9 @@ use std::sync::OnceLock;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
-    DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
-    StateDomain, Support, TargetRegistry, UnmappedState,
+    DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding,
+    InadmissibleId, JoinKind, Joins, NativePair, NativeState, OutOfDomain, PaintingLookup,
+    PaintingVariant, SharedSpelling, StateDomain, Support, TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -157,6 +157,8 @@ pub struct RegistryPack {
 #[derive(Debug, Clone)]
 pub struct PackView<'a> {
     edition: Edition,
+    /// The editions whose builds the lowering answers for, which refuse an id only together.
+    stands_for: Vec<Edition>,
     materials: &'a MaterialsIndex,
     blocks: &'a BlocksIndex,
     /// Edition-wide; `ids` narrows a group to the spellings this target declares.
@@ -643,9 +645,14 @@ impl TargetRegistry for PackView<'_> {
             })
     }
 
-    fn admits_id(&self, id: &str) -> bool {
-        // A Java identifier is lower case, and a Bedrock add-on's holds any letter.
-        self.edition == Edition::Bedrock || !id.contains(|c: char| c.is_ascii_uppercase())
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let java_alone = self.stands_for.iter().all(|e| *e == Edition::Java);
+        (java_alone && id.contains(|c: char| c.is_ascii_uppercase())).then(|| InadmissibleId {
+            registry: self.label.clone(),
+            admitted_by: Edition::Bedrock,
+            reason: "a Java identifier holds no upper-case letter, and a Bedrock add-on's may"
+                .to_owned(),
+        })
     }
 
     fn contents(&self, state: &BlockState) -> Option<Contents> {
@@ -705,6 +712,16 @@ impl<'a> PackView<'a> {
     pub fn with_constraints(self, catalog: &'a ConstraintIndex) -> Self {
         Self {
             constraints: Some(catalog),
+            ..self
+        }
+    }
+
+    /// This view, for a lowering that answers for the builds of each of `editions`: it refuses only
+    /// an entity, item or enchantment id that none of them can have.
+    #[must_use]
+    pub fn standing_for(self, editions: &[Edition]) -> Self {
+        Self {
+            stands_for: editions.to_vec(),
             ..self
         }
     }
@@ -1819,6 +1836,7 @@ impl RegistryPack {
         });
         PackView {
             edition: self.manifest.edition,
+            stands_for: vec![self.manifest.edition],
             materials: &self.materials,
             blocks: &self.blocks,
             aliases: &self.aliases,
@@ -2078,8 +2096,8 @@ impl EditionTables for BuiltinEditions {
         builtin_pack(edition).view(None).absent_entity(id)
     }
 
-    fn admits_id(&self, edition: Edition, id: &str) -> bool {
-        builtin_pack(edition).view(None).admits_id(id)
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
+        builtin_pack(edition).view(None).inadmissible_id(id)
     }
 }
 

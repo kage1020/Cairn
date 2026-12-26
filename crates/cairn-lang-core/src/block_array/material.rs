@@ -248,11 +248,11 @@ pub trait TargetRegistry {
         None
     }
 
-    /// Whether the target's edition can have an entity, item or enchantment of `id`, going by the
-    /// characters it is written with (`spec/entities` "Two tiers").
-    fn admits_id(&self, id: &str) -> bool {
+    /// Why the target's edition can have no entity, item or enchantment of `id`, going by the
+    /// characters it is written with (`spec/entities` "Two tiers"); `None` when it can.
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
         let _ = id;
-        true
+        None
     }
 }
 
@@ -298,6 +298,18 @@ pub struct AbsentEntity {
     pub reason: String,
 }
 
+/// An id no entity, item or enchantment of one edition is written with, as
+/// [`TargetRegistry::inadmissible_id`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InadmissibleId {
+    /// The target that can have none, as a diagnostic names it, such as `"java 26.3"`.
+    pub registry: String,
+    /// The edition that can.
+    pub admitted_by: Edition,
+    /// The rule of the target's edition the id breaks, as the registry words it.
+    pub reason: String,
+}
+
 /// What the versions of an edition make of a block id, as a lowering with no target weighs it,
 /// in ascending order of standing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -323,11 +335,11 @@ pub trait EditionTables: TokenVocabulary {
     /// The other edition's entity `id` names, when no version of `edition` has one.
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity>;
 
-    /// Whether `edition` can have an entity, item or enchantment of `id`, going by the characters
-    /// it is written with.
-    fn admits_id(&self, edition: Edition, id: &str) -> bool {
+    /// Why `edition` can have no entity, item or enchantment of `id`, going by the characters it is
+    /// written with; `None` when it can.
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
         let _ = (edition, id);
-        true
+        None
     }
 }
 
@@ -392,12 +404,13 @@ impl TargetRegistry for NoTarget<'_> {
             .and_then(|edition| self.tables.absent_entity(*edition, id))
     }
 
-    fn admits_id(&self, id: &str) -> bool {
-        self.editions.is_empty()
-            || self
-                .editions
-                .iter()
-                .any(|edition| self.tables.admits_id(*edition, id))
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let refused: Option<Vec<InadmissibleId>> = self
+            .editions
+            .iter()
+            .map(|edition| self.tables.inadmissible_id(*edition, id))
+            .collect();
+        refused?.into_iter().next()
     }
 }
 
