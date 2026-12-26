@@ -37,9 +37,9 @@ pub use lower::{
 };
 pub use material::{
     AbsentConcept, AbsentEntity, BlockIdSet, DeclaredElsewhere, DomainFault, EditionTables,
-    IdOrigin, IdStanding, MaterialDeferred, NativePair, NativeState, OutOfDomain, PaintingLookup,
-    PaintingVariant, SharedSpelling, StateDomain, TargetRegistry, UnknownId, UnmappedState,
-    bound_canonical_tokens, resolve_block_state,
+    IdOrigin, IdStanding, Kept, MaterialDeferred, NativePair, NativeState, OutOfDomain,
+    OverlongString, PaintingLookup, PaintingVariant, SharedSpelling, StateDomain, TargetRegistry,
+    UnknownId, UnmappedState, bound_canonical_tokens, resolve_block_state,
 };
 pub use roof::is_stair;
 pub use wire::{Wire, spread_wires, wire_toward};

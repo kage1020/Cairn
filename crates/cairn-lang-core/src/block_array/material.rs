@@ -11,9 +11,9 @@ use crate::resolve::{Resolution, TokenKind, classify_token};
 use crate::state_literal::split_folded;
 use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 
-use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
 use super::joins::{Face, Joins};
+use super::{BlockEntityData, BlockState, Entity, Trade};
 
 /// A block state the pinned target's state map has no form for, as
 /// [`TargetRegistry::unmapped_state`] reports it.
@@ -25,6 +25,30 @@ pub struct UnmappedState {
     pub reason: String,
     /// The edition's other targetable versions whose state maps have a form for it, oldest first.
     pub mapped_at: Vec<String>,
+}
+
+/// What a member keeps strings in, for [`TargetRegistry::overlong_strings`] to measure.
+#[derive(Debug, Clone, Copy)]
+pub enum Kept<'a> {
+    /// The block entity beside its block.
+    BlockEntity(&'a BlockEntityData),
+    /// An entity, apart from the trades a villager offers.
+    Entity(&'a Entity),
+    /// A trade a villager offers.
+    Trade(&'a Trade),
+}
+
+/// A string longer than a target's NBT holds, as [`TargetRegistry::overlong_strings`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlongString {
+    /// The string, before the target quotes it.
+    pub text: String,
+    /// The bytes it takes as the target saves it.
+    pub bytes: usize,
+    /// The encoding of those bytes, `"Modified UTF-8"` or `"UTF-8"`.
+    pub encoding: &'static str,
+    /// Whether the target saves it as a JSON string, whose quotes and escapes `bytes` counts.
+    pub as_json: bool,
 }
 
 /// What the registry pack tells lowering, for one compile.
@@ -205,6 +229,14 @@ pub trait TargetRegistry {
         None
     }
 
+    /// The first string of `kept` that is longer than an NBT string holds, as each edition this
+    /// registry stands for saves it (`spec/entities` "Two tiers"); empty when some target holds
+    /// them all or the registry measures none.
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        let _ = kept;
+        Vec::new()
+    }
+
     /// What a cell holding `state` holds at the pinned target, or `None` when the registry cannot
     /// say.
     fn contents(&self, state: &BlockState) -> Option<Contents> {
@@ -315,6 +347,13 @@ pub trait EditionTables: TokenVocabulary {
 
     /// The other edition's entity `id` names, when no version of `edition` has one.
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity>;
+
+    /// The first string of `kept` that is longer than an NBT string holds, as the version of
+    /// `edition` that saves it shortest does; `None` when some version holds them all.
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let _ = (edition, kept);
+        None
+    }
 }
 
 /// The registry of a lowering with no target. It lifts every abstract token, block id no version
@@ -376,6 +415,14 @@ impl TargetRegistry for NoTarget<'_> {
         self.editions
             .first()
             .and_then(|edition| self.tables.absent_entity(*edition, id))
+    }
+
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.editions
+            .iter()
+            .map(|edition| self.tables.overlong_string(*edition, kept))
+            .collect::<Option<_>>()
+            .unwrap_or_default()
     }
 }
 
