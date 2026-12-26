@@ -90,8 +90,28 @@ fn a_path_that_is_no_text_is_offered_as_no_argument() {
 }
 
 #[test]
-fn a_path_a_message_writes_with_an_escape_is_offered_as_no_argument() {
-    for text in ["a\nb", "a\u{202e}b"] {
+fn only_a_path_that_would_change_its_line_is_offered_as_no_argument() {
+    for text in [
+        "a\nb",
+        "a\u{1b}[2Jb",
+        "a\u{2028}b",
+        "a\u{202e}b",
+        "a\u{2066}b",
+        "a\u{200f}b",
+    ] {
         assert_eq!(shell_argument(Path::new(text)), None, "{text:?}");
+    }
+    let quote = if cfg!(windows) { '"' } else { '\'' };
+    for text in [
+        "\u{308f}\u{3000}\u{30fc}",
+        "a\u{a0}b",
+        "a\u{200c}b",
+        "\u{1f469}\u{200d}\u{1f680}",
+    ] {
+        assert_eq!(
+            shell_argument(Path::new(text)),
+            Some(format!("{quote}{text}{quote}")),
+            "{text:?}"
+        );
     }
 }

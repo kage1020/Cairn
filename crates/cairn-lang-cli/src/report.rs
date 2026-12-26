@@ -37,9 +37,20 @@ impl InfoSink for Stderr<'_> {
     }
 }
 
-/// `path` in a code span, as [`shown_text`] writes it and quoted by [`code_span`].
+/// `path` in a code span, as [`shown_path`] writes it and quoted by [`code_span`].
 pub(crate) fn path_span(path: &Path) -> String {
-    code_span(&shown_text(&path.display().to_string()))
+    code_span(&shown_path(path))
+}
+
+/// `path` as a message writes it: as [`shown_text`], with each `\` doubled where it could read as
+/// the start of an escape.
+pub(crate) fn shown_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    // On Windows a `\` only separates folders, so a path with no escape in it reads as it is.
+    if cfg!(windows) && shown_text(&text) == text {
+        return text;
+    }
+    shown_text(&text.replace('\\', r"\\"))
 }
 
 /// Report one finding and its notes on stderr, gcc-style.

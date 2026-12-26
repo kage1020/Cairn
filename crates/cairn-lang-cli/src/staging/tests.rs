@@ -72,6 +72,21 @@ fn a_write_that_fails_names_the_file_and_removes_its_scratch_file() {
     assert!(fs::read_dir(dir.path()).expect("lists").next().is_none());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_write_failure_escapes_what_would_break_the_line_in_its_path() {
+    let failure = StageFailure {
+        kind: Kind::Structure,
+        step: StageStep::Create,
+        final_path: PathBuf::from("a\nb/hut.nbt"),
+        source: io::Error::other("the disk is full"),
+    };
+    assert_eq!(
+        failure.to_string(),
+        r"creating scratch file `a\nb/hut.nbt.tmp` for structure file `a\nb/hut.nbt`: the disk is full"
+    );
+}
+
 #[test]
 fn a_commit_that_finds_the_backup_path_taken_puts_the_directory_back() {
     let dir = tempfile::TempDir::new().expect("tempdir");

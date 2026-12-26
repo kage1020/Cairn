@@ -29,7 +29,7 @@ fn a_structure_newer_than_the_world_is_refused_with_or_without_the_flag() {
             run.stderr,
             [
                 "error[E_CROSS_VERSION_DOWNGRADE]: `1.21.4/cottage.nbt` is built for DataVersion \
-                 4189 (1.21.4), newer than the world's 3953 (1.21)\n",
+                 4189 (1.21.4), newer than the world's 3953 (`1.21`)\n",
                 DOWNGRADE_NOTE,
                 "  fix: recompile its source for the world, with `--edition java --target 1.21`\n",
             ]
@@ -52,7 +52,7 @@ fn a_structure_older_than_the_world_is_refused_without_the_flag() {
         run.stderr,
         [
             "error[E_CROSS_VERSION_UPGRADE]: `1.20.4/cottage.nbt` is built for DataVersion 3700 \
-             (1.20.4), older than the world's 3953 (1.21)\n",
+             (1.20.4), older than the world's 3953 (`1.21`)\n",
             DFU_NOTE,
             "  fix: recompile its source for the world, with `--edition java --target 1.21`, or \
              install this file as it is with `--allow-cross-version`\n",
@@ -74,7 +74,7 @@ fn the_flag_installs_an_older_structure_byte_for_byte_keeping_its_stamp() {
         run.stderr,
         [
             "warning[W_CROSS_VERSION_UPGRADE]: `1.20.4/cottage.nbt` is built for DataVersion \
-             3700 (1.20.4), older than the world's 3953 (1.21), as `--allow-cross-version` \
+             3700 (1.20.4), older than the world's 3953 (`1.21`), as `--allow-cross-version` \
              allows\n",
             DFU_NOTE,
             "  fix: recompile its source for the world, with `--edition java --target 1.21`\n",
@@ -125,7 +125,7 @@ fn a_world_between_two_targets_is_recompiled_for_at_the_older() {
         run.stderr,
         [
             "error[E_CROSS_VERSION_DOWNGRADE]: `26.3/cottage.nbt` is built for DataVersion 5023 \
-             (26.3), newer than the world's 3955 (1.21.1)\n",
+             (26.3), newer than the world's 3955 (`1.21.1`)\n",
             DOWNGRADE_NOTE,
             "  fix: recompile its source with `--edition java --target 1.21`, the newest target \
              no newer than the world, and install that with `--allow-cross-version`\n",
@@ -139,7 +139,7 @@ fn a_world_between_two_targets_is_recompiled_for_at_the_older() {
         run.stderr,
         [
             "error[E_CROSS_VERSION_UPGRADE]: `1.20.4/cottage.nbt` is built for DataVersion 3700 \
-             (1.20.4), older than the world's 3955 (1.21.1)\n",
+             (1.20.4), older than the world's 3955 (`1.21.1`)\n",
             DFU_NOTE,
             "  fix: recompile its source with `--edition java --target 1.21`, the newest target \
              no newer than the world, to leave the game less to upgrade, and install it with \
@@ -161,7 +161,7 @@ fn a_world_older_than_every_target_is_opened_in_a_newer_release() {
         run.stderr,
         [
             "error[E_CROSS_VERSION_DOWNGRADE]: `1.20.4/cottage.nbt` is built for DataVersion \
-             3700 (1.20.4), newer than the world's 3337 (1.19.4)\n",
+             3700 (1.20.4), newer than the world's 3337 (`1.19.4`)\n",
             DOWNGRADE_NOTE,
             "  fix: no target Cairn builds for is as old as the world; open the world in 1.20.4 \
              or newer, which upgrades it, and install again\n",
@@ -196,7 +196,7 @@ fn a_world_newer_than_every_target_takes_an_older_structure_with_the_flag_alone(
     let structure = saves.compiled("java", "26.3");
     let world = saves.java_world("Newest", 5100, "26.4");
     let refusal = "`26.3/cottage.nbt` is built for DataVersion 5023 (26.3), older than the world's \
-                   5100 (26.4)";
+                   5100 (`26.4`)";
     let note = "  note: it keeps DataVersion 5023, so the game upgrades it through DataFixerUpper \
                 as it loads, which can lose items, signs, paintings and block entities\n";
     let run = saves.install(&[&structure, "--world", &world]);
@@ -244,17 +244,17 @@ fn a_world_saved_since_26_1_snapshot_6_takes_it_in_its_structure_folder() {
 }
 
 #[test]
-fn a_release_name_that_breaks_or_reorders_the_line_is_escaped() {
+fn a_release_name_is_quoted_with_what_would_break_or_reorder_the_line_escaped() {
     let saves = Saves::new();
     let structure = saves.compiled("java", "1.20.4");
-    let world = saves.java_world("New World", 3953, "1.21\nerror: \u{202e}forged");
+    let world = saves.java_world("New World", 3953, "1.21)\nerror: \u{202e}forged (");
     let run = saves.install(&[&structure, "--world", &world]);
     assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""));
     assert_eq!(
         run.stderr.lines().next(),
         Some(
             "error[E_CROSS_VERSION_UPGRADE]: `1.20.4/cottage.nbt` is built for DataVersion 3700 \
-             (1.20.4), older than the world's 3953 (1.21\\nerror: \\u{202e}forged)"
+             (1.20.4), older than the world's 3953 (`1.21)\\nerror: \\u{202e}forged (`)"
         ),
     );
     assert_eq!(run.stderr.lines().count(), 3, "{}", run.stderr);

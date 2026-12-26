@@ -2007,12 +2007,14 @@ both read a Windows path back from double quotes unless it holds `$`, a backtick
 double quote, or ends in `\`, and no quoting they share keeps one that does. Such a path, and one
 that is not UTF-8 text, which a message cannot spell, is offered as the folder alone, not as an
 argument. A world is often received rather than made locally, so every message quotes the release
-its `level.dat` names and its folder's name as a finding quotes an id ([Lint](/spec/lint/)). A
-folder whose name holds a character written as its escape is offered escaped and alone, not as an
-argument, since the escape names no folder. Every file is checked before any is written, and the run
-reports each refusal it finds. The files are written together, so a run that refuses one installs
-none, and `--dry-run` checks the same, exits as the run would on what the checks find, and installs
-nothing.
+its `level.dat` names and the paths in its folder as a finding quotes an id ([Lint](/spec/lint/)),
+and in a path writes `\` as `\\`, so that no folder's name reads as another's escape; on Windows,
+where `\` separates folders, only a path that holds an escape doubles it. A path that would change
+the line it is written in, by a control character, a line or paragraph separator (U+2028, U+2029) or
+a bidirectional control, is no argument either. Its escape names no folder, so the fix is to rename
+the folder. Every file is checked before any is written, and the run reports each refusal it finds.
+The files are written together, so a run that refuses one installs none, and `--dry-run` checks the
+same, exits as the run would on what the checks find, and installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures
