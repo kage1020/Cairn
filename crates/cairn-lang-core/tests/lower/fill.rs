@@ -45,6 +45,21 @@ fn a_water_fill_pours_a_source_into_each_cell_that_holds_no_block() {
 }
 
 #[test]
+fn a_water_fill_pours_a_source_into_cave_air_and_void_air() {
+    let out = lowered(
+        "theme t:\n  slot wall -> @cobblestone\n  slot cave -> @cave_air\n  slot void -> \
+         @void_air\n\nstruct s size=6x4\n  floor mat_slot=wall\n  walls mat_slot=wall height=2\n  \
+         fill mat_slot=cave from=1,1,1 to=2,1,1\n  fill mat_slot=void from=3,1,1 to=3,1,1\n  \
+         fill fluid=water from=1,1,1 to=4,1,2\n",
+    );
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(
+        layer(only_structure(&out), 1),
+        ["######", "#~~~~#", "#~~~~#", "######"],
+    );
+}
+
+#[test]
 fn water_waterlogs_the_blocks_that_hold_it_and_each_stays_its_own_members() {
     let src = bin("window side=front offset=1 y=1 size=3x1 mat_slot=pane\n  \
          chest at=inside.back offset=1 y=1\n  \

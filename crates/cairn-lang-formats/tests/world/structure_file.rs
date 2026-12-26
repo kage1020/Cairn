@@ -6,7 +6,9 @@ use cairn_lang_core::Edition;
 use cairn_lang_formats::bedrock_structure::{build_mcstructure_tag, write_mcstructure};
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::{build_structure_tag, write_compound_gzip};
-use cairn_lang_formats::world::{StructureFileError, StructureList, read_structure_data_version};
+use cairn_lang_formats::world::{
+    SchematicFormat, StructureFileError, StructureList, read_structure_data_version,
+};
 use cairn_lang_nbt::NbtReadError;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
@@ -85,6 +87,33 @@ fn gzip_nbt_that_is_not_a_structure_names_the_lists_it_lacks() {
     assert!(
         matches!(&err, StructureFileError::NotAStructure { missing } if missing.lists() == [StructureList::Blocks]),
         "{err:?}"
+    );
+}
+
+#[test]
+fn gzip_nbt_whose_root_is_a_schematics() {
+    let holding = |key: &str| {
+        let mut root = Compound::default();
+        root.insert("DataVersion", Tag::Int(4189));
+        root.insert(key, Tag::Compound(Compound::default()));
+        root
+    };
+    for (key, format) in [
+        ("Regions", SchematicFormat::Litematic),
+        ("Schematic", SchematicFormat::Schem),
+        ("BlockData", SchematicFormat::Schem),
+    ] {
+        let err = read_structure_data_version(&gzip(&holding(key))).expect_err("refused");
+        assert!(
+            matches!(&err, StructureFileError::Schematic(found) if *found == format),
+            "{key}: {err:?}"
+        );
+    }
+    let mut structure = cottage("1.21.4");
+    structure.insert("Regions", Tag::Int(0));
+    assert_eq!(
+        read_structure_data_version(&gzip(&structure)).expect("read"),
+        4189
     );
 }
 

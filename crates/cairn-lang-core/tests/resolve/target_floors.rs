@@ -568,6 +568,67 @@ fn a_floor_the_table_cannot_place_is_named_ahead_of_one_the_target_is_below() {
 }
 
 #[test]
+fn a_parts_unplaceable_floor_is_offered_the_other_edition_on_its_own_line() {
+    let source = "theme t:\n  slot a -> @oak_planks\n\ntheme u:\n  requires version>=1.21.40\n  \
+                  slot a -> @oak_planks\n\ndef blob size=3x3:\n  requires version>=1.21.40\n  \
+                  walls mat_slot=a height=3\n\nsite v:\n  \
+                  place id=a use=blob theme=THEME at=origin\n";
+    let by_theme = source
+        .replace("THEME", "u")
+        .replace("size=3x3:\n  requires version>=1.21.40\n", "size=3x3:\n");
+    for (source, part) in [
+        (source.replace("THEME", "t"), "def blob"),
+        (by_theme, "theme u"),
+    ] {
+        let d = weighed(&source, "1.20.4").expect("1.21.40 names no Java release");
+        assert_eq!(d.code.as_str(), "E_REQUIRES_UNORDERABLE");
+        assert_eq!(
+            d.primary,
+            format!("`{part}` requires version>=1.21.40, which names no java release"),
+        );
+        assert_eq!(slice(&source, &d), "requires version>=1.21.40");
+        assert_eq!(
+            notes(&d).last(),
+            Some(&"fix: `requires bedrock version>=1.21.40`, or name a java release"),
+        );
+    }
+}
+
+/// Scoped to an edition whose builds never bind the theme, the floor would hold no build.
+#[test]
+fn an_unplaceable_floor_of_a_theme_one_edition_binds_is_not_offered_the_other_one() {
+    for (edition, target, version) in [
+        (Edition::Java, "1.20.4", "1.21.40"),
+        (Edition::Bedrock, "1.21.0", "1.21.4"),
+    ] {
+        let floor = format!("  requires version>={version}\n");
+        let on = |bound: Edition| if bound == edition { floor.as_str() } else { "" };
+        let source = format!(
+            "theme shop_java:\n{}  slot wall -> @oak_planks\n\n\
+             theme shop_bedrock:\n{}  slot wall -> @oak_planks\n\n\
+             struct keep size=5x5\n  walls mat_slot=wall height=3\n",
+            on(Edition::Java),
+            on(Edition::Bedrock),
+        );
+        let d = weighed_for(&source, edition, target).expect("the floor names no release");
+        assert_eq!(d.code.as_str(), "E_REQUIRES_UNORDERABLE");
+        assert_eq!(
+            d.primary,
+            format!(
+                "`theme shop_{edition}` requires version>={version}, which names no {edition} \
+                 release"
+            ),
+        );
+        assert_eq!(
+            notes(&d)[2..],
+            [format!("fix: name a {edition} release")],
+            "got: {:?}",
+            notes(&d),
+        );
+    }
+}
+
+#[test]
 fn an_unplaceable_floor_scoped_to_the_edition_is_not_offered_the_other_one() {
     let source = format!("@requires java version>=1.21.40\n{BUILD}");
     let d = weighed(&source, "26.3").expect("1.21.40 names no Java release");

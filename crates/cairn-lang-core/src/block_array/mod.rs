@@ -27,7 +27,8 @@ use serde::Serialize;
 pub use attach::{AttachError, LaidBlock, LaidEntity};
 pub use constraint::{Constraint, Contents, EntityBox, Support, Vertical};
 pub use entity::{
-    Billboard, Enchantment, Entity, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
+    Billboard, Enchantment, Entity, EntityData, HANGING_ENTITIES, Item, Profession, StackCount,
+    Trade, VillagerLevel,
 };
 pub use geometry::{AtCell, Bbox, MemberGeometry};
 pub use joins::{Compass, Covers, Face, Faces, JoinKind, Joins};
@@ -36,9 +37,9 @@ pub use lower::{
 };
 pub use material::{
     AbsentConcept, AbsentEntity, BlockIdSet, DeclaredElsewhere, DomainFault, EditionTables,
-    IdOrigin, IdStanding, MaterialDeferred, NativePair, NativeState, OutOfDomain, PaintingLookup,
-    PaintingVariant, SharedSpelling, StateDomain, TargetRegistry, UnknownId, UnmappedState,
-    bound_canonical_tokens, resolve_block_state,
+    IdOrigin, IdStanding, Kept, MaterialDeferred, NativePair, NativeState, OutOfDomain,
+    OverlongString, PaintingLookup, PaintingVariant, SharedSpelling, StateDomain, TargetRegistry,
+    UnknownId, UnmappedState, bound_canonical_tokens, resolve_block_state,
 };
 pub use roof::is_stair;
 pub use wire::{Wire, spread_wires, wire_toward};
