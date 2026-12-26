@@ -827,7 +827,8 @@ that does not name it either, the floor goes inert there and the constraint disa
 a label neither edition can place, such as the snapshot `24w14a`, and also one the other edition
 places only below or above every row. Those two placements are comparisons rather than releases:
 they say nothing about which numbering the author meant, and scoped there the floor is met by every
-target of that edition or by none.
+target of that edition or by none. A floor that no build of the other edition inherits, such as one
+on a `theme` that only this edition binds, gets no scope offered either: it would hold no build.
 
 ### A floor may name its edition
 
