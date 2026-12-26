@@ -1,12 +1,13 @@
 //! A string longer than an NBT string holds: refused by lowering at the line that writes it, and
 //! by the writer of an array that holds it (`spec/entities` "Two tiers").
 
-use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::BlockArray;
+use cairn_lang_core::block_array::{BlockArray, findings_without_target};
 use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::{Edition, lower, parse};
 use cairn_lang_formats::bedrock_structure::build_mcstructure_tag;
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::build_structure_tag;
+use cairn_lang_formats::registry::BuiltinEditions;
 
 use crate::common::{lower_source, states_for};
 
@@ -150,6 +151,17 @@ fn every_string_an_entity_line_spells_is_measured() {
             &named,
             format!("`item_display` at 3,1,2 keeps the string `{excerpt}`"),
         ),
+        (
+            "villager id=v at=3,1,2\n  trade villager=v buy=emerald sell=TEXT",
+            &named,
+            format!("`trade` at 3,1,2 keeps the string `{excerpt}`"),
+        ),
+        (
+            "villager id=v at=3,1,2\n  \
+             trade villager=v buy=emerald sell=enchanted_book enchant=TEXT",
+            &named,
+            format!("`trade` at 3,1,2 keeps the string `{excerpt}`"),
+        ),
     ] {
         assert_holds_no_more(
             Edition::Java,
@@ -172,6 +184,74 @@ fn every_string_an_entity_line_spells_is_measured() {
         &"a".repeat(HELD - "+minecraft:".len()),
         &format!("`spawn` at 3,1,2 keeps the string `{excerpt}`"),
     );
+}
+
+#[test]
+fn each_trade_line_is_refused_for_its_own_strings() {
+    let long = "a".repeat(HELD);
+    let source = room(&format!(
+        "villager id=v at=2,1,2\n  trade villager=v buy={long} sell=emerald\n  \
+         trade villager=v buy=emerald sell=bread\n  trade villager=v buy=emerald sell={long}"
+    ));
+    let ir = lower_source(&source, Edition::Java, Some("26.3"));
+    let lines = LineStarts::new(&source);
+    let found: Vec<(&str, usize)> = ir
+        .diagnostics
+        .iter()
+        .map(|d| (d.code.as_str(), lines.line_of(d.span.start) + 1))
+        .collect();
+    assert_eq!(found, [("E_INVALID_MEMBER", 8), ("E_INVALID_MEMBER", 10)]);
+}
+
+#[test]
+fn with_no_target_a_string_every_target_refuses_is_refused_as_each_edition_counts_it() {
+    let refusal = |encoding: &str, bytes: usize| {
+        format!(
+            "`sign` at 2,1,2 keeps the string `{}…`, which takes {bytes} bytes of {encoding}, \
+             past the 65535 an NBT string holds",
+            "a".repeat(32)
+        )
+    };
+    let (java, bedrock) = ("Modified UTF-8", "UTF-8");
+    let half = "a".repeat(HELD / 2 + 1);
+    // Java counts the two UTF-16 surrogates of an emoji as three bytes each.
+    let emoji = format!("{}{}", "a".repeat(32), "\u{1f3f0}".repeat(HELD / 5));
+    for (line, edition, found) in [
+        (
+            format!("sign at=2,1,2 text={:?}", "a".repeat(HELD + 1)),
+            None,
+            vec![refusal(java, HELD + 1), refusal(bedrock, HELD + 1)],
+        ),
+        // Java before 1.21.5 counts the quotes of its JSON string, which no later release saves.
+        (
+            format!("sign at=2,1,2 text={:?}", "a".repeat(HELD)),
+            None,
+            vec![],
+        ),
+        // Bedrock alone saves the two lines as one string, and only Java's count of the emoji is
+        // past the limit.
+        (
+            format!("sign at=2,1,2 text=[{half:?}, {half:?}]"),
+            None,
+            vec![],
+        ),
+        (
+            format!("sign at=2,1,2 text=[{half:?}, {half:?}]"),
+            Some(Edition::Bedrock),
+            vec![refusal(bedrock, 2 * half.len() + 1)],
+        ),
+        (format!("sign at=2,1,2 text=\"{emoji}\""), None, vec![]),
+        (
+            format!("sign at=2,1,2 text=\"{emoji}\""),
+            Some(Edition::Java),
+            vec![refusal(java, 32 + HELD / 5 * 6)],
+        ),
+    ] {
+        let module = parse(&room(&line)).expect("parse");
+        let findings = findings_without_target(&lower(&module), edition, &BuiltinEditions);
+        let primaries: Vec<&str> = findings.iter().map(|d| d.primary.as_str()).collect();
+        assert_eq!(primaries, found, "{edition:?}");
+    }
 }
 
 #[test]

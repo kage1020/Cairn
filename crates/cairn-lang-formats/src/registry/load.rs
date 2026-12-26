@@ -573,8 +573,11 @@ impl TargetRegistry for PackView<'_> {
         Some(self.sturdy(state)? == Faces::ALL)
     }
 
-    fn overlong_string(&self, kept: Kept<'_>) -> Option<OverlongString> {
-        overlong_string(kept, self.saving?)
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.saving
+            .and_then(|saving| overlong_string(kept, saving))
+            .into_iter()
+            .collect()
     }
 
     fn entity_box(&self, id: &str) -> Option<EntityBox> {
@@ -1794,6 +1797,14 @@ impl RegistryPack {
         }
     }
 
+    /// How the version of `row` saves a string.
+    fn saving(&self, row: &DataVersionEntry) -> Saving {
+        match self.manifest.edition {
+            Edition::Bedrock => Saving::Bedrock,
+            Edition::Java => Saving::Java(row.data_version),
+        }
+    }
+
     /// The view block-array lowering consults for `mc_version`; `None` skips the id and state
     /// checks.
     ///
@@ -1827,13 +1838,10 @@ impl RegistryPack {
             absent: &self.absent,
             meanings: &self.meanings,
             mc_version,
-            saving: mc_version.and_then(|version| match self.manifest.edition {
-                Edition::Bedrock => Some(Saving::Bedrock),
-                Edition::Java => {
-                    let mut rows = self.data_versions.versions.iter();
-                    rows.find(|row| row.mc_version == version)
-                        .map(|row| Saving::Java(row.data_version))
-                }
+            saving: mc_version.and_then(|version| {
+                let mut rows = self.data_versions.versions.iter();
+                rows.find(|row| row.mc_version == version)
+                    .map(|row| self.saving(row))
             }),
             ids,
             states: mc_version.and_then(|version| self.states.as_ref()?.at(version)),
@@ -2086,6 +2094,16 @@ impl EditionTables for BuiltinEditions {
 
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
         builtin_pack(edition).view(None).absent_entity(id)
+    }
+
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let pack = builtin_pack(edition);
+        pack.targetable()
+            .into_iter()
+            .map(|row| overlong_string(kept, pack.saving(row)))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .min_by_key(|found| found.bytes)
     }
 }
 

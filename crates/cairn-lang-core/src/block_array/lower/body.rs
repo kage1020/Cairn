@@ -32,7 +32,7 @@ use super::fill::pour_fluids;
 use super::frame::lay_frames;
 use super::hanging::refuse_taken_frame_cells;
 use super::members::{MemberDisposition, StructCtx, flatten_members, member_disposition};
-use super::overlong::overlong_strings;
+use super::overlong::{KeptByMember, overlong_strings};
 use super::paint::{Openings, paint_member};
 use super::phase::Phase;
 use super::place::reads_a_slot;
@@ -211,8 +211,11 @@ fn keep_entities(
     if let Some(registry) = bodies.registry {
         diagnostics.extend(overlong_strings(
             flattened,
-            &placed,
-            &block_entities,
+            KeptByMember {
+                block_entities: &block_entities,
+                entities: &placed,
+                trades: canvas.trades(),
+            },
             array,
             registry,
         ));

@@ -733,7 +733,7 @@ directly in a `struct` or `def` body with nothing under it whose `y=` is not a n
 no `count=` or `step=` or with no raw member under it), a value outside the ones its key takes (a
 `roof kind=` that names no kind, `side=middle`, an eave `stair` whose `half=` is an identifier other
 than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a `step=0,0,0` over more than one copy, a
-raw member's `origin=` other than `imported`), a string longer than the pinned target's NBT holds
+raw member's `origin=` other than `imported`), a string longer than the target's NBT holds
 ([Entities §8.1](/spec/entities/#81-two-tiers)), or arguments that put it outside its struct as
 written: a `window` past the end of its wall, a `door` or `window` whose rows no course of the walls
 holds, an eave `stair` above the struct or on one where no `roof` has an `overhang=` of at least 1,
@@ -1326,18 +1326,18 @@ block id some shipped version of the edition declares were declared, and every c
 shipped version writes under another ID too, as Bedrock writes `@oak_sign` ([Materials and
 Themes](/spec/materials-themes/#73-mappings-across-version-and-edition)). An abstract token, a
 canonical token no shipped version writes, the wall sign a `sign` hangs as where no shipped version
-writes it ([Blockstate Model
-§6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), and a raw block whose id no
-shipped version declares are not deferred: each stands in for the block a target's pack names for
-it, and no verdict on that block is given. So there is no `E_INCOMPATIBLE_MATERIAL` on it, nor on
-the sign whose wall sign it is, no `W_PHASE_CONFLICT` between it and another block, and no
-`W_PALETTE_TOO_LARGE` that only it could cause, since the palette is counted without it. A stand-in
-overwritten by air, or air by a stand-in, is still a `W_PHASE_CONFLICT`, since no pack names air. A
-`beam`, `column`, `arch`, `door`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, sensor or
-actuator built from its default block takes the block the pack names for it, so it is such a block
-too, and a `W_WALKWAY_BLOCKED` note and an `E_FRAME_CELL_TAKEN` say "a block" where a pinned check
-would name it. `E_UNKNOWN_ID`, `E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a
-block and `E_UNKNOWN_ABSTRACT_TOKEN` are the pack's verdicts and are not raised, nor are
+writes it ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), and
+a raw block whose id no shipped version declares are not deferred: each stands in for the block a
+target's pack names for it, and no verdict on that block is given. So there is no
+`E_INCOMPATIBLE_MATERIAL` on it, nor on the sign whose wall sign it is, no `W_PHASE_CONFLICT`
+between it and another block, and no `W_PALETTE_TOO_LARGE` that only it could cause, since the
+palette is counted without it. A stand-in overwritten by air, or air by a stand-in, is still a
+`W_PHASE_CONFLICT`, since no pack names air. A `beam`, `column`, `arch`, `door`, `chest`,
+`trapdoor`, `note_block`, `sign`, `bed`, sensor or actuator built from its default block takes the
+block the pack names for it, so it is such a block too, and a `W_WALKWAY_BLOCKED` note and an
+`E_FRAME_CELL_TAKEN` say "a block" where a pinned check would name it. `E_UNKNOWN_ID`,
+`E_STATE_DOMAIN`, `E_STATE_UNMAPPED`, `E_PARITY_UNSUPPORTED` on a block and
+`E_UNKNOWN_ABSTRACT_TOKEN` are the pack's verdicts and are not raised, nor are
 `W_STATE_LITERAL_UNCHECKED`, which is about a pinned target's tables, the four [constraint
 checks](#constraint-checks), which read the pinned version's blocks, and `E_PARTIAL_BUILD`, which
 counts what a build at a target loses. An edition's paintings and the entities it lacks are weighed
@@ -1345,8 +1345,10 @@ across its versions: a painting hangs at the size its edition gives it, or is `E
 a `variant=` no version has ([Entities §8.1](/spec/entities/#hanging-entities)), and an entity the
 edition lacks is `E_PARITY_UNSUPPORTED` ([Versioning and Editions
 §10.7](/spec/versioning-editions/#a-block-only-the-other-edition-has)). Since each edition answers
-these apart, a source with a painting, a display, a `hologram` or a `spawn` is lowered once for
-each edition, as one with an `@edition` guard is. `--edition` alone picks that edition's theme
+these apart, a source with a painting, a display, a `hologram` or a `spawn` is lowered once for each
+edition, as one with an `@edition` guard is. A string longer than NBT holds is `E_INVALID_MEMBER`
+when every version of the edition refuses it, with the bytes the version that saves it shortest
+counts ([Entities §8.1](/spec/entities/#81-two-tiers)). `--edition` alone picks that edition's theme
 variants and keeps its `@edition` guards, and a check with it raises `E_FRAME_CELL_TAKEN` as a
 pinned check of the edition does, since the rule behind it reads no version ([Entities
 §8.1](/spec/entities/#hanging-entities)). With neither flag, each edition's variants are lowered,

@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use cairn_lang_core::block_array::{
-    BlockEntityData, Entity, EntityData, Item, Kept, OverlongString,
+    BlockEntityData, Entity, EntityData, Item, Kept, OverlongString, Trade,
 };
 use cairn_lang_core::lex::{NbtCompound, NbtValue, parse_compound};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
@@ -134,6 +134,7 @@ pub(crate) fn overlong_string(kept: Kept<'_>, saving: Saving) -> Option<Overlong
         Kept::BlockEntity(BlockEntityData::Nbt { compound }) => saving.compound(compound),
         Kept::BlockEntity(BlockEntityData::Fields { .. } | BlockEntityData::Bed { .. }) => None,
         Kept::Entity(entity) => saving.entity(entity),
+        Kept::Trade(trade) => saving.trade(trade),
     }
 }
 
@@ -179,16 +180,19 @@ impl Saving {
             EntityData::TextDisplay { lines, .. } => self.text(&lines.join("\n")),
             EntityData::ItemFrame { item, .. } => item.as_ref().and_then(|item| self.item(item)),
             EntityData::ItemDisplay { item, .. } => self.item(item),
-            EntityData::Villager { trades, .. } => trades
-                .iter()
-                .flat_map(|trade| [&trade.buy, &trade.sell])
-                .find_map(|item| self.item(item)),
             EntityData::Painting { .. }
             | EntityData::ArmorStand { .. }
+            | EntityData::Villager { .. }
             | EntityData::BlockDisplay { .. }
             | EntityData::Spawn { .. } => None,
         })
         .or_else(|| self.compound(entity.nbt.as_deref()?))
+    }
+
+    fn trade(self, trade: &Trade) -> Option<OverlongString> {
+        [&trade.buy, &trade.sell]
+            .into_iter()
+            .find_map(|item| self.item(item))
     }
 
     fn item(self, item: &Item) -> Option<OverlongString> {
