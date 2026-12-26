@@ -7,7 +7,9 @@ use cairn_lang_core::lock::{
     LOCK_SCHEMA_VERSION, LockError, LockInputs, LockPlacement, LockTarget, LockWalkway, Lockfile,
     LockfileRead, MemberSensitivity, hash_resolved_ir, hash_source,
 };
-use cairn_lang_core::resolve::{FloorVerdict, SemanticSensitiveFinding, compare_versions};
+use cairn_lang_core::resolve::{
+    FloorPlacement, FloorVerdict, SemanticSensitiveFinding, compare_versions,
+};
 use cairn_lang_core::{CAIRN_VERSION, Edition};
 use cairn_lang_formats::data_version::ResolvedTarget;
 use cairn_lang_formats::registry::{builtin_constraints, builtin_pack};
@@ -145,7 +147,7 @@ fn change(finding: &SemanticSensitiveFinding) -> String {
 }
 
 /// The findings of `sensitive`, all of `edition`, whose boundary `target` and `recorded` lie on
-/// different sides of; every one when `recorded` is no version of the edition's table, and none
+/// different sides of; every one when `recorded` names no release of the edition's table, and none
 /// when it is of the other edition.
 fn crossed<'s>(
     sensitive: &'s [SemanticSensitiveFinding],
@@ -157,7 +159,12 @@ fn crossed<'s>(
         return Vec::new();
     }
     let order = builtin_pack(edition).version_order();
-    let before = order.key_of(&recorded.mc_version);
+    let before = match order.place(&recorded.mc_version) {
+        FloorPlacement::At(key) => Some(key),
+        FloorPlacement::BelowEvery | FloorPlacement::AboveEvery | FloorPlacement::Unplaceable => {
+            None
+        }
+    };
     let after = order
         .key_of(target.mc_version())
         .expect("a resolved target is a row of its edition's version order");

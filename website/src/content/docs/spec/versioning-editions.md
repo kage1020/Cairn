@@ -1619,8 +1619,8 @@ records and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 l
 1.20.5 alone, so `yard_water`'s 1.17 is not named. It reads this build rather than the list the lock
 recorded: that list carries no boundary to weigh, and may name members the source no longer builds.
 Across editions it names no member, since two editions' versions are not ordered against each
-other. A lock whose version the edition's table cannot place has every sensitive member named, since
-where it stood cannot be told.
+other. A lock whose version is neither a row of the edition's table nor a pre-release of one has
+every sensitive member named, since where it stood cannot be told.
 
 A lock whose `verified` is `false` names a target nothing verified, so
 `W_PREVIOUSLY_VERIFIED_TARGET` words it as [the `verified target` row](#the-verified-target-row)
