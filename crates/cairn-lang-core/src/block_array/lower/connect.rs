@@ -1,7 +1,6 @@
 //! Lowering the `connect` rows of every `site` to walkway strips.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::hash::BuildHasher;
 
 use indexmap::IndexMap;
 
@@ -16,13 +15,12 @@ use crate::block_array::material::{
 };
 use crate::block_array::ports::port_world_position;
 use crate::block_array::walkway::{
-    BlockedIndex, ROUTE_AREA_CAP, RoutePathError, SearchRect, WalkwayLayout, build_walkway_array,
+    ROUTE_AREA_CAP, RoutePathError, SearchRect, TakenIndex, WalkwayLayout, build_walkway_array,
     l_path, l_path_area, route_path,
 };
 use crate::block_array::{BlockArray, BlockState, Dims, Footprint, Placement, Walkway};
 
-use super::overlap::report_strip_overlaps;
-use super::site_floor::{Cell, FloorExtent, FloorPlan, PlacedBody, collect_floor_cells};
+use super::site_floor::{Cell, FloorExtent, FloorPlan, Holding, PlacedBody, collect_floor_cells};
 use super::token_diag::{
     IdSite, NamedBy, TokenSite, check_state_literal, diag_abstract_token, diag_state_unmapped,
     diag_undeclared_id, diag_unknown_abstract_token,
@@ -53,23 +51,24 @@ pub(super) fn lower_connects(
     let ported = place_every_port(inputs, diagnostics);
     let floors = walk_planes(&ported, structures, placed);
     // Indexed once for every row on a plane, so many colliding rows cannot multiply a linear scan.
-    let indexes: BTreeMap<(&SiteName, i32), BlockedIndex<'_, _>> = floors
+    let indexes: BTreeMap<(&SiteName, i32), TakenIndex> = floors
         .iter()
-        .map(|(plane, floor)| (*plane, BlockedIndex::new(&floor.cells)))
+        .map(|(plane, floor)| (*plane, TakenIndex::new(floor.taken())))
         .collect();
     let mut seen_pairs: HashSet<(SiteName, PlaceId, PortId, PlaceId, PortId)> = HashSet::new();
 
-    for (connect, from_key, to_key, ports) in ported {
-        let Some((from_pos, to_pos)) = ports else {
+    for (connect, ports) in ported {
+        let Some(ports) = ports else {
             continue;
         };
-        let plane = (&connect.site, from_pos.1);
-        let (Some(floor), Some(blocked_index)) = (floors.get(&plane), indexes.get(&plane)) else {
+        let plane = (&connect.site, ports.from.cell.1);
+        let (Some(floor), Some(taken)) = (floors.get(&plane), indexes.get(&plane)) else {
             // INVARIANT: `floors` and `indexes` hold the plane of every pair `place_ports` placed.
             debug_assert!(false, "no floor plan for the site and row {plane:?}");
             continue;
         };
-        let blocked = &floor.cells;
+        let ends = ports.placements();
+        let open = |cell| floor.is_open(cell, ends);
 
         // A pair is recorded only once its strip is laid, so a refused earlier row is no duplicate.
         let dedup_key = connect.walkway_pair();
@@ -82,13 +81,8 @@ pub(super) fn lower_connects(
             continue;
         };
         let material_id = material.id.clone();
-        let Some((path, route_failure)) = walkway_path(
-            connect,
-            (from_pos, to_pos),
-            blocked,
-            blocked_index,
-            diagnostics,
-        ) else {
+        let Some((path, route_failure)) = walkway_path(connect, &ports, taken, open, diagnostics)
+        else {
             continue;
         };
         let routed = route_failure.is_none();
@@ -100,13 +94,7 @@ pub(super) fn lower_connects(
             array,
             origin,
             blocked_count: skipped,
-        } = build_walkway_array(&path, material, blocked, &scope_key);
-        let strip: Vec<Cell> = path
-            .iter()
-            .copied()
-            .filter(|cell| !blocked.contains(cell))
-            .collect();
-        report_strip_overlaps(connect, &strip, (&from_key, &to_key), placed, diagnostics);
+        } = build_walkway_array(&path, material, open, &scope_key);
         debug_assert!(
             !routed || skipped == 0,
             "walkway `{scope_key}` laid a routed path with {skipped} collisions",
@@ -115,10 +103,7 @@ pub(super) fn lower_connects(
             let note = walkway_blocked_note(
                 connect,
                 route_failure,
-                &BlockedEndpoints {
-                    from: (from_pos, &from_key),
-                    to: (to_pos, &to_key),
-                },
+                &ports,
                 &SiteFloor {
                     structures,
                     placed,
@@ -154,9 +139,29 @@ pub(super) fn lower_connects(
     }
 }
 
-/// A `connect` row, the scope keys of its two placements, and its two ports' world cells, or
-/// `None` after the finding that refused them.
-type Ported<'c> = (&'c ValidatedConnect, String, String, Option<(Cell, Cell)>);
+/// A `connect` row and its two ports, or `None` after the finding that refused them.
+type Ported<'c> = (&'c ValidatedConnect, Option<PlacedPorts>);
+
+/// The two ports a `connect` row joins, on one row.
+struct PlacedPorts {
+    from: PlacedPort,
+    to: PlacedPort,
+}
+
+impl PlacedPorts {
+    /// The index in `placed` of each port's placement.
+    const fn placements(&self) -> [usize; 2] {
+        [self.from.placement, self.to.placement]
+    }
+}
+
+/// One port in the world.
+#[derive(Clone, Copy)]
+struct PlacedPort {
+    cell: Cell,
+    /// The index in `placed` of the placement it opens.
+    placement: usize,
+}
 
 /// Every resolved `connect` row with its ports placed.
 fn place_every_port<'c>(
@@ -167,12 +172,7 @@ fn place_every_port<'c>(
         .resolution
         .connects
         .iter()
-        .map(|connect| {
-            let from_key = place_scope_key(connect.site.as_str(), connect.from.place.as_str());
-            let to_key = place_scope_key(connect.site.as_str(), connect.to.place.as_str());
-            let ports = place_ports(connect, (&from_key, &to_key), inputs, diagnostics);
-            (connect, from_key, to_key, ports)
-        })
+        .map(|connect| (connect, place_ports(connect, inputs, diagnostics)))
         .collect()
 }
 
@@ -185,7 +185,7 @@ fn walk_planes<'c>(
 ) -> BTreeMap<(&'c SiteName, i32), FloorPlan> {
     ported
         .iter()
-        .filter_map(|(connect, .., ports)| ports.map(|(from, _)| (&connect.site, from.1)))
+        .filter_map(|(connect, ports)| Some((&connect.site, ports.as_ref()?.from.cell.1)))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|(site, plane)| {
@@ -195,21 +195,25 @@ fn walk_planes<'c>(
         .collect()
 }
 
-/// The world cells of a `connect` row's two ports, or `None` after a `W_DEFERRED_MEMBER`.
+/// A `connect` row's two ports in the world, or `None` after a `W_DEFERRED_MEMBER`.
 fn place_ports(
     connect: &crate::resolve::ValidatedConnect,
-    (from_key, to_key): (&str, &str),
     inputs: &ConnectInputs<'_>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<(Cell, Cell)> {
-    let from_body = inputs.placed.get(from_key);
-    let to_body = inputs.placed.get(to_key);
-    let (Some(from_body), Some(to_body)) = (from_body, to_body) else {
+) -> Option<PlacedPorts> {
+    let placed = |place: &PlaceId| {
+        inputs
+            .placed
+            .get_full(&place_scope_key(connect.site.as_str(), place.as_str()))
+    };
+    let from_end = placed(&connect.from.place);
+    let to_end = placed(&connect.to.place);
+    let (Some((from_at, _, from_body)), Some((to_at, _, to_body))) = (from_end, to_end) else {
         // A placement was refused upstream though the connect resolved; say which side.
         diagnostics.push(diag_walkway_endpoint_skipped(
             connect,
-            from_body.is_none(),
-            to_body.is_none(),
+            from_end.is_none(),
+            to_end.is_none(),
         ));
         return None;
     };
@@ -246,7 +250,18 @@ fn place_ports(
         &to_body.cut,
     );
     let (notes, noun, (from_refused, to_refused)) = match (from_pos, to_pos) {
-        (Ok(from_pos), Ok(to_pos)) if from_pos.1 == to_pos.1 => return Some((from_pos, to_pos)),
+        (Ok(from_pos), Ok(to_pos)) if from_pos.1 == to_pos.1 => {
+            return Some(PlacedPorts {
+                from: PlacedPort {
+                    cell: from_pos,
+                    placement: from_at,
+                },
+                to: PlacedPort {
+                    cell: to_pos,
+                    placement: to_at,
+                },
+            });
+        }
         (Ok(from_pos), Ok(to_pos)) => {
             diagnostics.push(diag_ports_on_two_rows(connect, from_pos.1, to_pos.1));
             return None;
@@ -439,13 +454,14 @@ fn walkway_material(
 
 /// The cells a `connect` row's strip runs through, and the router's error if it fell back to
 /// the blocked L; `None` after a `W_WALKWAY_BLOCKED` past the router's cap.
-fn walkway_path<S: BuildHasher>(
+fn walkway_path(
     connect: &crate::resolve::ValidatedConnect,
-    (from_pos, to_pos): (Cell, Cell),
-    blocked: &HashSet<Cell, S>,
-    blocked_index: &BlockedIndex<'_, S>,
+    ports: &PlacedPorts,
+    taken: &TakenIndex,
+    open: impl Fn(Cell) -> bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<(Vec<Cell>, Option<RoutePathError>)> {
+    let (from_pos, to_pos) = (ports.from.cell, ports.to.cell);
     // Measured before it is built: an unobstructed L never reaches the router's own cap check.
     let straight_area = l_path_area(from_pos, to_pos);
     if straight_area > ROUTE_AREA_CAP {
@@ -470,13 +486,13 @@ fn walkway_path<S: BuildHasher>(
         return None;
     }
     let straight = l_path(from_pos, to_pos);
-    Some(if straight.iter().any(|cell| blocked.contains(cell)) {
-        match route_path(from_pos, to_pos, blocked_index) {
+    Some(if straight.iter().all(|&cell| open(cell)) {
+        (straight, None)
+    } else {
+        match route_path(from_pos, to_pos, taken, open) {
             Ok(detour) => (detour, None),
             Err(e) => (straight, Some(e)),
         }
-    } else {
-        (straight, None)
     })
 }
 
@@ -529,12 +545,6 @@ fn diag_walkway_replaced(
     }
 }
 
-/// The two ports a `W_WALKWAY_BLOCKED` note names: each one's world cell and placement key.
-struct BlockedEndpoints<'a> {
-    from: ((i32, i32, i32), &'a str),
-    to: ((i32, i32, i32), &'a str),
-}
-
 /// The finished floor plan of a row's site and plane, which a `W_WALKWAY_BLOCKED` note reads to
 /// name what is in the way.
 struct SiteFloor<'a> {
@@ -547,7 +557,7 @@ struct SiteFloor<'a> {
 fn walkway_blocked_note(
     connect: &crate::resolve::ValidatedConnect,
     route_failure: Option<RoutePathError>,
-    ends: &BlockedEndpoints<'_>,
+    ports: &PlacedPorts,
     site: &SiteFloor<'_>,
 ) -> String {
     match route_failure {
@@ -557,15 +567,15 @@ fn walkway_blocked_note(
         }) => {
             let mut clauses = Vec::new();
             if from_blocked {
-                clauses.push(buried_port_clause(&connect.from, ends.from, site));
+                clauses.push(buried_port_clause(&connect.from, ports.from, ports, site));
             }
             if to_blocked {
-                clauses.push(buried_port_clause(&connect.to, ends.to, site));
+                clauses.push(buried_port_clause(&connect.to, ports.to, ports, site));
             }
             clauses.join("; ")
         }
         Some(RoutePathError::AreaCapExceeded { area, cap, rect }) => {
-            area_cap_note(area, cap, rect, ends, connect, site)
+            area_cap_note(area, cap, rect, ports, connect, site)
         }
         Some(RoutePathError::CoordinateOverflow) => {
             "the walkway endpoints sit at the edge of the representable coordinate space; \
@@ -586,14 +596,14 @@ fn area_cap_note(
     area: u64,
     cap: u64,
     rect: SearchRect,
-    ends: &BlockedEndpoints<'_>,
+    ports: &PlacedPorts,
     connect: &crate::resolve::ValidatedConnect,
     site: &SiteFloor<'_>,
 ) -> String {
-    let (from, to) = (ends.from.0, ends.to.0);
+    let (from, to) = (ports.from.cell, ports.to.cell);
     let head = format!(
-        "the router searches the box spanning both ports and every cell the placements of site \
-         `{site}` take up on the walk plane, here {area} cells, past its cap of {cap} cells",
+        "the router searches the box spanning both ports and every placement of site `{site}` \
+         that reaches the walk plane, here {area} cells, past its cap of {cap} cells",
         site = connect.site,
     );
     let ports_area = margin_box_area(from, to);
@@ -634,7 +644,7 @@ fn margin_box_area(from: (i32, i32, i32), to: (i32, i32, i32)) -> u64 {
     span(from.0, to.0).saturating_mul(span(from.2, to.2))
 }
 
-/// The keys of the placements whose taken cells set an edge of `rect` beyond both ports.
+/// The keys of the placements whose boxes set an edge of `rect` beyond both ports.
 pub(super) fn edge_pushers(
     rect: SearchRect,
     from: (i32, i32, i32),
@@ -666,24 +676,28 @@ fn placement_label(placement: &Placement) -> String {
 /// One clause of a buried-endpoint note: what takes up the port cell, and the remedy for each.
 fn buried_port_clause(
     port: &crate::resolve::PortRef,
-    (cell, own_key): ((i32, i32, i32), &str),
+    PlacedPort { cell, placement }: PlacedPort,
+    ports: &PlacedPorts,
     site: &SiteFloor<'_>,
 ) -> String {
     let mut own_block: Option<Option<&str>> = None;
     let mut own_label = None;
     let mut others: Vec<String> = Vec::new();
-    for owner in site.floor.owners.get(&cell).into_iter().flatten() {
+    let owners = site.floor.owners.get(&cell).into_iter().flatten();
+    for owner in owners.filter(|owner| !owner.is_open_to(ports.placements())) {
         let Some((key, body)) = site.placed.get_index(owner.placement) else {
             // INVARIANT: `collect_floor_cells` records indices into this same, unmutated `placed`.
             debug_assert!(false, "floor owner {owner:?} indexes past `placed`");
             continue;
         };
-        if key == own_key {
-            let block = owner.voxel.and_then(|voxel| {
-                site.structures
+        if owner.placement == placement {
+            let block = match owner.holds {
+                Holding::Block(voxel) => site
+                    .structures
                     .get(key)
-                    .and_then(|ba| ba.palette.entries.get(usize::from(voxel.0)))
-            });
+                    .and_then(|ba| ba.palette.entries.get(usize::from(voxel.0))),
+                Holding::Room | Holding::Eaves => None,
+            };
             // INVARIANT: a port stands outside its own footprint, so its own placement takes up
             // the port cell only with a block, read from its own array and palette.
             debug_assert!(

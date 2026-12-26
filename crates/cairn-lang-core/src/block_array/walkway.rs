@@ -1,8 +1,7 @@
 //! Walkways for site `connect` rows: an L between two ports, or the shortest detour round
 //! whatever it hits, one block wide at the ports' Y.
 
-use std::collections::{BTreeMap, HashSet};
-use std::hash::BuildHasher;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ids::WalkwayScopeKey;
 
@@ -151,28 +150,27 @@ pub struct SearchRect {
     pub max_z: i32,
 }
 
-/// The blocked-cell set, and each plane's blocked cells in rows, built once per site and plane.
-pub struct BlockedIndex<'a, S: BuildHasher> {
-    cells: &'a HashSet<(i32, i32, i32), S>,
-    planes: std::collections::HashMap<i32, BlockedPlane>,
+/// Each plane's taken cells in rows, built once per site and plane.
+pub struct TakenIndex {
+    planes: HashMap<i32, TakenPlane>,
 }
 
-/// The blocked cells of one plane.
-struct BlockedPlane {
+/// The taken cells of one plane.
+struct TakenPlane {
     /// Bounds `(min_x, max_x, min_z, max_z)` of the cells.
     bounds: (i32, i32, i32, i32),
-    /// Each cell as `(z, x)`, in order.
-    rows: Vec<(i32, i32)>,
+    /// Each cell as `(z, x)`, in order, with whether it is shut to every walkway.
+    rows: Vec<((i32, i32), bool)>,
 }
 
-impl<'a, S: BuildHasher> BlockedIndex<'a, S> {
-    /// Index `cells` with a single linear scan, and a sort per plane.
+impl TakenIndex {
+    /// Index `cells`, each given once with whether it is shut to every walkway, with a single
+    /// linear scan and a sort per plane.
     #[must_use]
-    pub fn new(cells: &'a HashSet<(i32, i32, i32), S>) -> Self {
-        let mut planes: std::collections::HashMap<i32, BlockedPlane> =
-            std::collections::HashMap::new();
-        for &(x, y, z) in cells {
-            let plane = planes.entry(y).or_insert_with(|| BlockedPlane {
+    pub fn new(cells: impl IntoIterator<Item = ((i32, i32, i32), bool)>) -> Self {
+        let mut planes: HashMap<i32, TakenPlane> = HashMap::new();
+        for ((x, y, z), shut) in cells {
+            let plane = planes.entry(y).or_insert_with(|| TakenPlane {
                 bounds: (x, x, z, z),
                 rows: Vec::new(),
             });
@@ -181,34 +179,36 @@ impl<'a, S: BuildHasher> BlockedIndex<'a, S> {
             *max_x = (*max_x).max(x);
             *min_z = (*min_z).min(z);
             *max_z = (*max_z).max(z);
-            plane.rows.push((z, x));
+            plane.rows.push(((z, x), shut));
         }
         for plane in planes.values_mut() {
             plane.rows.sort_unstable();
         }
-        Self { cells, planes }
-    }
-
-    fn contains(&self, cell: (i32, i32, i32)) -> bool {
-        self.cells.contains(&cell)
+        Self { planes }
     }
 
     fn plane_bounds(&self, y: i32) -> Option<(i32, i32, i32, i32)> {
         self.planes.get(&y).map(|plane| plane.bounds)
     }
 
-    /// The `x` of each blocked cell on plane `y` in row `z` from `min_x` to `max_x`, in order.
-    fn in_row(&self, y: i32, z: i32, (min_x, max_x): (i32, i32)) -> impl Iterator<Item = i32> + '_ {
+    /// The `x` of each taken cell on plane `y` in row `z` from `min_x` to `max_x`, in order, with
+    /// whether it is shut to every walkway.
+    fn in_row(
+        &self,
+        y: i32,
+        z: i32,
+        (min_x, max_x): (i32, i32),
+    ) -> impl Iterator<Item = (i32, bool)> + '_ {
         let rows = self.planes.get(&y).map_or(&[][..], |plane| &plane.rows[..]);
-        let first = rows.partition_point(|&cell| cell < (z, min_x));
+        let first = rows.partition_point(|&(cell, _)| cell < (z, min_x));
         rows[first..]
             .iter()
-            .take_while(move |&&cell| cell <= (z, max_x))
-            .map(|&(_, x)| x)
+            .take_while(move |&&(cell, _)| cell <= (z, max_x))
+            .map(|&((_, x), shut)| (x, shut))
     }
 }
 
-/// The search rectangle: the walk plane's blocked cells and both endpoints, one cell wider.
+/// The search rectangle: the walk plane's taken cells and both endpoints, one cell wider.
 ///
 /// # Errors
 ///
@@ -222,11 +222,11 @@ fn search_rect(
     let mut max_x = from.0.max(to.0);
     let mut min_z = from.2.min(to.2);
     let mut max_z = from.2.max(to.2);
-    if let Some((blocked_min_x, blocked_max_x, blocked_min_z, blocked_max_z)) = plane_bounds {
-        min_x = min_x.min(blocked_min_x);
-        max_x = max_x.max(blocked_max_x);
-        min_z = min_z.min(blocked_min_z);
-        max_z = max_z.max(blocked_max_z);
+    if let Some((taken_min_x, taken_max_x, taken_min_z, taken_max_z)) = plane_bounds {
+        min_x = min_x.min(taken_min_x);
+        max_x = max_x.max(taken_max_x);
+        min_z = min_z.min(taken_min_z);
+        max_z = max_z.max(taken_max_z);
     }
     let (Some(min_x), Some(max_x), Some(min_z), Some(max_z)) = (
         min_x.checked_sub(1),
@@ -306,7 +306,7 @@ impl RectCells {
     }
 }
 
-/// Deterministic shortest detour between two world voxels at a shared Y, avoiding blocked cells.
+/// Deterministic shortest detour between two voxels at one Y, over no `taken` cell not `open`.
 ///
 /// Ties break on turn count, then `STEP_DIRS` order and queue order, never hash order.
 ///
@@ -317,18 +317,19 @@ impl RectCells {
 /// # Panics
 ///
 /// When a search invariant breaks, such as a cycle in the parent chain.
-pub fn route_path<S: BuildHasher>(
+pub fn route_path(
     from: (i32, i32, i32),
     to: (i32, i32, i32),
-    blocked: &BlockedIndex<'_, S>,
+    taken: &TakenIndex,
+    open: impl Fn((i32, i32, i32)) -> bool,
 ) -> Result<Vec<(i32, i32, i32)>, RoutePathError> {
     let y = from.1;
     debug_assert_eq!(
         from.1, to.1,
         "walkway ports must share a Y; the router searches a single plane",
     );
-    let from_blocked = blocked.contains(from);
-    let to_blocked = blocked.contains(to);
+    let from_blocked = !open(from);
+    let to_blocked = !open(to);
     if from_blocked || to_blocked {
         return Err(RoutePathError::EndpointBlocked {
             from_blocked,
@@ -339,14 +340,14 @@ pub fn route_path<S: BuildHasher>(
         return Ok(vec![from]);
     }
 
-    let rect = search_rect(from, to, blocked.plane_bounds(y))?;
+    let rect = search_rect(from, to, taken.plane_bounds(y))?;
     // A state is a cell's number times four plus the `STEP_DIRS` index of the step onto it, and
     // costs `(steps, turns)`; every state number and count is under 4 × `ROUTE_AREA_CAP`.
     let state = |number: usize, dir: usize| number * 4 + dir;
     let state_count = rect.width * rect.depth * 4;
     let start = rect.offset((from.0, from.2));
     let goal = rect.offset((to.0, to.2));
-    let mut cells = SearchCells::new(rect, blocked, y);
+    let mut cells = SearchCells::new(rect, taken, open, y);
     // Each step adds one to `steps`, so the states queued at the next step count wait in buckets
     // by turns, each in the order it was queued: the order of a queue on `(steps, turns, order)`.
     let mut queued: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -449,18 +450,20 @@ struct CellSearch {
 
 /// The [`CellSearch`] of each cell of a search rectangle, in [`TILE`]-wide tiles laid as the
 /// search first reaches them, so a search holds memory for what it explores.
-struct SearchCells<'a, 'b, S: BuildHasher> {
+struct SearchCells<'a, O: Fn((i32, i32, i32)) -> bool> {
     rect: RectCells,
     /// Tiles along `x`.
     across: usize,
     tiles: Vec<Option<Box<[CellSearch]>>>,
-    blocked: &'a BlockedIndex<'b, S>,
+    taken: &'a TakenIndex,
+    /// Whether the strip may cross a cell of `taken`.
+    open: O,
     y: i32,
 }
 
-impl<'a, 'b, S: BuildHasher> SearchCells<'a, 'b, S> {
-    /// No tile of `rect`, on plane `y` with its `blocked` cells, laid yet.
-    fn new(rect: RectCells, blocked: &'a BlockedIndex<'b, S>, y: i32) -> Self {
+impl<'a, O: Fn((i32, i32, i32)) -> bool> SearchCells<'a, O> {
+    /// No tile of `rect`, on plane `y` with its `taken` cells, laid yet.
+    fn new(rect: RectCells, taken: &'a TakenIndex, open: O, y: i32) -> Self {
         let across = rect.width.div_ceil(TILE);
         let tiles = std::iter::repeat_with(|| None)
             .take(across * rect.depth.div_ceil(TILE))
@@ -469,7 +472,8 @@ impl<'a, 'b, S: BuildHasher> SearchCells<'a, 'b, S> {
             rect,
             across,
             tiles,
-            blocked,
+            taken,
+            open,
             y,
         }
     }
@@ -480,9 +484,9 @@ impl<'a, 'b, S: BuildHasher> SearchCells<'a, 'b, S> {
     fn at(&mut self, (x, z): (usize, usize)) -> &mut CellSearch {
         let (tile_x, tile_z) = (x / TILE, z / TILE);
         let wide = TILE.min(self.rect.width - tile_x * TILE);
-        let (rect, blocked, y) = (&self.rect, self.blocked, self.y);
+        let (rect, taken, open, y) = (&self.rect, self.taken, &self.open, self.y);
         let tile = self.tiles[tile_z * self.across + tile_x]
-            .get_or_insert_with(|| lay_tile(rect, blocked, y, (tile_x, tile_z)));
+            .get_or_insert_with(|| lay_tile(rect, taken, open, y, (tile_x, tile_z)));
         &mut tile[(z % TILE) * wide + x % TILE]
     }
 }
@@ -490,9 +494,10 @@ impl<'a, 'b, S: BuildHasher> SearchCells<'a, 'b, S> {
 /// The cells of tile `(tile_x, tile_z)` of `rect` on plane `y`, row by row, none reached yet.
 #[cold]
 #[inline(never)]
-fn lay_tile<S: BuildHasher>(
+fn lay_tile(
     rect: &RectCells,
-    blocked: &BlockedIndex<'_, S>,
+    taken: &TakenIndex,
+    open: impl Fn((i32, i32, i32)) -> bool,
     y: i32,
     (tile_x, tile_z): (usize, usize),
 ) -> Box<[CellSearch]> {
@@ -508,25 +513,25 @@ fn lay_tile<S: BuildHasher>(
     let (max_x, _) = rect.world((x0 + wide - 1, z0));
     for row in 0..deep {
         let (_, z) = rect.world((x0, z0 + row));
-        for x in blocked.in_row(y, z, (min_x, max_x)) {
+        for (x, shut) in taken.in_row(y, z, (min_x, max_x)) {
             let column = usize::try_from(x.abs_diff(min_x)).expect("u32 fits usize");
-            tile[row * wide + column].open = false;
+            tile[row * wide + column].open = !shut && open((x, y, z));
         }
     }
     tile
 }
 
-/// Lay `material` along `voxel_world` in an array over its bounding box, every other cell of which,
-/// `blocked` ones among them, is a structure void.
+/// Lay `material` along the `open` cells of `voxel_world` in an array over its bounding box, every
+/// other cell of which is a structure void.
 ///
 /// # Panics
 ///
 /// When `voxel_world` is empty or its bounding box spans every `i32` on an axis.
 #[must_use]
-pub fn build_walkway_array<S: BuildHasher>(
+pub fn build_walkway_array(
     voxel_world: &[(i32, i32, i32)],
     material: BlockState,
-    blocked: &HashSet<(i32, i32, i32), S>,
+    open: impl Fn((i32, i32, i32)) -> bool,
     scope_key: &WalkwayScopeKey,
 ) -> WalkwayLayout {
     let first = voxel_world
@@ -559,7 +564,7 @@ pub fn build_walkway_array<S: BuildHasher>(
     let mut laid = vec![false; dims.volume()];
     let mut blocked_count: usize = 0;
     for &(wx, wy, wz) in voxel_world {
-        if blocked.contains(&(wx, wy, wz)) {
+        if !open((wx, wy, wz)) {
             blocked_count += 1;
             continue;
         }

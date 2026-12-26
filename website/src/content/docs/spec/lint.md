@@ -482,7 +482,7 @@ stand, such as the roof that taller walls lift.
 | `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case and Unicode normalization: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
 | `E_OUTPUT_NAME_TOO_LONG` | An artifact a build would write, or a site, which `--structure-format litematic` writes as a file, has a name longer than 239 bytes in UTF-8, which leaves no room for the longest extension and scratch suffix a build adds, `.mcstructure.tmp`. |
 | `E_INVALID_PLACE_ORIGIN` | A `site`'s `place` carries no origin selector or more than one, an `at=` other than `origin`, or an `east_of=` / `north_of=` that is not a label ([§9.3](/spec/components-editing-sites/#93-multi-building-with-site)). |
-| `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell, or a `connect` row's walkway lays a cell inside the box of a placement it does not join ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
+| `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
 | `E_UNRESOLVED_PLACE_REF` | A `place use=`, an `east_of=` / `north_of=`, or a `connect` endpoint names a place or def that does not exist. A body's `place use=` may name a def of the furniture library as well ([§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). |
 | `E_UNRESOLVED_THEME_REF` | A `site`'s `place theme=` names a theme the module does not declare. |
 | `W_DEFERRED_PLACE` | An `east_of=` / `north_of=` names a `place` refused for its id, so the row naming it is not placed either. |
@@ -538,13 +538,11 @@ relative rows can come back onto a row placed along another chain. The finding i
 row, with a note at the earlier one, and names both boxes and the box they share. Its fix is the
 `gap=` that moves the later row clear along the axis its selector steps, which moves every row
 placed relative to it too, or for an `at=origin` row, which no `gap=` moves, a relative selector.
-A walkway is compared by the cells it lays rather than by its box, against every placement of its
-site but its two ends, and the finding is on the `connect` row with a note at the placement. The
-router keeps a strip off the cells placements take up on its row, which leave out the overhang under
-their eaves ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), so a strip routed
-under the eaves of a third placement is one. Each site is a layout of its own whose first row stands
-at the world origin, so rows of two sites are not compared, and a walkway routes around the
-placements of its own site only.
+A walkway lays no cell inside the box of a placement of its site it does not join, so it overlaps
+none: its strip goes round the box, or skips the cells inside it under `W_WALKWAY_BLOCKED`
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). Each site is a layout of its own
+whose first row stands at the world origin, so rows of two sites are not compared, and a walkway
+routes around the placements of its own site only.
 Inside one body, overlapping members merge by phase; between two structure files there is nothing
 to merge. A placement's file writes air in every cell its body does not fill, so which of two
 overlapping files holds a shared cell depends on the order they are placed in, and the source names
@@ -1003,9 +1001,9 @@ water and lava are not, and a sign, standing or on a wall, to nothing. AABB inte
 inside a body, where the phase order merges the members and `W_PHASE_CONFLICT` reports a later line
 of one phase that changes a cell an earlier one built ([Compilation Model
 §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). Between bodies it holds only
-in part: two `place` rows of a site whose boxes share a cell, or a walkway that lays a cell inside a
-placement it does not join, are `E_PLACEMENT_OVERLAP`, while a strip under the eaves of a placement
-it joins and two walkways against each other are not compared yet
+in part: two `place` rows of a site whose boxes share a cell are `E_PLACEMENT_OVERLAP`, and a
+walkway lays no cell inside a placement it does not join, while a strip under the eaves of a
+placement it joins and two walkways against each other are not compared yet
 ([Sites and placements](#sites-and-placements)). Geometry holds only in part: a
 door, window, eave stair, chest, trapdoor, note block, sign, bed, entity, sensor or actuator its own
 line puts outside its struct is not drawn and is reported as `E_INVALID_MEMBER`, and one that only a

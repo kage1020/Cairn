@@ -7,7 +7,7 @@ use super::geometry_material::{Family, GeometryMemberDescription, material_id};
 use super::opening::{DOOR_BASE_ID, DOOR_TOKEN};
 use super::phase::Phase;
 use super::plate::{PRESSURE_PLATE_BASE_ID, PRESSURE_PLATE_TOKEN};
-use super::site_floor::{FloorExtent, FloorOwner, collect_floor_cells};
+use super::site_floor::{FloorExtent, FloorOwner, Holding, collect_floor_cells};
 use super::*;
 use crate::Edition;
 use crate::ast::ValueKind;
@@ -131,7 +131,7 @@ fn a_body_ending_on_the_i32_edge_lays_every_cell_once() {
         0,
     );
     assert_eq!(
-        plan.cells,
+        plan.owners.keys().copied().collect::<HashSet<_>>(),
         HashSet::from([(i32::MAX - 2, 0, 0), (i32::MAX - 1, 0, 0), (i32::MAX, 0, 0)]),
     );
     assert!(
@@ -143,7 +143,7 @@ fn a_body_ending_on_the_i32_edge_lays_every_cell_once() {
 }
 
 #[test]
-fn a_body_takes_up_its_footprint_and_its_blocks_on_its_rows_alone() {
+fn a_body_takes_up_its_box_on_its_rows_alone_and_leaves_its_eaves_open_to_its_own_walkways() {
     // A 3x3 body standing on row 3: air but for one block in the ring round its 1x1 footprint.
     let (mut structures, mut placed) = one_placed_row((0, 3, 0), 9);
     let dims = Dims { x: 3, y: 1, z: 3 };
@@ -157,29 +157,42 @@ fn a_body_takes_up_its_footprint_and_its_blocks_on_its_rows_alone() {
     body.footprint = Footprint { x: 1, z: 1 };
     let site = SiteName::new("s").expect("a site name");
     let plan = collect_floor_cells(&structures, &placed, &site, 3);
-    assert_eq!(plan.cells, HashSet::from([(0, 3, 0), (1, 3, 1)]));
+    let cells = || (0..3).flat_map(|z| (0..3).map(move |x| (x, 3, z)));
+    let holds = |cell| match cell {
+        (0, 3, 0) => Holding::Block(stone),
+        (1, 3, 1) => Holding::Room,
+        _ => Holding::Eaves,
+    };
     assert_eq!(
         plan.owners,
-        HashMap::from([
-            (
-                (0, 3, 0),
-                vec![FloorOwner {
+        cells()
+            .map(|cell| {
+                let owner = FloorOwner {
                     placement: 0,
-                    voxel: Some(stone),
-                }],
-            ),
-            (
-                (1, 3, 1),
-                vec![FloorOwner {
-                    placement: 0,
-                    voxel: None,
-                }],
-            ),
-        ]),
+                    holds: holds(cell),
+                };
+                (cell, vec![owner])
+            })
+            .collect::<HashMap<_, _>>(),
     );
+    assert_eq!(
+        plan.taken().collect::<HashMap<_, _>>(),
+        cells()
+            .map(|cell| (cell, holds(cell) != Holding::Eaves))
+            .collect::<HashMap<_, _>>(),
+    );
+    for cell in cells() {
+        assert_eq!(
+            plan.is_open(cell, [0, 1]),
+            holds(cell) == Holding::Eaves,
+            "{cell:?}",
+        );
+        assert!(!plan.is_open(cell, [1, 2]), "{cell:?}");
+    }
+    assert!(plan.is_open((3, 3, 0), [1, 2]));
     for plane in [0, 2, 4] {
         let plan = collect_floor_cells(&structures, &placed, &site, plane);
-        assert_eq!(plan.cells, HashSet::new(), "plane {plane}");
+        assert_eq!(plan.owners, HashMap::new(), "plane {plane}");
     }
 }
 
@@ -195,7 +208,7 @@ fn a_body_past_the_i32_edge_folds_nothing_onto_it() {
         0,
     );
     assert_eq!(
-        plan.cells,
+        plan.owners.keys().copied().collect::<HashSet<_>>(),
         HashSet::from([(i32::MAX - 1, 0, 0), (i32::MAX, 0, 0)]),
     );
     assert!(
@@ -3893,8 +3906,8 @@ fn a_router_past_the_area_cap_names_the_placements_that_stretch_its_box() {
     assert_eq!(
         note,
         format!(
-            "the router searches the box spanning both ports and every cell the placements of \
-             site `s` take up on the walk plane, here 4238888 cells, past its cap of \
+            "the router searches the box spanning both ports and every placement of site `s` \
+             that reaches the walk plane, here 4238888 cells, past its cap of \
              {ROUTE_AREA_CAP} cells; the two ports span only 42 of those cells, and what \
              placements `a`, `b`, `c`, `d`, `e1`, and `e3` take up stretches the box past them, \
              so bring those placements closer to the two ports",
@@ -3930,8 +3943,8 @@ fn a_router_past_the_area_cap_on_a_raised_row_names_only_the_placements_on_that_
     assert_eq!(
         note,
         format!(
-            "the router searches the box spanning both ports and every cell the placements of \
-             site `s` take up on the walk plane, here 4048128 cells, past its cap of \
+            "the router searches the box spanning both ports and every placement of site `s` \
+             that reaches the walk plane, here 4048128 cells, past its cap of \
              {ROUTE_AREA_CAP} cells; the two ports span only 42 of those cells, and what \
              placements `a`, `b`, `c`, and `d` take up stretches the box past them, so bring \
              those placements closer to the two ports",
@@ -4011,8 +4024,8 @@ fn a_router_past_the_area_cap_on_distant_ports_blames_the_ports() {
     assert_eq!(
         note,
         format!(
-            "the router searches the box spanning both ports and every cell the placements of \
-             site `s` take up on the walk plane, here 4012008 cells, past its cap of \
+            "the router searches the box spanning both ports and every placement of site `s` \
+             that reaches the walk plane, here 4012008 cells, past its cap of \
              {ROUTE_AREA_CAP} cells; the two ports alone span 4008004 of those cells, so place \
              the two structures closer together",
         ),

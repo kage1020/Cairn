@@ -782,27 +782,6 @@ fn a_bridge_stands_on_the_strip_a_later_row_lays_under_it() {
 }
 
 #[test]
-fn a_strip_whose_own_row_raises_an_error_is_not_judged() {
-    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
-         def tower size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=5\n  \
-         level y=3\n    door id=e side=front at=center\n\n\
-         def eaved size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=5\n  \
-         roof kind=flat mat_slot=wall overhang=1\n\n\
-         site s:\n  place id=a use=tower theme=t at=origin\n  \
-         place id=c use=eaved theme=t east_of=a\n  \
-         place id=b use=tower theme=t east_of=c\n  \
-         connect a.e to b.e path=@sand\n";
-    assert_eq!(
-        underlined(source, &lowered_with(source, &Catalog)),
-        [(
-            DiagnosticCode::PlacementOverlap,
-            "connect a.e to b.e path=@sand"
-        )],
-        "the sand under the eaves would fall, but the row that lays it is refused",
-    );
-}
-
-#[test]
 fn a_strip_of_a_site_a_place_row_of_which_raises_an_error_is_not_judged() {
     const SHED: &str = "def shed size=5x5:\n  walls mat_slot=wall height=3\n\n";
     for (def, third, raised) in [
