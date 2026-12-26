@@ -16,7 +16,8 @@ use cairn_lang_core::block_array::{
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
-    SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
+    RequirementError, SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
+    validate_version_label,
 };
 use cairn_lang_core::suggest::{IdReading, TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
@@ -1134,7 +1135,7 @@ pub enum RegistryError {
     },
     /// A row's label holds a character outside printable ASCII, which a lock cannot record.
     #[error(
-        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; a lock records the label and refuses one outside printable ASCII, so spell it with characters from the space to `~`",
+        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; spell it as a version, as in `1.21.4`, which a lock can record",
         .mc_version.escape_debug(),
         quoted_char(*.found)
     )]
@@ -1143,6 +1144,26 @@ pub enum RegistryError {
         mc_version: String,
         /// The first character outside printable ASCII.
         found: char,
+    },
+    /// A row's label is not shaped as a version, so no floor and no `--target` names it.
+    #[error("registry pack `data_versions` row `{}`: {reason}", .mc_version.escape_debug())]
+    LabelNotAVersion {
+        /// The row.
+        mc_version: String,
+        /// What of the label no version has.
+        reason: RequirementError,
+    },
+    /// A row's version number is below 1, which no release has.
+    #[error(
+        "registry pack `data_versions` row `{mc_version}` has {key} {value}; every release's is above 0"
+    )]
+    VersionNumberNotPositive {
+        /// The row.
+        mc_version: String,
+        /// `"data_version"` or `"block_version"`.
+        key: &'static str,
+        /// The number it gives.
+        value: i32,
     },
     /// The manifest's edition is not the one the pack was loaded as.
     #[error("registry pack edition `{got:?}` does not match expected `{expected:?}`")]
@@ -3025,6 +3046,24 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
                 mc_version: entry.mc_version.clone(),
                 found,
             });
+        }
+        validate_version_label(&entry.mc_version).map_err(|reason| {
+            RegistryError::LabelNotAVersion {
+                mc_version: entry.mc_version.clone(),
+                reason,
+            }
+        })?;
+        for (key, value) in [
+            ("data_version", Some(entry.data_version)),
+            ("block_version", entry.block_version),
+        ] {
+            if let Some(value) = value.filter(|value| *value <= 0) {
+                return Err(RegistryError::VersionNumberNotPositive {
+                    mc_version: entry.mc_version.clone(),
+                    key,
+                    value,
+                });
+            }
         }
     }
     if !table

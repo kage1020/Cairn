@@ -794,7 +794,7 @@ each edition it reports and carries it in `inferred_range[].conflicts`, without 
 and `@requires` uses it. A floor is placed in the **target edition's** version table
 (`registry-data/{java,bedrock}/data_versions.json`) and weighed against the target's own key in
 it: its `DataVersion` on Java, and on Bedrock the integer the table packs from the release's
-numbers.
+numbers. Either is above zero, and the registry pack loader refuses a row whose key is not.
 
 That table names the **release lines** of its edition that it carries, which is a different set
 from the versions the pack can *build* for, the ones it ships block and material data for. A row says which it is (`targetable`). Java's rows are its releases from `1.14` on.
@@ -869,7 +869,9 @@ whatever a date-based scheme spells, such as `26.3-rc-1`, `26.3-pre-1` and `26.3
 shape rule is dot-separated components that each begin with a digit and carry only letters and
 digits, with an optional `-` and a pre-release tag: runs of letters and digits, each separated from
 the next by a `.` or a `-`. `1.a`, `x` and `26.3-rc-` name no version in any scheme and are
-`E_INVALID_REQUIRES`.
+`E_INVALID_REQUIRES`. A registry pack's version table spells its labels the same way, and the pack
+loader refuses one that does not, `latest` among them, so a floor can name every release a table
+holds.
 
 A tag after a release's number makes the label a pre-release of that release, whatever the tag
 says: `26.3-snapshot-1` is placed at `26.3`, as `26.3-rc-1` is
@@ -1589,17 +1591,18 @@ appear.
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes: a
 `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` that is empty or
 holds a character outside printable ASCII (the space to `~`), a `path_material` that is not a block
-ID, or a hash whose hex digits are not lower case. Every version table spells its labels in
-printable ASCII, and the registry pack loader refuses a table with a label that does not. A lock is
-often received rather than written locally, and `cairn info` prints both versions inside one row of
-its report, where a line break would let the lock add a row of its own and a bidirectional control
-would reorder what the row shows. For the same reason, the note `cairn info` and the warning
-`cairn compile` print for a document the schema refuses quote the key or value they name with each
-control, format and whitespace character other than a space written as its escape, such as `\n` or
-`\u{202e}`. An identifier the lock records is refused when it holds a format character, as
-`E_INVALID_PLACE_ID` refuses one in a source, and a `def` or `theme` when it is not a name a source
-can spell: ASCII letters, digits and `_`, no digit first, and neither `true` nor `false`.
-`source_hash` is compared as text, so one spelled in upper case would read as a source that changed.
+ID, or a hash whose hex digits are not lower case. Every version table spells its labels as versions
+([§10.4](#which-labels-a-floor-may-use)), so in printable ASCII, and the registry pack loader
+refuses a table with a label that does not. A lock is often received rather than written locally,
+and `cairn info` prints both versions inside one row of its report, where a line break would let the
+lock add a row of its own and a bidirectional control would reorder what the row shows. For the same
+reason, the note `cairn info` and the warning `cairn compile` print for a document the schema
+refuses quote the key or value they name with each control, format and whitespace character other
+than a space written as its escape, such as `\n` or `\u{202e}`. An identifier the lock records is
+refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in a source, and a
+`def` or `theme` when it is not a name a source can spell: ASCII letters, digits and `_`, no digit
+first, and neither `true` nor `false`. `source_hash` is compared as text, so one spelled in upper
+case would read as a source that changed.
 
 When the reader refuses a document for one of its values, the refusal names that value by its path
 in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and column
