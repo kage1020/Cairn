@@ -11,15 +11,15 @@ use cairn_lang_formats::build::run_level::floor_refusal_message;
 use cairn_lang_formats::data_version::{ResolvedTarget, resolve_target};
 use cairn_lang_formats::file_identity::Reach;
 use cairn_lang_formats::lock_path::{
-    LockObstacle, LockPathRefusal, default_lock_is_writable, default_lock_path, lock_dir,
-    lock_path_for_directory, lock_path_refusal, suggested_lock_path,
+    LockObstacle, LockPathRefusal, default_lock_path, lock_dir, lock_path_for_directory,
+    lock_path_refusal, suggested_lock_path,
 };
 use cairn_lang_formats::write_path::WritePath;
 
 use crate::artifacts::{
     Backend, PrepareRefusal, check_lock_path_is_free, check_scratch_is_free,
-    check_source_is_left_alone, prepare_artifacts, prepare_out_dir, report_unidentified,
-    write_artifacts_and_lock,
+    check_source_is_left_alone, leave_out, prepare_artifacts, prepare_out_dir,
+    report_unidentified_output, write_artifacts_and_lock,
 };
 use crate::cli::StructureFormat;
 use crate::folders::remove_folders;
@@ -27,6 +27,7 @@ use crate::lockfile::{report_previous_target, sensitive_members};
 use crate::name_case::NameCase;
 use crate::pipeline::load_and_lower;
 use crate::report::{report_diagnostics, report_run_level};
+use crate::staging::Kind;
 
 pub(crate) fn run_compile(
     file: &Path,
@@ -52,12 +53,7 @@ pub(crate) fn run_compile(
                 return ExitCode::from(2);
             }
             Err(unidentified) => {
-                report_unidentified(
-                    &format!("lockfile `{}`", lock.display()),
-                    file,
-                    &unidentified,
-                    ", or give `--lock` a `.lock` path elsewhere",
-                );
+                report_unidentified_output(Kind::Lockfile, lock, file, &unidentified);
                 return ExitCode::from(1);
             }
         }
@@ -198,18 +194,6 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
         }
     };
     errln!("  note: {fix}{}", leave_out(file));
-}
-
-/// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
-fn leave_out(file: &Path) -> String {
-    if default_lock_is_writable(file) {
-        format!(
-            ", or leave it out to write `{}`",
-            default_lock_path(file).display()
-        )
-    } else {
-        String::new()
-    }
 }
 
 /// Check every structure, then write them all and the lockfile of `file`.

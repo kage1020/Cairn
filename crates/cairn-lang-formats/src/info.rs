@@ -388,13 +388,23 @@ fn refused_lock_notes(file: &Path, lock: &Path, writer: &LockWriter) -> Vec<Stri
         LockWriter::Obstructed { flagged, obstacle } => {
             return obstructed_lock_notes(file, lock, *flagged, obstacle);
         }
+        LockWriter::Unidentified(unidentified) if unidentified.is_untakable() => {
+            return vec![format!(
+                "note: `cairn compile` refuses to write {shown}, since the file system does not \
+                 take {} ({}); give `--lock` a `.lock` path it takes, such as a shorter one{}",
+                unidentified.path.display(),
+                unidentified.error,
+                leave_out(file),
+            )];
+        }
         LockWriter::Unidentified(Unidentified { path, error }) => {
             return vec![format!(
                 "note: `cairn compile` refuses to write {shown}, since it cannot tell {} from \
                  {source}, the source ({error}); check that {} can be read, or give `--lock` a \
-                 `.lock` path elsewhere",
+                 `.lock` path elsewhere{}",
                 path.display(),
                 path.display(),
+                leave_out(file),
             )];
         }
         LockWriter::DefaultRefused(path) => {

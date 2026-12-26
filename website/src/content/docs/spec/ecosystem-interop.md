@@ -186,20 +186,24 @@ The source is checked before it is written. It is compiled against the target it
 ([§12.4](#124-import-stamping-and-pitfalls)), a scope that lowers to air and structure voids alone
 refused as `cairn compile` refuses it, and compared with the file cell by cell, so `cairn compile`
 at that target builds the blocks the file holds; the note `cairn import` prints last names the
-`--edition` and `--target` that do. Two blocks compare as the target builds them: a state the target
-builds the same at any value is not compared, and on Bedrock a block compares as the canonical block
-its state map reads it as. A file whose blocks the stamped target does not declare is refused with
-the errors that compile raises, each with the line it would have written, and a note that saving the
-file in that release renames a block an older one spelled otherwise. A cell no raw member builds as
-the file holds it refuses the import rather than writing it wrong. So does a structure whose blocks
-take more palette entries than a block array holds, counting a block that stands in water apart from
-the same block dry, and so does a block whose id or state no `mat=` value can spell, such as an id
-with a `-` in it, which the refusal names. So does a body cut into chunks whose chunks of air and
-structure voids alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it
-stood ([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no block other than
-`minecraft:air` and `minecraft:structure_void` is refused too, naming each, since an import does not
-write such a body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader
-refuses included, is exit 1, and nothing is written.
+`--edition` and `--target` that do. When the file system does not take a path `<source>.lock` is
+written through, as one whose name is too long, the note also names a `--lock` beside the source:
+the start of the source's name and a hash of the whole of it, so no two sources are offered one
+lock. Where no compile would write that lock, as with an entry at one of its scratch paths, the note
+says that the compile needs a `--lock` and names none. Two blocks compare as the target builds them:
+a state the target builds the same at any value is not compared, and on Bedrock a block compares as
+the canonical block its state map reads it as. A file whose blocks the stamped target does not
+declare is refused with the errors that compile raises, each with the line it would have written,
+and a note that saving the file in that release renames a block an older one spelled otherwise. A
+cell no raw member builds as the file holds it refuses the import rather than writing it wrong. So
+does a structure whose blocks take more palette entries than a block array holds, counting a block
+that stands in water apart from the same block dry, and so does a block whose id or state no `mat=`
+value can spell, such as an id with a `-` in it, which the refusal names. So does a body cut into
+chunks whose chunks of air and structure voids alone, left out, leave a chunk that no `east_of=` or
+`north_of=` stands where it stood ([§12.3.1](#1231-what-an-import-writes)). A file whose every body
+holds no block other than `minecraft:air` and `minecraft:structure_void` is refused too, naming
+each, since an import does not write such a body ([§12.3.1](#1231-what-an-import-writes)). Every
+refusal, bytes the format's reader refuses included, is exit 1, and nothing is written.
 
 The last step closes the loop. `cairn diff-blocks` builds the lift at the target the structure file
 is stamped with and compares the two cell by cell ([§12.2.1](#1221-diffing-a-lift)), names each

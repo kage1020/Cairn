@@ -1429,13 +1429,14 @@ A note promises only what a compile does. A compile writes a missing lock, so th
 compile. A compile replaces a document the schema refuses, so that note names the compile too. A
 file that cannot be read can stop the compile from writing there as well, so that note names the
 cause alone. A compile refuses a lock one of whose paths names the source, a `--lock` whose file
-name ends in `.crn`, a lock path the file system cannot tell from the source, one that is or asks
-for a directory, one whose directory does not exist or is a file, and one with an entry at either
-scratch path ([§10.6](#106-provenance-and-lock)), rather than write or replace anything there, so no
-note names a compile for such a path: each says what it says of the lock and stops there, and one
-more note says why the compile refuses the path and gives the fix the compile's own refusal gives.
-Two scratch paths in the way get a note each. For a `--lock` whose fix is another path, the note
-also offers leaving the flag out to read `<source>.lock`, unless the compile refuses that path too.
+name ends in `.crn`, a lock path the file system cannot tell from the source or does not take, one
+that is or asks for a directory, one whose directory does not exist or is a file, and one with an
+entry at either scratch path ([§10.6](#106-provenance-and-lock)), rather than write or replace
+anything there, so no note names a compile for such a path: each says what it says of the lock and
+stops there, and one more note says why the compile refuses the path and gives the fix the compile's
+own refusal gives. Two scratch paths in the way get a note each. For a `--lock` whose fix is another
+path, the note also offers leaving the flag out to read `<source>.lock`, unless the compile refuses
+that path too.
 
 None of them refuses the command. A lock is the record of an earlier build rather than an input to
 this report, so `cairn info` exits 0 with the placeholder in the row, as it does for an edition with
@@ -1545,7 +1546,10 @@ A path that reaches nothing, because a component is missing or is a file, does n
 One the file system cannot answer for, such as a loop of symbolic links or a file it refuses to
 open, is never taken for another file: the compile is refused with exit 1 where a path naming the
 source would be, before the source is read for a `--lock` and once it is lowered for an artifact or
-`<source>.lock`, and the refusal names the path and the file system's answer.
+`<source>.lock`, and the refusal names the path and the file system's answer. A path the file system
+does not take, as one whose name is too long, refuses the compile the same way, and the note asks
+for one it takes: a shorter `.lock` path for a lock, and for an artifact a shorter name for the
+struct, site or place it holds, or an `--out` naming a directory it fits in.
 
 Each refusal's note gives a fix that works for the way the path names the source. A path that names
 it by name takes another name: a `.lock` path for a `--lock`, and for an artifact an `--out` naming
