@@ -2,6 +2,8 @@
 //! compiles for (`spec/ecosystem-interop` "Reverse direction: the compiler transliterates, an LLM
 //! lifts").
 
+use std::ffi::OsStr;
+use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -117,26 +119,39 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
 fn report_not_a_file(file: &Path, flag: Option<&Path>, out: &Path, why: NotAFile) {
     let shown = out.display();
     errln!("error: source `{shown}` {why}");
-    let without_separator = out.components().as_path();
-    let inside = default_out(file)
-        .file_name()
-        .map(|name| out.join(name).display().to_string());
-    let fix = match (why, inside) {
-        _ if flag.is_none() => {
-            format!("move `{shown}` aside, or give `--out` a `.crn` path elsewhere")
-        }
-        (NotAFile::TrailingSeparator, _) if without_separator.is_file() => {
-            format!(
-                "give `--out` a `.crn` path, such as `{}`",
-                without_separator.display()
-            )
-        }
-        (NotAFile::Directory | NotAFile::TrailingSeparator, Some(inside)) => {
-            format!("give `--out` a `.crn` path, such as `{inside}`")
-        }
-        _ => "give `--out` a `.crn` path".to_owned(),
+    let fix = if flag.is_none() {
+        format!("move `{shown}` aside, or give `--out` a `.crn` path elsewhere")
+    } else {
+        let such = source_path_in_place_of(file, out, why).map_or_else(String::new, |path| {
+            format!(", such as `{}`", path.display())
+        });
+        format!("give `--out` a `.crn` path{such}")
     };
     errln!("  note: {fix}");
+}
+
+/// The `.crn` path to give an import of `file` in place of `out`, which is no file's for `why`: the
+/// file a separator follows or one inside a directory, or `None` when neither can be written.
+fn source_path_in_place_of(file: &Path, out: &Path, why: NotAFile) -> Option<PathBuf> {
+    let entry = out.components().as_path();
+    match why {
+        NotAFile::Unnamed => return None,
+        NotAFile::TrailingSeparator if entry.extension() == Some(OsStr::new("crn")) => {
+            return leaves_file_alone(file, entry).then(|| entry.to_path_buf());
+        }
+        NotAFile::TrailingSeparator if fs::symlink_metadata(entry).is_ok() => return None,
+        NotAFile::Directory | NotAFile::TrailingSeparator => {}
+    }
+    default_out(file).file_name().map(|name| out.join(name))
+}
+
+/// Whether no path a source at `out` is written through reaches `file`.
+fn leaves_file_alone(file: &Path, out: &Path) -> bool {
+    match NamedFile::at(file) {
+        Ok(Some(structure)) => matches!(WritePath::reaching(&structure, out), Ok(None)),
+        Ok(None) => true,
+        Err(_) => false,
+    }
 }
 
 /// Say that the file system cannot tell `unidentified`'s path, one the source at `out` is written

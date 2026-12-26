@@ -488,6 +488,10 @@ fn an_out_that_is_no_files_is_refused_naming_a_file_to_write() {
     fs::create_dir(&folder).expect("make directory");
     let file = dir.join("kept.crn");
     fs::write(&file, "mine").expect("write file");
+    let notes = dir.join("notes.md");
+    fs::write(&notes, "mine").expect("write file");
+    let linked = dir.join("linked.crn");
+    fs::hard_link(&artifact, &linked).expect("link the artifact");
     let separated = |path: &Path| path.join("");
 
     for (out, why, such) in [
@@ -505,6 +509,26 @@ fn an_out_that_is_no_files_is_refused_naming_a_file_to_write() {
             separated(&file),
             "ends in a separator as a directory's path does",
             Some(file.clone()),
+        ),
+        (
+            separated(&dir.join("new.crn")),
+            "ends in a separator as a directory's path does",
+            Some(dir.join("new.crn")),
+        ),
+        (
+            separated(&notes),
+            "ends in a separator as a directory's path does",
+            None,
+        ),
+        (
+            separated(&artifact),
+            "ends in a separator as a directory's path does",
+            None,
+        ),
+        (
+            separated(&linked),
+            "ends in a separator as a directory's path does",
+            None,
         ),
         (
             dir.join("missing").join("absent").join(".."),

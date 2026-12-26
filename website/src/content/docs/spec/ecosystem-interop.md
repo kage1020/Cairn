@@ -156,9 +156,10 @@ and Editions §10.6](/spec/versioning-editions/#106-provenance-and-lock)). `<ste
 refused the same way when a link makes one of its paths the file, and a path the file system cannot
 answer for refuses the import with exit 1. An entry already at either scratch path refuses the
 import as it refuses a compile, here with exit 1 before the file to import is read. So does a path
-that is a directory, ends in a separator or names no file, and the note gives the path of a `.crn`
-file, inside the directory where there is one. `raw` is the one mode, since L1 is the compiler's
-ceiling ([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
+that is a directory, ends in a separator or names no file. The note gives a `.crn` path inside the
+directory, or the path without its separator when that ends in `.crn` and is not the file to import,
+and names no path where any other file is. `raw` is the one mode, since L1 is the compiler's ceiling
+([§12.3](#123-three-tiers-of-transliteration)) and the lift is a refactor of what it writes.
 
 The four readers read blocks and block entities alike wherever their formats agree. Each Java
 reader, of `.nbt`, `.litematic` or `.schem`, reads a block id stored without a namespace, or with
