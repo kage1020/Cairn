@@ -172,13 +172,12 @@ pnpm run build:wasm
 ```
 
 The script, `website/scripts/build-wasm.sh`, writes the module to `src/playground/pkg/`, which git
-ignores, and fails when the module outgrows the size budget it sets. `--install` installs rustup,
-the target and `wasm-pack` first where they are missing, as the deploy does. `pnpm build` bundles
-the module when it is there; without it the site still builds, and the playground says it was
-built without one.
+ignores, and prints the size of the module. `--install` installs rustup, the target and `wasm-pack`
+first where they are missing, as the deploy does. `pnpm build` bundles the module when it is there;
+without it the site still builds, and the playground says it was built without one.
 
-CI's `WebAssembly` job builds the module, holds it to the budget, and runs the tests that only a
-wasm32 build compiles, in Node:
+CI's `WebAssembly` job builds the module, and runs the tests that only a wasm32 build compiles, in
+Node:
 
 ```sh
 wasm-pack test --node crates/cairn-lang-wasm

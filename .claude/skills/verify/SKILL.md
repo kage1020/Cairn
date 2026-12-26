@@ -51,10 +51,9 @@ Add these when the change reaches them:
   `cargo xtask lint --site website/dist site-parity` from the root.
 - `cairn-lang-wasm`, or `cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats` or
   `cairn-lang-redstone`, which it is built from: CI's `WebAssembly` job. With the
-  `wasm32-unknown-unknown` target and `wasm-pack` installed, run
-  `sh website/scripts/build-wasm.sh`, which fails when the module outgrows its size budget,
-  `cargo clippy -p cairn-lang-wasm --target wasm32-unknown-unknown --all-targets -- -D warnings`
-  and `wasm-pack test --node crates/cairn-lang-wasm`.
+  `wasm32-unknown-unknown` target and `wasm-pack` installed, run `sh website/scripts/build-wasm.sh`,
+  `cargo clippy -p cairn-lang-wasm --target wasm32-unknown-unknown --all-targets -- -D warnings` and
+  `wasm-pack test --node crates/cairn-lang-wasm`.
 - `editors/vscode/`: `pnpm install`, `pnpm run package` and `pnpm test` in `editors/vscode/`.
   `pnpm test` opens VS Code and skips on Windows. CI runs it on Linux only, as
   `xvfb-run -a pnpm test`, which is also how to run it without a display.
