@@ -194,7 +194,8 @@ says that the compile needs a `--lock` and names none. Two blocks compare as the
 a state the target builds the same at any value is not compared, and on Bedrock a block compares as
 the canonical block its state map reads it as. A file whose blocks the stamped target does not
 declare is refused with the errors that compile raises, each with the line it would have written,
-and a fix: replacing those blocks, or, for a file not saved at that target, opening and saving it in
+and a fix: replacing those blocks, or, when one is in the `minecraft` namespace and the file was not
+saved at that target ([§12.4](#124-import-stamping-and-pitfalls)), opening and saving the file in
 that release, which renames a block an older one spelled otherwise. A cell no raw member builds as
 the file holds it refuses the import rather than writing it wrong. So does a structure whose blocks
 take more palette entries than a block array holds, counting a block that stands in water apart from
@@ -618,6 +619,12 @@ the build ships, chosen by what the file says it was saved at:
 - A file saved after every shipped target is refused, exit 1, since no target this build ships can
   check its blocks; the refusal names the newest.
 - A `.mcstructure` whose palette carries no version is stamped with the edition's `latest`.
+
+A file counts as saved at its target, whose game then renames nothing in it, when its `DataVersion`
+is that target's. A `.mcstructure` does when every entry of its palette carries the target's block
+version and the target is the release that version is numbered after, as 1.21.60 is for
+`1.21.60.33`. One stamped with a later target that shares the block version may come from any release
+between the two, and the game renames an entry that carries an older version.
 
 The header names the saved version as the file has it, `DataVersion 3955 (1.21.1)` with its release
 when the build knows it, or a Bedrock block version as its four bytes, `block version 1.21.60.33`,

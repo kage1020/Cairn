@@ -943,6 +943,35 @@ fn a_cell_no_raw_member_writes_as_the_grid_holds_it_is_refused() {
 }
 
 #[test]
+fn a_refusal_offers_the_resave_only_for_a_block_of_the_games_own_namespace() {
+    let elsewhere = Stamp {
+        saved_there: false,
+        ..java()
+    };
+    let resave = "Fix: open and save the file in java 1.21.4, which renames a block an older \
+                  release spelled otherwise, or replace each block java 1.21.4 does not declare";
+    let replace = "Fix: replace each block java 1.21.4 does not declare";
+    for (first, second, fix) in [
+        ("mymod:thing", "mymod:other", replace),
+        ("mymod:thing", "minecraft:dirt", resave),
+    ] {
+        let units = [unit(
+            "odd",
+            grid(
+                Dims { x: 2, y: 1, z: 1 },
+                "ab",
+                &[
+                    ('a', GridEntry::exact(state(first))),
+                    ('b', GridEntry::exact(state(second))),
+                ],
+            ),
+        )];
+        let error = refused_at(&elsewhere, &units).to_string();
+        assert_eq!(error.lines().last(), Some(fix), "{first} and {second}");
+    }
+}
+
+#[test]
 fn a_refusal_gives_one_fix_for_each_kind_of_error_with_the_resave_a_file_saved_elsewhere_needs() {
     let units = [unit(
         "odd",

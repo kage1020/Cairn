@@ -244,31 +244,38 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
 }
 
 #[test]
-fn a_refused_block_is_fixed_by_a_resave_only_when_the_file_was_not_saved_at_its_stamp() {
-    let array = array_of("odd", Dims { x: 1, y: 1, z: 1 }, &["mymod:thing"], &[1]);
-    let resave = |target: &str| {
-        format!(
-            "Fix: open and save the file in {target}, which renames a block an older release \
-             spelled otherwise, or replace each block {target} does not declare"
-        )
-    };
-    for (data_version, fix) in [
-        (
-            4189,
-            "Fix: replace each block java 1.21.4 does not declare".to_owned(),
-        ),
-        (3800, resave("java 1.21")),
-        (1500, resave("java 1.20.4")),
-    ] {
+fn a_file_counts_as_saved_at_its_stamp_only_at_that_targets_data_version() {
+    let array = array_of(
+        "odd",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:not_a_block"],
+        &[1],
+    );
+    let stamped = [4189, 3800, 1500].map(|data_version| {
         let error = import_raw(
             nbt_bytes(&array, "1.21.4", data_version).as_slice(),
             ImportFormat::Nbt,
             "odd.nbt",
         )
-        .expect_err("the target refuses the block")
-        .to_string();
-        assert_eq!(error.lines().last(), Some(fix.as_str()), "{data_version}");
-    }
+        .expect_err("the target refuses the block");
+        let ImportError::Transliterate(TransliterateError::Refused {
+            target,
+            saved_there,
+            ..
+        }) = error
+        else {
+            panic!("expected the compile's refusal, got {error:?}");
+        };
+        (target, saved_there)
+    });
+    assert_eq!(
+        stamped,
+        [
+            ("java 1.21.4".to_owned(), true),
+            ("java 1.21".to_owned(), false),
+            ("java 1.20.4".to_owned(), false),
+        ]
+    );
 }
 
 /// A Java 1.21.4 structure 3 blocks long of two palettes, the first `first` alone and the second

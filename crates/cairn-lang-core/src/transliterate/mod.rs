@@ -17,7 +17,7 @@ use std::fmt;
 use indexmap::IndexMap;
 
 use crate::block_array::{BlockState, Dims, PaletteIndex, TargetRegistry};
-use crate::diagnostic::{Diagnostic, DiagnosticCode};
+use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData};
 use crate::edition::Edition;
 use crate::prose::and_list;
 
@@ -271,7 +271,8 @@ pub struct Stamp {
     /// The version its blocks are checked against, which `@requires` and `@intended_targets`
     /// name.
     pub mc_version: String,
-    /// Whether the file was saved at that version, whose game then rewrites nothing in it on load.
+    /// Whether the file counts as saved at that version, whose game then rewrites nothing in it on
+    /// load.
     pub saved_there: bool,
     /// Comment lines written at the top of the file, each without its `#`.
     pub comment: Vec<String>,
@@ -486,16 +487,16 @@ impl fmt::Display for UnspellablePart {
     }
 }
 
-/// One `Fix:` line per kind of error among `errors` the stamped `target` raises, the resave there
-/// among them unless the file was `saved_there`.
+/// One `Fix:` line per kind of error among `errors` the stamped `target` raises, with the resave
+/// there when the file was not `saved_there` and the game can rewrite what the errors refuse.
 fn refusal_fixes(
     f: &mut fmt::Formatter<'_>,
     target: &str,
     saved_there: bool,
     errors: &[Diagnostic],
 ) -> fmt::Result {
-    let or_resave = |rewrites: &str| {
-        if saved_there {
+    let or_resave = |rewritable: bool, rewrites: &str| {
+        if saved_there || !rewritable {
             String::new()
         } else {
             format!("open and save the file in {target}, which {rewrites}, or ")
@@ -505,17 +506,25 @@ fn refusal_fixes(
     let blocks = [DiagnosticCode::UnknownId];
     let states = [DiagnosticCode::StateDomain, DiagnosticCode::StateUnmapped];
     if raised(&blocks) {
+        // The game renames no block outside its own namespace.
+        let vanilla = errors.iter().any(|error| {
+            matches!(&error.data, Some(DiagnosticData::UnknownId { id, .. })
+                if id.starts_with("minecraft:"))
+        });
         write!(
             f,
             "\nFix: {}replace each block {target} does not declare",
-            or_resave("renames a block an older release spelled otherwise")
+            or_resave(
+                vanilla,
+                "renames a block an older release spelled otherwise"
+            )
         )?;
     }
     if raised(&states) {
         write!(
             f,
             "\nFix: {}replace each state {target} does not build",
-            or_resave("rewrites a state an older release stored otherwise")
+            or_resave(true, "rewrites a state an older release stored otherwise")
         )?;
     }
     if errors
