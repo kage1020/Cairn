@@ -1213,6 +1213,28 @@ fn refused_with(source: &str, structure: &DecodedStructure) -> Vec<String> {
 }
 
 #[test]
+fn a_resave_is_offered_only_at_a_target_the_floors_admit() {
+    let source = |floor: &str| {
+        format!(
+            "@requires java version>={floor}\n\nstruct s size=1x1\n  \
+             raw_block mat=minecraft:creaking_heart[active=true] at=0,0,0\n"
+        )
+    };
+    let structure = written(STONE, Edition::Java, "26.3");
+    assert_eq!(
+        refused_with(&source("1.21.4"), &structure),
+        [
+            "`active=true` is valid at 1.21.4: save `s.nbt` at java 1.21.4, or correct the state \
+             literal to a state java 26.3 takes"
+        ],
+    );
+    assert_eq!(
+        refused_with(&source("26.3"), &structure),
+        ["`active=true` is valid at 1.21.4: correct the state literal to a state java 26.3 takes"],
+    );
+}
+
+#[test]
 fn a_block_the_stamp_lacks_is_offered_a_resave_whose_every_stamp_writes_it() {
     let raw = |id: &str| format!("struct s size=1x1\n  raw_block mat=minecraft:{id} at=0,0,0\n");
     assert_eq!(

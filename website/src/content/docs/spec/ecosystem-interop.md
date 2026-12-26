@@ -413,8 +413,8 @@ saved at. That refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note n
 A finding another target would clear, such as the `E_UNKNOWN_ID` of a block a later version adds or
 an `E_STATE_UNMAPPED`, offers saving STRUCTURE again too, where `cairn compile` offers a `--target`
 or a floor: at the target nearest the stamp, one after it ahead of one before it, whose files read
-back stamped only with targets that clear the finding. When there is none, only the fix to the
-source is left.
+back stamped only with targets that clear the finding and that FILE's floors admit. When there is
+none, only the fix to the source is left.
 When STRUCTURE holds block entity data or entities, a note on stderr says they are not compared, in
 either format. A note there also gives, for each Bedrock block its state map has no canonical state
 for ([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the

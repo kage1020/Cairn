@@ -221,3 +221,16 @@ fn a_painting_the_stamp_lacks_is_replaced_or_the_file_saved_again() {
         assert_eq!(notes(source, DiagnosticCode::InvalidMember, others), [fix]);
     }
 }
+
+#[test]
+fn a_file_saved_within_the_admitted_versions_is_never_stamped_outside_them() {
+    let all = ["1.0", "3.0", "4.0", "5.0"].map(str::to_owned);
+    let resaved = |admitted: &[&str]| {
+        let file = Stamped::beside(&[]).file.saved_within(admitted);
+        file.resave_at(&all).map(str::to_owned)
+    };
+    assert_eq!(resaved(&["1.0", "2.0", "3.0"]), Some("3.0".to_owned()));
+    assert_eq!(resaved(&["1.0", "2.0", "4.0"]), Some("1.0".to_owned()));
+    assert_eq!(resaved(&["2.0", "4.0", "5.0"]), Some("4.0".to_owned()));
+    assert_eq!(resaved(&["2.0", "4.0"]), None);
+}

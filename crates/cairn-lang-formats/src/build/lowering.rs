@@ -5,7 +5,9 @@ use cairn_lang_core::block_array::{
     BlockArrayIr, StampedFile, findings_without_target, lower_to_block_array,
 };
 use cairn_lang_core::intent::IntentModule;
-use cairn_lang_core::resolve::{VersionFloor, declared_version_floors, resolve};
+use cairn_lang_core::resolve::{
+    VersionFloor, declared_version_floors, resolve, versions_satisfying,
+};
 use cairn_lang_core::{Diagnostic, Edition, Module, Resolution, Severity, lower};
 use cairn_lang_redstone::Diagnostic as CircuitDiagnostic;
 
@@ -119,7 +121,10 @@ fn gate_pinned<'a>(
     let resolution = resolve(&ir, Some(edition));
     let mut registry = builtin_view(edition, mc_version);
     if let Some(file) = stamped {
-        registry = registry.stamped_by(file);
+        let pack = builtin_pack(edition);
+        let targets = pack.targetable_versions();
+        let admitted = versions_satisfying(&pack.version_order(), &floors, &targets);
+        registry = registry.stamped_by(file.saved_within(&admitted));
     }
     let mut block_ir = lower_to_block_array(&ir, &resolution, Some(&registry));
     // `check`'s gate, so a build never certifies a source `check` rejects.
