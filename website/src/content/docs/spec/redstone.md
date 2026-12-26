@@ -645,14 +645,16 @@ left. Every choice in them is ordered, so one source lays one circuit.
    not driven from the side. A repeater this part's signal does not reach restores nothing of it, so
    the way back runs on through it. Repeaters go in one at a time until every input reads what it
    needs. A signal may leave a Java `ComparatorAND` too weak for an input its net feeds, with no
-   such spot in the net's dust. The comparator's rear input then needs the least strength at which
-   that net, with the buffers it takes, carries to every input what it needs, and buffers go in the
-   rear input's own net for that as for any other need. Where another `ComparatorAND` drives the
-   rear input's net, its rear input may need more in turn. An input that no such spot lifts far
-   enough, in its own net or in those, is `E_ATTENUATION_LIMIT` at the line of the tile that reads
-   it. The message names the input, the signal it reads and the strength it reads there and needs.
-   It names where the signal last starts, the nearest buffer repeater the signal reaches on the way
-   or else the part that drives the net, the strength it leaves there, which is 15 but for a Java
+   such spot in the net's dust. The comparator's rear input then needs the least strength above the
+   one it reads at which that net, with the buffers it takes, carries to every input what it needs,
+   and buffers go in the rear input's own net for that as for any other need. A stronger signal
+   takes its buffers at other spots, so the rear input may read more than that and leave the net
+   short again, and then needs the next such strength. Where another `ComparatorAND` drives the rear
+   input's net, its rear input may need more in turn. An input that no such spot lifts far enough,
+   in its own net or in those, is `E_ATTENUATION_LIMIT` at the line of the tile that reads it. The
+   message names the input, the signal it reads and the strength it reads there and needs. It names
+   where the signal last starts, the nearest buffer repeater the signal reaches on the way or else
+   the part that drives the net, the strength it leaves there, which is 15 but for a Java
    `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
    they are more than the 15 a signal runs only where they are. It ends by saying that no block of
    that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net

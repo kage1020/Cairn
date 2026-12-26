@@ -64,22 +64,39 @@ fn buffer_layout(scope: &str, routed: &CircuitLayout) -> Result<CircuitLayout, D
     let grid = Grid::of(routed).map_err(|Collision { at }| {
         overlapping(scope, routed.region.span.clone(), routed.region.at_cell(at))
     })?;
-    let short = match buffered(routed, &grid, &Levels::new()) {
-        Ok(layout) => return Ok(layout),
-        Err(short) => short,
-    };
-    // A buffer in the net a comparator reads at its rear lifts the net it drives.
-    let needs = rear_needs(routed, &grid);
-    let lifted = if needs.is_empty() {
-        None
-    } else {
-        buffered(routed, &grid, &needs).ok()
-    };
-    lifted.ok_or_else(|| unreachable_input(scope, routed, short))
+    lifted(routed, &grid).map_err(|short| unreachable_input(scope, routed, short))
 }
 
 /// A strength at some inputs, each by its tile and its index among the tile's inputs.
 type Levels = HashMap<(usize, usize), u8>;
+
+/// `routed` with the buffers every net needs, those in the net a comparator reads at its rear
+/// lifting the net it drives, or the input that no buffer lifts far enough in either.
+fn lifted(routed: &CircuitLayout, grid: &Grid) -> Result<CircuitLayout, ShortInput> {
+    let mut needs = Levels::new();
+    // By net, the input it has to carry more than its own inputs need for.
+    let mut wanting: HashMap<usize, ShortInput> = HashMap::new();
+    loop {
+        let short = match buffered(routed, grid, &needs) {
+            Ok(layout) => return Ok(layout),
+            Err(short) => short,
+        };
+        let net = short.net;
+        let cause = wanting.get(&net).copied().unwrap_or(short);
+        let rear = rear_input(routed, net).ok_or(cause)?;
+        // A stronger signal takes its buffers at other spots, so a net can lay at one strength and
+        // not at the next.
+        let need = (short.driven + 1..=15)
+            .find(|level| {
+                buffer_net(&mut routed.clone(), &mut grid.clone(), net, *level, &needs).is_ok()
+            })
+            .ok_or(cause)?;
+        needs.insert(rear, need);
+        if let Some(feeding) = net_into(routed, rear) {
+            wanting.insert(feeding, cause);
+        }
+    }
+}
 
 /// `routed` with the buffers that bring each input to what its port needs, or to what `needs` says
 /// it does where that is more, or the first input none does.
@@ -144,6 +161,7 @@ fn buffer_net(
         let Some(buffer) = site(grid, &graph, &reaches[group], &way) else {
             return Err(ShortInput {
                 net,
+                driven: level,
                 sink,
                 need,
                 shortfall: Shortfall::along(&graph, &reaches[group], &way),
@@ -152,25 +170,6 @@ fn buffer_net(
         grid.lay_buffer(buffer);
         layout.nets[net].wire.buffers.push(buffer);
     }
-}
-
-/// The least strength each comparator's rear input may read for buffers to bring every input the
-/// comparator feeds to what it needs, less a comparator no strength does that for.
-fn rear_needs(routed: &CircuitLayout, grid: &Grid) -> Levels {
-    let mut needs = Levels::new();
-    // A net's inputs belong to tiles that drive later nets, whose needs are then settled.
-    for net in (0..routed.nets.len()).rev() {
-        let Some(rear) = rear_input(routed, net) else {
-            continue;
-        };
-        let least = (1..=15).find(|level| {
-            buffer_net(&mut routed.clone(), &mut grid.clone(), net, *level, &needs).is_ok()
-        });
-        if let Some(least) = least {
-            needs.insert(rear, least);
-        }
-    }
-    needs
 }
 
 /// The strength the tile driving `net` leaves on its dust where its inputs read `read`, 0 where
@@ -197,6 +196,13 @@ fn rear_input(layout: &CircuitLayout, net: usize) -> Option<(usize, usize)> {
     let port = template.ports.get(index)?.port;
     let input = driver.inputs.iter().position(|input| input.port == port)?;
     Some((tile, input))
+}
+
+/// The net the input `(tile, index)` reads.
+fn net_into(layout: &CircuitLayout, (tile, index): (usize, usize)) -> Option<usize> {
+    let port = layout.tiles[tile].inputs.get(index)?.port;
+    let sink = NetSink { tile, port };
+    layout.nets.iter().position(|net| net.sinks.contains(&sink))
 }
 
 /// The index among a tile's inputs of the one taking `port`.
@@ -456,6 +462,8 @@ impl Grid {
 struct ShortInput {
     /// The net it reads.
     net: usize,
+    /// The strength the tile driving the net leaves on its dust.
+    driven: u8,
     sink: NetSink,
     /// The strength it needs.
     need: u8,
@@ -501,6 +509,7 @@ fn unreachable_input(scope: &str, layout: &CircuitLayout, short: ShortInput) -> 
         sink,
         need,
         shortfall,
+        ..
     } = short;
     let circuit = &layout.nets[net];
     let tile = &layout.tiles[sink.tile];
