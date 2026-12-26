@@ -8,7 +8,8 @@ use indexmap::IndexMap;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::error::Span;
 use crate::ids::{SiteName, WalkwayScopeKey};
-use crate::intent::SiteIr;
+use crate::intent::{Member, MemberRole, SiteIr};
+use crate::resolve::{ScopeResolution, place_scope_key};
 
 use crate::block_array::material::TargetRegistry;
 use crate::block_array::{BlockArray, BlockState, PaletteIndex, Placement, ResolvedBlock, Walkway};
@@ -19,11 +20,23 @@ use super::site_floor::PlacedBody;
 /// A cell of the world, wide enough to step past any `i32` one.
 type WorldCell = (i64, i64, i64);
 
-/// The names of the sites of `sites` a row of which an error among `raised` is on.
-pub(super) fn sites_raising_errors<'s, 'd>(
+/// The names of the sites of `sites` with a row an error among `raised` is on, or a `place` row
+/// that resolved to no scope of `scopes`.
+pub(super) fn sites_in_error<'s, 'd>(
     sites: &'s [SiteIr],
+    scopes: &IndexMap<String, ScopeResolution>,
     raised: impl IntoIterator<Item = &'d Diagnostic>,
 ) -> HashSet<&'s str> {
+    // A fault said once is on the first row that has it, which can be another site's.
+    let resolved = |site: &SiteIr, row: &Member| {
+        let key = row.id.as_deref().map(|id| place_scope_key(&site.name, id));
+        key.is_some_and(|key| scopes.contains_key(&key))
+    };
+    let unresolved = sites.iter().filter_map(|site| {
+        let mut rows = site.placements.iter();
+        rows.any(|row| row.role == MemberRole::Place && !resolved(site, row))
+            .then_some(site.name.as_str())
+    });
     let mut rows: Vec<(&Span, &str)> = sites
         .iter()
         .flat_map(|site| {
@@ -42,6 +55,7 @@ pub(super) fn sites_raising_errors<'s, 'd>(
             let &(row, site) = rows.get(after.checked_sub(1)?)?;
             (d.span.end <= row.end).then_some(site)
         })
+        .chain(unresolved)
         .collect()
 }
 

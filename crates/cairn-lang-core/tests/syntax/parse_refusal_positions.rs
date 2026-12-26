@@ -412,6 +412,72 @@ fn a_requires_member_with_a_body_still_parses_where_no_floor_may_stand() {
     parse("struct s size=3x3\n  requires a=1\n    floor b=1\n").expect("a member line");
 }
 
+// -- lines indented under no body -------------------------------------------
+
+#[test]
+fn a_line_indented_under_one_that_opens_no_body_names_the_line_and_the_fix() {
+    for (source, line, above) in [
+        ("@cairn 2026.6\n  struct s size=3x3\n", 2, "a directive"),
+        (
+            "theme t\n  slot wall -> @stone\n    floor\n",
+            3,
+            "a `slot` row",
+        ),
+        (
+            "theme t\n  window[id=a] -> frame=@stone\n    floor\n",
+            3,
+            "a `theme` selector row",
+        ),
+        (
+            "struct s size=3x3\n  logic a.b = c\n    floor\n",
+            3,
+            "a `logic` line",
+        ),
+        (
+            "struct s size=3x3\n  assert truth(a.b -> c.d) {\n    0 -> 1\n  }\n    floor\n",
+            5,
+            "an `assert` line",
+        ),
+        (
+            "struct s size=3x3\n  assert always(a -> eventually b within 4)\n    floor\n",
+            3,
+            "an `assert` line",
+        ),
+        (
+            "struct s size=3x3\n  assert latency(a -> b) <= 4\n    floor\n",
+            3,
+            "an `assert` line",
+        ),
+        (
+            "edit window[0] set y=1\n  edit door[0] set y=2\n",
+            2,
+            "an `edit` line",
+        ),
+    ] {
+        assert_eq!(
+            refusal(source),
+            format!(
+                "{line}:1: this line is indented under {above}, which opens no body: dedent it and \
+                 any lines under it by one level"
+            ),
+            "{source:?}"
+        );
+    }
+    for (source, line) in [
+        ("  struct s size=3x3\n    floor\n", 1),
+        ("# a house\n\n  struct s size=3x3\n    floor\n", 3),
+    ] {
+        assert_eq!(
+            refusal(source),
+            format!(
+                "{line}:1: this line is indented, but no line above it opens a body: dedent it and \
+                 any lines under it by one level"
+            ),
+            "{source:?}"
+        );
+    }
+}
+
 // -- size literals ----------------------------------------------------------
 
 /// A selector is the one list whose arguments all need their `=`, so both kinds are listed.

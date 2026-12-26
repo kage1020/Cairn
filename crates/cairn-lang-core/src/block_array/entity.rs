@@ -8,6 +8,13 @@ use serde::Serialize;
 use super::BlockState;
 use super::joins::{Compass, Face};
 
+/// The ids of the entities that hang on a face: what `painting` and `item_frame` members place.
+pub const HANGING_ENTITIES: [&str; 3] = [
+    "minecraft:glow_item_frame",
+    "minecraft:item_frame",
+    "minecraft:painting",
+];
+
 /// An entity on the grid: a painting, an item frame, an armor stand, a villager, a display or one
 /// a `spawn` places.
 #[derive(Debug, Clone, PartialEq, Serialize)]

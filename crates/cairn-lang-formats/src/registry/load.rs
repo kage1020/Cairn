@@ -3,43 +3,50 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::sync::OnceLock;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
-    StateDomain, Support, TargetRegistry, UnmappedState,
+    Joins, Kept, NativePair, NativeState, OutOfDomain, OverlongString, PaintingLookup,
+    PaintingVariant, SharedSpelling, StampedFile, StateDomain, Support, TargetRegistry,
+    UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
-    SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
+    RequirementError, SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
+    validate_version_label,
 };
 use cairn_lang_core::suggest::{IdReading, TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
-use super::absent::{AbsentError, AbsentIndex};
-use super::aliases::{AliasError, AliasIndex};
-use super::blocks::{BlockStates, BlocksError, BlocksIndex};
-use super::conductors::{ConductorIndex, ConductorsError};
-use super::connections::{ConnectionIndex, ConnectionsError};
+use super::absent::{AbsentError, AbsentIndex, SUPPORTED_ABSENT_SCHEMA};
+use super::aliases::{AliasError, AliasIndex, SUPPORTED_ALIASES_SCHEMA};
+use super::blocks::{BlockStates, BlocksError, BlocksIndex, SUPPORTED_BLOCKS_SCHEMA};
+use super::conductors::{ConductorIndex, ConductorsError, SUPPORTED_CONDUCTORS_SCHEMA};
+use super::connections::{ConnectionIndex, ConnectionsError, SUPPORTED_CONNECTIONS_SCHEMA};
 use super::constraints::{ConstraintIndex, ConstraintsCatalog, ConstraintsError};
 use super::data_versions::{
     BedrockTarget, DataVersionEntry, DataVersionTable, JavaTarget, UnsupportedTarget,
 };
-use super::defaults::{DefaultIndex, DefaultsError};
+use super::defaults::{DefaultIndex, DefaultsError, SUPPORTED_DEFAULTS_SCHEMA};
 use super::hash::pack_hash;
 use super::manifest::PackManifest;
-use super::materials::{MaterialsError, MaterialsIndex};
-use super::meanings::{MeaningIndex, MeaningsError};
-use super::paintings::{PaintingIndex, PaintingsError};
+use super::materials::{MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA};
+use super::meanings::{MeaningIndex, MeaningsError, SUPPORTED_MEANINGS_SCHEMA};
+use super::paintings::{PaintingIndex, PaintingsError, SUPPORTED_PAINTINGS_SCHEMA};
 use super::respelled::{Respelled, respelled_at};
-use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
+use super::states::{
+    SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, StateMapIndex, StateRefusal,
+    StatesError, VersionStates, WATER_LAYER_STATE,
+};
+use crate::nbt_text::{Saving, overlong_string};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
 /// block takes `waterlogged=true`.
@@ -164,6 +171,10 @@ pub struct PackView<'a> {
     absent: &'a AbsentIndex,
     meanings: &'a MeaningIndex,
     mc_version: Option<&'a str>,
+    /// The structure file whose stamp pins [`Self::mc_version`].
+    stamped: Option<StampedFile>,
+    /// How the pinned version saves a string; `None` unpinned.
+    saving: Option<Saving>,
     /// The pinned version's sorted ids; `None` unpinned or without a `blocks` component.
     ids: Option<&'a [String]>,
     /// The pinned version's state map; `None` unpinned or without a `states` component.
@@ -268,13 +279,19 @@ impl TargetRegistry for PackView<'_> {
                         !matches!(map.resolve(&bare), Err(StateRefusal::Unmapped { .. }))
                     })
         };
-        let until = self.targetable[..at].iter().rev().find(writes);
-        let since = self.targetable[at + 1..].iter().find(writes);
-        DeclaredElsewhere::new(
+        let writing = |versions: &[&str]| -> Vec<String> {
+            let written = versions.iter().filter(writes);
+            written.map(|version| (*version).to_owned()).collect()
+        };
+        DeclaredElsewhere::among(
             self.edition,
-            until.map(|version| (*version).to_owned()),
-            since.map(|version| (*version).to_owned()),
+            writing(&self.targetable[..at]),
+            writing(&self.targetable[at + 1..]),
         )
+    }
+
+    fn stamped_file(&self) -> Option<&StampedFile> {
+        self.stamped.as_ref()
     }
 
     fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
@@ -570,6 +587,13 @@ impl TargetRegistry for PackView<'_> {
         Some(self.sturdy(state)? == Faces::ALL)
     }
 
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.saving
+            .and_then(|saving| overlong_string(kept, saving))
+            .into_iter()
+            .collect()
+    }
+
     fn entity_box(&self, id: &str) -> Option<EntityBox> {
         self.mc_version?;
         let shape = self.constraints?.entity_box(id)?;
@@ -704,6 +728,15 @@ impl<'a> PackView<'a> {
         }
     }
 
+    /// This view, pinned by the stamp of `file`, whose findings' fixes save the file again.
+    #[must_use]
+    pub(crate) fn stamped_by(self, file: StampedFile) -> Self {
+        Self {
+            stamped: Some(file),
+            ..self
+        }
+    }
+
     /// The findings of each member of `block_ir` whose blocks `catalog` lists as meaning something
     /// else across a boundary version of this view's edition, one per boundary, member by member.
     #[must_use]
@@ -817,7 +850,10 @@ impl<'a> PackView<'a> {
                     properties: domain.keys().cloned().collect(),
                 },
                 Some(values) if !values.contains(value) => DomainFault::ValueOutside {
-                    values: values.clone(),
+                    values: match &self.states {
+                        Some(map) => in_java_order(map, id, reading == Reading::Entry, key, values),
+                        None => values.clone(),
+                    },
                 },
                 Some(_) => return None,
             };
@@ -1079,12 +1115,36 @@ pub enum RegistryError {
         #[source]
         source: std::io::Error,
     },
-    /// The manifest or `data_versions` declared a schema newer than this build reads.
+    /// The manifest names a component file that is not inside the pack directory.
+    #[error(
+        "registry pack manifest: `files.{key}` = `{}` is outside the pack directory; name a file \
+         inside it, such as `{key}.json`",
+        .file.escape_debug()
+    )]
+    FileOutsidePack {
+        /// The component's key under `files`, such as `"aliases"`.
+        key: &'static str,
+        /// The path the manifest gives it.
+        file: String,
+    },
+    /// The path the manifest gives a component leads out of the pack directory through a link.
+    #[error(
+        "registry pack manifest: `files.{key}` = `{}` is a link out of the pack directory; put \
+         the file itself inside it",
+        .file.escape_debug()
+    )]
+    FileLinkedOutsidePack {
+        /// The component's key under `files`, such as `"aliases"`.
+        key: &'static str,
+        /// The path the manifest gives it.
+        file: String,
+    },
+    /// The manifest or a component declared a schema newer than this build reads.
     #[error(
         "unsupported registry pack {kind} schema_version {got}; this Cairn supports up to {supported}"
     )]
     UnsupportedSchemaVersion {
-        /// `"manifest"` or `"data_versions"`.
+        /// `"manifest"`, or the component, such as `"data_versions"`.
         kind: &'static str,
         /// The declared version.
         got: u32,
@@ -1131,7 +1191,7 @@ pub enum RegistryError {
     },
     /// A row's label holds a character outside printable ASCII, which a lock cannot record.
     #[error(
-        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; a lock records the label and refuses one outside printable ASCII, so spell it with characters from the space to `~`",
+        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; spell it as a version, as in `1.21.4`, which a lock can record",
         .mc_version.escape_debug(),
         quoted_char(*.found)
     )]
@@ -1140,6 +1200,26 @@ pub enum RegistryError {
         mc_version: String,
         /// The first character outside printable ASCII.
         found: char,
+    },
+    /// A row's label is not shaped as a version, so no floor and no `--target` names it.
+    #[error("registry pack `data_versions` row `{}`: {reason}", .mc_version.escape_debug())]
+    LabelNotAVersion {
+        /// The row.
+        mc_version: String,
+        /// What of the label no version has.
+        reason: RequirementError,
+    },
+    /// A row's version number is below 1, which no release has.
+    #[error(
+        "registry pack `data_versions` row `{mc_version}` has {key} {value}; every release's is above 0"
+    )]
+    VersionNumberNotPositive {
+        /// The row.
+        mc_version: String,
+        /// `"data_version"` or `"block_version"`.
+        key: &'static str,
+        /// The number it gives.
+        value: i32,
     },
     /// The manifest's edition is not the one the pack was loaded as.
     #[error("registry pack edition `{got:?}` does not match expected `{expected:?}`")]
@@ -1787,6 +1867,14 @@ impl RegistryPack {
         }
     }
 
+    /// How the version of `row` saves a string.
+    fn saving(&self, row: &DataVersionEntry) -> Saving {
+        match self.manifest.edition {
+            Edition::Bedrock => Saving::Bedrock,
+            Edition::Java => Saving::Java(row.data_version),
+        }
+    }
+
     /// The view block-array lowering consults for `mc_version`; `None` skips the id and state
     /// checks.
     ///
@@ -1820,6 +1908,12 @@ impl RegistryPack {
             absent: &self.absent,
             meanings: &self.meanings,
             mc_version,
+            stamped: None,
+            saving: mc_version.and_then(|version| {
+                let mut rows = self.data_versions.versions.iter();
+                rows.find(|row| row.mc_version == version)
+                    .map(|row| self.saving(row))
+            }),
             ids,
             states: mc_version.and_then(|version| self.states.as_ref()?.at(version)),
             state_maps: self.states.as_ref(),
@@ -1869,6 +1963,35 @@ pub fn builtin_pack(edition: Edition) -> &'static RegistryPack {
         load_builtin_pack(edition)
             .expect("built-in registry pack failed to load — this is a build invariant")
     })
+}
+
+/// `values`, those `key` takes on `id` in `map`, as the built-in Java pack's newest table with each
+/// of [`VersionStates::java_families`] lists them, one block after another.
+pub(crate) fn in_java_order(
+    map: &VersionStates<'_>,
+    id: &str,
+    with_sharers: bool,
+    key: &str,
+    values: &[String],
+) -> Vec<String> {
+    // A state map gives one Java block's values over several families, in no order of its own.
+    let read_as = map.java_families(id, with_sharers).unwrap_or_default();
+    let java = builtin_pack(Edition::Java).blocks();
+    let listed = read_as.iter().flat_map(|(block, _)| {
+        java.versions()
+            .filter_map(|version| java.states_of(version, block)?.domain(key))
+            .last()
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+    });
+    let mut ordered: Vec<String> = Vec::with_capacity(values.len());
+    for value in listed.chain(values.iter().cloned()) {
+        if values.contains(&value) && !ordered.contains(&value) {
+            ordered.push(value);
+        }
+    }
+    ordered
 }
 
 /// The built-in packs' version tables, for the core passes that weigh a version.
@@ -2072,6 +2195,16 @@ impl EditionTables for BuiltinEditions {
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
         builtin_pack(edition).view(None).absent_entity(id)
     }
+
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let pack = builtin_pack(edition);
+        pack.targetable()
+            .into_iter()
+            .map(|row| overlong_string(kept, pack.saving(row)))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .min_by_key(|found| found.bytes)
+    }
 }
 
 /// Loads a Java pack from a directory holding `pack.json` and the files it names.
@@ -2101,25 +2234,66 @@ enum Component {
 }
 
 impl Component {
-    fn parse_error(self, source: serde_json::Error) -> RegistryError {
-        let file = match self {
-            Component::Manifest => return RegistryError::Manifest { source },
-            Component::DataVersions => "data_versions",
-            Component::Materials => "materials",
-            Component::Blocks => "blocks",
-            Component::Aliases => "aliases",
-            Component::Absent => "absent",
-            Component::Meanings => "meanings",
-            Component::States => "states",
-            Component::Sensitivity => "sensitivity",
-            Component::Connections => "connections",
-            Component::Conductors => "conductors",
-            Component::Paintings => "paintings",
-            Component::Defaults => "defaults",
-        };
-        RegistryError::File {
-            file: file.to_owned(),
-            source,
+    /// The component's key under `files`, or `manifest` for `pack.json` itself.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Manifest => "manifest",
+            Self::DataVersions => "data_versions",
+            Self::Materials => "materials",
+            Self::Blocks => "blocks",
+            Self::Aliases => "aliases",
+            Self::Absent => "absent",
+            Self::Meanings => "meanings",
+            Self::States => "states",
+            Self::Sensitivity => "sensitivity",
+            Self::Connections => "connections",
+            Self::Conductors => "conductors",
+            Self::Paintings => "paintings",
+            Self::Defaults => "defaults",
+        }
+    }
+
+    /// The highest `schema_version` this build reads the component at.
+    fn supported_schema(self) -> u32 {
+        match self {
+            Self::Manifest => SUPPORTED_MANIFEST_SCHEMA,
+            Self::DataVersions => SUPPORTED_DATA_VERSIONS_SCHEMA,
+            Self::Materials => SUPPORTED_MATERIALS_SCHEMA,
+            Self::Blocks => SUPPORTED_BLOCKS_SCHEMA,
+            Self::Aliases => SUPPORTED_ALIASES_SCHEMA,
+            Self::Absent => SUPPORTED_ABSENT_SCHEMA,
+            Self::Meanings => SUPPORTED_MEANINGS_SCHEMA,
+            Self::States => SUPPORTED_STATES_SCHEMA,
+            Self::Sensitivity => SUPPORTED_SENSITIVITY_SCHEMA,
+            Self::Connections => SUPPORTED_CONNECTIONS_SCHEMA,
+            Self::Conductors => SUPPORTED_CONDUCTORS_SCHEMA,
+            Self::Paintings => SUPPORTED_PAINTINGS_SCHEMA,
+            Self::Defaults => SUPPORTED_DEFAULTS_SCHEMA,
+        }
+    }
+
+    /// The refusal of `text`, which `source` says does not deserialise: its schema when that is
+    /// newer than this build reads, since a newer one may declare the key `source` is about.
+    fn parse_error(self, text: &str, source: serde_json::Error) -> RegistryError {
+        #[derive(Deserialize)]
+        struct Schema {
+            schema_version: u32,
+        }
+        let kind = self.key();
+        let supported = self.supported_schema();
+        match serde_json::from_str::<Schema>(text) {
+            Ok(Schema {
+                schema_version: got,
+            }) if got > supported => RegistryError::UnsupportedSchemaVersion {
+                kind,
+                got,
+                supported,
+            },
+            _ if self == Self::Manifest => RegistryError::Manifest { source },
+            _ => RegistryError::File {
+                file: kind.to_owned(),
+                source,
+            },
         }
     }
 }
@@ -2163,12 +2337,31 @@ impl ComponentSource for BuiltinFiles {
 struct PackDir<'a>(&'a Path);
 
 impl ComponentSource for PackDir<'_> {
-    fn read_text(&self, _component: Component, file: &str) -> Result<Cow<'_, str>, RegistryError> {
+    fn read_text(&self, component: Component, file: &str) -> Result<Cow<'_, str>, RegistryError> {
+        let inside = Path::new(file)
+            .components()
+            .all(|part| matches!(part, path::Component::Normal(_) | path::Component::CurDir));
+        if !inside {
+            return Err(RegistryError::FileOutsidePack {
+                key: component.key(),
+                file: file.to_owned(),
+            });
+        }
         let path = self.0.join(file);
-        let bytes = std::fs::read(&path).map_err(|source| RegistryError::Io {
+        let unread = |source| RegistryError::Io {
             path: path.clone(),
             source,
-        })?;
+        };
+        let followed = path.canonicalize().map_err(unread)?;
+        let pack = self.0.canonicalize().map_err(unread)?;
+        // The manifest is the file the caller named, wherever a link keeps it.
+        if component != Component::Manifest && !followed.starts_with(&pack) {
+            return Err(RegistryError::FileLinkedOutsidePack {
+                key: component.key(),
+                file: file.to_owned(),
+            });
+        }
+        let bytes = std::fs::read(&followed).map_err(unread)?;
         String::from_utf8(bytes)
             .map(Cow::Owned)
             .map_err(|err| RegistryError::Io {
@@ -2368,7 +2561,7 @@ fn parse_component<T: DeserializeOwned>(
     text: &str,
     component: Component,
 ) -> Result<T, RegistryError> {
-    serde_json::from_str(text).map_err(|source| component.parse_error(source))
+    serde_json::from_str(text).map_err(|source| component.parse_error(text, source))
 }
 
 /// Refuses an alias group no version declares a single spelling of. One is enough, since a group
@@ -2993,6 +3186,24 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
                 mc_version: entry.mc_version.clone(),
                 found,
             });
+        }
+        validate_version_label(&entry.mc_version).map_err(|reason| {
+            RegistryError::LabelNotAVersion {
+                mc_version: entry.mc_version.clone(),
+                reason,
+            }
+        })?;
+        for (key, value) in [
+            ("data_version", Some(entry.data_version)),
+            ("block_version", entry.block_version),
+        ] {
+            if let Some(value) = value.filter(|value| *value <= 0) {
+                return Err(RegistryError::VersionNumberNotPositive {
+                    mc_version: entry.mc_version.clone(),
+                    key,
+                    value,
+                });
+            }
         }
     }
     if !table

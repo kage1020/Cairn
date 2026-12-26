@@ -3,14 +3,17 @@
 //! edition's [`VersionOrder`]
 //! (`spec/versioning-editions` "The target is a compile-time parameter").
 
+use std::collections::HashSet;
+
 use crate::ast::{Header, Module};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::intent::IntentModule;
 use crate::resolve::{VersionFloor, declared_version_floors, versions_satisfying};
 use crate::suggest::TokenVocabulary;
-use crate::version::{FloorVerdict, VersionOrder, compare_versions};
+use crate::version::{FloorVerdict, VersionOrder, compare_versions, normalized_label};
 
 use super::VersionTables;
 
@@ -106,19 +109,12 @@ pub fn weigh_intended_targets(
     }) else {
         return Vec::new();
     };
-    let mut named: Vec<&str> = Vec::with_capacity(targets.len());
-    for target in targets {
-        if !named
-            .iter()
-            .any(|kept| compare_versions(kept, target).is_eq())
-        {
-            named.push(target);
-        }
-    }
+    let mut seen = HashSet::with_capacity(targets.len());
     let floors = declared_version_floors(module, edition);
-    let weighed: Vec<(&str, Verdict<'_>)> = named
-        .into_iter()
-        .map(|target| (target, weigh(target, &floors, order, targetable)))
+    let weighed: Vec<(&str, Verdict<'_>)> = targets
+        .iter()
+        .filter(|target| seen.insert(normalized_label(target)))
+        .map(|target| (target.as_str(), weigh(target, &floors, order, targetable)))
         .collect();
     capped(&weighed, span, edition, order, &floors, targetable)
         .into_iter()
@@ -163,6 +159,15 @@ fn weigh<'a>(
         .map_or(Verdict::Buildable, Verdict::BelowFloor)
 }
 
+/// The label of each pair as a message quotes it, joined by commas.
+fn shown_labels<T>(labelled: &[(&str, T)]) -> String {
+    labelled
+        .iter()
+        .map(|(label, _)| shown_text(label))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The cap finding, when any intended version is below a floor.
 fn capped(
     weighed: &[(&str, Verdict<'_>)],
@@ -186,11 +191,7 @@ fn capped(
         .filter(|(_, verdict)| matches!(verdict, Verdict::Buildable | Verdict::BelowFloor(_)))
         .count();
     let every = below.len() == buildable;
-    let named = below
-        .iter()
-        .map(|(target, _)| *target)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = shown_labels(&below);
     let code = if every {
         DiagnosticCode::IntendedTargetCap
     } else {
@@ -214,7 +215,8 @@ fn capped(
         .map(|(target, floor)| DiagnosticNote {
             span: Some(floor.span.clone()),
             message: format!(
-                "{target} is below `{}`, which {} declares",
+                "{} is below `{}`, which {} declares",
+                shown_text(target),
                 floor.rendered(),
                 floor.declarer(),
             ),
@@ -266,16 +268,12 @@ fn unsupported(
     if outside.is_empty() {
         return None;
     }
-    let named = outside
-        .iter()
-        .map(|(target, _)| *target)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = shown_labels(&outside);
     let mut notes: Vec<DiagnosticNote> = outside
         .iter()
         .map(|(target, reason)| DiagnosticNote {
             span: None,
-            message: format!("`{target}` {reason}"),
+            message: format!("`{}` {reason}", shown_text(target)),
         })
         .collect();
     notes.push(DiagnosticNote {

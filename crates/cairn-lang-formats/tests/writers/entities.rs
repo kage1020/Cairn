@@ -3,7 +3,7 @@
 //! (`spec/entities` "Two tiers").
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Entity, EntityData};
+use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Dims, Entity, EntityData};
 use cairn_lang_formats::bedrock_structure::{BedrockStructureError, build_mcstructure_tag};
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::{
@@ -13,7 +13,8 @@ use cairn_lang_nbt::read_java_gzip;
 use cairn_lang_nbt::tag::{Compound, Tag};
 
 use crate::common::{
-    lower_source, position_data, snbt, states_for, structure_compound, written_palette,
+    array_of, item_frame_at, lower_source, lowered_with_an_overlong_string, position_data, snbt,
+    states_for, structure_compound, written_palette,
 };
 
 /// A 7x5 room, its front wall `z=4`: a librarian who sells a book of mending, an armor stand, a
@@ -39,6 +40,11 @@ fn lowered(source: &str, edition: Edition, mc_version: &str) -> BlockArray {
     let mut ir = lower_source(source, edition, Some(mc_version));
     assert_eq!(ir.diagnostics, []);
     ir.structures.swap_remove("struct::s").expect("struct s")
+}
+
+/// [`lowered`] for a `source` with one string longer than NBT holds, which lowering refuses.
+fn overlong(source: &str, edition: Edition, mc_version: &str) -> BlockArray {
+    lowered_with_an_overlong_string(source, "s", edition, mc_version)
 }
 
 /// The `entities` of `array`'s Java structure at `mc_version`, each in SNBT.
@@ -284,7 +290,7 @@ fn an_entity_string_outside_ascii_reads_back_as_it_was_built() {
 fn an_entity_string_longer_than_an_nbt_string_holds_is_refused() {
     let long = "a".repeat(usize::from(u16::MAX) + 1);
     let source = java_room().replace("text=[\"Inn\", \"rooms\"]", &format!("text={long:?}"));
-    let array = lowered(&source, Edition::Java, "26.3");
+    let array = overlong(&source, Edition::Java, "26.3");
     let target = resolve_java_target("26.3").expect("a shipped target");
     match build_structure_tag(&array, &target) {
         Err(err @ JavaStructureError::UnencodableEntity { .. }) => assert_eq!(
@@ -348,7 +354,7 @@ fn each_writer_measures_an_nbt_string_in_its_own_encoding() {
     ] {
         let room = guarded("java", &line);
         for (label, source) in [("flat", room.clone()), ("roofed", roofed(&room))] {
-            let java = lowered(&source, Edition::Java, "26.3");
+            let java = overlong(&source, Edition::Java, "26.3");
             match build_structure_tag(&java, &target) {
                 Err(err @ JavaStructureError::UnencodableEntity { .. }) => assert_eq!(
                     err.to_string(),
@@ -399,7 +405,7 @@ fn a_bedrock_entity_string_longer_than_an_nbt_string_holds_is_refused() {
     let room = guarded("bedrock", &line);
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
     for (label, source) in [("flat", room.clone()), ("roofed", roofed(&room))] {
-        let bedrock = lowered(&source, Edition::Bedrock, "1.21.60");
+        let bedrock = overlong(&source, Edition::Bedrock, "1.21.60");
         match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
             Err(err @ BedrockStructureError::UnencodableEntity { .. }) => assert_eq!(
                 err.to_string(),
@@ -625,6 +631,29 @@ fn a_bedrock_frame_in_a_cell_another_frame_hangs_in_is_refused_naming_that_frame
         ),
         other => panic!("expected FrameCellTaken, got {other:?}"),
     }
+}
+
+#[test]
+fn a_bedrock_frame_outside_the_grid_is_refused_naming_the_grid_and_a_fix() {
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    let refusal = |dims: Dims, slots: &[u16]| {
+        let mut array = array_of("wall", dims, &["minecraft:stone"], slots);
+        array.entities.push(item_frame_at((3, 0, 0)));
+        build_mcstructure_tag(&array, &target, &states_for(&target))
+            .expect_err("no cell holds the frame")
+            .to_string()
+    };
+    assert_eq!(
+        refusal(Dims { x: 2, y: 1, z: 3 }, &[1; 6]),
+        "the `minecraft:item_frame` at (3, 0, 0) hangs outside the 2x1x3 grid; the grid's cells \
+         run from (0, 0, 0) to (1, 0, 2). Fix: move it onto one of those cells, or widen the grid \
+         to hold it"
+    );
+    assert_eq!(
+        refusal(Dims { x: 2, y: 0, z: 3 }, &[]),
+        "the `minecraft:item_frame` at (3, 0, 0) hangs outside the 2x0x3 grid; the grid holds no \
+         cell. Fix: widen the grid to hold it"
+    );
 }
 
 #[test]

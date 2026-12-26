@@ -10,6 +10,7 @@ use cairn_lang_nbt::Compound;
 use cairn_lang_nbt::tag::Tag;
 use thiserror::Error;
 
+use crate::registry::load::in_java_order;
 use crate::registry::{
     BedrockForm, DroppedState, EntityStates, StateRefusal, StateValue, VersionStates,
 };
@@ -131,9 +132,9 @@ pub fn translate_states(
         },
         StateRefusal::UnknownValue { key, value, valid } => BedrockStateError::UnknownValue {
             id: state.id.clone(),
+            valid: in_java_order(map, &state.id, true, &key, &valid).join(", "),
             key,
             value,
-            valid: valid.join(", "),
         },
     })?;
     let mut compound = Compound::new();

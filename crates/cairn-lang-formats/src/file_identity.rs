@@ -82,6 +82,21 @@ pub struct Unidentified {
     pub error: io::Error,
 }
 
+impl Unidentified {
+    /// Whether the file system takes no such path, so that no file can be written there.
+    #[must_use]
+    pub fn is_untakable(&self) -> bool {
+        is_untakable(&self.error)
+    }
+}
+
+/// Whether `err`, from looking at or opening a path, says that the file system takes no such path,
+/// as one whose name is too long.
+#[must_use]
+pub fn is_untakable(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::InvalidFilename
+}
+
 /// A file as one path names it.
 #[derive(Debug, Clone)]
 pub struct NamedFile {
@@ -96,10 +111,14 @@ impl NamedFile {
     ///
     /// An [`Unidentified`] when the file system cannot say what `path` reaches.
     pub fn at(path: &Path) -> Result<Option<Self>, Unidentified> {
-        Ok(identity_if_any(path)?.map(|file| Self {
-            path: path.to_path_buf(),
-            file,
-        }))
+        match identity_if_any(path) {
+            Ok(file) => Ok(file.map(|file| Self {
+                path: path.to_path_buf(),
+                file,
+            })),
+            Err(unidentified) if unidentified.is_untakable() => Ok(None),
+            Err(unidentified) => Err(unidentified),
+        }
     }
 
     /// How `path` reaches this file, or `None` when it reaches another file or nothing.

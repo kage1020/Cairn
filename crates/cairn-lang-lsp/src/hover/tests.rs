@@ -371,6 +371,42 @@ fn a_member_has_no_cell_on_an_edition_its_guard_leaves_out() {
     );
 }
 
+#[test]
+fn an_entity_has_no_cell_in_a_struct_or_in_any_place_of_its_def() {
+    let source = "\
+theme oak:
+  slot wall -> @oak_planks
+
+struct room size=5x5
+  walls mat_slot=wall height=3
+  painting id=q at=inside.back offset=2 y=1 variant=kebab
+  item_frame at=inside.front offset=2 y=1
+
+def cell size=5x5:
+  walls mat_slot=wall height=3
+  villager id=v at=2,1,2
+
+site yard:
+  place id=a use=cell theme=oak at=origin
+  place id=b use=cell theme=oak east_of=a gap=2
+";
+    for (keyword, id) in [
+        ("painting", "`id=q`\n\n"),
+        ("item_frame", ""),
+        ("villager", "`id=v`\n\n"),
+    ] {
+        assert_eq!(
+            shown(source, keyword).map(|(text, _)| text),
+            Some(format!(
+                "{}\n\n---\n\n{id}**`intent_state`**: nothing written\n\n\
+                 **`resolved_state`** on java, with no version pinned: no cell\n\n\
+                 **`resolved_state`** on bedrock, with no version pinned: no cell",
+                quoted(keyword),
+            )),
+        );
+    }
+}
+
 const LANE: &str = "\
 theme oak:
   slot wall -> @oak_planks

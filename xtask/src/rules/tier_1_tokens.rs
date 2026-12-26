@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::{Finding, Rule};
-use crate::markdown::{first_cell_spans, section};
+use crate::markdown::{body_rows, first_cell_spans, is_row, section};
 use crate::repo::Repo;
 
 pub const RULE: Rule = Rule {
@@ -79,11 +79,6 @@ fn catalog_tokens(text: &str) -> Result<BTreeSet<String>, String> {
         .collect()
 }
 
-/// Whether `line` is a table row.
-fn is_row(line: &str) -> bool {
-    line.trim_start().starts_with('|')
-}
-
 /// Each token the first cells of the first table in the `### {title}` section name, `@` dropped,
 /// with its line, and a finding for each first cell or span that does not read as tokens.
 fn table_tokens(
@@ -100,18 +95,28 @@ fn table_tokens(
         ));
         return Vec::new();
     };
-    let rows = lines
+    let table: Vec<(usize, &str)> = lines
         .into_iter()
         .skip_while(|(_, line)| !is_row(line))
-        .take_while(|(_, line)| is_row(line));
+        .take_while(|(_, line)| is_row(line))
+        .collect();
+    let rows = body_rows(&table);
+    if rows.is_empty() {
+        findings.push(Finding::new(
+            path,
+            None,
+            format!(
+                "`### {title}` has no table with a body row; list each token in a code span in \
+                 the first cell of one"
+            ),
+        ));
+    }
     let mut tokens = Vec::new();
-    let mut unread = false;
     for (line, row) in rows {
         let spans = match first_cell_spans(row) {
-            Ok(spans) => spans.into_iter().flatten(),
+            Ok(spans) => spans,
             Err(error) => {
                 findings.push(Finding::new(path, Some(line), error));
-                unread = true;
                 continue;
             }
         };
@@ -127,16 +132,8 @@ fn table_tokens(
                          spell it `@{span}`"
                     ),
                 ));
-                unread = true;
             }
         }
-    }
-    if tokens.is_empty() && !unread {
-        findings.push(Finding::new(
-            path,
-            None,
-            format!("the first table of `### {title}` names no token in its first column"),
-        ));
     }
     tokens
 }
