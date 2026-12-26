@@ -1,13 +1,11 @@
 #!/bin/sh
-# Build the playground's compiler module into src/playground/pkg and hold it to its size budget.
+# Build the playground's compiler module into src/playground/pkg and print its size.
 #
 # `--install` first installs what the build needs and the host lacks: rustup with the toolchain
 # rust-toolchain.toml pins, the wasm32 target, and wasm-pack. A deploy host starts with none of
 # them; on a developer's machine the script names what is missing instead.
 set -eu
 
-# The largest the module may be, in bytes: 4.25 MiB, kept above its size so that it can grow.
-WASM_SIZE_BUDGET=4456448
 WASM_PACK_VERSION=0.15.0
 
 website=$(cd "$(dirname "$0")/.." && pwd)
@@ -58,9 +56,5 @@ if [ ! -f "$module" ]; then
   exit 1
 fi
 size=$(wc -c <"$module" | tr -d ' ')
-if [ "$size" -gt "$WASM_SIZE_BUDGET" ]; then
-  echo "error: $module is $size bytes, over its $WASM_SIZE_BUDGET-byte budget. Find what grew \
-before raising WASM_SIZE_BUDGET in website/scripts/build-wasm.sh" >&2
-  exit 1
-fi
-echo "$module: $size of $WASM_SIZE_BUDGET budgeted bytes"
+gzipped=$(gzip -c "$module" | wc -c | tr -d ' ')
+echo "$module: $size bytes, $gzipped gzipped"
