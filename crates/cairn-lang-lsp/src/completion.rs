@@ -34,6 +34,7 @@ enum Context {
         replace: Span,
         kind: ItemKind,
         level: BodyLevel,
+        members: Members,
     },
     /// First word of an indented line under a header that does not resolve: any member keyword.
     UnscopedMemberKeyword { replace: Span },
@@ -56,6 +57,28 @@ enum Context {
     GuardedMemberKeyword { replace: Span },
     /// First word of a line indented under a `raw_repeat`: a raw member it writes again.
     RepeatedMemberKeyword { replace: Span },
+}
+
+/// Which of the members its item's body reads a body line may hold (`spec/syntax` "Nesting").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Members {
+    /// All of them, at the body's own level.
+    Every,
+    /// Those a `level` groups, under one of the body's own.
+    Grouped,
+    /// None, under a member that groups nothing.
+    Nothing,
+}
+
+impl Members {
+    /// Whether a line may hold the member `keyword` opens.
+    fn admit(self, keyword: &str) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Grouped => !matches!(role_of(keyword), MemberRole::Level | MemberRole::Circuit),
+            Self::Nothing => false,
+        }
+    }
 }
 
 /// A `slot NAME -> TARGET` declaration found by the document scan.
@@ -108,12 +131,14 @@ pub fn completions(
             replace,
             kind,
             level,
+            members,
         }) => whole(keyword_items(
             &index,
             source,
             &replace,
             body_keywords(kind)
                 .into_iter()
+                .filter(|(keyword, _)| members.admit(keyword))
                 .chain(non_member_keywords(kind, level)),
         )),
         Some(Context::UnscopedMemberKeyword { replace }) => whole(keyword_items(
@@ -329,11 +354,32 @@ fn body_line_context(lines: &[&str], indent: usize, replace: Span) -> Option<Con
     else {
         return Some(Context::UnscopedMemberKeyword { replace });
     };
+    let members = match parent.filter(|(own, _)| *own > 0) {
+        None => Members::Every,
+        Some((_, line)) if !holds_lines(line, kind) => return None,
+        Some((own, line))
+            if matches!(role_of(line_keyword(line)), MemberRole::Level)
+                && kind != ItemKind::Site
+                && body_level(lines, own) == BodyLevel::Own =>
+        {
+            Members::Grouped
+        }
+        Some(_) => Members::Nothing,
+    };
     Some(Context::MemberKeyword {
         replace,
         kind,
         level: body_level(lines, indent),
+        members,
     })
+}
+
+/// Whether the parser reads a line indented under `line`, one of the body of an item of `kind`.
+fn holds_lines(line: &str, kind: ItemKind) -> bool {
+    kind != ItemKind::Theme
+        && NonMemberKeyword::ALL
+            .iter()
+            .all(|statement| statement.keyword() != line_keyword(line))
 }
 
 /// Where a line indented `indent` after `lines` stands in its item's body.
