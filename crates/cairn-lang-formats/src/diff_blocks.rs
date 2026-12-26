@@ -53,7 +53,7 @@ pub struct Compared {
     pub document: DiffBlocksDocument,
     /// The `W_INTENT_DEGRADED` warnings of the stamp's backend on what the source builds.
     pub degraded: Vec<RunLevelMessage>,
-    /// Each block the source builds that an import of what it saves writes by its id alone, which
+    /// The blocks the source builds that an import of what it saves writes by their id alone, which
     /// the comparison reads so.
     pub by_id_alone: Vec<ReadByIdAlone>,
 }
@@ -286,8 +286,8 @@ fn build_candidate(text: &str, edition: Edition, target: &ResolvedTarget) -> Opt
     )
 }
 
-/// The blocks `block_ir` saves as at `target`, as an import reads them back, with each it reads
-/// by its id alone: on Bedrock, by [`read_back`].
+/// The blocks `block_ir` saves as at `target`, as an import reads them back, with those it reads
+/// by their id alone: on Bedrock, by [`read_back`].
 fn as_saved<'a>(
     target: &ResolvedTarget,
     block_ir: Cow<'a, BlockArrayIr>,

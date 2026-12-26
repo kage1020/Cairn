@@ -412,11 +412,11 @@ with targets the floors admit, when there is one: a Bedrock file is stamped with
 that save its block version ([§12.4](#124-import-stamping-and-pitfalls)), not always the one it was
 saved at. That refusal, like an `E_REQUIRES_UNORDERABLE` one, ends with a note naming the stamp.
 When STRUCTURE holds block entity data or entities, a note on stderr says they are not compared, in
-either format. A note there also gives, for each Bedrock block its state map has no canonical state
-for ([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the
-block is compared as the import writes it, by its id alone. Likewise, for each block FILE builds
-that is compared by its id alone, a note names the block with the warning an import gives the
-Bedrock block it is saved as.
+either format. A note there also gives each warning an import gives for Bedrock blocks its state map
+has no canonical state for ([§12.4](#124-import-stamping-and-pitfalls)), since they are compared as
+the import writes them, by their id alone. The blocks FILE builds that are compared so get a note
+too, one for each of their ids and Bedrock ids and each reason, which names one of them with the
+warning an import gives the Bedrock block it is saved as, and counts the others.
 
 The text report prints on stdout:
 
@@ -637,7 +637,8 @@ that the source does not carry, by the body it is in:
   which are not written, reported in one line naming each after the body's other losses, in place of
   their structure voids and the water over them ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block with no canonical state, written by its id alone and built with its block's
-  default states and any connection states the rules derive, and why it has none
+  default states and any connection states the rules derive, and why it has none, one warning for
+  the states of an id that share the reason, naming one of them and counting the others
   ([§12.3.1](#1231-what-an-import-writes)); water at a block that cannot hold it as `waterlogged`,
   which is not written; water over a structure void, which the import writes as air; a block that
   always stands in water where the file's second layer holds none; a second-layer block other than

@@ -58,7 +58,7 @@ pub(crate) fn run_diff_blocks(structure: &Path, file: &Path, format: DiffFormat)
             "note: `{}` builds `{}`, which is compared as `cairn import` writes the block it is \
              saved as: {}",
             file.display(),
-            read.block,
+            read.blocks[0],
             read.why
         );
     }
