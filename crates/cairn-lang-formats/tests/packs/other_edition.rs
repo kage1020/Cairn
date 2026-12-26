@@ -350,7 +350,7 @@ fn a_bedrock_id_is_answered_with_each_java_block_the_state_map_writes_as_it() {
             "minecraft:unlit_redstone_torch[torch_facing_direction=north]",
             "`minecraft:redstone_wall_torch[facing=south,lit=false]`",
         ),
-        // States no block takes leave every block the map writes as the ID.
+        // A state no block takes leaves every block the map writes as the ID.
         (
             "minecraft:unlit_redstone_torch[torch_facing_direction=up]",
             "`minecraft:redstone_torch[lit=false]`, `minecraft:redstone_wall_torch[lit=false]`",
@@ -447,6 +447,42 @@ fn a_bedrock_literal_is_answered_with_the_java_blocks_it_picks_and_the_states_it
             "standing_sign",
             &[("ground_sign_direction", "4")],
             &["minecraft:oak_sign[rotation=4]"],
+        ),
+        (
+            "snow_layer",
+            &[("height", "3")],
+            &["minecraft:snow[layers=4]"],
+        ),
+        // A pair no Java block is written with is read past, and one of Java's stands beside
+        // Bedrock's.
+        (
+            "snow_layer",
+            &[("height", "3"), ("covered_bit", "true")],
+            &["minecraft:snow[layers=4]"],
+        ),
+        (
+            "coral_fan_hang3",
+            &[("coral_direction", "0"), ("dead_bit", "false")],
+            &["minecraft:horn_coral_wall_fan[facing=west]"],
+        ),
+        (
+            "coral_fan_hang3",
+            &[
+                ("coral_direction", "0"),
+                ("coral_hang_type_bit", "true"),
+                ("dead_bit", "false"),
+            ],
+            &["minecraft:horn_coral_wall_fan[facing=west]"],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("torch_facing_direction", "north"), ("lit", "false")],
+            &["minecraft:redstone_wall_torch[facing=south,lit=false]"],
+        ),
+        (
+            "unlit_redstone_torch",
+            &[("facing", "north"), ("torch_facing_direction", "north")],
+            &["minecraft:redstone_wall_torch[facing=north,lit=false]"],
         ),
     ] {
         assert_eq!(answers(id, pairs), expected, "{id} {pairs:?}");

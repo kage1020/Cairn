@@ -1365,6 +1365,7 @@ fn a_block_only_the_other_edition_has_is_counted_with_the_reason_its_pack_gives(
         java["unsupported_entries"],
         json!([{
             "id": "minecraft:border_block",
+            "states": "",
             "reason": "no_counterpart",
             "detail": REASON,
         }]),

@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use super::blocks::{BlockStates, BlocksIndex, StateValue};
 use crate::block_id::namespaced;
+use inverse::Reading;
 
 /// The highest `states.schema_version` this build reads.
 pub const SUPPORTED_STATES_SCHEMA: u32 = 1;
@@ -486,32 +487,29 @@ impl StateMapIndex {
     /// Each Java block some version writes as the Bedrock `id`, newest version first, spelled with
     /// the states that pick `id` among the block's Bedrock forms and those `given`, Java's or
     /// Bedrock's, fixes, where that spelling reads back as `id` there; only the blocks whose family
-    /// takes `given` at some version, unless none does at any.
+    /// takes the most of `given` that any does.
     #[must_use]
     pub fn written_as(&self, id: &str, given: &IndexMap<String, String>) -> Vec<BlockState> {
-        let writing = |taking: bool| {
-            self.by_version
-                .iter()
-                .rev()
-                .flat_map(move |(version, map)| {
-                    map.onto
-                        .get(id)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(move |(java, at)| {
-                            let states = inverse::java_states_of(&self.families[*at], given)
-                                .or_else(|| (!taking).then(|| given.clone()))?;
-                            Some((version, map, java, *at, states))
-                        })
-                })
+        let writing = || {
+            self.by_version.iter().rev().flat_map(|(version, map)| {
+                let forms = map.onto.get(id).into_iter().flatten();
+                forms.map(move |(java, at)| (version, map, java, *at))
+            })
         };
-        let taking = writing(true).next().is_some();
+        let mut readings: HashMap<usize, Reading> = HashMap::new();
+        for (_, _, _, at) in writing() {
+            readings
+                .entry(at)
+                .or_insert_with(|| inverse::reading(&self.families[at], given));
+        }
+        let most = readings.values().map(|reading| reading.taken).max();
         let mut blocks: Vec<BlockState> = Vec::new();
-        for (version, map, java, at, states) in writing(taking) {
-            if blocks.iter().any(|block| block.id == *java) {
+        for (version, map, java, at) in writing() {
+            let reading = &readings[&at];
+            if Some(reading.taken) != most || blocks.iter().any(|block| block.id == *java) {
                 continue;
             }
-            let block = self.picked(map, java, id, at, &states);
+            let block = self.picked(map, java, id, at, &reading.states);
             let reads_back = self
                 .at(version)
                 .is_some_and(|states| states.resolve_same(&block).is_ok_and(|form| form.id == id));
