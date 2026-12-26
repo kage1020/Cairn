@@ -2,9 +2,11 @@
 
 use cairn_lang_core::Edition;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 /// The body of `pack.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "ManifestFile")]
 pub struct PackManifest {
     /// The manifest's schema version.
     pub schema_version: u32,
@@ -18,8 +20,35 @@ pub struct PackManifest {
     pub files: PackFiles,
 }
 
+/// The keys `pack.json` holds.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestFile {
+    schema_version: u32,
+    edition: Edition,
+    name: String,
+    description: String,
+    files: PackFiles,
+    /// The game files each table came from, as `.github/scripts/extract_registry.py` records them.
+    #[serde(default, rename = "extracted")]
+    _extracted: Option<IgnoredAny>,
+}
+
+impl From<ManifestFile> for PackManifest {
+    fn from(file: ManifestFile) -> Self {
+        Self {
+            schema_version: file.schema_version,
+            edition: file.edition,
+            name: file.name,
+            description: file.description,
+            files: file.files,
+        }
+    }
+}
+
 /// The component files of a pack; all but `data_versions` are optional, so older packs still load.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PackFiles {
     /// The `data_versions` file, relative to the pack.

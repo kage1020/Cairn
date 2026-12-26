@@ -17,6 +17,7 @@ const ENTITIES_SCHEMA: u32 = 2;
 
 /// The body of `absent.json`.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AbsentCatalog {
     /// The catalog's schema version.
     pub schema_version: u32,
@@ -32,6 +33,7 @@ pub struct AbsentCatalog {
 
 /// One `entries` or `entities` row of an [`AbsentCatalog`].
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AbsentEntry {
     /// The other edition's ids for the blocks or entities this edition has no counterpart for.
     pub ids: Vec<String>,
