@@ -543,14 +543,14 @@ fn resolved_state(
     })
 }
 
-/// A list item for each structure `built` lays the member at `start` in: each block state with its
-/// cell count, then the line of each of `places` that builds it there.
+/// A list item for each structure `built` lays cells of the member at `start` in, which an entity
+/// has none of: each block state with its cell count, then the line of each of `places` that builds it there.
 fn member_lines(built: &BlockArrayIr, start: usize, places: &[usize], source: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for (scope, members) in &built.members {
         for resolved in members
             .iter()
-            .filter(|resolved| resolved.span.start == start)
+            .filter(|resolved| resolved.span.start == start && !resolved.resolved_state.is_empty())
         {
             let blocks: Vec<(&BlockState, u32)> = resolved
                 .resolved_state
