@@ -7,7 +7,7 @@ use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
 use crate::ids::{PlaceId, PortId, SiteName, shown_text};
-use crate::intent::{ConnectEnd, DefIr, Member, MemberRole};
+use crate::intent::{ConnectEnd, DefIr, IntentModule, Member, MemberRole};
 use crate::prose::or_list;
 use crate::suggest::{did_you_mean_note, nearest_match};
 
@@ -31,7 +31,7 @@ pub(super) struct PlaceIds<'a> {
 pub(super) fn resolve_connect_row(
     member: &Member,
     site_name: &str,
-    defs: &[DefIr],
+    ir: &IntentModule,
     place_ids: PlaceIds<'_>,
     place_def: &IndexMap<String, String>,
     connects: &mut Vec<ValidatedConnect>,
@@ -51,8 +51,8 @@ pub(super) fn resolve_connect_row(
         return;
     };
 
-    let from_member = validate_port(&from, defs, place_def, diagnostics);
-    let to_member = validate_port(&to, defs, place_def, diagnostics);
+    let from_member = validate_port(&from, ir, place_def, diagnostics);
+    let to_member = validate_port(&to, ir, place_def, diagnostics);
     let mut joins_two_ports = from_member.is_some() && to_member.is_some();
     if let Some((def, _)) = from_member
         && from.place == to.place
@@ -199,7 +199,7 @@ fn deferred_connect_to_refused_id_diag(endpoint: &str, span: Span, refused: &Spa
 /// window of its body, or of a `level` directly in it, does; if not, pushes why.
 fn validate_port<'d>(
     port: &PortRef,
-    defs: &'d [DefIr],
+    ir: &'d IntentModule,
     place_def: &IndexMap<String, String>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<(&'d DefIr, &'d Member)> {
@@ -224,7 +224,7 @@ fn validate_port<'d>(
         });
         return None;
     };
-    let Some(def) = defs.iter().find(|d| d.name == *def_name) else {
+    let Some(def) = ir.defs.iter().find(|d| d.name == *def_name) else {
         // INVARIANT(structural): `resolve_site_placements` fills `place_def` only from `defs`.
         debug_assert!(
             false,
@@ -241,6 +241,14 @@ fn validate_port<'d>(
         .filter(|m| m.id.as_deref() == Some(port.port.as_str()))
         .collect();
     match carrying.as_slice() {
+        // INVARIANT(upstream-diagnosed): `check::edition_guard` notes the end on the refused line.
+        [] if ir
+            .refused_ports
+            .iter()
+            .any(|refused| refused.end == port.span) =>
+        {
+            None
+        }
         [] => {
             let nested = def
                 .members

@@ -51,7 +51,8 @@ pub(crate) fn selector_text(keyword: &str, attrs: &[Arg]) -> String {
     format!("{keyword}[{}]", rendered.join(","))
 }
 
-/// Render a value as the surface grammar spells it, a string literal's unshown characters escaped.
+/// Render a value as the surface grammar spells it, the unshown characters of a string literal and
+/// of an NBT compound escaped.
 fn value_text(value: &Value) -> String {
     match &value.kind {
         ValueKind::Ident(name) => name.clone(),
@@ -60,7 +61,8 @@ fn value_text(value: &Value) -> String {
         ValueKind::Size { w, h } => format!("{w}x{h}"),
         ValueKind::Coord { x, y, z } => format!("{x},{y},{z}"),
         ValueKind::Token(token) => format!("@{token}"),
-        ValueKind::Decimal(text) | ValueKind::BlockId(text) | ValueKind::Nbt(text) => text.clone(),
+        ValueKind::Decimal(text) | ValueKind::BlockId(text) => text.clone(),
+        ValueKind::Nbt(text) => shown_text(text),
         ValueKind::DotRef(reference) => reference.to_string(),
         ValueKind::Str(text) => format!("\"{}\"", shown_text(text)),
         ValueKind::List(items) => {
@@ -118,14 +120,16 @@ mod tests {
     }
 
     #[test]
-    fn a_string_value_quotes_what_would_not_read_as_itself_as_its_escape() {
-        let module = parse("theme t:\n  door[id=\"ev\u{202e}il\",class=\"a b\"] -> frame=@a\n")
-            .expect("parses");
+    fn a_value_quotes_what_would_not_read_as_itself_as_its_escape() {
+        let module = parse(
+            "theme t:\n  door[id=\"ev\u{202e}il\",class=\"a b\",nbt={a:\"\u{1b}[2J\"}] -> frame=@a\n",
+        )
+        .expect("parses");
         let ir = lower(&module);
         let rule = &ir.themes[0].selectors[0];
         assert_eq!(
             selector_text(&rule.keyword, &rule.written_attrs),
-            "door[id=\"ev\\u{202e}il\",class=\"a b\"]",
+            "door[id=\"ev\\u{202e}il\",class=\"a b\",nbt={a:\"\\u{1b}[2J\"}]",
         );
     }
 

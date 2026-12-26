@@ -56,7 +56,7 @@ title: "11. Lint と制約検証"
 
 `E_UNSUPPORTED_NESTING`: メンバーをまとめられるのは、`struct` / `def` の中の `level y=N` だけです。`raw_repeat` が持てるのは繰り返し書く `raw_block` と `raw_fill` の行だけで、`site` の本体は平坦なリストです。`raw_repeat` の下にあってそのどちらでもない行は、その行ごとに報告し、`raw_repeat` の位置に注記を付けます。落としたサブツリーごとに、その根で 1 回報告します。`struct` / `def` の本体に直接書いた `level` で、`y=` がないか非負整数でないものも、何もまとめません。その下のメンバーを 1 回報告し、指摘はその `y=` を示して、`level` の位置に注記を付けます。`level` 自身の行には `E_INVALID_MEMBER` を重ねません。1 つの `y=` で両方が直るからです。そうした `level` のうち下に何もないものには報告するメンバーがないので、代わりにその行が `E_INVALID_MEMBER` になります ([lowering](#lowering))。別の `level` の中にあって、下にメンバーも `logic` 行も `assert` 行もない `level` は、何もまとめず何も作りません。外側の `level` がメンバーをまとめるなら、内側の `level` は `y=` が何であれ、その行自体が `E_UNSUPPORTED_NESTING` になります。外側の `level` も落とされるなら、内側の `level` はその指摘が報告するメンバーの 1 つです。`@edition` ガードが拒否した行は、ほかのどの検査も読まないので、下にある行に数えません。
 
-`E_SEMANTIC_IN_EDITION_GUARD`: 意味層はエディションに中立なので、ガードが囲めるのはエスケープハッチだけです。拒否する最も外側の行で 1 回報告し、ガードの位置と、すべてのガードの行がガードの外に書かれていればその行か、その下にインデントした行を選ぶ編集のそれぞれに注記を付けます。その行の下にインデントした行もまとめて扱います。拒否した行とそれにまとめた行はほかのどの検査も読まないので、それ以外の指摘は出ません。ガードの下にある未知のキーワードは、代わりに `E_UNKNOWN_KEYWORD` になり、候補としてガードが囲めるキーワード、つまり `raw_block`、`raw_fill`、`raw_repeat`、`spawn`、Tier 0 の部品、`nbt=` を読むエンティティを示します。`site` の本体ではどれもビルドされないので、候補を示しません。
+`E_SEMANTIC_IN_EDITION_GUARD`: 意味層はエディションに中立なので、ガードが囲めるのはエスケープハッチだけです。拒否する最も外側の行で 1 回報告し、ガードの位置に注記を付けます。すべてのガードの行がガードの外に書かれていればその行か、その下にインデントした行を選ぶ編集にも、それぞれ注記を付けます。その行の下にインデントした行もまとめて扱います。`connect` の端点にも、そのポート id を持つ door か window がその行か、まとめて扱う行であり、ビルドが読むメンバーのどれもその id を持たなければ、注記を付けます。拒否した行とそれにまとめた行はほかのどの検査も読まないので、それ以外の指摘は出ません。ガードの下にある未知のキーワードは、代わりに `E_UNKNOWN_KEYWORD` になり、候補としてガードが囲めるキーワード、つまり `raw_block`、`raw_fill`、`raw_repeat`、`spawn`、Tier 0 の部品、`nbt=` を読むエンティティを示します。`site` の本体ではどれもビルドされないので、候補を示しません。
 
 `E_NBT_OUTSIDE_EDITION_GUARD`: コンパウンドは 1 つのエディションのフィールド名で綴るので、生の ID と同じく、そのエディションのガードの下に置きます ([エンティティ §8.1](/ja/spec/entities/#81-2-つの段階))。コンパウンドを書く行ごとに 1 回、コンパウンドの位置で報告します。
 
@@ -64,7 +64,7 @@ title: "11. Lint と制約検証"
 
 `E_CONNECT_ARITY`: 位置引数を読むのは `connect FROM.PORT to TO.PORT` の形だけです。片側の欠落、`to` キーワードの欠落や別のトークンへの置き換え、末尾の余分な位置引数、ドット 1 つの `PLACE.PORT` 参照になっていない端点が対象です。2 つの端点はそれぞれ別に直す箇所なので、別々に報告します。
 
-`E_INVALID_REQUIRES`: 受け付ける形は、省略可能なエディション、`version`、`>=`、バージョンラベルの並びで、空白は任意です。`version` の前にあるエディションでない語、`>=` 以外の演算子、バージョンの欠落、数字で始まらないか `u32` に収まらない成分、`-` の後に読めるプレリリースタグがないもの、バージョンの後に続くテキストが対象です。形は正しいがターゲットのエディションに `DataVersion` がないラベルは、対象 *外* です。それは構文の問題ではなく、`E_REQUIRES_UNORDERABLE` です。下限の 2 つの書き方、つまり `@requires` ヘッダと、`def` / `theme` の本体に書ける `requires` 行 ([§10.4](/ja/spec/versioning-editions/#構成要素は自分の下限を宣言できる)) は、同じ規則で検査します。どのビルドもインスタンス化しない構成要素も検査します。誤りは行そのものにあり、それを読むものがあるかどうかとは関係ないからです。
+`E_INVALID_REQUIRES`: 受け付ける形は、省略可能なエディション、`version`、`>=`、バージョンラベルの並びで、空白は任意です。`version` の前にあるエディションでない語、`>=` 以外の演算子、バージョンの欠落、数字で始まらない成分、ASCII の英字と数字以外の文字を含む成分、`u32` に収まらない成分、`-` の後に読めるプレリリースタグがないもの、バージョンの後に続くテキストが対象です。形は正しいがターゲットのエディションに `DataVersion` がないラベルは、対象 *外* です。それは構文の問題ではなく、`E_REQUIRES_UNORDERABLE` です。下限の 2 つの書き方、つまり `@requires` ヘッダと、`def` / `theme` の本体に書ける `requires` 行 ([§10.4](/ja/spec/versioning-editions/#構成要素は自分の下限を宣言できる)) は、同じ規則で検査します。どのビルドもインスタンス化しない構成要素も検査します。誤りは行そのものにあり、それを読むものがあるかどうかとは関係ないからです。
 
 `W_INVALID_CAIRN_VERSION`: 受け付ける形は `YYYY.M` または `YYYY.M.PATCH` です。4 桁の年、`1 … 12` の月、省略可能なパッチからなり、どの成分も 10 進数字だけです。月の先頭のゼロは受け付け、値も変わりません。`2026.06` と `2026.6` は同じバージョンで、前者は calver.org の `YYYY.0M`、後者は Cargo の `version` フィールドに書ける `YYYY.M` です。成分が 2 つでも 3 つでもない値、空または数字でない成分、4 桁でない年、暦にない月、`u32` を超えるパッチ、バージョンの後に続く 2 つ目の語が対象です。ヘッダの値は行全体なので、`@cairn 2026.6 draft` はバージョンの後に別の何かを書いていることになります。`E_INVALID_REQUIRES` と `W_INVALID_CAIRN_VERSION` は、行の内容を引用するとき、制御文字、書式文字、スペース以外の空白文字を `\u{7f}` のようなエスケープで書くので、何も表示されない文字もメッセージに現れます。
 
@@ -84,14 +84,14 @@ title: "11. Lint と制約検証"
 | `E_PARITY_UNSUPPORTED` | 意味メンバーの `mat_slot=`、`theme` のセレクタ行でそのキーワードが割り当てるキーの値、`connect … path=` のいずれかが、もう一方のエディションにしかないブロックに解決され、固定したターゲットのパックがそれを absent に挙げている ([バージョンとエディション](/ja/spec/versioning-editions/#もう一方のエディションにしかないブロック))。または、Bedrock の display のように、もう一方のエディションにしかないエンティティをメンバーが置く ([エンティティ §8.1](/ja/spec/entities/#display))。 |
 | `E_STATE_UNMAPPED` | メンバーや通路の `path=` が作ったブロックステートの形を、固定したターゲットのステートマップが持っていない ([バージョンとエディション §10.7](/ja/spec/versioning-editions/#107-java--bedrock-の可搬性))。 |
 | `E_STATE_DOMAIN` | メンバーが解決したブロックステートのプロパティか値を、固定したターゲットでそのブロックが取らない。ステートリテラルからのもの、メンバーの行が書いたステートのもの、lowering が導いたものがある ([バージョンとエディション](/ja/spec/versioning-editions/#ステートはターゲットでのブロックのステートと照らし合わせる))。 |
-| `E_VERSION_CAP` | `--target`、または言語サーバーが固定したターゲットが、ソースの宣言する `@requires` の下限を下回っている ([バージョンとエディション §10.4](/ja/spec/versioning-editions/#宣言した下限は強制される))。 |
-| `E_REQUIRES_UNORDERABLE` | `@requires` の下限が、ターゲットのエディションの `DataVersion` 表で位置づけられないバージョンを指している ([バージョンとエディション §10.4](/ja/spec/versioning-editions/#順序はエディションごとに-dataversion-で決める))。 |
+| `E_VERSION_CAP` | `--target`、または言語サーバーが固定したターゲットが、ソースの宣言する `@requires` または `requires` の下限を下回っている ([バージョンとエディション §10.4](/ja/spec/versioning-editions/#宣言した下限は強制される))。 |
+| `E_REQUIRES_UNORDERABLE` | `@requires` または `requires` の下限が、ターゲットのエディションの `DataVersion` 表で位置づけられないバージョンを指している ([バージョンとエディション §10.4](/ja/spec/versioning-editions/#順序はエディションごとに-dataversion-で決める))。 |
 | `E_REQUIRES_CONFLICT` | `@requires` の下限がエディションの推定範囲より上で、エディションのパックが持つ最新のバージョン以下にあり、下限が認めるどのバージョンも、ビルドが塗るブロックのどれかを欠いている ([バージョンとエディション](/ja/spec/versioning-editions/#下限はレジストリと突き合わせる))。 |
 | `E_INTENDED_TARGET_CAP` | `@intended_targets` が挙げるバージョンが、どれも同じファイルの宣言する下限を下回っている。 |
 | `W_INTENDED_TARGET_CAP` | そのうちの一部だけが下回っている。 |
 | `W_INTENDED_TARGET_UNSUPPORTED` | `@intended_targets` が、そのエディションのどの `--target` でもビルドできないバージョンを挙げている。 |
 | `E_INCOMPATIBLE_MATERIAL` | ブロックステートを付けるジオメトリを持つメンバーが、そのステートを持てないマテリアルに割り当てられている。または `pressure_plate` が感圧板ではないブロックに割り当てられている。 |
-| `E_MISSING_MATERIAL` | ブロックを得る手段が `mat_slot=` しかないメンバーが、`mat_slot=` なしで書かれている。 |
+| `E_MISSING_MATERIAL` | 組み上げるものを決める手段が `mat_slot=` しかないメンバーが、`mat_slot=` なしで書かれている。 |
 | `E_UNRESOLVED_SLOT` | `mat_slot=` を読む役割のメンバーが、割り当てられたテーマの宣言していないスロットを指している。 |
 | `E_UNKNOWN_SLOT_TARGET` | `slot NAME -> VALUE` の値が正規トークンでも抽象マテリアルトークンでも `hologram` を組み上げるメンバーの形でもないか、`theme` のセレクタ行でそのキーワードが割り当てるキーの値 ([マテリアルとテーマ](/ja/spec/materials-themes/#セレクタのバインディング)) が正規トークンでも抽象マテリアルトークンでもない ([マテリアルとテーマ](/ja/spec/materials-themes/))。 |
 | `E_THEME_SELECTOR_UNMATCHED` | `theme` のセレクタ行が、そのテーマを割り当てたスコープのどのメンバーにもマッチしない。どのスコープにも割り当てられていないテーマは検査しない。 |
@@ -103,10 +103,10 @@ title: "11. Lint と制約検証"
 | `W_NO_THEME_BOUND` | `mat_slot=` を読むスコープにテーマが割り当てられていないので、そこで読む `mat_slot=` はどれもブロックに解決されない。 |
 | `W_THEME_VARIANT_REBOUND` | `site` の `place theme=` があるエディションのバリアントを名指したが、固定したエディションでは別のバリアントを割り当てた ([バージョンとエディション](/ja/spec/versioning-editions/))。 |
 | `W_INTENT_DEGRADED` | パレットのエントリが、固定したバージョンでは表せない意図を失った。1.26.60 より前の Bedrock での階段の `shape` や、そのバージョンが自分で導くのにメンバーが書いたステート (そこでのダストの `connect=` など) がその例で、パックの `sensitivity` の文言で、または隣にもう一方の半分がない Bedrock のチェストの半分の `type` ([エンティティ §8.1](/ja/spec/entities/#81-2-つの段階)) で、失った意図ごとに 1 行出る ([バージョンとエディション §10.7](/ja/spec/versioning-editions/#107-java--bedrock-の可搬性))。 |
-| `W_PREVIOUSLY_VERIFIED_TARGET` | 置き換えるロックが、別の `(edition, version)` を記録していた。行には両方が示される ([バージョンとエディション §10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。`verified` が `false` のロックは何も検証していないので、行は `verified for` の代わりに `recorded for` と書き、ターゲットの後に `(not verified)` を付ける。 |
+| `W_PREVIOUSLY_VERIFIED_TARGET` | 置き換えるロックが、別の `(edition, version, data_version)` を記録していた。行には両方が示される ([バージョンとエディション §10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。`verified` が `false` のロックは何も検証していないので、行は `verified for` の代わりに `recorded for` と書き、ターゲットの後に `(not verified)` を付ける。 |
 | `W_SEMANTIC_SENSITIVITY` | `W_PREVIOUSLY_VERIFIED_TARGET` に続けて、このビルドのメンバーのうち、新しいターゲットでは解決が変わりうるものを示す。ロックが記録しているバージョンとターゲットの間にある境界バージョンで、`semantic_sensitivity` の行がそのブロックを挙げているメンバーである ([§10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。 |
 
-最後の 3 つは `cairn compile` だけが出します。書き出す成果物とロックについての警告なので、スパンを持たず、ほかのコマンドは出しません。
+最後の 3 つは、行ではなく成果物かそのロックについての警告なので、スパンを持ちません。`W_INTENT_DEGRADED` は、ターゲットのバックエンドを走らせる `cairn compile` と `cairn diff-blocks` が出します ([エコシステム連携 §12.2.4](/ja/spec/ecosystem-interop/#1224-レポート))。`W_PREVIOUSLY_VERIFIED_TARGET` と `W_SEMANTIC_SENSITIVITY` は `cairn compile` が置き換えるロックについての警告で、ほかのコマンドは出しません。
 
 `E_UNKNOWN_ID`、`E_PARITY_UNSUPPORTED`、`E_STATE_DOMAIN`、`E_STATE_UNMAPPED`、`E_INCOMPATIBLE_MATERIAL` は、block-array lowering の段階で発生します。この lowering は `cairn compile`、`cairn lower`、`cairn info`、`cairn check` のどれでも行われ、言語サーバーでも行われます。ただし `E_UNKNOWN_ID`、ブロックについての `E_PARITY_UNSUPPORTED`、`E_STATE_DOMAIN`、`E_STATE_UNMAPPED` には固定したターゲットが必要なので、実際に出せるのは `cairn compile --target`、`cairn check --edition E --target V`、`cairn lower --edition E --target V`、`cairn info` の 4 つです。`cairn info` は `buildable targets` の行のために、サポート対象のバージョンごとに 1 回ずつ lowering し、拒否したバージョンの指摘を `note: <edition> <version> refuses this source` の下に出力します。それでも終了コードは 0 のままです ([バージョンとエディション](/ja/spec/versioning-editions/#buildable-targets-の行))。言語サーバーも、クライアントの設定がターゲットを固定していれば、これらを出します (後述)。`--target` なしの `lower` はバージョンを固定せずに lowering します。`info` のレポートのほかの部分と、ファイルの下限がターゲットを拒否する `compile` も同じです ([バージョンとエディション](/ja/spec/versioning-editions/#宣言した下限は強制される) を参照)。`--target` なしの `cairn check` と、ターゲットを固定していない言語サーバーは、ターゲットをまったく持たずに lowering するので、`E_INCOMPATIBLE_MATERIAL` はいずれかの出荷済みバージョンが宣言するか別の ID で書く正規トークンについてだけ、`E_PARITY_UNSUPPORTED` はエディションが持たないエンティティについてだけ出し、`E_UNKNOWN_ID`、`E_STATE_DOMAIN`、`E_STATE_UNMAPPED` は出しません ([§11.3](#113-エラーと警告の区分))。
 
@@ -126,7 +126,7 @@ title: "11. Lint と制約検証"
 
 `E_MISSING_MATERIAL` と `E_UNRESOLVED_SLOT` は 1 つの切り分けの両側で、両方が付くメンバーはありません。前者はキーがない場合、後者はキーがあるが使えない場合です。直し方が違うのでコードも分けています。`place` 行における `E_INCOMPLETE_PLACE` と `E_TYPE_MISMATCH_LABEL` と同じ分け方です。この切り分けは、`mat_slot=` を読むキーワードだけに当てはまります。読まないキーワードには、どちらも当てはまりません。キーを読むものがないので、キーがなくても報告せず、名前もテーマで引かれないので、そこに書いたラベルはどのスロットを指していても `W_IGNORED_ARGUMENT` になります ([§11.3](#113-エラーと警告の区分))。
 
-`E_MISSING_MATERIAL` の対象は、マテリアルがないと何も置かない役割のメンバーです。`floor`、`walls`、`fluid=` のない `fill` は適用されたテーマのスロット表を通じてパレットに到達し、既定のブロックを持たないので、`mat_slot=` がなければボクセルを 1 つも作りません。`fluid=` を書いた `fill` はその流体を注ぐので、報告しません。`mat_slot=` のない `window` は **開口** で、空気で彫られるので報告しません。樹種を選ばずに壁へ細い狭間を開けるための書き方です。`roof` / `stair` / `beam` / `column` / `arch` / `door` / `pressure_plate` / `button` / `chest` / `trapdoor` / `sign` / `bed` は既定のブロックで塗るので、これも報告しません。`raw_block` と `raw_fill` は `mat=` でブロックを名指し、`mat=` がなければ `E_INVALID_MEMBER` になります。この指摘は `cairn check` が lowering の前に出し、テーマも必要としません。テーマを 1 つも宣言しないモジュールでも、どのメンバーがマテリアルを指定していないかがわかります。
+`E_MISSING_MATERIAL` の対象は、マテリアルがないと何も置かない役割のメンバーです。`floor`、`walls`、`fluid=` のない `fill` は適用されたテーマのスロット表を通じてパレットに到達し、既定のブロックを持たないので、`mat_slot=` がなければボクセルを 1 つも作りません。`fluid=` を書いた `fill` はその流体を注ぐので、報告しません。`block_display` はスロットが束縛するブロックを見せ、`hologram` はスロットが束縛するメンバーの形として組み上げられるので、`mat_slot=` がなければ何も見せません。`mat_slot=` のない `window` は **開口** で、空気で彫られるので報告しません。樹種を選ばずに壁へ細い狭間を開けるための書き方です。`roof` / `stair` / `beam` / `column` / `arch` / `door` / `pressure_plate` / `button` / `chest` / `trapdoor` / `sign` / `bed` は既定のブロックで塗るので、これも報告しません。`raw_block` と `raw_fill` は `mat=` でブロックを名指し、`mat=` がなければ `E_INVALID_MEMBER` になります。この指摘は `cairn check` が lowering の前に出し、テーマも必要としません。テーマを 1 つも宣言しないモジュールでも、どのメンバーがマテリアルを指定していないかがわかります。
 
 `E_UNRESOLVED_SLOT` は **メンバーごと、割り当てられたテーマごとに多くて 1 回** 報告します。`def` の本体は、それ自身のスコープとして 1 回、さらにそれをインスタンス化する `place` ごとに 1 回解決され、そのどれもがテーマを割り当てます。あるメンバーについて報告済みのテーマに対する繰り返しは捨てます。2 つの配置が別々のテーマを名指した場合は、指摘が 2 つになります。それぞれが自分の対象テーマを示し、直す場所も別々だからです。同じテーマを割り当てた 2 つの解決が、下に述べる緩和によって、同じスロットについて別の判断に至ることもあります。そのときは緩和された解決の指摘を残します。その指摘が示す修正は、もう一方の修正を含むからです。
 
@@ -196,7 +196,7 @@ title: "11. Lint と制約検証"
 
 これらの名前と、すべての site の名前 (`cairn compile --structure-format litematic` はこれをファイル名にします) は、UTF-8 で 239 バイトまでで、超えると `E_OUTPUT_NAME_TOO_LONG` です。ファイル名は、Linux と macOS が使うファイルシステムでは 255 バイトまで、Windows では UTF-16 で 255 コード単位までで、UTF-8 で 255 バイト以内の名前は必ずこれに収まります。ビルドは各ファイルを、名前に拡張子を付け、さらに書き出すときに通る一時パスの `.tmp` か `.bak` を付けて書き出します ([§10.6](/ja/spec/versioning-editions/#106-来歴-provenance-とロック))。付け足す分は最大で `.mcstructure.tmp` の 16 バイトなので、`check` が受け入れた名前は、どちらのエディションでも、どの形式でも、Linux、macOS、Windows の既定のファイルシステムで書き出せます。ビルドする形式に余裕があってもエラーなのは、`check` はビルドがどの形式で書き出すかを知らず、ソースをビルドできるかどうかが形式に左右されるべきではないからです。何も置かない site も含めてすべての site がこの対象で、2 回宣言した site は、`E_DUPLICATE_ITEM` とは別に 1 回だけ報告します。上限は文字ではなくバイトで数えるので、ASCII 以外の文字を含む place の id は、より少ない文字数で上限に達します。`é` は 2 バイトです。
 
-`E_UNRESOLVED_PLACE_REF` と `E_UNRESOLVED_THEME_REF` は、綴りの許容範囲に収まる候補があれば、最も近いものを示します ([did you mean](#did-you-mean))。どちらもエラーなのは、名前を何かで代用すると、ソースに書かれていない site を建てることになるからです。
+`E_UNRESOLVED_PLACE_REF` と `E_UNRESOLVED_THEME_REF` は、綴りの許容範囲に収まる候補があれば、最も近いものを示します ([did you mean](#did-you-mean))。どちらもエラーなのは、名前を何かで代用すると、ソースに書かれていない site を建てることになるからです。`site` の `place` 行は、id と原点のどちらでも拒否されなければ、`use=` が何であっても (どの def の名前でもない、別の型の値である、書かれていない) `theme=` を判定します。そのため、`use=` と `theme=` がどちらも存在しないものを指す行には、両方のエラーを出します。`W_THEME_VARIANT_REBOUND` はビルドが割り当てたものを伝えるので、`use=` が def を指す行にだけ出します。
 
 `east_of=` / `north_of=` が同じ site のもっと下にある行の id を指している場合も、行は上にある行の隣にしか置けないので `E_UNRESOLVED_PLACE_REF` になります。id はその行が書くとおりに綴られているので、この指摘は最も近い候補を示さず、代わりに、その行を指している側の行より上へ移すよう伝える注記を、その行に付けます。site のどの行も指していないものには動かす行がなく、循環を閉じるものには移す先がありません。循環を閉じるとは、指した行から各行の `east_of=` / `north_of=` をたどると指している側の行に戻ってくることで、自分自身の行を指せばすぐに戻ります。どちらも、候補が許容範囲に収まるときにそれを示すだけです。`connect` の端点が、もっと下にある `place` 行の id を指している場合も `E_UNRESOLVED_PLACE_REF` で、候補の代わりにその行へ注記が付きます。`connect` が結ぶのは上で宣言した place だけなので、注記は `connect` 行をその行より下へ移すよう伝えます。これらの指摘は、対象の値を指します。site の行でも本体の行でも、`place` 行の `use=` についての `E_UNRESOLVED_PLACE_REF` と、site の行の `theme=` についての `E_UNRESOLVED_THEME_REF`、`E_THEME_VARIANT_MISSING`、`W_THEME_VARIANT_REBOUND` も同じく、その値を指します。
 
@@ -204,7 +204,7 @@ title: "11. Lint と制約検証"
 
 | コード | 意味 |
 |---|---|
-| `E_UNRESOLVED_PORT` | `connect A.PORT to B.PORT` が、参照先の def の本体の door と window も、その直下の `level` の door と window も持たないポート id を指している。`level` の中の `level` の下のメンバーは何も組み上げず、ほかのメンバーはポートではないので、id がそうしたメンバーのものであれば、診断にそのことが示される。 |
+| `E_UNRESOLVED_PORT` | `connect A.PORT to B.PORT` が、参照先の def の本体の door と window も、その直下の `level` の door と window も持たないポート id を指している。`level` の中の `level` の下のメンバーは何も組み上げず、ほかのメンバーはポートではないので、id がそうしたメンバーのものであれば、診断にそのことが示される。ビルドが読むメンバーのどれもその id を持たず、`@edition` ガードの下で拒否された door か window が持つなら、代わりにその行の `E_SEMANTIC_IN_EDITION_GUARD` に端点への注記が付く。 |
 | `E_AMBIGUOUS_PORT` | そのポート id が、参照先の def の本体とその直下の `level` にある door と window のうち、複数にマッチする。 |
 | `E_SELF_CONNECT` | `connect a.door to a.door` のように、`connect` が両端で同じポートを指しており、その通路は何もつながない。 |
 | `E_MISSING_PATH_MATERIAL` | `connect` 行に `path=` がない、または `path=` の値がマテリアルトークンではない (`path=@gravel` のつもりの `path=gravel` など) ので、通路を敷くマテリアルがない。 |
@@ -280,7 +280,7 @@ title: "11. Lint と制約検証"
 - site の配置のファイルがそこに書き出すもの
 - 空気
 
-その段より下のセルはワールドの側の事柄です。そのため、地面の段にある帯は下にあるものについては判定しませんが、上の階どうしを結ぶ橋は、site がその下に建てるものの上にしか立たないので、空気の上に敷いた `path=@gravel` は落下します。帯の横のセルは、どの段でも site の側の事柄です。そのため、地面の段に敷いた `path=@water` は横の空気へ流れ出します。site の配置のどれかが判定されない帯と、site のどれかの行に lowering かリゾルバがエラーを出した帯は、判定しません。宣言されていないテーマを指す `theme=` (`E_UNRESOLVED_THEME_REF`) や、ターゲットにないブロックを指す `path=` (`E_UNKNOWN_ID`) がその例です。拒否された行は何も建てず、何も敷かないことがあり、そのとき、それが埋めるはずだったセルは空気として読まれてしまいます。各検査は帯を、メンバーと同じように、その `connect` の行で報告します。帯のブロックは、`z` が最も小さいものから、`z` が同じなら `x` が最も小さいものから順に読み、セルは、ロックファイルが通路の原点を記録するのと同じワールド座標で書きます。
+その段より下のセルはワールドの側の事柄です。そのため、地面の段にある帯は下にあるものについては判定しませんが、上の階どうしを結ぶ橋は、site がその下に建てるものの上にしか立たないので、空気の上に敷いた `path=@gravel` は落下します。帯の横のセルは、どの段でも site の側の事柄です。そのため、地面の段に敷いた `path=@water` は横の空気へ流れ出します。site の配置のどれかが判定されない帯と、site のどれかの行に lowering かリゾルバがエラーを出したか、その行を拒否した帯は、判定しません。宣言されていないテーマを指す `theme=` (`E_UNRESOLVED_THEME_REF`)、ターゲットにないブロックを指す `path=` (`E_UNKNOWN_ID`)、固定したエディションのバリアントがないテーマ (`E_THEME_VARIANT_MISSING`。1 回だけ、別の site のものかもしれない行で報告します) がその例です。拒否された行は何も建てず、何も敷かないことがあり、そのとき、それが埋めるはずだったセルは空気として読まれてしまいます。各検査は帯を、メンバーと同じように、その `connect` の行で報告します。帯のブロックは、`z` が最も小さいものから、`z` が同じなら `x` が最も小さいものから順に読み、セルは、ロックファイルが通路の原点を記録するのと同じワールド座標で書きます。
 
 ### 真理値表
 
@@ -312,7 +312,7 @@ struct の回路を組み上げるどのコマンドも、これらを報告し�
 | `E_LOGIC_MULTIPLE_DRIVERS` | 2 つのセンサーまたは `logic` 行が 1 つの信号を駆動している。 |
 | `E_LOGIC_CYCLE` | 信号が、それを定義する `logic` 行を通して自分自身に依存している ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。 |
 | `E_LOGIC_UNSUPPORTED_PRIMITIVE` | `logic` の式が、論理の lowering にセルのない形を取っている。 |
-| `E_LOGIC_NESTING_TOO_DEEP` | `logic` の式の入れ子が、論理の lowering がたどる深さを超えている。 |
+| `E_LOGIC_NESTING_TOO_DEEP` | 後に書いた行を読む `logic` 行から、まだ lowering していない行を内側へたどった入れ子が、論理の lowering がたどる深さを超えている ([レッドストーン §14.3](/ja/spec/redstone/#143-論理層は依存関係の-dag))。1 つの `logic` 行の式だけで深すぎる入れ子は `E_PARSE` になる。 |
 | `W_LOGIC_UNUSED_SIGNAL` | `logic` 行が定義した信号を、何も読まない。 |
 | `E_LOGIC_INVALID_SIGNAL` | 信号を挙げる位置に、`sig.` と 1 つのセグメント以外のものがある。アクチュエーターのパッチでは `cairn synth` のときだけ ([レッドストーン §14.2](/ja/spec/redstone/#142-信号バインディング))。 |
 | `E_LOGIC_MISPLACED_BINDING` | アクチュエーターのキーが、`cairn synth` のときにその部品の `[selector]` の中にあるか、`theme` のセレクタがそのキーを読ませたメンバーにある。 |
@@ -384,9 +384,9 @@ attachment、support、fluid は、固定したターゲットで [制約の検�
 
 指摘やエラーで、`struct` や `place` の本体から組み上げた block array のセルを示すときは、その本体に直接書いた行の `at=` と同じ `x,y,z` で書きます。`x` と `z` は `size=` の敷地の小さい側の角から、`y` は基準面から上へ数えます ([§5.1.1](/ja/spec/syntax/#511-リテラルと区切り))。屋根に軒の出 (`overhang=`) があると、block array は屋根のうち最大の軒の出のセル数だけ敷地の四方へ広がり、広がった外側の角から数えます。セルを示すときはこの分を `x` と `z` から引くので、敷地の外のセルは、`x` か `z` が負になるか、敷地の `W` か `H` 以上になります。回路の層は基準面の下にあるので ([レッドストーン §14.5](/ja/spec/redstone/#145-配置配線-place-and-route))、回路のセルの `y` は負になり、基準面のすぐ下の層が `-1` です。制約の検査、`W_EDIT_RIPPLE`、配置配線の指摘は、どれもこの書き方でセルを示します。構造ファイルの writer が看板、ブロックエンティティ、エンティティ、`nbt=` の compound を書き出せずに返すエラーも同じです。ただし、グリッドの外にあるブロックエンティティやアイテムフレームを writer が拒否するエラーは、手で組んだ array でしか起きず、array 自身の座標で位置を示します。
 
-### id の引用
+### ソースの引用
 
-指摘がメンバーの `id=`、それを指す値、セレクタの文字列の値を引用するときは、その中の制御文字、書式文字、スペース以外の空白文字を `\u{202e}` や `\u{a0}` のようなエスケープで書きます。`id=` は文字列リテラルを受け付けるので、何も表示されない文字や前後の文字の順序を入れ替える文字を id が含むことがあります。エスケープすれば、指摘は読める形のまま 1 行に収まります。そのような文字を含む `place id=` は、「site と配置」で述べたとおり、さらに拒否します。
+指摘がメンバーの `id=`、ほかのキーの値、セレクタ、`@intended_targets` のバージョンなど、ソースに書かれた文字列を引用するときは、その中の制御文字、書式文字、スペース以外の空白文字を `\u{202e}` や `\u{a0}` のようなエスケープで書きます。文字列リテラルは改行以外のどの文字も含められるので、何も表示されない文字、前後の文字の順序を入れ替える文字、端末を操作する文字を値が含むことがあります。エスケープすれば、指摘は読める形のまま 1 行に収まります。そのような文字を含む `place id=` は、「site と配置」で述べたとおり、さらに拒否します。
 
 ## 11.2 機械可読ペイロード
 
@@ -457,7 +457,7 @@ attachment、support、fluid は、固定したターゲットで [制約の検�
 
 `declared_by` はもう一方のエディションで、ターゲットのパックがその ID をそのエディションにしかないブロックとして挙げているときに付きます。そうした ID もタイプミスではないので、`suggestion` は付きません。意味メンバーがそうした ID に行き着くと代わりに `E_PARITY_UNSUPPORTED` になるので、`declared_by` が付くのは `raw_block` と `raw_fill`、そしてパック自身の対応が行き着いた ID です。`raw_block` と `raw_fill` の直し方は、ノートが示す `@edition` ガードです ([バージョンとエディション](/ja/spec/versioning-editions/#もう一方のエディションにしかないブロック))。
 
-**`E_STATE_DOMAIN`** は 1 つのステートの 1 つのペアについての指摘なので、誤りが 2 つあるリテラルは 2 件の指摘になります。`key` と `value` は、ステートが持つとおりのペアです。`reason` は、ブロックにそのプロパティがなければ `unknown_property` で、`valid` はブロックが持つプロパティを挙げます。プロパティはあっても値がなければ `value_outside` で、`valid` はプロパティが取る値を挙げます。どちらも固定したターゲットのもので、その表の順です。`origin` は、ステートリテラルなら `literal`、`note_block` の `instrument=` のようにメンバー自身の `key=` が書いたステートなら `argument`、lowering が自分で書いたステートなら `derived` です。`derived` はソースではなく Cairn かパックの欠陥です。`suggestion` は `valid` のうち綴りの許容範囲に収まる最も近いもの、`valid_at` はそのペアを取るそのエディションのほかのバージョンを古い順に挙げたもので、それぞれ空なら省略します。
+**`E_STATE_DOMAIN`** は 1 つのステートの 1 つのペアについての指摘なので、誤りが 2 つあるリテラルは 2 件の指摘になります。`key` と `value` は、ステートが持つとおりのペアです。`reason` は、ブロックにそのプロパティがなければ `unknown_property` で、`valid` はブロックが持つプロパティを挙げます。プロパティはあっても値がなければ `value_outside` で、`valid` はプロパティが取る値を挙げます。どちらも固定したターゲットのもので、その表の順です。ただし Bedrock ではステートマップが 1 つのプロパティの値を複数のブロックに分けることがあるので、値は Java の表の順に並べます。`origin` は、ステートリテラルなら `literal`、`note_block` の `instrument=` のようにメンバー自身の `key=` が書いたステートなら `argument`、lowering が自分で書いたステートなら `derived` です。`derived` はソースではなく Cairn かパックの欠陥です。`suggestion` は `valid` のうち綴りの許容範囲に収まる最も近いもの、`valid_at` はそのペアを取るそのエディションのほかのバージョンを古い順に挙げたもので、それぞれ空なら省略します。
 
 `E_INCOMPATIBLE_MATERIAL` も同じ考え方です。`slot` はメンバーが読んだ `mat_slot=` の名前で、割り当てがなければ省略します。`token` がドット付き (`roof.dark_wood`) なら、直すべきはソースの行ではなくパックの対応付けです。`required` は `stair`、`door`、`chest`、`button`、`trapdoor`、`pillar`、`sign`、`bed`、`pressure_plate` のいずれかです。暗黙にせず名前で持つのは、さらにファミリが加わっても、コードを増やさずにこの値で表せるようにするためです。
 

@@ -7,7 +7,7 @@ mod body_place;
 mod composite_version_floors;
 mod def_member;
 mod intended_targets;
-mod quoted_ids;
+mod quoted_text;
 mod resolver;
 mod selector_level_attrs;
 mod selector_list_attrs;

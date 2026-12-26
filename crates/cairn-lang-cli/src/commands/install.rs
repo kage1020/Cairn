@@ -7,18 +7,21 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::suggest::{candidate_list, code_span, did_you_mean, nearest_match};
 use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
+use cairn_lang_formats::shell::shell_argument;
 use cairn_lang_formats::world::{
     CrossVersion, DEFAULT_NAMESPACE, IdPart, LEVEL_DAT, LevelDatError, Namespace,
     StructureFileError, StructureId, StructureIdError, WorldVersion, read_level_dat,
     read_structure_data_version, recompile_target, worlds_in,
 };
-use cairn_lang_formats::write_path::scratch_paths;
+use cairn_lang_formats::write_path::{ends_in_separator, scratch_paths};
 
 use crate::cli::InstallArgs;
 use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_folders};
+use crate::report::{path_span, shown_path};
 use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
@@ -63,7 +66,7 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
             "error: {} and {} would both install as {}",
             path_span(first),
             path_span(second),
-            code_span(&format!("{}:{name}", args.namespace)),
+            id_span(args, name),
         );
         errln!("  fix: install one of them in a run of its own, with `--name`");
         return ExitCode::from(NOT_LOCATED);
@@ -104,7 +107,7 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
             outln!(
                 "would install {} at {}{}",
                 plan.id,
-                plan.target.display(),
+                shown_path(&plan.target),
                 replacing(plan),
             );
         }
@@ -189,13 +192,8 @@ fn check_structure(
 
 /// How to name a structure file in place of `path`, which could not be read.
 fn unreadable_fix(path: &Path) -> String {
-    let ends_in_separator = path
-        .as_os_str()
-        .as_encoded_bytes()
-        .last()
-        .is_some_and(|&byte| std::path::is_separator(char::from(byte)));
     let file = path.components().as_path();
-    if ends_in_separator && file.is_file() {
+    if ends_in_separator(path) && file.is_file() {
         format!(
             "name it {}: a path ending in a separator asks for a directory",
             path_span(file)
@@ -524,10 +522,14 @@ fn structure_version(pack: &RegistryPack, stamp: i32) -> String {
     }
 }
 
-/// The world's `DataVersion`, with the release its `level.dat` names, as in `3953 (1.21)`.
+/// The world's `DataVersion`, with the release its `level.dat` names in a code span.
 fn world_version(version: &WorldVersion) -> String {
     match &version.name {
-        Some(name) => format!("{} ({name})", version.data_version),
+        Some(name) => format!(
+            "{} ({})",
+            version.data_version,
+            code_span(&shown_text(name)),
+        ),
         None => version.data_version.to_string(),
     }
 }
@@ -573,7 +575,7 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
                 outln!(
                     "installed {} at {}{}",
                     plan.id,
-                    plan.target.display(),
+                    shown_path(&plan.target),
                     replacing(plan),
                 );
             }
@@ -612,7 +614,7 @@ fn report_world(world: &Path, err: &LevelDatError) {
                 Some(folder) if !folder.as_os_str().is_empty() => folder,
                 _ => Path::new("."),
             };
-            errln!("  fix: name the world's own folder, {}", offered(folder));
+            errln!("  fix: {}", own_folder_fix(folder));
         }
         LevelDatError::Missing => {
             errln!("error[E_WORLD_UNREADABLE]: {shown} {err}, so it is no world's folder");
@@ -650,11 +652,12 @@ fn report_world(world: &Path, err: &LevelDatError) {
 fn report_worlds_near(world: &Path) {
     let inside = worlds_in(world);
     if let Some(first) = inside.first() {
-        errln!("  note: it holds the worlds {}", candidate_list(&inside));
-        errln!(
-            "  fix: name the world's own folder, {}",
-            offered(&world.join(first)),
-        );
+        let shown: Vec<String> = inside
+            .iter()
+            .map(|name| shown_path(Path::new(name)))
+            .collect();
+        errln!("  note: it holds the worlds {}", candidate_list(&shown));
+        errln!("  fix: {}", own_folder_fix(&world.join(first)));
         return;
     }
     let parent = world.parent().unwrap_or(Path::new(""));
@@ -672,11 +675,17 @@ fn report_worlds_near(world: &Path) {
     {
         Some(near) => {
             let folder = parent.join(near);
-            let offered = shell_argument(&folder).map_or_else(
-                || folder.display().to_string(),
+            let argument = shell_argument(&folder);
+            let renamed = (argument.is_none() && is_escaped(&folder)).then(|| rename_fix(&folder));
+            let offered = argument.map_or_else(
+                || shown_path(&folder),
                 |argument| format!("--world {argument}"),
             );
             errln!("  note: {}", did_you_mean(&offered));
+            if let Some(fix) = renamed {
+                errln!("  fix: {fix}");
+                return;
+            }
         }
         None => errln!(
             "  note: a world's folder, inside the game's `saves` folder, holds its `level.dat`"
@@ -685,44 +694,39 @@ fn report_worlds_near(world: &Path) {
     errln!("  fix: name the folder that holds the world's `level.dat`");
 }
 
-/// `folder` as the end of a fix that offers it, written as a `--world` argument where one names it.
-fn offered(folder: &Path) -> String {
+/// How to install into the world in `folder`: naming it as a `--world` argument where one spells it.
+fn own_folder_fix(folder: &Path) -> String {
     match shell_argument(folder) {
-        Some(argument) => format!("as {}", code_span(&format!("--world {argument}"))),
-        None => format!("{}, with `--world`", path_span(folder)),
+        Some(argument) => format!(
+            "name the world's own folder, as {}",
+            code_span(&format!("--world {argument}")),
+        ),
+        None if is_escaped(folder) => rename_fix(folder),
+        None => format!(
+            "name the world's own folder, {}, with `--world`",
+            path_span(folder),
+        ),
     }
 }
 
-/// `path` in a code span, quoted by [`code_span`].
-fn path_span(path: &Path) -> String {
-    code_span(&path.display().to_string())
+/// Whether a message writes a character of `path` as its escape, which names no such folder.
+fn is_escaped(path: &Path) -> bool {
+    let text = path.display().to_string();
+    shown_text(&text) != text
 }
 
-/// `path` as one argument the shell running `cairn` reads back as `path`, `None` when no quoting
-/// does.
-fn shell_argument(path: &Path) -> Option<String> {
-    shell_word(&path.display().to_string(), cfg!(windows))
+/// How to install into the world in `folder`, whose path [`is_escaped`] and is no argument.
+fn rename_fix(folder: &Path) -> String {
+    format!(
+        "rename {}, whose path holds a character written here as its escape, then name the \
+         world's folder with `--world`",
+        path_span(folder),
+    )
 }
 
-/// `text` as one shell word: bare when every character is one no shell reads, otherwise in POSIX
-/// single quotes, or on Windows in the double quotes PowerShell and `cmd` share; `None` on Windows
-/// when it holds a character either of those still reads inside them.
-fn shell_word(text: &str, windows: bool) -> Option<String> {
-    let plain = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
-    if !windows {
-        return Some(if !text.is_empty() && text.chars().all(plain) {
-            text.to_owned()
-        } else {
-            format!("'{}'", text.replace('\'', r"'\''"))
-        });
-    }
-    if !text.is_empty() && text.chars().all(|c| plain(c) || matches!(c, '\\' | ':')) {
-        return Some(text.to_owned());
-    }
-    // Inside double quotes PowerShell expands `$` and escapes with a backtick, and ends them at a
-    // curly double quote as at `"`; `cmd` expands `%`. Single quotes are no word to `cmd`.
-    let read_inside = ['$', '`', '%', '"', '\u{201c}', '\u{201d}', '\u{201e}'];
-    (!text.contains(read_inside)).then(|| format!("\"{text}\""))
+/// The structure id `name` would install under, in a code span as [`path_span`] writes a path.
+fn id_span(args: &InstallArgs, name: &str) -> String {
+    code_span(&shown_text(&format!("{}:{name}", args.namespace)))
 }
 
 fn report_structure_file(
@@ -751,9 +755,12 @@ fn report_structure_file(
     }
     if matches!(err, StructureFileError::Schematic(_)) {
         errln!("error[E_STRUCTURE_UNREADABLE]: {shown} {err}, which the game does not load");
+        let target = recompile_target(pack, world.version.data_version)
+            .map_or_else(String::new, |row| format!(" --target {}", row.mc_version));
         errln!(
-            "  fix: compile its source with `--edition java --structure-format nbt` and install \
-             the `.nbt` it writes; `cairn import` writes a source for a schematic without one"
+            "  fix: compile its source with `--edition java{target} --structure-format nbt` and \
+             install the `.nbt` it writes; `cairn import` writes a source for a schematic without \
+             one"
         );
         return;
     }
@@ -769,11 +776,11 @@ fn report_structure_file(
 fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
     errln!(
         "error[E_INVALID_STRUCTURE_ID]: {} names no namespace the game loads: {err}",
-        code_span(&format!("--namespace {namespace}")),
+        code_span(&format!("--namespace {}", shown_text(namespace))),
     );
     errln!("  note: {}", rule_broken(err));
     match suggested(IdPart::Namespace, namespace) {
-        Some(namespace) => errln!("  fix: --namespace {namespace}"),
+        Some(namespace) => errln!("  fix: {}", with_value("--namespace", &namespace)),
         None => errln!("  fix: --namespace {DEFAULT_NAMESPACE}"),
     }
 }
@@ -783,7 +790,7 @@ fn report_invalid_name(path: &Path, name: &str, args: &InstallArgs, err: &Struct
         "error[E_INVALID_STRUCTURE_ID]: {} would install as {}, which the game does not load: \
          {err}",
         path_span(path),
-        code_span(&format!("{}:{name}", args.namespace)),
+        id_span(args, name),
     );
     errln!("  note: {}", rule_broken(err));
     report_name_fix(suggested(IdPart::Name, name), args);
@@ -793,7 +800,7 @@ fn report_nbt_name(path: &Path, name: &str, args: &InstallArgs) {
     errln!(
         "error[E_INVALID_STRUCTURE_ID]: {} would install as {}, whose name ends in `.nbt`",
         path_span(path),
-        code_span(&format!("{}:{name}", args.namespace)),
+        id_span(args, name),
     );
     errln!(
         "  note: the game adds `.nbt` to a name itself, so the file would be `{name}.nbt` and \
@@ -809,10 +816,19 @@ fn report_name_fix(fixed: Option<String>, args: &InstallArgs) {
         return;
     };
     if args.structures.len() == 1 {
-        errln!("  fix: --name {fixed}");
+        errln!("  fix: {}", with_value("--name", &fixed));
     } else {
-        errln!("  fix: install it in a run of its own with `--name {fixed}`, or rename the file");
+        errln!(
+            "  fix: install it in a run of its own with `{}`, or rename the file",
+            with_value("--name", &fixed),
+        );
     }
+}
+
+/// `flag` given `value`, joined by `=` when a value of its own would read as another flag.
+fn with_value(flag: &str, value: &str) -> String {
+    let joint = if value.starts_with('-') { '=' } else { ' ' };
+    format!("{flag}{joint}{value}")
 }
 
 /// The rule of a structure id `err` breaks, as a note states it.

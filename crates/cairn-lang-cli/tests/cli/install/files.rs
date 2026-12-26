@@ -116,12 +116,32 @@ fn a_schematic_is_refused_with_the_compile_that_writes_a_structure_file() {
                 format!(
                     "error[E_STRUCTURE_UNREADABLE]: `{file}` is a {named} `.{format}` schematic, \
                      which the game does not load\n  fix: compile its source with `--edition \
-                     java --structure-format nbt` and install the `.nbt` it writes; `cairn \
-                     import` writes a source for a schematic without one\n"
+                     java --target 1.20.4 --structure-format nbt` and install the `.nbt` it \
+                     writes; `cairn import` writes a source for a schematic without one\n"
                 )
             ),
         );
     }
+}
+
+#[test]
+fn a_schematic_for_a_world_older_than_every_target_is_refused_with_no_target_named() {
+    let (saves, _, _) = world_and_cottage();
+    let world = saves.java_world("Older", 3337, "1.19.4");
+    let compiled = compile_in(
+        saves.path(),
+        "cottage.crn",
+        &["--target", "1.20.4", "--structure-format", "litematic"],
+    );
+    assert_eq!(compiled.code, Some(0), "{}", compiled.stderr);
+    let run = saves.install(&["cottage.litematic", "--world", &world]);
+    assert_eq!(
+        run.stderr.lines().last(),
+        Some(
+            "  fix: compile its source with `--edition java --structure-format nbt` and install \
+             the `.nbt` it writes; `cairn import` writes a source for a schematic without one"
+        )
+    );
 }
 
 #[test]
@@ -548,7 +568,7 @@ fn every_refusal_of_a_run_is_reported_and_the_worst_sets_the_code() {
          the game does not load: the name `Cottage` holds `C`\n  note: a name holds only `a`-`z`, \
          `0`-`9`, `_`, `-` and `.`, and `/` between its folders\n  fix: --name \
          cottage\nerror[E_CROSS_VERSION_UPGRADE]: `Cottage.nbt` is built for DataVersion 3700 \
-         (1.20.4), older than the world's 3953 (1.21)\n  note: it keeps DataVersion 3700, so the \
+         (1.20.4), older than the world's 3953 (`1.21`)\n  note: it keeps DataVersion 3700, so the \
          game upgrades it through DataFixerUpper as it loads, which can lose items, signs, \
          paintings and block entities\n  fix: recompile its source for the world, with \
          `--edition java --target 1.21`, or install this file as it is with \

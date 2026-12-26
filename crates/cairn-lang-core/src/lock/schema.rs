@@ -8,8 +8,13 @@ use serde::{Deserialize, Serialize};
 use super::hash::HashHex;
 use crate::edition::Edition;
 use crate::ids::{IdError, PlaceId, PortId, SiteName, WalkwayEndpoint};
+use crate::lex::{is_ident, is_word};
+use crate::yaml_value::{from_untagged_str, mark_tags};
 pub use value::unrecordable_label_char;
-use value::{data_version, dims, origin, release_version, schema_revision, version_label};
+use value::{
+    block_id, data_version, dims, flag, identifier, name, origin, release_version, schema_revision,
+    text, unchecked_name, version_label,
+};
 
 /// The lockfile schema this build reads and writes; a document without the field is version 1.
 pub const LOCK_SCHEMA_VERSION: u32 = 1;
@@ -32,7 +37,7 @@ struct SchemaVersionProbe {
 
 /// The schema revision `body` declares, whatever else it contains.
 pub(super) fn declared_schema_version(body: &str) -> Result<u32, serde_norway::Error> {
-    let probe: SchemaVersionProbe = serde_norway::from_str(body)?;
+    let probe: SchemaVersionProbe = serde_norway::from_str(&mark_tags(body))?;
     Ok(probe.lock_schema_version)
 }
 
@@ -53,7 +58,7 @@ pub struct RefusedIdentifierLock {
     pub member_version_sensitivity: Vec<MemberSensitivity>,
 }
 
-/// [`Lockfile`] with its seven identifier fields read as plain strings and nothing else loosened.
+/// [`Lockfile`] with its nine identifier fields read as plain strings and nothing else loosened.
 /// The tests' `mirror` stops compiling until a field added to a strict struct is added here.
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a lockfile document")]
@@ -69,6 +74,7 @@ struct LockfileProbe {
     target: LockTarget,
     inputs: LockInputs,
     resolved_ir_hash: HashHex,
+    #[serde(deserialize_with = "flag")]
     verified: bool,
     member_version_sensitivity: Vec<MemberSensitivity>,
     #[serde(default)]
@@ -77,16 +83,20 @@ struct LockfileProbe {
     walkways: Vec<WalkwayProbe>,
 }
 
-/// [`LockPlacement`], with `site` and `id` read as plain strings.
+/// [`LockPlacement`], with `site`, `id`, `def` and `theme` read as plain strings.
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(
     deny_unknown_fields,
     expecting = "a mapping with `site`, `id`, `def`, `theme`, `origin` and `dims`"
 )]
 struct PlacementProbe {
+    #[serde(deserialize_with = "identifier")]
     site: String,
+    #[serde(deserialize_with = "identifier")]
     id: String,
+    #[serde(deserialize_with = "unchecked_name")]
     def: String,
+    #[serde(deserialize_with = "unchecked_name")]
     theme: String,
     #[serde(deserialize_with = "origin")]
     origin: [i32; 3],
@@ -101,9 +111,11 @@ struct PlacementProbe {
     expecting = "a mapping with `site`, `from`, `to`, `path_material`, `origin` and `dims`"
 )]
 struct WalkwayProbe {
+    #[serde(deserialize_with = "identifier")]
     site: String,
     from: EndpointProbe,
     to: EndpointProbe,
+    #[serde(deserialize_with = "block_id")]
     path_material: String,
     #[serde(deserialize_with = "origin")]
     origin: [i32; 3],
@@ -115,8 +127,33 @@ struct WalkwayProbe {
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a mapping with `place` and `port`")]
 struct EndpointProbe {
+    #[serde(deserialize_with = "identifier")]
     place: String,
+    #[serde(deserialize_with = "identifier")]
     port: String,
+}
+
+/// Checks a `def` or theme name, which a source spells as one identifier.
+fn check_name(name: &str) -> Result<(), IdError> {
+    if is_ident(name) {
+        return Ok(());
+    }
+    if is_word(name) {
+        return Err(IdError::Boolean {
+            ident: name.to_owned(),
+        });
+    }
+    let foreign = name
+        .chars()
+        .find(|c| !c.is_ascii_alphanumeric() && *c != '_');
+    // Without a foreign character, a word is broken by the digit it opens with.
+    match foreign.or_else(|| name.chars().next()) {
+        Some(ch) => Err(IdError::ForbiddenChar {
+            ident: name.to_owned(),
+            ch,
+        }),
+        None => Err(IdError::Empty),
+    }
 }
 
 /// The first identifier the rule refuses, in field order, with what the rest of `body` records;
@@ -124,11 +161,13 @@ struct EndpointProbe {
 pub(super) fn refused_identifier(
     body: &str,
 ) -> Result<Option<RefusedIdentifierLock>, serde_norway::Error> {
-    let probe: LockfileProbe = serde_norway::from_str(body)?;
+    let probe: LockfileProbe = from_untagged_str(body)?;
     let placements = probe.placements.iter().flat_map(|p| {
         [
             SiteName::new(p.site.as_str()).err(),
             PlaceId::new(p.id.as_str()).err(),
+            check_name(&p.def).err(),
+            check_name(&p.theme).err(),
         ]
     });
     let walkways = probe.walkways.iter().flat_map(|w| {
@@ -177,6 +216,7 @@ pub struct Lockfile {
     /// sha256 over the lowered block-array IR.
     pub resolved_ir_hash: HashHex,
     /// `true` for a successful build.
+    #[serde(deserialize_with = "flag")]
     pub verified: bool,
     /// Members whose meaning may drift across a Minecraft version bump.
     pub member_version_sensitivity: Vec<MemberSensitivity>,
@@ -200,8 +240,10 @@ pub struct LockPlacement {
     /// `place id=` value.
     pub id: PlaceId,
     /// `place use=` target.
+    #[serde(deserialize_with = "name")]
     pub def: String,
     /// The theme bound, which under an `--edition` pin can be a variant of the `theme=` name.
+    #[serde(deserialize_with = "name")]
     pub theme: String,
     /// Absolute `(x, y, z)` origin in world voxels.
     #[serde(deserialize_with = "origin")]
@@ -225,6 +267,7 @@ pub struct LockWalkway {
     /// `to` endpoint.
     pub to: WalkwayEndpoint,
     /// Canonical id of the path material, e.g. `minecraft:gravel`.
+    #[serde(deserialize_with = "block_id")]
     pub path_material: String,
     /// Absolute `(x, y, z)` origin in world voxels.
     #[serde(deserialize_with = "origin")]
@@ -280,8 +323,10 @@ impl LockInputs {
 #[serde(deny_unknown_fields, expecting = "a mapping with `id` and `reason`")]
 pub struct MemberSensitivity {
     /// The member's `id=`, or its keyword when it has none.
+    #[serde(deserialize_with = "text")]
     pub id: String,
     /// The catalog's reason and the boundary version, as `<reason> at <version>`.
+    #[serde(deserialize_with = "text")]
     pub reason: String,
 }
 

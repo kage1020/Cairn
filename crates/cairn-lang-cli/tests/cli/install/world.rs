@@ -289,3 +289,149 @@ fn a_bedrock_world_is_refused() {
     );
     assert!(!saves.path().join(&world).join("generated").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_world_folder_name_that_breaks_the_line_is_escaped_with_a_rename_for_its_fix() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    saves.java_world("a\nerror[E_FAKE]: forged", 3700, "1.20.4");
+    let rename = "  fix: rename `saves/a\\nerror[E_FAKE]: forged`, whose path holds a character \
+                  written here as its escape, then name the world's folder with `--world`\n";
+
+    let run = saves.install(&[&structure, "--world", "saves"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_WORLD_UNREADABLE]: `saves` holds no `level.dat`, so it is no world's \
+                 folder\n  note: it holds the worlds `a\\nerror[E_FAKE]: forged`\n{rename}"
+            )
+        ),
+    );
+
+    let run = saves.install(&[&structure, "--world", "saves/a\nerror[E_FAKE]: forge"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_WORLD_UNREADABLE]: `saves/a\\nerror[E_FAKE]: forge` holds no \
+                 `level.dat`, so it is no world's folder\n  note: did you mean \
+                 `saves/a\\nerror[E_FAKE]: forged`?\n{rename}"
+            )
+        ),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backslash_in_a_world_folder_name_is_doubled_apart_from_an_escape() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    saves.java_world("a\nb", 3700, "1.20.4");
+    saves.java_world(r"a\nb", 3700, "1.20.4");
+    let run = saves.install(&[&structure, "--world", "saves"]);
+    assert_eq!(
+        run.stderr.lines().nth(1),
+        Some(r"  note: it holds the worlds `a\nb`, `a\\nb`")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_into_a_world_whose_name_breaks_the_line_reports_on_one_line() {
+    use std::fs;
+
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    let world = saves.java_world("a\nb", 3700, "1.20.4");
+    let target = r"saves/a\nb/generated/minecraft/structures/cottage.nbt";
+
+    let run = saves.install(&[&structure, "--world", &world, "--dry-run"]);
+    assert_eq!(
+        (run.code, run.stdout),
+        (
+            Some(0),
+            format!("would install minecraft:cottage at {target}\n")
+        )
+    );
+
+    let run = saves.install(&[&structure, "--world", &world]);
+    assert_eq!(
+        (run.code, run.stdout),
+        (
+            Some(0),
+            format!("installed minecraft:cottage at {target}\n")
+        )
+    );
+
+    let generated = saves.path().join(&world).join("generated");
+    fs::remove_dir_all(&generated).expect("remove the folder");
+    fs::write(&generated, "").expect("write a file in its place");
+    let run = saves.install(&[&structure, "--world", &world]);
+    assert_eq!(
+        (run.code, run.stderr),
+        (
+            Some(1),
+            format!(
+                "error[E_WORLD_UNWRITABLE]: `1.20.4/cottage.nbt` would install as \
+                 `minecraft:cottage`, at `{target}`, and `saves/a\\nb/generated` is a file, not \
+                 the folder that path goes through\n  fix: move that file aside, or install under \
+                 another id\n"
+            )
+        )
+    );
+}
+
+#[test]
+fn a_world_whose_name_holds_a_space_other_than_the_common_one_is_offered_as_an_argument() {
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    let world = saves.java_world("\u{308f}\u{3000}\u{30fc}", 3700, "1.20.4");
+    let quote = if cfg!(windows) { '"' } else { '\'' };
+    let run = saves.install(&[&structure, "--world", "saves"]);
+    assert_eq!(
+        run.stderr.lines().last(),
+        Some(
+            format!("  fix: name the world's own folder, as `--world {quote}{world}{quote}`")
+                .as_str()
+        )
+    );
+}
+
+#[test]
+fn a_world_whose_name_starts_with_a_dash_is_offered_as_an_argument_cairn_reads_as_a_path() {
+    let saves = Saves::new();
+    let structure = format!("../{}", saves.compiled("java", "1.20.4"));
+    saves.java_world("-castle", 3700, "1.20.4");
+    let dir = saves.path().join("saves");
+    let offered = if cfg!(windows) {
+        r".\-castle"
+    } else {
+        "./-castle"
+    };
+
+    let run = cairn_in(&dir, &["install", &structure, "--world=-castel"]);
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_WORLD_UNREADABLE]: `-castel` holds no `level.dat`, so it is no world's \
+                 folder\n  note: did you mean `--world {offered}`?\n  fix: name the folder that \
+                 holds the world's `level.dat`\n"
+            )
+        ),
+    );
+    let run = cairn_in(
+        &dir,
+        &["install", &structure, "--world", offered, "--dry-run"],
+    );
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
+}

@@ -302,27 +302,30 @@ reported there and never at the first column of the next one.
 
 The tree-sitter grammar is a known exception in three ways. Its runtime advances the row on `\n`
 alone, so a file terminated only by lone `\r` highlights as one long line even though it parses
-correctly. It also accepts fifteen forms the parser refuses, because tree-sitter cannot express
+correctly. It also accepts sixteen forms the parser refuses, because tree-sitter cannot express
 their rules: a size with a zero extent (`0x3`), a third extent (`2x2x9`) or a trailing word
 (`2x2y`); an integer past 2^63 − 1, alone or as a coordinate's component; a size's extent, an
 address step's `N`, an assertion's `within` or `<=` bound or a macro's stage count past 2^32 − 1; a
-stage count of 0; a coordinate whose last component runs into a size (`1,2,3x4`); a truth row whose
-width differs from the input count; a block-state literal naming one property twice; a decimal that
-runs into a word (`1.5e3`) or is past a double's range; and an NBT compound that names one key
-twice, holds a list of mixed types or a number past its type's range, or nests past 64. And it
-refuses two forms the parser accepts. One is a bare value after the name on a `site` or `theme`
-header, which the parser reads and reports as `E_UNEXPECTED_POSITIONAL`, because taking one there
-would let error recovery read an over-indented first body line into the header. The other is a tab
-inside a single-quoted string of an NBT compound in a header's value or a part's `requires` line,
-such as one between the quotes of `@requires feature={a:''}`: the parser reads the compound as one
-token, while the grammar reads the value as text, where a `'` that opens a string and a stray `'`
-look alike.
+stage count of 0; a coordinate whose last component runs into a size (`1,2,3x4`), and a latency
+bound that runs into one (`<= 4x4`); a truth row whose width differs from the input count; a
+block-state literal naming one property twice; a decimal that runs into a word (`1.5e3`) or is past
+a double's range; and an NBT compound that names one key twice, holds a list of mixed types or a
+number past its type's range, or nests past 64. And it refuses two forms the parser accepts. One is
+a bare value after the name on a `site` or `theme` header, which the parser reads and reports as
+`E_UNEXPECTED_POSITIONAL`, because taking one there would let error recovery read an over-indented
+first body line into the header. The other is a tab on a line whose header value, or whose part's
+`requires` value, holds a single-quoted string of an NBT compound: a tab inside that string, as
+between the quotes of `@requires feature={a:''}`, or in a comment behind it when the string holds an
+unpaired `"`, as behind `@requires feature={a:'"'}`. The parser reads the compound as one token,
+while the grammar reads the value as text, where a `'` that opens a string and a stray `'` look
+alike.
 
 ## 5.2 Nesting
 
 Keep nesting shallow: `struct` / `def` / `level` / `theme` / `site`. Deep nesting increases LLM
-generation errors. (`room` is not on this list; it is still open, so writing one today is
-`E_UNKNOWN_KEYWORD`. See [Open Issues](/spec/open-issues/).)
+generation errors. (`room` is not on this list, so writing one is `E_UNKNOWN_KEYWORD`: a room is
+laid out with `inside.<side>` and the furniture library. See [Open Issues
+§15.1](/spec/open-issues/#151-choices-to-settle-at-implementation-time).)
 
 Inside a body, `level y=N` is the only member that groups other members, and only in a `struct` or a
 `def`. A `raw_repeat` holds lines too, but only the `raw_block` and `raw_fill` lines it writes
@@ -455,13 +458,22 @@ and read as one: `door[id=a][class=b]` is `door[id=a,class=b]`, and an actuator 
 `class=` either way, as `E_INVALID_MEMBER` ([Redstone §14.2](/spec/redstone/#142-signal-binding)).
 Every `[` right after the keyword or after one of the selector's `]`, with a space before it or
 none, opens a bracket of the selector. A bracket of a selector holds attributes only, so
-`door[id=a] [1,2]` is `E_PARSE` at the `1`, and its fix puts the value after a key, as in
-`door[id=a] at=[1,2]`.
+`door[id=a] [1,2]` is `E_PARSE` at the `1`. The fix writes an attribute in place of the value, as
+`door[id=a]` for `door[1]`, or deletes the value, as `door[id=a]` for `door[id=a] [1,2]`.
 
-**`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall. The
-`front` and `back` walls anchor at low `x`, `front` from the +z viewpoint and `back` mirrored along
-x so a `sym=true` opening looks symmetric from either side. The `left` and `right` walls anchor at
-low `z` and mirror the same way.
+**`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall, for a
+member at `inside.<side>` as for an opening. `back` and `right` therefore count down from the high
+end. In a `size=WxH` body, the column `offset=N` names is:
+
+| Wall | `offset=N` |
+|---|---|
+| `front` | `x = N` |
+| `back` | `x = W - 1 - N` |
+| `left` | `z = N` |
+| `right` | `z = H - 1 - N` |
+
+In a `size=7x7` struct, `chest at=inside.back offset=1` stands at `x = 5`, and `offset=5` at
+`x = 1`.
 
 **`anchor=` window anchors.** `offset=` and `y=` place one cell of a window, and `anchor=` names
 which, seen from outside the wall:
