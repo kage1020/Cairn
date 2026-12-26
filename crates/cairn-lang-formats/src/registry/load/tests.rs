@@ -1506,24 +1506,21 @@ fn a_bedrock_version_whose_map_refuses_an_id_its_palette_lists_does_not_write_it
     .expect("pack");
     let oldest = pack.view(Some("1.21.40"));
     let newest = pack.view(Some("1.21.60"));
-    let bedrock = |until: Option<&str>, since: Option<&str>| {
-        DeclaredElsewhere::new(
-            Edition::Bedrock,
-            until.map(str::to_owned),
-            since.map(str::to_owned),
-        )
+    let bedrock = |before: &[&str], after: &[&str]| {
+        let owned = |versions: &[&str]| versions.iter().map(|v| (*v).to_owned()).collect();
+        DeclaredElsewhere::among(Edition::Bedrock, owned(before), owned(after))
     };
     assert_eq!(
         newest.declared_elsewhere("minecraft:x_block"),
-        bedrock(Some("1.21.40"), None),
+        bedrock(&["1.21.40"], &[]),
     );
     assert_eq!(
         oldest.declared_elsewhere("minecraft:y_block"),
-        bedrock(None, Some("1.21.60")),
+        bedrock(&[], &["1.21.60"]),
     );
     assert_eq!(
         oldest.declared_elsewhere("minecraft:z_block"),
-        bedrock(None, Some("1.21.50")),
+        bedrock(&[], &["1.21.50", "1.21.60"]),
     );
     assert_eq!(oldest.declared_elsewhere("minecraft:w_block"), None);
 }

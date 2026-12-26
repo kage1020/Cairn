@@ -615,6 +615,7 @@ fn bound_slot(
                 slot_value.span.clone(),
                 &unknown,
                 IdSite::Semantic(site),
+                registry,
             ));
         }
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
@@ -705,6 +706,7 @@ pub(super) fn bound_block(
                 value.span.clone(),
                 &unknown,
                 IdSite::Semantic(site),
+                ctx.registry,
             ));
         }
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
@@ -742,6 +744,7 @@ pub(super) fn default_block_id(
                 member.span.clone(),
                 &unknown,
                 IdSite::Semantic(site),
+                registry,
             ))
         })
 }

@@ -4,6 +4,7 @@
 use std::fmt;
 
 use cairn_lang_core::Edition;
+use cairn_lang_core::block_array::StampedFile;
 
 use crate::registry::{DataVersionEntry, builtin_pack};
 
@@ -55,6 +56,30 @@ impl ImportStamp {
     #[must_use]
     pub fn mc_version(&self) -> &str {
         &self.mc_version
+    }
+
+    /// The file `name` that carries this stamp.
+    pub(crate) fn of_file(&self, name: &str) -> StampedFile {
+        let edition = self.edition;
+        let key = |row: &DataVersionEntry| match edition {
+            Edition::Java => Some(row.data_version),
+            Edition::Bedrock => row.block_version,
+        };
+        let stamps = |row: &DataVersionEntry| {
+            key(row)
+                .and_then(|saved| candidates(edition, saved, key).ok())
+                .map_or_else(Vec::new, |(versions, _)| versions)
+        };
+        StampedFile {
+            name: name.to_owned(),
+            edition,
+            mc_version: self.mc_version.clone(),
+            stamps: builtin_pack(edition)
+                .targetable()
+                .into_iter()
+                .map(|row| (row.mc_version.clone(), stamps(row)))
+                .collect(),
+        }
     }
 
     /// The version the file was saved at, `None` for a `.mcstructure` whose palette carries none,
@@ -172,20 +197,4 @@ pub(super) fn candidates(
         saved: saved_label(edition, Some(saved)),
         newest,
     })
-}
-
-/// The shipped targets of `edition` that a file written at `mc_version` can be read back stamped
-/// with, oldest first.
-pub(crate) fn stamps_of_a_file_written_at(edition: Edition, mc_version: &str) -> Vec<String> {
-    let key = |row: &DataVersionEntry| match edition {
-        Edition::Java => Some(row.data_version),
-        Edition::Bedrock => row.block_version,
-    };
-    builtin_pack(edition)
-        .targetable()
-        .into_iter()
-        .find(|row| row.mc_version == mc_version)
-        .and_then(key)
-        .and_then(|saved| candidates(edition, saved, key).ok())
-        .map_or_else(Vec::new, |(versions, _)| versions)
 }
