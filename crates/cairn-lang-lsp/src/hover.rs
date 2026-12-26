@@ -16,7 +16,7 @@ use cairn_lang_core::{
 };
 use cairn_lang_docs::Part;
 use cairn_lang_formats::builtin_pack;
-use cairn_lang_formats::registry::{BlocksIndex, MaterialsIndex};
+use cairn_lang_formats::registry::MaterialsIndex;
 
 use crate::line_index::LineIndex;
 
@@ -679,64 +679,92 @@ fn describe_token(value: &Value, binder: &Binder<'_>) -> String {
 }
 
 /// The block `@inner` names on `edition` with no version pinned, with an abstract token's
-/// per-version overrides, and the versions that declare its id when not all do.
+/// per-version overrides, and where a version writes it under another id or refuses it.
 fn resolved_on(value: &Value, inner: &str, edition: Edition) -> String {
     let pack = builtin_pack(edition);
+    let written = |state: &BlockState| -> Vec<(&str, Option<String>)> {
+        pack.blocks()
+            .versions()
+            .map(|version| (version, pack.view(Some(version)).written_id(state)))
+            .collect()
+    };
     if classify_token(value) == TokenKind::Abstract {
-        return abstract_resolved(pack.materials(), pack.blocks(), inner, edition);
+        return abstract_resolved(
+            pack.materials(),
+            |id| written(&BlockState::bare(id)),
+            inner,
+            edition,
+        );
     }
     let Ok(state) = resolve_block_state(&ValueWithSpan::from_value(value.clone()), None) else {
         unreachable!("a canonical token resolves without a registry");
     };
-    declared_on(pack.blocks(), &state.id, &spelled(&state), edition)
+    let mut said = vec![format!("`{}`", spelled(&state))];
+    said.extend(exceptions(&state.id, &written(&state), edition));
+    said.join(", ")
 }
 
-/// The block the abstract token `@inner` names in `materials` with no version pinned, the
-/// versions of `blocks` that declare it when not all do, then each `overrides` row's block with
-/// its version.
-fn abstract_resolved(
+/// The block the abstract token `@inner` names in `materials` with no version pinned, where one
+/// of the versions that build it writes it under another id or refuses it, then each `overrides`
+/// row's block with its version; `written` is the id each version writes a block under.
+fn abstract_resolved<'v>(
     materials: &MaterialsIndex,
-    blocks: &BlocksIndex,
+    written: impl Fn(&str) -> Vec<(&'v str, Option<String>)>,
     inner: &str,
     edition: Edition,
 ) -> String {
     let Some(default) = materials.lookup_id(inner) else {
         return format!("the materials catalog has no `@{inner}`");
     };
-    let overrides: String = materials
+    let overrides: Vec<(&str, &str)> = materials
         .mappings()
         .filter(|(token, _, _)| *token == inner)
-        .filter_map(|(_, version, id)| Some(format!(", `{id}` at {}", version?)))
+        .filter_map(|(_, version, id)| Some((version?, id)))
         .collect();
-    format!(
-        "{}{overrides}",
-        declared_on(blocks, default, default, edition)
-    )
+    let mut defaulting = written(default);
+    defaulting.retain(|(version, _)| !overrides.iter().any(|(at, _)| at == version));
+    let mut said = vec![format!("`{default}`")];
+    said.extend(exceptions(default, &defaulting, edition));
+    said.extend(
+        overrides
+            .iter()
+            .map(|(version, id)| format!("`{id}` at {version}")),
+    );
+    said.join(", ")
 }
 
-/// `written`, which names block `id`, with the versions of `blocks` that declare `id` when not
-/// all of them do.
-fn declared_on(blocks: &BlocksIndex, id: &str, written: &str, edition: Edition) -> String {
-    let versions: Vec<&str> = blocks.versions().collect();
-    let declaring: Vec<&str> = versions
-        .iter()
-        .copied()
-        .filter(|version| {
-            blocks
-                .ids_for(version)
-                .is_some_and(|ids| ids.binary_search_by(|held| held.as_str().cmp(id)).is_ok())
-        })
-        .collect();
-    if declaring.len() == versions.len() {
-        format!("`{written}`")
-    } else if declaring.is_empty() {
-        format!(
-            "`{written}`, which no {} version declares",
-            edition.as_str()
-        )
-    } else {
-        format!("`{written}`, declared by {}", declaring.join(", "))
+/// The phrases to say after the name of block `id`, which each version writes under the id `written`
+/// pairs it with: the versions that build it when not all do, then each other id with the versions
+/// that write it.
+fn exceptions(id: &str, written: &[(&str, Option<String>)], edition: Edition) -> Vec<String> {
+    let mut building = Vec::new();
+    let mut others: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (version, spelling) in written {
+        let Some(spelling) = spelling.as_deref() else {
+            continue;
+        };
+        building.push(*version);
+        if spelling == id {
+            continue;
+        }
+        match others.iter_mut().find(|(other, _)| *other == spelling) {
+            Some((_, versions)) => versions.push(version),
+            None => others.push((spelling, vec![version])),
+        }
     }
+    if building.is_empty() {
+        return vec![format!("which no {} version builds", edition.as_str())];
+    }
+    let mut said = Vec::new();
+    if building.len() < written.len() {
+        said.push(format!("built only at {}", building.join(", ")));
+    }
+    said.extend(
+        others
+            .iter()
+            .map(|(other, versions)| format!("written `{other}` at {}", versions.join(", "))),
+    );
+    said
 }
 
 #[cfg(test)]

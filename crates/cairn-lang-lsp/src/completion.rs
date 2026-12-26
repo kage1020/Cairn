@@ -5,17 +5,18 @@
 //! The context is read from the text, not a parse: a document mid-keystroke rarely parses, and
 //! Cairn is line-oriented (`spec/syntax` "Lexical").
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::OnceLock;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::Span;
 use cairn_lang_core::ast::{BodyLevel, ItemKind, NonMemberKeyword};
+use cairn_lang_core::block_array::BlockState;
 use cairn_lang_core::intent::{BindingKey, BodyKind, MemberRole, role_of};
 use cairn_lang_core::lex::scan_line;
 use cairn_lang_core::parse::{EDIT, SET};
 use cairn_lang_formats::builtin_pack;
-use cairn_lang_formats::registry::MaterialsIndex;
+use cairn_lang_formats::registry::{MaterialsIndex, PackView};
 
 use crate::line_index::LineIndex;
 
@@ -742,37 +743,51 @@ fn resolution_in(edition: Edition, catalog: &MaterialsIndex, token: &str) -> Opt
 }
 
 /// Every canonical id a built-in pack's blocks table declares, Java's and Bedrock's, sorted, each
-/// with the editions and versions that declare it.
+/// with the editions and versions that build it, under its own id or another.
 fn canonical_ids() -> &'static [MaterialCandidate] {
     static IDS: OnceLock<Vec<MaterialCandidate>> = OnceLock::new();
     IDS.get_or_init(|| {
-        let mut declared: BTreeMap<&str, Vec<(Edition, Vec<&str>)>> = BTreeMap::new();
-        for edition in [Edition::Java, Edition::Bedrock] {
-            for (version, ids) in builtin_pack(edition).blocks().ids_by_version() {
-                for id in ids {
-                    let editions = declared.entry(id).or_default();
-                    match editions.last_mut() {
-                        Some((seen, versions)) if *seen == edition => versions.push(version),
-                        _ => editions.push((edition, vec![version])),
-                    }
-                }
-            }
-        }
+        let targets: Vec<(Edition, Vec<(&str, PackView<'_>)>)> = [Edition::Java, Edition::Bedrock]
+            .into_iter()
+            .map(|edition| {
+                let pack = builtin_pack(edition);
+                let views = pack
+                    .blocks()
+                    .versions()
+                    .map(|version| (version, pack.view(Some(version))))
+                    .collect();
+                (edition, views)
+            })
+            .collect();
+        let declared: BTreeSet<&str> = [Edition::Java, Edition::Bedrock]
+            .into_iter()
+            .flat_map(|edition| builtin_pack(edition).blocks().declared_ids())
+            .collect();
         declared
             .into_iter()
-            .map(|(id, editions)| MaterialCandidate {
+            .map(|id| MaterialCandidate {
                 // Built-in canonical tokens are written without `minecraft:`.
                 label: id.strip_prefix("minecraft:").unwrap_or(id).to_owned(),
-                detail: editions
+                detail: targets
                     .iter()
-                    .map(|(edition, versions)| {
-                        format!("{} {}", edition.as_str(), versions.join(", "))
-                    })
+                    .filter_map(|(edition, views)| built_at(id, *edition, views))
                     .collect::<Vec<_>>()
                     .join("; "),
             })
             .collect()
     })
+}
+
+/// The versions of `views` that build the canonical block `id`, as `java 1.21.4, 26.3`, or `None`
+/// when none does.
+fn built_at(id: &str, edition: Edition, views: &[(&str, PackView<'_>)]) -> Option<String> {
+    let token = BlockState::bare(id);
+    let versions: Vec<&str> = views
+        .iter()
+        .filter(|(_, view)| view.written_id(&token).is_some())
+        .map(|(version, _)| *version)
+        .collect();
+    (!versions.is_empty()).then(|| format!("{} {}", edition.as_str(), versions.join(", ")))
 }
 
 /// How `label` matches the token typed so far: `Some(0)` when it starts with it, `Some(1)` when

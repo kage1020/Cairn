@@ -225,11 +225,11 @@ fn a_material_token_shows_the_block_each_edition_names_and_what_binds_it() {
         Some((
             "`@floor.stone.smooth`, bound to slot `floor` by theme `stone`\n\n\
              - java: `minecraft:stone_bricks`\n\
-             - bedrock: `minecraft:stone_bricks`, declared by 1.21.40, 1.21.60, 1.26.60"
+             - bedrock: `minecraft:stone_bricks`, written `minecraft:stonebrick` at 1.21.0"
                 .to_owned(),
             range(1, 16, 35),
         )),
-        "an abstract token, with the versions that declare its block",
+        "an abstract token, with the version that writes its block under another id",
     );
     assert_eq!(
         shown(KEEP, "@cherry").map(|(text, _)| text),
@@ -239,17 +239,17 @@ fn a_material_token_shows_the_block_each_edition_names_and_what_binds_it() {
              - bedrock: `minecraft:cherry_planks`"
                 .to_owned()
         ),
-        "a canonical token every version declares",
+        "a canonical token every version writes under its own id",
     );
     assert_eq!(
         shown(KEEP, "@stonebrick").map(|(text, _)| text),
         Some(
             "`@stonebrick`, bound to slot `trim` by theme `stone`\n\n\
-             - java: `minecraft:stonebrick`, which no java version declares\n\
-             - bedrock: `minecraft:stonebrick`, declared by 1.21.0"
+             - java: `minecraft:stonebrick`, which no java version builds\n\
+             - bedrock: `minecraft:stonebrick`, built only at 1.21.0"
                 .to_owned()
         ),
-        "a canonical token only some versions declare",
+        "a canonical token only some versions build",
     );
     assert_eq!(
         shown(VILLAGE, "@gravel"),
@@ -829,6 +829,67 @@ fn every_keyword_and_key_has_one_entry_and_no_entry_names_anything_else() {
 }
 
 #[test]
+fn a_canonical_token_shows_each_id_a_version_writes_it_under() {
+    for (token, java, bedrock) in [
+        (
+            "oak_sign",
+            "`minecraft:oak_sign`",
+            "`minecraft:oak_sign`, written `minecraft:standing_sign` at 1.21.0, 1.21.40, 1.21.60, \
+             1.26.60",
+        ),
+        (
+            "chain",
+            "`minecraft:chain`, written `minecraft:iron_chain` at 26.3",
+            "`minecraft:chain`, written `minecraft:iron_chain` at 1.26.60",
+        ),
+        (
+            "cauldron[fluid=water]",
+            "`minecraft:cauldron[fluid=water]`, written `minecraft:water_cauldron` at 1.20.4, \
+             1.21, 1.21.4, 26.3",
+            "`minecraft:cauldron[fluid=water]`",
+        ),
+        (
+            "cherry_wood",
+            "`minecraft:cherry_wood`",
+            "`minecraft:cherry_wood`, built only at 1.21.0, 1.21.60, 1.26.60",
+        ),
+        // 1.21.4 has the block with `active=`, and later versions with the other state.
+        (
+            "creaking_heart[active=true]",
+            "`minecraft:creaking_heart[active=true]`, built only at 1.21.4",
+            "`minecraft:creaking_heart[active=true]`, which no bedrock version builds",
+        ),
+    ] {
+        let source = format!("theme t:\n  slot a -> @{token}\n");
+        assert_eq!(
+            shown(&source, "@").map(|(text, _)| text),
+            Some(format!(
+                "`@{token}`, bound to slot `a` by theme `t`\n\n- java: {java}\n- bedrock: {bedrock}"
+            )),
+        );
+    }
+}
+
+#[test]
+fn a_block_some_versions_refuse_and_others_respell_names_both() {
+    let written = [
+        ("1.0", Some("minecraft:a".to_owned())),
+        ("2.0", Some("minecraft:b".to_owned())),
+        ("3.0", Some("minecraft:c".to_owned())),
+        ("4.0", Some("minecraft:b".to_owned())),
+        ("5.0", None),
+    ];
+    assert_eq!(
+        exceptions("minecraft:a", &written, Edition::Java),
+        [
+            "built only at 1.0, 2.0, 3.0, 4.0",
+            "written `minecraft:b` at 2.0, 4.0",
+            "written `minecraft:c` at 3.0",
+        ],
+    );
+}
+
+#[test]
 fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds() {
     let materials: cairn_lang_formats::registry::MaterialsCatalog = serde_json::from_str(
         r#"{ "schema_version": 1, "namespace": "minecraft", "entries": [
@@ -838,24 +899,23 @@ fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds()
         ] }"#,
     )
     .expect("the catalog parses");
-    let blocks: cairn_lang_formats::registry::BlocksCatalog = serde_json::from_str(
-        r#"{ "schema_version": 1, "namespace": "minecraft",
-             "base": { "mc_version": "1.20.4", "blocks": ["birch_planks"] },
-             "diffs": [
-                 { "mc_version": "1.21", "inherits": "1.20.4" },
-                 { "mc_version": "1.21.4", "inherits": "1.21", "added": ["pale_oak_planks"] }
-             ] }"#,
-    )
-    .expect("the block table parses");
     let materials = MaterialsIndex::from_catalog(materials).expect("the catalog loads");
-    let blocks = BlocksIndex::from_catalog(blocks, Edition::Java).expect("the block table folds");
+    let written = |id: &str| {
+        let own = Some(id.to_owned());
+        vec![
+            ("1.20.4", None),
+            ("1.21", None),
+            ("1.21.4", own),
+            ("26.3", None),
+        ]
+    };
     assert_eq!(
-        abstract_resolved(&materials, &blocks, "wood.pale", Edition::Java),
-        "`minecraft:pale_oak_planks`, declared by 1.21.4, `minecraft:birch_planks` at 1.20.4, \
+        abstract_resolved(&materials, written, "wood.pale", Edition::Java),
+        "`minecraft:pale_oak_planks`, built only at 1.21.4, `minecraft:birch_planks` at 1.20.4, \
          `minecraft:birch_planks` at 1.21",
     );
     assert_eq!(
-        abstract_resolved(&materials, &blocks, "wood.none", Edition::Java),
+        abstract_resolved(&materials, written, "wood.none", Edition::Java),
         "the materials catalog has no `@wood.none`",
     );
 }
