@@ -127,14 +127,15 @@ pub(super) fn resolve_site_placements(
         // Whether or not a variant binds, so the theme's rows are judged by what the def reads.
         let logical = strip_edition_suffix(theme_name).0;
         record_slot_readers(&def.members, defs, logical, true, ctx.readers);
-        let Some((bound_theme, softened)) = bound else {
+        let Some(bound) = bound else {
             continue;
         };
+        ctx.diagnostics.extend(bound.rebound);
 
         let resolution = resolve_struct_or_def(
             &def.members,
-            Some(bound_theme.as_str()),
-            softened.as_ref(),
+            Some(bound.name.as_str()),
+            bound.softened.as_ref(),
             ctx,
         );
         scopes

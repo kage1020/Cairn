@@ -89,7 +89,17 @@ fn resolve_theme_reference<'a>(
     }
 }
 
-/// The theme `theme=NAME` binds and the softening of its slot findings, or `None` once reported.
+/// The theme a `place`'s `theme=` binds.
+pub(super) struct BoundPlaceTheme {
+    pub(super) name: String,
+    /// The softening of its slot findings.
+    pub(super) softened: Option<Softening>,
+    /// The `W_THEME_VARIANT_REBOUND` for a row a build places, where the pin bound another variant
+    /// than the one written.
+    pub(super) rebound: Option<Diagnostic>,
+}
+
+/// The theme `theme=NAME` binds, or `None` once reported.
 pub(super) fn bind_place_theme(
     written: &str,
     span: &Span,
@@ -98,7 +108,7 @@ pub(super) fn bind_place_theme(
     declared_names: &[String],
     reported_missing: &mut HashSet<String>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<(String, Option<Softening>)> {
+) -> Option<BoundPlaceTheme> {
     let (logical, _) = strip_edition_suffix(written);
     match resolve_theme_reference(themes, written, edition) {
         ThemeReference::Unknown => {
@@ -124,25 +134,29 @@ pub(super) fn bind_place_theme(
             None
         }
         ThemeReference::Bound { name, spelling } => {
-            let name = name.to_owned();
-            if let Spelling::Variant {
-                rebound_under: Some(pinned),
-            } = spelling
-            {
-                diagnostics.push(theme_variant_rebound_diag(
+            let rebound_under = match spelling {
+                Spelling::Logical => None,
+                Spelling::Variant { rebound_under } => rebound_under,
+            };
+            let rebound = rebound_under.map(|pinned| {
+                theme_variant_rebound_diag(
                     written,
-                    &name,
+                    name,
                     logical,
                     pinned,
                     themes.contains_key(written),
                     span.clone(),
-                ));
-            }
+                )
+            });
             // Unpinned and logical only: an author who named one variant asked about its slots.
             let softened = (edition.is_none() && spelling == Spelling::Logical)
-                .then(|| softening(themes, logical, &name))
+                .then(|| softening(themes, logical, name))
                 .flatten();
-            Some((name, softened))
+            Some(BoundPlaceTheme {
+                name: name.to_owned(),
+                softened,
+                rebound,
+            })
         }
     }
 }

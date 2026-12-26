@@ -281,6 +281,49 @@ fn a_row_whose_use_and_theme_both_name_nothing_is_told_both() {
 }
 
 #[test]
+fn a_rows_theme_is_judged_whatever_its_use_holds() {
+    let told = |row: &str, edition| {
+        let source = site(&["place id=z use=d theme=t at=origin", row]).replace(
+            "\ndef d",
+            "\ntheme shop_bedrock:\n  slot f -> @stone\n\ndef d",
+        );
+        found(&source, edition)
+            .into_iter()
+            .map(|(code, at, _, _)| (code, at.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let java = Some(Edition::Java);
+    let unknown_def = (DiagnosticCode::UnresolvedPlaceRef, "qqqqqq".to_owned());
+    let unknown_theme = (DiagnosticCode::UnresolvedThemeRef, "zzzzzz".to_owned());
+
+    let incomplete = "place id=a theme=zzzzzz east_of=z";
+    assert_eq!(
+        told(incomplete, None),
+        [
+            (DiagnosticCode::IncompletePlace, incomplete.to_owned()),
+            unknown_theme.clone(),
+        ],
+    );
+    // `check` reports the value of the wrong type.
+    assert_eq!(
+        told("place id=a use=3 theme=zzzzzz east_of=z", None),
+        [unknown_theme],
+    );
+    assert_eq!(
+        told("place id=a use=qqqqqq theme=shop east_of=z", java),
+        [
+            unknown_def.clone(),
+            (DiagnosticCode::ThemeVariantMissing, "shop".to_owned()),
+        ],
+    );
+    // The row builds nothing, so no variant is bound in place of the one it names.
+    assert_eq!(
+        told("place id=a use=qqqqqq theme=t_java east_of=z", java),
+        [unknown_def],
+    );
+}
+
+#[test]
 fn a_theme_a_pin_rebinds_is_noticed_at_its_value() {
     let source = site(&["place id=a use=d theme=t_java at=origin"]);
     let rebound: Vec<(DiagnosticCode, &str)> = found(&source, Some(Edition::Java))
