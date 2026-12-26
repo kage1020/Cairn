@@ -201,7 +201,7 @@ fn a_lock_the_schema_refuses_is_unreadable() {
         run.stderr,
         format!(
             "note: {}: the lockfile could not be read (lockfile YAML: verified: invalid type: \
-             string \"maybe\", expected a boolean at line 1 column 11); the next `cairn \
+             string \"maybe\", expected `true` or `false` at line 1 column 11); the next `cairn \
              compile` replaces it\n",
             display(&fixture.lock()),
         ),
@@ -368,7 +368,7 @@ fn notes_on_a_lock_the_flag_names_say_to_compile_with_the_flag() {
         run.stderr,
         format!(
             "note: {lock}: the lockfile could not be read (lockfile YAML: verified: invalid type: \
-             string \"maybe\", expected a boolean at line 1 column 11); the next `cairn compile \
+             string \"maybe\", expected `true` or `false` at line 1 column 11); the next `cairn compile \
              --lock {lock}` replaces it\n"
         ),
     );

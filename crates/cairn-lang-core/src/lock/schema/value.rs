@@ -10,28 +10,7 @@ use serde::de::{
 
 use crate::calver::parse_language_version;
 use crate::lex::{is_ident, is_word};
-
-/// Reads a string that `accepts` admits, described to a refusal as `expecting`.
-struct Text {
-    expecting: &'static str,
-    accepts: fn(&str) -> bool,
-}
-
-impl Visitor<'_> for Text {
-    type Value = String;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.expecting)
-    }
-
-    fn visit_str<E: de::Error>(self, value: &str) -> Result<String, E> {
-        if (self.accepts)(value) {
-            Ok(value.to_owned())
-        } else {
-            Err(E::invalid_value(Unexpected::Str(value), &self))
-        }
-    }
-}
+use crate::yaml_value::{Flag, IDENTIFIER, Text, tagged};
 
 /// An integer type a lock value is read into.
 trait Integer: Copy + PartialOrd + TryFrom<i128> + fmt::Display {}
@@ -88,16 +67,6 @@ impl<'de, T: Integer> Visitor<'de> for Whole<T> {
     fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
         tagged(data, &self)
     }
-}
-
-/// Refuses a value under a tag of the document's own, such as `!foo 1`, which `serde_norway` hands
-/// a visitor as an enum.
-fn tagged<'de, A: EnumAccess<'de>, V>(data: A, expected: &dyn de::Expected) -> Result<V, A::Error> {
-    let (tag, _) = data.variant::<String>()?;
-    Err(de::Error::invalid_type(
-        Unexpected::Other(&format!("value tagged `!{tag}`")),
-        expected,
-    ))
 }
 
 impl<'de, T: Integer> DeserializeSeed<'de> for Whole<T> {
@@ -193,7 +162,7 @@ pub(super) fn dims<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u32; 3
 pub(super) fn release_version<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<String, D::Error> {
-    deserializer.deserialize_str(Text {
+    deserializer.deserialize_any(Text {
         expecting: "a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`",
         // `parse_language_version` accepts trailing whitespace, which the report would print.
         accepts: |version| {
@@ -215,27 +184,52 @@ pub fn unrecordable_label_char(label: &str) -> Option<char> {
 pub(super) fn version_label<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<String, D::Error> {
-    deserializer.deserialize_str(Text {
+    deserializer.deserialize_any(Text {
         expecting: "an `mc_version` of printable ASCII characters, such as `1.21.4`",
         accepts: |label| !label.is_empty() && unrecordable_label_char(label).is_none(),
     })
 }
 
+/// What a refusal says a [`name`] is.
+const NAME: &str = "a name of ASCII letters, digits and `_`, other than `true` and `false`";
+
+/// A placement's `def` or `theme`, whose own rule the caller applies.
+pub(super) fn unchecked_name<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    deserializer.deserialize_any(Text::any(NAME))
+}
+
 /// A placement's `def` or `theme`, which a source spells as one identifier.
 pub(super) fn name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    deserializer.deserialize_str(Text {
-        expecting: "a name of ASCII letters, digits and `_`, other than `true` and `false`",
+    deserializer.deserialize_any(Text {
+        expecting: NAME,
         accepts: is_ident,
     })
 }
 
 /// A walkway's `path_material`.
 pub(super) fn block_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    deserializer.deserialize_str(Text {
+    deserializer.deserialize_any(Text {
         expecting: "a block id, `namespace:path`, such as `minecraft:gravel`",
         accepts: |id| {
             id.split_once(':')
                 .is_some_and(|(namespace, path)| is_word(namespace) && is_word(path))
         },
     })
+}
+
+/// A `verified`.
+pub(super) fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    deserializer.deserialize_any(Flag)
+}
+
+/// A field that records any text.
+pub(super) fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_any(Text::any("text"))
+}
+
+/// A field that records an identifier, whose own rule the caller applies.
+pub(super) fn identifier<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_any(Text::any(IDENTIFIER))
 }

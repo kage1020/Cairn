@@ -5,7 +5,7 @@
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::ids::shown_text;
-use crate::intent::{Member, SENSOR_HOSTS};
+use crate::intent::{Member, MemberRole, SENSOR_HOSTS};
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
@@ -23,6 +23,33 @@ pub(super) struct Fixture {
     pub(super) keyword: &'static str,
     /// What a note calls it, such as `plate`.
     pub(super) noun: &'static str,
+}
+
+/// How a hologram's findings name it, whichever member form it is built as.
+pub(super) const HOLOGRAM: Fixture = Fixture {
+    keyword: "hologram",
+    noun: "hologram",
+};
+
+impl Fixture {
+    /// How the findings on `member`, built as this form, name it: by the keyword its line writes.
+    pub(super) fn on_the_line_of(self, member: &Member) -> Self {
+        if member.role == MemberRole::Hologram {
+            HOLOGRAM
+        } else {
+            self
+        }
+    }
+
+    /// The note, on a finding whose rule is this form's own, that says a hologram is built as it.
+    pub(super) fn built_as(self, member: &Member) -> Option<String> {
+        (member.role == MemberRole::Hologram).then(|| {
+            format!(
+                "the hologram is built as a `{}`, the member form its slot binds",
+                self.keyword
+            )
+        })
+    }
 }
 
 /// Note on the finding on `member`'s own line among `raised`, the findings its painting raised,

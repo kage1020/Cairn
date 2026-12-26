@@ -281,6 +281,31 @@ fn an_id_both_editions_spell_reads_as_its_own_block_unless_another_takes_its_sta
 }
 
 #[test]
+fn a_refused_value_lists_the_values_its_property_takes_in_javas_order() {
+    for version in ["1.21.0", "1.21.40", "1.26.60"] {
+        for (id, key, valid) in [
+            (
+                "minecraft:light",
+                "level",
+                "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
+            ),
+            ("minecraft:oak_slab", "type", "top, bottom, double"),
+        ] {
+            assert_eq!(
+                translate(version, id, &[(key, "none")]),
+                Err(BedrockStateError::UnknownValue {
+                    id: id.to_owned(),
+                    key: key.to_owned(),
+                    value: "none".to_owned(),
+                    valid: valid.to_owned(),
+                }),
+                "{version}",
+            );
+        }
+    }
+}
+
+#[test]
 fn a_bedrock_spelling_of_several_java_blocks_is_written_bare_or_refused() {
     let t = translate("1.21.0", "minecraft:stonebrick", &[]).expect("bare");
     assert_eq!(

@@ -847,3 +847,200 @@ fn an_nbt_compound_on_a_line_refused_for_where_it_stands_draws_only_that_refusal
         ],
     );
 }
+
+/// Two placements of a def whose body is a floor and then `lines`, joined at the port `d`.
+fn joined(lines: &str) -> String {
+    format!(
+        "{THEME}def hut size=5x5\n  floor mat_slot=f\n{lines}\nsite v\n  \
+         place id=a use=hut theme=t at=origin\n  place id=b use=hut theme=t east_of=a gap=3\n  \
+         connect a.d to b.d path=@stone\n"
+    )
+}
+
+/// Each finding of `source` as its code, the text it points at, and the text each of its notes
+/// does.
+fn located_notes(source: &str) -> Vec<(&'static str, &str, Vec<&str>)> {
+    diagnose(source)
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().filter_map(|n| n.span.clone());
+            (
+                d.code.as_str(),
+                slice(source, d),
+                notes.map(|span| &source[span]).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_connect_end_naming_a_refused_door_is_noted_on_the_doors_line() {
+    for edition in ["java", "bedrock"] {
+        let guard = format!("@edition {edition}");
+        let source = joined(&format!("  {guard}\n    door id=d side=front at=center\n"));
+        assert_eq!(
+            located_notes(&source),
+            [(
+                "E_SEMANTIC_IN_EDITION_GUARD",
+                "door id=d side=front at=center",
+                vec![guard.as_str(), "a.d", "b.d"],
+            )],
+        );
+        assert_eq!(
+            diagnose(&source)[0].notes[2].message,
+            "this end of the `connect` would name this line, or one indented under it, were every \
+             guard's lines written outside it, so it names no port while the line stands under the \
+             guard",
+        );
+    }
+}
+
+#[test]
+fn a_connect_end_naming_a_door_under_a_refused_level_is_noted_on_the_level() {
+    let source = joined("  @edition java\n    level y=0\n      door id=d side=front at=center\n");
+    assert_eq!(
+        located_notes(&source),
+        [(
+            "E_SEMANTIC_IN_EDITION_GUARD",
+            "level y=0",
+            vec!["@edition java", "a.d", "b.d"],
+        )],
+    );
+}
+
+#[test]
+fn a_connect_end_naming_two_refused_doors_is_noted_as_ambiguous_on_each_refused_line() {
+    let ambiguous = "this end of the `connect` would name 2 doors or windows, this line or one \
+                     indented under it among them, were every guard's lines written outside it: \
+                     rename all but one, so that each port is uniquely addressable";
+    let one_per_edition = joined(
+        "  @edition java\n    door id=d side=front at=center\n  \
+         @edition bedrock\n    door id=d side=front at=center kind=iron\n",
+    );
+    let one_level = joined(
+        "  @edition java\n    level y=0\n      door id=d side=front at=center\n      \
+         window id=d side=back at=center\n",
+    );
+    for (source, refused) in [
+        (
+            &one_per_edition,
+            vec![
+                ("@edition java", "door id=d side=front at=center"),
+                (
+                    "@edition bedrock",
+                    "door id=d side=front at=center kind=iron",
+                ),
+            ],
+        ),
+        (&one_level, vec![("@edition java", "level y=0")]),
+    ] {
+        let expected: Vec<_> = refused
+            .into_iter()
+            .map(|(guard, line)| {
+                let notes = vec![guard, "a.d", "b.d"];
+                ("E_SEMANTIC_IN_EDITION_GUARD", line, notes)
+            })
+            .collect();
+        assert_eq!(located_notes(source), expected);
+        for finding in diagnose(source) {
+            assert_eq!(finding.notes[2].message, ambiguous);
+        }
+    }
+}
+
+#[test]
+fn a_connect_end_naming_a_refused_door_where_no_port_stands_is_told_where_one_does() {
+    let door = "door id=d side=front at=center";
+    for (lines, refused, others) in [
+        (
+            format!("  @edition java\n    level y=0\n      level y=1\n        {door}\n"),
+            "level y=0",
+            vec![],
+        ),
+        (
+            format!("  level y=0\n    @edition java\n      level y=1\n        {door}\n"),
+            "level y=1",
+            vec![],
+        ),
+        (
+            format!("  level y=0\n    level y=1\n      @edition java\n        {door}\n"),
+            door,
+            vec!["E_UNSUPPORTED_NESTING"],
+        ),
+        (
+            format!("  @edition java\n    walls mat_slot=f height=2\n      {door}\n"),
+            "walls mat_slot=f height=2",
+            vec![],
+        ),
+    ] {
+        let source = joined(&lines);
+        let found = diagnose(&source);
+        let (guarded, rest): (Vec<_>, Vec<_>) = found
+            .iter()
+            .partition(|d| d.code == DiagnosticCode::SemanticInEditionGuard);
+        let rest: Vec<_> = rest.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(rest, others, "{lines}");
+        let [d] = guarded.as_slice() else {
+            panic!("expected one refused line, got {found:#?}");
+        };
+        assert_eq!(slice(&source, d), refused);
+        let ends: Vec<_> = d.notes[2..]
+            .iter()
+            .map(|n| (n.span.clone().map(|s| &source[s]), n.message.as_str()))
+            .collect();
+        let no_port = "this end of the `connect` names the `id=` of this line, or of one indented \
+                       under it, which would be no port even were every guard's lines written \
+                       outside it: a port is a door or window in the body of the `def` or directly \
+                       under one of its `level`s, so move it there too";
+        assert_eq!(ends, [(Some("a.d"), no_port), (Some("b.d"), no_port)]);
+    }
+}
+
+#[test]
+fn only_the_refused_door_that_would_be_the_port_is_noted_at_a_connect_end() {
+    let door = "door id=d side=front at=center";
+    for other in [
+        "walls id=d mat_slot=f height=2",
+        "level y=0\n      level y=1\n        door id=d side=back at=center",
+    ] {
+        let source = joined(&format!("  @edition java\n    {other}\n    {door}\n"));
+        let first_line = other.lines().next().expect("a line");
+        assert_eq!(
+            located_notes(&source),
+            [
+                (
+                    "E_SEMANTIC_IN_EDITION_GUARD",
+                    first_line,
+                    vec!["@edition java"]
+                ),
+                (
+                    "E_SEMANTIC_IN_EDITION_GUARD",
+                    door,
+                    vec!["@edition java", "a.d", "b.d"],
+                ),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_connect_end_no_refused_door_answers_is_unresolved() {
+    let refused_walls = joined("  @edition java\n    walls id=d mat_slot=f height=2\n");
+    let read_walls = joined(
+        "  walls id=d mat_slot=f height=2\n  @edition java\n    door id=d side=front at=center\n",
+    );
+    for (source, refused) in [
+        (&refused_walls, "walls id=d mat_slot=f height=2"),
+        (&read_walls, "door id=d side=front at=center"),
+    ] {
+        assert_eq!(
+            located(source),
+            [
+                ("E_SEMANTIC_IN_EDITION_GUARD", refused),
+                ("E_UNRESOLVED_PORT", "a.d"),
+                ("E_UNRESOLVED_PORT", "b.d"),
+            ],
+        );
+        assert_eq!(located_notes(source)[0].2, ["@edition java"]);
+    }
+}

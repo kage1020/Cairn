@@ -942,6 +942,10 @@ fn a_refused_hash_is_named_by_its_field_and_position() {
             ),
             (digits.clone(), "hash is missing the `sha256:` prefix"),
             (
+                "5".to_owned(),
+                "invalid type: integer `5`, expected a hash, `sha256:` and 64 lower-case hex digits",
+            ),
+            (
                 "[]".to_owned(),
                 "invalid type: sequence, expected a hash, `sha256:` and 64 lower-case hex digits",
             ),
@@ -1101,10 +1105,6 @@ fn an_edition_that_is_no_name_is_refused_naming_both_editions() {
             "invalid type: map, expected `java` or `bedrock`",
         ),
         ("~", "invalid type: null, expected `java` or `bedrock`"),
-        (
-            "!java x",
-            "invalid value: `!java` tagging a value, expected `java` or `bedrock`",
-        ),
     ] {
         assert_refused_at(
             &with_field(&lock, "  edition", value),
@@ -1116,7 +1116,7 @@ fn an_edition_that_is_no_name_is_refused_naming_both_editions() {
 }
 
 #[test]
-fn a_tag_decides_what_kind_of_value_a_number_is() {
+fn a_tag_decides_what_kind_of_value_a_number_field_holds() {
     let lock = body(&lock_for_source());
     let schema = "a whole `lock_schema_version` from 1 to 4294967295";
     let data_version = "a whole `data_version` from -2147483648 to 2147483647";
@@ -1234,15 +1234,262 @@ fn a_number_at_either_end_of_its_range_is_read_as_written() {
     );
 }
 
-#[test]
-fn an_unquoted_cairn_version_or_mc_version_is_read_as_the_text_written() {
-    let lock = body(&lock_for_source());
-    let written = with_field(&lock, "cairn_version", "2026.10");
-    let written = with_field(&written, "  mc_version", "26.3");
-    let read = Lockfile::from_yaml(&written).expect("both read as text");
+/// `body` with `value` in place of the one that follows `before`, up to the end of its line, and
+/// the line and column where it starts.
+fn with_value_after(body: &str, before: &str, value: &str) -> (String, (usize, usize)) {
     assert_eq!(
-        (read.cairn_version.as_str(), read.target.mc_version.as_str()),
-        ("2026.10", "26.3"),
+        body.matches(before).count(),
+        1,
+        "premise: the lock holds {before:?} once"
+    );
+    let start = body.find(before).expect("checked above") + before.len();
+    let end = start + body[start..].find('\n').expect("a line ends");
+    let line = body[..start].matches('\n').count() + 1;
+    let column = start - body[..start].rfind('\n').map_or(0, |at| at + 1) + 1;
+    (
+        format!("{}{value}{}", &body[..start], &body[end..]),
+        (line, column),
+    )
+}
+
+const HASH: &str = "a hash, `sha256:` and 64 lower-case hex digits";
+const NAME: &str = "a name of ASCII letters, digits and `_`, other than `true` and `false`";
+
+/// Each field that records a scalar other than a number: its path, what comes before its value in
+/// [`lock_for_source`], and what a refusal says it holds.
+const UNNUMBERED_FIELDS: [(&str, &str, &str); 20] = [
+    ("source_hash", "\nsource_hash: ", HASH),
+    (
+        "cairn_version",
+        "\ncairn_version: ",
+        "a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`",
+    ),
+    ("target.edition", "\n  edition: ", "`java` or `bedrock`"),
+    (
+        "target.mc_version",
+        "\n  mc_version: ",
+        "an `mc_version` of printable ASCII characters, such as `1.21.4`",
+    ),
+    (
+        "inputs.registry_pack_hash",
+        "\n  registry_pack_hash: ",
+        HASH,
+    ),
+    (
+        "inputs.constraint_catalog_hash",
+        "\n  constraint_catalog_hash: ",
+        HASH,
+    ),
+    ("resolved_ir_hash", "\nresolved_ir_hash: ", HASH),
+    ("member_version_sensitivity[0].id", "\n- id: ", "text"),
+    (
+        "member_version_sensitivity[0].reason",
+        "\n  reason: ",
+        "text",
+    ),
+    (
+        "placements[0].site",
+        "\nplacements:\n- site: ",
+        "an identifier",
+    ),
+    ("placements[0].id", "\n  id: ", "an identifier"),
+    ("placements[0].def", "\n  def: ", NAME),
+    ("placements[0].theme", "\n  theme: ", NAME),
+    ("walkways[0].site", "\nwalkways:\n- site: ", "an identifier"),
+    (
+        "walkways[0].from.place",
+        "\n  from:\n    place: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].from.port",
+        "place: home1\n    port: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].to.place",
+        "\n  to:\n    place: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].to.port",
+        "place: home2\n    port: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].path_material",
+        "\n  path_material: ",
+        "a block id, `namespace:path`, such as `minecraft:gravel`",
+    ),
+    ("verified", "\nverified: ", "`true` or `false`"),
+];
+
+#[test]
+fn a_scalar_under_a_tag_of_the_documents_own_is_refused_saying_what_its_field_holds() {
+    let lock = body(&lock_for_source());
+    for (field, before, held) in UNNUMBERED_FIELDS {
+        for (value, shown) in [
+            ("!foo true", "!foo"),
+            ("!bedrock", "!bedrock"),
+            ("!<!foo> true", "!foo"),
+            ("!<foo> java", "!<foo>"),
+            ("!<foo> true", "!<foo>"),
+        ] {
+            let (tagged, at) = with_value_after(&lock, before, value);
+            assert_refused_at(
+                &tagged,
+                field,
+                at,
+                &format!("invalid type: value tagged `{shown}`, expected {held}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_text_field_holding_a_number_is_refused_tagged_or_not() {
+    let lock = body(&lock_for_source());
+    for (field, before, held) in UNNUMBERED_FIELDS {
+        if held == HASH || matches!(field, "verified" | "target.edition") {
+            continue;
+        }
+        for value in ["26.3", "5", "-5", "!!int 5", "!!float '26.3'"] {
+            let (numbered, at) = with_value_after(&lock, before, value);
+            assert_refused_at(
+                &numbered,
+                field,
+                at,
+                &format!("invalid type: number, not quoted text, expected {held}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_text_field_reads_what_the_str_tag_or_quotes_make_text() {
+    let lock = body(&lock_for_source());
+    let written = with_field(&lock, "cairn_version", "!!str 2026.10");
+    let written = with_field(&written, "  mc_version", "!!str 26.3");
+    let written = with_field(&written, "  def", "\"null\"");
+    let read = Lockfile::from_yaml(&written).expect("each is text");
+    assert_eq!(
+        (
+            read.cairn_version.as_str(),
+            read.target.mc_version.as_str(),
+            read.placements[0].def.as_str(),
+        ),
+        ("2026.10", "26.3", "null"),
+    );
+}
+
+#[test]
+fn a_verified_that_is_no_boolean_is_refused() {
+    let lock = body(&lock_for_source());
+    for (value, refusal) in [
+        (
+            "\"true\"",
+            "invalid type: string \"true\", expected `true` or `false`",
+        ),
+        (
+            "!!str false",
+            "invalid type: string \"false\", expected `true` or `false`",
+        ),
+        ("~", "invalid type: null, expected `true` or `false`"),
+        ("1", "invalid type: integer `1`, expected `true` or `false`"),
+    ] {
+        assert_refused_at(
+            &with_field(&lock, "verified", value),
+            "verified",
+            (12, 11),
+            refusal,
+        );
+    }
+}
+
+#[test]
+fn a_mapping_or_list_under_a_tag_of_the_documents_own_is_refused() {
+    let lock = body(&lock_for_source());
+    for tag in ["!foo", "!<foo>"] {
+        let refusal = format!(
+            "invalid type: value tagged `{tag}`, expected a value under no tag of the document's \
+             own"
+        );
+        for (field, before) in [
+            ("target", "\ntarget:"),
+            ("inputs", "\ninputs:"),
+            (
+                "member_version_sensitivity",
+                "\nmember_version_sensitivity:",
+            ),
+            ("placements", "\nplacements:"),
+            ("walkways", "\nwalkways:"),
+            ("walkways[0].from", "\n  from:"),
+            ("walkways[0].to", "\n  to:"),
+        ] {
+            let (tagged, (line, column)) = with_value_after(&lock, before, &format!(" {tag}"));
+            assert_refused_at(&tagged, field, (line, column + 1), &refusal);
+        }
+        let whole = format!("lockfile YAML: {refusal} at line 1 column 5");
+        assert_eq!(
+            LockReading::from_body(&format!("--- {tag}\n{lock}"), SOURCE),
+            invalid(&whole),
+        );
+    }
+}
+
+#[test]
+fn a_tag_directive_does_not_hide_a_tag_of_the_documents_own() {
+    let lock = body(&lock_for_source());
+    for (directive, tag) in [
+        ("%TAG ! tag:example.com,2026:", "!foo"),
+        ("%TAG  !e!\ttag:example.com,2026:", "!e!foo"),
+        ("%TAG !! tag:example.com,2026:", "!!foo"),
+    ] {
+        for (field, before, value, held) in [
+            (
+                "target.edition",
+                "\n  edition: ",
+                " java",
+                "`java` or `bedrock`",
+            ),
+            (
+                "target",
+                "\ntarget: ",
+                "",
+                "a value under no tag of the document's own",
+            ),
+        ] {
+            let spaced = lock.replace("\ntarget:\n", "\ntarget: \n");
+            let (tagged, (line, column)) =
+                with_value_after(&spaced, before, &format!("{tag}{value}"));
+            assert_refused_at(
+                &format!("{directive}\n---\n{tagged}"),
+                field,
+                (line + 2, column),
+                &format!(
+                    "invalid type: value tagged `!<tag:example.com,2026:foo>`, expected {held}"
+                ),
+            );
+        }
+    }
+}
+
+#[test]
+fn yamls_own_tags_are_read_however_they_are_written_and_text_may_look_like_a_tag() {
+    let lock = body(&lock_for_source());
+    let reason = "a !<b> and a %TAG ! c: d";
+    let written = with_field(&lock, "  mc_version", "!<tag:yaml.org,2002:str> 26.3");
+    let written = with_field(&written, "  data_version", "!y!int '4189'");
+    let written = with_field(&written, "  reason", &format!("'{reason}'"));
+    let read = Lockfile::from_yaml(&format!("%TAG !y! tag:yaml.org,2002:\n---\n{written}"))
+        .expect("no tag is the document's own");
+    assert_eq!(
+        (
+            read.target.mc_version.as_str(),
+            read.target.data_version,
+            read.member_version_sensitivity[0].reason.as_str(),
+        ),
+        ("26.3", 4189, reason),
     );
 }
 
