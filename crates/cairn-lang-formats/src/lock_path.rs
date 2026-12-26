@@ -2,10 +2,13 @@
 //! (`spec/versioning-editions` "Provenance and lock").
 
 use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::file_identity::{NamedFile, Unidentified};
-use crate::write_path::{Reached, WritePath};
+use cairn_lang_core::lock::HashHex;
+
+use crate::file_identity::{NamedFile, Unidentified, is_absent};
+use crate::write_path::{Reached, WritePath, scratch_paths};
 
 /// `<source>.lock`, keeping `.crn` so no two sources share a lock.
 #[must_use]
@@ -74,18 +77,28 @@ pub fn suggested_lock_path(lock: &Path) -> PathBuf {
     }
 }
 
-/// A lock path for `source` shorter than `<source>.lock`, for one whose name is too long for the
-/// file system, or `None` when no such path is known to be one `cairn compile` writes.
+/// A lock path beside `source` with a shorter name than `<source>.lock`, for one too long for the
+/// file system, or `None` where `cairn compile` would not write it.
 #[must_use]
 pub fn shorter_lock_path(source: &Path) -> Option<PathBuf> {
-    /// The most bytes a lock's stem takes: the 255 a file name holds, less the longest scratch
-    /// suffix.
-    const MAX_STEM_BYTES: usize = 255 - ".lock.tmp".len();
+    /// The most bytes of the source's stem the name keeps, short of any file system's limit.
+    const STEM_BYTES: usize = 64;
+    let name = source.file_name()?;
     let stem = source.file_stem()?.to_str()?;
     let stem = stem.strip_suffix(".raw").unwrap_or(stem);
-    let stem = &stem[..stem.floor_char_boundary(MAX_STEM_BYTES)];
-    let lock = source.with_file_name(format!("{stem}.lock"));
-    matches!(lock_path_refusal(source, &lock), Ok(None)).then_some(lock)
+    let stem = &stem[..stem.floor_char_boundary(STEM_BYTES)];
+    // The cut stem alone would give two sources one lock.
+    let hash = HashHex::from_bytes(name.as_encoded_bytes());
+    let (_, digits) = hash.as_str().split_once(':')?;
+    let lock = source.with_file_name(format!("{stem}-{}.lock", &digits[..8]));
+    let written = matches!(lock_path_refusal(source, &lock), Ok(None))
+        && scratch_paths(&lock).iter().all(|path| is_free(path));
+    written.then_some(lock)
+}
+
+/// Whether nothing is at `path`, not even a symbolic link.
+fn is_free(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|err| is_absent(&err))
 }
 
 /// Whether a file `name` ends in `.crn`, in any case.

@@ -488,31 +488,40 @@ fn built_as(stem: &str) -> (tempfile::TempDir, PathBuf) {
     (tmp, copy)
 }
 
+/// The closing note of an import whose source is `source`, where the file system does not take
+/// `untaken`: `builds` after the reason for the stamp.
+fn lock_too_long(source: &Path, builds: &str, untaken: &Path) -> String {
+    format!(
+        "note: stamped java 1.21.4: the shipped target the file was saved at; {builds}, since the \
+         file system does not take `{}`, which `{}.lock` is written through",
+        untaken.display(),
+        source.display(),
+    )
+}
+
 #[test]
 fn a_source_whose_lock_name_is_too_long_is_offered_a_compile_with_a_lock_that_fits() {
     let stem = "b".repeat(240);
     let (_tmp, artifact) = built_as(&stem);
     let source = artifact.with_file_name(format!("{stem}.raw.crn"));
-    let lock = artifact.with_file_name(format!("{stem}.lock"));
+    let lock = artifact.with_file_name(format!("{}-6ac00777.lock", &stem[..64]));
+    // The lock's own name fits, and its `.tmp` scratch path does not.
+    let untaken = artifact.with_file_name(format!("{stem}.raw.crn.lock.tmp"));
+    let command = format!(
+        "cairn compile {} --edition java --target 1.21.4",
+        source.display()
+    );
 
     let run = import(&[&artifact]);
-
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let note = run.stderr.lines().last().expect("a closing note");
+    let offered = format!("`{command} --lock {}` builds it", lock.display());
     assert_eq!(
-        note,
-        format!(
-            "note: stamped java 1.21.4: the shipped target the file was saved at; `cairn compile \
-             {0} --edition java --target 1.21.4 --lock {1}` builds it, with a shorter lock path \
-             than `{0}.lock`, which the file system does not take",
-            source.display(),
-            lock.display(),
-        ),
+        run.stderr.lines().last(),
+        Some(lock_too_long(&source, &offered, &untaken).as_str()),
     );
 
     let out = artifact.with_file_name("out");
     let without = Run::from(compile(&source, "java", "1.21.4", &out, None));
-    let untaken = artifact.with_file_name(format!("{stem}.raw.crn.lock.tmp"));
     let error = fs::metadata(&untaken).expect_err("the name is too long");
     assert_eq!(
         (without.code, without.stderr),
@@ -528,6 +537,33 @@ fn a_source_whose_lock_name_is_too_long_is_offered_a_compile_with_a_lock_that_fi
     );
     let with = Run::from(compile(&source, "java", "1.21.4", &out, Some(&lock)));
     assert_eq!((with.code, with.stderr.as_str()), (Some(0), ""));
+
+    fs::write(lock.with_extension("lock.tmp"), "my notes").expect("plant a scratch file");
+    let run = import(&[&artifact]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let in_words = format!("`{command}` builds it once a `--lock` path is added");
+    assert_eq!(
+        run.stderr.lines().last(),
+        Some(lock_too_long(&source, &in_words, &untaken).as_str()),
+    );
+}
+
+#[test]
+fn a_structure_file_whose_name_is_too_long_is_refused_for_its_own_path() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let file = tmp.path().join(format!("{}.nbt", "b".repeat(300)));
+    let error = fs::metadata(&file).expect_err("the name is too long");
+
+    let run = import(&[&file]);
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(1),
+            "",
+            format!("error: cannot read `{}`: {error}\n", file.display())
+        ),
+    );
 }
 
 #[test]

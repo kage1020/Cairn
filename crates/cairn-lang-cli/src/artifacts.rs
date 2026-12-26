@@ -13,6 +13,7 @@ use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
 use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
 use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
+use cairn_lang_formats::lock_path::{default_lock_path, default_lock_refusal};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
 use cairn_lang_formats::target::PreparedStructure;
 use cairn_lang_formats::write_path::{self, WritePath};
@@ -515,6 +516,29 @@ fn elsewhere(kind: staging::Kind) -> &'static str {
     }
 }
 
+/// Where to have a compile write a file of `kind` whose path the file system does not take.
+fn takable(kind: staging::Kind) -> &'static str {
+    match kind {
+        staging::Kind::Lockfile => "give `--lock` a `.lock` path it takes, such as a shorter one",
+        _ => {
+            "shorten the name of the struct, site or place it holds, or compile with `--out` \
+             naming a directory it fits in, such as one with a shorter path or on another file \
+             system"
+        }
+    }
+}
+
+/// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
+pub(crate) fn leave_out(file: &Path) -> String {
+    match default_lock_refusal(file) {
+        Ok(None) => format!(
+            ", or leave it out to write `{}`",
+            default_lock_path(file).display()
+        ),
+        Ok(Some(_)) | Err(_) => String::new(),
+    }
+}
+
 /// Say that the `kind` at `output` cannot be written, since the file system cannot tell one of its
 /// paths from the source `file`, or does not take it as a path.
 pub(crate) fn report_unidentified_output(
@@ -524,12 +548,16 @@ pub(crate) fn report_unidentified_output(
     unidentified: &Unidentified,
 ) {
     let what = format!("{kind} `{}`", output.display());
+    let leave_out = match kind {
+        staging::Kind::Lockfile => leave_out(file),
+        _ => String::new(),
+    };
     if !unidentified.is_untakable() {
-        let fix = format!(", or {}", elsewhere(kind));
+        let fix = format!(", or {}{leave_out}", elsewhere(kind));
         return report_unidentified(&what, file, unidentified, &fix);
     }
-    errln!("error: {what} cannot be written: the file system does not take {unidentified}",);
-    errln!("  note: {}", kind.takable_path());
+    errln!("error: {what} cannot be written: the file system does not take {unidentified}");
+    errln!("  note: {}{leave_out}", takable(kind));
 }
 
 /// Refuse a `--lock` that would land on a path the artifacts already own, scratch names included.

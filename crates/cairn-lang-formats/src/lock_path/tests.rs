@@ -218,29 +218,45 @@ fn a_lock_path_the_file_system_cannot_answer_for_is_unidentified() {
     assert_eq!(unidentified.path, dir.path().join("hut.crn.lock.bak"));
 }
 
-#[test]
-fn a_shorter_lock_path_keeps_as_much_of_the_name_as_its_scratch_paths_leave_room_for() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let shorter = |source: &str| {
-        shorter_lock_path(&dir.path().join(source)).map(|lock| {
-            let name = lock.file_name().expect("a file name");
-            name.to_str().expect("UTF-8").to_owned()
-        })
-    };
+/// The file name of the shorter lock path offered for `source` in `dir`.
+fn shorter_name(dir: &Path, source: &str) -> Option<String> {
+    let lock = shorter_lock_path(&dir.join(source))?;
+    let name = lock.file_name().expect("a file name");
+    Some(name.to_str().expect("UTF-8").to_owned())
+}
 
+#[test]
+fn a_shorter_lock_path_is_the_start_of_the_stem_and_a_hash_no_other_source_shares() {
+    let dir = tempfile::tempdir().expect("temp dir");
     let stem = "b".repeat(243);
-    assert_eq!(
-        shorter(&format!("{stem}.raw.crn")),
-        Some(format!("{stem}.lock")),
-    );
-    assert_eq!(
-        shorter(&format!("{}.crn", "b".repeat(247))),
-        Some(format!("{}.lock", "b".repeat(246))),
-    );
-    assert_eq!(
-        shorter(&format!("{}.crn", "木".repeat(83))),
-        Some(format!("{}.lock", "木".repeat(82))),
-    );
+    let start = &stem[..64];
+    for (source, lock) in [
+        (format!("{stem}.raw.crn"), format!("{start}-aaca0fb7.lock")),
+        (format!("{stem}.crn"), format!("{start}-6f9fc694.lock")),
+        (
+            format!("{}.crn", "木".repeat(83)),
+            format!("{}-e09bbf79.lock", "木".repeat(21)),
+        ),
+    ] {
+        assert_eq!(shorter_name(dir.path(), &source), Some(lock), "{source}");
+    }
+}
+
+#[test]
+fn a_shorter_lock_path_is_offered_over_an_earlier_lock_and_not_beside_a_scratch_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let source = format!("{}.crn", "b".repeat(243));
+    let offered = shorter_name(dir.path(), &source).expect("a path is offered");
+    let lock = dir.path().join(&offered);
+
+    fs::write(&lock, "").expect("write the lock");
+    assert_eq!(shorter_name(dir.path(), &source), Some(offered));
+
+    for scratch in scratch_paths(&lock) {
+        fs::write(&scratch, "").expect("write the scratch file");
+        assert_eq!(shorter_name(dir.path(), &source), None, "{scratch:?}");
+        fs::remove_file(&scratch).expect("remove the scratch file");
+    }
 }
 
 #[test]

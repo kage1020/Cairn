@@ -24,6 +24,11 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     };
     let flag = out;
     let out = out.map_or_else(|| default_out(file), Path::to_path_buf);
+    // Opened first, so that a fault of its path is not reported as one of `--out`.
+    let reader = match open_structure(file) {
+        Ok(reader) => reader,
+        Err(code) => return code,
+    };
     if let Err(code) = check_file_is_left_alone(file, flag, &out) {
         return code;
     }
@@ -34,10 +39,6 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
         }
         return ExitCode::from(1);
     }
-    let reader = match open_structure(file) {
-        Ok(reader) => reader,
-        Err(code) => return code,
-    };
     let name = file_name(file);
     let import = match import_raw(reader, format, &name) {
         Ok(import) => import,
@@ -59,34 +60,34 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
     let (edition, version) = (stamp.edition(), stamp.mc_version());
-    let (lock, why) = lock_flag(&out);
-    errln!(
-        "note: stamped {edition} {version}: {}; `cairn compile {} --edition {edition} --target \
-         {version}{lock}` builds it{why}",
-        stamp.reason(),
+    let compile = format!(
+        "cairn compile {} --edition {edition} --target {version}",
         out.display(),
+    );
+    errln!(
+        "note: stamped {edition} {version}: {}; {}",
+        stamp.reason(),
+        built_by(&compile, &out),
     );
     outln!("wrote {}", out.display());
     ExitCode::SUCCESS
 }
 
-/// The `--lock` flag a compile of the source at `out` needs, and why: the file system does not take
-/// a path `<out>.lock` is written through. Both are empty where the compile writes that lock.
-fn lock_flag(out: &Path) -> (String, String) {
-    match default_lock_refusal(out) {
-        Err(unidentified) if unidentified.is_untakable() => {}
-        _ => return (String::new(), String::new()),
-    }
-    let lock = shorter_lock_path(out);
-    (
-        format!(
-            " --lock {}",
-            lock.as_deref().unwrap_or(Path::new("LOCK")).display()
-        ),
-        format!(
-            ", with a shorter lock path than `{}`, which the file system does not take",
-            default_lock_path(out).display(),
-        ),
+/// What builds the source at `out`: `compile`, with a `--lock` where the file system does not take
+/// a path `<out>.lock` is written through.
+fn built_by(compile: &str, out: &Path) -> String {
+    let untaken = match default_lock_refusal(out) {
+        Err(unidentified) if unidentified.is_untakable() => unidentified.path,
+        _ => return format!("`{compile}` builds it"),
+    };
+    let builds = shorter_lock_path(out).map_or_else(
+        || format!("`{compile}` builds it once a `--lock` path is added"),
+        |lock| format!("`{compile} --lock {}` builds it", lock.display()),
+    );
+    format!(
+        "{builds}, since the file system does not take `{}`, which `{}` is written through",
+        untaken.display(),
+        default_lock_path(out).display(),
     )
 }
 
@@ -138,7 +139,7 @@ fn report_unidentified(file: &Path, out: &Path, unidentified: &Unidentified) -> 
             "error: source `{}` cannot be written: the file system does not take {unidentified}",
             out.display(),
         );
-        errln!("  note: {}", Kind::Source.takable_path());
+        errln!("  note: give `--out` a `.crn` path it takes, such as a shorter one");
         return ExitCode::from(1);
     }
     errln!(

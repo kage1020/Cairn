@@ -375,12 +375,20 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
         ),
     };
     let linked = "a link makes them one file, so give `--lock` a `.lock` path elsewhere";
+    let leave_out = match default_lock_refusal(file) {
+        Ok(None) => format!(
+            ", or leave it out to read {}",
+            default_lock_path(file).display()
+        ),
+        Ok(Some(_)) | Err(_) => String::new(),
+    };
     let (why, fix) = match writer {
         LockWriter::Plain | LockWriter::Flagged => return None,
         LockWriter::Unidentified(unidentified) if unidentified.is_untakable() => {
             return Some(format!(
                 "note: `cairn compile` refuses to write {shown}, since the file system does not \
-                 take {} ({}); give `--lock` a `.lock` path it takes, such as a shorter one",
+                 take {} ({}); give `--lock` a `.lock` path it takes, such as a shorter \
+                 one{leave_out}",
                 unidentified.path.display(),
                 unidentified.error,
             ));
@@ -389,7 +397,7 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
             return Some(format!(
                 "note: `cairn compile` refuses to write {shown}, since it cannot tell {} from \
                  {source}, the source ({error}); check that {} can be read, or give `--lock` a \
-                 `.lock` path elsewhere",
+                 `.lock` path elsewhere{leave_out}",
                 path.display(),
                 path.display(),
             ));
@@ -414,13 +422,6 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
                 suggested_lock_path(lock).display(),
             ),
         ),
-    };
-    let leave_out = match default_lock_refusal(file) {
-        Ok(None) => format!(
-            ", or leave it out to read {}",
-            default_lock_path(file).display()
-        ),
-        Ok(Some(_)) | Err(_) => String::new(),
     };
     Some(format!(
         "note: `cairn compile` refuses `--lock {shown}`, {why}; {fix}{leave_out}"
