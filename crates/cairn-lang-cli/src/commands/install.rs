@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cairn_lang_core::Edition;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::suggest::{candidate_list, code_span, did_you_mean, nearest_match};
 use cairn_lang_formats::file_identity::is_absent;
 use cairn_lang_formats::registry::{RegistryPack, builtin_pack};
@@ -20,7 +21,7 @@ use cairn_lang_formats::write_path::{ends_in_separator, scratch_paths};
 
 use crate::cli::InstallArgs;
 use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_folders};
-use crate::report::path_span;
+use crate::report::{path_span, shown_path};
 use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
@@ -65,7 +66,7 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
             "error: {} and {} would both install as {}",
             path_span(first),
             path_span(second),
-            code_span(&format!("{}:{name}", args.namespace)),
+            id_span(args, name),
         );
         errln!("  fix: install one of them in a run of its own, with `--name`");
         return ExitCode::from(NOT_LOCATED);
@@ -106,7 +107,7 @@ pub(crate) fn run_install(args: &InstallArgs) -> ExitCode {
             outln!(
                 "would install {} at {}{}",
                 plan.id,
-                plan.target.display(),
+                shown_path(&plan.target),
                 replacing(plan),
             );
         }
@@ -521,10 +522,14 @@ fn structure_version(pack: &RegistryPack, stamp: i32) -> String {
     }
 }
 
-/// The world's `DataVersion`, with the release its `level.dat` names, as in `3953 (1.21)`.
+/// The world's `DataVersion`, with the release its `level.dat` names in a code span.
 fn world_version(version: &WorldVersion) -> String {
     match &version.name {
-        Some(name) => format!("{} ({name})", version.data_version),
+        Some(name) => format!(
+            "{} ({})",
+            version.data_version,
+            code_span(&shown_text(name)),
+        ),
         None => version.data_version.to_string(),
     }
 }
@@ -570,7 +575,7 @@ fn write(planned: &[Planned], world: &Path) -> ExitCode {
                 outln!(
                     "installed {} at {}{}",
                     plan.id,
-                    plan.target.display(),
+                    shown_path(&plan.target),
                     replacing(plan),
                 );
             }
@@ -639,13 +644,18 @@ fn report_world(world: &Path, err: &LevelDatError) {
 fn report_worlds_near(world: &Path) {
     let inside = worlds_in(world);
     if let Some(first) = inside.first() {
-        errln!("  note: it holds the worlds {}", candidate_list(&inside));
+        let shown: Vec<String> = inside
+            .iter()
+            .map(|name| shown_path(Path::new(name)))
+            .collect();
+        errln!("  note: it holds the worlds {}", candidate_list(&shown));
         let folder = world.join(first);
         match shell_argument(&folder) {
             Some(argument) => errln!(
                 "  fix: name the world's own folder, as {}",
                 code_span(&format!("--world {argument}")),
             ),
+            None if is_escaped(&folder) => errln!("  fix: {}", rename_fix(&folder)),
             None => errln!(
                 "  fix: name the world's own folder, {}, with `--world`",
                 path_span(&folder),
@@ -668,17 +678,43 @@ fn report_worlds_near(world: &Path) {
     {
         Some(near) => {
             let folder = parent.join(near);
-            let offered = shell_argument(&folder).map_or_else(
-                || folder.display().to_string(),
+            let argument = shell_argument(&folder);
+            let renamed = (argument.is_none() && is_escaped(&folder)).then(|| rename_fix(&folder));
+            let offered = argument.map_or_else(
+                || shown_path(&folder),
                 |argument| format!("--world {argument}"),
             );
             errln!("  note: {}", did_you_mean(&offered));
+            if let Some(fix) = renamed {
+                errln!("  fix: {fix}");
+                return;
+            }
         }
         None => errln!(
             "  note: a world's folder, inside the game's `saves` folder, holds its `level.dat`"
         ),
     }
     errln!("  fix: name the folder that holds the world's `level.dat`");
+}
+
+/// Whether a message writes a character of `path` as its escape, which names no such folder.
+fn is_escaped(path: &Path) -> bool {
+    let text = path.display().to_string();
+    shown_text(&text) != text
+}
+
+/// How to install into the world in `folder`, whose path [`is_escaped`] and is no argument.
+fn rename_fix(folder: &Path) -> String {
+    format!(
+        "rename {}, whose path holds a character written here as its escape, then name the \
+         world's folder with `--world`",
+        path_span(folder),
+    )
+}
+
+/// The structure id `name` would install under, in a code span as [`path_span`] writes a path.
+fn id_span(args: &InstallArgs, name: &str) -> String {
+    code_span(&shown_text(&format!("{}:{name}", args.namespace)))
 }
 
 fn report_structure_file(
@@ -717,7 +753,7 @@ fn report_structure_file(
 fn report_invalid_namespace(namespace: &str, err: &StructureIdError) {
     errln!(
         "error[E_INVALID_STRUCTURE_ID]: {} names no namespace the game loads: {err}",
-        code_span(&format!("--namespace {namespace}")),
+        code_span(&format!("--namespace {}", shown_text(namespace))),
     );
     errln!("  note: {}", rule_broken(err));
     match suggested(IdPart::Namespace, namespace) {
@@ -731,7 +767,7 @@ fn report_invalid_name(path: &Path, name: &str, args: &InstallArgs, err: &Struct
         "error[E_INVALID_STRUCTURE_ID]: {} would install as {}, which the game does not load: \
          {err}",
         path_span(path),
-        code_span(&format!("{}:{name}", args.namespace)),
+        id_span(args, name),
     );
     errln!("  note: {}", rule_broken(err));
     report_name_fix(suggested(IdPart::Name, name), args);
@@ -741,7 +777,7 @@ fn report_nbt_name(path: &Path, name: &str, args: &InstallArgs) {
     errln!(
         "error[E_INVALID_STRUCTURE_ID]: {} would install as {}, whose name ends in `.nbt`",
         path_span(path),
-        code_span(&format!("{}:{name}", args.namespace)),
+        id_span(args, name),
     );
     errln!(
         "  note: the game adds `.nbt` to a name itself, so the file would be `{name}.nbt` and \

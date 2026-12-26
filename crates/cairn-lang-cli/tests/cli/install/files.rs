@@ -519,7 +519,7 @@ fn every_refusal_of_a_run_is_reported_and_the_worst_sets_the_code() {
          the game does not load: the name `Cottage` holds `C`\n  note: a name holds only `a`-`z`, \
          `0`-`9`, `_`, `-` and `.`, and `/` between its folders\n  fix: --name \
          cottage\nerror[E_CROSS_VERSION_UPGRADE]: `Cottage.nbt` is built for DataVersion 3700 \
-         (1.20.4), older than the world's 3953 (1.21)\n  note: it keeps DataVersion 3700, so the \
+         (1.20.4), older than the world's 3953 (`1.21`)\n  note: it keeps DataVersion 3700, so the \
          game upgrades it through DataFixerUpper as it loads, which can lose items, signs, \
          paintings and block entities\n  fix: recompile its source for the world, with \
          `--edition java --target 1.21`, or install this file as it is with \
