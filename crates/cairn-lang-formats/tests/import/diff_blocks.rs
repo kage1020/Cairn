@@ -6,7 +6,7 @@ use cairn_lang_core::check::LineStarts;
 use cairn_lang_core::{DiagnosticCode, Edition};
 use cairn_lang_formats::bedrock_structure::{ReadByIdAlone, frames_as_blocks};
 use cairn_lang_formats::build::artifact::prepare_artifact;
-use cairn_lang_formats::build::finding::render_findings;
+use cairn_lang_formats::build::finding::{Found, render_findings};
 use cairn_lang_formats::build::run_level::{RunLevelKind, RunLevelMessage};
 use cairn_lang_formats::data_version::resolve_target;
 use cairn_lang_formats::diff_blocks::{DiffBlocksRefusal, DiffBlocksRun, diff_blocks};
@@ -1227,6 +1227,79 @@ fn a_resave_is_offered_at_the_oldest_target_whose_files_read_back_at_a_target_th
     );
 }
 
+/// The notes of the one finding that refuses `source` at the stamp of `structure`.
+fn refused_with(source: &str, structure: &DecodedStructure) -> Vec<String> {
+    let run = diff_blocks(source, structure);
+    assert!(matches!(
+        run.outcome,
+        Err(DiffBlocksRefusal::Findings { .. })
+    ));
+    let [Found::Core(finding)] = run.findings.as_slice() else {
+        panic!("one finding: {:?}", run.findings);
+    };
+    finding
+        .notes
+        .iter()
+        .map(|note| note.message.clone())
+        .collect()
+}
+
+#[test]
+fn a_resave_is_offered_only_at_a_target_the_floors_admit() {
+    let source = |floor: &str| {
+        format!(
+            "@requires java version>={floor}\n\nstruct s size=1x1\n  \
+             raw_block mat=minecraft:creaking_heart[active=true] at=0,0,0\n"
+        )
+    };
+    let structure = written(STONE, Edition::Java, "26.3");
+    assert_eq!(
+        refused_with(&source("1.21.4"), &structure),
+        [
+            "`active=true` is valid at 1.21.4: save `s.nbt` at java 1.21.4, or correct the state \
+             literal to a state java 26.3 takes"
+        ],
+    );
+    assert_eq!(
+        refused_with(&source("26.3"), &structure),
+        ["`active=true` is valid at 1.21.4: correct the state literal to a state java 26.3 takes"],
+    );
+}
+
+#[test]
+fn a_block_the_stamp_lacks_is_offered_a_resave_whose_every_stamp_writes_it() {
+    let raw = |id: &str| format!("struct s size=1x1\n  raw_block mat=minecraft:{id} at=0,0,0\n");
+    assert_eq!(
+        refused_with(
+            &raw("pale_oak_planks"),
+            &written(STONE, Edition::Java, "1.20.4")
+        ),
+        [
+            "the first target that writes `minecraft:pale_oak_planks` is java 1.21.4, and the \
+             source is built at the stamp of `s.nbt`, java 1.20.4: pick a block java 1.20.4 has, \
+             or save `s.nbt` at java 1.21.4"
+        ],
+    );
+    // 1.21.60 and 1.26.60 save one block version, and both write the first block.
+    let bedrock = written(STONE, Edition::Bedrock, "1.21.40");
+    assert_eq!(
+        refused_with(&raw("pale_oak_planks"), &bedrock),
+        [
+            "the first target that writes `minecraft:pale_oak_planks` is bedrock 1.21.60, and \
+             the source is built at the stamp of `s.mcstructure`, bedrock 1.21.40: pick a block \
+             bedrock 1.21.40 has, or save `s.mcstructure` at bedrock 1.21.60"
+        ],
+    );
+    assert_eq!(
+        refused_with(&raw("bush"), &bedrock),
+        [
+            "the first target that writes `minecraft:bush` is bedrock 1.26.60, and the source is \
+             built at the stamp of `s.mcstructure`, bedrock 1.21.40: pick a block bedrock \
+             1.21.40 has"
+        ],
+    );
+}
+
 #[test]
 fn a_floor_that_names_no_release_keeps_its_own_fix_ahead_of_the_note_naming_the_stamp() {
     let source = format!("@requires version>=1.21.99\n{STONE}");
@@ -1257,34 +1330,31 @@ fn a_floor_that_names_no_release_keeps_its_own_fix_ahead_of_the_note_naming_the_
 
 #[test]
 fn what_the_stamp_cannot_write_refuses_the_run_and_what_it_degrades_is_warned_of() {
-    // The target saves the line as a JSON string, so its quotes take it past 65,535 bytes.
-    let long = "a".repeat(usize::from(u16::MAX));
-    let sign = format!(
-        "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  walls mat_slot=wall \
-         height=3\n  sign at=inside.front offset=2 y=1 back=\"{long}\"\n{SPARE}"
+    let trade = format!(
+        "theme t:\n  slot wall -> @stone\n\nstruct s size=5x5\n  walls mat_slot=wall \
+         height=3\n  villager id=lib at=2,1,2 profession=librarian\n  trade villager=lib buy=emerald \
+         sell=enchanted_book enchant=mymod:glow\n{SPARE}"
     );
-    let run = diff_blocks(&sign, &java_structure(STONE));
+    let run = diff_blocks(&trade, &written(STONE, Edition::Bedrock, "1.21.60"));
     let Err(DiffBlocksRefusal::Backend(refusal)) = &run.outcome else {
         panic!(
-            "a sign the stamp cannot write refuses the run: {:?}",
+            "a trade the stamp cannot write refuses the run: {:?}",
             run.outcome
         );
     };
+    let lines = reported(refusal, &trade);
+    let [line] = lines.as_slice() else {
+        panic!("one line: {lines:?}");
+    };
+    let (refused, rest) = line.split_once("; it writes ").expect("the known ids");
+    let (_, fix) = rest.split_once(". Fix: ").expect("a fix");
     assert_eq!(
+        (refused, fix, found(&run, &trade), json(&run, &trade)),
         (
-            reported(refusal, &sign),
-            found(&run, &sign),
-            json(&run, &sign)
-        ),
-        (
-            vec![format!(
-                "error: checking `struct::s`: the sign at 2,1,3 has the line `{}…`, saved as \
-                 a JSON string with its quotes and escapes, which cannot be written as NBT: nbt: \
-                 the string takes 65537 bytes of Modified UTF-8, past the 65535 an NBT string \
-                 holds. Fix: shorten the sign's text",
-                "a".repeat(32)
-            )],
-            at(&[("W_UNUSED_DEF", 8, 1)]),
+            "error: checking `struct::s`: the `minecraft:villager` at 2,1,2 holds or trades an \
+             item enchanted with `mymod:glow`, which has no Bedrock number this writer knows",
+            "compile with `--edition java`, or write another enchantment",
+            at(&[("W_UNUSED_DEF", 9, 1)]),
             serde_json::json!({ "diagnostics": [] }),
         ),
     );

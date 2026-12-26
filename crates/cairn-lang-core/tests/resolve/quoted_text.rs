@@ -1,4 +1,4 @@
-//! A `connect` finding that quotes a def member's `id=`, which a string literal may spell with a
+//! A finding that quotes an `id=` or another value, which a string literal may spell with a
 //! character that would not read as itself, writes that character as its escape.
 
 use cairn_lang_core::check::DiagnosticCode;
@@ -84,5 +84,49 @@ fn a_port_under_a_nested_level_names_that_level_with_its_id_escaped() {
                     .to_owned()
             ],
         )],
+    );
+}
+
+#[test]
+fn a_name_nothing_declares_is_quoted_with_what_would_not_read_as_itself_escaped() {
+    let source = "theme t:\n  slot floor -> @oak_planks\n\n\
+                  def hut size=5x5:\n  floor mat_slot=\"fl\u{1b}[8moor\"\n\n\
+                  struct yard size=9x9\n  floor mat_slot=floor\n  \
+                  place use=\"sh\u{202e}ed\" at=1,0,1\n\n\
+                  site v:\n  place id=a use=\"sh\u{1b}[31med\" theme=t at=origin\n  \
+                  place id=b use=hut theme=\"wi\u{202e}nter\" at=origin\n  \
+                  place id=c use=hut theme=t east_of=a gap=2\n";
+    let found = found(source);
+    let primaries: Vec<(DiagnosticCode, &str)> = found
+        .iter()
+        .map(|(code, primary, _)| (*code, primary.as_str()))
+        .collect();
+    assert_eq!(
+        primaries,
+        [
+            (
+                DiagnosticCode::UnresolvedSlot,
+                "`mat_slot=fl\\u{1b}[8moor` is not declared in theme `t`",
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "`use=sh\\u{1b}[31med` references an unknown def",
+            ),
+            (
+                DiagnosticCode::UnresolvedThemeRef,
+                "`theme=wi\\u{202e}nter` is not a declared theme",
+            ),
+            (
+                DiagnosticCode::UnresolvedPlaceRef,
+                "`use=sh\\u{202e}ed` names no def of this file and none of the furniture library",
+            ),
+        ],
+    );
+    assert_eq!(
+        found[0].2,
+        [
+            "expected one of: floor",
+            "add `slot fl\\u{1b}[8moor -> @...` to theme `t` or correct the slot name",
+        ],
     );
 }

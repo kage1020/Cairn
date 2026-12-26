@@ -10,8 +10,9 @@ use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
     DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
-    StateDomain, Support, TargetRegistry, UnmappedState,
+    Joins, Kept, NativePair, NativeState, OutOfDomain, OverlongString, PaintingLookup,
+    PaintingVariant, SharedSpelling, StampedFile, StateDomain, Support, TargetRegistry,
+    UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -40,6 +41,7 @@ use super::meanings::{MeaningIndex, MeaningsError};
 use super::paintings::{PaintingIndex, PaintingsError};
 use super::respelled::{Respelled, respelled_at};
 use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
+use crate::nbt_text::{Saving, overlong_string};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
 /// block takes `waterlogged=true`.
@@ -164,6 +166,10 @@ pub struct PackView<'a> {
     absent: &'a AbsentIndex,
     meanings: &'a MeaningIndex,
     mc_version: Option<&'a str>,
+    /// The structure file whose stamp pins [`Self::mc_version`].
+    stamped: Option<StampedFile>,
+    /// How the pinned version saves a string; `None` unpinned.
+    saving: Option<Saving>,
     /// The pinned version's sorted ids; `None` unpinned or without a `blocks` component.
     ids: Option<&'a [String]>,
     /// The pinned version's state map; `None` unpinned or without a `states` component.
@@ -268,13 +274,19 @@ impl TargetRegistry for PackView<'_> {
                         !matches!(map.resolve(&bare), Err(StateRefusal::Unmapped { .. }))
                     })
         };
-        let until = self.targetable[..at].iter().rev().find(writes);
-        let since = self.targetable[at + 1..].iter().find(writes);
-        DeclaredElsewhere::new(
+        let writing = |versions: &[&str]| -> Vec<String> {
+            let written = versions.iter().filter(writes);
+            written.map(|version| (*version).to_owned()).collect()
+        };
+        DeclaredElsewhere::among(
             self.edition,
-            until.map(|version| (*version).to_owned()),
-            since.map(|version| (*version).to_owned()),
+            writing(&self.targetable[..at]),
+            writing(&self.targetable[at + 1..]),
         )
+    }
+
+    fn stamped_file(&self) -> Option<&StampedFile> {
+        self.stamped.as_ref()
     }
 
     fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
@@ -570,6 +582,13 @@ impl TargetRegistry for PackView<'_> {
         Some(self.sturdy(state)? == Faces::ALL)
     }
 
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.saving
+            .and_then(|saving| overlong_string(kept, saving))
+            .into_iter()
+            .collect()
+    }
+
     fn entity_box(&self, id: &str) -> Option<EntityBox> {
         self.mc_version?;
         let shape = self.constraints?.entity_box(id)?;
@@ -704,6 +723,15 @@ impl<'a> PackView<'a> {
         }
     }
 
+    /// This view, pinned by the stamp of `file`, whose findings' fixes save the file again.
+    #[must_use]
+    pub(crate) fn stamped_by(self, file: StampedFile) -> Self {
+        Self {
+            stamped: Some(file),
+            ..self
+        }
+    }
+
     /// The findings of each member of `block_ir` whose blocks `catalog` lists as meaning something
     /// else across a boundary version of this view's edition, one per boundary, member by member.
     #[must_use]
@@ -817,7 +845,10 @@ impl<'a> PackView<'a> {
                     properties: domain.keys().cloned().collect(),
                 },
                 Some(values) if !values.contains(value) => DomainFault::ValueOutside {
-                    values: values.clone(),
+                    values: match &self.states {
+                        Some(map) => in_java_order(map, id, reading == Reading::Entry, key, values),
+                        None => values.clone(),
+                    },
                 },
                 Some(_) => return None,
             };
@@ -1787,6 +1818,14 @@ impl RegistryPack {
         }
     }
 
+    /// How the version of `row` saves a string.
+    fn saving(&self, row: &DataVersionEntry) -> Saving {
+        match self.manifest.edition {
+            Edition::Bedrock => Saving::Bedrock,
+            Edition::Java => Saving::Java(row.data_version),
+        }
+    }
+
     /// The view block-array lowering consults for `mc_version`; `None` skips the id and state
     /// checks.
     ///
@@ -1820,6 +1859,12 @@ impl RegistryPack {
             absent: &self.absent,
             meanings: &self.meanings,
             mc_version,
+            stamped: None,
+            saving: mc_version.and_then(|version| {
+                let mut rows = self.data_versions.versions.iter();
+                rows.find(|row| row.mc_version == version)
+                    .map(|row| self.saving(row))
+            }),
             ids,
             states: mc_version.and_then(|version| self.states.as_ref()?.at(version)),
             state_maps: self.states.as_ref(),
@@ -1869,6 +1914,35 @@ pub fn builtin_pack(edition: Edition) -> &'static RegistryPack {
         load_builtin_pack(edition)
             .expect("built-in registry pack failed to load — this is a build invariant")
     })
+}
+
+/// `values`, those `key` takes on `id` in `map`, as the built-in Java pack's newest table with each
+/// of [`VersionStates::java_families`] lists them, one block after another.
+pub(crate) fn in_java_order(
+    map: &VersionStates<'_>,
+    id: &str,
+    with_sharers: bool,
+    key: &str,
+    values: &[String],
+) -> Vec<String> {
+    // A state map gives one Java block's values over several families, in no order of its own.
+    let read_as = map.java_families(id, with_sharers).unwrap_or_default();
+    let java = builtin_pack(Edition::Java).blocks();
+    let listed = read_as.iter().flat_map(|(block, _)| {
+        java.versions()
+            .filter_map(|version| java.states_of(version, block)?.domain(key))
+            .last()
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+    });
+    let mut ordered: Vec<String> = Vec::with_capacity(values.len());
+    for value in listed.chain(values.iter().cloned()) {
+        if values.contains(&value) && !ordered.contains(&value) {
+            ordered.push(value);
+        }
+    }
+    ordered
 }
 
 /// The built-in packs' version tables, for the core passes that weigh a version.
@@ -2071,6 +2145,16 @@ impl EditionTables for BuiltinEditions {
 
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
         builtin_pack(edition).view(None).absent_entity(id)
+    }
+
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let pack = builtin_pack(edition);
+        pack.targetable()
+            .into_iter()
+            .map(|row| overlong_string(kept, pack.saving(row)))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .min_by_key(|found| found.bytes)
     }
 }
 

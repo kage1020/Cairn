@@ -62,6 +62,7 @@ fn a_row_cell_not_read_as_tokens_is_reported_at_its_line_and_the_other_rows_stil
 | `@floor.c | An unpaired backtick. |
 | `@@floor.d` | Two `@`. |
 | `@floor.e` | After the rows above. |
+| @floor.f | No backticks. |
 ";
     assert_eq!(
         read(chapter),
@@ -72,7 +73,11 @@ fn a_row_cell_not_read_as_tokens_is_reported_at_its_line_and_the_other_rows_stil
                  written as a token; spell it `@floor.b`"
                     .to_owned(),
                 "spec.md:6: tier-1-tokens: unpaired backtick in a table row's first cell: \
-                 \"| `@floor.c | An unpaired backtick. |\""
+                 \"| `@floor.c | An unpaired backtick. |\"; close each code span"
+                    .to_owned(),
+                "spec.md:9: tier-1-tokens: a table row's first cell writes `@floor.f` outside a \
+                 code span; write each name as a code span, separate them with `,`, `、` or `/`, \
+                 and move other text to a later cell"
                     .to_owned(),
             ]
         )
@@ -93,8 +98,19 @@ fn a_missing_section_or_a_table_with_no_token_is_reported() {
         (
             vec![],
             vec![
-                "spec.md: tier-1-tokens: the first table of `### Tier-1 tokens` names no token \
-                 in its first column"
+                "spec.md: tier-1-tokens: `### Tier-1 tokens` has no table with a body row; list \
+                 each token in a code span in the first cell of one"
+                    .to_owned()
+            ]
+        )
+    );
+    assert_eq!(
+        read("### Tier-1 tokens\n\n| Tokens | For |\n|---|---|\n| `floor.a` | Floors |\n"),
+        (
+            vec![],
+            vec![
+                "spec.md:5: tier-1-tokens: the tier-1 table lists `floor.a`, which is not \
+                 written as a token; spell it `@floor.a`"
                     .to_owned()
             ]
         )

@@ -3217,12 +3217,12 @@ fn block_entities_in_one_cell_keep_the_order_they_were_set() {
         canvas
             .block_entities()
             .into_iter()
-            .map(|entity| (entity.pos, entity.data))
+            .map(|(member, entity)| (member, entity.pos, entity.data))
             .collect::<Vec<_>>(),
         [
-            ((0, 0, 0), nbt("{b:1}")),
-            ((1, 0, 0), nbt("{a:1}")),
-            ((1, 0, 0), nbt("{c:1}")),
+            (0, (0, 0, 0), nbt("{b:1}")),
+            (0, (1, 0, 0), nbt("{a:1}")),
+            (0, (1, 0, 0), nbt("{c:1}")),
         ],
     );
 }

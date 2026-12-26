@@ -6,7 +6,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::edition::Edition;
-use crate::ids::shown_text;
+use crate::ids::{shown_char, shown_text};
 
 /// A version floor an `@requires` line declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,14 +100,25 @@ impl fmt::Display for RequirementError {
                     shown_text(version),
                 )
             }
-            Self::Component { version, component } => write!(
-                f,
-                "version `{}` has the component `{}`, which does not begin with a digit. A \
-                 version is dot-separated components of letters and digits, each beginning with \
-                 one, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`",
-                shown_text(version),
-                shown_text(component),
-            ),
+            Self::Component { version, component } => {
+                write!(
+                    f,
+                    "version `{}` has the component `{}`, which ",
+                    shown_text(version),
+                    shown_text(component),
+                )?;
+                match component.chars().find(|c| !c.is_ascii_alphanumeric()) {
+                    Some(c) if component.starts_with(|c: char| c.is_ascii_digit()) => {
+                        write!(f, "holds `{}`, not an ASCII letter or digit", shown_char(c))
+                    }
+                    _ => write!(f, "does not begin with a digit"),
+                }?;
+                write!(
+                    f,
+                    ". A version is dot-separated components of letters and digits, each beginning \
+                     with a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`",
+                )
+            }
             Self::ComponentTooLarge { version, component } => write!(
                 f,
                 "version `{}` has the component `{}`, which is larger than {}",
@@ -292,6 +303,30 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
     let (a_core, a_tag) = split_prerelease(a);
     let (b_core, b_tag) = split_prerelease(b);
     compare_cores(a_core, b_core).then_with(|| compare_tags(a_tag, b_tag))
+}
+
+/// A spelling two labels share exactly when [`compare_versions`] finds them equal.
+#[must_use]
+pub(crate) fn normalized_label(label: &str) -> String {
+    let (core, tag) = split_prerelease(label);
+    let mut normalized = String::with_capacity(label.len() + 2);
+    let mut kept = 0;
+    for component in core.split('.') {
+        normalized.push_str(numeric_key(component).unwrap_or(component));
+        normalized.push('.');
+        if !is_zero(component) {
+            kept = normalized.len();
+        }
+    }
+    normalized.truncate(kept);
+    if let Some(tag) = tag {
+        normalized.push('-');
+        for run in tag_runs(tag) {
+            normalized.push_str(numeric_key(run).unwrap_or(run));
+            normalized.push('-');
+        }
+    }
+    normalized
 }
 
 /// Order two release cores component-wise.
