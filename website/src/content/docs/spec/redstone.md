@@ -556,13 +556,15 @@ into, and powers each of them through. The game decides where dust points from t
 as [Blockstate Model §6.1](/spec/blockstate/#connections) derives a dust's sides, so coupling
 derives them the same way, whatever sides the dust's state writes. The one exception is a dot, all
 four sides `none`, that nothing joins: Java keeps it a dot, which points into nothing, while
-Bedrock, which keeps no dot, makes it a cross like any lone dust. A sensor member's cells are read
-as the sensor its keyword names, whichever block the target spells it with. A block powered through
-gives that power to each block beside it when the target's table says it passes power. Where the
-table cannot say, it passes none: there the compiler rather than the source is the incomplete side,
-so no error is raised ([Lint §11.3](/spec/lint/#113-error-vs-warning)), and a check that pins no
-version refuses an actuator only where every target refuses it. A piston takes no power through its
-front. An actuator that a block giving power reaches, beside it or through a block beside it, is
+Bedrock, which keeps no dot, makes it a cross like any lone dust. Where the target's table does not
+settle whether a block in the way of a diagonal conducts, the dust points only into the sides it
+points into whether the block does or not. A sensor member's cells are read as the sensor its
+keyword names, whichever block the target spells it with. A block powered through gives that power
+to each block beside it when the target's table says it passes power. Where the table cannot say, it
+passes none: there the compiler rather than the source is the incomplete side, so no error is raised
+([Lint §11.3](/spec/lint/#113-error-vs-warning)), and a check that pins no version refuses an
+actuator only where every target refuses it. A piston takes no power through its front. An actuator
+that a block giving power reaches, beside it or through a block beside it, is
 `E_ROUTE_UNREACHABLE_COMPONENT` at its line, with a note at the member that lays each such block,
 unless that block is a sensor whose signal drives the actuator unchanged, by its binding or through
 `logic` that only renames it: such a sensor only gives the actuator, earlier, the power the circuit

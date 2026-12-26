@@ -264,8 +264,9 @@ refuses a row naming a block, or a value of a state, that the version's block ta
 
 Both packs carry a `conductors` component: the states of each block that conduct redstone power,
 which decide where a circuit meets a component over the floor ([Redstone
-§14.5](/spec/redstone/#145-place-and-route)) and what passes power on to the cell above a piston
-([Redstone §14.6](/spec/redstone/#146-edition-differences)). Java's is extracted from the game: the
+§14.5](/spec/redstone/#145-place-and-route)), what passes power on to the cell above a piston
+([Redstone §14.6](/spec/redstone/#146-edition-differences)) and what cuts a redstone dust's diagonal
+([Blockstate Model §6.1](/spec/blockstate/#connections)). Java's is extracted from the game: the
 extraction boots each version's server jar and asks every block state whether it conducts, through
 the method the game's own redstone asks, and `extracted` names the jar and, for a release that
 obfuscates its names, the mappings Mojang publishes for it. Neither Bedrock's block palette nor
