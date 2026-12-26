@@ -32,7 +32,7 @@ and aligns architectural knowledge (walls, roofs, symmetry) with the voxel world
 
 ## Conventions
 
-- Requirement words **MUST / SHOULD / MUST NOT / OPTIONAL** are used in the RFC 2119 sense.
+- Requirement words **MUST / MUST NOT / SHOULD / MAY** are used in the RFC 2119 sense.
 - The language is **Cairn**, the CLI is `cairn`, and source files use `.crn`.
 - Design principles are referenced as `P1`–`P5` (see [Design Principles](/spec/principles/)).
 - Outside this specification, a chapter is cited by its file name and a section by its title

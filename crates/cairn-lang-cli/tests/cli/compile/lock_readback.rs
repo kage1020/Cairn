@@ -187,6 +187,22 @@ fn a_retarget_across_a_boundary_names_the_members_it_moves() {
 }
 
 #[test]
+fn a_sensitive_member_is_named_by_its_id_escaped() {
+    let source = STORE.replace("id=box", "id=\"b\u{1b}[2Jx\"");
+    let (second, _) = recompile(
+        &source,
+        ("java", "1.20.4"),
+        str::to_owned,
+        ("java", "1.21.4"),
+    );
+    assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [PREVIOUS_TARGET, &STORE_MOVES.replace("box", "b\\u{1b}[2Jx")],
+    );
+}
+
+#[test]
 fn a_retarget_on_one_side_of_every_boundary_names_no_member() {
     let second = recompile_store("1.21", str::to_owned, "26.3");
     assert_eq!(

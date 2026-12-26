@@ -29,6 +29,7 @@ pub mod suggest;
 pub mod transliterate;
 pub(crate) mod version;
 pub mod voxel_diff;
+pub(crate) mod yaml_value;
 
 pub use ast::{DottedRef, Module, Statement};
 pub use block_array::{
