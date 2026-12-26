@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::hash::HashHex;
 use crate::edition::Edition;
 use crate::ids::{IdError, PlaceId, PortId, SiteName, WalkwayEndpoint};
-use crate::lex::is_word;
+use crate::lex::{is_ident, is_word};
 pub use value::unrecordable_label_char;
 use value::{
     block_id, data_version, dims, name, origin, release_version, schema_revision, version_label,
@@ -123,10 +123,15 @@ struct EndpointProbe {
     port: String,
 }
 
-/// Checks a `def` or theme name, which a source spells as one word.
+/// Checks a `def` or theme name, which a source spells as one identifier.
 fn check_name(name: &str) -> Result<(), IdError> {
-    if is_word(name) {
+    if is_ident(name) {
         return Ok(());
+    }
+    if is_word(name) {
+        return Err(IdError::Boolean {
+            ident: name.to_owned(),
+        });
     }
     let foreign = name
         .chars()

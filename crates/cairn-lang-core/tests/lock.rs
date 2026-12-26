@@ -1328,6 +1328,16 @@ fn a_def_or_theme_no_source_can_spell_is_refused_as_an_identifier() {
                 "{field}: {written}",
             );
         }
+        for name in ["true", "false"] {
+            let refused = IdError::Boolean {
+                ident: name.to_owned(),
+            };
+            assert_eq!(
+                LockReading::from_body(&with_field(&lock, field, &format!("'{name}'")), SOURCE),
+                read_as(true, Some(refused)),
+                "{field}: {name}",
+            );
+        }
         assert_eq!(
             LockReading::from_body(&with_field(&lock, field, "''"), SOURCE),
             read_as(true, Some(IdError::Empty)),

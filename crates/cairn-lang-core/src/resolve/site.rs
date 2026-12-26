@@ -505,6 +505,7 @@ fn invalid_place_id_diag(place_id: &str, site_name: &str, span: Span, err: &IdEr
             "it is a device name Windows reserves".to_owned(),
             windows_device_name_note("a place id", "id", place_id),
         ),
+        IdError::Boolean { .. } => ("it is a boolean".to_owned(), forbidden_char_advice()),
     };
     Diagnostic {
         code: DiagnosticCode::InvalidPlaceId,

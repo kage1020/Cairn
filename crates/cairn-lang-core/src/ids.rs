@@ -37,6 +37,12 @@ pub enum IdError {
         /// The full offending string.
         ident: String,
     },
+    /// A `def` or theme name a source reads as a boolean.
+    #[error("identifier `{ident}` is a boolean, not a name")]
+    Boolean {
+        /// The full offending string.
+        ident: String,
+    },
 }
 
 /// The punctuation no identifier may carry, in the order a message lists it.

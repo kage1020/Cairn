@@ -9,7 +9,7 @@ use serde::de::{
 };
 
 use crate::calver::parse_language_version;
-use crate::lex::is_word;
+use crate::lex::{is_ident, is_word};
 
 /// Reads a string that `accepts` admits, described to a refusal as `expecting`.
 struct Text {
@@ -221,11 +221,11 @@ pub(super) fn version_label<'de, D: Deserializer<'de>>(
     })
 }
 
-/// A placement's `def` or `theme`, which a source spells as one word.
+/// A placement's `def` or `theme`, which a source spells as one identifier.
 pub(super) fn name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     deserializer.deserialize_str(Text {
-        expecting: "a name of ASCII letters, digits and `_`",
-        accepts: is_word,
+        expecting: "a name of ASCII letters, digits and `_`, other than `true` and `false`",
+        accepts: is_ident,
     })
 }
 

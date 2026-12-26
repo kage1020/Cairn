@@ -1592,8 +1592,8 @@ would reorder what the row shows. For the same reason, the note `cairn info` and
 control, format and whitespace character other than a space written as its escape, such as `\n` or
 `\u{202e}`. An identifier the lock records is refused when it holds a format character, as
 `E_INVALID_PLACE_ID` refuses one in a source, and a `def` or `theme` when it is not a name a source
-can spell: ASCII letters, digits and `_`, no digit first. `source_hash` is compared as text, so one
-spelled in upper case would read as a source that changed.
+can spell: ASCII letters, digits and `_`, no digit first, and neither `true` nor `false`.
+`source_hash` is compared as text, so one spelled in upper case would read as a source that changed.
 
 When the reader refuses a document for one of its values, the refusal names that value by its path
 in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and
