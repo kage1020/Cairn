@@ -17,14 +17,15 @@ The backend holds a "version string ↔ DataVersion" table that orders the label
 label, not the integer the table keys it by, and every spelling of one version names the same row.
 Bedrock has no DataVersion, so its table keys each release by the release's own numbers, packed into
 one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
-releases can share one, as `1.21.60` and `1.26.60` do.
-Two labels are the same version when they differ only in ways that carry no information: a missing
-trailing component is zero, a leading zero in a numeric component is padding rather than a digit,
-and inside a pre-release tag neither the `.` or `-` between its runs nor the point where its
-letters meet its digits marks anything. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0`
-is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`), and so are `1.21.4-rc1`, `1.21.4-rc-1` and
-`1.21.4-rc.1`, since Mojang has spelled a tag both ways. `@requires` and `@intended_targets` read a
-label by the same rule. The build and its lockfile name the version as the table spells it.
+releases can share one, as `1.21.60` and `1.26.60` do. Two labels are the same version when they
+differ only in ways that carry no information: a missing trailing component is zero, a leading zero
+in a numeric component is padding rather than a digit, and inside a pre-release tag neither the `.`
+or `-` between its runs nor the point where its letters meet its digits marks anything. So `1.21`,
+`1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`),
+and so are `1.21.4-rc1`, `1.21.4-rc-1` and `1.21.4-rc.1`, since Mojang has spelled a tag both ways.
+`@requires` and `@intended_targets` read a label by the same rule, and so does a compile comparing
+its target with the one the lock it replaces records. The build and its lockfile name the version as
+the table spells it.
 
 ## 10.2 Language contract: recompile, don't transcode
 
@@ -264,8 +265,9 @@ refuses a row naming a block, or a value of a state, that the version's block ta
 
 Both packs carry a `conductors` component: the states of each block that conduct redstone power,
 which decide where a circuit meets a component over the floor ([Redstone
-§14.5](/spec/redstone/#145-place-and-route)) and what passes power on to the cell above a piston
-([Redstone §14.6](/spec/redstone/#146-edition-differences)). Java's is extracted from the game: the
+§14.5](/spec/redstone/#145-place-and-route)), what passes power on to the cell above a piston
+([Redstone §14.6](/spec/redstone/#146-edition-differences)) and what cuts a redstone dust's diagonal
+([Blockstate Model §6.1](/spec/blockstate/#connections)). Java's is extracted from the game: the
 extraction boots each version's server jar and asks every block state whether it conducts, through
 the method the game's own redstone asks, and `extracted` names the jar and, for a release that
 obfuscates its names, the mappings Mojang publishes for it. Neither Bedrock's block palette nor
@@ -826,7 +828,8 @@ that does not name it either, the floor goes inert there and the constraint disa
 a label neither edition can place, such as the snapshot `24w14a`, and also one the other edition
 places only below or above every row. Those two placements are comparisons rather than releases:
 they say nothing about which numbering the author meant, and scoped there the floor is met by every
-target of that edition or by none.
+target of that edition or by none. A floor that no build of the other edition inherits, such as one
+on a `theme` that only this edition binds, gets no scope offered either: it would hold no build.
 
 ### A floor may name its edition
 
@@ -926,12 +929,16 @@ Bedrock writes the `@oak_sign` it paints as `standing_sign`, which the `respelle
 Java's. The `recommended test targets` row names no Java version, since none builds, and the oldest
 and newest Bedrock versions that do, since no Bedrock boundary lies between them.
 
-`intended targets` is the file's own `@intended_targets` line, verbatim, and the one row that is a
-declaration rather than an answer. It sits beside `buildable targets` because that is the row it can
-contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates the comparison for the half
-that is decidable, and the reader makes it for the rest. A file declaring none gets `(none
-declared)` rather than a missing row. `--format json` carries the row as `intended_targets`, the
-versions the line names, verbatim and in source order, or an empty list.
+`intended targets` is the versions the file's own `@intended_targets` line names, in source order,
+and the one row that is a declaration rather than an answer. It sits beside `buildable targets`
+because that is the row it can contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates
+the comparison for the half that is decidable, and the reader makes it for the rest. A file
+declaring none gets `(none declared)` rather than a missing row. `--format json` carries the row as
+`intended_targets`, the versions the line names, verbatim and in source order, or an empty list.
+
+A row that prints a string the source wrote, here a version and in the `semantic-sensitive` row a
+member's `id=`, escapes it as a finding does ([Lint §11.1](/spec/lint/#quoting-source-text)), and
+`--format json` carries it as written.
 
 The rows go to stdout, one line each; what each figure is made of goes to stderr as `note:` lines.
 A pipeline reading the rows sees the same rows in the same order every time `cairn info` runs to
@@ -1419,16 +1426,17 @@ naming the path and the cause:
 | A file that cannot be read as UTF-8 text, or a document the schema refuses for any other reason ([§10.6](#106-provenance-and-lock)) | `(unreadable lock)` | `unreadable` |
 
 A note promises only what a compile does. A compile writes a missing lock, so that note names the
-compile, unless the path's directory does not exist, which the note then says instead. A compile
-replaces a document the schema refuses, so that note names the compile too. A file that cannot be
-read, such as a directory at the path, can stop the compile from writing there as well, so that
-note names the cause alone. A compile refuses a lock one of whose paths names the source, a
-`--lock` whose file name ends in `.crn`, and a lock path the file system cannot tell from the source
-([§10.6](#106-provenance-and-lock)), rather than write or replace anything there, so no note names a
-compile for such a path: each says what it says of the lock and stops there, and one more note says
-why the compile refuses the path and gives the fix the compile's own refusal gives. For a `--lock`,
-it also offers leaving the flag out to read `<source>.lock`, unless the compile refuses that path
-too.
+compile. A compile replaces a document the schema refuses, so that note names the compile too. A
+file that cannot be read can stop the compile from writing there as well, so that note names the
+cause alone. A compile refuses a lock one of whose paths names the source, a `--lock` whose file
+name ends in `.crn`, a lock path the file system cannot tell from the source or does not take, one
+that is or asks for a directory, one whose directory does not exist or is a file, and one with an
+entry at either scratch path ([§10.6](#106-provenance-and-lock)), rather than write or replace
+anything there, so no note names a compile for such a path: each says what it says of the lock and
+stops there, and one more note says why the compile refuses the path and gives the fix the compile's
+own refusal gives. Two scratch paths in the way get a note each. For a `--lock` whose fix is another
+path, the note also offers leaving the flag out to read `<source>.lock`, unless the compile refuses
+that path too.
 
 None of them refuses the command. A lock is the record of an earlier build rather than an input to
 this report, so `cairn info` exits 0 with the placeholder in the row, as it does for an edition with
@@ -1538,7 +1546,10 @@ A path that reaches nothing, because a component is missing or is a file, does n
 One the file system cannot answer for, such as a loop of symbolic links or a file it refuses to
 open, is never taken for another file: the compile is refused with exit 1 where a path naming the
 source would be, before the source is read for a `--lock` and once it is lowered for an artifact or
-`<source>.lock`, and the refusal names the path and the file system's answer.
+`<source>.lock`, and the refusal names the path and the file system's answer. A path the file system
+does not take, as one whose name is too long, refuses the compile the same way, and the note asks
+for one it takes: a shorter `.lock` path for a lock, and for an artifact a shorter name for the
+struct, site or place it holds, or an `--out` naming a directory it fits in.
 
 Each refusal's note gives a fix that works for the way the path names the source. A path that names
 it by name takes another name: a `.lock` path for a `--lock`, and for an artifact an `--out` naming
@@ -1561,7 +1572,10 @@ under one, is refused with exit 1 before any directory is made. A compile makes 
 so a lock whose directory does not exist once `--out` is made, or is a file, refuses the compile
 with exit 1 before any file is written. Where that directory is a file or lies under one, the note
 says to give `--lock` a path in a directory; otherwise it says to create the directory, or to give
-`--lock` a path in one that exists.
+`--lock` a path in one that exists. A lock path that is a directory, ends in a separator or names no
+file is refused the same way. The note gives a `.lock` path inside the directory, or the path
+without its separator when that ends in `.lock`, and for a directory at `<source>.lock` it says to
+move it aside.
 
 `resolved_ir_hash` is the core of reproducibility: it fixes the IR after macro expansion, default
 filling, and address assignment. The `members` record of each member that built a cell or placed an
@@ -1580,30 +1594,36 @@ version `1`. A document declaring a higher version is refused rather than read a
 names still meant the same thing. Keys the schema does not declare are refused wherever they
 appear.
 
-Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes:
-a `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
-character outside printable ASCII (the space to `~`), or a hash whose hex digits are not lower case.
-Every version table spells its labels in printable ASCII, and the registry pack loader refuses a
-table with a label that does not. A lock is often received rather than written locally, and
-`cairn info` prints both versions inside one row of its report, where a line break would let the
-lock add a row of its own and a bidirectional control would reorder what the row shows. For the same
-reason, the note `cairn info` and the warning `cairn compile` print for a document the schema
-refuses quote the key or value they name with each control, format and whitespace character other
-than a space written as its escape, such as `\n` or `\u{202e}`. An identifier the lock records is
-refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in a source.
+Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes: a
+`cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` that is empty or
+holds a character outside printable ASCII (the space to `~`), a `path_material` that is not a block
+ID, or a hash whose hex digits are not lower case. Every version table spells its labels in
+printable ASCII, and the registry pack loader refuses a table with a label that does not. A lock is
+often received rather than written locally, and `cairn info` prints both versions inside one row of
+its report, where a line break would let the lock add a row of its own and a bidirectional control
+would reorder what the row shows. For the same reason, the note `cairn info` and the warning
+`cairn compile` print for a document the schema refuses quote the key or value they name with each
+control, format and whitespace character other than a space written as its escape, such as `\n` or
+`\u{202e}`. An identifier the lock records is refused when it holds a format character, as
+`E_INVALID_PLACE_ID` refuses one in a source, and a `def` or `theme` when it is not a name a source
+can spell: ASCII letters, digits and `_`, no digit first, and neither `true` nor `false`.
 `source_hash` is compared as text, so one spelled in upper case would read as a source that changed.
 
 When the reader refuses a document for one of its values, the refusal names that value by its path
-in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and
-column where the value starts. A value under one of YAML's own tags is read as the tag types it, so
+in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and column
+where the value starts. A value under one of YAML's own tags is read as the tag types it, so
 `!!int "5"` is a whole number and `!!str 5` is text, and a tag the value cannot carry, such as
-`!!bool 5`, is refused as YAML refuses it. Any other value of the wrong kind, one under a tag of the
-document's own such as `!foo 5` included, is refused saying what the field holds in the terms of
-this section: an edition is `java` or `bedrock`, a hash `sha256:` followed by 64 lower-case hex
-digits, a `cairn_version` a release, an `mc_version` printable ASCII, a `lock_schema_version` or
-`data_version` a whole number, and an `origin` or `dims` three whole numbers, each number with the
-range it is read in. A hash, which is read as text, is refused for the first thing it breaks: the
-prefix, the count of digits, or the first digit that is not lower-case hex.
+`!!bool 5`, is refused as YAML refuses it. An unquoted value is typed as YAML types it too, so
+`mc_version: 26.3` holds a number where text belongs; a compile quotes such text. Any other value of
+the wrong kind, one under a tag of the document's own such as `!foo 5` included, is refused saying
+what the field holds in the terms of this section: an edition is `java` or `bedrock`, a hash
+`sha256:` followed by 64 lower-case hex digits, a `cairn_version` a release, an `mc_version`
+printable ASCII, a `verified` `true` or `false`, a `lock_schema_version` or `data_version` a whole
+number, and an `origin` or `dims` three whole numbers, each number with the range it is read in. A
+mapping or a list under a tag of the document's own is refused as well. A tag written whole, as
+`!<foo>`, or through a `%TAG` prefix is the document's own unless it names one of YAML's. A hash,
+which is read as text, is refused for the first thing it breaks: the prefix, the count of digits, or
+the first digit that is not lower-case hex.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 
@@ -1618,8 +1638,8 @@ records and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 l
 1.20.5 alone, so `yard_water`'s 1.17 is not named. It reads this build rather than the list the lock
 recorded: that list carries no boundary to weigh, and may name members the source no longer builds.
 Across editions it names no member, since two editions' versions are not ordered against each
-other. A lock whose version the edition's table cannot place has every sensitive member named, since
-where it stood cannot be told.
+other. A lock whose version is neither a row of the edition's table nor a pre-release of one has
+every sensitive member named, since where it stood cannot be told.
 
 A lock whose `verified` is `false` names a target nothing verified, so
 `W_PREVIOUSLY_VERIFIED_TARGET` words it as [the `verified target` row](#the-verified-target-row)
@@ -1833,11 +1853,13 @@ at the outermost such line, taking anything indented under it along. So is a `lo
 line under a guarded line of that layer, which outside a guard would still reach redstone synthesis.
 No build and no other check reads a refused line or what goes with it, so it draws that finding
 alone. An edit that selects no member, and would select such a line or one indented under it were
-every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a
-note at the edit ([Components, Editing, and
-Multi-building §9.2](/spec/components-editing-sites/#92-editing-model)). A line of that layer in a
-`site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there holds nothing
-that builds.
+every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a note
+at the edit ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)). A `connect` end whose port id is on such a
+door or window, and on no member a build reads, is noted the same way in place of
+`E_UNRESOLVED_PORT` ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). A line of
+that layer in a `site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there
+holds nothing that builds.
 
 A pinned build keeps the lines under its own edition's guards and drops the other edition's, with
 the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)),

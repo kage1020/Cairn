@@ -178,7 +178,29 @@ fn a_lock_the_file_system_cannot_answer_for_is_refused_before_the_source_is_read
         &format!(
             "error: cannot tell whether lockfile `notes` would be written over `src/hut.crn`, \
              the source being compiled: `notes.tmp`: {error}\n  note: check that `notes.tmp` \
-             can be read, or give `--lock` a `.lock` path elsewhere\n"
+             can be read, or give `--lock` a `.lock` path elsewhere, or leave it out to write \
+             `src/hut.crn.lock`\n"
+        ),
+        &["src", "."],
+    );
+}
+
+#[test]
+fn a_lock_whose_name_is_too_long_is_refused_before_the_source_is_read() {
+    let dir = sources_in("src", &["hut.crn"]);
+    fs::write(dir.path().join("src").join("hut.crn"), "struct\n").expect("break the source");
+    let lock = format!("{}.lock", "b".repeat(300));
+    let error = fs::metadata(dir.path().join(&lock)).expect_err("the name is too long");
+
+    assert_compile_refused(
+        dir.path(),
+        "src/hut.crn",
+        &["--lock", &lock],
+        1,
+        &format!(
+            "error: lockfile `{lock}` cannot be written: the file system does not take `{lock}`: \
+             {error}\n  note: give `--lock` a `.lock` path it takes, such as a shorter one, or \
+             leave it out to write `src/hut.crn.lock`\n"
         ),
         &["src", "."],
     );
