@@ -14,13 +14,13 @@ use crate::bedrock_structure::{ReadByIdAlone, read_back};
 use crate::build::artifact::prepare_artifact;
 use crate::build::finding::{Found, render_findings};
 use crate::build::gate::parse_failure;
-use crate::build::lowering::{BuildRefusal, Lowered, lower_for_target};
+use crate::build::lowering::{BuildRefusal, Lowered, lower_at_stamp, lower_for_target};
 use crate::build::run_level::{
     RunLevelKind, RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
 };
 use crate::build::scopes::built_scopes;
-use crate::data_version::{ResolvedTarget, resolve_target};
-use crate::import::{DecodedStructure, stamps_of_a_file_written_at};
+use crate::data_version::ResolvedTarget;
+use crate::import::DecodedStructure;
 use crate::info::FailureDocument;
 
 /// The document `cairn diff-blocks --format json` prints for a lift it compares.
@@ -147,11 +147,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         }
     };
     let edition = structure.stamp.edition();
-    let lowered = lower_for_target(
-        &module,
-        edition,
-        resolve_target(edition, structure.stamp.mc_version()),
-    );
+    let lowered = lower_at_stamp(&module, structure.stamp.of_file(&structure.file_name));
     let findings: Vec<Found> = lowered
         .block_ir
         .diagnostics
@@ -241,16 +237,12 @@ fn stamp_refusal(refusal: &Diagnostic, structure: &DecodedStructure) -> RunLevel
         // `E_VERSION_CAP`'s last note is its fix.
         message.notes.pop();
         let lower = format!("lower this floor to {version} or below");
-        // A Bedrock file reads back stamped with any target that saves its block version.
-        let resave = valid.iter().find(|target| {
-            stamps_of_a_file_written_at(edition, target)
-                .iter()
-                .all(|stamped| valid.contains(stamped))
-        });
-        message.notes.push(RunLevelNote::Fix(match resave {
-            Some(target) => format!("{lower}, or save `{file}` at {edition} {target}"),
-            None => lower,
-        }));
+        message.notes.push(RunLevelNote::Fix(
+            match stamp.of_file(file).resave_at(valid) {
+                Some(target) => format!("{lower}, or save `{file}` at {edition} {target}"),
+                None => lower,
+            },
+        ));
     }
     message.notes.push(RunLevelNote::note(format!(
         "`cairn diff-blocks` builds the source at the stamp of `{file}`, {edition} {version}, so \

@@ -123,6 +123,16 @@ pub fn shown_text(text: &str) -> String {
     shown
 }
 
+/// [`shown_text`] of the start of `text`, with an ellipsis where it leaves the rest out.
+#[must_use]
+pub fn excerpt(text: &str) -> String {
+    const SHOWN: usize = 32;
+    match text.char_indices().nth(SHOWN) {
+        Some((end, _)) => format!("{}…", shown_text(&text[..end])),
+        None => shown_text(text),
+    }
+}
+
 /// The device names Windows reserves in every directory, whatever the case or extension.
 const WINDOWS_DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 

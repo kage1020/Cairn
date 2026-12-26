@@ -16,6 +16,7 @@ use cairn_lang_core::block_array::{
     AtCell, BlockArray, BlockArrayIr, BlockEntityData, BlockState, DyeColor, PaletteIndex,
     SignText, TargetRegistry,
 };
+use cairn_lang_core::ids::excerpt;
 use cairn_lang_core::resolve::DroppedIntent;
 pub use cairn_lang_nbt::Compound;
 use cairn_lang_nbt::tag::{List, Tag};
@@ -30,7 +31,7 @@ use crate::block_id::is_concrete_id;
 use crate::data_version::BedrockTarget;
 use crate::dims::{VolumeError, cell_span, dims_to_i32, fits_list_limit, list_volume, outside_fix};
 use crate::java_structure::java_entity_id;
-use crate::nbt_text::{compound_of, excerpt, first_unencodable, put_over};
+use crate::nbt_text::{compound_of, first_unencodable, put_over};
 use crate::registry::{BedrockForm, NoCanonicalSpelling, VersionStates, builtin_pack};
 use crate::unspelled::{derived_connections, spelled_line, unspelled_form_loss};
 

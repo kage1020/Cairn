@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use cairn_lang_formats::write_path::nearest_entry;
 
+use crate::report::path_span;
+
 /// Why a folder could not be made.
 #[derive(Debug)]
 pub(crate) enum FolderFailure {
@@ -30,8 +32,8 @@ impl FolderFailure {
 impl fmt::Display for FolderFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotADirectory(entry) => write!(f, "`{}` is not a directory", entry.display()),
-            Self::Unmade(folder, err) => write!(f, "creating `{}`: {err}", folder.display()),
+            Self::NotADirectory(entry) => write!(f, "{} is not a directory", path_span(entry)),
+            Self::Unmade(folder, err) => write!(f, "creating {}: {err}", path_span(folder)),
         }
     }
 }
@@ -87,8 +89,8 @@ pub(crate) fn remove_folders(made: &[PathBuf]) {
                     io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
                 ) => {}
             Err(err) => errln!(
-                "warning: `{}`, made for this run, was left behind: {err}",
-                folder.display(),
+                "warning: {}, made for this run, was left behind: {err}",
+                path_span(folder),
             ),
         }
     }

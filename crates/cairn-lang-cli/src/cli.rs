@@ -423,8 +423,8 @@ pub(crate) enum Command {
     },
     /// Install compiled Java structure files into a world, where `/place template` loads them.
     #[command(
-        long_about = "Install the Java structure files `cairn compile --edition java` wrote into \
-            the world folder `--world`, each where `/place template <namespace>:<name>` and a \
+        long_about = "Install `.nbt` structure files, which `cairn compile --edition java` writes \
+            by default, into the world folder `--world`, each where `/place template <namespace>:<name>` and a \
             structure block load it: `generated/<namespace>/structure/<name>.nbt`, or \
             `generated/<namespace>/structures/<name>.nbt` in a world saved before 26.1 Snapshot \
             6. The name is the file's name without `.nbt`, or `--name` for a single file, and may \
@@ -557,7 +557,7 @@ pub(crate) enum Command {
 /// `cairn install`'s arguments.
 #[derive(Args)]
 pub(crate) struct InstallArgs {
-    /// The Java structure files to install, as `cairn compile --edition java` wrote them.
+    /// The `.nbt` structure files to install, as `cairn compile --edition java` wrote them.
     #[arg(required = true)]
     pub(crate) structures: Vec<PathBuf>,
     /// The world folder, the one holding the world's `level.dat`.

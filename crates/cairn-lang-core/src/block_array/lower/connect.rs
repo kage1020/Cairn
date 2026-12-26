@@ -418,6 +418,7 @@ fn walkway_material(
                 connect.path.span.clone(),
                 &unknown,
                 IdSite::Semantic(TokenSite::WalkwayPath),
+                registry,
             ));
             None
         }
