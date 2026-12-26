@@ -299,12 +299,14 @@ fn an_entity_id_the_game_could_not_load_is_refused() {
     let refused = |id: &str| ConstraintsError::MalformedRow {
         table: "entity_aabb",
         id: id.to_owned(),
-        problem: "no entity has the id: a namespace and a path hold only lower-case letters, \
-                  digits, `_`, `-` and `.`, and a path `/` too"
+        problem: "no entity has the id: a namespace and a path are each one or more lower-case \
+                  letters, digits, `_`, `-` and `.`, and a path holds `/` too"
             .to_owned(),
     };
     for (written, id) in [
         ("", "minecraft:"),
+        (":", "minecraft:"),
+        ("mod:", "mod:"),
         ("Armor_Stand", "minecraft:Armor_Stand"),
         ("armor stand", "minecraft:armor stand"),
         ("Mod:golem", "Mod:golem"),
@@ -314,11 +316,20 @@ fn an_entity_id_the_game_could_not_load_is_refused() {
             format!(r#""entity_aabb": [{{"entities": ["{written}"], "width": 1, "height": 1}}]"#);
         assert_eq!(catalog(&tables).err(), Some(refused(id)), "{written}");
     }
-    let modded = catalog(
-        r#""entity_aabb": [{"entities": ["mod:golem/stone-2.0"], "width": 1, "height": 1}]"#,
-    )
-    .expect("an id of a namespace and a path loads");
-    assert!(modded.entity_box("mod:golem/stone-2.0").is_some());
+}
+
+#[test]
+fn an_entity_id_is_read_in_the_catalogs_namespace_unless_it_names_another() {
+    for (written, id) in [
+        ("armor_stand", "minecraft:armor_stand"),
+        (":armor_stand", "minecraft:armor_stand"),
+        ("mod:golem/stone-2.0", "mod:golem/stone-2.0"),
+    ] {
+        let tables =
+            format!(r#""entity_aabb": [{{"entities": ["{written}"], "width": 1, "height": 1}}]"#);
+        let index = catalog(&tables).expect("the id loads");
+        assert!(index.entity_box(id).is_some(), "{written}");
+    }
 }
 
 #[test]
@@ -353,17 +364,13 @@ fn an_entity_box_has_a_depth_when_and_only_when_the_entity_hangs() {
 #[test]
 fn a_namespace_no_id_is_in_is_refused() {
     for namespace in ["", "Minecraft", "mine craft", "a/b"] {
-        let text = format!(
-            r#"{{"schema_version": 1, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
-        );
-        let column = text.len();
         assert_eq!(
-            parsed(&text).err(),
-            Some(ConstraintsError::Parse {
-                message: format!(
-                    "invalid value: string \"{namespace}\", expected a namespace of lower-case \
-                     letters, digits, `_`, `-` and `.` at line 1 column {column}"
-                )
+            parsed(&format!(
+                r#"{{"schema_version": 1, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
+            ))
+            .err(),
+            Some(ConstraintsError::InvalidNamespace {
+                namespace: namespace.to_owned(),
             }),
         );
     }
@@ -570,19 +577,17 @@ fn a_boundary_or_box_that_is_wrong_is_refused() {
 }
 
 #[test]
-fn a_schema_newer_than_this_build_is_refused() {
-    let text =
-        r#"{"schema_version": 2, "name": "t", "description": "d", "namespace": "minecraft"}"#;
-    assert_eq!(
-        parse_constraints(
-            text,
-            builtin_pack(Edition::Java),
-            builtin_pack(Edition::Bedrock)
-        )
-        .err(),
-        Some(ConstraintsError::UnsupportedSchemaVersion {
-            got: 2,
-            supported: SUPPORTED_CONSTRAINTS_SCHEMA,
-        }),
-    );
+fn a_schema_newer_than_this_build_is_refused_whatever_its_namespace() {
+    for namespace in ["minecraft", ""] {
+        assert_eq!(
+            parsed(&format!(
+                r#"{{"schema_version": 2, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
+            ))
+            .err(),
+            Some(ConstraintsError::UnsupportedSchemaVersion {
+                got: 2,
+                supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            }),
+        );
+    }
 }

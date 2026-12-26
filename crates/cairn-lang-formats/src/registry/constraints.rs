@@ -10,8 +10,7 @@ use cairn_lang_core::block_array::{Constraint, Face, Faces, HANGING_ENTITIES, Su
 use cairn_lang_core::lock::HashHex;
 use cairn_lang_core::resolve::{FloorPlacement, VersionOrder};
 use indexmap::IndexMap;
-use serde::de::{Error as _, Unexpected};
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 
 use super::blocks::BlocksIndex;
 use crate::block_id::namespaced;
@@ -30,7 +29,6 @@ pub struct ConstraintsCatalog {
     /// What the catalog holds and where it comes from.
     pub description: String,
     /// The namespace of every id the catalog names without one.
-    #[serde(deserialize_with = "catalog_namespace")]
     pub namespace: String,
     /// The blocks whose meaning changes across a boundary version.
     #[serde(default)]
@@ -50,19 +48,6 @@ pub struct ConstraintsCatalog {
     /// Each entity's box.
     #[serde(default)]
     pub entity_aabb: Vec<EntityAabbRow>,
-}
-
-/// Reads a catalog's `namespace`, refusing one no id the game loads is in.
-fn catalog_namespace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let namespace = String::deserialize(deserializer)?;
-    if is_location_part(&namespace, false) {
-        Ok(namespace)
-    } else {
-        Err(D::Error::invalid_value(
-            Unexpected::Str(&namespace),
-            &"a namespace of lower-case letters, digits, `_`, `-` and `.`",
-        ))
-    }
 }
 
 /// Whether `part` is a resource location's namespace, or, with `path`, what follows its `:`.
@@ -211,6 +196,15 @@ pub enum ConstraintsError {
         got: u32,
         /// The highest version this build reads.
         supported: u32,
+    },
+    /// The catalog's `namespace` is one no id the game loads is in.
+    #[error(
+        "constraint catalog `namespace` is {namespace:?}; a namespace is one or more lower-case \
+         letters, digits, `_`, `-` and `.`, such as `minecraft`"
+    )]
+    InvalidNamespace {
+        /// The namespace, as written.
+        namespace: String,
     },
     /// A row names no block or entity, and so describes nothing.
     #[error("constraint catalog `{table}` row {index} names no {missing}")]
@@ -368,6 +362,11 @@ impl ConstraintIndex {
             return Err(ConstraintsError::UnsupportedSchemaVersion {
                 got: catalog.schema_version,
                 supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            });
+        }
+        if !is_location_part(&catalog.namespace, false) {
+            return Err(ConstraintsError::InvalidNamespace {
+                namespace: catalog.namespace,
             });
         }
         let check = Checker {
@@ -581,8 +580,8 @@ impl ConstraintIndex {
                     is_location_part(ns, false) && is_location_part(path, true)
                 }) {
                     Some(
-                        "no entity has the id: a namespace and a path hold only lower-case letters, \
-                         digits, `_`, `-` and `.`, and a path `/` too",
+                        "no entity has the id: a namespace and a path are each one or more \
+                         lower-case letters, digits, `_`, `-` and `.`, and a path holds `/` too",
                     )
                 } else if HANGING_ENTITIES.contains(&entity.as_str()) {
                     row.depth
