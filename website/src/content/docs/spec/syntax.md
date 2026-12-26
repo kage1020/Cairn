@@ -655,7 +655,9 @@ server shows the entry's own line on hover.
 
 - **`edit`.** Changes the members its target selects, wherever they are written. See [Components,
   Editing, and Multi-building §9.2](/spec/components-editing-sites/#92-editing-model).
-  - **`set`.** Opens the `key=value` pairs those members take, each a key their own lines accept.
+  - **`set`.** Opens the `key=value` pairs those members take, each a key a line of their keyword
+    takes or a `theme` selector of it matches on, apart from `id=`. See [Components, Editing, and
+    Multi-building §9.2](/spec/components-editing-sites/#92-editing-model).
 
 **Keys every member accepts.**
 
