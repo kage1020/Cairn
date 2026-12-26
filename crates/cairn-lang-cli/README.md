@@ -68,7 +68,7 @@ The command builds the source with the passes `cairn compile` runs, and the comp
 
 ## `cairn install`
 
-`cairn install` copies the Java structure files `cairn compile --edition java` wrote into a world folder, each where `/place template <namespace>:<name>` and a structure block load it: `generated/<namespace>/structure/<name>.nbt`, or `generated/<namespace>/structures/<name>.nbt` in a world saved before 26.1 Snapshot 6:
+`cairn install` copies `.nbt` structure files, which `cairn compile --edition java` writes by default, into a world folder, each where `/place template <namespace>:<name>` and a structure block load it: `generated/<namespace>/structure/<name>.nbt`, or `generated/<namespace>/structures/<name>.nbt` in a world saved before 26.1 Snapshot 6:
 
 ```sh
 cairn compile cottage.crn --edition java --target 1.21.4

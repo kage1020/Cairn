@@ -1997,24 +1997,27 @@ the install may not write; an entry they make but cannot remove again is refused
 fails once they pass, as on a full disk, is found by the write alone, and is `E_WORLD_UNWRITABLE` as
 well. A world folder with no `level.dat`, or one whose `level.dat` cannot be read, does not decode
 or records no `DataVersion`, is `E_WORLD_UNREADABLE`, and a file that is no Java structure is
-`E_STRUCTURE_UNREADABLE`. For a folder with no `level.dat`, the world the refusal offers, the first
-one inside the folder or the one beside it spelled nearly as it is, is written as a `--world`
-argument the shell reads back as that folder: bare when it holds only letters, digits and `/._-`
-(and `\` and `:` on Windows), and otherwise in single quotes, with each `'` written `'\''`, or on
-Windows in double quotes. A path that starts with `-`, which `cairn` would read as a flag, is
-written from the current folder, as `./-castle`, or `.\-castle` on Windows. PowerShell and `cmd`
-both read a Windows path back from double quotes unless it holds `$`, a backtick, `%` or a curly
-double quote, or ends in `\`, and no quoting they share keeps one that does. Such a path, and one
-that is not UTF-8 text, which a message cannot spell, is offered as the folder alone, not as an
-argument. A world is often received rather than made locally, so every message quotes the release
-its `level.dat` names and the paths in its folder as a finding quotes an id ([Lint](/spec/lint/)),
-and in a path writes `\` as `\\`, so that no folder's name reads as another's escape; on Windows,
-where `\` separates folders, only a path that holds an escape doubles it. A path that would change
-the line it is written in, by a control character, a line or paragraph separator (U+2028, U+2029) or
-a bidirectional control, is no argument either. Its escape names no folder, so the fix is to rename
-the folder. Every file is checked before any is written, and the run reports each refusal it finds.
-The files are written together, so a run that refuses one installs none, and `--dry-run` checks the
-same, exits as the run would on what the checks find, and installs nothing.
+`E_STRUCTURE_UNREADABLE`, whose fix for a `.litematic` or `.schem` is to compile its source to the
+`.nbt` the game loads, at the newest target no newer than the world where there is one. For a folder
+with no `level.dat`, the world the refusal offers, the first one inside the folder or the one beside
+it spelled nearly as it is, is written as a `--world` argument the shell reads back as that folder:
+bare when it holds only letters, digits and `/._-` (and `\` and `:` on Windows), and otherwise in
+single quotes, with each `'` written `'\''`, or on Windows in double quotes. A path that starts with
+`-`, which `cairn` would read as a flag, is written from the current folder, as `./-castle`, or
+`.\-castle` on Windows. PowerShell and `cmd` both read a Windows path back from double quotes unless
+it holds `$`, a backtick, `%` or a curly double quote, or ends in `\`, and no quoting they share
+keeps one that does. Such a path, and one that is not UTF-8 text, which a message cannot spell, is
+offered as the folder alone, not as an argument. A world is often received rather than made locally,
+so every message quotes the release its `level.dat` names and the paths in its folder as a finding
+quotes an id ([Lint](/spec/lint/)), and in a path writes `\` as `\\`, so that no folder's name reads
+as another's escape; on Windows, where `\` separates folders, only a path that holds an escape
+doubles it. A path that would change the line it is written in, by a control character, a line or
+paragraph separator (U+2028, U+2029) or a bidirectional control, is no argument either. Its escape
+names no folder, so the fix is to rename the folder. A `--world` that names a `level.dat` is offered
+the folder it is in on the same terms. Every file is checked before any is written, and the run
+reports each refusal it finds. The files are written together, so a run that refuses one installs
+none, and `--dry-run` checks the same, exits as the run would on what the checks find, and installs
+nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures

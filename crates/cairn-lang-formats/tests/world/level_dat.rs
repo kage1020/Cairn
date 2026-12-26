@@ -106,7 +106,7 @@ fn a_level_dat_that_is_a_folder() {
     let world = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir(world.path().join(LEVEL_DAT)).expect("mkdir");
     let err = read_level_dat(world.path()).expect_err("refused");
-    assert!(matches!(err, LevelDatError::Io(_)), "{err:?}");
+    assert!(matches!(err, LevelDatError::Folder), "{err:?}");
 }
 
 #[test]
