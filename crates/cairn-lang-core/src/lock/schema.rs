@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::hash::HashHex;
 use crate::edition::Edition;
 use crate::ids::{IdError, PlaceId, PortId, SiteName, WalkwayEndpoint};
-use crate::yaml_value::Untagged;
+use crate::yaml_value::{from_untagged_str, mark_tags};
 pub use value::unrecordable_label_char;
 use value::{
     data_version, dims, flag, identifier, origin, release_version, schema_revision, text,
@@ -36,13 +36,8 @@ struct SchemaVersionProbe {
 
 /// The schema revision `body` declares, whatever else it contains.
 pub(super) fn declared_schema_version(body: &str) -> Result<u32, serde_norway::Error> {
-    let probe: SchemaVersionProbe = serde_norway::from_str(body)?;
+    let probe: SchemaVersionProbe = serde_norway::from_str(&mark_tags(body))?;
     Ok(probe.lock_schema_version)
-}
-
-/// Refuses a tag of the document's own on what `serde_norway` reads past one: a mapping or a list.
-pub(super) fn refuse_tags(body: &str) -> Result<(), serde_norway::Error> {
-    serde_norway::from_str::<Untagged>(body).map(|_| ())
 }
 
 /// What a lockfile valid but for an identifier the current rule refuses says about its build.
@@ -142,8 +137,7 @@ struct EndpointProbe {
 pub(super) fn refused_identifier(
     body: &str,
 ) -> Result<Option<RefusedIdentifierLock>, serde_norway::Error> {
-    let probe: LockfileProbe = serde_norway::from_str(body)?;
-    refuse_tags(body)?;
+    let probe: LockfileProbe = from_untagged_str(body)?;
     let placements = probe.placements.iter().flat_map(|p| {
         [
             SiteName::new(p.site.as_str()).err(),

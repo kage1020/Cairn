@@ -1,9 +1,61 @@
 //! Visitors for one YAML scalar, which read it as its tag types it and refuse a value under a tag
 //! of the document's own.
 
+use std::borrow::Cow;
 use std::fmt;
 
-use serde::de::{self, Deserialize, Deserializer, EnumAccess, MapAccess, SeqAccess, Unexpected};
+use serde::de::{
+    self, Deserialize, DeserializeOwned, Deserializer, EnumAccess, MapAccess, SeqAccess, Unexpected,
+};
+
+/// What every tag YAML defines, such as `!!str`, starts with once resolved.
+const YAML_NAMESPACE: &str = "tag:yaml.org,2002:";
+
+/// What [`mark_tags`] puts ahead of a tag, the first `!` to have it reported and the second to
+/// tell it from one written as `!foo`.
+const MARK: &str = "!!";
+
+/// `body` with [`MARK`] ahead of each tag of its own that it writes whole, as `!<foo>`, or through
+/// a `%TAG` prefix.
+pub(crate) fn mark_tags(body: &str) -> Cow<'_, str> {
+    // `serde_norway` reads past a tag that does not start with `!`.
+    let own = |at: &usize| {
+        let tag = &body[*at..];
+        !tag.starts_with('!') && !tag.starts_with(YAML_NAMESPACE)
+    };
+    let whole = body.match_indices("!<").map(|(at, tag)| at + tag.len());
+    let prefixes = body.match_indices("%TAG").filter_map(|(at, directive)| {
+        let blank = [' ', '\t'];
+        let handle = body[at + directive.len()..].trim_start_matches(blank);
+        let prefix = handle[handle.find(blank)?..].trim_start_matches(blank);
+        Some(body.len() - prefix.len())
+    });
+    let mut marked: Vec<usize> = whole.chain(prefixes).filter(own).collect();
+    if marked.is_empty() {
+        return Cow::Borrowed(body);
+    }
+    marked.sort_unstable();
+    let mut text = String::with_capacity(body.len() + marked.len() * MARK.len());
+    let mut from = 0;
+    for at in marked {
+        text.push_str(&body[from..at]);
+        text.push_str(MARK);
+        from = at;
+    }
+    text.push_str(&body[from..]);
+    Cow::Owned(text)
+}
+
+/// `body` as a `T`, with a tag of the document's own refused wherever it stands: as the field under
+/// it says what it takes, or else as [`Untagged`] does.
+pub(crate) fn from_untagged_str<T: DeserializeOwned>(body: &str) -> Result<T, serde_norway::Error> {
+    let marked = mark_tags(body);
+    if let Err(tagged) = serde_norway::from_str::<Untagged>(&marked) {
+        return Err(serde_norway::from_str::<T>(&marked).err().unwrap_or(tagged));
+    }
+    // The marks also stand in text that only looks like a tag.
+    serde_norway::from_str(body)
+}
 
 /// Refuses a value under a tag of the document's own, such as `!foo 1`, which `serde_norway` hands
 /// a visitor as an enum.
@@ -12,8 +64,13 @@ pub(crate) fn tagged<'de, A: EnumAccess<'de>, V>(
     expected: &dyn de::Expected,
 ) -> Result<V, A::Error> {
     let (tag, _) = data.variant::<String>()?;
+    // The library strips the first `!`, that of `MARK` included.
+    let written = match tag.strip_prefix('!') {
+        Some(whole) => format!("!<{whole}>"),
+        None => format!("!{tag}"),
+    };
     Err(de::Error::invalid_type(
-        Unexpected::Other(&format!("value tagged `!{tag}`")),
+        Unexpected::Other(&format!("value tagged `{written}`")),
         expected,
     ))
 }
@@ -116,7 +173,7 @@ impl<'de> de::Visitor<'de> for Flag {
 
 /// A document of any shape in which nothing, a mapping or a list included, is under a tag of the
 /// document's own.
-pub(crate) struct Untagged;
+struct Untagged;
 
 impl<'de> Deserialize<'de> for Untagged {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

@@ -1315,7 +1315,13 @@ const UNNUMBERED_FIELDS: [(&str, &str, &str); 20] = [
 fn a_scalar_under_a_tag_of_the_documents_own_is_refused_saying_what_its_field_holds() {
     let lock = body(&lock_for_source());
     for (field, before, held) in UNNUMBERED_FIELDS {
-        for (value, shown) in [("!foo true", "!foo"), ("!bedrock", "!bedrock")] {
+        for (value, shown) in [
+            ("!foo true", "!foo"),
+            ("!bedrock", "!bedrock"),
+            ("!<!foo> true", "!foo"),
+            ("!<foo> java", "!<foo>"),
+            ("!<foo> true", "!<foo>"),
+        ] {
             let (tagged, at) = with_value_after(&lock, before, value);
             assert_refused_at(
                 &tagged,
@@ -1390,27 +1396,87 @@ fn a_verified_that_is_no_boolean_is_refused() {
 #[test]
 fn a_mapping_or_list_under_a_tag_of_the_documents_own_is_refused() {
     let lock = body(&lock_for_source());
-    let refusal = "invalid type: value tagged `!foo`, expected a value under no tag of the \
-                   document's own";
-    for (field, before) in [
-        ("target", "\ntarget:"),
-        ("inputs", "\ninputs:"),
-        (
-            "member_version_sensitivity",
-            "\nmember_version_sensitivity:",
-        ),
-        ("placements", "\nplacements:"),
-        ("walkways", "\nwalkways:"),
-        ("walkways[0].from", "\n  from:"),
-        ("walkways[0].to", "\n  to:"),
-    ] {
-        let (tagged, (line, column)) = with_value_after(&lock, before, " !foo");
-        assert_refused_at(&tagged, field, (line, column + 1), refusal);
+    for tag in ["!foo", "!<foo>"] {
+        let refusal = format!(
+            "invalid type: value tagged `{tag}`, expected a value under no tag of the document's \
+             own"
+        );
+        for (field, before) in [
+            ("target", "\ntarget:"),
+            ("inputs", "\ninputs:"),
+            (
+                "member_version_sensitivity",
+                "\nmember_version_sensitivity:",
+            ),
+            ("placements", "\nplacements:"),
+            ("walkways", "\nwalkways:"),
+            ("walkways[0].from", "\n  from:"),
+            ("walkways[0].to", "\n  to:"),
+        ] {
+            let (tagged, (line, column)) = with_value_after(&lock, before, &format!(" {tag}"));
+            assert_refused_at(&tagged, field, (line, column + 1), &refusal);
+        }
+        let whole = format!("lockfile YAML: {refusal} at line 1 column 5");
+        assert_eq!(
+            LockReading::from_body(&format!("--- {tag}\n{lock}"), SOURCE),
+            invalid(&whole),
+        );
     }
-    let whole = format!("lockfile YAML: {refusal} at line 1 column 5");
+}
+
+#[test]
+fn a_tag_directive_does_not_hide_a_tag_of_the_documents_own() {
+    let lock = body(&lock_for_source());
+    for (directive, tag) in [
+        ("%TAG ! tag:example.com,2026:", "!foo"),
+        ("%TAG  !e!\ttag:example.com,2026:", "!e!foo"),
+        ("%TAG !! tag:example.com,2026:", "!!foo"),
+    ] {
+        for (field, before, value, held) in [
+            (
+                "target.edition",
+                "\n  edition: ",
+                " java",
+                "`java` or `bedrock`",
+            ),
+            (
+                "target",
+                "\ntarget: ",
+                "",
+                "a value under no tag of the document's own",
+            ),
+        ] {
+            let spaced = lock.replace("\ntarget:\n", "\ntarget: \n");
+            let (tagged, (line, column)) =
+                with_value_after(&spaced, before, &format!("{tag}{value}"));
+            assert_refused_at(
+                &format!("{directive}\n---\n{tagged}"),
+                field,
+                (line + 2, column),
+                &format!(
+                    "invalid type: value tagged `!<tag:example.com,2026:foo>`, expected {held}"
+                ),
+            );
+        }
+    }
+}
+
+#[test]
+fn yamls_own_tags_are_read_however_they_are_written_and_text_may_look_like_a_tag() {
+    let lock = body(&lock_for_source());
+    let reason = "a !<b> and a %TAG ! c: d";
+    let written = with_field(&lock, "  mc_version", "!<tag:yaml.org,2002:str> 26.3");
+    let written = with_field(&written, "  data_version", "!y!int '4189'");
+    let written = with_field(&written, "  reason", &format!("'{reason}'"));
+    let read = Lockfile::from_yaml(&format!("%TAG !y! tag:yaml.org,2002:\n---\n{written}"))
+        .expect("no tag is the document's own");
     assert_eq!(
-        LockReading::from_body(&format!("--- !foo\n{lock}"), SOURCE),
-        invalid(&whole),
+        (
+            read.target.mc_version.as_str(),
+            read.target.data_version,
+            read.member_version_sensitivity[0].reason.as_str(),
+        ),
+        ("26.3", 4189, reason),
     );
 }
 

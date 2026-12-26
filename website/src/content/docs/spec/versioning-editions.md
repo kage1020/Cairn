@@ -1604,9 +1604,10 @@ what the field holds in the terms of this section: an edition is `java` or `bedr
 `sha256:` followed by 64 lower-case hex digits, a `cairn_version` a release, an `mc_version`
 printable ASCII, a `verified` `true` or `false`, a `lock_schema_version` or `data_version` a whole
 number, and an `origin` or `dims` three whole numbers, each number with the range it is read in. A
-mapping or a list under a tag of the document's own is refused as well. A hash, which is read as
-text, is refused for the first thing it breaks: the prefix, the count of digits, or the first digit
-that is not lower-case hex.
+mapping or a list under a tag of the document's own is refused as well. A tag written whole, as
+`!<foo>`, or through a `%TAG` prefix is the document's own unless it names one of YAML's. A hash,
+which is read as text, is refused for the first thing it breaks: the prefix, the count of digits, or
+the first digit that is not lower-case hex.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 
