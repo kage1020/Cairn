@@ -407,6 +407,11 @@ fn compare_versions_is_a_total_order_on_input_the_grammar_refuses() {
                 compare_versions(b, a),
                 "not antisymmetric: {a:?} vs {b:?}",
             );
+            assert_eq!(
+                normalized_label(a) == normalized_label(b),
+                compare_versions(a, b).is_eq(),
+                "normalized apart from the order: {a:?} vs {b:?}",
+            );
             for &c in ALPHABET {
                 if compare_versions(a, b).is_le() && compare_versions(b, c).is_le() {
                     assert!(

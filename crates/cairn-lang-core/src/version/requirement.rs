@@ -305,6 +305,30 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
     compare_cores(a_core, b_core).then_with(|| compare_tags(a_tag, b_tag))
 }
 
+/// A spelling two labels share exactly when [`compare_versions`] finds them equal.
+#[must_use]
+pub(crate) fn normalized_label(label: &str) -> String {
+    let (core, tag) = split_prerelease(label);
+    let mut normalized = String::with_capacity(label.len() + 2);
+    let mut kept = 0;
+    for component in core.split('.') {
+        normalized.push_str(numeric_key(component).unwrap_or(component));
+        normalized.push('.');
+        if !is_zero(component) {
+            kept = normalized.len();
+        }
+    }
+    normalized.truncate(kept);
+    if let Some(tag) = tag {
+        normalized.push('-');
+        for run in tag_runs(tag) {
+            normalized.push_str(numeric_key(run).unwrap_or(run));
+            normalized.push('-');
+        }
+    }
+    normalized
+}
+
 /// Order two release cores component-wise.
 fn compare_cores(a: &str, b: &str) -> Ordering {
     let mut left = a.split('.');
