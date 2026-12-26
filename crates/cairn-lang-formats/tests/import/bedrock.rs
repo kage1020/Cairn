@@ -421,6 +421,7 @@ fn refused(root: &Compound) -> (String, Vec<(String, String)>) {
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
@@ -447,6 +448,71 @@ fn a_shared_block_version_no_target_declares_whole_is_stamped_with_the_one_decla
             "bedrock 1.26.60".to_owned(),
             vec![("E_UNKNOWN_ID".to_owned(), "minecraft:chain".to_owned())]
         )
+    );
+}
+
+/// The target `root`'s import is refused at, and whether the file counts as saved there.
+fn refused_as_saved(root: &Compound) -> (String, bool) {
+    let error = import_raw(
+        mcstructure_bytes(root).as_slice(),
+        ImportFormat::Mcstructure,
+        "mixed.mcstructure",
+    )
+    .expect_err("the stamped target refuses a block");
+    let ImportError::Transliterate(TransliterateError::Refused {
+        target,
+        saved_there,
+        ..
+    }) = error
+    else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    (target, saved_there)
+}
+
+#[test]
+fn a_file_counts_as_saved_at_its_stamp_only_when_its_whole_palette_was_first_saved_there() {
+    let wool_at = |versions: [Option<i32>; 2]| {
+        let mut root = mcstructure_root(
+            &spelled_array("mixed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+            "1.21.60",
+        );
+        let palette = block_palette(&mut root);
+        assert_eq!(palette.len(), 2, "air and the stone entry");
+        for (entry, version) in palette.iter_mut().zip(versions) {
+            let Tag::Compound(entry) = entry else {
+                panic!("a compound");
+            };
+            if entry.entries["name"] == Tag::String("minecraft:stone".to_owned()) {
+                entry.insert("name", Tag::String("minecraft:wool".to_owned()));
+            }
+            entry.entries.shift_remove("version");
+            if let Some(version) = version {
+                entry.insert("version", Tag::Int(version));
+            }
+        }
+        root
+    };
+    let shared = target("1.21.60").block_version;
+    assert_eq!(target("1.26.60").block_version, shared);
+    assert_eq!(
+        [
+            wool_at([Some(shared), Some(shared)]),
+            chain_and_slabs(&["lime", "black"], "top"),
+            wool_at([Some(shared), Some(17_959_425)]),
+            wool_at([Some(shared), None]),
+            wool_at([Some(18_160_000), Some(18_160_000)]),
+            wool_at([None, None]),
+        ]
+        .map(|root| refused_as_saved(&root)),
+        [
+            ("bedrock 1.21.60".to_owned(), true),
+            ("bedrock 1.26.60".to_owned(), false),
+            ("bedrock 1.21.60".to_owned(), false),
+            ("bedrock 1.21.60".to_owned(), false),
+            ("bedrock 1.21.40".to_owned(), false),
+            ("bedrock 1.26.60".to_owned(), false),
+        ]
     );
 }
 
@@ -579,6 +645,7 @@ fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
