@@ -5,8 +5,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use cairn_lang_core::lock::HashHex;
+use cairn_lang_core::suggest::code_span;
 
 use crate::file_identity::{NamedFile, Unidentified};
+use crate::shell::shell_argument;
 use crate::write_path::{
     NotAFile, OccupiedScratch, Reached, WritePath, nearest_entry, occupied_scratch,
 };
@@ -109,10 +111,15 @@ pub fn default_lock_is_writable(source: &Path) -> bool {
         && LockObstacle::at(&default_lock_path(source)).is_none()
 }
 
+/// The fix for a `--lock` that [`NotAFile`] says is no file's, as a note says it.
+#[must_use]
+pub fn lock_directory_fix(source: &Path, lock: &Path) -> String {
+    lock_path_fix(lock_path_for_directory(source, lock))
+}
+
 /// The `.lock` path to give for `source` in place of `lock`, which [`NotAFile`] says is no
 /// file's: one inside a directory, or the file a separator follows. `None` when neither is known.
-#[must_use]
-pub fn lock_path_for_directory(source: &Path, lock: &Path) -> Option<PathBuf> {
+fn lock_path_for_directory(source: &Path, lock: &Path) -> Option<PathBuf> {
     if lock.is_dir() {
         return default_lock_path(source)
             .file_name()
@@ -123,9 +130,23 @@ pub fn lock_path_for_directory(source: &Path, lock: &Path) -> Option<PathBuf> {
         .then(|| file.to_path_buf())
 }
 
-/// The `.lock` path to give in place of a `--lock` refused as [`LockPathRefusal::SourceName`].
+/// The fix for a `--lock` refused as [`LockPathRefusal::SourceName`], as a note says it.
 #[must_use]
-pub fn suggested_lock_path(lock: &Path) -> PathBuf {
+pub fn lock_name_fix(lock: &Path) -> String {
+    lock_path_fix(Some(suggested_lock_path(lock)))
+}
+
+/// The fix for a `--lock` to be replaced, naming the path `such` where a shell reads it back.
+fn lock_path_fix(such: Option<PathBuf>) -> String {
+    let fix = "give `--lock` a `.lock` path";
+    such.and_then(|path| shell_argument(&path)).map_or_else(
+        || fix.to_owned(),
+        |argument| format!("{fix}, such as {}", code_span(&argument)),
+    )
+}
+
+/// The `.lock` path to give in place of a `--lock` refused as [`LockPathRefusal::SourceName`].
+fn suggested_lock_path(lock: &Path) -> PathBuf {
     match lock.to_str() {
         Some(text) => default_lock_path(Path::new(text.trim_end_matches(['.', ' ']))),
         None => default_lock_path(lock),

@@ -9,13 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_formats::file_identity::{NamedFile, Reach, Unidentified};
 use cairn_lang_formats::import::{ImportFormat, import_raw};
 use cairn_lang_formats::lock_path::{default_lock_path, default_lock_refusal, shorter_lock_path};
+use cairn_lang_formats::shell::shell_argument;
 use cairn_lang_formats::write_path::{NotAFile, WritePath};
 
 use crate::folders::{make_folders, remove_folders};
-use crate::report::report_diagnostics;
+use crate::report::{path_span, report_diagnostics};
 use crate::staging::{Kind, StagedSet, blocked_scratch};
 use crate::structure_file::{file_name, open_structure, refuse_extension};
 
@@ -66,34 +68,47 @@ pub(crate) fn run_import(file: &Path, out: Option<&Path>) -> ExitCode {
     report_diagnostics(&out, source, &lines, &import.transliteration.warnings);
     let stamp = &import.decoded.stamp;
     let (edition, version) = (stamp.edition(), stamp.mc_version());
-    let compile = format!(
-        "cairn compile {} --edition {edition} --target {version}",
-        out.display(),
-    );
+    let target = format!("--edition {edition} --target {version}");
     errln!(
         "note: stamped {edition} {version}: {}; {}",
         stamp.reason(),
-        built_by(&compile, &out),
+        built_by(&out, &target),
     );
     outln!("wrote {}", out.display());
     ExitCode::SUCCESS
 }
 
-/// What builds the source at `out`: `compile`, with a `--lock` where the file system does not take
-/// a path `<out>.lock` is written through.
-fn built_by(compile: &str, out: &Path) -> String {
+/// What builds the source at `out` with the flags `target`, which a `--lock` joins where the file
+/// system does not take a path `<out>.lock` is written through.
+fn built_by(out: &Path, target: &str) -> String {
     let untaken = match default_lock_refusal(out) {
         Err(unidentified) if unidentified.is_untakable() => unidentified.path,
-        _ => return format!("`{compile}` builds it"),
+        _ => return format!("{} builds it", compile_command(out, target)),
     };
-    let builds = shorter_lock_path(out).map_or_else(
-        || format!("`{compile}` builds it once a `--lock` path is added"),
-        |lock| format!("`{compile} --lock {}` builds it", lock.display()),
-    );
+    let lock = shorter_lock_path(out).and_then(|lock| shell_argument(&lock));
+    let builds = match lock {
+        Some(lock) => {
+            let flags = format!("{target} --lock {lock}");
+            format!("{} builds it", compile_command(out, &flags))
+        }
+        None => format!(
+            "{} builds it once a `--lock` path is added",
+            compile_command(out, target),
+        ),
+    };
     format!(
-        "{builds}, since the file system does not take `{}`, which `{}` is written through",
-        untaken.display(),
-        default_lock_path(out).display(),
+        "{builds}, since the file system does not take {}, which {} is written through",
+        path_span(&untaken),
+        path_span(&default_lock_path(out)),
+    )
+}
+
+/// The `cairn compile` of `source` with `flags`, as a command to paste, or in words that leave the
+/// path out when no shell reads it back.
+fn compile_command(source: &Path, flags: &str) -> String {
+    shell_argument(source).map_or_else(
+        || format!("`cairn compile` with {}", code_span(flags)),
+        |argument| code_span(&format!("cairn compile {argument} {flags}")),
     )
 }
 
@@ -111,14 +126,14 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
         Err(unidentified) => return Err(report_unidentified(file, out, &unidentified)),
     };
     let shown = match flag {
-        Some(_) => format!("`--out {}`", out.display()),
-        None => format!("source `{}`", out.display()),
+        Some(_) => code_span(&format!("--out {}", out.display())),
+        None => format!("source {}", path_span(out)),
     };
     match reached.path {
         WritePath::Final => errln!("error: {shown} names the file being imported"),
         WritePath::Scratch(scratch) => errln!(
-            "error: {shown} would put its scratch file `{}` over the file being imported",
-            scratch.of(out).display(),
+            "error: {shown} would put its scratch file {} over the file being imported",
+            path_span(&scratch.of(out)),
         ),
     }
     let fix = match reached.by {
@@ -145,9 +160,11 @@ fn report_not_a_file(file: &Path, flag: Option<&Path>, out: &Path, why: NotAFile
     let fix = if flag.is_none() {
         format!("move `{shown}` aside, or give `--out` a `.crn` path elsewhere")
     } else {
-        let such = source_path_in_place_of(file, out, why).map_or_else(String::new, |path| {
-            format!(", such as `{}`", path.display())
-        });
+        let such = source_path_in_place_of(file, out, why)
+            .and_then(|path| shell_argument(&path))
+            .map_or_else(String::new, |argument| {
+                format!(", such as {}", code_span(&argument))
+            });
         format!("give `--out` a `.crn` path{such}")
     };
     errln!("  note: {fix}");
