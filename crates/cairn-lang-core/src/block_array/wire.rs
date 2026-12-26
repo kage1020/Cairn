@@ -37,25 +37,25 @@ impl Wire {
     }
 }
 
-/// How dust joins the block toward `side`, with a block in the way of a diagonal taken to cut it;
-/// `near` gives what stands a step `(dx, dy, dz)` from the dust, `None` where nothing does.
-pub fn wire_toward(near: impl Fn((i32, i32, i32)) -> Option<Joins>, side: Face) -> Wire {
+/// How dust joins the block toward `side`: `near` gives what stands a step `(dx, dy, dz)` from the
+/// dust, and `cuts` whether it cuts a diagonal passing through its cell.
+pub fn wire_toward(
+    near: impl Fn((i32, i32, i32)) -> Joins,
+    cuts: impl Fn((i32, i32, i32)) -> bool,
+    side: Face,
+) -> Wire {
     let (dx, dy, dz) = side.step();
-    let holds_dust = |step| near(step).is_some_and(|joins| joins.kind == Some(JoinKind::Dust));
+    let holds_dust = |step| near(step).kind == Some(JoinKind::Dust);
     let beside = near((dx, dy, dz));
-    let open_above = near(Face::Up.step()).is_none();
-    let sturdy = beside.unwrap_or_default().sturdy;
-    if open_above && sturdy.contains(Face::Up) && holds_dust((dx, dy + 1, dz)) {
-        return if sturdy.contains(side.opposite()) {
+    if beside.sturdy.contains(Face::Up) && holds_dust((dx, dy + 1, dz)) && !cuts(Face::Up.step()) {
+        return if beside.sturdy.contains(side.opposite()) {
             Wire::Up
         } else {
             Wire::Side
         };
     }
-    let joins_it = beside.is_some_and(|beside| {
-        beside.kind == Some(JoinKind::Dust) || beside.dust.contains(side.opposite())
-    });
-    if joins_it || (beside.is_none() && holds_dust((dx, dy - 1, dz))) {
+    let joins_it = beside.kind == Some(JoinKind::Dust) || beside.dust.contains(side.opposite());
+    if joins_it || (holds_dust((dx, dy - 1, dz)) && !cuts((dx, dy, dz))) {
         Wire::Side
     } else {
         Wire::None

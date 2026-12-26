@@ -2,6 +2,7 @@
 
 import type { HighlighterCore } from "@shikijs/core";
 import { type Mark, loadHighlighter, render } from "./highlight";
+import { INDENT, closeTable, enter } from "./indent";
 import type {
   Answers,
   BlockArray,
@@ -81,6 +82,8 @@ class Playground extends HTMLElement {
   private generation = 0;
   private urls: string[] = [];
   private leaveOnTab = false;
+  /** Whether an edit of the playground's own is being inserted, which fires `beforeinput` too. */
+  private editing = false;
   private restarted = false;
 
   connectedCallback(): void {
@@ -119,6 +122,7 @@ class Playground extends HTMLElement {
     this.input.addEventListener("input", () => this.edited());
     this.input.addEventListener("scroll", () => this.followScroll());
     this.input.addEventListener("keydown", (event) => this.keyDown(event));
+    this.input.addEventListener("beforeinput", (event) => this.beforeInput(event));
     this.example.addEventListener("change", () => {
       this.input.value = this.exampleSource(this.example.value);
       this.input.scrollTop = 0;
@@ -324,15 +328,27 @@ class Playground extends HTMLElement {
     this.leaveOnTab = false;
     if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !leave) {
       event.preventDefault();
-      insert(this.input, "  ");
+      insert(this.input, INDENT);
     } else if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.ctrlKey) {
-      // Cairn nests by indentation, so a new line starts where the one above it did.
-      const { value, selectionStart } = this.input;
-      const lineStart = value.lastIndexOf("\n", selectionStart - 1) + 1;
-      const indent = /^ */.exec(value.slice(lineStart, selectionStart))?.[0] ?? "";
       event.preventDefault();
-      insert(this.input, `\n${indent}`);
+      this.edit(enter);
     }
+  }
+
+  // Not read off the key press, since which keys type a `}` depends on the keyboard.
+  private beforeInput(event: InputEvent): void {
+    if (event.inputType !== "insertText" || event.data !== "}" || this.editing) return;
+    event.preventDefault();
+    this.edit(closeTable);
+  }
+
+  private edit(edit: typeof enter): void {
+    const { value, selectionStart, selectionEnd } = this.input;
+    const { start, end, text } = edit(value, selectionStart, selectionEnd);
+    this.input.setSelectionRange(start, end);
+    this.editing = true;
+    insert(this.input, text);
+    this.editing = false;
   }
 
   private listFindings(compiled: Compiled, source: string): void {

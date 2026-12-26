@@ -99,10 +99,13 @@ fn whitespace_ends_a_pattern() {
 
 #[test]
 fn an_input_pattern_is_as_wide_as_the_input_list() {
-    let text = refusal(&body("000->0", "sig.a"));
-    assert!(
-        text.contains("3 bits wide") && text.contains("1 input"),
-        "the message should name the width found and the width required: {text}",
+    assert_eq!(
+        refusal(&body("000->0", "sig.a")),
+        "truth-table input pattern `000` is 3 bits wide, but the table has 1 input"
+    );
+    assert_eq!(
+        refusal(&body("0 -> 0", "sig.a, sig.b, sig.c")),
+        "truth-table input pattern `0` is 1 bit wide, but the table has 3 inputs"
     );
 }
 

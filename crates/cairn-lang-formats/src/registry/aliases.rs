@@ -15,6 +15,7 @@ pub const SUPPORTED_ALIASES_SCHEMA: u32 = 1;
 
 /// The body of `aliases.json`.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AliasCatalog {
     /// The catalog's schema version.
     pub schema_version: u32,
@@ -26,6 +27,7 @@ pub struct AliasCatalog {
 
 /// One `groups` row of an [`AliasCatalog`].
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AliasGroup {
     /// Every spelling of the block, at least two.
     pub spellings: Vec<String>,

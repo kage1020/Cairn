@@ -115,6 +115,7 @@ fn raw_state(
                 written.span.clone(),
                 &unknown,
                 IdSite::Raw,
+                ctx.registry,
             ));
             None
         }

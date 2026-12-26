@@ -14,7 +14,7 @@ website/
 ├── Cargo.toml              # the cairn-lang-docs crate, which embeds the pages in `cairn`
 ├── rust/                   # its build script, library and README
 ├── scripts/
-│   └── build-wasm.sh       # builds the playground's compiler module, within its size budget
+│   └── build-wasm.sh       # builds the playground's compiler module
 ├── worker/                 # the Cloudflare Worker that serves dist/, a workspace package
 │   ├── cloudflare.config.ts # its name, and the paths that skip its code
 │   ├── vite.config.ts      # takes dist/ as the static assets

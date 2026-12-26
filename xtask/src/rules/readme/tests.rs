@@ -50,6 +50,59 @@ fn shapes_a_row_cannot_name_are_refused() {
     }
 }
 
+/// The names and findings `table_names` reads from `text`'s `## Modules` section.
+fn modules(text: &str) -> (Vec<(usize, String)>, Vec<String>) {
+    let mut findings = Vec::new();
+    let names = table_names(Path::new("README.md"), text, "Modules", &mut findings);
+    let findings = findings.iter().map(|finding| finding.render(MODULES.name));
+    (names, findings.collect())
+}
+
+#[test]
+fn a_row_that_names_no_module_is_reported_and_the_others_still_read() {
+    let table = "## Modules\n\n| Module | Role |\n|---|---|\n";
+    let bare = |line: usize| {
+        format!(
+            "README.md:{line}: readme-modules: a table row's first cell writes `legacy_lexer` \
+             outside a code span; write each name as a code span, separate them with `,`, `、` or \
+             `/`, and move other text to a later cell"
+        )
+    };
+    assert_eq!(
+        modules(&format!(
+            "{table}| `a` | One. |\n| legacy_lexer | Old. |\n| `b` | Two. |\n"
+        )),
+        (
+            vec![(5, "a".to_owned()), (7, "b".to_owned())],
+            vec![bare(6)]
+        )
+    );
+    assert_eq!(
+        modules(&format!("{table}| legacy_lexer | Old. |\n")),
+        (vec![], vec![bare(5)])
+    );
+}
+
+#[test]
+fn a_section_without_a_body_row_is_reported() {
+    for text in [
+        "## Modules\n\nProse.\n",
+        "## Modules\n\n| Module | Role |\n|---|---|\n",
+    ] {
+        assert_eq!(
+            modules(text),
+            (
+                vec![],
+                vec![
+                    "README.md: readme-modules: `## Modules` has no table with a body row; give \
+                     each entry a row that names it in a code span in the first cell"
+                        .to_owned()
+                ]
+            )
+        );
+    }
+}
+
 #[test]
 fn clap_help_lists_its_subcommands() {
     let help = "Usage: cairn <COMMAND>\n\nCommands:\n  parse  Lex and parse\n  check  Run checks\n  help   Print this message\n\nOptions:\n  -h, --help\n";

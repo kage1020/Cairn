@@ -26,6 +26,7 @@ pub mod portability;
 mod read_stream;
 pub mod registry;
 pub mod schem;
+pub mod shell;
 mod site_frame;
 pub mod target;
 mod unspelled;

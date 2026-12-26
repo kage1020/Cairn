@@ -84,7 +84,7 @@ pub enum DiagnosticCode {
     TypeMismatchLabel,
     /// `size=` whose value is not a `WxH` literal.
     TypeMismatchSize,
-    /// A member whose only route to a block is `mat_slot=` was written without one.
+    /// A member whose only route to what it builds is `mat_slot=` was written without one.
     MissingMaterial,
     /// `mat_slot=NAME` references a slot the applied theme does not declare.
     UnresolvedSlot,
