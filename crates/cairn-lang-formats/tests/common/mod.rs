@@ -153,6 +153,26 @@ pub fn compile_source(
     Err(codes)
 }
 
+/// The struct `name` of `source`, lowered for `edition` at `mc_version` with one finding, the
+/// `E_INVALID_MEMBER` of a string longer than NBT holds, which leaves the string in the array.
+///
+/// # Panics
+///
+/// When it lowers with any other findings, or `source` has no struct `name`.
+pub fn lowered_with_an_overlong_string(
+    source: &str,
+    name: &str,
+    edition: Edition,
+    mc_version: &str,
+) -> BlockArray {
+    let mut ir = lower_source(source, edition, Some(mc_version));
+    let codes: Vec<&str> = ir.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["E_INVALID_MEMBER"], "{edition:?} {mc_version}");
+    ir.structures
+        .swap_remove(&format!("struct::{name}"))
+        .expect("the struct is lowered")
+}
+
 /// [`lower_source`] over the shipped example `name`.
 pub fn lower_example(name: &str, edition: Edition, mc_version: Option<&str>) -> BlockArrayIr {
     lower_source(&example_source(name), edition, mc_version)

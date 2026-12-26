@@ -86,7 +86,8 @@ pub(crate) fn of_block(edition: Edition, state: &BlockState) -> Option<Giver> {
 
 /// Where dust at `cell` of `array` sends power at `edition`: to the block under it and into each
 /// side the game joins it toward, `registry` saying what the blocks around it are to that rule,
-/// though Java keeps a `dot` one a dot while nothing joins it.
+/// though Java keeps a `dot` one a dot while nothing joins it. Where `registry` does not settle
+/// what conducts, only into the sides it joins either way.
 pub(crate) fn of_dust(
     array: &BlockArray,
     cell: Cell,
@@ -94,29 +95,52 @@ pub(crate) fn of_dust(
     dot: bool,
     registry: Option<&dyn TargetRegistry>,
 ) -> Spread {
-    let near = |(dx, dy, dz): (i32, i32, i32)| {
+    let block = |(dx, dy, dz): (i32, i32, i32)| {
         let at = (
             cell.0.checked_add_signed(dx)?,
             cell.1.checked_add_signed(dy)?,
             cell.2.checked_add_signed(dz)?,
         );
-        let state = state_at(array, at)?;
-        Some(
-            registry
-                .and_then(|registry| registry.joins(state))
-                .unwrap_or_default(),
-        )
+        state_at(array, at).filter(|state| !state.is_air())
     };
-    let joined = Face::SIDES.map(|side| wire_toward(near, side));
-    let lone = joined.iter().all(|&wire| wire == Wire::None);
-    let wires = if dot && lone && edition == Edition::Java {
-        joined
-    } else {
-        spread_wires(joined)
+    let near = |step| {
+        block(step)
+            .and_then(|state| registry?.joins(state))
+            .unwrap_or_default()
     };
-    let points: Faces = (Face::SIDES.into_iter().zip(wires))
-        .filter(|&(_, wire)| wire != Wire::None)
-        .map(|(side, _)| side)
+    let conducts = |state| registry.and_then(|registry| registry.conducts(state));
+    let mut unsettled: Vec<&BlockState> = Vec::new();
+    for face in Face::SIDES.into_iter().chain([Face::Up]) {
+        if let Some(state) = block(face.step())
+            && conducts(state).is_none()
+            && !unsettled.contains(&state)
+        {
+            unsettled.push(state);
+        }
+    }
+    // `conducting` holds a bit per unsettled block, set when it is taken to conduct.
+    let points = |conducting: u32| {
+        let cuts = |step| {
+            block(step).is_some_and(|state| {
+                match unsettled.iter().position(|&other| other == state) {
+                    Some(at) => conducting & (1 << at) != 0,
+                    None => conducts(state) == Some(true),
+                }
+            })
+        };
+        let joined = Face::SIDES.map(|side| wire_toward(near, cuts, side));
+        let lone = joined.iter().all(|&wire| wire == Wire::None);
+        let wires = if dot && lone && edition == Edition::Java {
+            joined
+        } else {
+            spread_wires(joined)
+        };
+        wires.map(|wire| wire != Wire::None)
+    };
+    let readings: Vec<[bool; 4]> = (0..1 << unsettled.len()).map(points).collect();
+    let points: Faces = (Face::SIDES.into_iter().enumerate())
+        .filter(|&(side, _)| readings.iter().all(|points| points[side]))
+        .map(|(_, side)| side)
         .chain([Face::Down])
         .collect();
     Spread {

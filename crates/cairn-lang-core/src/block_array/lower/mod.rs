@@ -33,6 +33,7 @@ mod members;
 mod note_block;
 mod opening;
 mod overlap;
+mod overlong;
 mod paint;
 mod part;
 mod phase;
@@ -83,7 +84,7 @@ use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
 use overlap::report_placement_overlaps;
 use site_floor::PlacedBody;
-use strip::{sites_raising_errors, strip_findings};
+use strip::{sites_in_error, strip_findings};
 
 pub use without_target::{findings_under_guards, findings_without_target};
 
@@ -198,7 +199,7 @@ fn lower_with_placed_lines(
     );
     if let Some(registry) = registry {
         let raised = resolution.diagnostics.iter().chain(&diagnostics);
-        let in_error = sites_raising_errors(&intent.sites, raised);
+        let in_error = sites_in_error(&intent.sites, &resolution.scopes, raised);
         let strips = strip_findings(&walkways, &placed, &structures, &in_error, registry);
         diagnostics.extend(strips);
     }

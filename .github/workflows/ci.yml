@@ -124,8 +124,7 @@ jobs:
           shared-key: wasm
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
 
-      # Installs the wasm32 target and wasm-pack, and fails when the module outgrows the budget
-      # the script sets.
+      # Installs the wasm32 target and wasm-pack.
       - name: Build the module
         run: sh website/scripts/build-wasm.sh --install
 
