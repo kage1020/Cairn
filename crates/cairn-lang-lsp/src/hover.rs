@@ -11,10 +11,12 @@ use cairn_lang_core::intent::{ValueWithSpan, role_of};
 use cairn_lang_core::lines::position_at;
 use cairn_lang_core::resolve::{TokenKind, classify_token};
 use cairn_lang_core::{
-    BlockArray, BlockArrayIr, BlockState, Diagnostic, Edition, IntentModule, Member, MemberRole,
-    PaletteIndex, Severity, Span, check, lower, lower_to_block_array, parse, resolve,
+    BlockArray, BlockArrayIr, BlockState, Edition, IntentModule, Member, MemberRole, PaletteIndex,
+    Severity, Span, check, lower, lower_to_block_array, parse, resolve,
 };
 use cairn_lang_docs::Part;
+use cairn_lang_formats::build::circuits::synthesized;
+use cairn_lang_formats::build::finding::{Finding, Found};
 use cairn_lang_formats::builtin_pack;
 use cairn_lang_formats::registry::{BlocksIndex, MaterialsIndex};
 
@@ -369,21 +371,28 @@ struct Lowered {
 #[derive(Debug)]
 struct EditionLowering {
     edition: Edition,
-    /// The errors the checks and the lowering find, in source order.
-    errors: Vec<Diagnostic>,
+    /// The errors the checks and the lowering find, in source order, or when they find none those
+    /// synthesizing the `logic` lines and bindings does.
+    errors: Vec<Found>,
     built: BlockArrayIr,
 }
 
 impl Lowered {
     fn of(module: &Module) -> Self {
         let ir = lower(module);
+        // Synthesis takes no edition.
+        let synthesis = OnceCell::new();
         let editions = EDITIONS.map(|edition| {
             let resolution = resolve(&ir, Some(edition));
             let registry = builtin_pack(edition).view(None);
             let built = lower_to_block_array(&ir, &resolution, Some(&registry));
+            let mut errors = errors(module, &ir, edition, &built);
+            if errors.is_empty() {
+                errors.clone_from(synthesis.get_or_init(|| synthesis_errors(&ir)));
+            }
             EditionLowering {
                 edition,
-                errors: errors(module, &ir, edition, &built),
+                errors,
                 built,
             }
         });
@@ -455,32 +464,46 @@ fn errors(
     ir: &IntentModule,
     edition: Edition,
     built: &BlockArrayIr,
-) -> Vec<Diagnostic> {
-    let mut errors: Vec<Diagnostic> = check(module, ir, Some(edition))
-        .into_iter()
-        .chain(built.diagnostics.iter().cloned())
-        .filter(|diagnostic| diagnostic.severity() == Severity::Error)
+) -> Vec<Found> {
+    in_source_order(
+        check(module, ir, Some(edition))
+            .into_iter()
+            .chain(built.diagnostics.iter().cloned())
+            .map(Found::Core),
+    )
+}
+
+/// The errors synthesizing the `logic` lines and bindings of `ir` finds, in source order.
+fn synthesis_errors(ir: &IntentModule) -> Vec<Found> {
+    in_source_order(synthesized(ir, []).into_iter().map(Found::Circuit))
+}
+
+/// The errors among `found`, in source order.
+fn in_source_order(found: impl Iterator<Item = Found>) -> Vec<Found> {
+    let mut errors: Vec<Found> = found
+        .filter(|finding| finding.severity() == Severity::Error)
         .collect();
-    errors.sort_by_key(|error| (error.span.start, error.span.end));
+    errors.sort_by_key(|error| (error.span().start, error.span().end));
     errors
 }
 
 /// What `errors` make `cairn lower` refuse the document for: the codes of those on `line`, else
 /// the first one with its line, and how many more there are; `None` without an error.
-fn refusal(errors: &[Diagnostic], line: &Span, source: &str) -> Option<String> {
+fn refusal(errors: &[Found], line: &Span, source: &str) -> Option<String> {
     let first = errors.first()?;
-    let here: Vec<&Diagnostic> = errors
+    let here: Vec<&Found> = errors
         .iter()
-        .filter(|error| line.contains(&error.span.start))
+        .filter(|error| line.contains(&error.span().start))
         .collect();
     let (named, place) = if here.is_empty() {
-        (vec![first], format!("line {}", first.position(source).line))
+        let at = position_at(source, first.span().start);
+        (vec![first], format!("line {}", at.line))
     } else {
         (here, "this line".to_owned())
     };
     let mut codes: Vec<String> = Vec::new();
     for error in &named {
-        let code = format!("`{}`", error.code.as_str());
+        let code = format!("`{}`", error.code_str());
         if !codes.contains(&code) {
             codes.push(code);
         }
