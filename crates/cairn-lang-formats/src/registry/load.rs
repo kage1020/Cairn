@@ -748,36 +748,31 @@ impl<'a> PackView<'a> {
     /// states, or no version is pinned.
     #[must_use]
     pub fn respelling(&self, token: &BlockState) -> Option<Respelling> {
-        let (palette, through) = self.palette_entry(token)?;
+        let (written, through) = self.written(token)?;
         let through = through?;
-        if matches!(self.state_domain(&palette), StateDomain::Checked(outside) if !outside.is_empty())
-        {
-            return None;
-        }
-        let written = match self.states {
-            Some(map) => map.resolve(&palette).ok()?.id,
-            None => palette.id,
-        };
         (written != token.id).then_some(Respelling { written, through })
     }
 
-    /// The id the pinned version writes the canonical token `token` under, that of its block alone
-    /// where the version has no such state of it; `None` when the version refuses the block, or no
-    /// version is pinned.
+    /// The id the pinned version writes the canonical token `token` under; `None` when it refuses
+    /// the token's block or states, or no version is pinned.
     #[must_use]
     pub fn written_id(&self, token: &BlockState) -> Option<String> {
-        let (palette, _) = self.palette_entry(token)?;
-        let Some(map) = self.states else {
-            return Some(palette.id);
-        };
-        match map.resolve(&palette) {
-            Ok(form) => Some(form.id),
-            Err(StateRefusal::Unmapped { .. }) => None,
-            Err(StateRefusal::UnknownProperty { .. } | StateRefusal::UnknownValue { .. }) => map
-                .resolve(&BlockState::bare(palette.id))
-                .ok()
-                .map(|form| form.id),
+        self.written(token).map(|(id, _)| id)
+    }
+
+    /// [`Self::written_id`] with the table that maps the token there, `None` where it is the
+    /// token's own block under its own id.
+    fn written(&self, token: &BlockState) -> Option<(String, Option<SpellingTable>)> {
+        let (palette, through) = self.palette_entry(token)?;
+        let domain = self.token_state_domain(&palette);
+        if matches!(domain, StateDomain::Checked(outside) if !outside.is_empty()) {
+            return None;
         }
+        let id = match self.states {
+            Some(map) => map.resolve(&palette).ok()?.id,
+            None => palette.id,
+        };
+        Some((id, through))
     }
 
     /// The palette entry the pinned version holds for the canonical token `token`, with the table
@@ -796,7 +791,7 @@ impl<'a> PackView<'a> {
                 Some(SpellingTable::Aliases),
             )),
             Some(Respelled::Apart) => Some((state, Some(SpellingTable::StateMap))),
-            None if self.ids.is_some_and(|ids| contains(ids, &state.id)) => {
+            None if self.ids.is_none_or(|ids| contains(ids, &state.id)) => {
                 Some((state, through_meaning))
             }
             None => None,

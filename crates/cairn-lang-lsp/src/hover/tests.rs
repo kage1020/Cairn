@@ -853,6 +853,12 @@ fn a_canonical_token_shows_each_id_a_version_writes_it_under() {
             "`minecraft:cherry_wood`",
             "`minecraft:cherry_wood`, built only at 1.21.0, 1.21.60, 1.26.60",
         ),
+        // 1.21.4 has the block with `active=`, and later versions with the other state.
+        (
+            "creaking_heart[active=true]",
+            "`minecraft:creaking_heart[active=true]`, built only at 1.21.4",
+            "`minecraft:creaking_heart[active=true]`, which no bedrock version builds",
+        ),
     ] {
         let source = format!("theme t:\n  slot a -> @{token}\n");
         assert_eq!(

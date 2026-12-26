@@ -209,11 +209,16 @@ fn a_version_names_the_id_it_writes_each_token_it_builds_under() {
             BlockState::bare("minecraft:stonecutter"),
             Some("minecraft:stonecutter_block"),
         ),
-        // `rotation=99` is no state of the sign, which 1.21.0 writes all the same.
+        // Neither `rotation=99` nor `facing` is a state of the block the token names.
         (
             "1.21.0",
             state("minecraft:oak_sign", &[("rotation", "99")]),
-            Some("minecraft:standing_sign"),
+            None,
+        ),
+        (
+            "1.21.0",
+            state("minecraft:redstone_torch", &[("facing", "north")]),
+            None,
         ),
         ("1.21.40", BlockState::bare("minecraft:stonebrick"), None),
         // The version declares the id, and its state map has no form for the block.
