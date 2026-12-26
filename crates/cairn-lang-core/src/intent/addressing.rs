@@ -77,7 +77,7 @@ pub(super) fn assign_addresses(
         }
         let segment = AddressSegment::new(group.0.clone(), group.1.clone(), index);
         members[i].address = Some(match parent {
-            Some(parent) => parent.child(segment),
+            Some(parent) => parent.clone().child(segment),
             None => MemberAddress::new(segment),
         });
         previous = Some(group);

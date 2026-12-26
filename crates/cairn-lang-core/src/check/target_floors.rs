@@ -36,6 +36,7 @@ pub fn weigh_target(
     {
         return Some(requires_unorderable(
             floor,
+            other_floors,
             edition,
             &order,
             tables.order_of,
@@ -161,9 +162,11 @@ fn version_cap(
     }
 }
 
-/// `E_REQUIRES_UNORDERABLE`: `floor` names no release `order` holds.
+/// `E_REQUIRES_UNORDERABLE`: `floor` names no release `order` holds, `other_floors` being the
+/// floors a build of the other edition is held to.
 fn requires_unorderable(
     floor: &VersionFloor,
+    other_floors: &[VersionFloor],
     edition: Edition,
     order: &VersionOrder,
     order_of: &dyn Fn(Edition) -> VersionOrder,
@@ -183,16 +186,19 @@ fn requires_unorderable(
                 .join(", "),
         ),
     });
-    // An edition scope is offered only where the other edition names the label; elsewhere the
-    // floor would go inert.
+    // An edition scope is offered only where a build of the other edition is held to the floor and
+    // that edition names the label; elsewhere the floor would go inert.
     let other = edition.other();
-    if floor.edition.is_none() && order_of(other).place(&floor.version).names_release() {
+    if other_floors.iter().any(|held| held.span == floor.span)
+        && order_of(other).place(&floor.version).names_release()
+    {
         notes.push(format!(
             "`{}` is a {other} release; if that is the numbering this floor is written in, say so",
             floor.version,
         ));
         notes.push(format!(
-            "fix: `@requires {other} version>={}`, or name a {edition} release",
+            "fix: `{} {other} version>={}`, or name a {edition} release",
+            floor.keyword().trim_matches('`'),
             floor.version,
         ));
     } else {

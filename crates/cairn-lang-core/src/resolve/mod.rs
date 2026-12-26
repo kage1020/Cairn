@@ -19,7 +19,7 @@ mod version_axes;
 
 pub use crate::version::{
     FloorPlacement, FloorVerdict, Requirement, RequirementError, VersionOrder, compare_versions,
-    parse_min_version, parse_requirement,
+    parse_min_version, parse_requirement, validate_version_label,
 };
 pub use binding::{
     MEMBER_FORMS, SelectorMatch, ThemeBinding, TokenKind, classify_token, form_word, member_form,

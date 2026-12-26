@@ -39,6 +39,7 @@ pub(super) fn compile(
     if !errors.is_empty() {
         return Err(TransliterateError::Refused {
             target: format!("{edition} {}", stamp.mc_version),
+            saved_there: stamp.saved_there,
             source: source.to_owned(),
             errors,
         });

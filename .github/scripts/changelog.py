@@ -40,8 +40,8 @@ FRAGMENT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*\.(?P<kind>[a-z]+)\.md$")
 # A language subtag, so `README.fixed.md` is a misnamed fragment rather than a README.
 README_NAME = re.compile(r"^README(\.[a-z]{2,3})?\.md$")
 BREAKING_TITLE = re.compile(r"^[a-z]+(\([^)]*\))?!:")
-# A `#123` after a word, as in `owner/repo#123`, is still a reference, and so is `GH-123`. Only `&`
-# is spared, for a numeric HTML entity such as `&#8217;`.
+# A `#n` after a word, as in `owner/repo#n`, is still a reference, and so is `GH-n`. Only `&` is
+# spared, for a numeric HTML entity such as `&#8217;`.
 ISSUE_NUMBER = re.compile(r"(?<!&)#\d+\b|\bGH-\d+\b")
 GITHUB_REFERENCE = re.compile(r"github\.com/[\w.-]+/[\w.-]+/(issues|pull)/\d+")
 CI_ONLY_SCOPE = re.compile(r"^- \*\(ci\)\*")
