@@ -8,7 +8,9 @@ use cairn_lang_core::lock::{
     LOCK_SCHEMA_VERSION, LockError, LockInputs, LockPlacement, LockTarget, LockWalkway, Lockfile,
     LockfileRead, MemberSensitivity, hash_resolved_ir, hash_source,
 };
-use cairn_lang_core::resolve::{FloorVerdict, SemanticSensitiveFinding};
+use cairn_lang_core::resolve::{
+    FloorPlacement, FloorVerdict, SemanticSensitiveFinding, compare_versions,
+};
 use cairn_lang_core::{CAIRN_VERSION, Edition};
 use cairn_lang_formats::data_version::ResolvedTarget;
 use cairn_lang_formats::registry::{builtin_constraints, builtin_pack};
@@ -98,7 +100,7 @@ fn report_target_change(
         mc_version: target.mc_version().to_owned(),
         data_version: target.version_int(),
     };
-    if *recorded == now {
+    if is_same_target(recorded, &now) {
         return;
     }
     let show_edition = recorded.edition != now.edition;
@@ -136,13 +138,21 @@ fn report_target_change(
     );
 }
 
+/// Whether two targets are one, their labels read as `spec/versioning-editions` "The target is a
+/// compile-time parameter" reads them: `1.21.0` is `1.21`.
+fn is_same_target(a: &LockTarget, b: &LockTarget) -> bool {
+    a.edition == b.edition
+        && a.data_version == b.data_version
+        && compare_versions(&a.mc_version, &b.mc_version).is_eq()
+}
+
 /// What `finding` says changes, and where: `item format at 1.20.5`.
 fn change(finding: &SemanticSensitiveFinding) -> String {
     format!("{} at {}", finding.reason, finding.boundary_version)
 }
 
 /// The findings of `sensitive`, all of `edition`, whose boundary `target` and `recorded` lie on
-/// different sides of; every one when `recorded` is no version of the edition's table, and none
+/// different sides of; every one when `recorded` names no release of the edition's table, and none
 /// when it is of the other edition.
 fn crossed<'s>(
     sensitive: &'s [SemanticSensitiveFinding],
@@ -154,7 +164,12 @@ fn crossed<'s>(
         return Vec::new();
     }
     let order = builtin_pack(edition).version_order();
-    let before = order.key_of(&recorded.mc_version);
+    let before = match order.place(&recorded.mc_version) {
+        FloorPlacement::At(key) => Some(key),
+        FloorPlacement::BelowEvery | FloorPlacement::AboveEvery | FloorPlacement::Unplaceable => {
+            None
+        }
+    };
     let after = order
         .key_of(target.mc_version())
         .expect("a resolved target is a row of its edition's version order");

@@ -214,6 +214,86 @@ fn a_retarget_on_one_side_of_every_boundary_names_no_member() {
 }
 
 #[test]
+fn a_lock_spelling_the_targets_version_another_way_records_no_other_target() {
+    for label in ["1.21.0", "1.021"] {
+        let relabelled = format!("  mc_version: '{label}'\n");
+        let second = recompile_store(
+            "1.21",
+            |written| with_line(written, "  mc_version: '1.21'\n", &relabelled),
+            "1.21",
+        );
+        assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+        assert_eq!(second.stderr, "", "{label}");
+    }
+}
+
+#[test]
+fn a_lock_recording_another_data_version_for_the_targets_version_is_named() {
+    let second = recompile_store(
+        "1.21",
+        |written| with_line(written, "  data_version: 3953\n", "  data_version: 3952\n"),
+        "1.21",
+    );
+    assert_eq!(
+        warning_lines(&second.stderr),
+        ["W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.21/DataVersion 3952, now 1.21/3953."],
+        "stderr: {}",
+        second.stderr,
+    );
+}
+
+#[test]
+fn two_versions_sharing_a_block_version_are_two_targets() {
+    let (second, _) = recompile(
+        STORE,
+        ("bedrock", "1.26.60"),
+        str::to_owned,
+        ("bedrock", "1.21.60"),
+    );
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [
+            "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.26.60/block version 18168865, now \
+             1.21.60/18168865."
+        ],
+        "stderr: {}",
+        second.stderr,
+    );
+}
+
+#[test]
+fn a_verified_pre_release_stands_where_its_release_does() {
+    for (release, recorded, then, warnings) in [
+        (
+            "1.21",
+            "  mc_version: '1.21'\n",
+            "1.21",
+            &[
+                "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.21-rc1/DataVersion 3953, now \
+               1.21/3953.",
+            ][..],
+        ),
+        (
+            "1.20.4",
+            "  mc_version: 1.20.4\n",
+            "1.21.4",
+            &[
+                "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.20.4-rc1/DataVersion 3700, now \
+                 1.21.4/4189.",
+                STORE_MOVES,
+            ][..],
+        ),
+    ] {
+        let second = recompile_store(
+            release,
+            |written| with_line(written, recorded, &format!("  mc_version: {release}-rc1\n")),
+            then,
+        );
+        assert_eq!(warning_lines(&second.stderr), warnings, "{release}");
+    }
+}
+
+#[test]
 fn a_verified_version_the_table_does_not_know_names_every_sensitive_member() {
     // Where the lock's version stood cannot be told, so every boundary may have been crossed.
     let second = recompile_store(

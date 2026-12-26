@@ -17,14 +17,15 @@ The backend holds a "version string ↔ DataVersion" table that orders the label
 label, not the integer the table keys it by, and every spelling of one version names the same row.
 Bedrock has no DataVersion, so its table keys each release by the release's own numbers, packed into
 one monotonic integer. The block-state version a Bedrock structure carries is not that key, since
-releases can share one, as `1.21.60` and `1.26.60` do.
-Two labels are the same version when they differ only in ways that carry no information: a missing
-trailing component is zero, a leading zero in a numeric component is padding rather than a digit,
-and inside a pre-release tag neither the `.` or `-` between its runs nor the point where its
-letters meet its digits marks anything. So `1.21`, `1.21.0` and `1.021` are one version (`1.21.0`
-is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`), and so are `1.21.4-rc1`, `1.21.4-rc-1` and
-`1.21.4-rc.1`, since Mojang has spelled a tag both ways. `@requires` and `@intended_targets` read a
-label by the same rule. The build and its lockfile name the version as the table spells it.
+releases can share one, as `1.21.60` and `1.26.60` do. Two labels are the same version when they
+differ only in ways that carry no information: a missing trailing component is zero, a leading zero
+in a numeric component is padding rather than a digit, and inside a pre-release tag neither the `.`
+or `-` between its runs nor the point where its letters meet its digits marks anything. So `1.21`,
+`1.21.0` and `1.021` are one version (`1.21.0` is Java's `1.21`, and `1.21` is Bedrock's `1.21.0`),
+and so are `1.21.4-rc1`, `1.21.4-rc-1` and `1.21.4-rc.1`, since Mojang has spelled a tag both ways.
+`@requires` and `@intended_targets` read a label by the same rule, and so does a compile comparing
+its target with the one the lock it replaces records. The build and its lockfile name the version as
+the table spells it.
 
 ## 10.2 Language contract: recompile, don't transcode
 
@@ -1630,8 +1631,8 @@ records and the target, each with the boundaries it crosses. 1.20.4 and 1.21.4 l
 1.20.5 alone, so `yard_water`'s 1.17 is not named. It reads this build rather than the list the lock
 recorded: that list carries no boundary to weigh, and may name members the source no longer builds.
 Across editions it names no member, since two editions' versions are not ordered against each
-other. A lock whose version the edition's table cannot place has every sensitive member named, since
-where it stood cannot be told.
+other. A lock whose version is neither a row of the edition's table nor a pre-release of one has
+every sensitive member named, since where it stood cannot be told.
 
 A lock whose `verified` is `false` names a target nothing verified, so
 `W_PREVIOUSLY_VERIFIED_TARGET` words it as [the `verified target` row](#the-verified-target-row)
