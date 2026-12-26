@@ -6,7 +6,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::edition::Edition;
-use crate::ids::shown_text;
+use crate::ids::{shown_char, shown_text};
 
 /// A version floor an `@requires` line declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,14 +100,25 @@ impl fmt::Display for RequirementError {
                     shown_text(version),
                 )
             }
-            Self::Component { version, component } => write!(
-                f,
-                "version `{}` has the component `{}`, which does not begin with a digit. A \
-                 version is dot-separated components of letters and digits, each beginning with \
-                 one, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`",
-                shown_text(version),
-                shown_text(component),
-            ),
+            Self::Component { version, component } => {
+                write!(
+                    f,
+                    "version `{}` has the component `{}`, which ",
+                    shown_text(version),
+                    shown_text(component),
+                )?;
+                match component.chars().find(|c| !c.is_ascii_alphanumeric()) {
+                    Some(c) if component.starts_with(|c: char| c.is_ascii_digit()) => {
+                        write!(f, "holds `{}`, not an ASCII letter or digit", shown_char(c))
+                    }
+                    _ => write!(f, "does not begin with a digit"),
+                }?;
+                write!(
+                    f,
+                    ". A version is dot-separated components of letters and digits, each beginning \
+                     with a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`",
+                )
+            }
             Self::ComponentTooLarge { version, component } => write!(
                 f,
                 "version `{}` has the component `{}`, which is larger than {}",

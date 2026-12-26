@@ -130,13 +130,14 @@ since they are independent fix sites.
 
 `E_INVALID_REQUIRES`: the accepted shape is an optional edition, `version`, `>=`, and a version
 label, with whitespace optional. The code covers a word before `version` that is not an edition, any
-other operator, a missing version, a component that does not begin with a digit or does not fit in a
-`u32`, a `-` with no readable pre-release tag after it, and text after the version. It does *not*
-cover a well-formed label the target edition has no `DataVersion` for; that is
-`E_REQUIRES_UNORDERABLE`, and it is not a syntax fact. Both spellings of the floor are checked, and
-by the same rule: the `@requires` header, and the member-level `requires` line a `def` or a `theme`
-may carry ([§10.4](/spec/versioning-editions/#a-part-may-declare-its-own-floor)). A part no build
-instantiates is checked too, because the mistake is in the line, not in whether anything reads it.
+other operator, a missing version, a component that does not begin with a digit, holds a character
+other than an ASCII letter or digit, or does not fit in a `u32`, a `-` with no readable pre-release
+tag after it, and text after the version. It does *not* cover a well-formed label the target edition
+has no `DataVersion` for; that is `E_REQUIRES_UNORDERABLE`, and it is not a syntax fact. Both
+spellings of the floor are checked, and by the same rule: the `@requires` header, and the
+member-level `requires` line a `def` or a `theme` may carry
+([§10.4](/spec/versioning-editions/#a-part-may-declare-its-own-floor)). A part no build instantiates
+is checked too, because the mistake is in the line, not in whether anything reads it.
 
 `W_INVALID_CAIRN_VERSION`: the accepted shape is `YYYY.M` or `YYYY.M.PATCH`: a four-digit year, a
 month `1 … 12`, and an optional patch, every component decimal digits. A leading zero on the month
