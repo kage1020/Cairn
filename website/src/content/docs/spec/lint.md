@@ -600,9 +600,13 @@ builds should not depend on it. Every site is held to it, one that places nothin
 site declared twice is reported once, beside its `E_DUPLICATE_ITEM`. The limit counts bytes, not
 characters, so a place id past ASCII reaches it sooner: `é` takes two.
 
-`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
-one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
-something for the name would build a site the source did not describe.
+`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when one
+fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting something
+for the name would build a site the source did not describe. A `site`'s `place` row that its id and
+its origin do not refuse has its `theme=` judged whatever its `use=` holds, a name no def has, a
+value of another type or nothing at all, so a row whose `use=` and `theme=` both name nothing gets
+both errors. `W_THEME_VARIANT_REBOUND` says what a build bound, so only a row whose `use=` names a
+def gets it.
 
 An `east_of=` / `north_of=` naming the id of a row further down its site is `E_UNRESOLVED_PLACE_REF`
 as well, since a row is placed only beside one above it. The id is spelled as that row writes it,
@@ -860,11 +864,12 @@ it, while a bridge between upper floors stands only on what the site builds belo
 `path=@gravel` laid over air falls. A cell beside a strip is the site's on every row, so a
 `path=@water` on the ground row spills into the air beside it. A strip is not judged when a
 placement of its site is not judged, or when lowering or the resolver raises an error on a row of
-its site, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`) or a `path=` whose block
-the target lacks (`E_UNKNOWN_ID`): a refused row may build or lay nothing, and the cells it would
-have filled read as air. Each check reports the strip as it reports a member, at its `connect` row,
-taking its blocks by lowest `z`, then lowest `x`, and writes a cell as a world cell, the frame the
-lockfile records a walkway's origin in.
+its site or refuses one, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`), a `path=`
+whose block the target lacks (`E_UNKNOWN_ID`), or a theme with no variant for the pin, which is
+reported once, on a row that can be another site's (`E_THEME_VARIANT_MISSING`): a refused row may
+build or lay nothing, and the cells it would have filled read as air. Each check reports the strip
+as it reports a member, at its `connect` row, taking its blocks by lowest `z`, then lowest `x`, and
+writes a cell as a world cell, the frame the lockfile records a walkway's origin in.
 
 ### Truth tables
 

@@ -102,24 +102,18 @@ pub(super) fn resolve_site_placements(
             .written("theme")
             .and_then(|written| Some((written.value.as_label_str()?, &written.span)));
 
-        // Already reported, by `incomplete_place_diag` or `check::type_mismatch`.
-        let Some((use_name, use_span)) = use_target else {
-            continue;
-        };
-        let Some(def) = use_def else {
+        // A missing or mistyped `use=` is `incomplete_place_diag`'s or `check::type_mismatch`'s to
+        // report.
+        if let (Some((use_name, use_span)), None) = (use_target, use_def) {
             ctx.diagnostics
                 .push(unknown_def_diag(use_span.clone(), use_name, &def_names));
-            continue;
-        };
+        }
 
         // No default: the module's single theme stands in only for struct and def scopes.
         let Some((theme_name, theme_span)) = theme_target else {
             continue;
         };
-        // Whether or not a variant binds, so the theme's rows are judged by what the def reads.
-        let logical = strip_edition_suffix(theme_name).0;
-        record_slot_readers(&def.members, defs, logical, true, ctx.readers);
-        let Some((bound_theme, softened)) = bind_place_theme(
+        let bound = bind_place_theme(
             theme_name,
             theme_span,
             edition,
@@ -127,20 +121,28 @@ pub(super) fn resolve_site_placements(
             &theme_names,
             ctx.reported_missing,
             ctx.diagnostics,
-        ) else {
+        );
+        let Some(def) = use_def else {
             continue;
         };
+        // Whether or not a variant binds, so the theme's rows are judged by what the def reads.
+        let logical = strip_edition_suffix(theme_name).0;
+        record_slot_readers(&def.members, defs, logical, true, ctx.readers);
+        let Some(bound) = bound else {
+            continue;
+        };
+        ctx.diagnostics.extend(bound.rebound);
 
         let resolution = resolve_struct_or_def(
             &def.members,
-            Some(bound_theme.as_str()),
-            softened.as_ref(),
+            Some(bound.name.as_str()),
+            bound.softened.as_ref(),
             ctx,
         );
         scopes
             .entry(place_scope_key(&site.name, place_id))
             .or_insert(resolution);
-        place_def.insert(place_id.to_owned(), use_name.to_owned());
+        place_def.insert(place_id.to_owned(), def.name.clone());
     }
 }
 
