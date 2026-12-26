@@ -181,6 +181,64 @@ fn a_meaning_token_a_version_declares_the_block_of_is_written_through_the_meanin
 }
 
 #[test]
+fn a_version_names_the_id_it_writes_each_token_it_builds_under() {
+    for (version, token, written) in [
+        (
+            "1.21.40",
+            BlockState::bare("minecraft:stone_bricks"),
+            Some("minecraft:stone_bricks"),
+        ),
+        (
+            "1.21.0",
+            BlockState::bare("minecraft:stone_bricks"),
+            Some("minecraft:stonebrick"),
+        ),
+        (
+            "1.21.0",
+            BlockState::bare("minecraft:dandelion"),
+            Some("minecraft:yellow_flower"),
+        ),
+        (
+            "1.21.0",
+            state("minecraft:cauldron", &[("fluid", "water")]),
+            Some("minecraft:cauldron"),
+        ),
+        // The version declares the id, and its state map writes the block under another.
+        (
+            "1.21.0",
+            BlockState::bare("minecraft:stonecutter"),
+            Some("minecraft:stonecutter_block"),
+        ),
+        // Neither `rotation=99` nor `facing` is a state of the block the token names.
+        (
+            "1.21.0",
+            state("minecraft:oak_sign", &[("rotation", "99")]),
+            None,
+        ),
+        (
+            "1.21.0",
+            state("minecraft:redstone_torch", &[("facing", "north")]),
+            None,
+        ),
+        ("1.21.40", BlockState::bare("minecraft:stonebrick"), None),
+        // The version declares the id, and its state map has no form for the block.
+        ("1.21.40", BlockState::bare("minecraft:cherry_wood"), None),
+    ] {
+        let view = builtin_pack(Edition::Bedrock).view(Some(version));
+        assert_eq!(
+            view.written_id(&token).as_deref(),
+            written,
+            "{token:?} at {version}"
+        );
+    }
+    let unpinned = builtin_pack(Edition::Bedrock).view(None);
+    assert_eq!(
+        unpinned.written_id(&BlockState::bare("minecraft:stone")),
+        None
+    );
+}
+
+#[test]
 fn a_token_some_version_writes_under_another_id_stands_as_respelled() {
     let bedrock = builtin_pack(Edition::Bedrock);
     for (id, standing) in [
