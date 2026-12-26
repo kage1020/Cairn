@@ -2388,6 +2388,50 @@ fn a_moved_default_a_later_target_does_not_take_is_not_written() {
 }
 
 #[test]
+fn a_moved_default_of_a_property_an_older_target_s_block_lacks_is_not_written() {
+    let pack = defaults_pack_of(
+        r#"{
+            "schema_version": 1,
+            "latest": "1.21.4",
+            "versions": [
+                { "mc_version": "1.20.4", "data_version": 3700 },
+                { "mc_version": "1.21", "data_version": 3953 },
+                { "mc_version": "1.21.4", "data_version": 4189 }
+            ]
+        }"#,
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.20.4", "blocks": {
+                "oak_slab": {},
+                "lever": { "powered": ["true", "false"] }
+            } },
+            "diffs": [
+                { "mc_version": "1.21", "inherits": "1.20.4",
+                  "changed": { "oak_slab": { "type": ["top", "bottom"] } } },
+                { "mc_version": "1.21.4", "inherits": "1.21" }
+            ]
+        }"#,
+        &connections(
+            r#"{ "mc_versions": ["1.20.4", "1.21", "1.21.4"], "ids": ["lever"],
+                 "defaults": { "powered": "false" } },
+               { "mc_versions": ["1.21"], "ids": ["oak_slab"], "defaults": { "type": "top" } },
+               { "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "bottom" } }"#,
+        ),
+        &[],
+    )
+    .expect("loads");
+    for version in [Some("1.20.4"), Some("1.21"), Some("1.21.4"), None] {
+        assert_eq!(
+            pack.view(version).moved_defaults(&slab(None)),
+            [],
+            "{version:?}",
+        );
+    }
+}
+
+#[test]
 fn a_defaults_table_for_each_targetable_version_and_no_other_is_required() {
     let err = defaults_pack(&connections(
         r#"{ "mc_versions": ["1.20.4", "9.9"], "ids": ["oak_slab"],

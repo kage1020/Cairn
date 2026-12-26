@@ -947,21 +947,33 @@ impl<'a> VersionStates<'a> {
         states
     }
 
-    /// The default state of the one canonical block [`Self::java_ids`] reads `id` with the states
-    /// `given` as, or `None` where it reads as none or as several.
+    /// The default state of the canonical block `id` with the states `given` is read as, that of
+    /// each where one family writes several; `None` where [`Self::resolve`] cannot fill in a state
+    /// they leave out.
     #[must_use]
     pub fn default_state(
         &self,
         id: &str,
         given: &IndexMap<String, String>,
     ) -> Option<&'a IndexMap<String, String>> {
-        let [java] = self.java_ids(id, given)[..] else {
-            return None;
-        };
-        let map: &'a VersionMap = self.map;
         let index: &'a StateMapIndex = self.index;
-        let &(_, family) = map.from.get(java)?.first()?;
-        Some(&index.families[family].defaults)
+        let family = if self.reads_as_own(id, given) {
+            let &(_, at) = self.map.from.get(id)?.first()?;
+            &index.families[at]
+        } else {
+            let forms = self.map.onto.get(id)?;
+            let mut fitting = forms
+                .iter()
+                .map(|(_, at)| &index.families[*at])
+                .filter(|family| family.takes(given));
+            let family = fitting.next()?;
+            if fitting.any(|other| other != family) {
+                return None;
+            }
+            family.filled(given)?;
+            family
+        };
+        Some(&family.defaults)
     }
 
     /// Each Java block [`Self::java_ids`] reads `id` with the states `given` as, as the canonical

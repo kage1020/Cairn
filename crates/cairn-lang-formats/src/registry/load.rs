@@ -324,33 +324,35 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
-        let by_target: Vec<(&str, &IndexMap<String, String>)> = self
+        // `None` for a target that declares the block and gives it no default, which takes none.
+        let by_target: Option<Vec<_>> = self
             .targetable
             .iter()
-            .filter_map(|version| Some((*version, self.defaults_at(version, state)?)))
-            .collect();
-        let Some((_, oldest)) = by_target.first() else {
-            return Vec::new();
-        };
-        let moves = |key: &str, value: &str| {
-            by_target
-                .iter()
-                .any(|(_, defaults)| defaults.get(key).is_none_or(|other| other != value))
-        };
-        let every_target_takes = |key: &str, value: &str| {
-            by_target.iter().all(|(version, _)| {
-                self.domain_at(version, &state.id, Reading::Entry)
-                    .and_then(|domain| domain.get(key).map(|held| held.iter().any(|v| v == value)))
-                    .unwrap_or(false)
+            .filter_map(|version| {
+                let domain = self.domain_at(version, &state.id, Reading::Entry);
+                let declared = domain.is_some()
+                    || self
+                        .blocks
+                        .ids_for(version)
+                        .is_some_and(|ids| contains(ids, &state.id));
+                declared.then(|| Some((self.defaults_at(version, state)?, domain?)))
             })
+            .collect();
+        let by_target = by_target.unwrap_or_default();
+        let Some((oldest, _)) = by_target.first() else {
+            return Vec::new();
         };
         oldest
             .iter()
             .filter(|(key, value)| {
                 key.as_str() != WATER_LAYER_STATE
                     && !state.properties.contains_key(*key)
-                    && moves(key, value)
-                    && every_target_takes(key, value)
+                    && by_target
+                        .iter()
+                        .any(|(defaults, _)| defaults.get(*key) != Some(*value))
+                    && by_target.iter().all(|(_, domain)| {
+                        domain.get(*key).is_some_and(|held| held.contains(value))
+                    })
             })
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect()

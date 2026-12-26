@@ -472,22 +472,23 @@ water id=stream from=1,1,1 flow=east level=4
 ## 6.4 Defaults that move between targets
 
 A block whose state leaves a property out is built at the target's default for it, and that default
-may differ between targets. Without `rotation`, a standing sign, a ceiling hanging sign and, on
-Java, a banner would face south up to Java 1.21.4 and Bedrock 1.21.60, and north at Java 26.3 and
-Bedrock 1.26.60. So that one source builds one block at every target, lowering writes such a
-property. Where a block's state leaves out a property whose default differs between two targets of
-the edition that declare the block, it takes the value the oldest of them gives, when every one of
-them takes that value. The three above are written `rotation=0`, the way a `sign` member's standing
-sign faces ([§6.1](#61-derive-by-default-promote-on-override)).
+may differ between targets. Without `rotation`, a standing sign, a ceiling hanging sign and a banner
+would face south up to Java 1.21.4 and Bedrock 1.21.60, and north at Java 26.3 and Bedrock 1.26.60.
+So that one source builds one block at every target, lowering writes such a property. Where a
+block's state leaves out a property whose default differs between two targets of the edition that
+declare the block, it takes the value the oldest of them gives, when every one of them takes that
+value. The three above are written `rotation=0`, the way a `sign` member's standing sign faces
+([§6.1](#61-derive-by-default-promote-on-override)).
 
 The answer is the same whichever target is pinned, and with none. It holds for a `connect` walkway's
 block too. A value the state writes is kept, and a raw member's block keeps its state as written, so
 one that leaves the property out follows the target's default. `waterlogged` is
 [§6.3](#63-waterlogged)'s to write.
 
-A default is Java's from the registry pack's `defaults`, and Bedrock's from the state map, read for
-the one block the ID names there ([Versioning and
-Editions](/spec/versioning-editions/#103-backend--data-tables)). A block that only one target
-declares has no default that differs and keeps the game's: `poplar_sign`, which only the newest
-targets declare, faces north. So does a Bedrock ID several blocks are written under, such as
-`standing_banner`, which is written with no state.
+A default is Java's from the registry pack's `defaults`, and Bedrock's from the state map
+([Versioning and Editions](/spec/versioning-editions/#103-backend--data-tables)): that of the block
+the ID names there, or of the blocks written under it where one family maps them all, as it does the
+banners of every colour under `standing_banner`. A target that declares the block and gives it no
+default, because its block takes no property or several families are written under its ID, takes no
+value either, so nothing is written. A block that only one target declares has no default that
+differs and keeps the game's: `poplar_sign`, which only the newest targets declare, faces north.
