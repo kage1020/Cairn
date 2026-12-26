@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::lock::LockReading;
 use cairn_lang_core::resolve::{BuildableTargets, InferredRange, VersionAxes};
 use cairn_lang_formats::info::{
@@ -197,7 +198,7 @@ fn print_axes_report(axes: &VersionAxes) {
     let intended_line = joined_or(
         "(none declared)",
         ", ",
-        axes.intended_targets.iter().cloned(),
+        axes.intended_targets.iter().map(|label| shown_text(label)),
     );
     outln!("intended targets:          {intended_line}");
 
@@ -211,7 +212,14 @@ fn print_axes_report(axes: &VersionAxes) {
                 axes.semantic_sensitive
                     .iter()
                     .filter(|f| f.edition == ep.edition)
-                    .map(|f| format!("{}({} @{})", f.member, f.reason, f.boundary_version)),
+                    .map(|f| {
+                        format!(
+                            "{}({} @{})",
+                            shown_text(&f.member),
+                            f.reason,
+                            f.boundary_version
+                        )
+                    }),
             );
             format!("{}: {members}", capitalise(ep.edition.as_str()))
         }),

@@ -151,7 +151,7 @@ fn unknown_def_diag(span: Span, use_name: &str, def_names: &[&str]) -> Diagnosti
     let primary = if library {
         format!("`use={use_name}` names no def of this file")
     } else {
-        format!("`use={use_name}` references an unknown def")
+        format!("`use={}` references an unknown def", shown_text(use_name))
     };
     let mut diagnostic = unresolved_ref_diag(
         DiagnosticCode::UnresolvedPlaceRef,
