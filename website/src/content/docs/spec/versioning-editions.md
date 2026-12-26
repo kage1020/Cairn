@@ -264,8 +264,9 @@ refuses a row naming a block, or a value of a state, that the version's block ta
 
 Both packs carry a `conductors` component: the states of each block that conduct redstone power,
 which decide where a circuit meets a component over the floor ([Redstone
-§14.5](/spec/redstone/#145-place-and-route)) and what passes power on to the cell above a piston
-([Redstone §14.6](/spec/redstone/#146-edition-differences)). Java's is extracted from the game: the
+§14.5](/spec/redstone/#145-place-and-route)), what passes power on to the cell above a piston
+([Redstone §14.6](/spec/redstone/#146-edition-differences)) and what cuts a redstone dust's diagonal
+([Blockstate Model §6.1](/spec/blockstate/#connections)). Java's is extracted from the game: the
 extraction boots each version's server jar and asks every block state whether it conducts, through
 the method the game's own redstone asks, and `extracted` names the jar and, for a release that
 obfuscates its names, the mappings Mojang publishes for it. Neither Bedrock's block palette nor
@@ -826,7 +827,8 @@ that does not name it either, the floor goes inert there and the constraint disa
 a label neither edition can place, such as the snapshot `24w14a`, and also one the other edition
 places only below or above every row. Those two placements are comparisons rather than releases:
 they say nothing about which numbering the author meant, and scoped there the floor is met by every
-target of that edition or by none.
+target of that edition or by none. A floor that no build of the other edition inherits, such as one
+on a `theme` that only this edition binds, gets no scope offered either: it would hold no build.
 
 ### A floor may name its edition
 
@@ -928,12 +930,16 @@ Bedrock writes the `@oak_sign` it paints as `standing_sign`, which the `respelle
 Java's. The `recommended test targets` row names no Java version, since none builds, and the oldest
 and newest Bedrock versions that do, since no Bedrock boundary lies between them.
 
-`intended targets` is the file's own `@intended_targets` line, verbatim, and the one row that is a
-declaration rather than an answer. It sits beside `buildable targets` because that is the row it can
-contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates the comparison for the half
-that is decidable, and the reader makes it for the rest. A file declaring none gets `(none
-declared)` rather than a missing row. `--format json` carries the row as `intended_targets`, the
-versions the line names, verbatim and in source order, or an empty list.
+`intended targets` is the versions the file's own `@intended_targets` line names, in source order,
+and the one row that is a declaration rather than an answer. It sits beside `buildable targets`
+because that is the row it can contradict. [§10.4](#the-hint-is-weighed-against-the-floor) automates
+the comparison for the half that is decidable, and the reader makes it for the rest. A file
+declaring none gets `(none declared)` rather than a missing row. `--format json` carries the row as
+`intended_targets`, the versions the line names, verbatim and in source order, or an empty list.
+
+A row that prints a string the source wrote, here a version and in the `semantic-sensitive` row a
+member's `id=`, escapes it as a finding does ([Lint §11.1](/spec/lint/#quoting-source-text)), and
+`--format json` carries it as written.
 
 The rows go to stdout, one line each; what each figure is made of goes to stderr as `note:` lines.
 A pipeline reading the rows sees the same rows in the same order every time `cairn info` runs to
@@ -1836,11 +1842,13 @@ at the outermost such line, taking anything indented under it along. So is a `lo
 line under a guarded line of that layer, which outside a guard would still reach redstone synthesis.
 No build and no other check reads a refused line or what goes with it, so it draws that finding
 alone. An edit that selects no member, and would select such a line or one indented under it were
-every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a
-note at the edit ([Components, Editing, and
-Multi-building §9.2](/spec/components-editing-sites/#92-editing-model)). A line of that layer in a
-`site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there holds nothing
-that builds.
+every guard's lines written outside it, is not `E_EDIT_UNMATCHED` either: the finding carries a note
+at the edit ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)). A `connect` end whose port id is on such a
+door or window, and on no member a build reads, is noted the same way in place of
+`E_UNRESOLVED_PORT` ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). A line of
+that layer in a `site` body is `E_MISPLACED_MEMBER`, with a guard around it or not, so a guard there
+holds nothing that builds.
 
 A pinned build keeps the lines under its own edition's guards and drops the other edition's, with
 the `trade` lines of each villager it drops ([Entities §8.1](/spec/entities/#standing-entities)),

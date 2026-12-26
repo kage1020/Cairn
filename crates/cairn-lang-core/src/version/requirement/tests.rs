@@ -103,6 +103,28 @@ fn parse_requirement_names_the_part_that_is_wrong() {
 }
 
 #[test]
+fn a_refused_component_is_told_which_rule_it_breaks() {
+    for (component, rule) in [
+        ("4+b1", "holds `+`, not an ASCII letter or digit"),
+        ("4_1", "holds `_`, not an ASCII letter or digit"),
+        ("4\u{e9}", "holds `\u{e9}`, not an ASCII letter or digit"),
+        ("x", "does not begin with a digit"),
+        ("+4", "does not begin with a digit"),
+    ] {
+        let version = format!("1.21.{component}");
+        let floor = format!("version>={version}");
+        assert_eq!(
+            parse_requirement(&floor).map_err(|e| e.to_string()),
+            Err(format!(
+                "version `{version}` has the component `{component}`, which {rule}. A version is \
+                 dot-separated components of letters and digits, each beginning with a digit, as in \
+                 `1.21.4`, `1.21.4-rc1`, or `24w14a`"
+            )),
+        );
+    }
+}
+
+#[test]
 fn the_label_shapes_the_spec_names_are_accepted() {
     for raw in [
         "version>=1.21.4-rc1",

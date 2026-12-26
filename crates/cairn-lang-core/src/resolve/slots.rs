@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 
 use crate::ast::{Value, ValueKind};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
+use crate::ids::shown_text;
 use crate::intent::{Member, MemberRole, ValueWithSpan, role_of};
 use crate::prose::{and_list, selector_text};
 use crate::suggest::{
@@ -70,6 +71,7 @@ pub(super) fn unresolved_slot_diag(
             (false, _) => format!("expected one of: {}", declared.join(", ")),
         },
     });
+    let slot = shown_text(slot);
     notes.push(DiagnosticNote {
         span: None,
         message: if declared.is_empty() {

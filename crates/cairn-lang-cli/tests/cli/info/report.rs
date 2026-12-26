@@ -617,6 +617,21 @@ fn the_semantic_row_names_each_editions_sensitive_members() {
 }
 
 #[test]
+fn the_semantic_row_names_a_member_by_its_id_escaped() {
+    let fixture = Fixture::new(
+        "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  floor mat_slot=wall\n  \
+         walls mat_slot=wall height=3\n  \
+         raw_block id=\"p\u{202e}t\" mat=minecraft:cauldron at=1,1,1\n",
+    );
+    assert_eq!(
+        info_rows(&fixture.source(), "java")
+            .lines()
+            .find(|line| line.starts_with("semantic-sensitive:")),
+        Some("semantic-sensitive:        Java: p\\u{202e}t(cauldron split @1.17)"),
+    );
+}
+
+#[test]
 fn the_recommended_row_names_the_buildable_ends_and_the_pair_across_each_boundary() {
     // A chest's item format changes at Java 1.20.5.
     let chest = "  raw_fill mat=minecraft:chest from=2,1,1 to=3,1,1\n";

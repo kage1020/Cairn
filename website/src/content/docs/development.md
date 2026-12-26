@@ -19,6 +19,7 @@ language spec rather than the compiler, start at the [Specification](/spec/) and
 | `rustfmt.toml` | Edition 2024, `max_width = 100`. |
 | `crates/` | The Rust workspace (below). |
 | `eval/` | The evaluation harness and its prompt set ([below](#the-evaluation-harness)). |
+| `xtask/` | `cargo xtask lint`: the rules that hold files to each other. |
 | `editors/vscode/` | VS Code extension. |
 | `examples/` | Worked `.crn` examples. |
 | `website/` | This site: Astro + Starlight, including the specification, and the `cairn-lang-docs` crate that embeds its pages. |
@@ -37,6 +38,7 @@ Each crate maps back to the spec chapter it implements:
 | [`cairn-lang-tree-sitter`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-tree-sitter/README.md) | Grammar for editor highlighting, also published to npm | lib |
 | [`cairn-lang-docs`](https://github.com/kage1020/Cairn/blob/main/website/rust/README.md) | This site's Markdown pages, embedded for `cairn docs` | lib |
 | `eval` | The harness the [Evaluation Framework](/spec/evaluation/) calls for, run as `cargo eval` | lib + bin, unpublished |
+| `xtask` | The repository's own lint rules, run as `cargo xtask lint` | bin, unpublished |
 
 ## Dependency rules
 

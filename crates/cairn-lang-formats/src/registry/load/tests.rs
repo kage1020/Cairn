@@ -1028,11 +1028,15 @@ fn a_version_label_a_floor_cannot_name_is_refused_naming_its_row() {
         ),
         (
             "27,1",
-            format!("has the component `27,1`, which holds more than letters and digits. {shape}"),
+            format!(
+                "has the component `27,1`, which holds `,`, not an ASCII letter or digit. {shape}"
+            ),
         ),
         (
             "1.22 ",
-            format!("has the component `22 `, which holds more than letters and digits. {shape}"),
+            format!(
+                "has the component `22 `, which holds ` `, not an ASCII letter or digit. {shape}"
+            ),
         ),
         (
             "1..22",

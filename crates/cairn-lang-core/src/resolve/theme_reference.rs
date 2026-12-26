@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::intent::{IntentModule, Member};
 
 use super::binding::ThemeBinding;
@@ -104,7 +105,7 @@ pub(super) fn bind_place_theme(
         ThemeReference::Unknown => {
             diagnostics.push(unresolved_ref_diag(
                 DiagnosticCode::UnresolvedThemeRef,
-                &format!("`theme={written}` is not a declared theme"),
+                &format!("`theme={}` is not a declared theme", shown_text(written)),
                 span.clone(),
                 written,
                 declared_names.iter().map(String::as_str),
