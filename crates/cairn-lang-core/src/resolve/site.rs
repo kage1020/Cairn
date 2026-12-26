@@ -10,7 +10,7 @@ use crate::edition::Edition;
 use crate::error::Span;
 use crate::furniture;
 use crate::ids::{FORBIDDEN_IDENT_PUNCTUATION, IdError, PlaceId, shown_char, shown_text};
-use crate::intent::{DefIr, Member, MemberRole, SiteIr};
+use crate::intent::{DefIr, IntentModule, Member, MemberRole, SiteIr};
 use crate::prose::{and_list, windows_device_name_note};
 
 use super::connect::{PlaceIds, resolve_connect_row};
@@ -22,13 +22,14 @@ use super::unresolved_ref::unresolved_ref_diag;
 
 pub(super) fn resolve_site_placements(
     site: &SiteIr,
-    defs: &[DefIr],
+    ir: &IntentModule,
     edition: Option<Edition>,
     scopes: &mut IndexMap<String, ScopeResolution>,
     used_defs: &mut HashSet<String>,
     connects: &mut Vec<ValidatedConnect>,
     ctx: &mut ResolveCtx<'_>,
 ) {
+    let defs = ir.defs.as_slice();
     // Filled in source order, so `east_of=` and `north_of=` can name only a prior place.
     let mut seen_place_ids: IndexMap<String, Span> = IndexMap::new();
     // Ids refused with `E_INVALID_PLACE_ID`, each with its first row.
@@ -45,7 +46,7 @@ pub(super) fn resolve_site_placements(
             resolve_connect_row(
                 member,
                 &site.name,
-                defs,
+                ir,
                 PlaceIds {
                     seen: &seen_place_ids,
                     refused: &refused_place_ids,
