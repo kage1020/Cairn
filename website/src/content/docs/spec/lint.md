@@ -1264,11 +1264,13 @@ Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)).
 `key` and `value` are the pair as the state carries it. `reason` is `unknown_property` when the
 block has no such property, and `valid` then lists the properties it has, or `value_outside` when it
 has the property but not the value, and `valid` lists the values the property takes; both are the
-pinned target's, in its table's order. `origin` is `literal` for a state literal, `argument` for a
-state a member's own `key=` wrote, such as a `note_block`'s `instrument=`, and `derived` for a state
-lowering wrote itself, which is a defect in Cairn or the pack rather than in the source.
-`suggestion` is the nearest of `valid` within the typo threshold, and `valid_at` lists the other
-versions of the edition whose tables take the pair, oldest first; each is absent when it is empty.
+pinned target's, in its table's order, except that a Bedrock property's values are in the order
+Java's table lists them, since the state map may split them over several blocks. `origin` is
+`literal` for a state literal, `argument` for a state a member's own `key=` wrote, such as a
+`note_block`'s `instrument=`, and `derived` for a state lowering wrote itself, which is a defect in
+Cairn or the pack rather than in the source. `suggestion` is the nearest of `valid` within the typo
+threshold, and `valid_at` lists the other versions of the edition whose tables take the pair, oldest
+first; each is absent when it is empty.
 
 `E_INCOMPATIBLE_MATERIAL` follows the same idea: `slot` is the `mat_slot=` name the member read and
 is absent when it carries no binding, and a dotted `token` (`roof.dark_wood`) means the pack's
