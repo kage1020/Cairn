@@ -1195,7 +1195,7 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 | `E_DUPLICATE_SELECTOR` | `{ "kind": "duplicate_selector", "rebound": ["frame"] }`. The binding keys this row takes over from an earlier one, without the trailing `=`. Never empty. |
 | `E_UNKNOWN_KEYWORD` | `{ "kind": "unknown_keyword", "keyword", "suggestion"? }`. The keyword as written, and the nearest one the line's body takes, the one the `did you mean` note names; absent when none is within the threshold. |
 | `E_UNKNOWN_ARGUMENT` | `{ "kind": "unknown_argument", "key", "suggestion"? }`. The key as written, without the trailing `=`, and the nearest key the line takes, the one the note names; absent when none is within the threshold. The span is the argument's value, so the key is the word before the value's `=`. |
-| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "mapped"?, "since"?, "until"?, "declared_by"? }`. See below. |
+| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "refused"?, "mapped"?, "since"?, "until"?, "declared_by"? }`. See below. |
 | `E_PARITY_UNSUPPORTED` | `{ "kind": "parity_unsupported", "id", "registry", "declared_by", "reason" }`. The block or entity ID, the target that cannot build it as `"<edition> <version>"`, the edition that has it (`java` or `bedrock`), and the pack's sentence for what it is and why the target's edition has none. |
 | `E_STATE_DOMAIN` | `{ "kind": "state_domain", "id", "key", "value", "registry", "reason", "valid", "origin", "suggestion"?, "valid_at"? }`. See below. |
 | `E_STATE_UNMAPPED` | `{ "kind": "state_unmapped", "id", "states", "registry" }`. The block ID, its `key=value` pairs comma-joined, and the target whose state map has no form for them, as `"<edition> <version>"`. |
@@ -1235,6 +1235,17 @@ left out, and the rendered note names the token instead: on Bedrock 1.21.0 `moss
 target split, and picking one of them is the author's choice. The rendered note prints the first few
 and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
+
+`refused` says what a state literal written after an `authored` ID would lose: each of the
+`aliases` and the `suggestion` that does not take every pair of the literal at the target
+([Versioning and
+Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)),
+as a state literal of the pairs it does not take. For `@stonebrick[stone_brick_type=mossy]` on
+Bedrock 1.21.60 it lists all four aliases, the first as
+`minecraft:stone_bricks[stone_brick_type=mossy]`. The pairs are read as they would be after the
+replacement: `@cauldren[fluid=water,level=3]` lists nothing, since `@cauldron[fluid=water,level=3]`
+means a `water_cauldron`, which takes `level`. A block the Bedrock state map has no states for takes
+no pair. It is absent when every one takes the whole literal.
 
 `mapped` is the Bedrock state map's word on the same question, with the block's states: each block
 the map pairs with the ID, as a state literal whose ID the target declares, such as
@@ -1287,15 +1298,18 @@ holds `2^130`.
 `primary` and the notes are prose for a person. An `authored` `E_UNKNOWN_ID` offers each of its
 `mapped`, which replaces the ID together with any state literal written after it, preferred only
 when it is the only one and its own literal holds every pair the written one does, or, with no
-`mapped`, each of its `aliases`, which replaces the ID alone, preferred only when it is the only
-one, then its `suggestion`, which is not preferred; a `catalog` or `builtin` one offers nothing,
-since the repair is in the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
+`mapped`, each of its `aliases`, preferred only when it is the only one, then its `suggestion`,
+which is not preferred. Either replaces the ID alone and keeps a literal it takes whole; where
+`refused` lists it, it replaces the literal too, leaving out the pairs listed there, names them in
+its title and is not preferred. A `catalog` or `builtin` one offers nothing, since the repair is in
+the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
 `suggestion`, not preferred. `E_VERSION_CAP` offers lowering `floor` to `target` on the floor's line
 and, alongside it, to a client that says it runs the `cairn.setTarget` command, pinning the first of
 `valid`. That command's arguments are the `edition` and the version, and the client pins the version
 only while it still pins that edition. A fix rewrites only the text its payload names, spelled as
 the line spells it, with or without the `minecraft:` namespace, so a finding whose span no longer
-holds that text, or holds the ID with only part of a state literal after it, offers none.
+holds that text, or a pair `refused` lists, or holds the ID with only part of a state literal after
+it, offers none.
 
 ## 11.3 Error vs warning
 

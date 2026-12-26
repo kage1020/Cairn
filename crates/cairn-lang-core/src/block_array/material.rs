@@ -3,6 +3,8 @@
 
 use std::num::NonZeroU32;
 
+use indexmap::IndexMap;
+
 use crate::Edition;
 use crate::ast::{Value, ValueKind};
 use crate::error::Span;
@@ -578,6 +580,9 @@ pub struct UnknownId {
     /// any [`Self::shared`] names, which stand for other blocks too; empty when
     /// [`Self::token_writes`] is set.
     pub aliases: Vec<String>,
+    /// Each block of [`Self::aliases`] and [`Self::suggestion`] that does not take every pair of
+    /// the literal the author wrote after the id, holding only the pairs it does not take.
+    pub refused: Vec<BlockState>,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
     pub mapped: Vec<BlockState>,
@@ -892,16 +897,32 @@ pub(crate) fn validated_spelling(
         }
         return Ok(stand_in(&state.id));
     };
-    if !ids.contains(&state.id)
-        && let Some(respelled) = registry.respelled(&state)
-    {
-        return Ok(respelled);
+    if let Some(written) = palette_spelling(&state, &ids, registry) {
+        return Ok(written);
     }
-    validated_id(state, Some(registry), origin)
+    let reading = match origin {
+        IdOrigin::Authored => IdReading::Token,
+        IdOrigin::Catalog { .. } | IdOrigin::Builtin { .. } => IdReading::Entry,
+    };
+    validated_id(state, Some(registry), origin, reading)
 }
 
-/// Refuse `state` when the pinned target does not declare its id; pass it when none is pinned,
-/// as a stand-in when no version the registry covers declares it.
+/// `state`, the block a token means, as the palette of the pinned target, which declares `ids`,
+/// holds it; `None` when the target neither declares its id nor writes it under another spelling.
+fn palette_spelling(
+    state: &BlockState,
+    ids: &BlockIdSet<'_>,
+    registry: &dyn TargetRegistry,
+) -> Option<BlockState> {
+    if ids.contains(&state.id) {
+        Some(state.clone())
+    } else {
+        registry.respelled(state)
+    }
+}
+
+/// Refuse `state`, whose id is read as `reading`, when the pinned target does not declare the id;
+/// pass it when none is pinned, as a stand-in when no version the registry covers declares it.
 ///
 /// # Errors
 ///
@@ -910,6 +931,7 @@ pub(crate) fn validated_id(
     state: BlockState,
     registry: Option<&dyn TargetRegistry>,
     origin: &IdOrigin,
+    reading: IdReading,
 ) -> Result<BlockState, Box<UnknownId>> {
     let Some(registry) = registry else {
         return Ok(state);
@@ -952,15 +974,28 @@ pub(crate) fn validated_id(
     if let Some(shared) = &shared {
         aliases.retain(|alias| !shared.blocks().contains(alias));
     }
+    let suggestion = (elsewhere.is_none()
+        && absent.is_none()
+        && mapped.is_empty()
+        && shared.is_none()
+        && !token_writes)
+        .then(|| nearest_namespaced_id(&state.id, ids.iter()))
+        .flatten();
+    let refused = if matches!(origin, IdOrigin::Authored) {
+        refused_pairs(
+            aliases.iter().chain(&suggestion),
+            &state.properties,
+            &ids,
+            registry,
+            reading,
+        )
+    } else {
+        Vec::new()
+    };
     Err(Box::new(UnknownId {
-        suggestion: (elsewhere.is_none()
-            && absent.is_none()
-            && mapped.is_empty()
-            && shared.is_none()
-            && !token_writes)
-            .then(|| nearest_namespaced_id(&state.id, ids.iter()))
-            .flatten(),
+        suggestion,
         aliases,
+        refused,
         mapped,
         shared,
         token_writes,
@@ -970,6 +1005,41 @@ pub(crate) fn validated_id(
         origin: origin.clone(),
         id: state.id,
     }))
+}
+
+/// Each of `blocks`, read as `reading`, with the pairs of `properties` it does not take at the
+/// target of `registry`, which declares `ids`, leaving out a block that takes them all.
+fn refused_pairs<'a>(
+    blocks: impl Iterator<Item = &'a String>,
+    properties: &IndexMap<String, String>,
+    ids: &BlockIdSet<'_>,
+    registry: &dyn TargetRegistry,
+    reading: IdReading,
+) -> Vec<BlockState> {
+    blocks
+        .filter_map(|id| {
+            let mut block = BlockState {
+                id: id.clone(),
+                properties: properties.clone(),
+            };
+            let read = match reading {
+                IdReading::Token => {
+                    let meant = registry.meant(&block).unwrap_or_else(|| block.clone());
+                    palette_spelling(&meant, ids, registry).unwrap_or(meant)
+                }
+                IdReading::Entry => block.clone(),
+            };
+            match reading.domain(&read, registry) {
+                StateDomain::Checked(outside) => block
+                    .properties
+                    .retain(|key, _| outside.iter().any(|fault| fault.key == *key)),
+                // The target has no form for the block with any pair.
+                StateDomain::AnsweredElsewhere => {}
+                StateDomain::Unpinned | StateDomain::Unrecorded => return None,
+            }
+            (!block.properties.is_empty()).then_some(block)
+        })
+        .collect()
 }
 
 /// The state a block id names as written, `minecraft:light[level=15]` with its literal's

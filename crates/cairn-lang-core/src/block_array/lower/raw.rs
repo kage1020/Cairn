@@ -8,7 +8,7 @@ use crate::intent::Member;
 
 use crate::block_array::args::diag_invalid_member;
 use crate::block_array::geometry::Declared;
-use crate::block_array::material::{IdOrigin, block_id_state, validated_id};
+use crate::block_array::material::{IdOrigin, IdReading, block_id_state, validated_id};
 use crate::block_array::{BlockEntityData, BlockState};
 use crate::resolve::{TokenKind, classify_token};
 
@@ -102,7 +102,12 @@ fn raw_state(
         ));
         return None;
     };
-    match validated_id(block_id_state(id), ctx.registry, &IdOrigin::Authored) {
+    match validated_id(
+        block_id_state(id),
+        ctx.registry,
+        &IdOrigin::Authored,
+        IdReading::Entry,
+    ) {
         Ok(state) => check_state_literal(written, &state, IdSite::Raw, ctx.registry, diagnostics)
             .then_some(state),
         Err(unknown) => {

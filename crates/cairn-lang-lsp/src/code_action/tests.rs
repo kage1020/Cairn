@@ -265,6 +265,126 @@ fn the_nearest_spelling_of_an_id_is_offered_but_not_preferred() {
 }
 
 #[test]
+fn a_pair_an_alias_does_not_take_is_dropped_from_the_literal_and_named_in_the_title() {
+    let written = "@stonebrick[stone_brick_type=mossy]";
+    let source = SIGN.replace("@standing_sign", written);
+    let replaced = |alias: &str| {
+        edit(
+            &format!(
+                "Replace `stonebrick[stone_brick_type=mossy]` with its alias `{alias}`, dropping \
+                 `stone_brick_type=mossy`"
+            ),
+            false,
+            SIGN.replace("@standing_sign", &format!("@{alias}")),
+        )
+    };
+    assert_eq!(
+        offered(&source, &bedrock("1.21.60"), false),
+        [
+            replaced("stone_bricks"),
+            replaced("chiseled_stone_bricks"),
+            replaced("cracked_stone_bricks"),
+            replaced("mossy_stone_bricks"),
+        ],
+    );
+}
+
+#[test]
+fn an_ids_only_alias_that_drops_a_pair_keeps_the_others_and_is_not_preferred() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x, lit=true] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:chain[axis=x, lit=true]` with its alias \
+             `minecraft:iron_chain[axis=x]`, dropping `lit=true`",
+            false,
+            source.replace(
+                "minecraft:chain[axis=x, lit=true]",
+                "minecraft:iron_chain[axis=x]"
+            ),
+        )],
+    );
+}
+
+#[test]
+fn a_pair_the_nearest_spelling_does_not_take_is_dropped_from_the_literal() {
+    let source = SIGN.replace("@standing_sign", "@oak_plank[axis=x]");
+    assert_eq!(
+        offered(&source, &java("1.21.4"), false),
+        [edit(
+            "Replace `oak_plank[axis=x]` with `oak_planks`, dropping `axis=x`",
+            false,
+            SIGN.replace("@standing_sign", "@oak_planks"),
+        )],
+    );
+}
+
+#[test]
+fn a_pair_of_the_block_a_meaning_picks_stays_in_the_literal() {
+    for (written, title, fixed) in [
+        (
+            "@cauldren[fluid=water,level=3]",
+            "Replace `cauldren` with `cauldron`",
+            "@cauldron[fluid=water,level=3]",
+        ),
+        (
+            "@cauldren[fluid=water,level=9]",
+            "Replace `cauldren[fluid=water,level=9]` with `cauldron[fluid=water]`, dropping \
+             `level=9`",
+            "@cauldron[fluid=water]",
+        ),
+        (
+            "@cauldren[level=3]",
+            "Replace `cauldren[level=3]` with `cauldron`, dropping `level=3`",
+            "@cauldron",
+        ),
+    ] {
+        let source = SIGN.replace("@standing_sign", written);
+        for pin in [java("1.20.4"), java("26.3"), bedrock("1.26.60")] {
+            assert_eq!(
+                offered(&source, &pin, false),
+                [edit(title, false, SIGN.replace("@standing_sign", fixed))],
+                "{written}",
+            );
+        }
+    }
+}
+
+#[test]
+fn an_only_alias_that_takes_no_state_drops_the_literal_and_is_not_preferred() {
+    let source = SIGN.replace("@standing_sign", "@colored_torch_blue[facing=east]");
+    assert_eq!(
+        offered(&source, &bedrock("1.21.0"), false),
+        [edit(
+            "Replace `colored_torch_blue[facing=east]` with its alias `colored_torch_bp`, \
+             dropping `facing=east`",
+            false,
+            SIGN.replace("@standing_sign", "@colored_torch_bp"),
+        )],
+    );
+}
+
+#[test]
+fn a_literal_that_no_longer_writes_a_refused_pair_is_offered_nothing() {
+    let written = "@stonebrick[stone_brick_type=mossy,axis=x]";
+    let source = SIGN.replace("@standing_sign", written);
+    let diagnostics = compute_diagnostics(&uri(), &source, &bedrock("1.21.60"));
+    assert_eq!(fixed(&source, &diagnostics, false).len(), 4);
+    for edited in [
+        "@stonebrick[stone_brick_type=mossx,axis=x]",
+        "@stonebrick[stone_brick_typx=mossy,axis=x]",
+        "@stonebrick[stone_brick_type=mossy,axis=z]",
+        "@stonebrick                               ",
+    ] {
+        assert_eq!(
+            fixed(&source.replace(written, edited), &diagnostics, false),
+            [],
+            "{edited}",
+        );
+    }
+}
+
+#[test]
 fn a_misspelled_keyword_is_offered_the_one_it_resembles() {
     let source = "struct s size=3x3\n  wals height=2\n";
     assert_eq!(
