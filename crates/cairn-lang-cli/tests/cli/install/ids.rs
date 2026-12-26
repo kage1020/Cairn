@@ -188,6 +188,14 @@ fn a_namespace_the_game_does_not_load_is_reported_once_beside_each_name() {
          namespace is empty\n  note: a structure id is `namespace:name`, neither part empty\n  \
          fix: --namespace minecraft\n"
     );
+    let run = saves.install(&[&structure, "--world", &world, "--namespace=-X"]);
+    assert_eq!(run.code, Some(1));
+    assert_eq!(
+        run.stderr,
+        "error[E_INVALID_STRUCTURE_ID]: `--namespace -X` names no namespace the game loads: the \
+         namespace `-X` holds `X`\n  note: a namespace holds only `a`-`z`, `0`-`9`, `_`, `-` and \
+         `.`\n  fix: --namespace=-x\n"
+    );
     assert!(!saves.path().join(&world).join("generated").exists());
 }
 

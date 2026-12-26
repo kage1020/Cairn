@@ -20,6 +20,7 @@ use cairn_lang_formats::write_path::scratch_paths;
 
 use crate::cli::InstallArgs;
 use crate::folders::{entry_in_the_way, make_folders, missing_folders, remove_folders};
+use crate::report::path_span;
 use crate::staging::{Kind, StagedSet};
 
 /// The exit code of a refused file or world.
@@ -683,11 +684,6 @@ fn report_worlds_near(world: &Path) {
         ),
     }
     errln!("  fix: name the folder that holds the world's `level.dat`");
-}
-
-/// `path` in a code span, quoted by [`code_span`].
-fn path_span(path: &Path) -> String {
-    code_span(&path.display().to_string())
 }
 
 fn report_structure_file(

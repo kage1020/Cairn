@@ -16,7 +16,7 @@ pub fn shell_argument(path: &Path) -> Option<String> {
 
 /// `text` as one shell word: bare when every character is one no shell reads, otherwise in POSIX
 /// single quotes, or on Windows in the double quotes PowerShell and `cmd` share; `None` on Windows
-/// when it holds a character either of those still reads inside them.
+/// when either of those does not read it back from them.
 fn shell_word(text: &str, windows: bool) -> Option<String> {
     let plain = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
     if !windows {
@@ -32,7 +32,9 @@ fn shell_word(text: &str, windows: bool) -> Option<String> {
     // Inside double quotes PowerShell expands `$` and escapes with a backtick, and ends them at a
     // curly double quote as at `"`; `cmd` expands `%`. Single quotes are no word to `cmd`.
     let read_inside = ['$', '`', '%', '"', '\u{201c}', '\u{201d}', '\u{201e}'];
-    (!text.contains(read_inside)).then(|| format!("\"{text}\""))
+    // From `cmd` and Windows PowerShell a program reads `\"` as a quote, and PowerShell 7 passes a
+    // doubled `\` on as two.
+    (!text.contains(read_inside) && !text.ends_with('\\')).then(|| format!("\"{text}\""))
 }
 
 #[cfg(test)]

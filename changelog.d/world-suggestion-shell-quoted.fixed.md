@@ -4,10 +4,11 @@
   was wrapped in double quotes, where a POSIX shell still expands or escapes them. On Windows, a
   path holding `$`, a backtick, `%` or a curly double quote, which PowerShell or `cmd` still reads
   inside double quotes, is offered as the folder alone rather than as an argument. One that starts
-  with `-`, which `cairn` took for a flag, is offered from the folder it is in, as `./-castle`.
-- *(cli, formats)* The commands `cairn info` and `cairn import` name in a note quote their path the
-  same way, so one with a space, a quote or a leading `-` runs as pasted. `cairn install` offers a
-  name that starts with `-` as `--name=-x`.
+  with `-`, which `cairn` took for a flag, is offered from the current folder, as `./-castle`.
+- *(cli, formats)* The command `cairn import` names in its closing note quotes the source's path the
+  same way, so one with a space, a quote or a leading `-` runs as pasted, and so do the `--lock` a
+  note of `cairn info` names and the `.lock` path offered for a `--lock` ending in `.crn`.
+  `cairn install` offers a name that starts with `-` as `--name=-x`.
 - *(cli, core)* A path or name an install refusal quotes no longer nests its quotes with the
   message's: one holding a backtick is quoted in double quotes, as a suggestion holding one already
   was, and a suggestion or path holding a double quote too is fenced by a longer run of backticks

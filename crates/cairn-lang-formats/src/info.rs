@@ -21,8 +21,8 @@ use crate::build::gate::{build_diagnostics, parse_failure};
 use crate::build::run_level::RunLevelMessage;
 use crate::file_identity::{Reach, Unidentified};
 use crate::lock_path::{
-    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_path_refusal,
-    suggested_lock_path,
+    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_name_fix,
+    lock_path_refusal,
 };
 use crate::registry::builtin_pack;
 use crate::shell::shell_argument;
@@ -295,7 +295,7 @@ fn verified_target_notes(
     let compile = match writer {
         LockWriter::Plain => Some("`cairn compile`".to_owned()),
         LockWriter::Flagged => Some(shell_argument(lock).map_or_else(
-            || "`cairn compile` with `--lock` naming it".to_owned(),
+            || "`cairn compile` with that lock path as `--lock`".to_owned(),
             |argument| code_span(&format!("cairn compile --lock {argument}")),
         )),
         LockWriter::DefaultRefused(_)
@@ -406,10 +406,7 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
         ),
         LockWriter::FlagRefused(LockPathRefusal::SourceName) => (
             "which ends in `.crn` as a source does".to_owned(),
-            format!(
-                "give `--lock` a `.lock` path, such as {}",
-                suggested_lock_path(lock).display(),
-            ),
+            lock_name_fix(lock),
         ),
     };
     let leave_out = match default_lock_refusal(file) {
@@ -420,7 +417,8 @@ fn refused_lock_note(file: &Path, lock: &Path, writer: &LockWriter) -> Option<St
         Ok(Some(_)) | Err(_) => String::new(),
     };
     Some(format!(
-        "note: `cairn compile` refuses `--lock {shown}`, {why}; {fix}{leave_out}"
+        "note: `cairn compile` refuses {}, {why}; {fix}{leave_out}",
+        code_span(&format!("--lock {shown}")),
     ))
 }
 

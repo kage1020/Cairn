@@ -7,10 +7,9 @@ fn a_word_no_shell_reads_is_given_bare() {
             assert_eq!(shell_word(text, windows).as_deref(), Some(text), "{text}");
         }
     }
-    assert_eq!(
-        shell_word(r"C:\saves\World", true).as_deref(),
-        Some(r"C:\saves\World"),
-    );
+    for text in [r"C:\saves\World", r"saves\"] {
+        assert_eq!(shell_word(text, true).as_deref(), Some(text), "{text}");
+    }
 }
 
 #[test]
@@ -46,7 +45,7 @@ fn a_word_powershell_and_cmd_both_read_back_is_double_quoted() {
 }
 
 #[test]
-fn a_word_powershell_or_cmd_reads_inside_double_quotes_is_offered_as_no_argument() {
+fn a_word_powershell_or_cmd_does_not_read_back_from_double_quotes_is_offered_as_no_argument() {
     for text in [
         r"saves\My $HOME World",
         r"saves\a `b",
@@ -54,13 +53,14 @@ fn a_word_powershell_or_cmd_reads_inside_double_quotes_is_offered_as_no_argument
         r"saves\50%",
         "saves\\\u{201c}a\u{201d}",
         "saves\\a\u{201e}b",
+        r"saves\New World\",
     ] {
         assert_eq!(shell_word(text, true), None, "{text}");
     }
 }
 
 #[test]
-fn a_path_cairn_would_read_as_a_flag_is_named_from_the_folder_it_is_in() {
+fn a_path_cairn_would_read_as_a_flag_is_named_from_the_current_folder() {
     let from_here = |rest: &str| format!(".{MAIN_SEPARATOR}{rest}");
     let quoted = |word: String| {
         if cfg!(windows) {
@@ -73,6 +73,7 @@ fn a_path_cairn_would_read_as_a_flag_is_named_from_the_folder_it_is_in() {
         ("-castle", from_here("-castle")),
         ("-", from_here("-")),
         ("-my castle", quoted(from_here("-my castle"))),
+        ("-saves/castle", from_here("-saves/castle")),
         ("saves/-castle", "saves/-castle".to_owned()),
     ] {
         assert_eq!(shell_argument(Path::new(path)), Some(argument), "{path}");

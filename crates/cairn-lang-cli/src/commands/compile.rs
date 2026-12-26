@@ -6,13 +6,14 @@ use std::process::ExitCode;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::BlockArrayIr;
 use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_formats::build::lowering::BuildRefusal;
 use cairn_lang_formats::build::run_level::floor_refusal_message;
 use cairn_lang_formats::data_version::{ResolvedTarget, resolve_target};
 use cairn_lang_formats::file_identity::Reach;
 use cairn_lang_formats::lock_path::{
-    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_path_refusal,
-    suggested_lock_path,
+    LockPathRefusal, default_lock_path, default_lock_refusal, lock_dir, lock_name_fix,
+    lock_path_refusal,
 };
 use cairn_lang_formats::write_path::WritePath;
 
@@ -26,7 +27,7 @@ use crate::folders::{nearest_entry, remove_folders};
 use crate::lockfile::{report_previous_target, sensitive_members};
 use crate::name_case::NameCase;
 use crate::pipeline::load_and_lower;
-use crate::report::{report_diagnostics, report_run_level};
+use crate::report::{path_span, report_diagnostics, report_run_level};
 
 pub(crate) fn run_compile(
     file: &Path,
@@ -147,17 +148,18 @@ fn report_unusable_lock_dir(file: &Path, lock: &Path) {
 
 /// Say why `--lock lock` cannot be the lockfile of `file`, and which paths it can be.
 fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) {
-    let (shown, source) = (lock.display(), file.display());
+    let shown = code_span(&format!("--lock {}", lock.display()));
     let fix = match refusal {
         LockPathRefusal::Source(reached) => {
+            let source = path_span(file);
             match reached.path {
                 WritePath::Final => {
-                    errln!("error: `--lock {shown}` names `{source}`, the source being compiled");
+                    errln!("error: {shown} names {source}, the source being compiled");
                 }
                 WritePath::Scratch(scratch) => errln!(
-                    "error: `--lock {shown}` would put its scratch file `{}` over `{source}`, the \
-                     source being compiled",
-                    scratch.of(lock).display(),
+                    "error: {shown} would put its scratch file {} over {source}, the source being \
+                     compiled",
+                    path_span(&scratch.of(lock)),
                 ),
             }
             match reached.by {
@@ -168,14 +170,8 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
             }
         }
         LockPathRefusal::SourceName => {
-            errln!(
-                "error: `--lock {shown}` names a `.crn` file, and a lockfile is never a Cairn \
-                 source"
-            );
-            format!(
-                "give `--lock` a `.lock` path, such as `{}`",
-                suggested_lock_path(lock).display(),
-            )
+            errln!("error: {shown} names a `.crn` file, and a lockfile is never a Cairn source");
+            lock_name_fix(lock)
         }
     };
     errln!("  note: {fix}{}", leave_out(file));
@@ -185,8 +181,8 @@ fn report_lock_path_refusal(file: &Path, lock: &Path, refusal: LockPathRefusal) 
 fn leave_out(file: &Path) -> String {
     match default_lock_refusal(file) {
         Ok(None) => format!(
-            ", or leave it out to write `{}`",
-            default_lock_path(file).display()
+            ", or leave it out to write {}",
+            path_span(&default_lock_path(file))
         ),
         Ok(Some(_)) | Err(_) => String::new(),
     }

@@ -1409,7 +1409,7 @@ The compile a note names is `cairn compile` for `<source>.lock`, and `cairn comp
 for a lock `--lock` names: a compile without the flag writes `<source>.lock` and leaves any other
 path alone. The path is written as an argument the shell reads back as that path, quoted as
 `cairn install` quotes a world it offers ([Cross-version application](#cross-version-application)),
-and where no quoting keeps it the note says to compile with `--lock` naming it.
+and where no quoting keeps it the note says to compile with that lock path as `--lock`.
 
 A lock the row cannot read prints a placeholder in place of the target, with a `note:` on stderr
 naming the path and the cause:
@@ -1980,12 +1980,13 @@ one inside the folder or the one beside it spelled nearly as it is, is written a
 argument the shell reads back as that folder: bare when it holds only letters, digits and `/._-`
 (and `\` and `:` on Windows), and otherwise in single quotes, with each `'` written `'\''`, or on
 Windows in double quotes. A path that starts with `-`, which `cairn` would read as a flag, is
-written from the folder it is in, as `./-castle`, or `.\-castle` on Windows. PowerShell and `cmd`
+written from the current folder, as `./-castle`, or `.\-castle` on Windows. PowerShell and `cmd`
 both read a Windows path back from double quotes unless it holds `$`, a backtick, `%` or a curly
-double quote, and no quoting they share keeps one that does, so such a path is offered as the folder
-alone, not as an argument. Every file is checked before any is written, and the run reports each
-refusal it finds. The files are written together, so a run that refuses one installs none, and
-`--dry-run` checks the same, exits as the run would on what the checks find, and installs nothing.
+double quote, or ends in `\`, and no quoting they share keeps one that does. Such a path, and one
+that is not UTF-8 text, which a message cannot spell, is offered as the folder alone, not as an
+argument. Every file is checked before any is written, and the run reports each refusal it finds.
+The files are written together, so a run that refuses one installs none, and `--dry-run` checks the
+same, exits as the run would on what the checks find, and installs nothing.
 
 `cairn install` installs into Java worlds only: a Bedrock world, which its `level.dat` header marks,
 and a `.mcstructure` file are `E_INSTALL_EDITION_UNSUPPORTED`. A Bedrock world keeps the structures

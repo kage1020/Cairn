@@ -4,7 +4,10 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_core::suggest::code_span;
+
 use crate::file_identity::{NamedFile, Unidentified};
+use crate::shell::shell_argument;
 use crate::write_path::{Reached, WritePath};
 
 /// `<source>.lock`, keeping `.crn` so no two sources share a lock.
@@ -65,9 +68,18 @@ pub fn default_lock_refusal(source: &Path) -> Result<Option<WritePath>, Unidenti
     Ok(reaching_source(source, &default_lock_path(source))?.map(|reached| reached.path))
 }
 
-/// The `.lock` path to give in place of a `--lock` refused as [`LockPathRefusal::SourceName`].
+/// The fix for a `--lock` refused as [`LockPathRefusal::SourceName`], as a note says it.
 #[must_use]
-pub fn suggested_lock_path(lock: &Path) -> PathBuf {
+pub fn lock_name_fix(lock: &Path) -> String {
+    let fix = "give `--lock` a `.lock` path";
+    shell_argument(&suggested_lock_path(lock)).map_or_else(
+        || fix.to_owned(),
+        |argument| format!("{fix}, such as {}", code_span(&argument)),
+    )
+}
+
+/// The `.lock` path to give in place of a `--lock` refused as [`LockPathRefusal::SourceName`].
+fn suggested_lock_path(lock: &Path) -> PathBuf {
     match lock.to_str() {
         Some(text) => default_lock_path(Path::new(text.trim_end_matches(['.', ' ']))),
         None => default_lock_path(lock),

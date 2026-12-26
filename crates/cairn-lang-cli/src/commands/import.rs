@@ -14,7 +14,7 @@ use cairn_lang_formats::shell::shell_argument;
 use cairn_lang_formats::write_path::WritePath;
 
 use crate::folders::{make_folders, remove_folders};
-use crate::report::report_diagnostics;
+use crate::report::{path_span, report_diagnostics};
 use crate::staging::{Kind, StagedSet, blocked_scratch};
 use crate::structure_file::{file_name, open_structure, refuse_extension};
 
@@ -87,14 +87,14 @@ fn check_file_is_left_alone(file: &Path, flag: Option<&Path>, out: &Path) -> Res
         Err(unidentified) => return Err(report_unidentified(file, out, &unidentified)),
     };
     let shown = match flag {
-        Some(_) => format!("`--out {}`", out.display()),
-        None => format!("source `{}`", out.display()),
+        Some(_) => code_span(&format!("--out {}", out.display())),
+        None => format!("source {}", path_span(out)),
     };
     match reached.path {
         WritePath::Final => errln!("error: {shown} names the file being imported"),
         WritePath::Scratch(scratch) => errln!(
-            "error: {shown} would put its scratch file `{}` over the file being imported",
-            scratch.of(out).display(),
+            "error: {shown} would put its scratch file {} over the file being imported",
+            path_span(&scratch.of(out)),
         ),
     }
     let fix = match reached.by {

@@ -206,7 +206,7 @@ fn a_lock_path_in_a_command_is_quoted_as_the_shell_reads_it_back() {
             r#"`cairn compile --lock "my hut.lock"`"#,
             r#"`cairn compile --lock "it's.lock"`"#,
             r"`cairn compile --lock .\-x.lock`",
-            "`cairn compile` with `--lock` naming it",
+            "`cairn compile` with that lock path as `--lock`",
         ]
     } else {
         [
@@ -395,7 +395,7 @@ fn a_lock_flag_ending_in_crn_gives_the_fix_rather_than_a_compile() {
     let lock = dir.path().join("other.crn");
     let fix = format!(
         "note: `cairn compile` refuses `--lock {lock}`, which ends in `.crn` as a source does; \
-         give `--lock` a `.lock` path, such as {lock}.lock, or leave it out to read {file}.lock",
+         give `--lock` a `.lock` path, such as `{lock}.lock`, or leave it out to read {file}.lock",
         lock = lock.display(),
         file = file.display(),
     );

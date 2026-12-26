@@ -4,17 +4,16 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
 use std::process::Command;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
 
-use crate::common::{
-    Run, cairn_argv, compile, entries, example_in_tempdir, folds_case, nbt_body, write_source,
-};
 #[cfg(unix)]
-use crate::common::{cairn_in, cargo_bin};
+use crate::common::cairn_in;
+use crate::common::{
+    Run, cargo_bin, compile, entries, example_in_tempdir, folds_case, nbt_body, write_source,
+};
 
 /// The warning every import prints first.
 const INTENT_LOSS: &str = "warning[W_SEMANTIC_LOSS]: an import recovers blocks and their \
@@ -23,11 +22,13 @@ const INTENT_LOSS: &str = "warning[W_SEMANTIC_LOSS]: an import recovers blocks a
 
 /// `cairn import` with `args`.
 fn import(args: &[&Path]) -> Run {
-    let args: Vec<&str> = args
-        .iter()
-        .map(|arg| arg.to_str().expect("a UTF-8 path"))
-        .collect();
-    Run::from(cairn_argv(&[["import"].as_slice(), &args].concat()))
+    Run::from(
+        Command::new(cargo_bin())
+            .arg("import")
+            .args(args)
+            .output()
+            .expect("run cairn"),
+    )
 }
 
 /// `example` compiled for `edition` at `target` into `<tmp>/built`, and the artifact `name`.
@@ -523,4 +524,40 @@ fn the_compile_an_import_names_runs_as_a_shell_reads_it() {
         assert_eq!(compiled.status.code(), Some(0), "{stem}");
         assert!(dir.join(format!("{stem}.raw.crn.lock")).is_file(), "{stem}");
     }
+}
+
+/// Import `artifact` with `--out` naming `out` beside it, and assert the closing note names no path
+/// and the source is there.
+#[cfg(any(windows, target_os = "linux"))]
+fn assert_compile_named_without_its_path(artifact: &Path, out: &std::ffi::OsStr) {
+    let out = artifact.with_file_name(out);
+
+    let run = import(&[artifact, Path::new("--out"), &out]);
+
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        run.stderr.lines().last(),
+        Some(
+            "note: stamped java 1.21.4: the shipped target the file was saved at; `cairn compile` \
+             with `--edition java --target 1.21.4` builds it"
+        ),
+    );
+    assert!(out.is_file(), "{}", out.display());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_source_whose_path_is_not_utf_8_is_left_out_of_the_compile_an_import_names() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let (_tmp, artifact) = built("cottage.crn", "java", "1.21.4", "cottage.nbt");
+    let out = std::ffi::OsStr::from_bytes(b"a\xff.crn");
+    assert_compile_named_without_its_path(&artifact, out);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_source_no_quoting_keeps_is_left_out_of_the_compile_an_import_names() {
+    let (_tmp, artifact) = built("cottage.crn", "java", "1.21.4", "cottage.nbt");
+    assert_compile_named_without_its_path(&artifact, "a$b.crn".as_ref());
 }
