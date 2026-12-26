@@ -179,11 +179,16 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         refused,
     } = *answers;
     let pairs_written = state_pairs(&source[written.end..with_literal.end]);
+    let writes_every_refused_pair = refused
+        .iter()
+        .flat_map(|block| block_pairs(block))
+        .all(|pair| pairs_written.contains(&pair));
+    if !writes_every_refused_pair {
+        return Vec::new();
+    }
     let mapped_fixes = mapped.iter().map(|block| {
-        let keeps_every_pair = {
-            let taken = state_pairs(block.find('[').map_or("", |start| &block[start..]));
-            pairs_written.iter().all(|pair| taken.contains(pair))
-        };
+        let taken = block_pairs(block);
+        let keeps_every_pair = pairs_written.iter().all(|pair| taken.contains(pair));
         let block = spelled(block);
         Fix {
             title: format!("Replace `{}` with `{block}`", &source[with_literal.clone()]),
@@ -251,6 +256,11 @@ fn joined(pairs: &[(&str, &str)]) -> String {
         .map(|(key, value)| format!("{key}={value}"))
         .collect();
     pairs.join(",")
+}
+
+/// The pairs of the state literal `block`, an id such as `minecraft:oak_log[axis=x]`, ends with.
+fn block_pairs(block: &str) -> Vec<(&str, &str)> {
+    state_pairs(block.find('[').map_or("", |start| &block[start..]))
 }
 
 /// The `key=value` pairs of a state literal such as `[facing=north, lit=false]`, each trimmed.

@@ -8,8 +8,9 @@ use cairn_lang_core::block_array::{
 use cairn_lang_core::{lower, parse, resolve};
 use serde_json::{Value, json};
 
-/// A pinned `java 2.0` whose `oak_log` takes `axis`, whose `brick` takes no state, and which read
-/// as a token gives `oak_log` a `skin` too.
+/// A pinned `java 2.0` whose `oak_log` takes `axis`, whose `brick` takes no state, whose `glass`
+/// has no form for one, and which read as a token gives `oak_log` a `skin` too. The token
+/// `brick[burnt=yes]` means `oak_log`, and `brick[burnt=black]` a block it writes as `oak_log`.
 struct Stated {
     ids: Vec<String>,
 }
@@ -17,11 +18,16 @@ struct Stated {
 impl Stated {
     fn new() -> Self {
         Self {
-            ids: vec!["minecraft:brick".to_owned(), "minecraft:oak_log".to_owned()],
+            ids: ["brick", "glass", "oak_log"]
+                .map(|id| format!("minecraft:{id}"))
+                .to_vec(),
         }
     }
 
     fn outside(state: &BlockState, taken: &[&str]) -> StateDomain {
+        if state.id == "minecraft:glass" {
+            return StateDomain::AnsweredElsewhere;
+        }
         let properties = if state.id == "minecraft:oak_log" {
             taken
         } else {
@@ -64,11 +70,35 @@ impl TargetRegistry for Stated {
     }
 
     fn aliases_for(&self, id: &str) -> Vec<String> {
-        if id == "minecraft:timber" {
-            self.ids.clone()
-        } else {
-            Vec::new()
-        }
+        let aliases: &[&str] = match id {
+            "minecraft:timber" => &["minecraft:brick", "minecraft:oak_log"],
+            "minecraft:pane" => &["minecraft:glass"],
+            _ => &[],
+        };
+        aliases.iter().map(|alias| (*alias).to_owned()).collect()
+    }
+
+    fn meant(&self, state: &BlockState) -> Option<BlockState> {
+        let mut properties = state.properties.clone();
+        let id = match (
+            state.id.as_str(),
+            properties.shift_remove("burnt")?.as_str(),
+        ) {
+            ("minecraft:brick", "yes") => "minecraft:oak_log",
+            ("minecraft:brick", "black") => "minecraft:black_log",
+            _ => return None,
+        };
+        Some(BlockState {
+            id: id.to_owned(),
+            properties,
+        })
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        (state.id == "minecraft:black_log").then(|| BlockState {
+            id: "minecraft:oak_log".to_owned(),
+            properties: state.properties.clone(),
+        })
     }
 
     fn state_domain(&self, state: &BlockState) -> StateDomain {
@@ -134,6 +164,60 @@ fn the_nearest_id_names_the_written_pairs_it_does_not_take() {
             "refused": ["minecraft:brick[axis=x]"],
         }),
     );
+}
+
+#[test]
+fn a_token_whose_literal_means_another_block_names_the_pairs_that_block_does_not_take() {
+    let nearest = |refused: Option<&str>| {
+        let mut payload = json!({
+            "kind": "unknown_id",
+            "id": "minecraft:bricj",
+            "registry": "java 2.0",
+            "origin": "authored",
+            "suggestion": "minecraft:brick",
+        });
+        if let Some(refused) = refused {
+            payload["refused"] = json!([refused]);
+        }
+        payload
+    };
+    for burnt in ["yes", "black"] {
+        assert_eq!(
+            payload(&format!("@bricj[burnt={burnt},axis=x]")),
+            nearest(None),
+            "{burnt}",
+        );
+    }
+    assert_eq!(
+        payload("@bricj[burnt=yes,axis=x,lit=no]"),
+        nearest(Some("minecraft:brick[lit=no]")),
+    );
+    assert_eq!(
+        payload("minecraft:bricj[burnt=yes,axis=x]"),
+        nearest(Some("minecraft:brick[axis=x,burnt=yes]")),
+        "a raw block has no meaning to pick a block by",
+    );
+}
+
+#[test]
+fn a_block_with_no_form_for_a_state_refuses_every_written_pair() {
+    for written in [
+        "@pane[axis=x,skin=bark]",
+        "minecraft:pane[axis=x,skin=bark]",
+    ] {
+        assert_eq!(
+            payload(written),
+            json!({
+                "kind": "unknown_id",
+                "id": "minecraft:pane",
+                "registry": "java 2.0",
+                "origin": "authored",
+                "aliases": ["minecraft:glass"],
+                "refused": ["minecraft:glass[axis=x,skin=bark]"],
+            }),
+            "{written}",
+        );
+    }
 }
 
 #[test]

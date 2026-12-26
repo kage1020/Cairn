@@ -1233,8 +1233,10 @@ and counts the rest; the payload is where the whole set lives. See [Versioning a
 Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)),
 as a state literal of the pairs it does not take. For `@stonebrick[stone_brick_type=mossy]` on
 Bedrock 1.21.60 it lists all four aliases, the first as
-`minecraft:stone_bricks[stone_brick_type=mossy]`. It is absent when every one takes the whole
-literal.
+`minecraft:stone_bricks[stone_brick_type=mossy]`. The pairs are read as they would be after the
+replacement: `@cauldren[fluid=water,level=3]` lists nothing, since `@cauldron[fluid=water,level=3]`
+means a `water_cauldron`, which takes `level`. A block the Bedrock state map has no states for takes
+no pair. It is absent when every one takes the whole literal.
 
 `mapped` is the Bedrock state map's word on the same question, with the block's states: each block
 the map pairs with the ID, as a state literal whose ID the target declares, such as
@@ -1295,7 +1297,8 @@ and, alongside it, to a client that says it runs the `cairn.setTarget` command, 
 `valid`. That command's arguments are the `edition` and the version, and the client pins the version
 only while it still pins that edition. A fix rewrites only the text its payload names, spelled as
 the line spells it, with or without the `minecraft:` namespace, so a finding whose span no longer
-holds that text, or holds the ID with only part of a state literal after it, offers none.
+holds that text, or a pair `refused` lists, or holds the ID with only part of a state literal after
+it, offers none.
 
 ## 11.3 Error vs warning
 
