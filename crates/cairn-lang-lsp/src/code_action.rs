@@ -79,6 +79,7 @@ fn fixes(
                 origin,
                 suggestion,
                 aliases,
+                retired,
                 mapped,
                 ..
             },
@@ -89,6 +90,7 @@ fn fixes(
             &Answers {
                 mapped: &mapped,
                 aliases: &aliases,
+                retired,
                 suggestion: suggestion.as_deref(),
             },
         ),
@@ -140,15 +142,18 @@ fn fixes(
 struct Answers<'a> {
     /// The blocks the state map pairs with the id, each as a state literal.
     mapped: &'a [String],
-    /// The ids the alias table gives the same block.
+    /// The ids the alias table gives the same block, or a `retired` id's blocks.
     aliases: &'a [String],
+    /// Whether only releases older than any target used the id.
+    retired: bool,
     /// The nearest id by spelling.
     suggestion: Option<&'a str>,
 }
 
 /// Each block the state map pairs with an id the author wrote, replacing the id and its state
 /// literal, preferred when it is the only one and keeps every pair of that literal, else each of
-/// its aliases, preferred when it is the only one, then the nearest spelling.
+/// its aliases, preferred when it is the only one and the id is not retired, then the nearest
+/// spelling.
 fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<Fix> {
     let Some(written) = written_id(source, span, id) else {
         return Vec::new();
@@ -169,6 +174,7 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
     let Answers {
         mapped,
         aliases,
+        retired,
         suggestion,
     } = *answers;
     let pairs_written = state_pairs(&source[written.end..with_literal.end]);
@@ -188,9 +194,15 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
     let alias_fixes = aliases.iter().map(|alias| {
         let alias = spelled(alias);
         Fix {
-            title: format!("Replace `{text}` with its alias `{alias}`"),
+            title: if retired {
+                format!("Replace `{text}` with `{alias}`, a block it named")
+            } else {
+                format!("Replace `{text}` with its alias `{alias}`")
+            },
             change: Change::Replace(written.clone(), alias),
-            preferred: aliases.len() == 1,
+            // The block a retired id named may be the alias under a state, as a sticky piston's
+            // head is `piston_head[type=sticky]`.
+            preferred: aliases.len() == 1 && !retired,
         }
     });
     let suggestion_fix = suggestion.map(|suggestion| {

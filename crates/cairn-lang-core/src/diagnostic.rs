@@ -501,6 +501,10 @@ pub enum DiagnosticData {
         /// as too: facts, unlike `suggestion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
+        /// Whether only releases older than any target used the id, so each of `aliases` is a block
+        /// it named that may need a state to be the one meant.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        retired: bool,
         /// The blocks the Bedrock state map pairs with the id, each as a state literal the target
         /// declares the id of.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

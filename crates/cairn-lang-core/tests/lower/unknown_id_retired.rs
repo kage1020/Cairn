@@ -83,6 +83,7 @@ fn a_retired_id_is_answered_with_every_block_it_named() {
         "id": "minecraft:grass",
         "registry": "java 2.0",
         "origin": "authored",
+        "retired": true,
         "aliases": ["minecraft:grass_block", "minecraft:short_grass"],
     });
     assert_refused(
@@ -114,6 +115,7 @@ fn a_retired_id_that_named_one_block_is_answered_with_it() {
             "id": "minecraft:wool",
             "registry": "java 2.0",
             "origin": "authored",
+            "retired": true,
             "aliases": ["minecraft:red_wool"],
         }),
     );
@@ -132,6 +134,7 @@ fn a_retired_id_the_target_has_no_block_for_is_answered_with_none() {
             "id": "minecraft:slate",
             "registry": "java 2.0",
             "origin": "authored",
+            "retired": true,
         }),
     );
 }
