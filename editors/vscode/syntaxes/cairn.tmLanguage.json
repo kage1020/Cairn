@@ -16,6 +16,7 @@
     { "include": "#block-id" },
     { "include": "#nbt" },
     { "include": "#attribute-key" },
+    { "include": "#truth-row" },
     { "include": "#arrow" },
     { "include": "#coordinate" },
     { "include": "#number" }
@@ -91,6 +92,7 @@
         { "include": "#logic-operator" },
         { "include": "#logic-builtin" },
         { "include": "#operand-name" },
+        { "include": "#truth-row" },
         { "include": "#arrow" },
         { "include": "#version-floor" },
         { "include": "#comparison" },
@@ -199,6 +201,14 @@
       "captures": {
         "1": { "name": "variable.parameter.attribute.cairn" },
         "2": { "name": "keyword.operator.assignment.cairn" }
+      }
+    },
+    "truth-row": {
+      "match": "(?<![\\w.-])([01-]+?)\\s*(->)\\s*([01]\\b|-(?!>))",
+      "captures": {
+        "1": { "name": "constant.numeric.cairn" },
+        "2": { "name": "keyword.operator.arrow.cairn" },
+        "3": { "name": "constant.numeric.cairn" }
       }
     },
     "arrow": {

@@ -81,6 +81,21 @@ describe("the playground's highlighter", () => {
       ],
     ],
     [
+      "a don't-care on either side of a row, touching the arrow or not",
+      "  assert truth(sig.a, sig.b -> sig.out) { 1- -> -; ---> 0 }",
+      [
+        ["assert", NON_MEMBER],
+        ["truth", ASSERTION],
+        ["->", ARROW],
+        ["1-", NUMBER],
+        ["->", ARROW],
+        ["-", NUMBER],
+        ["--", NUMBER],
+        ["->", ARROW],
+        ["0", NUMBER],
+      ],
+    ],
+    [
       "a latency bound",
       "  assert latency(sig.in -> sig.out) <= 4",
       [
@@ -152,7 +167,7 @@ describe("the playground's highlighter", () => {
 
   it("highlights a truth table's rows on lines of their own, then the next member", async () => {
     expect(
-      await highlighted("  assert truth(sig.a -> sig.b) {\n    0 -> 1\n  }\n  floor"),
+      await highlighted("  assert truth(sig.a -> sig.b) {\n    0 -> 1\n    - -> -\n  }\n  floor"),
     ).toEqual([
       [
         ["assert", NON_MEMBER],
@@ -163,6 +178,11 @@ describe("the playground's highlighter", () => {
         ["0", NUMBER],
         ["->", ARROW],
         ["1", NUMBER],
+      ],
+      [
+        ["-", NUMBER],
+        ["->", ARROW],
+        ["-", NUMBER],
       ],
       [],
       [["floor", "keyword.other.member.cairn"]],
