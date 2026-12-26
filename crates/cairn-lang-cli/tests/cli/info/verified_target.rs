@@ -201,7 +201,7 @@ fn a_lock_the_schema_refuses_is_unreadable() {
         run.stderr,
         format!(
             "note: {}: the lockfile could not be read (lockfile YAML: verified: invalid type: \
-             string \"maybe\", expected a boolean at line 1 column 11); the next `cairn \
+             string \"maybe\", expected `true` or `false` at line 1 column 11); the next `cairn \
              compile` replaces it\n",
             display(&fixture.lock()),
         ),
@@ -368,7 +368,7 @@ fn notes_on_a_lock_the_flag_names_say_to_compile_with_the_flag() {
         run.stderr,
         format!(
             "note: {lock}: the lockfile could not be read (lockfile YAML: verified: invalid type: \
-             string \"maybe\", expected a boolean at line 1 column 11); the next `cairn compile \
+             string \"maybe\", expected `true` or `false` at line 1 column 11); the next `cairn compile \
              --lock {lock}` replaces it\n"
         ),
     );
@@ -413,22 +413,37 @@ fn a_lock_flag_naming_the_default_path_still_says_to_compile_with_the_flag() {
 #[test]
 fn a_lock_flag_through_no_directory_says_no_compile_can_write_there() {
     let fixture = Fixture::new(FLOOR_HUT);
-    for (dir, label) in [
-        (fixture.out(), "a directory that does not exist"),
-        (fixture.source(), "a file in place of a directory"),
+    let (out, source) = (display(&fixture.out()), display(&fixture.source()));
+    let under = display(&fixture.source().join("sub"));
+    for (dir, why, fix) in [
+        (
+            &out,
+            format!("whose directory {out} does not exist"),
+            format!("create {out}, or give `--lock` a path in a directory that exists"),
+        ),
+        (
+            &source,
+            format!("whose parent {source} is not a directory"),
+            "give `--lock` a path in a directory".to_owned(),
+        ),
+        (
+            &under,
+            format!("whose directory {under} cannot be, since {source} is not a directory"),
+            "give `--lock` a path in a directory".to_owned(),
+        ),
     ] {
-        let lock = display(&dir.join("s.crn.lock"));
+        let lock = display(&Path::new(dir).join("s.crn.lock"));
         let run = info(&fixture, &["--lock", &lock]);
-        assert_eq!(run.code, Some(0), "{label}: {}", run.stderr);
-        assert_eq!(verified_row(&run), "(no lock)", "{label}");
+        assert_eq!(run.code, Some(0), "{why}: {}", run.stderr);
+        assert_eq!(verified_row(&run), "(no lock)", "{why}");
         assert_eq!(
             run.stderr,
             format!(
-                "note: no lockfile at {lock}, so no target is verified; {} is not a directory, so \
-                 `cairn compile --lock {lock}` cannot write one there\n",
-                display(&dir),
+                "note: no lockfile at {lock}, so no target is verified\n\
+                 note: `cairn compile` refuses `--lock {lock}`, {why}; {fix}, or leave it out to \
+                 read {}\n",
+                display(&fixture.lock()),
             ),
-            "{label}",
         );
     }
 }
@@ -446,10 +461,15 @@ fn a_directory_at_the_lock_path_is_unreadable_with_no_replacement_promised() {
         run.stderr
     );
     assert_eq!(verified_row(&run), "(unreadable lock)");
+    let default = display(&fixture.lock());
     assert_eq!(
         run.stderr,
         format!(
-            "note: {lock}: the lockfile could not be read (lockfile I/O: a directory, not a file)\n"
+            "note: {lock}: the lockfile could not be read (lockfile I/O: a directory, not a \
+             file)\n\
+             note: `cairn compile` refuses `--lock {lock}`, which is a directory; give `--lock` a \
+             `.lock` path, such as `{}`, or leave it out to read {default}\n",
+            display(&fixture.out().join("s.crn.lock")),
         ),
     );
     let run = info(&fixture, &["--lock", &lock, "--format", "json"]);

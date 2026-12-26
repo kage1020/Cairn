@@ -5,7 +5,7 @@
 //! the Bedrock block. A raw block of one edition's spelling is answered with the other's.
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::resolve::UnsupportedReason;
+use cairn_lang_core::resolve::{UnsupportedEntry, UnsupportedReason};
 use cairn_lang_formats::bedrock_state::BedrockStateError;
 use cairn_lang_formats::portability::{
     InvalidPalette, PortabilityCounts, PortabilityReport, portability_for_bedrock,
@@ -274,24 +274,19 @@ fn hanging_sign_report(states: &str) -> Result<PortabilityReport, InvalidPalette
 fn a_raw_block_mixing_two_blocks_written_under_one_id_is_unsupported_naming_the_other() {
     let report = hanging_sign_report("rotation=0,facing=north")
         .expect("the palette carries no blockstate a pack would have refused");
-    let unsupported: Vec<(&str, &UnsupportedReason)> = report
-        .unsupported()
-        .iter()
-        .map(|entry| (entry.id.as_str(), &entry.reason))
-        .collect();
     assert_eq!(
-        unsupported,
-        [(
-            "minecraft:oak_hanging_sign",
-            &UnsupportedReason::StatesUnmapped {
-                states: "facing=north,rotation=0".to_owned(),
+        report.unsupported(),
+        [UnsupportedEntry {
+            id: "minecraft:oak_hanging_sign".to_owned(),
+            states: "facing=north,rotation=0".to_owned(),
+            reason: UnsupportedReason::StatesUnmapped {
                 detail: "its state map there reads these states as the Java block \
                          `minecraft:oak_hanging_sign`, which has no `facing`: only \
                          `minecraft:oak_wall_hanging_sign`, written as \
                          `minecraft:oak_hanging_sign` too, has it"
                     .to_owned(),
-            }
-        )],
+            },
+        }],
     );
 }
 

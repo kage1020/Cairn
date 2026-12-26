@@ -1,16 +1,14 @@
 //! `@cairn`, `@requires` and a part's `requires` take raw text to end of line; anywhere else the
 //! same text is refused with the error [`lex`] reports.
 
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
-
-use cairn_lang_core::ast::{Header, Item, Module};
+use cairn_lang_core::ast::{Header, Item};
 use cairn_lang_core::check::DiagnosticCode;
 use cairn_lang_core::error::ParseError;
 use cairn_lang_core::lex::lex;
 use cairn_lang_core::{check, lower, parse};
 
-use crate::pos;
+use crate::common::{code_spans, diagnose, span_of};
+use crate::{parsed_in_time, pos};
 
 /// The body under every header fixture, so the header is the only variable.
 const BODY: &str = "\ntheme t:\n  slot wall -> @stone\n";
@@ -115,6 +113,62 @@ fn a_brace_after_an_equals_sign_in_a_raw_value_is_text() {
 #[test]
 fn a_comment_after_the_value_is_still_a_comment() {
     assert_eq!(codes(&format!("@cairn 2026.6 # $ ~\n{BODY}")), []);
+}
+
+#[test]
+fn a_comment_behind_a_refused_compound_is_still_a_comment() {
+    for (directive, value, rest) in [
+        ("@cairn", "2026.6 a={", " # see notes"),
+        ("@cairn", "2026.6 a={", " # see\tnotes"),
+        ("@requires", "version>=1.21 x={a:", " # \tnote"),
+        ("@requires", "x={a:{b:01},c:'d # e'", " # \tnote"),
+        // A quoted string holds a `#`, before the refusal, at it or behind it.
+        ("@requires", "x={a:'b\\q # c'", " # \tnote"),
+        ("@cairn", "2026.6 a={x:z,y:\"b # c\"", " # \tnote"),
+        ("@cairn", "2026.6 a={x:z,y:'b\\' # c'", " # \tnote"),
+        ("@cairn", "2026.6 a={x:z,y:\"it's # c\"", " # \tnote"),
+        // A `'` in a word opens none.
+        ("@requires", "x={a:it's", "# \tnote"),
+        // Behind its closing `}` only `"` quotes a string, which holds no escapes.
+        ("@requires", "x={a:01} it's", " # \tnote"),
+        ("@requires", "x={a:01} 'b", " # \tnote"),
+        ("@requires", "x={a:01} \"b\\\"", " # \tnote"),
+        ("@requires", "x={a:{b:01}} 'b", " # \tnote"),
+        ("@requires", "x={a:x,b:'}'} 'c", " # \tnote"),
+        // Its line ends at any line break.
+        ("@cairn", "2026.6 a={x", "\r"),
+    ] {
+        let line = format!("{directive} {value}");
+        let source = format!("{line}{rest}\n{BODY}");
+        let (raw, code) = match &parse(&source).expect("the value takes any text").headers[0] {
+            Header::Cairn { version, .. } => {
+                (version.as_str().to_owned(), "W_INVALID_CAIRN_VERSION")
+            }
+            Header::Requires { requirement, .. } => {
+                (requirement.as_str().to_owned(), "E_INVALID_REQUIRES")
+            }
+            other => panic!("{source:?}: expected a raw value, got {other:?}"),
+        };
+        assert_eq!(raw, value, "{source:?}");
+        assert_eq!(
+            code_spans(&diagnose(&source)),
+            [(code, 0..line.len())],
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_behind_a_refused_compound_in_a_requires_line_is_still_a_comment() {
+    let line = "requires version>=1.21 x={";
+    let source = format!("def d size=3x3\n  {line} # \tnote\n");
+    assert_eq!(
+        code_spans(&diagnose(&source)),
+        [
+            ("W_UNUSED_DEF", 0..span_of(&source, line, 0).end),
+            ("E_INVALID_REQUIRES", span_of(&source, line, 0)),
+        ]
+    );
 }
 
 /// An unterminated quote runs to end of line.
@@ -324,28 +378,8 @@ fn a_stray_past_a_raw_value_behind_a_parse_error_is_refused() {
     }
 }
 
-/// How long a parse may run before its test fails.
-const DEADLINE: Duration = Duration::from_secs(30);
-
-/// `parse(source)` on a thread of its own, so a parse of `what` that runs past [`DEADLINE`] fails
-/// the test.
-fn parsed_in_time(what: &str, source: String) -> Result<Module, ParseError> {
-    let (tx, rx) = mpsc::channel();
-    let parsing = std::thread::spawn(move || {
-        let _ = tx.send(parse(&source));
-    });
-    match rx.recv_timeout(DEADLINE) {
-        Ok(parsed) => parsed,
-        Err(RecvTimeoutError::Timeout) => panic!("{what} were not parsed within {DEADLINE:?}"),
-        Err(RecvTimeoutError::Disconnected) => match parsing.join() {
-            Err(payload) => std::panic::resume_unwind(payload),
-            Ok(()) => panic!("the parsing thread ended without a result"),
-        },
-    }
-}
-
-/// Lines enough that a debug build's parse taking time quadratic in them runs past [`DEADLINE`]
-/// several times over.
+/// Lines enough that a debug build's parse taking time quadratic in them runs past
+/// [`crate::DEADLINE`] several times over.
 const LINES: usize = 400_000;
 
 /// A `def` floor whose value the lexer cannot read.

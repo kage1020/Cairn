@@ -462,6 +462,231 @@ fn load_from_dir_err(label: &str, write: impl FnOnce(&Path)) -> RegistryError {
     }
 }
 
+/// The files of a pack that loads, with a row of each kind its catalogs hold.
+const EVERY_CATALOG: [(&str, &str); 5] = [
+    (
+        "pack.json",
+        r#"{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "extracted": { "blocks": "a server jar" },
+            "files": {
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "aliases": "aliases.json",
+                "absent": "absent.json"
+            }
+        }"#,
+    ),
+    (
+        "data_versions.json",
+        r#"{
+            "schema_version": 1,
+            "latest": "1.21.4",
+            "versions": [{ "mc_version": "1.21.4", "data_version": 4189, "targetable": true }]
+        }"#,
+    ),
+    (
+        "materials.json",
+        r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "entries": [{
+                "token": "a.b",
+                "block": "oak_planks",
+                "overrides": [{ "mc_version": "1.21.4", "block": "stone" }]
+            }]
+        }"#,
+    ),
+    (
+        "aliases.json",
+        r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "groups": [{ "spellings": ["chain", "iron_chain"] }]
+        }"#,
+    ),
+    (
+        "absent.json",
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "entries": [{ "ids": ["frame"], "reason": "Java hangs an entity" }],
+            "entities": [{ "ids": ["npc"], "reason": "Java has none" }]
+        }"#,
+    ),
+];
+
+/// What loading [`EVERY_CATALOG`] answers with `from` written as `to` in `file`.
+fn every_catalog_with(file: &str, from: &str, to: &str) -> Result<RegistryPack, RegistryError> {
+    let dir = pack_dir();
+    for (name, body) in EVERY_CATALOG {
+        let body = if name == file {
+            assert!(body.contains(from), "{name} holds {from}");
+            body.replacen(from, to, 1)
+        } else {
+            body.to_owned()
+        };
+        std::fs::write(dir.path().join(name), body).expect("write a pack file");
+    }
+    load_from_dir(dir.path())
+}
+
+#[test]
+fn a_key_no_schema_declares_is_refused_in_every_file_of_a_pack() {
+    every_catalog_with("pack.json", "", "").expect("the pack loads as written");
+    for (file, component, key, typo) in [
+        ("pack.json", None, "extracted", "extractd"),
+        ("pack.json", None, "aliases", "alias"),
+        (
+            "data_versions.json",
+            Some("data_versions"),
+            "latest",
+            "newest",
+        ),
+        (
+            "data_versions.json",
+            Some("data_versions"),
+            "targetable",
+            "targetabel",
+        ),
+        (
+            "materials.json",
+            Some("materials"),
+            "namespace",
+            "namespcae",
+        ),
+        ("materials.json", Some("materials"), "overrides", "overides"),
+        ("materials.json", Some("materials"), "mc_version", "version"),
+        ("aliases.json", Some("aliases"), "groups", "group"),
+        ("aliases.json", Some("aliases"), "spellings", "spelling"),
+        ("absent.json", Some("absent"), "entities", "entites"),
+        ("absent.json", Some("absent"), "reason", "why"),
+    ] {
+        let from = format!("\"{key}\":");
+        let to = format!("\"{typo}\":");
+        let err = every_catalog_with(file, &from, &to).expect_err("the key is refused");
+        let source = match (err, component) {
+            (RegistryError::Manifest { source }, None) => source,
+            (RegistryError::File { file, source }, Some(component)) if file == component => source,
+            (other, _) => panic!("{file} {typo}: {other}"),
+        };
+        let refusal = source.to_string();
+        assert!(
+            refusal.starts_with(&format!("unknown field `{typo}`, expected ")),
+            "{file}: {refusal}",
+        );
+    }
+}
+
+#[test]
+fn a_file_of_a_newer_schema_is_refused_for_its_schema_ahead_of_a_key_it_adds() {
+    for (file, component, read, newer, supported) in [
+        ("pack.json", "manifest", 1, 2, SUPPORTED_MANIFEST_SCHEMA),
+        (
+            "data_versions.json",
+            "data_versions",
+            1,
+            4,
+            SUPPORTED_DATA_VERSIONS_SCHEMA,
+        ),
+        (
+            "materials.json",
+            "materials",
+            1,
+            2,
+            SUPPORTED_MATERIALS_SCHEMA,
+        ),
+        ("aliases.json", "aliases", 1, 2, SUPPORTED_ALIASES_SCHEMA),
+        ("absent.json", "absent", 2, 3, SUPPORTED_ABSENT_SCHEMA),
+    ] {
+        let err = every_catalog_with(
+            file,
+            &format!("\"schema_version\": {read}"),
+            &format!("\"schema_version\": {newer}, \"added\": []"),
+        )
+        .expect_err("the schema is refused");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "unsupported registry pack {component} schema_version {newer}; this Cairn \
+                 supports up to {supported}"
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_component_file_outside_the_pack_is_refused_by_the_key_that_names_it() {
+    let elsewhere = pack_dir();
+    let outside = elsewhere.path().join("aliases.json");
+    std::fs::write(
+        &outside,
+        r#"{ "schema_version": 1, "namespace": "a", "groups": [] }"#,
+    )
+    .expect("write a file outside the pack");
+    let absolute = outside
+        .to_str()
+        .expect("a UTF-8 temp dir")
+        .replace('\\', "/");
+    for path in [
+        absolute.as_str(),
+        "../aliases.json",
+        "sub/../../aliases.json",
+    ] {
+        let err = every_catalog_with("pack.json", "\"aliases.json\"", &format!("{path:?}"))
+            .expect_err("the path is refused");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "registry pack manifest: `files.aliases` = `{path}` is outside the pack \
+                 directory; name a file inside it, such as `aliases.json`"
+            ),
+        );
+    }
+    every_catalog_with("pack.json", "\"aliases.json\"", "\"./aliases.json\"")
+        .expect("a path inside the pack loads");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_component_file_linked_from_outside_the_pack_is_refused() {
+    use std::os::unix::fs::symlink;
+
+    let (pack, elsewhere) = (pack_dir(), pack_dir());
+    let outside = elsewhere.path().join("aliases.json");
+    std::fs::write(&outside, good_aliases()).expect("write a file outside the pack");
+    symlink(&outside, pack.path().join("linked.json")).expect("link the file");
+    symlink(elsewhere.path(), pack.path().join("sub")).expect("link its folder");
+    std::fs::write(pack.path().join("own.json"), good_aliases())
+        .expect("write a file inside the pack");
+    symlink("own.json", pack.path().join("own-link.json")).expect("link inside the pack");
+    write_pack_with_aliases(
+        pack.path(),
+        good_data_versions(),
+        good_blocks(),
+        good_aliases(),
+    );
+    let load = |path: &str| {
+        let manifest = manifest_with_aliases().replace("\"aliases.json\"", &format!("{path:?}"));
+        std::fs::write(pack.path().join("pack.json"), manifest).expect("write the manifest");
+        load_from_dir(pack.path())
+    };
+
+    for path in ["linked.json", "sub/aliases.json"] {
+        assert_eq!(
+            load(path).expect_err("the link is refused").to_string(),
+            format!(
+                "registry pack manifest: `files.aliases` = `{path}` is a link out of the pack \
+                 directory; put the file itself inside it"
+            ),
+        );
+    }
+    load("own-link.json").expect("a link inside the pack loads");
+}
+
 #[test]
 fn the_builtin_java_pack_loads() {
     let pack = load_builtin_pack(Edition::Java).expect("builtin pack");
@@ -993,31 +1218,102 @@ fn a_version_label_outside_printable_ascii_is_refused_naming_its_row() {
             err.to_string(),
             format!(
                 "registry pack `data_versions` row `{row}` holds {found}, which is not printable \
-                 ASCII; a lock records the label and refuses one outside printable ASCII, so \
-                 spell it with characters from the space to `~`"
+                 ASCII; spell it as a version, as in `1.21.4`, which a lock can record"
             ),
             "{escape}",
         );
     }
 }
 
-#[test]
-fn a_version_label_of_printable_ascii_from_the_space_to_the_tilde_loads() {
+/// Loading a Java pack whose table is `label`, at `data_version`, after 1.20.4.
+fn with_row(label: &str, data_version: i32) -> Result<RegistryPack, RegistryError> {
     let dir = pack_dir();
+    let table = format!(
+        r#"{{
+            "schema_version": 1,
+            "latest": "1.20.4",
+            "versions": [
+                {{ "mc_version": "1.20.4", "data_version": 1 }},
+                {{ "mc_version": "{label}", "data_version": {data_version} }}
+            ]
+        }}"#
+    );
+    write_pack(dir.path(), good_manifest(), &table);
+    load_from_dir(dir.path())
+}
+
+#[test]
+fn a_version_label_a_floor_cannot_name_is_refused_naming_its_row() {
+    let shape = "A version is dot-separated components of letters and digits, each beginning with \
+                 a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`";
+    for (label, found) in [
+        (
+            "latest",
+            format!("has the component `latest`, which does not begin with a digit. {shape}"),
+        ),
+        (
+            "27,1",
+            format!(
+                "has the component `27,1`, which holds `,`, not an ASCII letter or digit. {shape}"
+            ),
+        ),
+        (
+            "1.22 ",
+            format!(
+                "has the component `22 `, which holds ` `, not an ASCII letter or digit. {shape}"
+            ),
+        ),
+        (
+            "1..22",
+            "has an empty component; a version is dot-separated components that each begin with \
+             a digit, as in `1.21.4`"
+                .to_owned(),
+        ),
+        (
+            "1.22-",
+            "ends in `-` with no pre-release tag after it, as in `1.21.4-rc1`".to_owned(),
+        ),
+    ] {
+        let err = with_row(label, 4000).expect_err("the label is refused");
+        assert_eq!(
+            err.to_string(),
+            format!("registry pack `data_versions` row `{label}`: version `{label}` {found}"),
+        );
+    }
+    for label in ["26.3", "1.21.5-pre1", "26.3-rc-1", "24w14a"] {
+        let pack = with_row(label, 4000).expect("a version label loads");
+        assert_eq!(pack.targetable_versions(), ["1.20.4", label]);
+    }
+}
+
+#[test]
+fn a_version_number_below_one_is_refused_naming_its_row() {
+    for value in [0, -1] {
+        assert_eq!(
+            with_row("1.21.4", value)
+                .expect_err("the number is refused")
+                .to_string(),
+            format!(
+                "registry pack `data_versions` row `1.21.4` has data_version {value}; every \
+                 release's is above 0"
+            ),
+        );
+    }
     let table = r#"{
-        "schema_version": 1,
-        "latest": " 1.21.5-pre1~",
-        "versions": [ { "mc_version": " 1.21.5-pre1~", "data_version": 4189 } ]
+        "schema_version": 3,
+        "latest": "1.21.60",
+        "versions": [
+            { "mc_version": "1.21.60", "data_version": 18168832, "block_version": -1 }
+        ]
     }"#;
-    write_pack(dir.path(), good_manifest(), table);
-    let pack = load_from_dir(dir.path()).expect("a printable label loads");
-    let labels: Vec<&str> = pack
-        .data_versions()
-        .versions
-        .iter()
-        .map(|entry| entry.mc_version.as_str())
-        .collect();
-    assert_eq!(labels, [" 1.21.5-pre1~"]);
+    let bedrock = good_manifest().replace("\"java\"", "\"bedrock\"");
+    assert_eq!(
+        bedrock_dir(|dir| write_pack(dir, &bedrock, table))
+            .expect_err("the number is refused")
+            .to_string(),
+        "registry pack `data_versions` row `1.21.60` has block_version -1; every release's is \
+         above 0",
+    );
 }
 
 #[test]
@@ -1506,24 +1802,21 @@ fn a_bedrock_version_whose_map_refuses_an_id_its_palette_lists_does_not_write_it
     .expect("pack");
     let oldest = pack.view(Some("1.21.40"));
     let newest = pack.view(Some("1.21.60"));
-    let bedrock = |until: Option<&str>, since: Option<&str>| {
-        DeclaredElsewhere::new(
-            Edition::Bedrock,
-            until.map(str::to_owned),
-            since.map(str::to_owned),
-        )
+    let bedrock = |before: &[&str], after: &[&str]| {
+        let owned = |versions: &[&str]| versions.iter().map(|v| (*v).to_owned()).collect();
+        DeclaredElsewhere::among(Edition::Bedrock, owned(before), owned(after))
     };
     assert_eq!(
         newest.declared_elsewhere("minecraft:x_block"),
-        bedrock(Some("1.21.40"), None),
+        bedrock(&["1.21.40"], &[]),
     );
     assert_eq!(
         oldest.declared_elsewhere("minecraft:y_block"),
-        bedrock(None, Some("1.21.60")),
+        bedrock(&[], &["1.21.60"]),
     );
     assert_eq!(
         oldest.declared_elsewhere("minecraft:z_block"),
-        bedrock(None, Some("1.21.50")),
+        bedrock(&[], &["1.21.50", "1.21.60"]),
     );
     assert_eq!(oldest.declared_elsewhere("minecraft:w_block"), None);
 }

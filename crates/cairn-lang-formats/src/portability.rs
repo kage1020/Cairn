@@ -245,8 +245,8 @@ pub fn portability_for_bedrock(
             }),
             (false, None, detail) => report.push_unsupported(UnsupportedEntry {
                 id: entry.id.clone(),
+                states: entry.properties_text(),
                 reason: UnsupportedReason::StatesUnmapped {
-                    states: entry.properties_text(),
                     detail: detail.unwrap_or_else(|| {
                         "no version that writes the block carries a state map".to_owned()
                     }),
@@ -328,6 +328,7 @@ fn absent_entry(
     };
     UnsupportedEntry {
         id: state.id.clone(),
+        states: state.properties_text(),
         reason,
     }
 }

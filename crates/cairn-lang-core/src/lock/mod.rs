@@ -17,6 +17,7 @@ use serde::{Serialize, Serializer};
 use thiserror::Error;
 
 use crate::ids::{IdError, shown_text};
+use crate::yaml_value::from_untagged_str;
 
 /// Errors raised while reading or writing a lockfile.
 #[derive(Debug, Error)]
@@ -99,7 +100,7 @@ impl Lockfile {
     /// [`LockError::Yaml`] when the shape does not match [`Lockfile`].
     pub fn from_yaml(body: &str) -> Result<Self, LockError> {
         gate_schema_version(body)?;
-        Ok(serde_norway::from_str(body)?)
+        Ok(from_untagged_str(body)?)
     }
 }
 

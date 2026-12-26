@@ -173,11 +173,19 @@ fn the_one_block_the_state_map_pairs_with_a_canonical_token_keeps_its_state_lite
 }
 
 #[test]
-fn the_one_block_the_state_map_pairs_with_an_id_is_not_preferred_when_it_drops_a_written_pair() {
+fn the_one_block_the_state_map_pairs_with_an_id_is_not_preferred_when_it_lacks_a_written_pair() {
     for (written, block) in [
         (
             "minecraft:standing_sign[ground_sign_direction=4]",
-            "minecraft:oak_sign",
+            "minecraft:oak_sign[rotation=4]",
+        ),
+        (
+            "minecraft:stonebrick[stone_brick_type=mossy]",
+            "minecraft:mossy_stone_bricks",
+        ),
+        (
+            "minecraft:unlit_redstone_torch[torch_facing_direction=north]",
+            "minecraft:redstone_wall_torch[facing=south,lit=false]",
         ),
         (
             "minecraft:standing_sign[rotation=4,waterlogged=maybe]",

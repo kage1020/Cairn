@@ -68,7 +68,7 @@ cargo eval compare baseline.json proposal.json
 | `crates/cairn-lang-core` | 字句解析、構文解析、Intent IR、check パス、解決、block-array lowering |
 | `crates/cairn-lang-nbt` | NBT のエンコードとデコード。Java はビッグエンディアン、Bedrock はリトルエンディアン |
 | `crates/cairn-lang-formats` | `.nbt` / `.litematic` / `.schem` / `.mcstructure` の書き出しと読み込み、`cairn import` の取り込み、レジストリパック、エディション間の可搬性、すべてのフロントエンドが実行するビルドと、その上に作る `cairn info` のレポートと `cairn diff-blocks` の実行、構造物を設置する Java のワールド |
-| `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、交差の合法化 |
+| `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、struct の下での合法化、シミュレーションによるアサーションの検証 |
 | `crates/cairn-lang-cli` | `cairn` バイナリ |
 | `crates/cairn-lang-lsp` | 言語サーバー `cairn-lsp` |
 | `crates/cairn-lang-tree-sitter` | tree-sitter 文法。npm には `tree-sitter-cairn` として公開 |
@@ -77,6 +77,7 @@ cargo eval compare baseline.json proposal.json
 | `website` | Astro + Starlight のドキュメントサイト。仕様・チュートリアル・ガイドを英語と日本語で、開発者ガイドを英語で公開し、プレイグラウンドも置いています。サイトの Markdown ページを `cairn docs` 用に埋め込む `cairn-lang-docs` クレートもここにあります |
 | `examples` | `.crn` ソース (ロックファイルは生成物なので追跡しません) |
 | `eval` | `cargo eval` で実行する評価ハーネス。仕様の評価フレームワークのプロンプト集、モデルのバックエンド、指標 |
+| `xtask` | `cargo xtask lint` が走らせる規則。README の表、仕様の引用、マニフェストなどのファイルをコードと突き合わせる |
 
 クレート間の依存関係のルールは[開発者ガイド](https://cairn.kage1020.com/development/) (英語のみ) で詳しく説明しています。
 

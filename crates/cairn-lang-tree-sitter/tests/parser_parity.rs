@@ -90,6 +90,28 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"draft # see\tlater\n",
         Reject,
     ),
+    // An open brace does not take the `#`, so the tab after it is in the comment.
+    (
+        "cairn_tab_in_a_comment_behind_an_open_brace",
+        "@cairn 2026.6 a={ # see\tnotes\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_a_comment_behind_an_open_brace",
+        "@requires version>=1.21 x={a: # \tnote\n",
+        Accept,
+    ),
+    // Nor does the `'` of a word, or any `'` behind a compound's closing brace.
+    (
+        "requires_tab_in_a_comment_behind_an_apostrophe_in_a_brace",
+        "@requires x={it's # \tnote\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_a_comment_behind_an_apostrophe_past_a_refused_compound",
+        "@requires x={a:01} 'b # \tnote\n",
+        Accept,
+    ),
     // Whitespace but a space is refused in a value like a tab; a byte-order mark is no whitespace.
     (
         "cairn_no_break_space_in_value",
@@ -2325,6 +2347,12 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  fill from=1,2,3x4\n",
         Accept,
     ),
+    // Likewise the bound ends at `4`, and `x4` is a word after the assertion.
+    (
+        "latency_bound_running_into_a_size",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4x4\n",
+        Accept,
+    ),
     // -- a decimal that runs into a word ---------------------------------
     // As for a size, ending the literal before the tail needs negative lookahead.
     (
@@ -2383,9 +2411,9 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "theme t dark:\n  slot a -> @b\n",
         Reject,
     ),
-    // -- a tab in a single-quoted string of a raw value's NBT compound ---
-    // Core keeps the compound after `feature=` as one token. The grammar reads the value as text,
-    // where it cannot tell a `'` that opens a string from a stray one, so it refuses the tab.
+    // -- a single-quoted string of a raw value's NBT compound ------------
+    // Core keeps the compound as one token. The grammar reads text, where a `'` that opens a string
+    // and a stray one look alike, so a tab in it, or in a comment behind its unpaired `"`, is refused.
     (
         "header_nbt_string_holding_a_tab",
         "@requires feature={a:'\t'}\n",
@@ -2394,6 +2422,16 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
     (
         "def_member_requires_nbt_string_holding_a_tab",
         "def d size=2x2:\n  requires feature={a:'\t'}\n",
+        Reject,
+    ),
+    (
+        "header_tab_in_a_comment_behind_an_nbt_string_holding_a_quote",
+        "@requires feature={a:'\"'} # \tnote\n",
+        Reject,
+    ),
+    (
+        "header_tab_in_a_comment_behind_an_open_brace_and_a_string_holding_a_quote",
+        "@requires feature={'\"' # \tnote\n",
         Reject,
     ),
     // -- a state literal naming one property twice ----------------------
@@ -3314,6 +3352,97 @@ fn a_broken_body_line_keeps_its_error_to_itself() {
     ]);
 }
 
+/// A truth table cut short on its last line, at each point a row can stop, and the errors that
+/// leaves.
+const UNFINISHED_TABLES: [(&str, usize); 13] = [
+    ("{", 1),
+    ("{ 0", 1),
+    ("{ 0 ->", 1),
+    ("{ 0 -> 1", 1),
+    ("{ 0 -> 1;", 1),
+    ("{ 0 -> 1; 1 ->", 1),
+    // What no row takes there, and the missing `}`.
+    ("{ 0 -", 2),
+    ("{ 0 - 1", 2),
+    ("{ 0 -> 1; 1- -", 2),
+    ("{ 0 -> 1;;", 2),
+    ("{ ; # c", 2),
+    ("{ 2 -> 1", 2),
+    ("{ x", 2),
+];
+
+#[test]
+fn an_unfinished_truth_table_keeps_its_error_to_its_line() {
+    for (table, errors) in UNFINISHED_TABLES {
+        let source = format!(
+            "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}\n\n  \
+             # note\n  door side=front at=center\n  lamp id=m y=1\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 7)],
+            &vec![(2, 2); errors],
+            &[(1, "floor"), (1, "door"), (1, "lamp")],
+        )]);
+    }
+}
+
+#[test]
+fn an_unfinished_truth_table_ending_the_file_keeps_its_error_to_its_line() {
+    for (table, errors) in UNFINISHED_TABLES {
+        let source =
+            format!("struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}");
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 2)],
+            &vec![(2, 2); errors],
+            &[(1, "floor")],
+        )]);
+    }
+}
+
+/// A line indented past the `assert` stays in the table, whatever it starts with, closed or not.
+#[test]
+fn a_broken_line_in_a_truth_table_keeps_its_error_to_itself() {
+    let no_rows = [
+        ("    x", 1),
+        ("    x -> 1", 1),
+        ("    2", 1),
+        ("    floor c=d", 1),
+        ("    ;", 1),
+        ("   x", 1),
+        // The tab has an error of its own inside the line's.
+        ("\tx", 2),
+    ];
+    for &(row, errors) in [("    101", 1), ("    101 ->", 1)].iter().chain(&no_rows) {
+        let source = format!(
+            "struct s size=5x5\n  assert truth(a.b, a.c, a.d -> e.f) {{\n{row}\n\n    \
+             # note\n    111 -> 1\n  }}\n  door side=front at=center\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 8)],
+            &vec![(2, 2); errors],
+            &[(1, "door")],
+        )]);
+    }
+    for (row, errors) in no_rows {
+        for above in ["", " 0 -> 1"] {
+            let source = format!(
+                "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {{{above}\n\
+                 {row}\n\n  # note\n  door side=front at=center\n  lamp id=m y=1\n"
+            );
+            // The line's, and the missing `}`.
+            assert_recovered(&[(
+                &source,
+                &[("struct_decl", 0, 8)],
+                &vec![(3, 3); errors + 1],
+                &[(1, "floor"), (1, "door"), (1, "lamp")],
+            )]);
+        }
+    }
+}
+
 /// A broken top-level line's error starts at that line, past every declaration before it.
 #[test]
 fn a_broken_top_level_line_spares_the_declarations_before_it() {
@@ -3451,6 +3580,36 @@ fn a_bad_indent_errors_on_its_own_row() {
             tree.root_node().to_sexp(),
         );
     }
+}
+
+/// The line above holds only a comment, or nothing.
+#[test]
+fn a_refused_line_right_below_no_construct_recovers_the_same_under_every_line_ending() {
+    assert_recovered(&[
+        (
+            "site p:\n# c\n floor mat_slot=f\n",
+            &[("site_decl", 0, 1), ("comment", 1, 1), ("ERROR", 1, 3)],
+            &[(1, 2), (1, 3), (2, 3)],
+            &[],
+        ),
+        (
+            "struct s size=3x3\n  # c\n    theme t:\n",
+            &[
+                ("struct_decl", 0, 1),
+                ("comment", 1, 1),
+                ("ERROR", 1, 2),
+                ("theme_decl", 2, 3),
+            ],
+            &[(1, 2), (1, 2)],
+            &[],
+        ),
+        (
+            "\n\tfloor a=1\nsite p:\n",
+            &[("ERROR", 1, 3)],
+            &[(1, 1), (1, 2), (1, 3), (2, 3)],
+            &[],
+        ),
+    ]);
 }
 
 /// Every `member_stmt` in the tree, inside an `ERROR` or not.

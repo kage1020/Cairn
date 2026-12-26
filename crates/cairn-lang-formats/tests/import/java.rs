@@ -225,6 +225,7 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
@@ -239,6 +240,41 @@ fn a_block_the_stamped_target_does_not_declare_is_refused_with_the_compile_error
             "java 1.21.4",
             vec![("E_UNKNOWN_ID", "minecraft:not_a_block")]
         )
+    );
+}
+
+#[test]
+fn a_file_counts_as_saved_at_its_stamp_only_at_that_targets_data_version() {
+    let array = array_of(
+        "odd",
+        Dims { x: 1, y: 1, z: 1 },
+        &["minecraft:not_a_block"],
+        &[1],
+    );
+    let stamped = [4189, 3800, 1500].map(|data_version| {
+        let error = import_raw(
+            nbt_bytes(&array, "1.21.4", data_version).as_slice(),
+            ImportFormat::Nbt,
+            "odd.nbt",
+        )
+        .expect_err("the target refuses the block");
+        let ImportError::Transliterate(TransliterateError::Refused {
+            target,
+            saved_there,
+            ..
+        }) = error
+        else {
+            panic!("expected the compile's refusal, got {error:?}");
+        };
+        (target, saved_there)
+    });
+    assert_eq!(
+        stamped,
+        [
+            ("java 1.21.4".to_owned(), true),
+            ("java 1.21".to_owned(), false),
+            ("java 1.20.4".to_owned(), false),
+        ]
     );
 }
 

@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 /// The body of `data_versions.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DataVersionTable {
     /// The file's schema version.
     pub schema_version: u32,
@@ -18,13 +19,14 @@ pub struct DataVersionTable {
     /// Where the rows came from, for a human reader; the compiler ignores it.
     #[serde(default)]
     pub source: Option<String>,
-    /// The versions, oldest first, with `data_version` and label both strictly ascending and each
-    /// label in printable ASCII.
+    /// The versions, oldest first, with `data_version` and label both strictly ascending, and each
+    /// label shaped as a version, as in `1.21.4`.
     pub versions: Vec<DataVersionEntry>,
 }
 
 /// One row of the `DataVersionTable`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DataVersionEntry {
     /// The version, such as `"1.21.4"`.
     pub mc_version: String,

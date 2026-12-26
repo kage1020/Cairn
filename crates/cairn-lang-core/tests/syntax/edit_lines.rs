@@ -4,6 +4,8 @@
 use cairn_lang_core::ast::{EditTarget, Item, Statement, ThemeRule, ValueKind};
 use cairn_lang_core::parse;
 
+use crate::parsed_in_time;
+
 /// The text of `span` in `source`.
 fn text<'a>(source: &'a str, span: &std::ops::Range<usize>) -> &'a str {
     &source[span.clone()]
@@ -92,6 +94,27 @@ fn an_address_edit_reads_each_step_and_a_dotted_side() {
     assert_eq!(
         text(source, module.edits[0].target.span()),
         "level[1].door@inside.back[0]"
+    );
+}
+
+/// Steps enough that a debug build's parse taking time quadratic in them runs past
+/// [`crate::DEADLINE`] several times over.
+const STEPS: u32 = 100_000;
+
+#[test]
+fn a_long_address_keeps_its_steps_in_order_and_parses_in_less_than_quadratic_time() {
+    let steps: Vec<String> = (0..STEPS).map(|index| format!("level[{index}]")).collect();
+    let module = parsed_in_time("steps", format!("edit {} set y=1\n", steps.join(".")))
+        .expect("each step is an address step");
+    let EditTarget::Address { address, .. } = &module.edits[0].target else {
+        panic!("expected an address, got {:?}", module.edits[0].target);
+    };
+    assert!(
+        address
+            .segments()
+            .iter()
+            .map(|step| (step.role(), step.side(), step.index()))
+            .eq((0..STEPS).map(|index| ("level", None, index))),
     );
 }
 

@@ -3,8 +3,10 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::de::{self, EnumAccess, Unexpected, VariantAccess, Visitor};
+use serde::de::{self, EnumAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::yaml_value::tagged;
 
 /// A Minecraft edition Cairn can target.
 ///
@@ -90,7 +92,7 @@ impl<'de> Deserialize<'de> for Edition {
     }
 }
 
-/// Reads an [`Edition`] from its lowercase name, plain or as a YAML tag on no value.
+/// Reads an [`Edition`] from its lowercase name.
 struct EditionVisitor;
 
 impl<'de> Visitor<'de> for EditionVisitor {
@@ -111,14 +113,7 @@ impl<'de> Visitor<'de> for EditionVisitor {
     }
 
     fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<Edition, A::Error> {
-        let (edition, variant): (Edition, _) = data.variant()?;
-        variant.unit_variant().map_err(|_: A::Error| {
-            de::Error::invalid_value(
-                Unexpected::Other(&format!("`!{edition}` tagging a value")),
-                &self,
-            )
-        })?;
-        Ok(edition)
+        tagged(data, &self)
     }
 }
 
@@ -172,15 +167,10 @@ mod tests {
     }
 
     #[test]
-    fn yaml_reads_the_name_plain_or_as_a_tag_and_names_both_otherwise() {
-        assert_eq!(
-            serde_norway::from_str::<Edition>("java").unwrap(),
-            Edition::Java
-        );
-        assert_eq!(
-            serde_norway::from_str::<Edition>("!bedrock").unwrap(),
-            Edition::Bedrock
-        );
+    fn yaml_reads_the_name_and_names_both_editions_otherwise() {
+        for (yaml, edition) in [("java", Edition::Java), ("'bedrock'", Edition::Bedrock)] {
+            assert_eq!(serde_norway::from_str::<Edition>(yaml).unwrap(), edition);
+        }
         for (yaml, refusal) in [
             (
                 "1",
@@ -188,16 +178,12 @@ mod tests {
             ),
             ("~", "invalid type: null, expected `java` or `bedrock`"),
             (
-                "!jav",
-                "unknown variant `jav`, expected `java` or `bedrock`",
+                "!bedrock",
+                "invalid type: value tagged `!bedrock`, expected `java` or `bedrock`",
             ),
             (
-                "!java x",
-                "invalid value: `!java` tagging a value, expected `java` or `bedrock`",
-            ),
-            (
-                "!java {}",
-                "invalid value: `!java` tagging a value, expected `java` or `bedrock`",
+                "!foo java",
+                "invalid type: value tagged `!foo`, expected `java` or `bedrock`",
             ),
         ] {
             assert_eq!(

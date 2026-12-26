@@ -34,6 +34,9 @@ pub enum LevelDatError {
     /// The folder holds no `level.dat`.
     #[error("holds no `level.dat`")]
     Missing,
+    /// A folder is where `level.dat` goes.
+    #[error("has a folder at `level.dat`, where a world keeps a file")]
+    Folder,
     /// `level.dat` is there but cannot be read.
     #[error("has a `level.dat` that cannot be read: {0}")]
     Io(#[source] io::Error),
@@ -60,7 +63,11 @@ pub enum LevelDatError {
 ///
 /// [`LevelDatError`], naming which of its ways the file fails to be a Java world's.
 pub fn read_level_dat(world: &Path) -> Result<WorldVersion, LevelDatError> {
-    let mut file = File::open(world.join(LEVEL_DAT)).map_err(|err| {
+    let path = world.join(LEVEL_DAT);
+    if path.is_dir() {
+        return Err(LevelDatError::Folder);
+    }
+    let mut file = File::open(path).map_err(|err| {
         if is_absent(&err) {
             LevelDatError::Missing
         } else {
