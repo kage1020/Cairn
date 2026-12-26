@@ -12,6 +12,7 @@ use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::check::{LineStarts, RenderedDiagnostic};
 use cairn_lang_core::lock::{LockReading, UnreadableKind};
 use cairn_lang_core::resolve::{VersionAxes, compute_axes, resolve};
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_core::{Edition, Severity, lower, parse};
 use serde::Serialize;
 
@@ -21,10 +22,10 @@ use crate::build::run_level::RunLevelMessage;
 use crate::file_identity::{Reach, Unidentified};
 use crate::lock_path::{
     LockObstacle, LockPathRefusal, default_lock_is_writable, default_lock_path,
-    default_lock_refusal, lock_dir, lock_path_for_directory, lock_path_refusal,
-    suggested_lock_path,
+    default_lock_refusal, lock_dir, lock_directory_fix, lock_name_fix, lock_path_refusal,
 };
 use crate::registry::builtin_pack;
+use crate::shell::shell_argument;
 use crate::write_path::{OccupiedScratch, Reached, WritePath};
 
 pub use requested::{EditionsRefused, RequestedEditions, requested_editions};
@@ -305,7 +306,10 @@ fn verified_target_notes(
     let path = lock.display();
     let compile = match writer {
         LockWriter::Plain => Some("`cairn compile`".to_owned()),
-        LockWriter::Flagged => Some(format!("`cairn compile --lock {path}`")),
+        LockWriter::Flagged => Some(shell_argument(lock).map_or_else(
+            || "`cairn compile` with that lock path as `--lock`".to_owned(),
+            |argument| code_span(&format!("cairn compile --lock {argument}")),
+        )),
         LockWriter::DefaultRefused(_)
         | LockWriter::FlagRefused(_)
         | LockWriter::Obstructed { .. }
@@ -422,14 +426,12 @@ fn refused_lock_notes(file: &Path, lock: &Path, writer: &LockWriter) -> Vec<Stri
         ),
         LockWriter::FlagRefused(LockPathRefusal::SourceName) => (
             "which ends in `.crn` as a source does".to_owned(),
-            format!(
-                "give `--lock` a `.lock` path, such as {}",
-                suggested_lock_path(lock).display(),
-            ),
+            lock_name_fix(lock),
         ),
     };
     vec![format!(
-        "note: `cairn compile` refuses `--lock {shown}`, {why}; {fix}{}",
+        "note: `cairn compile` refuses {}, {why}; {fix}{}",
+        code_span(&format!("--lock {shown}")),
         leave_out(file),
     )]
 }
@@ -448,9 +450,7 @@ fn obstructed_lock_notes(
         LockObstacle::NotAFile(why) => vec![(
             format!("which {why}"),
             if flagged {
-                let such = lock_path_for_directory(file, lock)
-                    .map_or_else(String::new, |path| format!(", such as {}", path.display()));
-                format!("give `--lock` a `.lock` path{such}")
+                lock_directory_fix(file, lock)
             } else {
                 format!("move {shown} aside, or give `--lock` a `.lock` path elsewhere")
             },
@@ -486,7 +486,7 @@ fn obstructed_lock_notes(
             .collect(),
     };
     let refused = if flagged {
-        format!("`--lock {shown}`")
+        code_span(&format!("--lock {shown}"))
     } else {
         format!("to write {shown}")
     };

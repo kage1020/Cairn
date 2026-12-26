@@ -205,6 +205,37 @@ fn a_lock_named_at_the_default_path_is_still_the_one_compile_is_told_to_write() 
 }
 
 #[test]
+fn a_lock_path_in_a_command_is_quoted_as_the_shell_reads_it_back() {
+    let commands = if cfg!(windows) {
+        [
+            r#"`cairn compile --lock "my hut.lock"`"#,
+            r#"`cairn compile --lock "it's.lock"`"#,
+            r"`cairn compile --lock .\-x.lock`",
+            "`cairn compile` with that lock path as `--lock`",
+        ]
+    } else {
+        [
+            "`cairn compile --lock 'my hut.lock'`",
+            r"`cairn compile --lock 'it'\''s.lock'`",
+            "`cairn compile --lock ./-x.lock`",
+            r#""cairn compile --lock 'a`b.lock'""#,
+        ]
+    };
+    for (lock, command) in ["my hut.lock", "it's.lock", "-x.lock", "a`b.lock"]
+        .into_iter()
+        .zip(commands)
+    {
+        let (_, sent) = run_with(HUT, Some(Path::new(lock)), ReportFormat::Json);
+        assert_eq!(
+            sent,
+            [format!(
+                "note: no lockfile at {lock}, so no target is verified; {command} writes one"
+            )],
+        );
+    }
+}
+
+#[test]
 fn a_warning_is_sent_to_the_sink_and_the_source_is_still_reported_on() {
     for format in [ReportFormat::Text, ReportFormat::Json] {
         let (result, sent) = run(WARNED, format);
@@ -389,7 +420,7 @@ fn a_lock_flag_naming_a_directory_gives_a_file_in_it_rather_than_a_compile() {
             unread(&locks),
             format!(
                 "note: `cairn compile` refuses `--lock {}`, which is a directory; give `--lock` a \
-                 `.lock` path, such as {}, or leave it out to read {}.lock",
+                 `.lock` path, such as `{}`, or leave it out to read {}.lock",
                 locks.display(),
                 locks.join("hut.crn.lock").display(),
                 file.display(),
@@ -444,7 +475,7 @@ fn a_lock_flag_ending_in_crn_gives_the_fix_rather_than_a_compile() {
     let lock = dir.path().join("other.crn");
     let fix = format!(
         "note: `cairn compile` refuses `--lock {lock}`, which ends in `.crn` as a source does; \
-         give `--lock` a `.lock` path, such as {lock}.lock, or leave it out to read {file}.lock",
+         give `--lock` a `.lock` path, such as `{lock}.lock`, or leave it out to read {file}.lock",
         lock = lock.display(),
         file = file.display(),
     );

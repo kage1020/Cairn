@@ -161,6 +161,24 @@ fn a_lock_refused_by_name_is_offered_with_lock_added_and_no_trailing_dot_or_spac
 }
 
 #[test]
+fn the_lock_offered_for_one_refused_by_name_is_an_argument_the_shell_reads_back() {
+    let quoted = if cfg!(windows) {
+        r#"`"src/my other.crn.lock"`"#
+    } else {
+        "`'src/my other.crn.lock'`"
+    };
+    for (lock, offered) in [
+        ("src/other.crn", "`src/other.crn.lock`"),
+        ("src/my other.crn", quoted),
+    ] {
+        assert_eq!(
+            lock_name_fix(Path::new(lock)),
+            format!("give `--lock` a `.lock` path, such as {offered}"),
+        );
+    }
+}
+
+#[test]
 fn the_default_lock_is_refused_only_where_a_link_makes_one_of_its_paths_the_source() {
     let (dir, file) = hut();
     assert_eq!(default_lock_refusal(&file).expect("identified"), None);

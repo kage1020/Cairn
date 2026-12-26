@@ -468,7 +468,7 @@ fn a_directory_at_the_lock_path_is_unreadable_with_no_replacement_promised() {
             "note: {lock}: the lockfile could not be read (lockfile I/O: a directory, not a \
              file)\n\
              note: `cairn compile` refuses `--lock {lock}`, which is a directory; give `--lock` a \
-             `.lock` path, such as {}, or leave it out to read {default}\n",
+             `.lock` path, such as `{}`, or leave it out to read {default}\n",
             display(&fixture.out().join("s.crn.lock")),
         ),
     );

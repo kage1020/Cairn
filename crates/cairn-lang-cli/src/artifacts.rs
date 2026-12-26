@@ -22,7 +22,7 @@ use crate::cli::StructureFormat;
 use crate::folders::{make_folders, remove_folders};
 use crate::lockfile::build_lockfile;
 use crate::name_case::NameCase;
-use crate::report::report_structure_message;
+use crate::report::{path_span, report_structure_message};
 use crate::staging;
 
 /// The directory `file`'s artifacts go in, made if missing, with each directory made for it, the
@@ -532,8 +532,8 @@ fn takable(kind: staging::Kind) -> &'static str {
 pub(crate) fn leave_out(file: &Path) -> String {
     if default_lock_is_writable(file) {
         format!(
-            ", or leave it out to write `{}`",
-            default_lock_path(file).display()
+            ", or leave it out to write {}",
+            path_span(&default_lock_path(file))
         )
     } else {
         String::new()

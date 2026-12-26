@@ -205,3 +205,16 @@ fn a_lock_whose_name_is_too_long_is_refused_before_the_source_is_read() {
         &["src", "."],
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_refused_lock_holding_a_backtick_is_quoted_around_it_and_offered_as_the_shell_reads_it() {
+    let dir = sources_in("src", &["hut.crn"]);
+    assert_refused(
+        dir.path(),
+        "my `other`.crn",
+        "error: \"--lock my `other`.crn\" names a `.crn` file, and a lockfile is never a Cairn \
+         source\n  note: give `--lock` a `.lock` path, such as \"'my `other`.crn.lock'\", or \
+         leave it out to write `src/hut.crn.lock`\n",
+    );
+}
