@@ -24,6 +24,9 @@ const JSON_COPIES: &[(&str, &str)] = &[
     ("editors/vscode/package.json", "/version"),
 ];
 
+/// READMEs whose `cairn info` sample prints the release that wrote its lock.
+const SAMPLE_COPIES: &[&str] = &["README.md", "README.ja.md"];
+
 const DEPENDENCY_TABLES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
 fn check(repo: &Repo) -> Vec<Finding> {
@@ -49,7 +52,14 @@ fn check(repo: &Repo) -> Vec<Finding> {
         )];
     }
 
-    let mut findings = Vec::new();
+    let mut findings: Vec<Finding> = SAMPLE_COPIES
+        .iter()
+        .map(Path::new)
+        .flat_map(|path| match repo.read(path) {
+            Ok(text) => sample_findings(path, &text, version),
+            Err(error) => vec![Finding::new(path, None, error)],
+        })
+        .collect();
     let mut compare = |path: &Path, what: &str, found: Option<&str>| {
         if found != Some(version) {
             findings.push(Finding::new(
@@ -119,4 +129,80 @@ fn check(repo: &Repo) -> Vec<Finding> {
         Err(error) => findings.push(Finding::new(root, None, error)),
     }
     findings
+}
+
+/// Each line of the README `text` whose sample names a release other than `version`, or one finding
+/// when no line names any.
+fn sample_findings(path: &Path, text: &str, version: &str) -> Vec<Finding> {
+    let sample = Regex::new(r"written by Cairn (\S+)").expect("valid regex");
+    let mut named = false;
+    let mut findings = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        for found in sample.captures_iter(line) {
+            named = true;
+            if &found[1] != version {
+                findings.push(Finding::new(
+                    path,
+                    Some(index + 1),
+                    format!(
+                        "the `cairn info` sample is written by Cairn {}, but the workspace \
+                         version is {version:?}",
+                        &found[1],
+                    ),
+                ));
+            }
+        }
+    }
+    if !named {
+        findings.push(Finding::new(
+            path,
+            None,
+            "no `cairn info` sample prints `written by Cairn <version>`; restore the line, or drop \
+             the file from `SAMPLE_COPIES` and from the README loop in \
+             `.github/workflows/release.yml`",
+        ));
+    }
+    findings
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::sample_findings;
+
+    fn found(text: &str) -> Vec<String> {
+        sample_findings(Path::new("README.md"), text, "2026.12.0")
+            .iter()
+            .map(|finding| finding.render("versions"))
+            .collect()
+    }
+
+    #[test]
+    fn a_sample_naming_the_workspace_version_passes() {
+        assert_eq!(found("a\nunchanged, written by Cairn 2026.12.0\n"), [""; 0]);
+    }
+
+    #[test]
+    fn a_sample_naming_another_release_is_found_at_its_line() {
+        assert_eq!(
+            found("a\nunchanged, written by Cairn 2026.11.0\n"),
+            [
+                "README.md:2: versions: the `cairn info` sample is written by Cairn 2026.11.0, but \
+                 the workspace version is \"2026.12.0\"",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_readme_with_no_sample_is_found() {
+        assert_eq!(
+            found("a\n"),
+            [
+                "README.md: versions: no `cairn info` sample prints `written by Cairn <version>`; \
+                 restore the line, or drop the file from `SAMPLE_COPIES` and from the README loop \
+                 in `.github/workflows/release.yml`",
+            ],
+        );
+    }
 }

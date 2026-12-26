@@ -604,3 +604,27 @@ fn the_findings_are_merged_into_check_s_by_span() {
         ],
     );
 }
+
+#[test]
+fn a_label_is_quoted_with_what_would_not_read_as_itself_escaped() {
+    let module = parse(&format!(
+        "@intended_targets [\"1.21.4\u{2028}x\", \"1.20\u{1b}[2J\"]\n{BUILD}"
+    ))
+    .expect("parses");
+    let found = weigh_intended_targets(&module, Edition::Java, &java_order(), &java_targetable());
+    let [found] = found.as_slice() else {
+        panic!("one finding, not {found:#?}");
+    };
+    let notes: Vec<&str> = found.notes.iter().map(|n| n.message.as_str()).collect();
+    assert_eq!(
+        found.primary,
+        "`@intended_targets` names 1.21.4\\u{2028}x, 1.20\\u{1b}[2J, which no java target builds",
+    );
+    assert_eq!(
+        notes[..2],
+        [
+            "`1.21.4\\u{2028}x` names no java release",
+            "`1.20\\u{1b}[2J` names no java release",
+        ],
+    );
+}

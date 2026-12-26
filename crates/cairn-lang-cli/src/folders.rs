@@ -6,6 +6,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_formats::write_path::nearest_entry;
+
+use crate::report::path_span;
+
 /// Why a folder could not be made.
 #[derive(Debug)]
 pub(crate) enum FolderFailure {
@@ -28,19 +32,10 @@ impl FolderFailure {
 impl fmt::Display for FolderFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotADirectory(entry) => write!(f, "`{}` is not a directory", entry.display()),
-            Self::Unmade(folder, err) => write!(f, "creating `{}`: {err}", folder.display()),
+            Self::NotADirectory(entry) => write!(f, "{} is not a directory", path_span(entry)),
+            Self::Unmade(folder, err) => write!(f, "creating {}: {err}", path_span(folder)),
         }
     }
-}
-
-/// The nearest of `path` and the entries above it that exists, a symbolic link included, or
-/// `None` when only the current directory does.
-pub(crate) fn nearest_entry(path: &Path) -> Option<&Path> {
-    // A relative path's last ancestor is empty, which names the current directory.
-    path.ancestors()
-        .take_while(|ancestor| !ancestor.as_os_str().is_empty())
-        .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
 }
 
 /// The nearest entry at or above `folder` that exists, when it is no directory, so that `folder`
@@ -94,8 +89,8 @@ pub(crate) fn remove_folders(made: &[PathBuf]) {
                     io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
                 ) => {}
             Err(err) => errln!(
-                "warning: `{}`, made for this run, was left behind: {err}",
-                folder.display(),
+                "warning: {}, made for this run, was left behind: {err}",
+                path_span(folder),
             ),
         }
     }

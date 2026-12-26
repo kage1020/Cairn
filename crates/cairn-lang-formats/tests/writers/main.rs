@@ -9,5 +9,6 @@ mod block_entities;
 mod entities;
 mod java_structure;
 mod litematic;
+mod overlong_strings;
 mod schem;
 mod streaming;

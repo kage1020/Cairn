@@ -12,6 +12,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use unicode_normalization::UnicodeNormalization as _;
 
+use crate::yaml_value::{IDENTIFIER, Text};
+
 /// Failure modes for [`PlaceId`] / [`PortId`] / [`SiteName`] construction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -34,6 +36,12 @@ pub enum IdError {
     /// A [`PlaceId`] that is a device name Windows reserves.
     #[error("identifier `{}` is a device name Windows reserves", shown_text(ident))]
     ReservedDeviceName {
+        /// The full offending string.
+        ident: String,
+    },
+    /// A `def` or theme name a source reads as a boolean.
+    #[error("identifier `{ident}` is a boolean, not a name")]
+    Boolean {
         /// The full offending string.
         ident: String,
     },
@@ -113,6 +121,16 @@ pub fn shown_text(text: &str) -> String {
         }
     }
     shown
+}
+
+/// [`shown_text`] of the start of `text`, with an ellipsis where it leaves the rest out.
+#[must_use]
+pub fn excerpt(text: &str) -> String {
+    const SHOWN: usize = 32;
+    match text.char_indices().nth(SHOWN) {
+        Some((end, _)) => format!("{}…", shown_text(&text[..end])),
+        None => shown_text(text),
+    }
 }
 
 /// The device names Windows reserves in every directory, whatever the case or extension.
@@ -342,7 +360,7 @@ macro_rules! ident_newtype {
 
         impl<'de> Deserialize<'de> for $Name {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let s = String::deserialize(deserializer)?;
+                let s = deserializer.deserialize_any(Text::any(IDENTIFIER))?;
                 Self::new(s).map_err(serde::de::Error::custom)
             }
         }
