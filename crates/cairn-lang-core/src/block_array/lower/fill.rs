@@ -162,13 +162,13 @@ fn pour_water(
         let Some(slot) = canvas.slot_at(cell) else {
             continue;
         };
-        if slot == PaletteIndex::AIR {
+        let state = palette.state(usize::from(slot.0));
+        if state.is_air() {
             canvas
                 .for_member(index)
                 .paint(cell, || palette.intern(water_source()));
             continue;
         }
-        let state = palette.state(usize::from(slot.0));
         let waterlogged = *waterlogs.entry(slot).or_insert_with(|| {
             !state.properties.contains_key(WATERLOGGED)
                 && registry.and_then(|registry| registry.holds_water(state)) == Some(true)
