@@ -391,15 +391,16 @@ fn an_install_into_a_world_whose_name_breaks_the_line_reports_on_one_line() {
 fn a_world_whose_name_holds_a_space_other_than_the_common_one_is_offered_as_an_argument() {
     let saves = Saves::new();
     let structure = saves.compiled("java", "1.20.4");
-    let world = saves.java_world("\u{308f}\u{3000}\u{30fc}", 3700, "1.20.4");
-    let quote = if cfg!(windows) { '"' } else { '\'' };
+    saves.java_world("\u{308f}\u{3000}\u{30fc}", 3700, "1.20.4");
+    let world = if cfg!(windows) {
+        "\"saves\\\u{308f}\u{3000}\u{30fc}\""
+    } else {
+        "'saves/\u{308f}\u{3000}\u{30fc}'"
+    };
     let run = saves.install(&[&structure, "--world", "saves"]);
     assert_eq!(
         run.stderr.lines().last(),
-        Some(
-            format!("  fix: name the world's own folder, as `--world {quote}{world}{quote}`")
-                .as_str()
-        )
+        Some(format!("  fix: name the world's own folder, as `--world {world}`").as_str())
     );
 }
 
