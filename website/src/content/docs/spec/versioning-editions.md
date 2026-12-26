@@ -536,17 +536,19 @@ since a bare `redstone_torch` is the standing torch. A pair outside the Java blo
 out of the answer, so `minecraft:redstone_wall_torch[facing=up]` is answered as the bare ID is. A
 block no state of its Bedrock ID tells apart, such as a bed, whose colour Bedrock keeps in its block
 entity, gets no answer from the map. On Java, a Bedrock ID is answered with each Java block the
-target declares that a Bedrock version's map writes as it, keeping those that take the line's states
-where any version's does. Each is spelled with the states that pick that ID among the block's
-Bedrock forms, which include a state the block's family holds only away from the block's default,
-and with those of the line's states it takes, and is kept only where that version's map writes the
+target declares that a Bedrock version's map writes as it, keeping those that take the most of the
+line's states at any version, each of which may be the Java block's or Bedrock's. Each is spelled
+with the states that pick that ID among the block's Bedrock forms, which include a state the block's
+family holds only away from the block's default, and with those of the line's states it takes, or
+the Java states its Bedrock states fix, and is kept only where that version's map writes the
 spelling as the ID: `minecraft:oak_double_slab` is answered with `minecraft:oak_slab[type=double]`,
 `minecraft:flowing_water` with `minecraft:water[level=1]`, since a bare `water` is the source block
 Bedrock writes as `water`, and `minecraft:unlit_redstone_torch` with
-`minecraft:redstone_torch[lit=false]` and `minecraft:redstone_wall_torch[lit=false]`. Java reads the
-map of the Bedrock pack Cairn ships. The map's answer stands in the note in place of an alias row's,
-which names the same block without its states; unlike an alias, it also keeps the distance guess out
-of the payload.
+`minecraft:redstone_torch[lit=false]` and `minecraft:redstone_wall_torch[lit=false]`, but
+`minecraft:unlit_redstone_torch[torch_facing_direction=north]` with
+`minecraft:redstone_wall_torch[facing=south,lit=false]` alone. Java reads the map of the Bedrock
+pack Cairn ships. The map's answer stands in the note in place of an alias row's, which names the
+same block without its states; unlike an alias, it also keeps the distance guess out of the payload.
 
 The third kind is a real block at the wrong version: one a later release adds, or one a later
 release drops. A version **writes** an ID when its table declares the ID and, on Bedrock, its state
@@ -805,7 +807,7 @@ each edition it reports and carries it in `inferred_range[].conflicts`, without 
 and `@requires` uses it. A floor is placed in the **target edition's** version table
 (`registry-data/{java,bedrock}/data_versions.json`) and weighed against the target's own key in
 it: its `DataVersion` on Java, and on Bedrock the integer the table packs from the release's
-numbers.
+numbers. Either is above zero, and the registry pack loader refuses a row whose key is not.
 
 That table names the **release lines** of its edition that it carries, which is a different set
 from the versions the pack can *build* for, the ones it ships block and material data for. A row says which it is (`targetable`). Java's rows are its releases from `1.14` on.
@@ -880,7 +882,9 @@ whatever a date-based scheme spells, such as `26.3-rc-1`, `26.3-pre-1` and `26.3
 shape rule is dot-separated components that each begin with a digit and carry only letters and
 digits, with an optional `-` and a pre-release tag: runs of letters and digits, each separated from
 the next by a `.` or a `-`. `1.a`, `x` and `26.3-rc-` name no version in any scheme and are
-`E_INVALID_REQUIRES`.
+`E_INVALID_REQUIRES`. A registry pack's version table spells its labels the same way, and the pack
+loader refuses one that does not, `latest` among them, so a floor can name every release a table
+holds.
 
 A tag after a release's number makes the label a pre-release of that release, whatever the tag
 says: `26.3-snapshot-1` is placed at `26.3`, as `26.3-rc-1` is
@@ -1123,26 +1127,28 @@ edition without them cannot write them. An entry is `unsupported` for one of two
 The first is a question about IDs and the second about states. Only the second can produce
 `degraded`: a block that does not exist has nothing to lose detail from.
 
-Because two different repairs hide behind one figure, each counted entry is named on stderr with its
-reason. The ID case is answered as `E_UNKNOWN_ID` answers an ID no other version of the edition
-declares: the Bedrock state map where it pairs the ID with a block, so an entry this edition writes
-under another ID is reported as that ID with its states (`unlit_redstone_torch` on Java is
-`redstone_torch[lit=false]` or `redstone_wall_torch[lit=false]`), else the `aliases` component where
-it has a row, or the retired spellings ([§10.4](#which-registry-an-unknown-id-is-unknown-to)), so an
-entry this edition has under another name is reported as that name rather than as a dead end, else
-the block the map writes it as together with other blocks, where it writes no form of it apart, so
-`red_bed` on Bedrock is reported as written as `bed`, without the tokens the pinned answer names,
-and a `did you mean` where none of them has one. They are alternatives, not a sequence: a pairing or
-a row is the pack's word about which block this is, and printing a distance guess beside it would
-ask the reader to choose between them. An entry the edition's `absent` component lists is answered
-with that row's reason instead, and none of them runs: the block is the other edition's, so the
-repair is a block this edition has or a build for the other
-([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is `no_counterpart`, with the
-sentence as `detail`. The map and the `aliases` component are asked of the edition here too: a block
-or spelling *some* supported version declares is an answer, where a pinned build would keep only its
-own version's, and on Bedrock the answer is the newest version's whose map has one. `--format json`
-carries them as `edition_portability[].unsupported_entries`, one element per unit of the count, in
-palette order, the state map's answers as `mapped` and `shared` beside `aliases` and `suggestion`.
+Because two different repairs hide behind one figure, each counted entry is named on stderr, as
+`id[states]` where it has states, with its reason. The ID case is answered as `E_UNKNOWN_ID` answers
+an ID no other version of the edition declares: the Bedrock state map where it pairs the ID with a
+block, so an entry this edition writes under another ID is reported as that ID with its states
+(`unlit_redstone_torch` on Java is `redstone_torch[lit=false]` or `redstone_wall_torch[lit=false]`),
+else the `aliases` component where it has a row, or the retired spellings
+([§10.4](#which-registry-an-unknown-id-is-unknown-to)), so an entry this edition has under another
+name is reported as that name rather than as a dead end, else the block the map writes it as
+together with other blocks, where it writes no form of it apart, so `red_bed` on Bedrock is reported
+as written as `bed`, without the tokens the pinned answer names, and a `did you mean` where none of
+them has one. They are alternatives, not a sequence: a pairing or a row is the pack's word about
+which block this is, and printing a distance guess beside it would ask the reader to choose between
+them. An entry the edition's `absent` component lists is answered with that row's reason instead,
+and none of them runs: the block is the other edition's, so the repair is a block this edition has
+or a build for the other ([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is
+`no_counterpart`, with the sentence as `detail`. The map and the `aliases` component are asked of
+the edition here too: a block or spelling *some* supported version declares is an answer, where a
+pinned build would keep only its own version's, and on Bedrock the answer is the newest version's
+whose map has one. `--format json` carries them as `edition_portability[].unsupported_entries`, one
+element per unit of the count, in palette order. Each carries its `id`, its `states` as `key=value`
+pairs, comma-joined, and its `reason`; an element for an ID the edition does not declare also
+carries the state map's answers as `mapped` and `shared`, beside `aliases` and `suggestion`.
 
 Both questions are asked of the *edition* rather than of a version, because this row reports across
 a whole compatible range. An ID valid for only part of that range is therefore not `unsupported`, as
@@ -1179,7 +1185,7 @@ entry is `{id, states, dropped}`:
 | Field | Carries |
 |---|---|
 | `id` | The palette entry's block ID, verbatim as the lowering interned it. |
-| `states` | The entry's `key=value` pairs, comma-joined, the same spelling the `states_unmapped` reason uses. |
+| `states` | The entry's `key=value` pairs, comma-joined, the same spelling an `unsupported_entries` element uses. |
 | `dropped` | One `{key, value, mc_versions}` per intent some version has no form for: the canonical property, the value asked for, and the versions that lose it, oldest first. `key` is a property the pack's `sensitivity` classifies as `missing_state`, or as `derived` where a member wrote it. |
 
 Two lists rather than one under a category tag, and `states` rather than the ID alone. Degradation
@@ -1610,17 +1616,18 @@ appear.
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes: a
 `cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` that is empty or
 holds a character outside printable ASCII (the space to `~`), a `path_material` that is not a block
-ID, or a hash whose hex digits are not lower case. Every version table spells its labels in
-printable ASCII, and the registry pack loader refuses a table with a label that does not. A lock is
-often received rather than written locally, and `cairn info` prints both versions inside one row of
-its report, where a line break would let the lock add a row of its own and a bidirectional control
-would reorder what the row shows. For the same reason, the note `cairn info` and the warning
-`cairn compile` print for a document the schema refuses quote the key or value they name with each
-control, format and whitespace character other than a space written as its escape, such as `\n` or
-`\u{202e}`. An identifier the lock records is refused when it holds a format character, as
-`E_INVALID_PLACE_ID` refuses one in a source, and a `def` or `theme` when it is not a name a source
-can spell: ASCII letters, digits and `_`, no digit first, and neither `true` nor `false`.
-`source_hash` is compared as text, so one spelled in upper case would read as a source that changed.
+ID, or a hash whose hex digits are not lower case. Every version table spells its labels as versions
+([§10.4](#which-labels-a-floor-may-use)), so in printable ASCII, and the registry pack loader
+refuses a table with a label that does not. A lock is often received rather than written locally,
+and `cairn info` prints both versions inside one row of its report, where a line break would let the
+lock add a row of its own and a bidirectional control would reorder what the row shows. For the same
+reason, the note `cairn info` and the warning `cairn compile` print for a document the schema
+refuses quote the key or value they name with each control, format and whitespace character other
+than a space written as its escape, such as `\n` or `\u{202e}`. An identifier the lock records is
+refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in a source, and a
+`def` or `theme` when it is not a name a source can spell: ASCII letters, digits and `_`, no digit
+first, and neither `true` nor `false`. `source_hash` is compared as text, so one spelled in upper
+case would read as a source that changed.
 
 When the reader refuses a document for one of its values, the refusal names that value by its path
 in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and column

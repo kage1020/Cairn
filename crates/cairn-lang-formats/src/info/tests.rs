@@ -647,33 +647,49 @@ fn a_lock_path_too_long_for_the_file_system_is_to_be_given_a_shorter_one() {
 
 #[test]
 fn a_raw_bedrock_id_built_for_java_is_reported_with_the_java_blocks_the_state_map_writes_as_it() {
-    let source = "struct s size=3x3\n  raw_block mat=minecraft:unlit_redstone_torch at=1,0,1\n";
+    let source = "struct s size=3x3\n  \
+                  raw_block mat=minecraft:unlit_redstone_torch at=1,0,1\n  \
+                  raw_block mat=minecraft:unlit_redstone_torch[facing=north] at=0,0,1\n";
     let (result, sent) = run(source, ReportFormat::Text);
     let document = result.expect("info reports on the source");
     let java = &document.axes.edition_portability[0];
     assert_eq!(java.edition, Edition::Java);
+    let entry = |states: &str, mapped: &[&str]| UnsupportedEntry {
+        id: "minecraft:unlit_redstone_torch".to_owned(),
+        states: states.to_owned(),
+        reason: UnsupportedReason::AbsentFromEdition {
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: mapped.iter().map(|&block| block.to_owned()).collect(),
+            shared: Vec::new(),
+        },
+    };
     assert_eq!(
         java.unsupported_entries,
-        [UnsupportedEntry {
-            id: "minecraft:unlit_redstone_torch".to_owned(),
-            reason: UnsupportedReason::AbsentFromEdition {
-                suggestion: None,
-                aliases: Vec::new(),
-                mapped: vec![
-                    "minecraft:redstone_torch[lit=false]".to_owned(),
-                    "minecraft:redstone_wall_torch[lit=false]".to_owned(),
+        [
+            entry(
+                "",
+                &[
+                    "minecraft:redstone_torch[lit=false]",
+                    "minecraft:redstone_wall_torch[lit=false]",
                 ],
-                shared: Vec::new(),
-            },
-        }],
+            ),
+            entry(
+                "facing=north",
+                &["minecraft:redstone_wall_torch[facing=north,lit=false]"],
+            ),
+        ],
     );
     assert_eq!(
-        sent[..2],
+        sent[..3],
         [
-            "note: what `unsupported: 1` counts on java:",
+            "note: what `unsupported: 2` counts on java:",
             "  note: `minecraft:unlit_redstone_torch` — no supported version of this edition \
              declares that id; it spells the block `minecraft:redstone_torch[lit=false]`, \
              `minecraft:redstone_wall_torch[lit=false]`, per the Bedrock state map",
+            "  note: `minecraft:unlit_redstone_torch[facing=north]` — no \
+             supported version of this edition declares that id; it spells the block \
+             `minecraft:redstone_wall_torch[facing=north,lit=false]`, per the Bedrock state map",
         ],
     );
 }

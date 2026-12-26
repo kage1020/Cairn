@@ -255,7 +255,7 @@ fn imports_as_read_back(
         let by_id = || {
             back.by_id_alone
                 .iter()
-                .any(|read| read.block == spelled(&built))
+                .any(|read| read.blocks.contains(&spelled(&built)))
         };
         assert!(
             cell == read_as || (built.is_air() && is_frame(read_as)) || by_id(),
@@ -359,7 +359,8 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                     by_id_alone.extend(
                         back.by_id_alone
                             .iter()
-                            .map(|read| (name.clone(), version.clone(), read.block.clone())),
+                            .flat_map(|read| &read.blocks)
+                            .map(|block| (name.clone(), version.clone(), block.clone())),
                     );
                 }
                 let formats: &[ImportFormat] = match edition {

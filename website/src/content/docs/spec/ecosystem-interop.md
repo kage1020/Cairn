@@ -196,13 +196,15 @@ of its scratch paths, the note says that the compile needs a `--lock` and names 
 compare as the target builds them: a state the target builds the same at any value is not compared,
 and on Bedrock a block compares as the canonical block its state map reads it as. A file whose
 blocks the stamped target does not declare is refused with the errors that compile raises, each with
-the line it would have written, and a note that saving the file in that release renames a block an
-older one spelled otherwise. A cell no raw member builds as the file holds it refuses the import
-rather than writing it wrong. So does a structure whose blocks take more palette entries than a
-block array holds, counting a block that stands in water apart from the same block dry, and so does
-a block whose id or state no `mat=` value can spell, such as an id with a `-` in it, which the
-refusal names. So does a body cut into chunks whose chunks of air and structure voids alone, left
-out, leave a chunk that no `east_of=` or `north_of=` stands where it stood
+the line it would have written, and a fix: replacing those blocks, or, when one is in the
+`minecraft` namespace and the file was not saved at that target
+([§12.4](#124-import-stamping-and-pitfalls)), opening and saving the file in that release, which
+renames a block an older one spelled otherwise. A cell no raw member builds as the file holds it
+refuses the import rather than writing it wrong. So does a structure whose blocks take more palette
+entries than a block array holds, counting a block that stands in water apart from the same block
+dry, and so does a block whose id or state no `mat=` value can spell, such as an id with a `-` in
+it, which the refusal names. So does a body cut into chunks whose chunks of air and structure voids
+alone, left out, leave a chunk that no `east_of=` or `north_of=` stands where it stood
 ([§12.3.1](#1231-what-an-import-writes)). A file whose every body holds no block other than
 `minecraft:air` and `minecraft:structure_void` is refused too, naming each, since an import does not
 write such a body ([§12.3.1](#1231-what-an-import-writes)). Every refusal, bytes the format's reader
@@ -425,11 +427,11 @@ or a floor: at the target nearest the stamp, one after it ahead of one before it
 back stamped only with targets that clear the finding and that FILE's floors admit. When there is
 none, only the fix to the source is left.
 When STRUCTURE holds block entity data or entities, a note on stderr says they are not compared, in
-either format. A note there also gives, for each Bedrock block its state map has no canonical state
-for ([§12.4](#124-import-stamping-and-pitfalls)), the warning an import gives for it, since the
-block is compared as the import writes it, by its id alone. Likewise, for each block FILE builds
-that is compared by its id alone, a note names the block with the warning an import gives the
-Bedrock block it is saved as.
+either format. A note there also gives each warning an import gives for Bedrock blocks its state map
+has no canonical state for ([§12.4](#124-import-stamping-and-pitfalls)), since they are compared as
+the import writes them, by their id alone. The blocks FILE builds that are compared so get a note
+too, one for each of their ids and Bedrock ids and each reason, which names one of them with the
+warning an import gives the Bedrock block it is saved as, and counts the others.
 
 The text report prints on stdout:
 
@@ -626,6 +628,12 @@ the build ships, chosen by what the file says it was saved at:
   check its blocks; the refusal names the newest.
 - A `.mcstructure` whose palette carries no version is stamped with the edition's `latest`.
 
+A file counts as saved at its target, whose game then renames nothing in it, when its `DataVersion`
+is that target's. A `.mcstructure` does when every entry of its palette carries the target's block
+version and the target is the release that version is numbered after, as 1.21.60 is for
+`1.21.60.33`. One stamped with a later target that shares the block version may come from any release
+between the two, and the game renames an entry that carries an older version.
+
 The header names the saved version as the file has it, `DataVersion 3955 (1.21.1)` with its release
 when the build knows it, or a Bedrock block version as its four bytes, `block version 1.21.60.33`,
 and names which of these rules chose the stamp.
@@ -650,7 +658,8 @@ that the source does not carry, by the body it is in:
   which are not written, reported in one line naming each after the body's other losses, in place of
   their structure voids and the water over them ([§12.3.1](#1231-what-an-import-writes));
 - on Bedrock, a block with no canonical state, written by its id alone and built with its block's
-  default states and any connection states the rules derive, and why it has none
+  default states and any connection states the rules derive, and why it has none, one warning for
+  the states of an id that share the reason, naming one of them and counting the others
   ([§12.3.1](#1231-what-an-import-writes)); water at a block that cannot hold it as `waterlogged`,
   which is not written; water over a structure void, which the import writes as air; a block that
   always stands in water where the file's second layer holds none; a second-layer block other than
