@@ -9,6 +9,7 @@ use serde::de::{
 };
 
 use crate::calver::parse_language_version;
+use crate::lex::{is_ident, is_word};
 use crate::yaml_value::{Flag, IDENTIFIER, Text, tagged};
 
 /// An integer type a lock value is read into.
@@ -185,7 +186,36 @@ pub(super) fn version_label<'de, D: Deserializer<'de>>(
 ) -> Result<String, D::Error> {
     deserializer.deserialize_any(Text {
         expecting: "an `mc_version` of printable ASCII characters, such as `1.21.4`",
-        accepts: |label| unrecordable_label_char(label).is_none(),
+        accepts: |label| !label.is_empty() && unrecordable_label_char(label).is_none(),
+    })
+}
+
+/// What a refusal says a [`name`] is.
+const NAME: &str = "a name of ASCII letters, digits and `_`, other than `true` and `false`";
+
+/// A placement's `def` or `theme`, whose own rule the caller applies.
+pub(super) fn unchecked_name<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    deserializer.deserialize_any(Text::any(NAME))
+}
+
+/// A placement's `def` or `theme`, which a source spells as one identifier.
+pub(super) fn name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_any(Text {
+        expecting: NAME,
+        accepts: is_ident,
+    })
+}
+
+/// A walkway's `path_material`.
+pub(super) fn block_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    deserializer.deserialize_any(Text {
+        expecting: "a block id, `namespace:path`, such as `minecraft:gravel`",
+        accepts: |id| {
+            id.split_once(':')
+                .is_some_and(|(namespace, path)| is_word(namespace) && is_word(path))
+        },
     })
 }
 
