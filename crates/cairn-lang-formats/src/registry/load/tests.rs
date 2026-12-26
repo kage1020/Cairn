@@ -136,7 +136,12 @@ fn a_pack_without_a_blocks_component_loads_and_refutes_no_id() {
         );
     });
     assert!(pack.blocks().is_empty());
-    assert!(pack.view(Some("1.20.4")).block_ids().is_none());
+    let view = pack.view(Some("1.20.4"));
+    assert!(view.block_ids().is_none());
+    assert_eq!(
+        view.written_id(&BlockState::bare("minecraft:stone")),
+        Some("minecraft:stone".to_owned())
+    );
 }
 
 #[test]
