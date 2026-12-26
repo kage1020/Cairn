@@ -5,11 +5,11 @@
 use std::cell::OnceCell;
 use std::num::NonZeroU32;
 
-use cairn_lang_core::ast::{Arg, Item, Module, Statement, ThemeRule, Value, ValueKind};
+use cairn_lang_core::ast::{Arg, Edit, Item, Module, Statement, ThemeRule, Value, ValueKind};
 use cairn_lang_core::block_array::resolve_block_state;
 use cairn_lang_core::intent::{ValueWithSpan, role_of};
 use cairn_lang_core::lines::position_at;
-use cairn_lang_core::resolve::{TokenKind, classify_token};
+use cairn_lang_core::resolve::{TokenKind, classify_token, member_form};
 use cairn_lang_core::{
     BlockArray, BlockArrayIr, BlockState, Diagnostic, Edition, IntentModule, Member, MemberRole,
     PaletteIndex, Severity, Span, check, lower, lower_to_block_array, parse, resolve,
@@ -93,7 +93,8 @@ impl HoverDocument {
 
 /// A word the cursor can rest on, with the span it covers.
 enum Target<'a> {
-    /// The keyword opening a top-level item or a theme's selector row.
+    /// The keyword opening a top-level item, an `edit` line or a theme's selector row, a member
+    /// keyword an `edit`'s target names, or the member form a `slot` row binds.
     Keyword { keyword: &'a str, span: Span },
     /// A member's line, anywhere a key or a `connect`'s `path=` token does not cover.
     Member {
@@ -101,7 +102,9 @@ enum Target<'a> {
         line: Span,
         span: Span,
     },
-    /// The key of a `key=value` on a member's line.
+    /// The `set` of an `edit` line.
+    Set { span: Span },
+    /// The key of a `key=value` on a member's line, after an `edit`'s `set` or of a member form.
     Argument {
         keyword: &'a str,
         key: &'a str,
@@ -118,6 +121,7 @@ impl Target<'_> {
     fn span(&self) -> &Span {
         match self {
             Self::Keyword { span, .. }
+            | Self::Set { span }
             | Self::Member { span, .. }
             | Self::Argument { span, .. } => span,
             Self::Token { value, .. } => &value.span,
@@ -160,7 +164,53 @@ fn target_at<'a>(module: &'a Module, source: &'a str, offset: usize) -> Option<T
             return found;
         }
     }
-    None
+    module
+        .edits
+        .iter()
+        .find(|edit| edit.span.contains(&offset))
+        .and_then(|edit| in_edit(edit, source, offset))
+}
+
+fn in_edit<'a>(edit: &'a Edit, source: &str, offset: usize) -> Option<Target<'a>> {
+    if let Some(span) = keyword_span(source, edit.span.start, "edit")
+        && span.contains(&offset)
+    {
+        return Some(Target::Keyword {
+            keyword: "edit",
+            span,
+        });
+    }
+    if let Some((keyword, span)) = edit
+        .target
+        .keywords()
+        .into_iter()
+        .find(|(_, span)| span.contains(&offset))
+    {
+        return Some(Target::Keyword {
+            keyword,
+            span: span.clone(),
+        });
+    }
+    let after = edit.target.span().end;
+    let gap = source[after..].len() - source[after..].trim_start().len();
+    if let Some(span) = keyword_span(source, after + gap, "set")
+        && span.contains(&offset)
+    {
+        return Some(Target::Set { span });
+    }
+    key_at(&edit.set, edit.target.keyword(), offset)
+}
+
+/// The key of `args`, which are keys of `keyword`, that `offset` is in.
+fn key_at<'a>(args: &'a [Arg], keyword: &'a str, offset: usize) -> Option<Target<'a>> {
+    args.iter().find_map(|arg| {
+        let span = arg.span.start..arg.span.start + arg.key.len();
+        span.contains(&offset).then_some(Target::Argument {
+            keyword,
+            key: &arg.key,
+            span,
+        })
+    })
 }
 
 fn in_theme<'a>(
@@ -171,8 +221,17 @@ fn in_theme<'a>(
 ) -> Option<Target<'a>> {
     for rule in rules {
         match rule {
-            ThemeRule::Slot { slot, value, .. } if value.span.contains(&offset) => {
-                return is_token(value).then_some(Target::Token {
+            ThemeRule::Slot {
+                slot,
+                value,
+                arguments,
+                span,
+                ..
+            } if span.contains(&offset) => {
+                if !is_token(value) {
+                    return on_member_form(value, arguments, offset);
+                }
+                return value.span.contains(&offset).then_some(Target::Token {
                     value,
                     binder: Binder::Slot { theme, slot },
                 });
@@ -214,6 +273,23 @@ fn in_theme<'a>(
     None
 }
 
+/// The keyword of the member form `value` names, or the key of `arguments` it takes, that
+/// `offset` is in.
+fn on_member_form<'a>(value: &'a Value, arguments: &'a [Arg], offset: usize) -> Option<Target<'a>> {
+    let takes = member_form(value)?;
+    let ValueKind::Ident(keyword) = &value.kind else {
+        return None;
+    };
+    if value.span.contains(&offset) {
+        return Some(Target::Keyword {
+            keyword,
+            span: value.span.clone(),
+        });
+    }
+    key_at(arguments, keyword, offset)
+        .filter(|target| matches!(target, Target::Argument { key, .. } if takes.contains(key)))
+}
+
 fn in_statements<'a>(
     statements: &'a [Statement],
     source: &str,
@@ -248,15 +324,10 @@ fn on_member_line<'a>(
     source: &str,
     offset: usize,
 ) -> Target<'a> {
+    if let Some(key) = key_at(args, keyword, offset) {
+        return key;
+    }
     for arg in args {
-        let key = arg.span.start..arg.span.start + arg.key.len();
-        if key.contains(&offset) {
-            return Target::Argument {
-                keyword,
-                key: &arg.key,
-                span: key,
-            };
-        }
         if keyword == "connect"
             && arg.key == "path"
             && is_token(&arg.value)
@@ -295,14 +366,10 @@ fn describe<'l>(
 ) -> Option<String> {
     match target {
         Target::Keyword { keyword, .. } => entry(keyword, None).map(own_text),
+        Target::Set { .. } => nested_entry("set", "edit"),
         Target::Argument { keyword, key, .. } => {
             let name = format!("{key}=");
-            if let Some(owner) = entry(keyword, None)
-                && let Some(argument) = entry(&name, Some(keyword))
-            {
-                return Some(format!("{}\n\n{}", own_text(argument), own_text(owner)));
-            }
-            entry(&name, None).map(own_text)
+            nested_entry(&name, keyword).or_else(|| entry(&name, None).map(own_text))
         }
         Target::Member { keyword, line, .. } => {
             let own = own_text(entry(keyword, None)?);
@@ -342,6 +409,13 @@ fn entry(name: &str, within: Option<&str>) -> Option<&'static str> {
         .into_iter()
         .find(|(_, owner)| *owner == within.as_deref())
         .map(|(markdown, _)| markdown)
+}
+
+/// The own text of the entry for `name` in the one for the keyword `within`, then that keyword's.
+fn nested_entry(name: &str, within: &str) -> Option<String> {
+    let own = own_text(entry(name, Some(within))?);
+    let owner = own_text(entry(within, None)?);
+    Some(format!("{own}\n\n{owner}"))
 }
 
 /// An entry's own lines, without the entries nested under it, as one paragraph whose links reach
