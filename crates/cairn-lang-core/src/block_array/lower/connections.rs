@@ -143,6 +143,7 @@ fn repaint_connections(
         let grid = Grid {
             canvas,
             palette,
+            registry,
             joins: &joins,
             keeps_state,
         };
@@ -187,6 +188,7 @@ fn keys_by_slot(canvas: &Canvas, painted: HashMap<PaletteIndex, Derived>) -> Vec
 struct Grid<'a> {
     canvas: &'a Canvas,
     palette: &'a ScopePalette,
+    registry: &'a dyn TargetRegistry,
     joins: &'a [Joins],
     /// Per member of the flattened paint list, whether the blocks it placed keep their state.
     keeps_state: &'a [bool],
@@ -229,10 +231,10 @@ impl Grid<'_> {
             .map_or_else(Joins::default, |slot| self.joins[usize::from(slot.0)])
     }
 
-    /// Whether `cell` holds no block: air of any kind, or a cell outside the body.
-    fn holds_nothing(&self, cell: Option<Cell>) -> bool {
-        cell.and_then(|cell| self.canvas.slot_at(cell))
-            .is_none_or(|slot| self.palette.state(usize::from(slot.0)).is_air())
+    /// The block at `cell`; `None` for air of any kind or a cell outside the body.
+    fn block_at(&self, cell: Cell) -> Option<&BlockState> {
+        let slot = self.canvas.slot_at(cell)?;
+        Some(self.palette.state(usize::from(slot.0))).filter(|state| !state.is_air())
     }
 
     /// What the block at `cell` is to the rules; nothing outside the body.
@@ -324,20 +326,25 @@ impl Grid<'_> {
     /// A dust's sides: each its line does not write joins what the game joins dust to, and a dust
     /// joined on neither side of one axis then joins both sides of the other.
     fn wires(&self, cell: Cell, state: &BlockState) -> [Wire; 4] {
-        let near = |(dx, dy, dz): (i32, i32, i32)| {
-            let at = (
+        let at = |(dx, dy, dz): (i32, i32, i32)| {
+            Some((
                 cell.0.checked_add_signed(dx)?,
                 cell.1.checked_add_signed(dy)?,
                 cell.2.checked_add_signed(dz)?,
-            );
-            (!self.holds_nothing(Some(at))).then(|| self.joins_at(at))
+            ))
+        };
+        let near = |step| at(step).map_or_else(Joins::default, |cell| self.joins_at(cell));
+        let cuts = |step| {
+            at(step)
+                .and_then(|cell| self.block_at(cell))
+                .is_some_and(|state| self.registry.conducts(state) != Some(false))
         };
         spread_wires(Face::SIDES.map(|side| {
             state
                 .properties
                 .get(side.as_str())
                 .and_then(|value| Wire::from_value(value))
-                .unwrap_or_else(|| wire_toward(near, side))
+                .unwrap_or_else(|| wire_toward(near, cuts, side))
         }))
     }
 

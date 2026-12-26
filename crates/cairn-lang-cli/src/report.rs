@@ -4,6 +4,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::{DiagnosticNote as Note, LineStarts};
+use cairn_lang_core::ids::shown_text;
+use cairn_lang_core::suggest::code_span;
 use cairn_lang_core::{ParseError, Severity};
 use cairn_lang_formats::build::finding::{Finding, Found, render_findings};
 use cairn_lang_formats::build::gate::parse_failure;
@@ -33,6 +35,11 @@ impl InfoSink for Stderr<'_> {
     fn line(&mut self, line: &str) {
         errln!("{line}");
     }
+}
+
+/// `path` in a code span, as [`shown_text`] writes it and quoted by [`code_span`].
+pub(crate) fn path_span(path: &Path) -> String {
+    code_span(&shown_text(&path.display().to_string()))
 }
 
 /// Report one finding and its notes on stderr, gcc-style.

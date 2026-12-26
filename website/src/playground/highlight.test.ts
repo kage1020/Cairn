@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { loadHighlighter } from "./highlight";
 
+const COMMENT = "comment.line.number-sign.cairn";
+const DIRECTIVE = "keyword.control.directive.cairn";
 const NON_MEMBER = "keyword.other.non-member.cairn";
 const ASSERTION = "keyword.operator.assertion.cairn";
 const LOGICAL = "keyword.operator.logical.cairn";
@@ -62,7 +64,7 @@ describe("the playground's highlighter", () => {
         ["logic", NON_MEMBER],
         ["pulse", BUILTIN],
         ["4", NUMBER],
-        ["# monostable", "comment.line.number-sign.cairn"],
+        ["# monostable", COMMENT],
       ],
     ],
     [
@@ -78,6 +80,21 @@ describe("the playground's highlighter", () => {
         ["11", NUMBER],
         ["->", ARROW],
         ["1", NUMBER],
+      ],
+    ],
+    [
+      "a don't-care on either side of a row, touching the arrow or not",
+      "  assert truth(sig.a, sig.b -> sig.out) { 1- -> -; ---> 0 }",
+      [
+        ["assert", NON_MEMBER],
+        ["truth", ASSERTION],
+        ["->", ARROW],
+        ["1-", NUMBER],
+        ["->", ARROW],
+        ["-", NUMBER],
+        ["--", NUMBER],
+        ["->", ARROW],
+        ["0", NUMBER],
       ],
     ],
     [
@@ -101,17 +118,6 @@ describe("the playground's highlighter", () => {
         ["eventually", ASSERTION],
         ["within", ASSERTION],
         ["8", NUMBER],
-      ],
-    ],
-    [
-      "a part's requires line",
-      "  requires java version>=1.21.4",
-      [
-        ["requires", NON_MEMBER],
-        ["java", "constant.language.edition.cairn"],
-        ["version", "variable.language.version.cairn"],
-        [">=", COMPARISON],
-        ["1.21.4", "constant.numeric.version.cairn"],
       ],
     ],
     [
@@ -150,9 +156,66 @@ describe("the playground's highlighter", () => {
     expect(await highlighted(line)).toEqual([expected]);
   });
 
+  it.each([
+    ["@requires", "@requires", DIRECTIVE],
+    ["a part's requires", "  requires", NON_MEMBER],
+  ])("highlights the expression after %s the same way", async (_, opener, scope) => {
+    const keyword: [string, string] = [opener.trim(), scope];
+    expect(
+      await highlighted(
+        [
+          `${opener} java version>=1.21.4 # floor`,
+          `${opener} feature="x # y" # floor`,
+          `${opener} feature={a:'x # y'} # floor`,
+        ].join("\n"),
+      ),
+    ).toEqual([
+      [
+        keyword,
+        ["java", "constant.language.edition.cairn"],
+        ["version", "variable.language.version.cairn"],
+        [">=", COMPARISON],
+        ["1.21.4", "constant.numeric.version.cairn"],
+        ["# floor", COMMENT],
+      ],
+      [
+        keyword,
+        ['"', "string.quoted.double.cairn"],
+        ["x # y", "string.quoted.double.cairn"],
+        ['"', "string.quoted.double.cairn"],
+        ["# floor", COMMENT],
+      ],
+      [
+        keyword,
+        ["{", "punctuation.section.braces.begin.cairn"],
+        ["a", "variable.other.property.cairn"],
+        ["'x # y'", "string.quoted.single.cairn"],
+        ["}", "punctuation.section.braces.end.cairn"],
+        ["# floor", COMMENT],
+      ],
+    ]);
+  });
+
+  it.each(["1.21", "24w14a", "1.21.4-rc1", "26.3-rc-1", "1.21-pre.2"])(
+    "highlights the label %s as one token",
+    async (label) => {
+      const floor: [string, string][] = [
+        ["version", "variable.language.version.cairn"],
+        [">=", COMPARISON],
+        [label, "constant.numeric.version.cairn"],
+      ];
+      expect(
+        await highlighted(`@requires version>=${label}\n  requires version >= ${label}`),
+      ).toEqual([
+        [["@requires", DIRECTIVE], ...floor],
+        [["requires", NON_MEMBER], ...floor],
+      ]);
+    },
+  );
+
   it("highlights a truth table's rows on lines of their own, then the next member", async () => {
     expect(
-      await highlighted("  assert truth(sig.a -> sig.b) {\n    0 -> 1\n  }\n  floor"),
+      await highlighted("  assert truth(sig.a -> sig.b) {\n    0 -> 1\n    - -> -\n  }\n  floor"),
     ).toEqual([
       [
         ["assert", NON_MEMBER],
@@ -163,6 +226,11 @@ describe("the playground's highlighter", () => {
         ["0", NUMBER],
         ["->", ARROW],
         ["1", NUMBER],
+      ],
+      [
+        ["-", NUMBER],
+        ["->", ARROW],
+        ["-", NUMBER],
       ],
       [],
       [["floor", "keyword.other.member.cairn"]],

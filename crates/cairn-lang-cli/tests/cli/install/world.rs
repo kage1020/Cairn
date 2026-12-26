@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::Path;
 
+use crate::common::cairn_in;
 use crate::install::{Saves, bedrock_level_dat, java_level_dat};
 
 /// The note and fix of a `level.dat` that does not decode.
@@ -271,4 +272,37 @@ fn a_world_folder_name_that_breaks_the_line_is_escaped_and_offered_as_no_argumen
              fix: name the folder that holds the world's `level.dat`\n"
         ),
     );
+}
+
+#[test]
+fn a_world_whose_name_starts_with_a_dash_is_offered_as_an_argument_cairn_reads_as_a_path() {
+    let saves = Saves::new();
+    let structure = format!("../{}", saves.compiled("java", "1.20.4"));
+    saves.java_world("-castle", 3700, "1.20.4");
+    let dir = saves.path().join("saves");
+    let offered = if cfg!(windows) {
+        r".\-castle"
+    } else {
+        "./-castle"
+    };
+
+    let run = cairn_in(&dir, &["install", &structure, "--world=-castel"]);
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr),
+        (
+            Some(2),
+            "",
+            format!(
+                "error[E_WORLD_UNREADABLE]: `-castel` holds no `level.dat`, so it is no world's \
+                 folder\n  note: did you mean `--world {offered}`?\n  fix: name the folder that \
+                 holds the world's `level.dat`\n"
+            )
+        ),
+    );
+    let run = cairn_in(
+        &dir,
+        &["install", &structure, "--world", offered, "--dry-run"],
+    );
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), ""));
 }

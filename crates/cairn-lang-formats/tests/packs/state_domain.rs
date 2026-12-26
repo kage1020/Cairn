@@ -169,6 +169,30 @@ fn a_bedrock_state_is_checked_against_the_canonical_states_its_map_reads() {
 }
 
 #[test]
+fn a_property_split_over_several_bedrock_blocks_lists_its_values_as_java_does() {
+    let levels: Vec<String> = (0..16).map(|level| level.to_string()).collect();
+    let pack = builtin_pack(Edition::Bedrock);
+    for version in supported_versions(pack) {
+        let view = pack.view(Some(version));
+        for (id, key, values) in [
+            ("light", "level", levels.clone()),
+            ("water", "level", levels.clone()),
+            ("oak_slab", "type", owned(&["top", "bottom", "double"])),
+            ("furnace", "lit", owned(&["true", "false"])),
+        ] {
+            let written = state(id, &[(key, "none")]);
+            let refused = outside(key, "none", DomainFault::ValueOutside { values }, &[]);
+            assert_eq!(view.state_domain(&written), refused, "{id} at {version}");
+            assert_eq!(
+                view.token_state_domain(&written),
+                refused,
+                "the token {id} at {version}",
+            );
+        }
+    }
+}
+
+#[test]
 fn a_bedrock_id_that_is_its_own_java_block_takes_the_states_of_every_block_it_reads_as() {
     assert_eq!(
         domain(

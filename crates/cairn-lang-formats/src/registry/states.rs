@@ -1205,6 +1205,33 @@ impl<'a> VersionStates<'a> {
             .find(|(_, at)| self.family(*at).holds(&full))
             .map(|(bedrock, _)| (java, bedrock.as_str()))
     }
+
+    /// The Java blocks [`Self::canonical_domain`] reads `id` as here, or [`Self::token_domain`]
+    /// without `with_sharers`, each with a family of it; `None` as those are.
+    pub(super) fn java_families(
+        &self,
+        id: &str,
+        with_sharers: bool,
+    ) -> Option<Vec<(&'a str, usize)>> {
+        let map: &'a VersionMap = self.map;
+        let own = self.reads_as_java(id);
+        let mut families: Vec<(&'a str, usize)> = Vec::new();
+        if own {
+            let (java, forms) = map
+                .from
+                .get_key_value(id)
+                .filter(|_| !map.refused_from.contains(id))?;
+            families.extend(forms.iter().map(|(_, at)| (java.as_str(), *at)));
+        }
+        if (with_sharers || !own) && !map.refused_onto.contains(id) {
+            let onto = map.onto.get(id).into_iter().flatten();
+            families.extend(
+                onto.filter(|(java, _)| !own || java != id)
+                    .map(|(java, at)| (java.as_str(), *at)),
+            );
+        }
+        (!families.is_empty()).then_some(families)
+    }
 }
 
 impl VersionStates<'_> {
@@ -1267,24 +1294,9 @@ impl VersionStates<'_> {
     }
 
     fn domain(&self, id: &str, with_sharers: bool) -> Option<IndexMap<String, Vec<String>>> {
-        let own = self.reads_as_java(id);
-        let (forms, refused) = if own {
-            (self.map.from.get(id), self.map.refused_from.contains(id))
-        } else {
-            (self.map.onto.get(id), self.map.refused_onto.contains(id))
-        };
-        let forms = forms.filter(|forms| !forms.is_empty() && !refused)?;
-        let others = self
-            .map
-            .onto
-            .get(id)
-            .filter(|_| with_sharers && own && !self.map.refused_onto.contains(id))
-            .into_iter()
-            .flatten()
-            .filter(|(java, _)| java != id);
         let mut domain: IndexMap<String, Vec<String>> = IndexMap::new();
-        for (_, at) in forms.iter().chain(others) {
-            for (key, held) in &self.family(*at).java {
+        for (_, at) in self.java_families(id, with_sharers)? {
+            for (key, held) in &self.family(at).java {
                 let values = domain.entry(key.clone()).or_default();
                 for value in held {
                     if !values.contains(value) {

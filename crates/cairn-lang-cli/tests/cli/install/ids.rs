@@ -98,6 +98,7 @@ fn an_id_the_game_does_not_load_is_refused_with_one_it_does() {
             "--name aux_.v2",
         ),
         ("CON", "the name `CON` holds `C`", character, "--name con_"),
+        ("-X", "the name `-X` holds `X`", character, "--name=-x"),
         (
             "a\u{202e}b",
             r"the name `a\u{202e}b` holds `\u{202e}`",
@@ -123,7 +124,8 @@ fn an_id_the_game_does_not_load_is_refused_with_one_it_does() {
             "install it under another name with `--name`",
         ),
     ] {
-        let run = saves.install(&[&structure, "--world", &world, "--name", name]);
+        let named = format!("--name={name}");
+        let run = saves.install(&[&structure, "--world", &world, &named]);
         assert_eq!(run.code, Some(1), "{name}");
         assert_eq!(run.stdout, "", "{name}");
         assert_eq!(
@@ -192,6 +194,14 @@ fn a_namespace_the_game_does_not_load_is_reported_once_beside_each_name() {
         "error[E_INVALID_STRUCTURE_ID]: `--namespace ` names no namespace the game loads: the \
          namespace is empty\n  note: a structure id is `namespace:name`, neither part empty\n  \
          fix: --namespace minecraft\n"
+    );
+    let run = saves.install(&[&structure, "--world", &world, "--namespace=-X"]);
+    assert_eq!(run.code, Some(1));
+    assert_eq!(
+        run.stderr,
+        "error[E_INVALID_STRUCTURE_ID]: `--namespace -X` names no namespace the game loads: the \
+         namespace `-X` holds `X`\n  note: a namespace holds only `a`-`z`, `0`-`9`, `_`, `-` and \
+         `.`\n  fix: --namespace=-x\n"
     );
     assert!(!saves.path().join(&world).join("generated").exists());
 }
