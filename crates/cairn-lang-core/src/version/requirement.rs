@@ -174,7 +174,7 @@ pub fn parse_requirement(raw: &str) -> Result<Requirement<'_>, RequirementError>
     if !trailing.is_empty() {
         return Err(RequirementError::TrailingTokens(trailing.to_owned()));
     }
-    validate_label(version)?;
+    validate_version_label(version)?;
     Ok(Requirement { edition, version })
 }
 
@@ -211,8 +211,12 @@ fn strip_operator(rest: &str) -> Result<&str, RequirementError> {
 }
 
 /// Check that a label is shaped like a Minecraft version: `1.21.4`, `1.21.4-rc1`, `26.3-rc-1`,
-/// `24w14a`.
-fn validate_label(version: &str) -> Result<(), RequirementError> {
+/// `24w14a` (`spec/versioning-editions` "Which labels a floor may use").
+///
+/// # Errors
+///
+/// The part of the label no version has.
+pub fn validate_version_label(version: &str) -> Result<(), RequirementError> {
     let (core, tag) = split_prerelease(version);
     for component in core.split('.') {
         if !is_component(component) {
