@@ -826,28 +826,75 @@ fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_
         "struct walls size=2x1\n  \
            raw_fill mat=minecraft:cobblestone_wall from=0,0,0 to=1,0,0 origin=imported\n"
     );
-    let lost = |east: &str, java_east: &str| {
-        loss(
-            "walls",
-            LossKind::Unspelled,
-            &format!(
-                "`minecraft:cobblestone_wall[wall_block_type=andesite,\
-                 wall_connection_type_east={east},wall_connection_type_north=none,\
-                 wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]` \
-                 (1 cell) is a state of `minecraft:andesite_wall`, which bedrock 1.21.0 does not \
-                 declare, and the state map writes `minecraft:cobblestone_wall[east={java_east},\
-                 north=none,south=none,up=true,waterlogged=false,west=none]` as \
-                 `minecraft:cobblestone_wall[wall_block_type=cobblestone,\
-                 wall_connection_type_east={east},wall_connection_type_north=none,\
-                 wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]`; \
-                 so it is written by its id alone and builds that block's default states, its \
-                 connection states as the rules derive them"
-            ),
-        )
-    };
     assert_eq!(
         import.decoded.losses[1..],
-        [lost("none", "none"), lost("short", "low")]
+        [wall_loss(
+            "andesite",
+            "; the same goes for 1 more state of `minecraft:cobblestone_wall` (1 cell)"
+        )]
+    );
+}
+
+/// The loss of a lone `kind` wall saved at bedrock 1.21.0 in 1 cell of `walls`, ending in `others`.
+fn wall_loss(kind: &str, others: &str) -> SemanticLoss {
+    loss(
+        "walls",
+        LossKind::Unspelled,
+        &format!(
+            "`minecraft:cobblestone_wall[wall_block_type={kind},wall_connection_type_east=none,\
+             wall_connection_type_north=none,wall_connection_type_south=none,\
+             wall_connection_type_west=none,wall_post_bit=1]` (1 cell) is a state of \
+             `minecraft:{kind}_wall`, which bedrock 1.21.0 does not declare, and the state map \
+             writes `minecraft:cobblestone_wall[east=none,north=none,south=none,up=true,\
+             waterlogged=false,west=none]` as `minecraft:cobblestone_wall[\
+             wall_block_type=cobblestone,wall_connection_type_east=none,\
+             wall_connection_type_north=none,wall_connection_type_south=none,\
+             wall_connection_type_west=none,wall_post_bit=1]`; so it is written by its id alone \
+             and builds that block's default states, its connection states as the rules derive \
+             them{others}"
+        ),
+    )
+}
+
+#[test]
+fn states_of_one_id_with_no_canonical_state_for_one_reason_share_a_loss() {
+    let walls = spelled_array(
+        "walls",
+        Dims { x: 6, y: 1, z: 1 },
+        &[
+            "minecraft:andesite_wall",
+            "minecraft:diorite_wall",
+            "minecraft:andesite_wall[east=low,up=true]",
+            "minecraft:andesite_wall[west=low,up=true]",
+            "minecraft:andesite_wall[east=low,up=true]",
+            "minecraft:cobblestone_wall",
+        ],
+    );
+    let mut root = mcstructure_root(&walls, "1.21.0");
+    let palette = block_palette(&mut root);
+    let Some(Tag::Compound(plain)) = palette.last_mut() else {
+        panic!("a compound");
+    };
+    let mut bogus = Compound::new();
+    bogus.insert("bogus", Tag::Int(1));
+    plain.insert("states", Tag::Compound(bogus));
+    let import = imported(&root, "walls.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [
+            wall_loss(
+                "andesite",
+                "; the same goes for 2 more states of `minecraft:cobblestone_wall` (3 cells)"
+            ),
+            wall_loss("diorite", ""),
+            loss(
+                "walls",
+                LossKind::Unspelled,
+                "`minecraft:cobblestone_wall[bogus=1]` (1 cell) has no canonical state at bedrock \
+                 1.21.0, so it is written by its id alone and builds that block's default states, \
+                 its connection states as the rules derive them"
+            ),
+        ]
     );
 }
 
