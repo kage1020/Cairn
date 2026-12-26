@@ -5,6 +5,7 @@
   "patterns": [
     { "include": "#comment" },
     { "include": "#directive" },
+    { "include": "#requires-directive" },
     { "include": "#edition-guard" },
     { "include": "#top-level" },
     { "include": "#edit-line" },
@@ -28,10 +29,26 @@
     },
     "directive": {
       "name": "meta.directive.cairn",
-      "match": "^\\s*(@cairn|@requires|@intended_targets)\\b",
+      "match": "^\\s*(@cairn|@intended_targets)\\b",
       "captures": {
         "1": { "name": "keyword.control.directive.cairn" }
       }
+    },
+    "requires-directive": {
+      "name": "meta.directive.cairn",
+      "begin": "^\\s*(@requires)\\b",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.directive.cairn" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#string" },
+        { "include": "#nbt" },
+        { "include": "#comment" },
+        { "include": "#version-floor" },
+        { "include": "#comparison" },
+        { "include": "#number" }
+      ]
     },
     "edition-guard": {
       "name": "meta.edition-guard.cairn",
@@ -87,6 +104,8 @@
       },
       "end": "$",
       "patterns": [
+        { "include": "#string" },
+        { "include": "#nbt" },
         { "include": "#comment" },
         { "include": "#assert-word" },
         { "include": "#logic-operator" },
@@ -119,7 +138,7 @@
       }
     },
     "version-floor": {
-      "match": "(?<![\\w.])(?:(java|bedrock)\\s+)?(version)\\s*(>=)\\s*(\\d+(?:\\.\\d+)*)",
+      "match": "(?<![\\w.])(?:(java|bedrock)\\s+)?(version)\\s*(>=)\\s*(\\d[0-9A-Za-z]*(?:\\.\\d[0-9A-Za-z]*)*(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?)",
       "captures": {
         "1": { "name": "constant.language.edition.cairn" },
         "2": { "name": "variable.language.version.cairn" },
