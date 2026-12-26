@@ -1426,16 +1426,16 @@ naming the path and the cause:
 | A file that cannot be read as UTF-8 text, or a document the schema refuses for any other reason ([§10.6](#106-provenance-and-lock)) | `(unreadable lock)` | `unreadable` |
 
 A note promises only what a compile does. A compile writes a missing lock, so that note names the
-compile, unless the path's directory does not exist, which the note then says instead. A compile
-replaces a document the schema refuses, so that note names the compile too. A file that cannot be
-read, such as a directory at the path, can stop the compile from writing there as well, so that
-note names the cause alone. A compile refuses a lock one of whose paths names the source, a
-`--lock` whose file name ends in `.crn`, and a lock path the file system cannot tell from the source
-([§10.6](#106-provenance-and-lock)), rather than write or replace anything there, so no note names a
-compile for such a path: each says what it says of the lock and stops there, and one more note says
-why the compile refuses the path and gives the fix the compile's own refusal gives. For a `--lock`,
-it also offers leaving the flag out to read `<source>.lock`, unless the compile refuses that path
-too.
+compile. A compile replaces a document the schema refuses, so that note names the compile too. A
+file that cannot be read can stop the compile from writing there as well, so that note names the
+cause alone. A compile refuses a lock one of whose paths names the source, a `--lock` whose file
+name ends in `.crn`, a lock path the file system cannot tell from the source, one that is or asks
+for a directory, one whose directory does not exist or is a file, and one with an entry at either
+scratch path ([§10.6](#106-provenance-and-lock)), rather than write or replace anything there, so no
+note names a compile for such a path: each says what it says of the lock and stops there, and one
+more note says why the compile refuses the path and gives the fix the compile's own refusal gives.
+Two scratch paths in the way get a note each. For a `--lock` whose fix is another path, the note
+also offers leaving the flag out to read `<source>.lock`, unless the compile refuses that path too.
 
 None of them refuses the command. A lock is the record of an earlier build rather than an input to
 this report, so `cairn info` exits 0 with the placeholder in the row, as it does for an edition with
@@ -1568,7 +1568,10 @@ under one, is refused with exit 1 before any directory is made. A compile makes 
 so a lock whose directory does not exist once `--out` is made, or is a file, refuses the compile
 with exit 1 before any file is written. Where that directory is a file or lies under one, the note
 says to give `--lock` a path in a directory; otherwise it says to create the directory, or to give
-`--lock` a path in one that exists.
+`--lock` a path in one that exists. A lock path that is a directory, ends in a separator or names no
+file is refused the same way. The note gives a `.lock` path inside the directory, or the path
+without its separator when that ends in `.lock`, and for a directory at `<source>.lock` it says to
+move it aside.
 
 `resolved_ir_hash` is the core of reproducibility: it fixes the IR after macro expansion, default
 filling, and address assignment. The `members` record of each member that built a cell or placed an

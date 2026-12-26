@@ -6,6 +6,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_formats::write_path::nearest_entry;
+
 /// Why a folder could not be made.
 #[derive(Debug)]
 pub(crate) enum FolderFailure {
@@ -32,15 +34,6 @@ impl fmt::Display for FolderFailure {
             Self::Unmade(folder, err) => write!(f, "creating `{}`: {err}", folder.display()),
         }
     }
-}
-
-/// The nearest of `path` and the entries above it that exists, a symbolic link included, or
-/// `None` when only the current directory does.
-pub(crate) fn nearest_entry(path: &Path) -> Option<&Path> {
-    // A relative path's last ancestor is empty, which names the current directory.
-    path.ancestors()
-        .take_while(|ancestor| !ancestor.as_os_str().is_empty())
-        .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
 }
 
 /// The nearest entry at or above `folder` that exists, when it is no directory, so that `folder`
