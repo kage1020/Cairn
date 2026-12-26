@@ -3,7 +3,7 @@
 
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
-use crate::intent::{Member, MemberRole};
+use crate::intent::Member;
 
 use crate::block_array::args::{diag_invalid_member, read_or_ignore, strings_or_ignore};
 use crate::block_array::{Billboard, EntityData, Item, StackCount};
@@ -14,9 +14,9 @@ use super::entity::{
     AN_ID, Hold, diag_absent_entity, facing_left, id_value, place, place_one, report_unread,
     scale_of, standing_point,
 };
-use super::fixture::{Fixture, Refusal, fixture_cell};
+use super::fixture::{Fixture, HOLOGRAM, Refusal, fixture_cell};
 use super::members::{MemberState, StructCtx, resolve_member_state};
-use super::sign::fill_sign;
+use super::sign::{SIGN, fill_sign};
 use super::softened::softened_hologram;
 use super::stand::{Stand, stand_of, triple_cell};
 
@@ -36,12 +36,6 @@ const BLOCK_DISPLAY: Fixture = Fixture {
 const ITEM_DISPLAY: Fixture = Fixture {
     keyword: "item_display",
     noun: "item display",
-};
-
-/// How a hologram's findings name it before its slot says which member form it is.
-const HOLOGRAM: Fixture = Fixture {
-    keyword: "hologram",
-    noun: "hologram",
 };
 
 /// What becomes of an unread argument of an entity that is not built.
@@ -328,9 +322,9 @@ pub(super) fn fill_hologram(
         }
         return;
     };
-    let role = match &value.value.kind {
-        ValueKind::Ident(form) if form == "text_display" => MemberRole::TextDisplay,
-        ValueKind::Ident(form) if form == "sign" => MemberRole::Sign,
+    let as_text_display = match &value.value.kind {
+        ValueKind::Ident(form) if form == TEXT_DISPLAY.keyword => true,
+        ValueKind::Ident(form) if form == SIGN.keyword => false,
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports any other member form.
         ValueKind::Ident(_) => return,
         _ => {
@@ -351,21 +345,21 @@ pub(super) fn fill_hologram(
         }
     };
     let mut realized = member.clone();
-    realized.role = role;
     realized.mat_slot = None;
     for (key, form_value) in &binding.slot_arguments {
         realized.arguments.insert(key.clone(), form_value.clone());
     }
-    match realized.role {
-        MemberRole::TextDisplay => show_text(
+    if as_text_display {
+        show_text(
             &realized,
             y_offset,
             ctx,
             canvas,
             diagnostics,
             HOLOGRAM_INSTEAD,
-        ),
-        _ => fill_sign(&realized, y_offset, ctx, palette, canvas, diagnostics),
+        );
+    } else {
+        fill_sign(&realized, y_offset, ctx, palette, canvas, diagnostics);
     }
 }
 

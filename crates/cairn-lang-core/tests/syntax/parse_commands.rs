@@ -262,6 +262,11 @@ fn a_selectors_brackets_hold_attributes_only() {
         ("struct s\n  door[id=a] [1,2]\n", "2:15", "integer `1`"),
         ("struct s\n  door[1]\n", "2:8", "integer `1`"),
         (
+            "theme t:\n  window[1] -> frame=@spruce_planks\n",
+            "2:10",
+            "integer `1`",
+        ),
+        (
             "theme t:\n  door[id=a][@stone] -> mat_slot=g\n",
             "2:14",
             "`@`",
@@ -272,8 +277,8 @@ fn a_selectors_brackets_hold_attributes_only() {
         assert_eq!(
             format!("{}: {}", err.position(), err.user_message()),
             format!(
-                "{at}: a selector's brackets hold `key=value` attributes only, got {got}: put \
-                 the value after a key, as in `door[id=a] at=[1,2]`, or delete it"
+                "{at}: a selector's brackets hold `key=value` attributes only, got {got}: write \
+                 an attribute in place of the value, as in `[id=a]`, or delete the value"
             ),
             "{source:?}"
         );

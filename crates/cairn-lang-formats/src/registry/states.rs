@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use super::blocks::{BlockStates, BlocksIndex, StateValue};
 use crate::block_id::namespaced;
+use inverse::Reading;
 
 /// The highest `states.schema_version` this build reads.
 pub const SUPPORTED_STATES_SCHEMA: u32 = 1;
@@ -484,31 +485,31 @@ impl StateMapIndex {
     }
 
     /// Each Java block some version writes as the Bedrock `id`, newest version first, spelled with
-    /// the states that pick `id` among the block's Bedrock forms and those of `given` its family
-    /// holds, where that spelling reads back as `id` there; only the blocks whose family takes
-    /// `given` at some version, unless none does at any.
+    /// the states that pick `id` among the block's Bedrock forms and those `given`, Java's or
+    /// Bedrock's, fixes, where that spelling reads back as `id` there; only the blocks whose family
+    /// takes the most of `given` that any does.
     #[must_use]
     pub fn written_as(&self, id: &str, given: &IndexMap<String, String>) -> Vec<BlockState> {
-        let writing = |taking: bool| {
-            self.by_version
-                .iter()
-                .rev()
-                .flat_map(move |(version, map)| {
-                    map.onto
-                        .get(id)
-                        .into_iter()
-                        .flatten()
-                        .filter(move |(_, at)| !taking || self.families[*at].takes(given))
-                        .map(move |(java, at)| (version, map, java, *at))
-                })
+        let writing = || {
+            self.by_version.iter().rev().flat_map(|(version, map)| {
+                let forms = map.onto.get(id).into_iter().flatten();
+                forms.map(move |(java, at)| (version, map, java, *at))
+            })
         };
-        let taking = writing(true).next().is_some();
+        let mut readings: HashMap<usize, Reading> = HashMap::new();
+        for (_, _, _, at) in writing() {
+            readings
+                .entry(at)
+                .or_insert_with(|| inverse::reading(&self.families[at], given));
+        }
+        let most = readings.values().map(|reading| reading.taken).max();
         let mut blocks: Vec<BlockState> = Vec::new();
-        for (version, map, java, at) in writing(taking) {
-            if blocks.iter().any(|block| block.id == *java) {
+        for (version, map, java, at) in writing() {
+            let reading = &readings[&at];
+            if Some(reading.taken) != most || blocks.iter().any(|block| block.id == *java) {
                 continue;
             }
-            let block = self.picked(map, java, id, at, given);
+            let block = self.picked(map, java, id, at, &reading.states);
             let reads_back = self
                 .at(version)
                 .is_some_and(|states| states.resolve_same(&block).is_ok_and(|form| form.id == id));
@@ -1205,6 +1206,33 @@ impl<'a> VersionStates<'a> {
             .find(|(_, at)| self.family(*at).holds(&full))
             .map(|(bedrock, _)| (java, bedrock.as_str()))
     }
+
+    /// The Java blocks [`Self::canonical_domain`] reads `id` as here, or [`Self::token_domain`]
+    /// without `with_sharers`, each with a family of it; `None` as those are.
+    pub(super) fn java_families(
+        &self,
+        id: &str,
+        with_sharers: bool,
+    ) -> Option<Vec<(&'a str, usize)>> {
+        let map: &'a VersionMap = self.map;
+        let own = self.reads_as_java(id);
+        let mut families: Vec<(&'a str, usize)> = Vec::new();
+        if own {
+            let (java, forms) = map
+                .from
+                .get_key_value(id)
+                .filter(|_| !map.refused_from.contains(id))?;
+            families.extend(forms.iter().map(|(_, at)| (java.as_str(), *at)));
+        }
+        if (with_sharers || !own) && !map.refused_onto.contains(id) {
+            let onto = map.onto.get(id).into_iter().flatten();
+            families.extend(
+                onto.filter(|(java, _)| !own || java != id)
+                    .map(|(java, at)| (java.as_str(), *at)),
+            );
+        }
+        (!families.is_empty()).then_some(families)
+    }
 }
 
 impl VersionStates<'_> {
@@ -1267,24 +1295,9 @@ impl VersionStates<'_> {
     }
 
     fn domain(&self, id: &str, with_sharers: bool) -> Option<IndexMap<String, Vec<String>>> {
-        let own = self.reads_as_java(id);
-        let (forms, refused) = if own {
-            (self.map.from.get(id), self.map.refused_from.contains(id))
-        } else {
-            (self.map.onto.get(id), self.map.refused_onto.contains(id))
-        };
-        let forms = forms.filter(|forms| !forms.is_empty() && !refused)?;
-        let others = self
-            .map
-            .onto
-            .get(id)
-            .filter(|_| with_sharers && own && !self.map.refused_onto.contains(id))
-            .into_iter()
-            .flatten()
-            .filter(|(java, _)| java != id);
         let mut domain: IndexMap<String, Vec<String>> = IndexMap::new();
-        for (_, at) in forms.iter().chain(others) {
-            for (key, held) in &self.family(*at).java {
+        for (_, at) in self.java_families(id, with_sharers)? {
+            for (key, held) in &self.family(at).java {
                 let values = domain.entry(key.clone()).or_default();
                 for value in held {
                     if !values.contains(value) {
@@ -1790,6 +1803,23 @@ fn several(id: &str, forms: &[&(String, usize)]) -> String {
 }
 
 impl Rule {
+    /// Whether the rule looks its value up by the Java property `key`.
+    fn reads(&self, key: &str) -> bool {
+        match self {
+            Self::Constant(_) => false,
+            Self::Lookup { reads, .. } => reads.iter().any(|read| read == key),
+        }
+    }
+
+    /// Each value the rule gives some state of its family.
+    fn values(&self) -> impl Iterator<Item = &StateValue> {
+        let (constant, looked_up) = match self {
+            Self::Constant(value) => (Some(value), None),
+            Self::Lookup { map, .. } => (None, Some(map.values())),
+        };
+        constant.into_iter().chain(looked_up.into_iter().flatten())
+    }
+
     /// The value the rule gives `full`, a whole state of its family's Java block, or `None` where a
     /// lookup maps no value for the combination its reads hold there.
     fn value(&self, full: &IndexMap<String, String>) -> Option<&StateValue> {

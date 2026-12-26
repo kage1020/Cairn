@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::furniture::{self, Placed};
+use crate::ids::shown_text;
 use crate::intent::{DefIr, IntentModule, Member, MemberRole, ValueWithSpan};
 
 use super::unresolved_ref::unresolved_ref_diag;
@@ -60,7 +61,10 @@ fn unresolved(written: &ValueWithSpan, name: &str, defs: &[DefIr]) -> Diagnostic
         .map(|def| def.name.as_str());
     let mut finding = unresolved_ref_diag(
         DiagnosticCode::UnresolvedPlaceRef,
-        &format!("`use={name}` names no def of this file and none of the furniture library"),
+        &format!(
+            "`use={}` names no def of this file and none of the furniture library",
+            shown_text(name),
+        ),
         written.span.clone(),
         name,
         candidates,

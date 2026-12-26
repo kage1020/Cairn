@@ -250,7 +250,11 @@ pub fn artifact_collision(file_name: &str, first: &str, scope: &str) -> RunLevel
 /// A palette entry's name, `id[key=value,...]`.
 #[must_use]
 pub(crate) fn palette_entry_name(id: &str, states: &str) -> String {
-    format!("{id}[{states}]")
+    if states.is_empty() {
+        id.to_owned()
+    } else {
+        format!("{id}[{states}]")
+    }
 }
 
 /// `W_INTENT_DEGRADED` for one intent the structure `scope` dropped.

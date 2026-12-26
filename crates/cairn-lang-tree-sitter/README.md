@@ -14,7 +14,7 @@ tree-sitter grammar for the Cairn build description language. It gives editors s
 cd crates/cairn-lang-tree-sitter
 pnpm install
 pnpm run generate  # regenerate src/parser.c after grammar.js edits
-pnpm test          # run tree-sitter corpus tests
+pnpm test          # run the corpus and the highlight tests
 cargo test -p cairn-lang-tree-sitter  # run Rust integration tests
 ```
 

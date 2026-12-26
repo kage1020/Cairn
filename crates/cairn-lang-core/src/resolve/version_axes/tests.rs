@@ -173,6 +173,7 @@ fn one_entry_per_reason() -> Vec<UnsupportedEntry> {
     vec![
         UnsupportedEntry {
             id: "minecraft:oak_sign".to_owned(),
+            states: "rotation=0".to_owned(),
             reason: UnsupportedReason::AbsentFromEdition {
                 suggestion: Some("minecraft:oak_log".to_owned()),
                 aliases: vec!["minecraft:standing_sign".to_owned()],
@@ -182,6 +183,7 @@ fn one_entry_per_reason() -> Vec<UnsupportedEntry> {
         },
         UnsupportedEntry {
             id: "minecraft:border_block".to_owned(),
+            states: String::new(),
             reason: UnsupportedReason::NoCounterpart {
                 detail: "the border block, which Bedrock uses to wall players in; Java has no \
                          such block"
@@ -190,8 +192,8 @@ fn one_entry_per_reason() -> Vec<UnsupportedEntry> {
         },
         UnsupportedEntry {
             id: "minecraft:camera".to_owned(),
+            states: "facing_direction=1".to_owned(),
             reason: UnsupportedReason::StatesUnmapped {
-                states: "facing_direction=1".to_owned(),
                 detail: "no Java block maps onto `minecraft:camera` there".to_owned(),
             },
         },
@@ -207,6 +209,7 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
         serde_json::json!([
             {
                 "id": "minecraft:oak_sign",
+                "states": "rotation=0",
                 "reason": "absent_from_edition",
                 "suggestion": "minecraft:oak_log",
                 "aliases": ["minecraft:standing_sign"],
@@ -215,20 +218,22 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
             },
             {
                 "id": "minecraft:border_block",
+                "states": "",
                 "reason": "no_counterpart",
                 "detail": "the border block, which Bedrock uses to wall players in; Java has no \
                            such block",
             },
             {
                 "id": "minecraft:camera",
-                "reason": "states_unmapped",
                 "states": "facing_direction=1",
+                "reason": "states_unmapped",
                 "detail": "no Java block maps onto `minecraft:camera` there",
             },
         ]),
     );
     let absent = serde_json::to_value(UnsupportedEntry {
         id: "minecraft:nothing_like_this".to_owned(),
+        states: String::new(),
         reason: UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
@@ -241,6 +246,7 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
         absent,
         serde_json::json!({
             "id": "minecraft:nothing_like_this",
+            "states": "",
             "reason": "absent_from_edition",
             "suggestion": null,
             "aliases": [],

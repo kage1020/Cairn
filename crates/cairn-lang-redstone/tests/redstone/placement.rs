@@ -1538,6 +1538,30 @@ fn an_actuator_beside_dust_that_does_not_run_into_it_is_placed() {
     }
 }
 
+/// Dust a row up on the far side joins the dot past glass, which conducts no power, and turns it
+/// toward the lamp; stone there cuts the diagonal and leaves it a dot.
+#[test]
+fn a_dot_joined_past_a_block_that_does_not_conduct_runs_into_the_actuator_beyond_it() {
+    let dot = "redstone_dust at=2,1,4 connect=none";
+    let lamp = "lamp id=m at=inside.left offset=4 y=1 lit_by=sig.a";
+    let refused = || powered_outside(lamp, "the lamp `m`", 1, &[(dot, true)]);
+    for (over, expected) in [("glass", vec![refused()]), ("stone", Vec::new())] {
+        let lines = format!(
+            "{dot}\n  fill mat_slot=b from=3,1,4 to=3,1,4\n  redstone_dust at=3,2,4\n  \
+             raw_block mat=minecraft:{over} at=2,2,4"
+        );
+        let source = lamp_at(1, "stone", &lines);
+        assert_eq!(
+            findings(
+                &source,
+                &placement_against(&source, Edition::Java, &Joining).diagnostics
+            ),
+            expected,
+            "{over}\n{source}",
+        );
+    }
+}
+
 /// The dust on the floor block beside the lamp powers that block, which gives the lamp power.
 #[test]
 fn an_actuator_beside_a_block_dust_runs_into_is_refused() {
