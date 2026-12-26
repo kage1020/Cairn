@@ -7,11 +7,11 @@ use crate::error::Span;
 use crate::intent::{BindingKey, Member, MemberRole, ValueWithSpan};
 use crate::suggest::{candidate_list, did_you_mean_note, nearest_match};
 
-use crate::block_array::BlockState;
 use crate::block_array::material::{
     AbsentConcept, DeclaredElsewhere, DomainFault, IdOrigin, IdReading, NativePair, NativeState,
     OutOfDomain, SharedSpelling, Sides, StateDomain, TargetRegistry, UnknownId, UnmappedState,
 };
+use crate::block_array::{BlockState, StampedFile};
 
 use super::id_path::is_bed;
 
@@ -236,12 +236,12 @@ pub(super) fn check_state_literal(
             diagnostics.push(diag_state_literal_unchecked(
                 value.span.clone(),
                 state,
-                &target_label(registry),
+                &Pinned::of(registry).label,
             ));
             true
         }
         StateDomain::Checked(faults) => {
-            let target = target_label(registry);
+            let pinned = Pinned::of(registry);
             let native = registry.native_state(state, &faults);
             diagnostics.extend(faults.iter().map(|fault| {
                 let answer = native
@@ -251,7 +251,7 @@ pub(super) fn check_state_literal(
                     value.span.clone(),
                     &state.id,
                     fault,
-                    &target,
+                    &pinned,
                     StateOrigin::Literal,
                     answer.as_ref(),
                 )
@@ -357,7 +357,7 @@ pub(super) fn diag_derived_state_domain(
     let StateDomain::Checked(faults) = reading.domain(state, registry) else {
         return Vec::new();
     };
-    let target = target_label(registry);
+    let pinned = Pinned::of(registry);
     faults
         .iter()
         .map(|fault| {
@@ -365,7 +365,7 @@ pub(super) fn diag_derived_state_domain(
                 span.clone(),
                 &state.id,
                 fault,
-                &target,
+                &pinned,
                 StateOrigin::Derived,
                 None,
             )
@@ -388,14 +388,14 @@ pub(super) fn check_written_state(
     let StateDomain::Checked(faults) = registry.state_domain(state) else {
         return true;
     };
-    let target = target_label(registry);
+    let pinned = Pinned::of(registry);
     let before = diagnostics.len();
     diagnostics.extend(faults.iter().filter(|fault| fault.key == key).map(|fault| {
         diag_state_domain(
             written.span.clone(),
             &state.id,
             fault,
-            &target,
+            &pinned,
             StateOrigin::Argument,
             None,
         )
@@ -403,11 +403,29 @@ pub(super) fn check_written_state(
     diagnostics.len() == before
 }
 
-/// How the pinned target reads in a finding.
-fn target_label(registry: &dyn TargetRegistry) -> String {
-    registry
-        .block_ids()
-        .map_or_else(|| "the target".to_owned(), |ids| ids.label().to_owned())
+/// The pinned target as a finding on a state reads it.
+struct Pinned<'a> {
+    label: String,
+    stamped: Option<&'a StampedFile>,
+}
+
+impl<'a> Pinned<'a> {
+    fn of(registry: &'a dyn TargetRegistry) -> Self {
+        Self {
+            label: registry
+                .block_ids()
+                .map_or_else(|| "the target".to_owned(), |ids| ids.label().to_owned()),
+            stamped: registry.stamped_file(),
+        }
+    }
+
+    /// The fix that builds at one of `versions` instead, `None` when nothing does.
+    fn build_at(&self, versions: &[String]) -> Option<String> {
+        match self.stamped {
+            Some(file) => file.resave(versions),
+            None => Some(format!("pass {} as `--target`", one_of(versions))),
+        }
+    }
 }
 
 /// Who wrote a state an `E_STATE_DOMAIN` is about.
@@ -436,10 +454,11 @@ fn diag_state_domain(
     span: Span,
     id: &str,
     fault: &OutOfDomain,
-    target: &str,
+    pinned: &Pinned<'_>,
     origin: StateOrigin,
     native: Option<&NativeAnswer<'_>>,
 ) -> Diagnostic {
+    let target = pinned.label.as_str();
     let OutOfDomain {
         key,
         value,
@@ -474,7 +493,14 @@ fn diag_state_domain(
     }
     let elsewhere = (!valid_at.is_empty())
         .then(|| format!("`{key}={value}` is valid at {}", valid_at.join(", ")));
-    let fix = state_domain_fix(fault, target, origin, elsewhere.as_deref());
+    let build_at = pinned.build_at(valid_at);
+    let fix = state_domain_fix(
+        fault,
+        target,
+        origin,
+        elsewhere.as_deref(),
+        build_at.as_deref(),
+    );
     if native.is_some() {
         notes.push(DiagnosticNote {
             span: None,
@@ -487,9 +513,9 @@ fn diag_state_domain(
     let fix = match native.and_then(|native| native.replaced(id, key, value, target)) {
         Some((replacing, fix)) => {
             notes.extend(replacing);
-            notes.extend(elsewhere.map(|at| DiagnosticNote {
+            notes.extend(elsewhere.zip(build_at).map(|(at, build)| DiagnosticNote {
                 span: None,
-                message: format!("{at}: pass {} as `--target`", one_of(valid_at)),
+                message: format!("{at}: {build}"),
             }));
             fix
         }
@@ -519,19 +545,18 @@ fn diag_state_domain(
 }
 
 /// The fix for the pair `fault` names, outside its block's states at `target`, where `elsewhere`
-/// says which other versions take it.
+/// says which other versions take it and `build_at` how to build at one.
 fn state_domain_fix(
     fault: &OutOfDomain,
     target: &str,
     origin: StateOrigin,
     elsewhere: Option<&str>,
+    build_at: Option<&str>,
 ) -> String {
     let OutOfDomain {
-        key,
-        fault: kind,
-        valid_at,
-        ..
+        key, fault: kind, ..
     } = fault;
+    let build = build_at.map_or_else(String::new, |build| format!("{build}, or "));
     let valid = kind.valid();
     let correct = match kind {
         DomainFault::UnknownProperty { .. } if valid.is_empty() => {
@@ -550,19 +575,13 @@ fn state_domain_fix(
              pack's table for the block is wrong; bind the member's material to another block",
             elsewhere.map_or_else(String::new, |at| format!("{at}, but ")),
         ),
-        (StateOrigin::Argument, Some(at), _) => format!(
-            "{at}: pass {} as `--target`, or give `{key}=` a value {target} takes",
-            one_of(valid_at),
-        ),
+        (StateOrigin::Argument, Some(at), _) => {
+            format!("{at}: {build}give `{key}=` a value {target} takes")
+        }
         (StateOrigin::Argument, None, _) => {
             format!("give `{key}=` a value {target} takes, or leave `{key}=` out")
         }
-        (StateOrigin::Literal, Some(at), _) => {
-            format!(
-                "{at}: pass {} as `--target`, or {correct}",
-                one_of(valid_at)
-            )
-        }
+        (StateOrigin::Literal, Some(at), _) => format!("{at}: {build}{correct}"),
         (StateOrigin::Literal, None, DomainFault::UnknownProperty { .. }) if valid.is_empty() => {
             correct
         }
@@ -638,13 +657,22 @@ pub(super) fn diag_state_unmapped(
     } else {
         (format!("{}[{states}]", state.id), "these states")
     };
-    let pinned = match mapped_at.as_slice() {
-        [] => String::new(),
-        [one] => format!("pass `--target {one}`, whose state map carries {carried}, "),
-        [init @ .., last] => format!(
+    let stamped = registry.stamped_file();
+    let pinned = match (stamped, mapped_at.as_slice()) {
+        (Some(file), _) => file.resave(&mapped_at).map_or_else(String::new, |save| {
+            format!("{save}, whose state map carries {carried}, or ")
+        }),
+        (None, []) => String::new(),
+        (None, [one]) => format!("pass `--target {one}`, whose state map carries {carried}, "),
+        (None, [init @ .., last]) => format!(
             "pass `--target` {} or {last}, whose state maps carry {carried}, ",
             init.join(", ")
         ),
+    };
+    let other_edition = if stamped.is_some() {
+        ""
+    } else {
+        ", or build for the other edition"
     };
     let choose = match named_by {
         NamedBy::Binding => "bind the material to".to_owned(),
@@ -658,9 +686,7 @@ pub(super) fn diag_state_unmapped(
         primary: format!("`{entry}` has no form at {target}: {reason}"),
         notes: vec![DiagnosticNote {
             span: None,
-            message: format!(
-                "{pinned}{choose} a block {target} has a form for, or build for the other edition"
-            ),
+            message: format!("{pinned}{choose} a block {target} has a form for{other_edition}"),
         }],
         data: Some(DiagnosticData::StateUnmapped {
             id: state.id.clone(),
@@ -681,13 +707,19 @@ pub(super) enum IdSite {
 
 /// Report a block id the compile's target does not declare: `E_PARITY_UNSUPPORTED` when a semantic
 /// line named a block only the other edition has, and `E_UNKNOWN_ID` otherwise.
-pub(super) fn diag_undeclared_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic {
-    match (site, &unknown.origin, &unknown.absent) {
-        (IdSite::Semantic(token_site), IdOrigin::Authored, Some(absent)) => {
-            diag_parity_unsupported(span, unknown, absent, token_site)
-        }
-        _ => diag_unknown_id(span, unknown, site),
+pub(super) fn diag_undeclared_id(
+    span: Span,
+    unknown: &UnknownId,
+    site: IdSite,
+    registry: Option<&dyn TargetRegistry>,
+) -> Diagnostic {
+    if let (IdSite::Semantic(token_site), IdOrigin::Authored, Some(absent)) =
+        (site, &unknown.origin, &unknown.absent)
+    {
+        return diag_parity_unsupported(span, unknown, absent, token_site);
     }
+    let stamped = registry.and_then(|registry| registry.stamped_file());
+    diag_unknown_id(span, unknown, site, stamped)
 }
 
 /// Report a semantic line's block that only `absent.declared_by` has, with what the line can name
@@ -755,8 +787,14 @@ fn diag_parity_unsupported(
     }
 }
 
-/// Report a block id the compile's target does not declare, worded for who chose the id.
-fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic {
+/// Report a block id the compile's target does not declare, worded for who chose the id and for
+/// the file whose stamp pins the target.
+fn diag_unknown_id(
+    span: Span,
+    unknown: &UnknownId,
+    site: IdSite,
+    stamped: Option<&StampedFile>,
+) -> Diagnostic {
     let UnknownId {
         id,
         registry,
@@ -787,7 +825,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
     }
     let versions = elsewhere
         .as_ref()
-        .map(|elsewhere| version_note(id, registry, origin, elsewhere));
+        .map(|elsewhere| version_note(id, registry, origin, elsewhere, stamped));
     let candidate = candidate_note(unknown, &mapped, versions.is_some(), site);
     // A semantic site's token is respelled before its id is checked, so only a raw block's id
     // reaches here with its token written.
@@ -938,16 +976,38 @@ fn shared_note(unknown: &UnknownId, shared: &SharedSpelling, site: IdSite) -> St
     }
 }
 
-/// Which targets of the edition write `id`, which `registry` does not, and how to pick one; the
-/// `@requires` floor is offered only for an id the author named.
+/// Which targets of the edition write `id`, which `registry` does not, and how to clear the
+/// finding: by building at one, the `@requires` floor offered only for an id the author named, or,
+/// where the stamp of `stamped` pins the target, by another block or that file saved again.
 fn version_note(
     id: &str,
     registry: &str,
     origin: &IdOrigin,
     elsewhere: &DeclaredElsewhere,
+    stamped: Option<&StampedFile>,
 ) -> String {
-    let edition = elsewhere.edition().as_str();
-    match elsewhere.sides() {
+    let edition = elsewhere.edition();
+    let sides = elsewhere.sides();
+    let written = match sides {
+        Sides::Since(since) => {
+            format!("the first target that writes `{id}` is {edition} {since}")
+        }
+        Sides::Until(until) => format!("the last target that writes `{id}` is {edition} {until}"),
+        Sides::Both { until, since } => {
+            format!("{edition} {until} writes `{id}` before this target and {since} after it")
+        }
+    };
+    if let Some(file) = stamped {
+        let save = file
+            .resave(&elsewhere.versions())
+            .map_or_else(String::new, |save| format!(", or {save}"));
+        return format!(
+            "{written}, and the source is built at the stamp of `{}`, {registry}: pick a block \
+             {registry} has{save}",
+            file.name
+        );
+    }
+    let fix = match sides {
         Sides::Since(since) => {
             let floor = if matches!(origin, IdOrigin::Authored) {
                 format!(
@@ -958,18 +1018,15 @@ fn version_note(
             } else {
                 String::new()
             };
-            format!(
-                "the first target that writes `{id}` is {edition} {since}: build with \
-                 `--target {since}` or another target that writes it{floor}"
-            )
+            format!("build with `--target {since}` or another target that writes it{floor}")
         }
         Sides::Until(until) => format!(
-            "the last target that writes `{id}` is {edition} {until}: build with \
-             `--target {until}` or another target that writes it, or pick a block `{registry}` has"
+            "build with `--target {until}` or another target that writes it, or pick a block \
+             `{registry}` has"
         ),
-        Sides::Both { until, since } => format!(
-            "{edition} {until} writes `{id}` before this target and {since} after it: build \
-             with one of them as `--target`, or pick a block `{registry}` has"
-        ),
-    }
+        Sides::Both { .. } => {
+            format!("build with one of them as `--target`, or pick a block `{registry}` has")
+        }
+    };
+    format!("{written}: {fix}")
 }
