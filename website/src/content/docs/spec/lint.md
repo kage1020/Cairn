@@ -600,9 +600,13 @@ builds should not depend on it. Every site is held to it, one that places nothin
 site declared twice is reported once, beside its `E_DUPLICATE_ITEM`. The limit counts bytes, not
 characters, so a place id past ASCII reaches it sooner: `é` takes two.
 
-`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when
-one fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting
-something for the name would build a site the source did not describe.
+`E_UNRESOLVED_PLACE_REF` and `E_UNRESOLVED_THEME_REF` each carry a nearest-match suggestion when one
+fits the spell cap ([did you mean](#did-you-mean)). Both are errors because substituting something
+for the name would build a site the source did not describe. A `site`'s `place` row that its id and
+its origin do not refuse has its `theme=` judged whatever its `use=` holds, a name no def has, a
+value of another type or nothing at all, so a row whose `use=` and `theme=` both name nothing gets
+both errors. `W_THEME_VARIANT_REBOUND` says what a build bound, so only a row whose `use=` names a
+def gets it.
 
 An `east_of=` / `north_of=` naming the id of a row further down its site is `E_UNRESOLVED_PLACE_REF`
 as well, since a row is placed only beside one above it. The id is spelled as that row writes it,
@@ -860,11 +864,12 @@ it, while a bridge between upper floors stands only on what the site builds belo
 `path=@gravel` laid over air falls. A cell beside a strip is the site's on every row, so a
 `path=@water` on the ground row spills into the air beside it. A strip is not judged when a
 placement of its site is not judged, or when lowering or the resolver raises an error on a row of
-its site, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`) or a `path=` whose block
-the target lacks (`E_UNKNOWN_ID`): a refused row may build or lay nothing, and the cells it would
-have filled read as air. Each check reports the strip as it reports a member, at its `connect` row,
-taking its blocks by lowest `z`, then lowest `x`, and writes a cell as a world cell, the frame the
-lockfile records a walkway's origin in.
+its site or refuses one, as for a `theme=` that names no theme (`E_UNRESOLVED_THEME_REF`), a `path=`
+whose block the target lacks (`E_UNKNOWN_ID`), or a theme with no variant for the pin, which is
+reported once, on a row that can be another site's (`E_THEME_VARIANT_MISSING`): a refused row may
+build or lay nothing, and the cells it would have filled read as air. Each check reports the strip
+as it reports a member, at its `connect` row, taking its blocks by lowest `z`, then lowest `x`, and
+writes a cell as a world cell, the frame the lockfile records a walkway's origin in.
 
 ### Truth tables
 
@@ -1259,11 +1264,13 @@ Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)).
 `key` and `value` are the pair as the state carries it. `reason` is `unknown_property` when the
 block has no such property, and `valid` then lists the properties it has, or `value_outside` when it
 has the property but not the value, and `valid` lists the values the property takes; both are the
-pinned target's, in its table's order. `origin` is `literal` for a state literal, `argument` for a
-state a member's own `key=` wrote, such as a `note_block`'s `instrument=`, and `derived` for a state
-lowering wrote itself, which is a defect in Cairn or the pack rather than in the source.
-`suggestion` is the nearest of `valid` within the typo threshold, and `valid_at` lists the other
-versions of the edition whose tables take the pair, oldest first; each is absent when it is empty.
+pinned target's, in its table's order, except that a Bedrock property's values are in the order
+Java's table lists them, since the state map may split them over several blocks. `origin` is
+`literal` for a state literal, `argument` for a state a member's own `key=` wrote, such as a
+`note_block`'s `instrument=`, and `derived` for a state lowering wrote itself, which is a defect in
+Cairn or the pack rather than in the source. `suggestion` is the nearest of `valid` within the typo
+threshold, and `valid_at` lists the other versions of the edition whose tables take the pair, oldest
+first; each is absent when it is empty.
 
 `E_INCOMPATIBLE_MATERIAL` follows the same idea: `slot` is the `mat_slot=` name the member read and
 is absent when it carries no binding, and a dotted `token` (`roof.dark_wood`) means the pack's

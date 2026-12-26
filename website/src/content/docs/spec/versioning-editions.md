@@ -1589,30 +1589,36 @@ names still meant the same thing. Keys the schema does not declare are refused w
 appear.
 
 Versions count from `1`, so a document declaring `0` is refused. So is a value no compile writes: a
-`cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` holding a
-character outside printable ASCII (the space to `~`), or a hash whose hex digits are not lower case.
-Every version table spells its labels as versions ([§10.4](#which-labels-a-floor-may-use)), so in
-printable ASCII, and the registry pack loader refuses a table with a label that does not. A lock is
-often received rather than written locally, and `cairn info` prints both versions inside one row of
-its report, where a line break would let the lock add a row of its own and a bidirectional control
-would reorder what the row shows. For the same reason, the note `cairn info` and the warning
-`cairn compile` print for a document the schema refuses quote the key or value they name with each
-control, format and whitespace character other than a space written as its escape, such as `\n` or
-`\u{202e}`. An identifier the lock records is refused when it holds a format character, as
-`E_INVALID_PLACE_ID` refuses one in a source. `source_hash` is compared as text, so one spelled in
-upper case would read as a source that changed.
+`cairn_version` that is not a release (`YYYY.M` or `YYYY.M.PATCH`), an `mc_version` that is empty or
+holds a character outside printable ASCII (the space to `~`), a `path_material` that is not a block
+ID, or a hash whose hex digits are not lower case. Every version table spells its labels as versions
+([§10.4](#which-labels-a-floor-may-use)), so in printable ASCII, and the registry pack loader
+refuses a table with a label that does not. A lock is often received rather than written locally,
+and `cairn info` prints both versions inside one row of its report, where a line break would let the
+lock add a row of its own and a bidirectional control would reorder what the row shows. For the same
+reason, the note `cairn info` and the warning `cairn compile` print for a document the schema
+refuses quote the key or value they name with each control, format and whitespace character other
+than a space written as its escape, such as `\n` or `\u{202e}`. An identifier the lock records is
+refused when it holds a format character, as `E_INVALID_PLACE_ID` refuses one in a source, and a
+`def` or `theme` when it is not a name a source can spell: ASCII letters, digits and `_`, no digit
+first, and neither `true` nor `false`. `source_hash` is compared as text, so one spelled in upper
+case would read as a source that changed.
 
 When the reader refuses a document for one of its values, the refusal names that value by its path
-in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and
-column where the value starts. A value under one of YAML's own tags is read as the tag types it, so
+in the document, such as `target.data_version` or `placements[0].origin[1]`, and the line and column
+where the value starts. A value under one of YAML's own tags is read as the tag types it, so
 `!!int "5"` is a whole number and `!!str 5` is text, and a tag the value cannot carry, such as
-`!!bool 5`, is refused as YAML refuses it. Any other value of the wrong kind, one under a tag of the
-document's own such as `!foo 5` included, is refused saying what the field holds in the terms of
-this section: an edition is `java` or `bedrock`, a hash `sha256:` followed by 64 lower-case hex
-digits, a `cairn_version` a release, an `mc_version` printable ASCII, a `lock_schema_version` or
-`data_version` a whole number, and an `origin` or `dims` three whole numbers, each number with the
-range it is read in. A hash, which is read as text, is refused for the first thing it breaks: the
-prefix, the count of digits, or the first digit that is not lower-case hex.
+`!!bool 5`, is refused as YAML refuses it. An unquoted value is typed as YAML types it too, so
+`mc_version: 26.3` holds a number where text belongs; a compile quotes such text. Any other value of
+the wrong kind, one under a tag of the document's own such as `!foo 5` included, is refused saying
+what the field holds in the terms of this section: an edition is `java` or `bedrock`, a hash
+`sha256:` followed by 64 lower-case hex digits, a `cairn_version` a release, an `mc_version`
+printable ASCII, a `verified` `true` or `false`, a `lock_schema_version` or `data_version` a whole
+number, and an `origin` or `dims` three whole numbers, each number with the range it is read in. A
+mapping or a list under a tag of the document's own is refused as well. A tag written whole, as
+`!<foo>`, or through a `%TAG` prefix is the document's own unless it names one of YAML's. A hash,
+which is read as text, is refused for the first thing it breaks: the prefix, the count of digits, or
+the first digit that is not lower-case hex.
 
 Recompiling for a different target shows the difference from the verified one loudly:
 

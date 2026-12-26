@@ -2,12 +2,13 @@
 
 use std::fmt;
 
-use serde::de::{self, Visitor};
+use serde::de::{self, EnumAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::block_array::BlockArrayIr;
+use crate::yaml_value::tagged;
 
 const PREFIX: &str = "sha256:";
 const HEX_LEN: usize = 64;
@@ -116,14 +117,14 @@ impl<'de> Deserialize<'de> for HashHex {
     where
         D: Deserializer<'de>,
     {
-        deserializer.deserialize_str(HashVisitor)
+        deserializer.deserialize_any(HashVisitor)
     }
 }
 
 /// Reads a [`HashHex`] from a string.
 struct HashVisitor;
 
-impl Visitor<'_> for HashVisitor {
+impl<'de> Visitor<'de> for HashVisitor {
     type Value = HashHex;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -132,6 +133,14 @@ impl Visitor<'_> for HashVisitor {
 
     fn visit_str<E: de::Error>(self, value: &str) -> Result<HashHex, E> {
         HashHex::parse(value).map_err(E::custom)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<HashHex, E> {
+        Err(E::invalid_type(Unexpected::Other("null"), &self))
+    }
+
+    fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<HashHex, A::Error> {
+        tagged(data, &self)
     }
 }
 

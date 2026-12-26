@@ -3,6 +3,8 @@
 //! edition's [`VersionOrder`]
 //! (`spec/versioning-editions` "The target is a compile-time parameter").
 
+use std::collections::HashSet;
+
 use crate::ast::{Header, Module};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::edition::Edition;
@@ -11,7 +13,7 @@ use crate::ids::shown_text;
 use crate::intent::IntentModule;
 use crate::resolve::{VersionFloor, declared_version_floors, versions_satisfying};
 use crate::suggest::TokenVocabulary;
-use crate::version::{FloorVerdict, VersionOrder, compare_versions};
+use crate::version::{FloorVerdict, VersionOrder, compare_versions, normalized_label};
 
 use super::VersionTables;
 
@@ -107,19 +109,12 @@ pub fn weigh_intended_targets(
     }) else {
         return Vec::new();
     };
-    let mut named: Vec<&str> = Vec::with_capacity(targets.len());
-    for target in targets {
-        if !named
-            .iter()
-            .any(|kept| compare_versions(kept, target).is_eq())
-        {
-            named.push(target);
-        }
-    }
+    let mut seen = HashSet::with_capacity(targets.len());
     let floors = declared_version_floors(module, edition);
-    let weighed: Vec<(&str, Verdict<'_>)> = named
-        .into_iter()
-        .map(|target| (target, weigh(target, &floors, order, targetable)))
+    let weighed: Vec<(&str, Verdict<'_>)> = targets
+        .iter()
+        .filter(|target| seen.insert(normalized_label(target)))
+        .map(|target| (target.as_str(), weigh(target, &floors, order, targetable)))
         .collect();
     capped(&weighed, span, edition, order, &floors, targetable)
         .into_iter()
