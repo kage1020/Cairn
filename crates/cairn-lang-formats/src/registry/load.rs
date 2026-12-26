@@ -39,6 +39,7 @@ use super::materials::{MaterialsError, MaterialsIndex};
 use super::meanings::{MeaningIndex, MeaningsError};
 use super::paintings::{PaintingIndex, PaintingsError};
 use super::respelled::{Respelled, respelled_at};
+use super::retired::retired_spellings;
 use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
@@ -395,6 +396,13 @@ impl TargetRegistry for PackView<'_> {
             .filter(|spelling| contains(ids, spelling))
             .cloned()
             .collect()
+    }
+
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let ids = self.ids?;
+        let mut spellings = retired_spellings(id)?;
+        spellings.retain(|spelling| contains(ids, spelling));
+        Some(spellings)
     }
 
     fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {

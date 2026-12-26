@@ -46,6 +46,13 @@ pub trait TargetRegistry {
         Vec::new()
     }
 
+    /// The ids the pinned target declares for the blocks `id` named in releases older than any
+    /// target, in registry order; `None` when `id` is no such retired spelling.
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let _ = id;
+        None
+    }
+
     /// For `state`, whose id the pinned target does not declare, each block the Bedrock state map
     /// pairs with it whose id the target declares, spelled with its states as a line for the
     /// target writes it (`spec/versioning-editions` "Which registry an unknown ID is unknown to");
@@ -572,12 +579,15 @@ pub struct UnknownId {
     pub origin: IdOrigin,
     /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
     /// version of the edition writes the id, the id is a block only the other edition has,
-    /// [`Self::mapped`] or [`Self::shared`] names a block, or [`Self::token_writes`] is set.
+    /// [`Self::mapped`] or [`Self::shared`] names a block, or [`Self::token_writes`] or
+    /// [`Self::retired`] is set.
     pub suggestion: Option<String>,
-    /// The ids this target declares for the same block, from the registry's alias table, less
-    /// any [`Self::shared`] names, which stand for other blocks too; empty when
-    /// [`Self::token_writes`] is set.
+    /// The ids this target declares for the same block, from the registry's alias table, or for
+    /// the blocks a [`Self::retired`] id named, less any [`Self::shared`] names, which stand for
+    /// other blocks too; empty when [`Self::token_writes`] is set.
     pub aliases: Vec<String>,
+    /// Whether only releases older than any target used the id, as they did `minecraft:grass`.
+    pub retired: bool,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
     pub mapped: Vec<BlockState>,
@@ -924,9 +934,9 @@ pub(crate) fn validated_id(
     if ids.contains(&state.id) {
         return Ok(state);
     }
-    // An id another version writes, the other edition declares or the state map pairs with a
-    // block is no typo, so it gets no nearest spelling; aliases answer it either way, and only an
-    // id none of them has can carry both. A block only the other edition has is no respelling.
+    // An id a version or older release writes, the other edition declares or the state map pairs
+    // with a block is no typo, so it gets no nearest spelling; aliases answer it either way. A
+    // block only the other edition has is no respelling.
     let elsewhere = registry.declared_elsewhere(&state.id);
     let absent = registry.absent_concept(&state.id);
     let (mapped, shared) = if absent.is_some() {
@@ -944,10 +954,12 @@ pub(crate) fn validated_id(
             .is_some_and(|respelled| respelled.id == state.id);
     // An alias names an id the token is written under, which without the state builds another
     // block.
+    let retired = registry.retired_spellings(&state.id);
+    let is_retired = retired.is_some();
     let mut aliases = if token_writes {
         Vec::new()
     } else {
-        registry.aliases_for(&state.id)
+        retired.unwrap_or_else(|| registry.aliases_for(&state.id))
     };
     if let Some(shared) = &shared {
         aliases.retain(|alias| !shared.blocks().contains(alias));
@@ -957,10 +969,12 @@ pub(crate) fn validated_id(
             && absent.is_none()
             && mapped.is_empty()
             && shared.is_none()
-            && !token_writes)
+            && !token_writes
+            && !is_retired)
             .then(|| nearest_namespaced_id(&state.id, ids.iter()))
             .flatten(),
         aliases,
+        retired: is_retired,
         mapped,
         shared,
         token_writes,

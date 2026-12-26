@@ -763,6 +763,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
         origin,
         suggestion,
         aliases,
+        retired,
         mapped,
         elsewhere,
         absent,
@@ -836,6 +837,7 @@ fn diag_unknown_id(span: Span, unknown: &UnknownId, site: IdSite) -> Diagnostic 
             token: origin.token().map(str::to_owned),
             suggestion: suggestion.clone(),
             aliases: aliases.clone(),
+            retired: *retired,
             mapped,
             since: elsewhere
                 .as_ref()
@@ -860,9 +862,11 @@ fn candidate_note(
     site: IdSite,
 ) -> Option<String> {
     let UnknownId {
+        id,
         registry,
         suggestion,
         aliases,
+        retired,
         shared,
         token_writes,
         absent,
@@ -870,6 +874,19 @@ fn candidate_note(
     } = unknown;
     if absent.is_some() {
         return None;
+    }
+    if *retired && mapped.is_empty() && shared.is_none() && !token_writes {
+        let successors = match aliases.as_slice() {
+            [] => format!("no id in `{registry}` replaces it; pick a block this target has"),
+            [spelling] => format!("the block it named is `{spelling}` in `{registry}`"),
+            spellings => format!(
+                "the blocks it named are {} in `{registry}`",
+                candidate_list(spellings)
+            ),
+        };
+        return Some(format!(
+            "only releases older than any target used `{id}`, and {successors}"
+        ));
     }
     match (mapped, aliases.as_slice(), shared, suggestion) {
         ([], [], Some(shared), _) => Some(shared_note(unknown, shared, site)),

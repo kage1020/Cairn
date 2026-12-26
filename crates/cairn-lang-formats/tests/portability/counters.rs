@@ -12,7 +12,7 @@ use cairn_lang_formats::portability::{
 };
 use cairn_lang_formats::registry::{
     AbsentCatalog, AbsentIndex, AliasCatalog, AliasIndex, BlocksCatalog, BlocksIndex,
-    SensitivityCatalog, StateMapIndex, StatesCatalog,
+    SensitivityCatalog, StateMapIndex, StatesCatalog, builtin_pack,
 };
 use indexmap::IndexMap;
 
@@ -527,6 +527,43 @@ fn an_absent_id_is_named_with_the_nearest_id_the_edition_declares() {
             shared: Vec::new(),
         },
     );
+}
+
+/// `glass` is within the cap of `grass` in both editions' own tables.
+#[test]
+fn a_retired_spelling_is_named_with_the_blocks_it_named_and_no_guess() {
+    let ir = one_state_ir(vec![BlockState::bare("minecraft:grass")]);
+    let (java, bedrock) = (builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock));
+    for report in [
+        portability_for_java(
+            &ir,
+            java.blocks(),
+            &no_aliases(),
+            &AbsentIndex::empty(),
+            None,
+        ),
+        portability_for_bedrock(
+            &ir,
+            bedrock.blocks(),
+            &no_aliases(),
+            &AbsentIndex::empty(),
+            bedrock.states(),
+        )
+        .expect("the palette carries no blockstate a pack would have refused"),
+    ] {
+        assert_eq!(
+            only_reason(&report),
+            &UnsupportedReason::AbsentFromEdition {
+                suggestion: None,
+                aliases: vec![
+                    "minecraft:grass_block".to_owned(),
+                    "minecraft:short_grass".to_owned(),
+                ],
+                mapped: Vec::new(),
+                shared: Vec::new(),
+            },
+        );
+    }
 }
 
 #[test]

@@ -19,6 +19,7 @@ mod ids_exist;
 mod other_edition;
 mod plates;
 mod respelling;
+mod retired;
 mod signs;
 mod spelling;
 mod state_domain;
