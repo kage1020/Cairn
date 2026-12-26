@@ -47,7 +47,8 @@ fn run(
     command: &str,
     arguments: &serde_json::Value,
 ) -> Result<serde_json::Value, CommandRefused> {
-    execute_command(store, json!({ "command": command, "arguments": arguments }))
+    let params = json!({ "command": command, "arguments": arguments });
+    Command::from_params(store, params)?.run()
 }
 
 /// The `file:` URI naming `path`, an absolute path.
@@ -319,7 +320,7 @@ fn each_refusal_says_what_the_command_takes() {
         ),
     );
     assert_eq!(
-        execute_command(&store, json!({ "arguments": [] })),
+        Command::from_params(&store, json!({ "arguments": [] })).and_then(|read| read.run()),
         invalid("malformed `workspace/executeCommand` params: missing field `command`"),
     );
 }
