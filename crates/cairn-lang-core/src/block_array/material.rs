@@ -161,6 +161,14 @@ pub trait TargetRegistry {
         None
     }
 
+    /// Each property `state` leaves out, other than `waterlogged`, whose default differs between the
+    /// edition's targets, with the value lowering writes so that every target builds one block
+    /// (`spec/blockstate` "Defaults that move between targets").
+    fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
+        let _ = state;
+        Vec::new()
+    }
+
     /// What `state` needs of the cells beside it for the game to keep it at the pinned target
     /// (`spec/lint` "Constraint checks"), or `None` when it needs nothing or the registry cannot
     /// say.

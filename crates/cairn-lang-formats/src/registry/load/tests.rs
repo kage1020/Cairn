@@ -2202,10 +2202,34 @@ fn defaults_pack(defaults: &str) -> Result<RegistryPack, RegistryError> {
     defaults_pack_with(good_data_versions(), defaults, &[])
 }
 
+/// The block tables of [`defaults_pack`].
+const SLAB_BLOCKS: &str = r#"{
+    "schema_version": 2,
+    "namespace": "minecraft",
+    "base": { "mc_version": "1.20.4", "blocks": {
+        "oak_slab": { "type": ["top", "bottom", "double"], "waterlogged": ["true", "false"] },
+        "stone": {}
+    } },
+    "diffs": [{
+        "mc_version": "1.21.4", "inherits": "1.20.4",
+        "added": { "lever": { "powered": ["true", "false"] } }
+    }]
+}"#;
+
 /// [`defaults_pack`] at `data_versions`, with each of `tables` a further component's name and
 /// text.
 fn defaults_pack_with(
     data_versions: &str,
+    defaults: &str,
+    tables: &[(&str, &str)],
+) -> Result<RegistryPack, RegistryError> {
+    defaults_pack_of(data_versions, SLAB_BLOCKS, defaults, tables)
+}
+
+/// [`defaults_pack_with`] on `blocks` as the block tables.
+fn defaults_pack_of(
+    data_versions: &str,
+    blocks: &str,
     defaults: &str,
     tables: &[(&str, &str)],
 ) -> Result<RegistryPack, RegistryError> {
@@ -2232,18 +2256,7 @@ fn defaults_pack_with(
         ),
         data_versions,
         &one_material(r#"{ "token": "a.b", "block": "oak_slab" }"#),
-        r#"{
-            "schema_version": 2,
-            "namespace": "minecraft",
-            "base": { "mc_version": "1.20.4", "blocks": {
-                "oak_slab": { "type": ["top", "bottom", "double"], "waterlogged": ["true", "false"] },
-                "stone": {}
-            } },
-            "diffs": [{
-                "mc_version": "1.21.4", "inherits": "1.20.4",
-                "added": { "lever": { "powered": ["true", "false"] } }
-            }]
-        }"#,
+        blocks,
     );
     std::fs::write(dir.path().join("defaults.json"), defaults).expect("write defaults");
     for (name, text) in tables {
@@ -2324,6 +2337,98 @@ fn a_block_is_built_waterlogged_by_default_where_its_version_s_default_state_say
             None
         ],
     );
+}
+
+#[test]
+fn a_moved_default_is_the_oldest_target_s_and_never_waterlogged() {
+    let moved = |oldest: &str, newest: &str| {
+        let pack = defaults_pack(&connections(&format!(
+            r#"{{ "mc_versions": ["1.20.4"], "ids": ["oak_slab"],
+                  "defaults": {{ "type": "{oldest}", "waterlogged": "true" }} }},
+               {{ "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                  "defaults": {{ "type": "{newest}", "waterlogged": "false" }} }}{LEVER_DEFAULT}"#
+        )))
+        .expect("loads");
+        [Some("1.20.4"), Some("1.21.4"), None]
+            .map(|version| pack.view(version).moved_defaults(&slab(None)))
+    };
+    let top = vec![("type".to_owned(), "top".to_owned())];
+    assert_eq!(moved("top", "bottom"), [top.clone(), top.clone(), top]);
+    assert_eq!(moved("top", "top"), [vec![], vec![], vec![]]);
+}
+
+#[test]
+fn a_moved_default_a_later_target_does_not_take_is_not_written() {
+    let pack = defaults_pack_of(
+        good_data_versions(),
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.20.4", "blocks": {
+                "oak_slab": { "type": ["top", "double"], "lit": ["true", "false"] }
+            } },
+            "diffs": [{
+                "mc_version": "1.21.4", "inherits": "1.20.4",
+                "changed": { "oak_slab": { "type": ["bottom", "double"], "lit": ["true", "false"] } }
+            }]
+        }"#,
+        &connections(
+            r#"{ "mc_versions": ["1.20.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "top", "lit": "true" } },
+               { "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "bottom", "lit": "false" } }"#,
+        ),
+        &[],
+    )
+    .expect("loads");
+    assert_eq!(
+        pack.view(None).moved_defaults(&slab(None)),
+        [("lit".to_owned(), "true".to_owned())],
+    );
+}
+
+#[test]
+fn a_moved_default_of_a_property_an_older_target_s_block_lacks_is_not_written() {
+    let pack = defaults_pack_of(
+        r#"{
+            "schema_version": 1,
+            "latest": "1.21.4",
+            "versions": [
+                { "mc_version": "1.20.4", "data_version": 3700 },
+                { "mc_version": "1.21", "data_version": 3953 },
+                { "mc_version": "1.21.4", "data_version": 4189 }
+            ]
+        }"#,
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.20.4", "blocks": {
+                "oak_slab": {},
+                "lever": { "powered": ["true", "false"] }
+            } },
+            "diffs": [
+                { "mc_version": "1.21", "inherits": "1.20.4",
+                  "changed": { "oak_slab": { "type": ["top", "bottom"] } } },
+                { "mc_version": "1.21.4", "inherits": "1.21" }
+            ]
+        }"#,
+        &connections(
+            r#"{ "mc_versions": ["1.20.4", "1.21", "1.21.4"], "ids": ["lever"],
+                 "defaults": { "powered": "false" } },
+               { "mc_versions": ["1.21"], "ids": ["oak_slab"], "defaults": { "type": "top" } },
+               { "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "bottom" } }"#,
+        ),
+        &[],
+    )
+    .expect("loads");
+    for version in [Some("1.20.4"), Some("1.21"), Some("1.21.4"), None] {
+        assert_eq!(
+            pack.view(version).moved_defaults(&slab(None)),
+            [],
+            "{version:?}",
+        );
+    }
 }
 
 #[test]

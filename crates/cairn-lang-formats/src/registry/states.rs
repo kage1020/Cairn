@@ -947,6 +947,35 @@ impl<'a> VersionStates<'a> {
         states
     }
 
+    /// The default state of the canonical block `id` with the states `given` is read as, that of
+    /// each where one family writes several; `None` where [`Self::resolve`] cannot fill in a state
+    /// they leave out.
+    #[must_use]
+    pub fn default_state(
+        &self,
+        id: &str,
+        given: &IndexMap<String, String>,
+    ) -> Option<&'a IndexMap<String, String>> {
+        let index: &'a StateMapIndex = self.index;
+        let family = if self.reads_as_own(id, given) {
+            let &(_, at) = self.map.from.get(id)?.first()?;
+            &index.families[at]
+        } else {
+            let forms = self.map.onto.get(id)?;
+            let mut fitting = forms
+                .iter()
+                .map(|(_, at)| &index.families[*at])
+                .filter(|family| family.takes(given));
+            let family = fitting.next()?;
+            if fitting.any(|other| other != family) {
+                return None;
+            }
+            family.filled(given)?;
+            family
+        };
+        Some(&family.defaults)
+    }
+
     /// Each Java block [`Self::java_ids`] reads `id` with the states `given` as, as the canonical
     /// state a token writes to name it: `given`, and each other state every family mapping it onto
     /// `id` holds at one value off the Java default. Its own Java block is left out where no family

@@ -11,8 +11,8 @@ use crate::block_array::{BlockState, Dims, PaletteIndex};
 
 use super::canvas::{Canvas, LazySlot, ScopePalette};
 use super::cell_box::Cell;
+use super::defaults::{with_defaults, write_defaults};
 use super::phase::Phase;
-use super::waterlogged::{dried, keep_dry};
 
 /// How high a wall's side stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -96,9 +96,9 @@ struct Derived {
 }
 
 /// Set the connection states each pane, fence, wall, fence gate, chest and dust on `canvas` leaves
-/// out, then [`keep_dry`] every block, and answer per palette slot the keys the rules set at every
-/// cell that holds it, a member `keeps_state` marks keeping its blocks' states
-/// (`spec/materials-themes` "Raw blocks").
+/// out, then [`write_defaults`], and answer per palette slot the keys the rules set at every cell
+/// that holds it, a member `keeps_state` marks keeping its blocks' states (`spec/materials-themes`
+/// "Raw blocks").
 pub(super) fn derive_connections(
     canvas: &mut Canvas,
     palette: &mut ScopePalette,
@@ -106,13 +106,13 @@ pub(super) fn derive_connections(
     keeps_state: &[bool],
 ) -> Vec<Vec<String>> {
     let painted = repaint_connections(canvas, palette, registry, keeps_state);
-    keep_dry(registry, palette, canvas);
+    write_defaults(registry, palette, canvas);
     keys_by_slot(canvas, painted)
 }
 
 /// Set the connection states each pane, fence, wall, fence gate, chest and dust on `canvas` leaves
-/// out, repainting it under its member and [`dried`] unless that member is raw, and answer what
-/// each slot was painted onto.
+/// out, repainting it under its member and [`with_defaults`] unless that member is raw, and answer
+/// what each slot was painted onto.
 fn repaint_connections(
     canvas: &mut Canvas,
     palette: &mut ScopePalette,
@@ -517,10 +517,11 @@ enum Under {
 struct Derivation {
     /// The connection keys it sets that the block's state leaves out.
     keys: Vec<String>,
-    /// The state as derived, which a cell keeps where it is not dried.
+    /// The state as derived, which a raw member's cell keeps.
     kept: LazySlot,
-    /// The state as [`dried`] dries it for any other member, or `None` where it stays as it is.
-    dry: Option<LazySlot>,
+    /// The state as [`with_defaults`] writes it for any other member, or `None` where that is
+    /// `kept`.
+    written: Option<LazySlot>,
 }
 
 /// The repainting of settled layers, each state derived once per slot and [`Settled`].
@@ -568,10 +569,10 @@ impl Repaint<'_> {
             let Some(derivation) = derivation else {
                 continue;
             };
-            // A raw member's block is never dried: it keeps the game's `waterlogged` default.
-            let lazy = match (canvas.phase_of(owner), &mut derivation.dry) {
+            // A raw member's block keeps the game's defaults.
+            let lazy = match (canvas.phase_of(owner), &mut derivation.written) {
                 (Some(Phase::Raw), _) | (_, None) => &mut derivation.kept,
-                (_, Some(dry)) => dry,
+                (_, Some(written)) => written,
             };
             let repainted = lazy.intern(palette);
             canvas.for_member(owner).paint(cell, || repainted);
@@ -618,7 +619,7 @@ fn derivation(
     }
     Some(Derivation {
         keys,
-        dry: dried(registry, &derived).map(LazySlot::new),
+        written: with_defaults(registry, &derived).map(LazySlot::new),
         kept: LazySlot::new(derived),
     })
 }

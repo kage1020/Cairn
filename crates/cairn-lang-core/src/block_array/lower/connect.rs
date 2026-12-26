@@ -21,13 +21,13 @@ use crate::block_array::walkway::{
 };
 use crate::block_array::{BlockArray, BlockState, Dims, Footprint, Placement, Walkway};
 
+use super::defaults::with_defaults;
 use super::overlap::report_strip_overlaps;
 use super::site_floor::{Cell, FloorExtent, FloorPlan, PlacedBody, collect_floor_cells};
 use super::token_diag::{
     IdSite, NamedBy, TokenSite, check_state_literal, diag_abstract_token, diag_state_unmapped,
     diag_undeclared_id, diag_unknown_abstract_token,
 };
-use super::waterlogged::dried;
 
 /// What laying the walkways reads: the whole finished site at once.
 pub(super) struct ConnectInputs<'a> {
@@ -392,7 +392,7 @@ fn walkway_material(
             }
             Some(
                 registry
-                    .and_then(|registry| dried(registry, &state))
+                    .and_then(|registry| with_defaults(registry, &state))
                     .unwrap_or(state),
             )
         }
