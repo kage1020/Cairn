@@ -207,7 +207,7 @@ pub fn info(request: &InfoRequest<'_>, sink: &mut dyn InfoSink) -> Result<InfoDo
     let mut block_ir = lower_to_block_array(
         &ir,
         &resolution,
-        Some(&builtin_pack(Edition::Java).view(None)),
+        Some(&builtin_pack(Edition::Java).view(None).standing_for(asked)),
     );
     // Only the requested editions: a Java-only finding must not refuse `--editions bedrock`.
     let combined = build_diagnostics(

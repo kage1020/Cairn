@@ -445,7 +445,7 @@ pub(super) fn fill_item_frame(
         ctx,
         &mut unread,
     );
-    let item = item_of(member, "item", &mut unread);
+    let item = item_of(member, "item", ctx.registry, &mut unread);
     let glowing = read_or_ignore(
         member,
         "glowing",
@@ -534,8 +534,9 @@ pub(super) fn refuse_taken_frame_cells(
             && refused
                 .iter()
                 .any(|line| line.start <= finding.span.start && finding.span.end <= line.end)
+            && let Some(consequence) = finding.notes.last_mut()
         {
-            finding.notes = vec![note(NOT_BUILT)];
+            *consequence = note(NOT_BUILT);
         }
     }
 }

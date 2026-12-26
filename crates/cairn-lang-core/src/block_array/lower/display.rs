@@ -6,13 +6,14 @@ use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 
 use crate::block_array::args::{diag_invalid_member, read_or_ignore, strings_or_ignore};
+use crate::block_array::material::TargetRegistry;
 use crate::block_array::{Billboard, EntityData, Item, StackCount};
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::cell_box::Cell;
 use super::entity::{
-    AN_ID, Hold, diag_absent_entity, facing_left, id_value, place, place_one, report_unread,
-    scale_of, standing_point,
+    AN_ID, Hold, NotAnId, diag_absent_entity, facing_left, id_value, place, place_one,
+    report_unread, scale_of, standing_point,
 };
 use super::fixture::{Fixture, HOLOGRAM, Refusal, fixture_cell};
 use super::members::{MemberState, StructCtx, resolve_member_state};
@@ -230,7 +231,7 @@ pub(super) fn fill_item_display(
     }
     let mut unread = Vec::new();
     let scale = scale_of(member, &mut unread);
-    let built = match shown_item(member).and_then(|item| {
+    let built = match shown_item(member, ctx.registry).and_then(|item| {
         let placed = place(
             ITEM_DISPLAY,
             Hold::Stands,
@@ -271,25 +272,34 @@ pub(super) fn fill_item_display(
 }
 
 /// The item an item display's `item=` names, one of it, or the refusal of a line that names none.
-fn shown_item(member: &Member) -> Result<Item, Refusal> {
-    let written = member.written("item");
-    match written.and_then(|raw| id_value(&raw.value.kind)) {
-        Some(id) => Ok(Item {
+fn shown_item(member: &Member, registry: Option<&dyn TargetRegistry>) -> Result<Item, Refusal> {
+    let write = "write `item=` with the item's id, such as `item=diamond_sword`".to_owned();
+    let refused = |primary, notes| Err(Box::new(diag_invalid_member(member, primary, notes)));
+    let Some(raw) = member.written("item") else {
+        return refused(
+            "item_display has no `item=`, so nothing says what it shows".into(),
+            vec![write],
+        );
+    };
+    match id_value(&raw.value.kind, registry) {
+        Ok(id) => Ok(Item {
             id,
             count: StackCount::ONE,
             enchantment: None,
         }),
-        None => Err(Box::new(diag_invalid_member(
-            member,
-            match written {
-                None => "item_display has no `item=`, so nothing says what it shows".into(),
-                Some(raw) => format!(
-                    "item_display `item=` must be {AN_ID}, not {}",
-                    raw.value.describe()
-                ),
+        Err(not_an_id) => refused(
+            format!(
+                "item_display `item=` must be {}, not {}",
+                not_an_id.expected(AN_ID),
+                raw.value.describe()
+            ),
+            match not_an_id {
+                NotAnId::Unreadable => vec![write],
+                // Only Java has the display, so no other edition's guard keeps the line.
+                NotAnId::Inadmissible(refused) => vec![refused.reason, write],
+                NotAnId::UpperCase(_) => not_an_id.notes(member, "item"),
             },
-            vec!["write `item=` with the item's id, such as `item=diamond_sword`".into()],
-        ))),
+        ),
     }
 }
 

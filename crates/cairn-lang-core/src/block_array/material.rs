@@ -279,6 +279,13 @@ pub trait TargetRegistry {
         let _ = id;
         None
     }
+
+    /// Why the target's edition can have no entity, item or enchantment of `id`, going by the
+    /// characters it is written with (`spec/entities` "Two tiers"); `None` when it can.
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let _ = id;
+        None
+    }
 }
 
 /// What a target's painting table says of one variant, as [`TargetRegistry::painting`] answers.
@@ -323,6 +330,18 @@ pub struct AbsentEntity {
     pub reason: String,
 }
 
+/// An id no entity, item or enchantment of one edition is written with, as
+/// [`TargetRegistry::inadmissible_id`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InadmissibleId {
+    /// The target that can have none, as a diagnostic names it, such as `"java 26.3"`.
+    pub registry: String,
+    /// The edition that can.
+    pub admitted_by: Edition,
+    /// The rule of the target's edition the id breaks, as the registry words it.
+    pub reason: String,
+}
+
 /// What the versions of an edition make of a block id, as a lowering with no target weighs it,
 /// in ascending order of standing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -347,6 +366,13 @@ pub trait EditionTables: TokenVocabulary {
 
     /// The other edition's entity `id` names, when no version of `edition` has one.
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity>;
+
+    /// Why `edition` can have no entity, item or enchantment of `id`, going by the characters it is
+    /// written with; `None` when it can.
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
+        let _ = (edition, id);
+        None
+    }
 
     /// The first string of `kept` that is longer than an NBT string holds, as the version of
     /// `edition` that saves it shortest does; `None` when some version holds them all.
@@ -415,6 +441,15 @@ impl TargetRegistry for NoTarget<'_> {
         self.editions
             .first()
             .and_then(|edition| self.tables.absent_entity(*edition, id))
+    }
+
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let refused: Option<Vec<InadmissibleId>> = self
+            .editions
+            .iter()
+            .map(|edition| self.tables.inadmissible_id(*edition, id))
+            .collect();
+        refused?.into_iter().next()
     }
 
     fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {

@@ -1,5 +1,7 @@
 //! Readers for a member's `key=` arguments, and the findings a read raises.
 
+use std::borrow::Cow;
+
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
@@ -55,12 +57,7 @@ pub(super) fn read_or_ignore<'m, T>(
     };
     match read(&raw.value.kind) {
         Some(v) => Ok(Some(v)),
-        None => Err(UnreadArgument {
-            span: member_or_slot_span(member, raw),
-            key,
-            written: raw.value.describe(),
-            expected,
-        }),
+        None => Err(UnreadArgument::of(member, key, raw, expected)),
     }
 }
 
@@ -110,7 +107,8 @@ pub(super) fn strings_or_ignore(
                 },
                 key,
                 written: item.describe(),
-                expected,
+                expected: expected.into(),
+                notes: Vec::new(),
             }),
         })
         .collect::<Result<_, _>>()
@@ -125,26 +123,49 @@ pub(super) struct UnreadArgument {
     /// The value as [`crate::ast::Value::describe`] renders it.
     written: String,
     /// What the reader accepts, worded to complete "`key=` must be …".
-    expected: &'static str,
+    expected: Cow<'static, str>,
+    /// How to write the value instead.
+    pub(super) notes: Vec<String>,
 }
 
 impl UnreadArgument {
-    /// The `W_IGNORED_ARGUMENT` for this value, with `consequence` as its note.
+    /// The value `raw` of `key=` on `member`, whose reader accepts `expected`.
+    pub(super) fn of(
+        member: &Member,
+        key: &'static str,
+        raw: &ValueWithSpan,
+        expected: impl Into<Cow<'static, str>>,
+    ) -> Self {
+        Self {
+            span: member_or_slot_span(member, raw),
+            key,
+            written: raw.value.describe(),
+            expected: expected.into(),
+            notes: Vec::new(),
+        }
+    }
+
+    /// The `W_IGNORED_ARGUMENT` for this value, with `consequence` as its last note.
     pub(super) fn report(self, consequence: &str) -> Diagnostic {
         let Self {
             span,
             key,
             written,
             expected,
+            mut notes,
         } = self;
+        notes.push(consequence.to_owned());
         Diagnostic {
             code: DiagnosticCode::IgnoredArgument,
             span,
             primary: format!("`{key}=` must be {expected}, not {written}; the value was ignored"),
-            notes: vec![DiagnosticNote {
-                span: None,
-                message: consequence.to_owned(),
-            }],
+            notes: notes
+                .into_iter()
+                .map(|message| DiagnosticNote {
+                    span: None,
+                    message,
+                })
+                .collect(),
             data: None,
         }
     }

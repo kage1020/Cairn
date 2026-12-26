@@ -1,15 +1,18 @@
 //! What the entity members share: the cell a line places one in, the way it faces, where in the
 //! cell it stands or hangs, and the values its keys read (`spec/entities` "Two tiers").
 
+use std::borrow::Cow;
+
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
+use crate::edition::Edition;
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
 use crate::block_array::geometry::Declared;
 use crate::block_array::joins::{Compass, Face};
-use crate::block_array::material::AbsentEntity;
+use crate::block_array::material::{AbsentEntity, InadmissibleId, TargetRegistry};
 use crate::block_array::{Entity, EntityData, Item, StackCount};
 
 use super::canvas::MemberCanvas;
@@ -270,34 +273,113 @@ pub(super) fn nbt_of(member: &Member, unread: &mut Vec<UnreadArgument>) -> Optio
     })
 }
 
-/// An item or enchantment id as a key writes it, namespaced: `diamond` or `minecraft:diamond`.
-pub(super) fn id_value(kind: &ValueKind) -> Option<String> {
-    match kind {
-        ValueKind::Ident(name) => Some(format!("minecraft:{name}")),
-        ValueKind::BlockId(id) if !id.contains('[') => Some(id.clone()),
-        _ => None,
+/// Why a value names no entity, item or enchantment the target can have (`spec/entities`
+/// "Two tiers").
+pub(super) enum NotAnId {
+    /// It is written as no id.
+    Unreadable,
+    /// It is one of the `minecraft` namespace with an upper-case letter; the value in lower case.
+    UpperCase(String),
+    /// The target's edition writes no id so.
+    Inadmissible(InadmissibleId),
+}
+
+impl NotAnId {
+    /// What the value must be, completing "`key=` must be …": `an_id`, save where another edition
+    /// takes the value.
+    pub(super) fn expected(&self, an_id: &'static str) -> Cow<'static, str> {
+        match self {
+            Self::Unreadable | Self::UpperCase(_) => an_id.into(),
+            Self::Inadmissible(refused) => format!("an id `{}` can have", refused.registry).into(),
+        }
+    }
+
+    /// How to keep the id `key=` of `member` means; empty for a value that is no id.
+    pub(super) fn notes(self, member: &Member, key: &str) -> Vec<String> {
+        match self {
+            Self::Unreadable => Vec::new(),
+            Self::UpperCase(lowered) => vec![did_you_mean(&format!("{key}={lowered}"))],
+            Self::Inadmissible(refused) => vec![
+                refused.reason,
+                format!(
+                    "{}, so that only {}'s build reads it",
+                    held_under(member, refused.admitted_by),
+                    refused.admitted_by.title(),
+                ),
+            ],
+        }
+    }
+}
+
+/// The advice that puts `member`'s line under the guard of `edition` alone.
+pub(super) fn held_under(member: &Member, edition: Edition) -> String {
+    let guard = format!("`@edition {}`", edition.as_str());
+    match member.edition_guard {
+        Some(other) => format!(
+            "move the line from under `@edition {}` to under {guard}",
+            other.as_str()
+        ),
+        None => format!("hold the line under {guard}"),
+    }
+}
+
+/// An entity, item or enchantment id as a key writes it, namespaced: `diamond` or
+/// `minecraft:diamond`.
+pub(super) fn id_value(
+    kind: &ValueKind,
+    registry: Option<&dyn TargetRegistry>,
+) -> Result<String, NotAnId> {
+    let (written, id) = match kind {
+        ValueKind::Ident(name) => (name, format!("minecraft:{name}")),
+        ValueKind::BlockId(id) if !id.contains('[') => (id, id.clone()),
+        _ => return Err(NotAnId::Unreadable),
+    };
+    let is_the_games_own = id
+        .split_once(':')
+        .is_some_and(|(namespace, _)| namespace.eq_ignore_ascii_case("minecraft"));
+    if is_the_games_own && id.contains(|c: char| c.is_ascii_uppercase()) {
+        return Err(NotAnId::UpperCase(written.to_ascii_lowercase()));
+    }
+    match registry.and_then(|registry| registry.inadmissible_id(&id)) {
+        Some(refused) => Err(NotAnId::Inadmissible(refused)),
+        None => Ok(id),
     }
 }
 
 /// What [`id_value`] reads, completing "`key=` must be …".
-pub(super) const AN_ID: &str = "an id such as `diamond` or `minecraft:diamond`";
+pub(super) const AN_ID: &str = "an id in lower case, such as `diamond` or `minecraft:diamond`";
 
-/// The item `key=` names, one of it with no enchantment; a value of another kind joins `unread`.
+/// The id `key=` names; another value joins `unread`.
+pub(super) fn id_of(
+    member: &Member,
+    key: &'static str,
+    registry: Option<&dyn TargetRegistry>,
+    unread: &mut Vec<UnreadArgument>,
+) -> Option<String> {
+    let raw = member.written(key)?;
+    match id_value(&raw.value.kind, registry) {
+        Ok(id) => Some(id),
+        Err(refused) => {
+            let mut argument = UnreadArgument::of(member, key, raw, refused.expected(AN_ID));
+            argument.notes = refused.notes(member, key);
+            unread.push(argument);
+            None
+        }
+    }
+}
+
+/// The item `key=` names, one of it with no enchantment; another value joins `unread`.
 pub(super) fn item_of(
     member: &Member,
     key: &'static str,
+    registry: Option<&dyn TargetRegistry>,
     unread: &mut Vec<UnreadArgument>,
 ) -> Option<Item> {
-    read_or_ignore(member, key, id_value, AN_ID)
-        .unwrap_or_else(|argument| {
-            unread.push(argument);
-            None
-        })
-        .map(|id| Item {
-            id,
-            count: StackCount::ONE,
-            enchantment: None,
-        })
+    id_of(member, key, registry, unread).map(|id| Item {
+        id,
+        count: StackCount::ONE,
+        enchantment: None,
+    })
 }
 
 /// The scale `scale=` writes, as a float above 0, or 1 when the line writes none; another value

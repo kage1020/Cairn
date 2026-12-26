@@ -214,3 +214,44 @@ fn a_spawn_of_a_display_under_an_edition_java_guard_is_refused_by_no_check() {
     assert_eq!(checked(&source, Some(Edition::Java)), []);
     assert_eq!(checked(&source, None), []);
 }
+
+#[test]
+fn an_id_of_another_namespace_in_upper_case_is_refused_by_a_java_build_alone() {
+    let refused_by_java = |line: &str, code, at: &str, said: &str| {
+        let source = room_with(line);
+        let found = |registry: &str| [(code, at.to_owned(), said.replace("REGISTRY", registry))];
+        assert_eq!(
+            checked_at(&source, Edition::Java, "26.3"),
+            found("java 26.3")
+        );
+        assert_eq!(checked(&source, Some(Edition::Java)), found("java"));
+    };
+    let spawn = "spawn at=4,1,3 type=mymod:Golem";
+    refused_by_java(
+        spawn,
+        "E_INVALID_MEMBER",
+        spawn,
+        "spawn `type=` must be an id `REGISTRY` can have, not block id `mymod:Golem`",
+    );
+    let display = "item_display at=4,1,3 item=mymod:Orb";
+    refused_by_java(
+        display,
+        "E_INVALID_MEMBER",
+        display,
+        "item_display `item=` must be an id `REGISTRY` can have, not block id `mymod:Orb`",
+    );
+    let frame = "item_frame at=inside.front offset=2 y=1 item=mymod:Orb";
+    refused_by_java(
+        frame,
+        "W_IGNORED_ARGUMENT",
+        "mymod:Orb",
+        "`item=` must be an id `REGISTRY` can have, not block id `mymod:Orb`; the value was ignored",
+    );
+
+    for line in [spawn, frame] {
+        let source = room_with(line);
+        assert_eq!(checked_at(&source, Edition::Bedrock, "1.26.60"), []);
+        assert_eq!(checked(&source, Some(Edition::Bedrock)), []);
+        assert_eq!(checked(&source, None), []);
+    }
+}

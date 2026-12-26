@@ -8,7 +8,7 @@ use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
-use crate::block_array::material::AbsentEntity;
+use crate::block_array::material::{AbsentEntity, TargetRegistry};
 use crate::block_array::{
     Compass, Enchantment, EntityData, Item, Profession, StackCount, Trade, VillagerLevel,
 };
@@ -16,8 +16,8 @@ use crate::block_array::{
 use super::canvas::MemberCanvas;
 use super::display::DISPLAY_INSTEAD;
 use super::entity::{
-    AN_ID, Hold, diag_absent_entity, facing_left, id_value, place, place_one, report_unread,
-    standing_point,
+    AN_ID, Hold, diag_absent_entity, facing_left, held_under, id_of, id_value, place, place_one,
+    report_unread, standing_point,
 };
 use super::fixture::{Fixture, Refusal};
 use super::members::StructCtx;
@@ -113,47 +113,60 @@ pub(super) fn fill_spawn(
         ctx,
         canvas,
         diagnostics,
-        |member| match member.written("type").map(|raw| &raw.value.kind) {
-            Some(kind) if id_value(kind).is_some() => {
-                let id = id_value(kind).expect("checked by the guard");
-                match ctx
-                    .registry
-                    .and_then(|registry| registry.absent_entity(&id))
-                {
-                    Some(absent) => Err(Box::new(diag_absent_spawn(member, &id, &absent))),
-                    None => Ok((id, |facing| EntityData::Spawn { facing })),
-                }
-            }
-            written => Err(Box::new(diag_invalid_member(
+        |member| {
+            let id = read_id(
                 member,
-                match written {
-                    None => "spawn has no `type=`, so nothing says which entity it places".into(),
-                    Some(_) => format!(
-                        "spawn `type=` must be an entity id, not {}",
-                        member
-                            .written("type")
-                            .map(|raw| raw.value.describe())
-                            .unwrap_or_default()
-                    ),
-                },
-                vec!["write `type=` with the entity's id, such as `type=cat`".into()],
-            ))),
+                "type",
+                ctx.registry,
+                "an entity id in lower case",
+                "spawn has no `type=`, so nothing says which entity it places",
+                "write `type=` with the entity's id, such as `type=cat`",
+            )?;
+            match ctx
+                .registry
+                .and_then(|registry| registry.absent_entity(&id))
+            {
+                Some(absent) => Err(Box::new(diag_absent_spawn(member, &id, &absent))),
+                None => Ok((id, |facing| EntityData::Spawn { facing })),
+            }
         },
     );
+}
+
+/// The id `key=` names, or the refusal of `member`, whose finding says `missing` where the line has
+/// no `key=` and advises `write` where it writes no id.
+fn read_id(
+    member: &Member,
+    key: &'static str,
+    registry: Option<&dyn TargetRegistry>,
+    an_id: &'static str,
+    missing: &str,
+    write: &str,
+) -> Result<String, Refusal> {
+    let refused = |primary, notes| Err(Box::new(diag_invalid_member(member, primary, notes)));
+    let Some(raw) = member.written(key) else {
+        return refused(missing.to_owned(), vec![write.to_owned()]);
+    };
+    id_value(&raw.value.kind, registry).or_else(|not_an_id| {
+        let primary = format!(
+            "{} `{key}=` must be {}, not {}",
+            member.role.keyword(),
+            not_an_id.expected(an_id),
+            raw.value.describe()
+        );
+        let mut notes = not_an_id.notes(member, key);
+        if notes.is_empty() {
+            notes.push(write.to_owned());
+        }
+        refused(primary, notes)
+    })
 }
 
 /// The `E_PARITY_UNSUPPORTED` on a `spawn` whose `type=` names `id`, an entity the target's
 /// edition lacks.
 fn diag_absent_spawn(member: &Member, id: &str, absent: &AbsentEntity) -> Diagnostic {
     let has = absent.declared_by;
-    let guard = format!("`@edition {}`", has.as_str());
-    let hold = match member.edition_guard {
-        Some(lacks) => format!(
-            "move the line from under `@edition {}` to under {guard}",
-            lacks.as_str()
-        ),
-        None => format!("hold the line under {guard}"),
-    };
+    let hold = held_under(member, has);
     let mut finding = diag_absent_entity(member, id, absent, DISPLAY_INSTEAD.to_owned());
     finding.notes.push(DiagnosticNote {
         span: None,
@@ -317,8 +330,8 @@ fn read_trade(
             notes,
         )));
     };
-    let buy = traded(member, "buy")?;
-    let sell = traded(member, "sell")?;
+    let buy = traded(member, "buy", ctx.registry)?;
+    let sell = traded(member, "sell", ctx.registry)?;
     let buy_count = count_of(member, "count", unread);
     let sell_count = count_of(member, "sell_count", unread);
     Ok((
@@ -332,33 +345,26 @@ fn read_trade(
             sell: Item {
                 id: sell,
                 count: sell_count,
-                enchantment: enchantment_of(member, unread, diagnostics),
+                enchantment: enchantment_of(member, ctx.registry, unread, diagnostics),
             },
         },
     ))
 }
 
 /// The item a trade's `key=` names, or the refusal of a line that names none.
-fn traded(member: &Member, key: &'static str) -> Result<String, Refusal> {
-    match member.written(key) {
-        Some(raw) => id_value(&raw.value.kind).ok_or_else(|| {
-            Box::new(diag_invalid_member(
-                member,
-                format!(
-                    "trade `{key}=` must be {AN_ID}, not {}",
-                    raw.value.describe()
-                ),
-                vec![format!("write `{key}=` with the item's id")],
-            ))
-        }),
-        None => Err(Box::new(diag_invalid_member(
-            member,
-            format!("trade has no `{key}=`, so nothing says what it {key}s"),
-            vec![format!(
-                "write `{key}=` with the item's id, such as `{key}=emerald`"
-            )],
-        ))),
-    }
+fn traded(
+    member: &Member,
+    key: &'static str,
+    registry: Option<&dyn TargetRegistry>,
+) -> Result<String, Refusal> {
+    read_id(
+        member,
+        key,
+        registry,
+        AN_ID,
+        &format!("trade has no `{key}=`, so nothing says what it {key}s"),
+        &format!("write `{key}=` with the item's id, such as `{key}=emerald`"),
+    )
 }
 
 /// How many items a trade's `key=` counts, 1 when it writes none; another value joins `unread`.
@@ -382,13 +388,11 @@ fn count_of(member: &Member, key: &'static str, unread: &mut Vec<UnreadArgument>
 /// The enchantment a trade's `enchant=` and `enchant_level=` put on the item it sells.
 fn enchantment_of(
     member: &Member,
+    registry: Option<&dyn TargetRegistry>,
     unread: &mut Vec<UnreadArgument>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Enchantment> {
-    let enchant = read_or_ignore(member, "enchant", id_value, AN_ID).unwrap_or_else(|argument| {
-        unread.push(argument);
-        None
-    });
+    let enchant = id_of(member, "enchant", registry, unread);
     let level = read_or_ignore(
         member,
         "enchant_level",
