@@ -54,6 +54,21 @@ items:
             value:
               kind: Int
               value: 3
+          - key: to_roof
+            value:
+              kind: Bool
+              value: true
+      - kind: Generic
+        keyword: door
+        args:
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: at
+            value:
+              kind: Ident
+              value: center
       - kind: Generic
         keyword: roof
         args:

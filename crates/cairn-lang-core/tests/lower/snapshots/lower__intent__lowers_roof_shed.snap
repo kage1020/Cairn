@@ -44,6 +44,20 @@ structs:
           height:
             kind: Int
             value: 3
+          to_roof:
+            kind: Bool
+            value: true
+        intent_state: {}
+      - address: "door@front[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
         intent_state: {}
       - address: "roof[0]"
         role:

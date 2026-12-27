@@ -13,4 +13,5 @@ theme outpost:
 struct roof_flat size=6x6
   floor mat_slot=floor
   walls mat_slot=wall height=4
+  door  side=front at=center
   roof  kind=flat mat_slot=roof overhang=1

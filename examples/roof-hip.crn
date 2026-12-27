@@ -13,4 +13,5 @@ theme pavilion:
 struct roof_hip size=5x5
   floor mat_slot=floor
   walls mat_slot=wall height=3
+  door  side=front at=center
   roof  kind=hip mat_slot=roof overhang=1
