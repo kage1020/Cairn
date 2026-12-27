@@ -96,8 +96,9 @@ fn raise_walls(
         HashMap::new()
     };
     let top_of = |column: (u32, u32)| {
-        let under_roof = undersides.get(&column).map(|row| row.saturating_sub(1));
-        under_roof.map_or(end, |row| row.max(end))
+        undersides
+            .get(&column)
+            .map_or(end, |row| row.saturating_sub(1))
     };
     let ring = ring(ctx);
     let reach = ring
