@@ -687,7 +687,10 @@ Other rules:
   if lifted at once. They need chunk split → per-chunk L1 → per-part lift → join with `site`, run
   over a streaming parse. The import does the first two: such a body is written as a `site` of
   chunks ([§12.3.1](#1231-what-an-import-writes)), and each reader streams its file, holding the
-  grid rather than the NBT that encodes it. Of the NBT a reader does hold whole, its entities, its
+  grid rather than the NBT that encodes it. A structure or a region holds at most 16,777,216 voxels,
+  256 along each side of a cube, and the regions of one `.litematic` hold at most 67,108,864
+  together, four times as many. A larger one is refused before its voxels are decoded, and so is the
+  region that takes a file's past their limit, by its path. Of the NBT a reader does hold whole, its entities, its
   block entities' data, its palettes and its metadata, it holds at most 64 MiB of one file, counting
   each tag at an estimate of the memory it takes, and refuses a file past that by the path of the
   field that passes it. The names in a `.litematic`'s `Regions`, which its reader keeps to refuse

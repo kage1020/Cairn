@@ -57,8 +57,8 @@ pub use java_structure::{
 };
 pub use litematic::{
     Litematic, LitematicError, LitematicFile, LitematicMetadata, LitematicReadError,
-    LitematicReadRegion, LitematicRegion, LitematicSchematic, litematic_files, prepare_litematic,
-    read_litematic,
+    LitematicReadRegion, LitematicRegion, LitematicSchematic, MAX_LITEMATIC_VOLUME,
+    litematic_files, prepare_litematic, read_litematic,
 };
 pub use portability::{
     InvalidPalette, PortabilityCounts, PortabilityReport, portability_for_bedrock,

@@ -19,6 +19,10 @@ use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt, take_b
 /// The `Version`s read: 5, the first whose palette is post-flattening, to 7.
 const VERSIONS: std::ops::RangeInclusive<i32> = 5..=7;
 
+/// The most voxels the regions of one `.litematic` may hold together, four times what each may
+/// (`spec/ecosystem-interop` "Import stamping and pitfalls").
+pub const MAX_LITEMATIC_VOLUME: usize = 4 * MAX_STRUCTURE_VOLUME;
+
 /// A `.litematic` as read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LitematicSchematic {
@@ -103,6 +107,17 @@ pub enum LitematicReadError {
         /// Its voxel count, saturated at `u64::MAX`.
         volume: u64,
         /// The most a block array holds.
+        limit: usize,
+    },
+    /// Regions that together hold more than a reader holds of one file.
+    #[error(
+        "`{path}` takes the voxels of the file's regions past {limit}, the most this reader holds \
+         of one file; save some of its regions as a file of their own"
+    )]
+    RegionsTooLarge {
+        /// The region that passes the limit, as `Regions.house`.
+        path: String,
+        /// The most voxels the regions of one file may hold together.
         limit: usize,
     },
     /// A palette longer than a block array's.
@@ -370,6 +385,7 @@ fn read_regions<R: Read>(
     let depth = nbt.depth();
     let mut regions = Vec::new();
     let mut names = HashSet::new();
+    let mut voxels_left = MAX_LITEMATIC_VOLUME;
     loop {
         let event = next_inside(nbt)?;
         if let Some(name) = stored_name(&event) {
@@ -383,8 +399,12 @@ fn read_regions<R: Read>(
             names.insert(name.to_owned());
         }
         match event {
-            Event::Compound { name: Some(name) } => match read_region(nbt, held, name) {
-                Ok(region) => regions.push(region),
+            Event::Compound { name: Some(name) } => match read_region(nbt, held, voxels_left, name)
+            {
+                Ok(region) => {
+                    voxels_left -= region.volume.dims().volume();
+                    regions.push(region);
+                }
                 Err(
                     fault @ (LitematicReadError::Nbt(_) | LitematicReadError::HeldTooMuch { .. }),
                 ) => {
@@ -446,10 +466,12 @@ struct TileEntity {
     data: Compound,
 }
 
-/// The open region `name`, its fields read one at a time and every other entry skipped.
+/// The open region `name`, its fields read one at a time and every other entry skipped, refused
+/// when it holds more than `voxels_left`.
 fn read_region<R: Read>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
+    voxels_left: usize,
     name: String,
 ) -> Result<LitematicReadRegion, LitematicReadError> {
     let path = format!("Regions.{name}");
@@ -532,7 +554,7 @@ fn read_region<R: Read>(
             Event::Value { .. } => {}
         }
     }
-    decode_region(name, &path, fields)
+    decode_region(name, &path, fields, voxels_left)
 }
 
 /// Each compound of the open list `path`, read whole one at a time and kept in `held`, handed to
@@ -578,11 +600,12 @@ fn stored_block_entity(mut nbt: Compound, path: &str) -> Result<TileEntity, Lite
     })
 }
 
-/// The region `fields` hold, checked to be one Litematica writes.
+/// The region `fields` hold, checked to be one Litematica writes of at most `voxels_left` voxels.
 fn decode_region(
     name: String,
     path: &str,
     fields: RegionFields,
+    voxels_left: usize,
 ) -> Result<LitematicReadRegion, LitematicReadError> {
     let position = fields
         .position
@@ -616,6 +639,12 @@ fn decode_region(
                 .saturating_mul(u64::from(z)),
             limit: MAX_STRUCTURE_VOLUME,
         })?;
+    if volume > voxels_left {
+        return Err(LitematicReadError::RegionsTooLarge {
+            path: path.to_owned(),
+            limit: MAX_LITEMATIC_VOLUME,
+        });
+    }
     let palette = fields
         .palette
         .filter(|palette| !palette.is_empty())
