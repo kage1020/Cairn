@@ -715,7 +715,7 @@ sites:
             kind: Int
             value: 6
         intent_state: {}
-      - id: cottage
+      - id: annex
         role:
           kind: Place
         arguments:
@@ -772,7 +772,7 @@ sites:
         positional:
           - kind: DotRef
             value:
-              - cottage
+              - annex
               - entry
           - kind: Ident
             value: to

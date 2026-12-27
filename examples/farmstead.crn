@@ -1,7 +1,7 @@
 @cairn 2026.06
 @requires version>=1.20
 
-# A farmstead: a house, a cottage behind it, a barn and a well, with paths
+# A farmstead: a house, an annex behind it, a barn and a well, with paths
 # between the doors.
 # Demonstrates: def as a reusable building, one def built under two themes,
 # site standing places beside one another by relation, and connect laying a
@@ -90,8 +90,8 @@ theme red_barn:
 site farmstead:
   place id=house   use=house theme=oak      at=origin
   place id=barn    use=barn  theme=red_barn east_of=house gap=6
-  place id=cottage use=house theme=stone    north_of=house gap=5
+  place id=annex   use=house theme=stone    north_of=house gap=5
   place id=well    use=well  theme=stone    north_of=barn gap=4
 
   connect house.entry   to barn.entry  path=@gravel
-  connect cottage.entry to house.yard  path=@gravel
+  connect annex.entry   to house.yard  path=@gravel

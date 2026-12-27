@@ -934,7 +934,7 @@ items:
           - key: id
             value:
               kind: Ident
-              value: cottage
+              value: annex
           - key: use
             value:
               kind: Ident
@@ -997,7 +997,7 @@ items:
         positional:
           - kind: DotRef
             value:
-              - cottage
+              - annex
               - entry
           - kind: Ident
             value: to
