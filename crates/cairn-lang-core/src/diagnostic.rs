@@ -505,6 +505,10 @@ pub enum DiagnosticData {
         /// it named that may need a state to be the one meant.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         retired: bool,
+        /// Each of `aliases` and `suggestion` that does not take every pair of the literal written
+        /// after the id, as a state literal of the pairs it does not take.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refused: Vec<String>,
         /// The blocks the Bedrock state map pairs with the id, each as a state literal the target
         /// declares the id of.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

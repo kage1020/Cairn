@@ -80,6 +80,7 @@ fn fixes(
                 suggestion,
                 aliases,
                 retired,
+                refused,
                 mapped,
                 ..
             },
@@ -92,6 +93,7 @@ fn fixes(
                 aliases: &aliases,
                 retired,
                 suggestion: suggestion.as_deref(),
+                refused: &refused,
             },
         ),
         (
@@ -148,12 +150,14 @@ struct Answers<'a> {
     retired: bool,
     /// The nearest id by spelling.
     suggestion: Option<&'a str>,
+    /// Each of `aliases` and `suggestion` that does not take every written pair, as a state
+    /// literal of those it does not.
+    refused: &'a [String],
 }
 
 /// Each block the state map pairs with an id the author wrote, replacing the id and its state
-/// literal, preferred when it is the only one and keeps every pair of that literal, else each of
-/// its aliases, preferred when it is the only one and the id is not retired, then the nearest
-/// spelling.
+/// literal, else each of its aliases, then the nearest spelling; an only block or alias is preferred
+/// when it keeps every pair of that literal and the id is not retired.
 fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<Fix> {
     let Some(written) = written_id(source, span, id) else {
         return Vec::new();
@@ -176,13 +180,19 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         aliases,
         retired,
         suggestion,
+        refused,
     } = *answers;
     let pairs_written = state_pairs(&source[written.end..with_literal.end]);
+    let writes_every_refused_pair = refused
+        .iter()
+        .flat_map(|block| block_pairs(block))
+        .all(|pair| pairs_written.contains(&pair));
+    if !writes_every_refused_pair {
+        return Vec::new();
+    }
     let mapped_fixes = mapped.iter().map(|block| {
-        let keeps_every_pair = {
-            let taken = state_pairs(block.find('[').map_or("", |start| &block[start..]));
-            pairs_written.iter().all(|pair| taken.contains(pair))
-        };
+        let taken = block_pairs(block);
+        let keeps_every_pair = pairs_written.iter().all(|pair| taken.contains(pair));
         let block = spelled(block);
         Fix {
             title: format!("Replace `{}` with `{block}`", &source[with_literal.clone()]),
@@ -191,28 +201,50 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         }
     });
     let aliases = if mapped.is_empty() { aliases } else { &[] };
-    let alias_fixes = aliases.iter().map(|alias| {
-        let alias = spelled(alias);
+    // `article` and `note` stand before and after the block in the title.
+    let replaced = |id: &str, article: &str, note: &str, preferred: bool| {
+        let block = spelled(id);
+        let Some(literal) = refused.iter().find_map(|refused| {
+            refused
+                .strip_prefix(id)
+                .filter(|rest| rest.starts_with('['))
+        }) else {
+            return Fix {
+                title: format!("Replace `{text}` with {article}`{block}`{note}"),
+                change: Change::Replace(written.clone(), block),
+                preferred,
+            };
+        };
+        let refuses = state_pairs(literal);
+        let (dropped, kept): (Vec<_>, Vec<_>) = pairs_written
+            .iter()
+            .copied()
+            .partition(|pair| refuses.contains(pair));
+        let block = if kept.is_empty() {
+            block
+        } else {
+            format!("{block}[{}]", joined(&kept))
+        };
         Fix {
-            title: if retired {
-                format!("Replace `{text}` with `{alias}`, a block it named")
-            } else {
-                format!("Replace `{text}` with its alias `{alias}`")
-            },
-            change: Change::Replace(written.clone(), alias),
-            // The block a retired id named may be the alias under a state, as a sticky piston's
-            // head is `piston_head[type=sticky]`.
-            preferred: aliases.len() == 1 && !retired,
-        }
-    });
-    let suggestion_fix = suggestion.map(|suggestion| {
-        let suggestion = spelled(suggestion);
-        Fix {
-            title: format!("Replace `{text}` with `{suggestion}`"),
-            change: Change::Replace(written.clone(), suggestion),
+            title: format!(
+                "Replace `{}` with {article}`{block}`{note}, dropping `{}`",
+                &source[with_literal.clone()],
+                joined(&dropped),
+            ),
+            change: Change::Replace(with_literal.clone(), block),
             preferred: false,
         }
+    };
+    let alias_fixes = aliases.iter().map(|alias| {
+        if retired {
+            // The block a retired id named may be the alias under a state, as a sticky piston's
+            // head is `piston_head[type=sticky]`.
+            replaced(alias, "", ", a block it named", false)
+        } else {
+            replaced(alias, "its alias ", "", aliases.len() == 1)
+        }
     });
+    let suggestion_fix = suggestion.map(|suggestion| replaced(suggestion, "", "", false));
     mapped_fixes
         .chain(alias_fixes)
         .chain(suggestion_fix)
@@ -225,6 +257,20 @@ fn with_state_literal(source: &str, span: &Span, written: &Span) -> Option<Span>
     let rest = &source[written.end..span.end];
     (rest.is_empty() || rest.starts_with('[') && rest.ends_with(']'))
         .then_some(written.start..span.end)
+}
+
+/// `pairs` as a state literal writes them, `facing=north,lit=false`.
+fn joined(pairs: &[(&str, &str)]) -> String {
+    let pairs: Vec<String> = pairs
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    pairs.join(",")
+}
+
+/// The pairs of the state literal `block`, an id such as `minecraft:oak_log[axis=x]`, ends with.
+fn block_pairs(block: &str) -> Vec<(&str, &str)> {
+    state_pairs(block.find('[').map_or("", |start| &block[start..]))
 }
 
 /// The `key=value` pairs of a state literal such as `[facing=north, lit=false]`, each trimmed.

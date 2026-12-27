@@ -802,6 +802,7 @@ fn diag_unknown_id(
         suggestion,
         aliases,
         retired,
+        refused,
         mapped,
         elsewhere,
         absent,
@@ -876,6 +877,7 @@ fn diag_unknown_id(
             suggestion: suggestion.clone(),
             aliases: aliases.clone(),
             retired: *retired,
+            refused: refused.iter().map(BlockState::literal).collect(),
             mapped,
             since: elsewhere
                 .as_ref()

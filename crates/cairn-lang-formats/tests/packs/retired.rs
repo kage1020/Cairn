@@ -116,6 +116,7 @@ fn a_retired_id_gets_no_guess_whatever_block_is_near_it() {
                                 .map(|spelling| format!("minecraft:{spelling}"))
                                 .collect(),
                             retired: true,
+                            refused: Vec::new(),
                             mapped: Vec::new(),
                             since: None,
                             until: None,
