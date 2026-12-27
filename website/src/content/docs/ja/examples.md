@@ -15,10 +15,10 @@ description: 実際の .crn ファイル集。一棟まるごとの建物から�
 | [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | `level` で重ねた 3 層。石の 2 層と木の見張り台のそれぞれに `fill` で床を張り、ガラスを入れない細い窓と開口を開け、`raw_repeat` で角にはしごを通す。 |
 | [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | 両端にドアがあり、それぞれの内側にレバーのある広間。`xor` で 2 つのレバーを切り替えスイッチにするので、どちらを倒しても床のランプが切り替わる。`column` の柱と、ファイル内の `def` を長椅子と卓として置く `place`。 |
 | [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | 屋根のない、壁で囲んだ庭。`arch` の門、`def` の水盤、`fill` の木と生け垣。ランプは空の明るさで点く。`not` で日照センサーの信号を夜の信号に変え、`or` でレバーから昼間も点けられるようにする。 |
-| [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | 3 つのレバーが決まった 1 通りの並びになったときだけ鉄のドアが開く金庫室。並びは `and` と `not` で書く。宝石の前の感圧板を踏むと `latch` が警報のランプを点けたままにし、正しい並びにするまで消えない。 |
+| [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | 3 つのレバーが決まった 1 通りの並びになったときだけ鉄のドアが開く金庫室。並びは `and` と `not` で書く。宝石の前の感圧板を踏むと警報のランプが点き、`latch` で保持されるので、正しい並びにするまで消えない。 |
 | [`farmstead.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmstead.crn) | `site`。1 つの `def` を 2 つのテーマで建てた家、納屋、井戸を位置関係で並べ、`connect` の通路で結ぶ。 |
 
-回路のある建物は床下の層に回路を持つので、構造ファイルは床よりその層の数だけ下から始まります。床を地面の高さに合わせるには何ブロック下に置けばよいかを、各ファイルの冒頭のコメントに書いてあります。`farmstead.crn` は `site` なので、建物と通路ごとに構造ファイルが書き出され、それぞれの原点はロックファイルに並びます。
+回路のある建物は床下の層に回路を持つので、構造ファイルは床よりその層の数だけ下から始まります。何ブロック下に置けばよいかは、各ファイルの冒頭のコメントに書いてあります。`farmstead.crn` は `site` なので、建物と通路ごとに構造ファイルが書き出され、それぞれの原点はロックファイルに並びます。
 
 ## まずはここから
 

@@ -23,9 +23,9 @@ one part of the language to a file, and the [Tutorial](/tutorial/) walks through
 | [`farmstead.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmstead.crn) | A `site`: one `def` of a house built under two themes, a barn and a well, stood beside one another by relation and joined by `connect` walkways. |
 
 A build with a circuit keeps it in the layers under its floor, so its structure starts that many
-blocks under the floor. The comment at the top of each says how far down to place it for the floor
-to meet the ground. `farmstead.crn` is a `site`: it writes a structure for each building and each
-walkway, and its lockfile lists the origin of each.
+blocks under the floor. The comment at the top of each says how far down to place it.
+`farmstead.crn` is a `site`: it writes a structure for each building and each walkway, and its
+lockfile lists the origin of each.
 
 ## Start here
 
