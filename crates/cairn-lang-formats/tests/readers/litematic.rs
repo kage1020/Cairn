@@ -977,3 +977,28 @@ fn input_past_the_root_is_refused_in_the_stream_and_after_the_gzip_member() {
     garbage.extend(b"not a gzip member");
     assert_eq!(gzip_error(&garbage), std::io::ErrorKind::InvalidInput);
 }
+
+#[test]
+fn a_region_name_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let refused = |stored: Compound| {
+        let mut regions = Compound::new();
+        regions.insert("a\nb\u{1b}[31m", Tag::Compound(stored));
+        read_error(&gzip(&root_bytes(vec![
+            ("Version", Tag::Int(7)),
+            ("MinecraftDataVersion", Tag::Int(4189)),
+            ("Metadata", Tag::Compound(Compound::new())),
+            ("Regions", Tag::Compound(regions)),
+        ])))
+        .to_string()
+    };
+    assert_eq!(
+        [
+            refused(Compound::new()),
+            refused(region([0; 3], [257, 256, 256], vec![])),
+        ],
+        [
+            r"`Regions.a\nb\u{1b}[31m.Position` is missing or is not a compound of x, y and z ints",
+            r"region `a\nb\u{1b}[31m` holds 16842752 voxels, past the 16777216 a block array may hold",
+        ]
+    );
+}

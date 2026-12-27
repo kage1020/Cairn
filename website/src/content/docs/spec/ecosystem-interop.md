@@ -42,11 +42,14 @@ file named after the site (`hamlet.litematic`), with a region per placement and 
 the origin the solver gave it, which the lockfile records. A region is named after the `.nbt` file
 its array would be (`home1`, `hamlet_walkway_home1_entry__home2_entry`). Each region that holds a
 block other than `minecraft:air` and `minecraft:structure_void` reads back as a struct of its own,
-its name and corner kept as provenance ([§12.4](#124-import-stamping-and-pitfalls)). A site and a
-struct that share a name would write one file, and the compile refuses the pair before writing
-anything, as it refuses two `.nbt` files of one name. The names of sites and structs are compared
-ignoring case, as `.nbt` names are: `site s` and `site S`, or `site s` and `struct S`, are refused
-on every host, not only on a case-insensitive file system.
+its name and corner kept as provenance ([§12.4](#124-import-stamping-and-pitfalls)). A site whose
+regions together hold more voxels than Cairn reads of one file
+([§12.4](#124-import-stamping-and-pitfalls)) is written all the same, and `cairn compile` notes that
+`cairn import` and `cairn diff-blocks` refuse the file. A site and a struct that share a name would
+write one file, and the compile refuses the pair before writing anything, as it refuses two `.nbt`
+files of one name. The names of sites and structs are compared ignoring case, as `.nbt` names are:
+`site s` and `site S`, or `site s` and `struct S`, are refused on every host, not only on a
+case-insensitive file system.
 
 The root holds:
 
@@ -270,11 +273,12 @@ tells apart compare as one, as an import reads them, and the report names each b
 ([§12.2.4](#1224-the-report)). When FILE builds one body, it is compared with the whole of
 STRUCTURE, whatever either is named: with STRUCTURE's one body, or with its regions laid as one body
 by the same rule, each at its corner, in the order the file stores them, or, when STRUCTURE has no
-body, with a body that holds nothing. So the `.litematic` a site compiles to compares with that site
-cell for cell. Laid regions, and the body that holds nothing, are named after STRUCTURE's stem, as
-the body of a `.nbt` is. Otherwise a body pairs with the body of the other side that has its name,
-and a body with none is compared with nothing. Two paired bodies are compared cell by cell from
-their `(0, 0, 0)` cells, over the box that holds both.
+body, with a body that holds nothing. So the `.litematic` a site compiles to, when it holds no more
+voxels than Cairn reads of one file, compares with that site cell for cell. Laid regions, and the
+body that holds nothing, are named after STRUCTURE's stem, as the body of a `.nbt` is. Otherwise a
+body pairs with the body of the other side that has its name, and a body with none is compared with
+nothing. Two paired bodies are compared cell by cell from their `(0, 0, 0)` cells, over the box that
+holds both.
 
 A cell holds a block unless it lies outside its body or holds `minecraft:air`, `minecraft:cave_air`,
 `minecraft:void_air` or `minecraft:structure_void`. Only blocks are compared: the block entity data

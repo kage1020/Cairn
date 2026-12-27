@@ -7,6 +7,7 @@ use std::io::Read;
 use cairn_lang_core::block_array::{
     BlockState, Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex,
 };
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
@@ -79,7 +80,7 @@ pub enum LitematicReadError {
     #[error("{0}")]
     Nbt(#[from] NbtReadError),
     /// A field is absent, or not the shape Litematica writes.
-    #[error("`{path}` is missing or is not {expected}")]
+    #[error("`{}` is missing or is not {expected}", shown_text(path))]
     Malformed {
         /// The field, as `Regions.<name>.Size` or `Regions.<name>.TileEntities[2].x`.
         path: String,
@@ -100,7 +101,10 @@ pub enum LitematicReadError {
         version: i32,
     },
     /// A region larger than a block array may be.
-    #[error("region `{region}` holds {volume} voxels, past the {limit} a block array may hold")]
+    #[error(
+        "region `{}` holds {volume} voxels, past the {limit} a block array may hold",
+        shown_text(region)
+    )]
     RegionTooLarge {
         /// The region's name.
         region: String,
@@ -111,8 +115,9 @@ pub enum LitematicReadError {
     },
     /// Regions that together hold more than a reader holds of one file.
     #[error(
-        "`{path}` takes the voxels of the file's regions past {limit}, the most this reader holds \
-         of one file; save some of its regions as a file of their own"
+        "`{}` takes the voxels of the file's regions past {limit}, the most this reader holds \
+         of one file; save some of its regions as a file of their own",
+        shown_text(path)
     )]
     RegionsTooLarge {
         /// The region that passes the limit, as `Regions.house`.
@@ -121,7 +126,10 @@ pub enum LitematicReadError {
         limit: usize,
     },
     /// A palette longer than a block array's.
-    #[error("region `{region}` has {len} palette entries, past the {limit} a block array holds")]
+    #[error(
+        "region `{}` has {len} palette entries, past the {limit} a block array holds",
+        shown_text(region)
+    )]
     PaletteTooLarge {
         /// The region's name.
         region: String,
@@ -132,8 +140,9 @@ pub enum LitematicReadError {
     },
     /// `BlockStates` holds other than the longs its region's voxels fill.
     #[error(
-        "region `{region}`'s BlockStates has {len} longs, where its voxels at the {bits} bits \
-         its palette takes fill {needed}"
+        "region `{}`'s BlockStates has {len} longs, where its voxels at the {bits} bits \
+         its palette takes fill {needed}",
+        shown_text(region)
     )]
     BlockStatesLength {
         /// The region's name.
@@ -147,8 +156,9 @@ pub enum LitematicReadError {
     },
     /// `BlockStates` sets bits past its last voxel's index, which Litematica leaves clear.
     #[error(
-        "region `{region}`'s BlockStates sets bits past its last voxel, so it was not packed at \
-         the {bits} bits its {len}-entry palette takes"
+        "region `{}`'s BlockStates sets bits past its last voxel, so it was not packed at \
+         the {bits} bits its {len}-entry palette takes",
+        shown_text(region)
     )]
     BlockStatesPadding {
         /// The region's name.
@@ -160,8 +170,9 @@ pub enum LitematicReadError {
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
     #[error(
-        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
-         file's entities, block entity data, palettes and metadata must fit together"
+        "reading `{}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together",
+        shown_text(path)
     )]
     HeldTooMuch {
         /// The field, as `Regions.house.Entities[0]`.
@@ -171,7 +182,8 @@ pub enum LitematicReadError {
     },
     /// A packed index past the end of its region's palette.
     #[error(
-        "region `{region}` has palette index {index} at voxel {voxel}, past the palette's end; {}",
+        "region `{}` has palette index {index} at voxel {voxel}, past the palette's end; {}",
+        shown_text(region),
         valid_indices(*.len)
     )]
     PaletteIndexOutOfRange {
@@ -186,7 +198,8 @@ pub enum LitematicReadError {
     },
     /// A `TileEntities` entry at the voxel of an earlier one.
     #[error(
-        "`{path}` is at block entity {first}'s position too, where a voxel holds one block entity"
+        "`{}` is at block entity {first}'s position too, where a voxel holds one block entity",
+        shown_text(path)
     )]
     DuplicatePosition {
         /// The later entry, as `Regions.house.TileEntities[3]`.
@@ -196,7 +209,10 @@ pub enum LitematicReadError {
     },
     /// A field the reader reads of the root, `Metadata` or a region, or any name in `Regions`,
     /// stored a second time.
-    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    #[error(
+        "`{}` is stored twice, where a compound holds each name once",
+        shown_text(path)
+    )]
     StoredTwice {
         /// The entry, as `Regions.house` or `Regions.house.BlockStates`.
         path: String,
