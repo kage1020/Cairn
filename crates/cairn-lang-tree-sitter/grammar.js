@@ -1,7 +1,9 @@
 /// <reference types="tree-sitter-cli/dsl" />
 
 function body($, lineItem, selfTerminating) {
-  const alternatives = [seq($._line_start, lineItem, repeat1($._newline))];
+  // A line that ends scores a point: of a member's two readings stopped at one broken token below
+  // it, the runtime keeps the one that ended the member's line, as a member with no body.
+  const alternatives = [prec.dynamic(1, seq($._line_start, lineItem, repeat1($._newline)))];
   if (selfTerminating) alternatives.push(seq($._line_start, selfTerminating));
   return seq($._indent, repeat(choice(...alternatives)), $._dedent);
 }

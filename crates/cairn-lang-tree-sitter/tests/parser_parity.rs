@@ -3354,7 +3354,7 @@ fn a_broken_body_line_keeps_its_error_to_itself() {
 
 /// A truth table cut short on its last line, at each point a row can stop, and the errors that
 /// leaves.
-const UNFINISHED_TABLES: [(&str, usize); 13] = [
+const UNFINISHED_TABLES: [(&str, usize); 22] = [
     ("{", 1),
     ("{ 0", 1),
     ("{ 0 ->", 1),
@@ -3369,6 +3369,19 @@ const UNFINISHED_TABLES: [(&str, usize); 13] = [
     ("{ ; # c", 2),
     ("{ 2 -> 1", 2),
     ("{ x", 2),
+    // What the header before the table would take.
+    ("{ c.d )", 2),
+    // A second word, and a third.
+    ("{ x c.d )", 2),
+    ("{ ; c.d )", 2),
+    ("{ c.d 01 truth", 3),
+    // A row behind a word.
+    ("{ x 01", 2),
+    ("{ [ 1 01", 2),
+    ("{ 0 { 01", 2),
+    // A quoted word, closed or not.
+    ("{ \"a c.d )\"", 2),
+    ("{ \"a c.d )", 2),
 ];
 
 #[test]
@@ -3409,12 +3422,18 @@ fn a_broken_line_in_a_truth_table_keeps_its_error_to_itself() {
         ("    x -> 1", 1),
         ("    2", 1),
         ("    floor c=d", 1),
+        ("    c.d )", 1),
+        ("    c.d ) x", 1),
+        ("    \"x }\" -> 1", 1),
         ("    ;", 1),
         ("   x", 1),
         // The tab has an error of its own inside the line's.
         ("\tx", 2),
     ];
-    for &(row, errors) in [("    101", 1), ("    101 ->", 1)].iter().chain(&no_rows) {
+    // A row around a brace pair, and one whose arrow is doubled.
+    let broken_rows = [("    {0} -> 1", 2), ("    0 -> -> 1", 1)];
+    let refused = || no_rows.iter().chain(&broken_rows);
+    for &(row, errors) in [("    101", 1), ("    101 ->", 1)].iter().chain(refused()) {
         let source = format!(
             "struct s size=5x5\n  assert truth(a.b, a.c, a.d -> e.f) {{\n{row}\n\n    \
              # note\n    111 -> 1\n  }}\n  door side=front at=center\n"
@@ -3426,7 +3445,7 @@ fn a_broken_line_in_a_truth_table_keeps_its_error_to_itself() {
             &[(1, "door")],
         )]);
     }
-    for (row, errors) in no_rows {
+    for &(row, errors) in refused() {
         for above in ["", " 0 -> 1"] {
             let source = format!(
                 "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {{{above}\n\
