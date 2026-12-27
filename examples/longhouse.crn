@@ -2,7 +2,8 @@
 @requires version>=1.20
 
 # A feasting hall with a door at each end of its long front, and a lever
-# inside each door that switches the lamps set in its floor.
+# under a side table inside each door that switches the lamps set in its
+# floor.
 # Demonstrates: column standing a row of posts, a def of the file placed in
 # the body as furniture, and xor wiring two levers as a two-way switch: flip
 # either one, and the lamps change.
@@ -49,9 +50,13 @@ struct longhouse size=21x11
   place  use=feast at=7,1,4
   place  use=feast at=12,1,4
 
-  # A lever inside each door. Either one switches the lamps along the back wall.
+  # A lever inside each door: either one switches the lamps along the back wall.
+  # It stands in the floor row with the circuit under it, so a table over each
+  # keeps feet out of its cell and leaves it in reach.
   lever id=west_switch at=inside.front offset=4  y=0 -> sig.west
   lever id=east_switch at=inside.front offset=16 y=0 -> sig.east
+  fill  id=west_table mat_slot=board from=4,1,9  to=4,1,9
+  fill  id=east_table mat_slot=board from=16,1,9 to=16,1,9
   logic sig.lit = sig.west xor sig.east
   lamp id=glow_a at=inside.back offset=7  y=0 lit_by=sig.lit
   lamp id=glow_b at=inside.back offset=10 y=0 lit_by=sig.lit

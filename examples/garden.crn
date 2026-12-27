@@ -1,8 +1,8 @@
 @cairn 2026.06
 @requires version>=1.20
 
-# A walled garden whose lamps come on at dusk, and by day when the lever by
-# its gate is thrown.
+# A walled garden whose lamps come on at dusk, and by day when the lever
+# under the seat by its gate is thrown.
 # Demonstrates: a struct with no roof, arch cutting a gateway, a def placed in
 # the body as a basin, a water fill, and a circuit that reads the sky: not
 # turns the daylight sensor's signal into night, and or lets a lever override
@@ -22,6 +22,7 @@ theme cloistered:
   slot lawn   -> @moss_block
   slot wall   -> @stone_bricks
   slot rim    -> @stone_brick_slab
+  slot seat   -> @stone_brick_slab[type=top]
   slot hedge  -> @oak_leaves[persistent=true]
   slot trunk  -> @oak_log
   slot bloom  -> @poppy
@@ -45,9 +46,11 @@ struct garden size=15x11
   fill   id=bed_east   mat_slot=bloom from=11,1,9 to=12,1,9
 
   # Lamps set in the lawn at the foot of the walls. They light when the sun is
-  # down, or whenever the lever inside the gate is on.
+  # down, or whenever the lever inside the gate is on. The lever stands in the
+  # lawn's row with the circuit under it, so a seat over it keeps feet out.
   daylight id=sun    at=inside.back  offset=7 y=0 -> sig.day
   lever    id=switch at=inside.front offset=4 y=0 -> sig.switch
+  fill     id=seat   mat_slot=seat from=4,1,9 to=4,1,9
   logic sig.lit = not sig.day or sig.switch
   lamp id=west_a at=inside.left  offset=2 y=0 lit_by=sig.lit
   lamp id=west_b at=inside.left  offset=8 y=0 lit_by=sig.lit

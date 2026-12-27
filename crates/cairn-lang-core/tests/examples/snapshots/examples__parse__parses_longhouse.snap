@@ -521,6 +521,56 @@ items:
           value:
             - sig
             - east
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: west_table
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: board
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 9
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 9
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: east_table
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: board
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 16
+                y: 1
+                z: 9
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 16
+                y: 1
+                z: 9
       - kind: Logic
         lhs:
           - sig
