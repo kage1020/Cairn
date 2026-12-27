@@ -31,7 +31,9 @@ use super::aliases::{AliasError, AliasIndex, SUPPORTED_ALIASES_SCHEMA};
 use super::blocks::{BlockStates, BlocksError, BlocksIndex, SUPPORTED_BLOCKS_SCHEMA};
 use super::conductors::{ConductorIndex, ConductorsError, SUPPORTED_CONDUCTORS_SCHEMA};
 use super::connections::{ConnectionIndex, ConnectionsError, SUPPORTED_CONNECTIONS_SCHEMA};
-use super::constraints::{ConstraintIndex, ConstraintsCatalog, ConstraintsError};
+use super::constraints::{
+    ConstraintIndex, ConstraintsCatalog, ConstraintsError, SUPPORTED_CONSTRAINTS_SCHEMA,
+};
 use super::data_versions::{
     BedrockTarget, DataVersionEntry, DataVersionTable, JavaTarget, UnsupportedTarget,
 };
@@ -2160,10 +2162,17 @@ pub fn parse_constraints(
     java: &RegistryPack,
     bedrock: &RegistryPack,
 ) -> Result<ConstraintIndex, ConstraintsError> {
-    let catalog: ConstraintsCatalog =
-        serde_json::from_str(text).map_err(|err| ConstraintsError::Parse {
-            message: err.to_string(),
-        })?;
+    let catalog: ConstraintsCatalog = serde_json::from_str(text).map_err(|err| {
+        newer_schema(text, SUPPORTED_CONSTRAINTS_SCHEMA).map_or_else(
+            || ConstraintsError::Parse {
+                message: err.to_string(),
+            },
+            |got| ConstraintsError::UnsupportedSchemaVersion {
+                got,
+                supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            },
+        )
+    })?;
     ConstraintIndex::from_catalog(
         catalog,
         HashHex::from_bytes(text.as_bytes()),
@@ -2399,30 +2408,36 @@ impl Component {
         }
     }
 
-    /// The refusal of `text`, which `source` says does not deserialise: its schema when that is
-    /// newer than this build reads, since a newer one may declare the key `source` is about.
+    /// The refusal of `text`, which `source` says does not deserialise.
     fn parse_error(self, text: &str, source: serde_json::Error) -> RegistryError {
-        #[derive(Deserialize)]
-        struct Schema {
-            schema_version: u32,
-        }
         let kind = self.key();
         let supported = self.supported_schema();
-        match serde_json::from_str::<Schema>(text) {
-            Ok(Schema {
-                schema_version: got,
-            }) if got > supported => RegistryError::UnsupportedSchemaVersion {
+        match newer_schema(text, supported) {
+            Some(got) => RegistryError::UnsupportedSchemaVersion {
                 kind,
                 got,
                 supported,
             },
-            _ if self == Self::Manifest => RegistryError::Manifest { source },
-            _ => RegistryError::File {
+            None if self == Self::Manifest => RegistryError::Manifest { source },
+            None => RegistryError::File {
                 file: kind.to_owned(),
                 source,
             },
         }
     }
+}
+
+/// The `schema_version` of `text`, a table that does not deserialise, when it is newer than
+/// `supported`, since a newer schema may declare the key the error is about.
+fn newer_schema(text: &str, supported: u32) -> Option<u32> {
+    #[derive(Deserialize)]
+    struct Schema {
+        schema_version: u32,
+    }
+    serde_json::from_str::<Schema>(text)
+        .ok()
+        .map(|schema| schema.schema_version)
+        .filter(|got| *got > supported)
 }
 
 /// Where [`load_pack`] reads each file from, so embedded and on-disk packs share one validation.

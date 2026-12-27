@@ -577,17 +577,26 @@ fn a_boundary_or_box_that_is_wrong_is_refused() {
 }
 
 #[test]
-fn a_schema_newer_than_this_build_is_refused_whatever_its_namespace() {
-    for namespace in ["minecraft", ""] {
+fn a_schema_newer_than_this_build_is_refused_whatever_its_namespace_and_the_keys_it_adds() {
+    for (namespace, tables) in [
+        ("minecraft", ""),
+        ("", ""),
+        ("minecraft", r#", "new_table": []"#),
+        (
+            "minecraft",
+            r#", "gravity": [{"ids": ["sand"], "new_key": true}]"#,
+        ),
+    ] {
         assert_eq!(
             parsed(&format!(
-                r#"{{"schema_version": 2, "name": "t", "description": "d", "namespace": "{namespace}"}}"#
+                r#"{{"schema_version": 2, "name": "t", "description": "d", "namespace": "{namespace}"{tables}}}"#
             ))
             .err(),
             Some(ConstraintsError::UnsupportedSchemaVersion {
                 got: 2,
                 supported: SUPPORTED_CONSTRAINTS_SCHEMA,
             }),
+            "{namespace:?}{tables}",
         );
     }
 }
