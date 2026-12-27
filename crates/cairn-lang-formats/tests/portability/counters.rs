@@ -432,7 +432,6 @@ fn a_bedrock_pack_without_a_state_map_writes_no_entry() {
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::StatesUnmapped {
-            states: String::new(),
             detail: "no version that writes the block carries a state map".to_owned(),
         },
     );
@@ -810,11 +809,14 @@ fn a_block_no_version_maps_the_states_of_is_named_by_the_states_it_carries() {
     }]);
     let report = bedrock_report(&ir, &table(), &no_aliases());
     assert_eq!(report.counts().unsupported, 1);
-    assert_eq!(report.unsupported()[0].id, "minecraft:frame");
+    let entry = &report.unsupported()[0];
+    assert_eq!(
+        (entry.id.as_str(), entry.states.as_str()),
+        ("minecraft:frame", "facing=north")
+    );
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::StatesUnmapped {
-            states: "facing=north".to_owned(),
             detail: "no Java block maps onto `minecraft:frame` there, so the canonical vocabulary \
                      names none of its states"
                 .to_owned(),

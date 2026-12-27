@@ -1,0 +1,9 @@
+struct s size=5x5
+  assert truth(a.b, a.c -> c.d) { 01 -> 1; 1- -> - }
+  #                               ^^ number
+  #                                  ^^ operator
+  #                                     ^ number
+  #                                        ^^ number
+  #                                           ^^ operator
+  #                                              ^ number
+  floor mat_slot=floor

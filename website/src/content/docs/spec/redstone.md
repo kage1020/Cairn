@@ -343,6 +343,14 @@ A `logic` line that reads a signal nothing in its scope drives is `E_LOGIC_UNBOU
 message offers as a rename neither the signal the line defines nor any signal that reads it,
 directly or through other lines, since either would make the line read itself back.
 
+A `logic` line may stand before or after the lines it reads, and the graph is the same either way,
+but the order sets how deep lowering nests. Lines are lowered in the order written, and a line that
+reads one not yet lowered lowers it in place, inside its own expression. A line that reads a later
+line therefore nests every line it reaches that is not yet lowered, one level for each primitive a
+read sits inside and one for the read itself. Past the depth the message names, the chain is
+`E_LOGIC_NESTING_TOO_DEEP`, reported at its first line. The fix is to write each line after the ones
+it reads, so that no line is lowered inside another.
+
 ## 14.4 Time model
 
 A tick is a redstone tick: two game ticks, 0.1 s at 20 game ticks a second, the delay of a torch or
@@ -548,13 +556,15 @@ into, and powers each of them through. The game decides where dust points from t
 as [Blockstate Model §6.1](/spec/blockstate/#connections) derives a dust's sides, so coupling
 derives them the same way, whatever sides the dust's state writes. The one exception is a dot, all
 four sides `none`, that nothing joins: Java keeps it a dot, which points into nothing, while
-Bedrock, which keeps no dot, makes it a cross like any lone dust. A sensor member's cells are read
-as the sensor its keyword names, whichever block the target spells it with. A block powered through
-gives that power to each block beside it when the target's table says it passes power. Where the
-table cannot say, it passes none: there the compiler rather than the source is the incomplete side,
-so no error is raised ([Lint §11.3](/spec/lint/#113-error-vs-warning)), and a check that pins no
-version refuses an actuator only where every target refuses it. A piston takes no power through its
-front. An actuator that a block giving power reaches, beside it or through a block beside it, is
+Bedrock, which keeps no dot, makes it a cross like any lone dust. Where the target's table does not
+settle whether a block in the way of a diagonal conducts, the dust points only into the sides it
+points into whether the block does or not. A sensor member's cells are read as the sensor its
+keyword names, whichever block the target spells it with. A block powered through gives that power
+to each block beside it when the target's table says it passes power. Where the table cannot say, it
+passes none: there the compiler rather than the source is the incomplete side, so no error is raised
+([Lint §11.3](/spec/lint/#113-error-vs-warning)), and a check that pins no version refuses an
+actuator only where every target refuses it. A piston takes no power through its front. An actuator
+that a block giving power reaches, beside it or through a block beside it, is
 `E_ROUTE_UNREACHABLE_COMPONENT` at its line, with a note at the member that lays each such block,
 unless that block is a sensor whose signal drives the actuator unchanged, by its binding or through
 `logic` that only renames it: such a sensor only gives the actuator, earlier, the power the circuit
@@ -644,16 +654,23 @@ left. Every choice in them is ordered, so one source lays one circuit.
    and level through three blocks, joins nothing else, still carries power into the repeater, and is
    not driven from the side. A repeater this part's signal does not reach restores nothing of it, so
    the way back runs on through it. Repeaters go in one at a time until every input reads what it
-   needs. An input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the
-   tile that reads it. The message names the input, the signal it reads and the strength it reads
-   there and needs. It names where the signal last starts, the nearest buffer repeater the signal
-   reaches on the way or else the part that drives the net, the strength it leaves there, which is
-   15 but for a Java `ComparatorAND`, and the blocks of dust it runs over from there, the input's
-   own included, saying they are more than the 15 a signal runs only where they are. It ends by
-   saying that no block of that dust is a spot where a repeater fits. The fix offers moving a sensor
-   that drives the net nearer the input or lining it up with it, and a wider struct, or a deeper
-   `void` while `void` is under 5, so the wire has room for a repeater, which is all it offers where
-   a cell drives the net, since the compiler places cells.
+   needs. A signal may leave a Java `ComparatorAND` too weak for an input its net feeds, with no
+   such spot in the net's dust. The comparator's rear input then needs the least strength above the
+   one it reads at which that net, with the buffers it takes, carries to every input what it needs,
+   and buffers go in the rear input's own net for that as for any other need. A stronger signal
+   takes its buffers at other spots, so the rear input may read more than that and leave the net
+   short again, and then needs the next such strength. Where another `ComparatorAND` drives the rear
+   input's net, its rear input may need more in turn. An input that no such spot lifts far enough,
+   in its own net or in those, is `E_ATTENUATION_LIMIT` at the line of the tile that reads it. The
+   message names the input, the signal it reads and the strength it reads there and needs. It names
+   where the signal last starts, the nearest buffer repeater the signal reaches on the way or else
+   the part that drives the net, the strength it leaves there, which is 15 but for a Java
+   `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
+   they are more than the 15 a signal runs only where they are. It ends by saying that no block of
+   that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net
+   nearer the input or lining it up with it, and a wider struct, or a deeper `void` while `void` is
+   under 5, so the wire has room for a repeater, which is all it offers where a cell drives the net,
+   since the compiler places cells.
 4. **Legalization.** Every part becomes the block it is built as, its id the target's for the part's
    token: `@redstone_dust.default` for dust, `@redstone_torch.wall` for a torch, `@repeater.default`
    for a repeater, `@comparator.default` for a comparator, and `@circuit.block` for every other

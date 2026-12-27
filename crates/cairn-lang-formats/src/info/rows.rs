@@ -268,8 +268,8 @@ fn edition_wide_refusals(
         .into_iter()
         .flat_map(PortabilityReport::unsupported)
         .filter_map(|entry| match &entry.reason {
-            UnsupportedReason::StatesUnmapped { states, .. } => {
-                Some(palette_entry_name(&entry.id, states))
+            UnsupportedReason::StatesUnmapped { .. } => {
+                Some(palette_entry_name(&entry.id, &entry.states))
             }
             UnsupportedReason::AbsentFromEdition { .. }
             | UnsupportedReason::NoCounterpart { .. } => None,
@@ -386,7 +386,7 @@ fn unsupported_notes(edition: Edition, entries: &[UnsupportedEntry]) -> Vec<Stri
     notes.extend(entries.iter().map(|entry| {
         format!(
             "  note: `{}` — {}",
-            entry.id,
+            palette_entry_name(&entry.id, &entry.states),
             unsupported_reason(&entry.reason)
         )
     }));
@@ -417,7 +417,7 @@ fn invalid_palette_report(edition: Edition, invalid: &InvalidPalette) -> Vec<Str
     lines
 }
 
-/// One entry's reason, as the clause that follows its id.
+/// One entry's reason, as the clause that follows its name.
 fn unsupported_reason(reason: &UnsupportedReason) -> String {
     match reason {
         UnsupportedReason::AbsentFromEdition {
@@ -460,8 +460,8 @@ fn unsupported_reason(reason: &UnsupportedReason) -> String {
             "only the other edition has the block: {detail} — bind the slot to a block this \
              edition has, or build for the other edition"
         ),
-        UnsupportedReason::StatesUnmapped { states, detail } => format!(
-            "the edition has the block, but no version's state map has a form for `{states}`: \
+        UnsupportedReason::StatesUnmapped { detail } => format!(
+            "the edition has the block, but no version's state map has a form for the entry: \
              {detail} — bind the slot to another block, or build for the other edition"
         ),
     }

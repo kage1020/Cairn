@@ -526,9 +526,18 @@ impl TargetRegistry for Refusing {
 /// `source` lowered against `registry`, with the resolver's diagnostics ahead of the block-array
 /// pass's.
 fn judged(source: &str, registry: &dyn TargetRegistry) -> BlockArrayIr {
+    judged_pinned(source, None, registry)
+}
+
+/// [`judged`], for a build pinned to `edition` when one is given.
+fn judged_pinned(
+    source: &str,
+    edition: Option<Edition>,
+    registry: &dyn TargetRegistry,
+) -> BlockArrayIr {
     let module = parse(source).expect("the source parses");
     let ir = lower(&module);
-    let resolution = resolve(&ir, None);
+    let resolution = resolve(&ir, edition);
     let mut out = lower_to_block_array(&ir, &resolution, Some(registry));
     let mut combined = resolution.diagnostics;
     combined.append(&mut out.diagnostics);
@@ -782,27 +791,6 @@ fn a_bridge_stands_on_the_strip_a_later_row_lays_under_it() {
 }
 
 #[test]
-fn a_strip_whose_own_row_raises_an_error_is_not_judged() {
-    let source = "theme t:\n  slot wall -> @cobblestone\n\n\
-         def tower size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=5\n  \
-         level y=3\n    door id=e side=front at=center\n\n\
-         def eaved size=3x3:\n  floor mat_slot=wall\n  walls mat_slot=wall height=5\n  \
-         roof kind=flat mat_slot=wall overhang=1\n\n\
-         site s:\n  place id=a use=tower theme=t at=origin\n  \
-         place id=c use=eaved theme=t east_of=a\n  \
-         place id=b use=tower theme=t east_of=c\n  \
-         connect a.e to b.e path=@sand\n";
-    assert_eq!(
-        underlined(source, &lowered_with(source, &Catalog)),
-        [(
-            DiagnosticCode::PlacementOverlap,
-            "connect a.e to b.e path=@sand"
-        )],
-        "the sand under the eaves would fall, but the row that lays it is refused",
-    );
-}
-
-#[test]
 fn a_strip_of_a_site_a_place_row_of_which_raises_an_error_is_not_judged() {
     const SHED: &str = "def shed size=5x5:\n  walls mat_slot=wall height=3\n\n";
     for (def, third, raised) in [
@@ -852,6 +840,40 @@ fn a_strip_of_a_site_a_place_row_of_which_raises_an_error_is_not_judged() {
              place id=b use=west theme=t east_of=a gap=5\n  {third}\n  {BRIDGE}\n"
         ));
         let out = judged(&source, &Catalog);
+        assert_eq!(underlined(&source, &out), raised, "{third}");
+    }
+}
+
+#[test]
+fn a_strip_of_a_site_a_place_row_of_which_has_a_fault_told_elsewhere_is_not_judged() {
+    let missing = (DiagnosticCode::ThemeVariantMissing, "shop");
+    for (elsewhere, third, raised) in [
+        // The missing variant is said once, on the first row that asks for it.
+        (
+            "place id=x use=nosuch theme=shop at=origin",
+            "place id=c use=shed theme=shop east_of=a gap=0",
+            vec![(DiagnosticCode::UnresolvedPlaceRef, "nosuch"), missing],
+        ),
+        (
+            "place id=x use=shed theme=shop at=origin",
+            "place id=c use=shed theme=shop east_of=a gap=0",
+            vec![missing],
+        ),
+        // `check` alone reports a value of the wrong type.
+        (
+            "place id=x use=shed theme=t at=origin",
+            "place id=c use=3 theme=t east_of=a gap=0",
+            vec![],
+        ),
+    ] {
+        let source = site(&format!(
+            "theme shop_bedrock:\n  slot wall -> @cobblestone\n\n\
+             def shed size=5x5:\n  walls mat_slot=wall height=3\n\n\
+             site r:\n  {elsewhere}\n\n\
+             site s:\n  place id=a use=east theme=t at=origin\n  \
+             place id=b use=west theme=t east_of=a gap=5\n  {third}\n  {BRIDGE}\n"
+        ));
+        let out = judged_pinned(&source, Some(Edition::Java), &Catalog);
         assert_eq!(underlined(&source, &out), raised, "{third}");
     }
 }

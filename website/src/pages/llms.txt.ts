@@ -43,10 +43,12 @@ Reach for Cairn when a task asks for a Minecraft build as a file someone loads i
   resize a wall, and recompile instead of editing every block.
 - Ship one build to both editions, or to several Minecraft versions, from one source.
 - Lay out a redstone circuit from a description of its logic, and simulate it before it is placed.
+- Convert a structure file or schematic that already exists into a source to keep and edit.
+  \`cairn import\` reads any of the four kinds above back as a \`.crn\` of raw members, which
+  recover the blocks and not the intent. Lifting them into walls, windows and themes is your job.
 
-Cairn is generation-first: the \`.crn\` source is what to keep and edit, and a structure file it
-writes does not round-trip back into it. The compiler has no command that imports an existing
-build, and it writes structure files, not datapack functions or mods.
+Cairn is generation-first: the \`.crn\` source is what to keep and edit. It writes structure files,
+not datapack functions or mods.
 
 To use it, install the compiler with \`cargo install cairn-lang-cli\`, write a \`.crn\` source
 following the tutorial and the specification below, and iterate:
@@ -56,6 +58,11 @@ following the tutorial and the specification below, and iterate:
 3. \`cairn compile FILE --edition java --target 1.21.4\` (or \`--edition bedrock\` with a Bedrock
    version) to write the structure files and their lockfile. \`--structure-format litematic\` or
    \`schem\` writes Java's as schematics instead.
+
+To convert an existing build, start from \`cairn import STRUCTURE\`, rewrite the raw members it
+wrote, and run \`cairn diff-blocks STRUCTURE FILE\` until it reports that the lift converges. It
+names each region that differs, with its likely cause.
+
 
 ${sections.join("\n\n")}
 `;

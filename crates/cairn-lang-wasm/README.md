@@ -16,7 +16,7 @@ No export transliterates a structure file to raw-centric `.crn` yet ([ecosystem-
 wasm-pack build crates/cairn-lang-wasm --target web --release
 ```
 
-`pnpm run build:wasm` in [`website/`](../../website/README.md) runs the same build into the site, and fails when the module outgrows the size budget [`website/scripts/build-wasm.sh`](../../website/scripts/build-wasm.sh) sets. `wasm-opt` is off in `Cargo.toml`: on this module it saves about 5%, and nothing once the module is gzipped, and `wasm-pack` would download it for every build.
+`pnpm run build:wasm` in [`website/`](../../website/README.md) runs the same build into the site through [`website/scripts/build-wasm.sh`](../../website/scripts/build-wasm.sh), and prints the module's size. `wasm-opt` is off in `Cargo.toml`: on this module it saves about 5%, and nothing once the module is gzipped, and `wasm-pack` would download it for every build.
 
 ```sh
 cargo test -p cairn-lang-wasm                  # what each export answers, as Rust values

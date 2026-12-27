@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{Constraint, Face, Faces, Support, Vertical};
+use cairn_lang_core::block_array::{Constraint, Face, Faces, HANGING_ENTITIES, Support, Vertical};
 use cairn_lang_core::lock::HashHex;
 use cairn_lang_core::resolve::{FloorPlacement, VersionOrder};
 use indexmap::IndexMap;
@@ -48,6 +48,14 @@ pub struct ConstraintsCatalog {
     /// Each entity's box.
     #[serde(default)]
     pub entity_aabb: Vec<EntityAabbRow>,
+}
+
+/// Whether `part` is a resource location's namespace, or, with `path`, what follows its `:`.
+fn is_location_part(part: &str, path: bool) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.') || (path && c == '/'))
 }
 
 /// One row of [`ConstraintsCatalog::semantic_sensitivity`].
@@ -188,6 +196,15 @@ pub enum ConstraintsError {
         got: u32,
         /// The highest version this build reads.
         supported: u32,
+    },
+    /// The catalog's `namespace` is one no id the game loads is in.
+    #[error(
+        "constraint catalog `namespace` is {namespace:?}; a namespace is one or more lower-case \
+         letters, digits, `_`, `-` and `.`, such as `minecraft`"
+    )]
+    InvalidNamespace {
+        /// The namespace, as written.
+        namespace: String,
     },
     /// A row names no block or entity, and so describes nothing.
     #[error("constraint catalog `{table}` row {index} names no {missing}")]
@@ -345,6 +362,11 @@ impl ConstraintIndex {
             return Err(ConstraintsError::UnsupportedSchemaVersion {
                 got: catalog.schema_version,
                 supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            });
+        }
+        if !is_location_part(&catalog.namespace, false) {
+            return Err(ConstraintsError::InvalidNamespace {
+                namespace: catalog.namespace,
             });
         }
         let check = Checker {
@@ -554,6 +576,25 @@ impl ConstraintIndex {
                 depth: row.depth,
             };
             for entity in entities {
+                let problem = if !entity.split_once(':').is_some_and(|(ns, path)| {
+                    is_location_part(ns, false) && is_location_part(path, true)
+                }) {
+                    Some(
+                        "no entity has the id: a namespace and a path are each one or more \
+                         lower-case letters, digits, `_`, `-` and `.`, and a path holds `/` too",
+                    )
+                } else if HANGING_ENTITIES.contains(&entity.as_str()) {
+                    row.depth
+                        .is_none()
+                        .then_some("the entity hangs on a face, so the row gives its `depth`")
+                } else {
+                    row.depth
+                        .is_some()
+                        .then_some("only an entity that hangs on a face has a `depth`")
+                };
+                if let Some(problem) = problem {
+                    return Err(malformed(table, &[entity], problem));
+                }
                 if self.entities.insert(entity.clone(), entity_box).is_some() {
                     return Err(malformed(
                         table,

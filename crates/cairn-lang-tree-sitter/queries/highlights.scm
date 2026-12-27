@@ -52,7 +52,8 @@
 (decimal) @number.float
 (nbt_number) @number
 (nbt_string) @string
-(bit) @number
+; Both sides of a truth row alike, where a don't-care `-` stands among the bits.
+[(bit_pattern) (bit) (dont_care)] @number
 (size_literal) @number.special
 (coordinate) @number.special
 (boolean) @constant.builtin

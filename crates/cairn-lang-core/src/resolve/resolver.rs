@@ -185,7 +185,7 @@ fn resolve_branch(ir: &IntentModule, edition: Option<Edition>) -> Branch {
     for site in &ir.sites {
         resolve_site_placements(
             site,
-            &ir.defs,
+            ir,
             edition,
             &mut scopes,
             &mut used_defs,

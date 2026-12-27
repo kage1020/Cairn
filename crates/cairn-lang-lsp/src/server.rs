@@ -22,7 +22,7 @@ use lsp_types::request::{
 };
 
 use crate::code_action::{SET_TARGET, code_actions};
-use crate::commands::{COMMANDS, execute_command};
+use crate::commands::{COMMANDS, Command, CommandRefused};
 use crate::completion::completions;
 use crate::diagnostics::compute_diagnostics;
 use crate::hover::HoverDocument;
@@ -38,6 +38,9 @@ type Diagnose = fn(&lsp_types::Uri, &str, &Pin) -> Vec<lsp_types::Diagnostic>;
 
 /// What answers a hover on one document, as [`HoverDocument::hover`] does.
 type Describe = fn(&HoverDocument, lsp_types::Position) -> Option<lsp_types::Hover>;
+
+/// What runs a command, as [`Command::run`] does.
+type Execute = fn(&Command) -> Result<serde_json::Value, CommandRefused>;
 
 /// The capabilities the `initialize` response advertises.
 fn server_capabilities() -> lsp_types::ServerCapabilities {
@@ -131,7 +134,7 @@ impl Client {
 /// # Errors
 ///
 /// A transport or protocol failure, an `exit` that no `shutdown` preceded, or a panic or failed
-/// write on the diagnostics or hover thread.
+/// write on the diagnostics, hover or command thread.
 pub fn run() -> Result<(), DynError> {
     let (connection, io_threads) = Connection::stdio();
     let capabilities = serde_json::to_value(server_capabilities())?;
@@ -142,6 +145,7 @@ pub fn run() -> Result<(), DynError> {
         client,
         compute_diagnostics,
         HoverDocument::hover,
+        Command::run,
     )?;
     // The writer thread ends only once `connection` drops.
     drop(connection);
@@ -229,11 +233,21 @@ enum HoverJob {
     Forget(lsp_types::Uri),
 }
 
+/// What the command thread does next.
+#[derive(Debug, PartialEq, Eq)]
+enum CommandJob {
+    /// Run the command one `workspace/executeCommand` request names, and answer it.
+    Run(RequestId, Command),
+    /// Answer the command this `$/cancelRequest` names as cancelled, if it is still queued.
+    Cancel(RequestId),
+}
+
 /// A thread [`dispatch`] hands work to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Worker {
     Diagnostics,
     Hover,
+    Command,
 }
 
 impl fmt::Display for Worker {
@@ -241,6 +255,7 @@ impl fmt::Display for Worker {
         f.write_str(match self {
             Self::Diagnostics => "diagnostics",
             Self::Hover => "hover",
+            Self::Command => "command",
         })
     }
 }
@@ -264,45 +279,58 @@ struct Workers {
     diagnostics_ended: crossbeam_channel::Receiver<Infallible>,
     hovers: mpsc::Sender<HoverJob>,
     hovers_ended: crossbeam_channel::Receiver<Infallible>,
+    commands: mpsc::Sender<CommandJob>,
+    commands_ended: crossbeam_channel::Receiver<Infallible>,
 }
 
-/// Runs [`dispatch`] while one thread computes diagnostics and another answers hovers, so only
-/// a pull or a hover waits on them; ends with an error as soon as either thread stops before
-/// `dispatch` does, and once `dispatch` returns, lets neither thread start another job.
+impl Workers {
+    /// Hands each thread the `$/cancelRequest` for `id`, which one of them may still have queued.
+    fn cancel(&self, id: &RequestId) -> Result<(), Stopped> {
+        self.hovers
+            .send(HoverJob::Cancel(id.clone()))
+            .map_err(|_| Stopped(Worker::Hover))?;
+        self.commands
+            .send(CommandJob::Cancel(id.clone()))
+            .map_err(|_| Stopped(Worker::Command))?;
+        self.diagnostics
+            .send(Job::Cancel(id.clone()))
+            .map_err(|_| Stopped(Worker::Diagnostics))
+    }
+}
+
+/// Runs [`dispatch`] while one thread computes diagnostics, another answers hovers and a third runs
+/// commands, so only requests of one kind wait on each; ends with an error as soon as one of them
+/// stops before `dispatch` does, and once `dispatch` returns, lets none start another job.
 fn main_loop(
     connection: &Connection,
     client: Client,
     diagnose: Diagnose,
     describe: Describe,
+    execute: Execute,
 ) -> Result<Teardown, DynError> {
     let (diagnostics, queued) = mpsc::channel();
     let (hovers, pointed) = mpsc::channel();
-    let (alive, diagnostics_ended) = crossbeam_channel::bounded::<Infallible>(0);
-    let (hovering, hovers_ended) = crossbeam_channel::bounded::<Infallible>(0);
+    let (commands, asked) = mpsc::channel();
     let stopped = AtomicBool::new(false);
     thread::scope(|scope| {
         let stopped = &stopped;
-        let diagnostics_thread = thread::Builder::new()
-            .name("cairn-lsp-diagnostics".to_owned())
-            .spawn_scoped(scope, move || {
-                let served = serve_queued(connection, &queued, diagnose, stopped);
-                // A panic drops `alive` too, as it unwinds, so `dispatch` wakes however this ends.
-                drop(alive);
-                served
+        let (diagnostics_thread, diagnostics_ended) =
+            spawn(scope, Worker::Diagnostics, move || {
+                serve_queued(connection, &queued, diagnose, stopped)
             })?;
-        let hover_thread = thread::Builder::new()
-            .name("cairn-lsp-hover".to_owned())
-            .spawn_scoped(scope, move || {
-                let served = serve_hovers(connection, &pointed, describe, stopped);
-                // A panic drops `hovering` too, as it unwinds, so `dispatch` wakes however it ends.
-                drop(hovering);
-                served
-            })?;
+        let (hover_thread, hovers_ended) = spawn(scope, Worker::Hover, move || {
+            serve_hovers(connection, &pointed, describe, stopped)
+        })?;
+        let (command_thread, commands_ended) = spawn(scope, Worker::Command, move || {
+            serve_commands(connection, &asked, execute, stopped)
+        })?;
         let workers = Workers {
             diagnostics,
             diagnostics_ended,
             hovers,
             hovers_ended,
+            commands,
+            commands_ended,
         };
         let dispatched = dispatch(connection, &workers, client);
         // Whatever ended `dispatch` ends the session, so what is still queued goes unanswered.
@@ -311,9 +339,34 @@ fn main_loop(
         let ended = [
             joined(diagnostics_thread, Worker::Diagnostics),
             joined(hover_thread, Worker::Hover),
+            joined(command_thread, Worker::Command),
         ];
         outcome(dispatched, ended)
     })
+}
+
+/// A worker thread to join, with a channel that disconnects once it ends.
+type Spawned<'scope> = (
+    thread::ScopedJoinHandle<'scope, Result<(), DynError>>,
+    crossbeam_channel::Receiver<Infallible>,
+);
+
+/// Starts the thread that is `worker`, which ends once `serve` returns.
+fn spawn<'scope>(
+    scope: &'scope thread::Scope<'scope, '_>,
+    worker: Worker,
+    serve: impl FnOnce() -> Result<(), DynError> + Send + 'scope,
+) -> Result<Spawned<'scope>, DynError> {
+    let (alive, ended) = crossbeam_channel::bounded(0);
+    let thread = thread::Builder::new()
+        .name(format!("cairn-lsp-{worker}"))
+        .spawn_scoped(scope, move || {
+            let served = serve();
+            // A panic drops `alive` too, as it unwinds, so `dispatch` wakes however this ends.
+            drop(alive);
+            served
+        })?;
+    Ok((thread, ended))
 }
 
 /// What a worker thread ended with, its error or panic said to come from `worker`.
@@ -335,7 +388,7 @@ fn joined(
 /// ends: every error among them, less a [`Stopped`] that a thread's own error explains.
 fn outcome(
     dispatched: Result<Teardown, DynError>,
-    ended: [Result<(), DynError>; 2],
+    ended: [Result<(), DynError>; 3],
 ) -> Result<Teardown, DynError> {
     let failed: Vec<String> = ended
         .into_iter()
@@ -487,7 +540,52 @@ fn serve_hovers(
     }
 }
 
-/// Dispatches messages until `exit`, closed input, or the end of either of the `workers`' threads.
+/// Does what `asked` holds, in the order it came, until the queue closes or `stopped` is set. A
+/// command cancelled while still queued is answered as cancelled.
+fn serve_commands(
+    connection: &Connection,
+    asked: &mpsc::Receiver<CommandJob>,
+    execute: Execute,
+    stopped: &AtomicBool,
+) -> Result<(), DynError> {
+    let mut jobs: VecDeque<CommandJob> = VecDeque::new();
+    loop {
+        for job in asked.try_iter() {
+            let CommandJob::Cancel(id) = job else {
+                jobs.push_back(job);
+                continue;
+            };
+            let queued = jobs
+                .iter()
+                .position(|job| matches!(job, CommandJob::Run(run, _) if *run == id));
+            if let Some(at) = queued {
+                jobs.remove(at);
+                let method = ExecuteCommand::METHOD;
+                let message = format!("`{method}` cancelled by the client before it ran");
+                respond_cancelled(connection, id, message)?;
+            }
+        }
+        let Some(job) = jobs.pop_front().or_else(|| asked.recv().ok()) else {
+            return Ok(());
+        };
+        if stopped.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        match job {
+            CommandJob::Run(id, command) => {
+                let response = match execute(&command) {
+                    Ok(result) => Response::new_ok(id, result),
+                    Err(refused) => Response::new_err(id, refused.code, refused.message),
+                };
+                connection.sender.send(Message::Response(response))?;
+            }
+            // Received while nothing was queued, so no command is left to cancel.
+            CommandJob::Cancel(_) => {}
+        }
+    }
+}
+
+/// Dispatches messages until `exit`, closed input, or the end of one of the `workers`' threads.
 /// Not `Connection::handle_shutdown`: it fails on any message between `shutdown` and `exit`, and
 /// editors send `didClose` there.
 fn dispatch(
@@ -505,6 +603,7 @@ fn dispatch(
             recv(connection.receiver) -> message => message,
             recv(workers.diagnostics_ended) -> _ => return Err(Stopped(Worker::Diagnostics).into()),
             recv(workers.hovers_ended) -> _ => return Err(Stopped(Worker::Hover).into()),
+            recv(workers.commands_ended) -> _ => return Err(Stopped(Worker::Command).into()),
         };
         let Ok(message) = message else {
             break;
@@ -533,6 +632,9 @@ fn dispatch(
             }
             Message::Request(request) if request.method == HoverRequest::METHOD => {
                 handle_hover(connection, &workers.hovers, &store, request)?;
+            }
+            Message::Request(request) if request.method == ExecuteCommand::METHOD => {
+                handle_command(connection, &workers.commands, &store, request)?;
             }
             Message::Request(request) => {
                 handle_request(connection, &store, request, client.runs_set_target)?;
@@ -625,11 +727,6 @@ fn handle_request(
                 }
             }
         }
-    } else if request.method == ExecuteCommand::METHOD {
-        match execute_command(store, request.params) {
-            Ok(result) => Response::new_ok(request.id, result),
-            Err(refused) => Response::new_err(request.id, refused.code, refused.message),
-        }
     } else if request.method == CodeActionRequest::METHOD {
         answer_code_action(store, request, runs_set_target)
     } else {
@@ -676,6 +773,26 @@ fn handle_hover(
     };
     let response = Response::new_err(request.id, ErrorCode::InvalidParams as i32, refused);
     connection.sender.send(Message::Response(response))?;
+    Ok(())
+}
+
+/// Answers a `workspace/executeCommand` request at once when its params are refused, and otherwise
+/// from the command thread.
+fn handle_command(
+    connection: &Connection,
+    commands: &mpsc::Sender<CommandJob>,
+    store: &DocumentStore,
+    request: Request,
+) -> Result<(), DynError> {
+    match Command::from_params(store, request.params) {
+        Ok(command) => commands
+            .send(CommandJob::Run(request.id, command))
+            .map_err(|_| Stopped(Worker::Command))?,
+        Err(refused) => {
+            let response = Response::new_err(request.id, refused.code, refused.message);
+            connection.sender.send(Message::Response(response))?;
+        }
+    }
     Ok(())
 }
 
@@ -903,7 +1020,7 @@ fn parse_params<T: serde::de::DeserializeOwned>(
 }
 
 /// Mirrors one notification's text into the store and, for a client diagnostics are pushed to,
-/// queues that document's publication against `pin`; hands a `$/cancelRequest` to both of the
+/// queues that document's publication against `pin`; hands a `$/cancelRequest` to each of the
 /// `workers`' threads, and a `didClose` to the hover thread.
 fn handle_notification(
     workers: &Workers,
@@ -996,11 +1113,8 @@ fn handle_notification(
                 lsp_types::NumberOrString::Number(id) => RequestId::from(id),
                 lsp_types::NumberOrString::String(id) => RequestId::from(id),
             };
-            workers
-                .hovers
-                .send(HoverJob::Cancel(id.clone()))
-                .map_err(|_| Stopped(Worker::Hover))?;
-            Some(Job::Cancel(id))
+            workers.cancel(&id)?;
+            None
         }
         _ => return Ok(()),
     };

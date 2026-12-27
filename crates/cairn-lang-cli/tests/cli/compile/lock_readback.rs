@@ -187,6 +187,22 @@ fn a_retarget_across_a_boundary_names_the_members_it_moves() {
 }
 
 #[test]
+fn a_sensitive_member_is_named_by_its_id_escaped() {
+    let source = STORE.replace("id=box", "id=\"b\u{1b}[2Jx\"");
+    let (second, _) = recompile(
+        &source,
+        ("java", "1.20.4"),
+        str::to_owned,
+        ("java", "1.21.4"),
+    );
+    assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [PREVIOUS_TARGET, &STORE_MOVES.replace("box", "b\\u{1b}[2Jx")],
+    );
+}
+
+#[test]
 fn a_retarget_on_one_side_of_every_boundary_names_no_member() {
     let second = recompile_store("1.21", str::to_owned, "26.3");
     assert_eq!(
@@ -195,6 +211,86 @@ fn a_retarget_on_one_side_of_every_boundary_names_no_member() {
         "stderr: {}",
         second.stderr,
     );
+}
+
+#[test]
+fn a_lock_spelling_the_targets_version_another_way_records_no_other_target() {
+    for label in ["1.21.0", "1.021"] {
+        let relabelled = format!("  mc_version: '{label}'\n");
+        let second = recompile_store(
+            "1.21",
+            |written| with_line(written, "  mc_version: '1.21'\n", &relabelled),
+            "1.21",
+        );
+        assert_eq!(second.code, Some(0), "stderr={}", second.stderr);
+        assert_eq!(second.stderr, "", "{label}");
+    }
+}
+
+#[test]
+fn a_lock_recording_another_data_version_for_the_targets_version_is_named() {
+    let second = recompile_store(
+        "1.21",
+        |written| with_line(written, "  data_version: 3953\n", "  data_version: 3952\n"),
+        "1.21",
+    );
+    assert_eq!(
+        warning_lines(&second.stderr),
+        ["W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.21/DataVersion 3952, now 1.21/3953."],
+        "stderr: {}",
+        second.stderr,
+    );
+}
+
+#[test]
+fn two_versions_sharing_a_block_version_are_two_targets() {
+    let (second, _) = recompile(
+        STORE,
+        ("bedrock", "1.26.60"),
+        str::to_owned,
+        ("bedrock", "1.21.60"),
+    );
+    assert_eq!(
+        warning_lines(&second.stderr),
+        [
+            "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.26.60/block version 18168865, now \
+             1.21.60/18168865."
+        ],
+        "stderr: {}",
+        second.stderr,
+    );
+}
+
+#[test]
+fn a_verified_pre_release_stands_where_its_release_does() {
+    for (release, recorded, then, warnings) in [
+        (
+            "1.21",
+            "  mc_version: '1.21'\n",
+            "1.21",
+            &[
+                "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.21-rc1/DataVersion 3953, now \
+               1.21/3953.",
+            ][..],
+        ),
+        (
+            "1.20.4",
+            "  mc_version: 1.20.4\n",
+            "1.21.4",
+            &[
+                "W_PREVIOUSLY_VERIFIED_TARGET: verified for 1.20.4-rc1/DataVersion 3700, now \
+                 1.21.4/4189.",
+                STORE_MOVES,
+            ][..],
+        ),
+    ] {
+        let second = recompile_store(
+            release,
+            |written| with_line(written, recorded, &format!("  mc_version: {release}-rc1\n")),
+            then,
+        );
+        assert_eq!(warning_lines(&second.stderr), warnings, "{release}");
+    }
 }
 
 #[test]
@@ -395,32 +491,23 @@ fn a_lockfile_that_does_not_parse_is_reported_rather_than_discarded() {
 }
 
 #[test]
-fn a_lock_path_that_cannot_be_read_is_reported_without_a_promise_to_replace_it() {
+fn a_lock_that_is_not_utf_8_is_reported_without_a_promise_to_replace_it() {
     let (_tmp_src, src) = example_in_tempdir("cottage.crn");
     let out_dir = TempDir::new().expect("out");
     let lock = out_dir.path().join("cottage.lock");
-    fs::create_dir(&lock).expect("a directory at the lock path");
+    fs::write(&lock, [0xff]).expect("write lock");
 
     let run = Run::from(compile(&src, "java", "1.21.4", out_dir.path(), Some(&lock)));
-    assert_eq!(run.code, Some(1), "stderr={}", run.stderr);
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    let [warning, error] = lines.as_slice() else {
-        panic!(
-            "a warning and the write's error expected, got: {}",
-            run.stderr
-        );
-    };
     assert_eq!(
-        *warning,
-        format!(
-            "warning: {}: the existing lockfile could not be read (lockfile I/O: a directory, not \
-             a file), so its target is not compared with this build's",
-            lock.display(),
+        (run.code, run.stderr),
+        (
+            Some(0),
+            format!(
+                "warning: {}: the existing lockfile could not be read (lockfile I/O: stream did \
+                 not contain valid UTF-8), so its target is not compared with this build's\n",
+                lock.display(),
+            )
         ),
-    );
-    assert!(
-        error.starts_with(&format!("error: writing lockfile `{}`: ", lock.display())),
-        "the write fails with the platform's own words: {error}",
     );
 }
 

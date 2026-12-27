@@ -7,8 +7,8 @@ use cairn_lang_core::block_array::{
 use cairn_lang_nbt::check_java_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
-use super::{JavaStructureError, palette_entry, palette_entry_keys, text_component};
-use crate::nbt_text::{compound_of, first_unencodable, put_over};
+use super::{JavaStructureError, palette_entry, palette_entry_keys};
+use crate::nbt_text::{compound_of, first_unencodable, put_over, text_component};
 use crate::villager::saved_experience;
 
 /// The first `DataVersion` whose items are saved as data components, 1.20.5's.

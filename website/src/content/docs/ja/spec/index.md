@@ -29,7 +29,7 @@ description: AI が Minecraft の建築物を読み書きするための中間�
 
 ## 規約
 
-- 要求の強さを表す **MUST / SHOULD / MUST NOT / OPTIONAL** は、RFC 2119 の意味で使います。
+- 要求の強さを表す **MUST / MUST NOT / SHOULD / MAY** は、RFC 2119 の意味で使います。
 - 言語の名前は **Cairn**、CLI は `cairn`、ソースファイルの拡張子は `.crn` です。
 - 設計原則は `P1`–`P5` で参照します ([設計原則](/ja/spec/principles/))。
 - この仕様の外から参照するときは、章をファイル名で、節を番号を除いた英語の見出しで書きます (`spec/lint` "Error vs warning")。`cairn docs` はこの形の引用をそのまま受け付け、インストール済みのコンパイラが実装している仕様からその節を表示します (`cairn docs spec/lint "Error vs warning"`)。日本語版は `ja/` の下にあり、`cairn docs ja/spec/lint "エラーと警告の区分"` のように引けます。

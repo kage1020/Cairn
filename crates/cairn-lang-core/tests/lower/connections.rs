@@ -66,6 +66,10 @@ impl TargetRegistry for Rules {
                 never_joined_by_face: true,
                 ..Joins::default()
             },
+            "glass" => Joins {
+                sturdy: Faces::ALL,
+                ..Joins::default()
+            },
             "oak_stairs" if value("half", "bottom") == "bottom" => Joins {
                 sturdy: Faces::NONE.with(Face::Down),
                 covers: whole,
@@ -113,6 +117,14 @@ impl TargetRegistry for Rules {
             },
             _ => Joins::default(),
         })
+    }
+
+    fn conducts(&self, state: &BlockState) -> Option<bool> {
+        match state.id.strip_prefix("minecraft:")? {
+            "cobblestone" => Some(true),
+            "mud" => None,
+            _ => Some(false),
+        }
     }
 }
 
@@ -949,6 +961,32 @@ fn cave_and_void_air_over_a_dust_hold_nothing_and_leave_its_diagonals_open() {
                 ((2, 1, 1), dust("none", "side", "none", "side")),
             ],
             "{air}",
+        );
+    }
+}
+
+#[test]
+fn a_block_that_does_not_conduct_leaves_a_diagonal_open_and_an_unsettled_one_cuts_it() {
+    for (over, open) in [("glass", true), ("mud", false), ("cobblestone", false)] {
+        let over = format!("raw_block mat=minecraft:{over} at=1,1,1");
+        let (lower, upper) = if open {
+            (
+                dust("none", "up", "none", "side"),
+                dust("none", "side", "none", "side"),
+            )
+        } else {
+            let cross = dust("side", "side", "side", "side");
+            (cross.clone(), cross)
+        };
+        assert_eq!(
+            wired(&[
+                "redstone_dust at=1,0,1",
+                "raw_block mat=minecraft:cobblestone at=2,0,1",
+                "redstone_dust at=2,1,1",
+                &over,
+            ]),
+            [((1, 0, 1), lower), ((2, 1, 1), upper)],
+            "{over}",
         );
     }
 }

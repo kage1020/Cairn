@@ -35,10 +35,9 @@ impl MemberAddress {
     }
 
     /// The address of a member nested under this one, at `segment`.
-    pub(crate) fn child(&self, segment: AddressSegment) -> Self {
-        let mut segments = self.segments.clone();
-        segments.push(segment);
-        Self { segments }
+    pub(crate) fn child(mut self, segment: AddressSegment) -> Self {
+        self.segments.push(segment);
+        self
     }
 }
 

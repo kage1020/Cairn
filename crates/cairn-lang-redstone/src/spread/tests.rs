@@ -1,8 +1,11 @@
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockState, Face, Faces};
+use cairn_lang_core::block_array::{
+    BlockArray, BlockIdSet, BlockState, Dims, Face, Faces, JoinKind, Joins, Palette, PaletteIndex,
+    TargetRegistry,
+};
 use cairn_lang_core::intent::SENSOR_HOSTS;
 
-use super::{ALL, Giver, Spread, of_block, of_sensor};
+use super::{ALL, Cell, Giver, Spread, of_block, of_dust, of_sensor};
 
 fn state(id: &str, properties: &[(&str, &str)]) -> BlockState {
     let mut state = BlockState::bare(format!("minecraft:{id}"));
@@ -220,4 +223,104 @@ fn every_sensor_keyword_reaches_somewhere() {
         .filter(|keyword| of_sensor(keyword, &stone).is_none())
         .collect();
     assert_eq!(unread, Vec::<&str>::new());
+}
+
+/// A target where stone conducts, glass does not, and neither `mud` nor `sea_lantern` is settled.
+struct Unsettled;
+
+impl TargetRegistry for Unsettled {
+    fn lookup(&self, _token: &str) -> Option<BlockState> {
+        None
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        None
+    }
+
+    fn conducts(&self, state: &BlockState) -> Option<bool> {
+        match state.id.as_str() {
+            "minecraft:stone" => Some(true),
+            "minecraft:glass" => Some(false),
+            _ => None,
+        }
+    }
+
+    fn joins(&self, state: &BlockState) -> Option<Joins> {
+        match state.id.as_str() {
+            "minecraft:redstone_wire" => Some(Joins {
+                kind: Some(JoinKind::Dust),
+                ..Joins::default()
+            }),
+            "minecraft:stone" => Some(Joins {
+                sturdy: Faces::ALL,
+                ..Joins::default()
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The sides dust at the middle of a 3x3x3 array points into on Bedrock, among `blocks`.
+fn pointed(blocks: &[(Cell, &str)]) -> Vec<Face> {
+    let middle = (1, 1, 1);
+    let dims = Dims { x: 3, y: 3, z: 3 };
+    let mut palette = Palette::new_with_air();
+    let mut voxels = vec![PaletteIndex(0); 27];
+    for &((x, y, z), id) in [(middle, "redstone_wire")].iter().chain(blocks) {
+        voxels[dims.index(x, y, z).expect("in the array")] = palette.intern(state(id, &[]));
+    }
+    let array = BlockArray {
+        dims,
+        palette,
+        voxels,
+        block_entities: Vec::new(),
+        entities: Vec::new(),
+        source_scope: String::new(),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    };
+    let spread = of_dust(&array, middle, Edition::Bedrock, true, Some(&Unsettled));
+    Face::SIDES
+        .into_iter()
+        .filter(|&side| spread.gives.contains(side))
+        .collect()
+}
+
+#[test]
+fn dust_under_a_block_no_table_settles_points_only_where_it_does_either_way() {
+    let north_a_row_up = [((1, 1, 0), "stone"), ((1, 2, 0), "redstone_wire")];
+    for (over, expected) in [
+        ("stone", &Face::SIDES[..]),
+        ("glass", &[Face::North, Face::South]),
+        ("mud", &[Face::North, Face::South]),
+    ] {
+        let blocks: Vec<_> = north_a_row_up
+            .into_iter()
+            .chain([((1, 2, 1), over)])
+            .collect();
+        assert_eq!(pointed(&blocks), expected, "{over}");
+    }
+}
+
+/// Dust a row down beyond each of two blocks: while both conduct, or neither does, the dust points
+/// west, and while the northern one alone lets its diagonal past it does not.
+#[test]
+fn two_blocks_no_table_settles_are_read_apart() {
+    let blocks = |north, west| {
+        pointed(&[
+            ((1, 1, 0), north),
+            ((1, 0, 0), "redstone_wire"),
+            ((0, 1, 1), west),
+            ((0, 0, 1), "redstone_wire"),
+        ])
+    };
+    assert_eq!(blocks("stone", "stone"), Face::SIDES);
+    assert_eq!(blocks("glass", "glass"), [Face::North, Face::West]);
+    assert_eq!(blocks("glass", "stone"), [Face::North, Face::South]);
+    assert_eq!(blocks("mud", "sea_lantern"), []);
+    assert_eq!(blocks("mud", "mud"), [Face::North, Face::West]);
 }

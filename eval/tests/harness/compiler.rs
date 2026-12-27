@@ -36,30 +36,25 @@ fn a_build_of_no_block_is_empty() {
 
 #[test]
 fn a_program_check_passes_and_compile_refuses_is_a_failed_compile() {
-    // The target saves the line as a JSON string, whose quotes count toward its length.
-    let line = "a".repeat(usize::from(u16::MAX) + 1);
-    let program = format!(
-        "\
-theme t:
-  slot wall -> @cobblestone
-  slot board -> @sign.oak
+    let program = "\
+@requires version>=26.3
 
-struct s size=5x5
-  walls mat_slot=wall height=3
-  sign at=inside.front offset=2 y=1 mat_slot=board back={line:?}
-"
-    );
-    let evaluation = evaluated(&program);
+theme t:
+  slot floor -> @stone
+
+struct s size=3x3
+  floor mat_slot=floor
+";
+    let evaluation = evaluated(program);
     assert_eq!(evaluation.diagnostics, []);
     assert_eq!(
         evaluation.checked,
-        Checked::Compile(format!(
-            "error: checking `struct::s`: the sign at 2,1,3 has the line `{}…`, saved as a \
-             JSON string with its quotes and escapes, which cannot be written as NBT: nbt: the \
-             string takes 65538 bytes of Modified UTF-8, past the 65535 an NBT string holds. Fix: \
-             shorten the sign's text\n",
-            "a".repeat(32)
-        ))
+        Checked::Compile(
+            "error[E_VERSION_CAP]: main.crn:1:1: this file requires version>=26.3 (target \
+             1.21.4).\n  valid java targets: 26.3\n  fix: --target 26.3, or lower the `@requires` \
+             floor\n"
+                .to_owned()
+        )
     );
 }
 

@@ -41,8 +41,10 @@ pub(crate) fn run_lower(
         .and_then(|resolved| resolved.as_ref().ok());
     let ir = lower(&module);
     let resolution = resolve(&ir, edition);
-    let registry =
-        builtin_pack(edition.unwrap_or(Edition::Java)).view(pinned.map(ResolvedTarget::mc_version));
+    let asked = Edition::weighed(edition);
+    let registry = builtin_pack(edition.unwrap_or(Edition::Java))
+        .view(pinned.map(ResolvedTarget::mc_version))
+        .standing_for(&asked);
     let mut block_ir = lower_to_block_array(&ir, &resolution, Some(&registry));
     // With no edition pinned the guarded lines are left out, but an error on one still fails the
     // command.
@@ -56,7 +58,7 @@ pub(crate) fn run_lower(
         &module,
         &ir,
         edition,
-        &Edition::weighed(edition),
+        &asked,
         std::mem::take(&mut block_ir.diagnostics),
     );
     let circuits = edition.map_or_else(Vec::new, |edition| {

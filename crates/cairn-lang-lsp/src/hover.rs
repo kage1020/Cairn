@@ -5,18 +5,20 @@
 use std::cell::OnceCell;
 use std::num::NonZeroU32;
 
-use cairn_lang_core::ast::{Arg, Item, Module, Statement, ThemeRule, Value, ValueKind};
+use cairn_lang_core::ast::{Arg, Edit, Item, Module, Statement, ThemeRule, Value, ValueKind};
 use cairn_lang_core::block_array::resolve_block_state;
 use cairn_lang_core::intent::{ValueWithSpan, role_of};
 use cairn_lang_core::lines::position_at;
-use cairn_lang_core::resolve::{TokenKind, classify_token};
+use cairn_lang_core::resolve::{TokenKind, classify_token, member_form};
 use cairn_lang_core::{
-    BlockArray, BlockArrayIr, BlockState, Diagnostic, Edition, IntentModule, Member, MemberRole,
-    PaletteIndex, Severity, Span, check, lower, lower_to_block_array, parse, resolve,
+    BlockArray, BlockArrayIr, BlockState, Edition, IntentModule, Member, MemberRole, PaletteIndex,
+    Severity, Span, check, lower, lower_to_block_array, parse, resolve,
 };
 use cairn_lang_docs::Part;
+use cairn_lang_formats::build::circuits::synthesized;
+use cairn_lang_formats::build::finding::{Finding, Found};
 use cairn_lang_formats::builtin_pack;
-use cairn_lang_formats::registry::{BlocksIndex, MaterialsIndex};
+use cairn_lang_formats::registry::MaterialsIndex;
 
 use crate::line_index::LineIndex;
 
@@ -93,7 +95,8 @@ impl HoverDocument {
 
 /// A word the cursor can rest on, with the span it covers.
 enum Target<'a> {
-    /// The keyword opening a top-level item or a theme's selector row.
+    /// The keyword opening a top-level item, an `edit` line or a theme's selector row, a member
+    /// keyword an `edit`'s target names, or the member form a `slot` row binds.
     Keyword { keyword: &'a str, span: Span },
     /// A member's line, anywhere a key or a `connect`'s `path=` token does not cover.
     Member {
@@ -101,7 +104,9 @@ enum Target<'a> {
         line: Span,
         span: Span,
     },
-    /// The key of a `key=value` on a member's line.
+    /// The `set` of an `edit` line.
+    Set { span: Span },
+    /// The key of a `key=value` on a member's line, after an `edit`'s `set` or of a member form.
     Argument {
         keyword: &'a str,
         key: &'a str,
@@ -118,6 +123,7 @@ impl Target<'_> {
     fn span(&self) -> &Span {
         match self {
             Self::Keyword { span, .. }
+            | Self::Set { span }
             | Self::Member { span, .. }
             | Self::Argument { span, .. } => span,
             Self::Token { value, .. } => &value.span,
@@ -160,7 +166,53 @@ fn target_at<'a>(module: &'a Module, source: &'a str, offset: usize) -> Option<T
             return found;
         }
     }
-    None
+    module
+        .edits
+        .iter()
+        .find(|edit| edit.span.contains(&offset))
+        .and_then(|edit| in_edit(edit, source, offset))
+}
+
+fn in_edit<'a>(edit: &'a Edit, source: &str, offset: usize) -> Option<Target<'a>> {
+    if let Some(span) = keyword_span(source, edit.span.start, "edit")
+        && span.contains(&offset)
+    {
+        return Some(Target::Keyword {
+            keyword: "edit",
+            span,
+        });
+    }
+    if let Some((keyword, span)) = edit
+        .target
+        .keywords()
+        .into_iter()
+        .find(|(_, span)| span.contains(&offset))
+    {
+        return Some(Target::Keyword {
+            keyword,
+            span: span.clone(),
+        });
+    }
+    let after = edit.target.span().end;
+    let gap = source[after..].len() - source[after..].trim_start().len();
+    if let Some(span) = keyword_span(source, after + gap, "set")
+        && span.contains(&offset)
+    {
+        return Some(Target::Set { span });
+    }
+    key_at(&edit.set, edit.target.keyword(), offset)
+}
+
+/// The key of `args`, which are keys of `keyword`, that `offset` is in.
+fn key_at<'a>(args: &'a [Arg], keyword: &'a str, offset: usize) -> Option<Target<'a>> {
+    args.iter().find_map(|arg| {
+        let span = arg.span.start..arg.span.start + arg.key.len();
+        span.contains(&offset).then_some(Target::Argument {
+            keyword,
+            key: &arg.key,
+            span,
+        })
+    })
 }
 
 fn in_theme<'a>(
@@ -171,8 +223,17 @@ fn in_theme<'a>(
 ) -> Option<Target<'a>> {
     for rule in rules {
         match rule {
-            ThemeRule::Slot { slot, value, .. } if value.span.contains(&offset) => {
-                return is_token(value).then_some(Target::Token {
+            ThemeRule::Slot {
+                slot,
+                value,
+                arguments,
+                span,
+                ..
+            } if span.contains(&offset) => {
+                if !is_token(value) {
+                    return on_member_form(value, arguments, offset);
+                }
+                return value.span.contains(&offset).then_some(Target::Token {
                     value,
                     binder: Binder::Slot { theme, slot },
                 });
@@ -214,6 +275,23 @@ fn in_theme<'a>(
     None
 }
 
+/// The keyword of the member form `value` names, or the key of `arguments` it takes, that
+/// `offset` is in.
+fn on_member_form<'a>(value: &'a Value, arguments: &'a [Arg], offset: usize) -> Option<Target<'a>> {
+    let takes = member_form(value)?;
+    let ValueKind::Ident(keyword) = &value.kind else {
+        return None;
+    };
+    if value.span.contains(&offset) {
+        return Some(Target::Keyword {
+            keyword,
+            span: value.span.clone(),
+        });
+    }
+    key_at(arguments, keyword, offset)
+        .filter(|target| matches!(target, Target::Argument { key, .. } if takes.contains(key)))
+}
+
 fn in_statements<'a>(
     statements: &'a [Statement],
     source: &str,
@@ -248,15 +326,10 @@ fn on_member_line<'a>(
     source: &str,
     offset: usize,
 ) -> Target<'a> {
+    if let Some(key) = key_at(args, keyword, offset) {
+        return key;
+    }
     for arg in args {
-        let key = arg.span.start..arg.span.start + arg.key.len();
-        if key.contains(&offset) {
-            return Target::Argument {
-                keyword,
-                key: &arg.key,
-                span: key,
-            };
-        }
         if keyword == "connect"
             && arg.key == "path"
             && is_token(&arg.value)
@@ -295,14 +368,10 @@ fn describe<'l>(
 ) -> Option<String> {
     match target {
         Target::Keyword { keyword, .. } => entry(keyword, None).map(own_text),
+        Target::Set { .. } => nested_entry("set", "edit"),
         Target::Argument { keyword, key, .. } => {
             let name = format!("{key}=");
-            if let Some(owner) = entry(keyword, None)
-                && let Some(argument) = entry(&name, Some(keyword))
-            {
-                return Some(format!("{}\n\n{}", own_text(argument), own_text(owner)));
-            }
-            entry(&name, None).map(own_text)
+            nested_entry(&name, keyword).or_else(|| entry(&name, None).map(own_text))
         }
         Target::Member { keyword, line, .. } => {
             let own = own_text(entry(keyword, None)?);
@@ -344,6 +413,13 @@ fn entry(name: &str, within: Option<&str>) -> Option<&'static str> {
         .map(|(markdown, _)| markdown)
 }
 
+/// The own text of the entry for `name` in the one for the keyword `within`, then that keyword's.
+fn nested_entry(name: &str, within: &str) -> Option<String> {
+    let own = own_text(entry(name, Some(within))?);
+    let owner = own_text(entry(within, None)?);
+    Some(format!("{own}\n\n{owner}"))
+}
+
 /// An entry's own lines, without the entries nested under it, as one paragraph whose links reach
 /// the site.
 fn own_text(entry: &str) -> String {
@@ -369,21 +445,28 @@ struct Lowered {
 #[derive(Debug)]
 struct EditionLowering {
     edition: Edition,
-    /// The errors the checks and the lowering find, in source order.
-    errors: Vec<Diagnostic>,
+    /// The errors the checks and the lowering find, in source order, or when they find none those
+    /// synthesizing the `logic` lines and bindings does.
+    errors: Vec<Found>,
     built: BlockArrayIr,
 }
 
 impl Lowered {
     fn of(module: &Module) -> Self {
         let ir = lower(module);
+        // Synthesis takes no edition.
+        let synthesis = OnceCell::new();
         let editions = EDITIONS.map(|edition| {
             let resolution = resolve(&ir, Some(edition));
             let registry = builtin_pack(edition).view(None);
             let built = lower_to_block_array(&ir, &resolution, Some(&registry));
+            let mut errors = errors(module, &ir, edition, &built);
+            if errors.is_empty() {
+                errors.clone_from(synthesis.get_or_init(|| synthesis_errors(&ir)));
+            }
             EditionLowering {
                 edition,
-                errors: errors(module, &ir, edition, &built),
+                errors,
                 built,
             }
         });
@@ -455,32 +538,46 @@ fn errors(
     ir: &IntentModule,
     edition: Edition,
     built: &BlockArrayIr,
-) -> Vec<Diagnostic> {
-    let mut errors: Vec<Diagnostic> = check(module, ir, Some(edition))
-        .into_iter()
-        .chain(built.diagnostics.iter().cloned())
-        .filter(|diagnostic| diagnostic.severity() == Severity::Error)
+) -> Vec<Found> {
+    in_source_order(
+        check(module, ir, Some(edition))
+            .into_iter()
+            .chain(built.diagnostics.iter().cloned())
+            .map(Found::Core),
+    )
+}
+
+/// The errors synthesizing the `logic` lines and bindings of `ir` finds, in source order.
+fn synthesis_errors(ir: &IntentModule) -> Vec<Found> {
+    in_source_order(synthesized(ir, []).into_iter().map(Found::Circuit))
+}
+
+/// The errors among `found`, in source order.
+fn in_source_order(found: impl Iterator<Item = Found>) -> Vec<Found> {
+    let mut errors: Vec<Found> = found
+        .filter(|finding| finding.severity() == Severity::Error)
         .collect();
-    errors.sort_by_key(|error| (error.span.start, error.span.end));
+    errors.sort_by_key(|error| (error.span().start, error.span().end));
     errors
 }
 
 /// What `errors` make `cairn lower` refuse the document for: the codes of those on `line`, else
 /// the first one with its line, and how many more there are; `None` without an error.
-fn refusal(errors: &[Diagnostic], line: &Span, source: &str) -> Option<String> {
+fn refusal(errors: &[Found], line: &Span, source: &str) -> Option<String> {
     let first = errors.first()?;
-    let here: Vec<&Diagnostic> = errors
+    let here: Vec<&Found> = errors
         .iter()
-        .filter(|error| line.contains(&error.span.start))
+        .filter(|error| line.contains(&error.span().start))
         .collect();
     let (named, place) = if here.is_empty() {
-        (vec![first], format!("line {}", first.position(source).line))
+        let at = position_at(source, first.span().start);
+        (vec![first], format!("line {}", at.line))
     } else {
         (here, "this line".to_owned())
     };
     let mut codes: Vec<String> = Vec::new();
     for error in &named {
-        let code = format!("`{}`", error.code.as_str());
+        let code = format!("`{}`", error.code_str());
         if !codes.contains(&code) {
             codes.push(code);
         }
@@ -543,14 +640,14 @@ fn resolved_state(
     })
 }
 
-/// A list item for each structure `built` lays the member at `start` in: each block state with its
-/// cell count, then the line of each of `places` that builds it there.
+/// A list item for each structure `built` lays cells of the member at `start` in, which an entity
+/// has none of: each block state with its cell count, then the line of each of `places` that builds it there.
 fn member_lines(built: &BlockArrayIr, start: usize, places: &[usize], source: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for (scope, members) in &built.members {
         for resolved in members
             .iter()
-            .filter(|resolved| resolved.span.start == start)
+            .filter(|resolved| resolved.span.start == start && !resolved.resolved_state.is_empty())
         {
             let blocks: Vec<(&BlockState, u32)> = resolved
                 .resolved_state
@@ -679,64 +776,92 @@ fn describe_token(value: &Value, binder: &Binder<'_>) -> String {
 }
 
 /// The block `@inner` names on `edition` with no version pinned, with an abstract token's
-/// per-version overrides, and the versions that declare its id when not all do.
+/// per-version overrides, and where a version writes it under another id or refuses it.
 fn resolved_on(value: &Value, inner: &str, edition: Edition) -> String {
     let pack = builtin_pack(edition);
+    let written = |state: &BlockState| -> Vec<(&str, Option<String>)> {
+        pack.blocks()
+            .versions()
+            .map(|version| (version, pack.view(Some(version)).written_id(state)))
+            .collect()
+    };
     if classify_token(value) == TokenKind::Abstract {
-        return abstract_resolved(pack.materials(), pack.blocks(), inner, edition);
+        return abstract_resolved(
+            pack.materials(),
+            |id| written(&BlockState::bare(id)),
+            inner,
+            edition,
+        );
     }
     let Ok(state) = resolve_block_state(&ValueWithSpan::from_value(value.clone()), None) else {
         unreachable!("a canonical token resolves without a registry");
     };
-    declared_on(pack.blocks(), &state.id, &spelled(&state), edition)
+    let mut said = vec![format!("`{}`", spelled(&state))];
+    said.extend(exceptions(&state.id, &written(&state), edition));
+    said.join(", ")
 }
 
-/// The block the abstract token `@inner` names in `materials` with no version pinned, the
-/// versions of `blocks` that declare it when not all do, then each `overrides` row's block with
-/// its version.
-fn abstract_resolved(
+/// The block the abstract token `@inner` names in `materials` with no version pinned, where one
+/// of the versions that build it writes it under another id or refuses it, then each `overrides`
+/// row's block with its version; `written` is the id each version writes a block under.
+fn abstract_resolved<'v>(
     materials: &MaterialsIndex,
-    blocks: &BlocksIndex,
+    written: impl Fn(&str) -> Vec<(&'v str, Option<String>)>,
     inner: &str,
     edition: Edition,
 ) -> String {
     let Some(default) = materials.lookup_id(inner) else {
         return format!("the materials catalog has no `@{inner}`");
     };
-    let overrides: String = materials
+    let overrides: Vec<(&str, &str)> = materials
         .mappings()
         .filter(|(token, _, _)| *token == inner)
-        .filter_map(|(_, version, id)| Some(format!(", `{id}` at {}", version?)))
+        .filter_map(|(_, version, id)| Some((version?, id)))
         .collect();
-    format!(
-        "{}{overrides}",
-        declared_on(blocks, default, default, edition)
-    )
+    let mut defaulting = written(default);
+    defaulting.retain(|(version, _)| !overrides.iter().any(|(at, _)| at == version));
+    let mut said = vec![format!("`{default}`")];
+    said.extend(exceptions(default, &defaulting, edition));
+    said.extend(
+        overrides
+            .iter()
+            .map(|(version, id)| format!("`{id}` at {version}")),
+    );
+    said.join(", ")
 }
 
-/// `written`, which names block `id`, with the versions of `blocks` that declare `id` when not
-/// all of them do.
-fn declared_on(blocks: &BlocksIndex, id: &str, written: &str, edition: Edition) -> String {
-    let versions: Vec<&str> = blocks.versions().collect();
-    let declaring: Vec<&str> = versions
-        .iter()
-        .copied()
-        .filter(|version| {
-            blocks
-                .ids_for(version)
-                .is_some_and(|ids| ids.binary_search_by(|held| held.as_str().cmp(id)).is_ok())
-        })
-        .collect();
-    if declaring.len() == versions.len() {
-        format!("`{written}`")
-    } else if declaring.is_empty() {
-        format!(
-            "`{written}`, which no {} version declares",
-            edition.as_str()
-        )
-    } else {
-        format!("`{written}`, declared by {}", declaring.join(", "))
+/// The phrases to say after the name of block `id`, which each version writes under the id `written`
+/// pairs it with: the versions that build it when not all do, then each other id with the versions
+/// that write it.
+fn exceptions(id: &str, written: &[(&str, Option<String>)], edition: Edition) -> Vec<String> {
+    let mut building = Vec::new();
+    let mut others: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (version, spelling) in written {
+        let Some(spelling) = spelling.as_deref() else {
+            continue;
+        };
+        building.push(*version);
+        if spelling == id {
+            continue;
+        }
+        match others.iter_mut().find(|(other, _)| *other == spelling) {
+            Some((_, versions)) => versions.push(version),
+            None => others.push((spelling, vec![version])),
+        }
     }
+    if building.is_empty() {
+        return vec![format!("which no {} version builds", edition.as_str())];
+    }
+    let mut said = Vec::new();
+    if building.len() < written.len() {
+        said.push(format!("built only at {}", building.join(", ")));
+    }
+    said.extend(
+        others
+            .iter()
+            .map(|(other, versions)| format!("written `{other}` at {}", versions.join(", "))),
+    );
+    said
 }
 
 #[cfg(test)]

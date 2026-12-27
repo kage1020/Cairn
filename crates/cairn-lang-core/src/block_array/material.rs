@@ -11,9 +11,10 @@ use crate::resolve::{Resolution, TokenKind, classify_token};
 use crate::state_literal::split_folded;
 use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 
-use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
 use super::joins::{Face, Joins};
+use super::stamped::StampedFile;
+use super::{BlockEntityData, BlockState, Entity, Trade};
 
 /// A block state the pinned target's state map has no form for, as
 /// [`TargetRegistry::unmapped_state`] reports it.
@@ -25,6 +26,30 @@ pub struct UnmappedState {
     pub reason: String,
     /// The edition's other targetable versions whose state maps have a form for it, oldest first.
     pub mapped_at: Vec<String>,
+}
+
+/// What a member keeps strings in, for [`TargetRegistry::overlong_strings`] to measure.
+#[derive(Debug, Clone, Copy)]
+pub enum Kept<'a> {
+    /// The block entity beside its block.
+    BlockEntity(&'a BlockEntityData),
+    /// An entity, apart from the trades a villager offers.
+    Entity(&'a Entity),
+    /// A trade a villager offers.
+    Trade(&'a Trade),
+}
+
+/// A string longer than a target's NBT holds, as [`TargetRegistry::overlong_strings`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlongString {
+    /// The string, before the target quotes it.
+    pub text: String,
+    /// The bytes it takes as the target saves it.
+    pub bytes: usize,
+    /// The encoding of those bytes, `"Modified UTF-8"` or `"UTF-8"`.
+    pub encoding: &'static str,
+    /// Whether the target saves it as a JSON string, whose quotes and escapes `bytes` counts.
+    pub as_json: bool,
 }
 
 /// What the registry pack tells lowering, for one compile.
@@ -96,6 +121,12 @@ pub trait TargetRegistry {
     /// (`spec/versioning-editions` "Java / Bedrock portability").
     fn unmapped_state(&self, state: &BlockState) -> Option<UnmappedState> {
         let _ = state;
+        None
+    }
+
+    /// The structure file whose stamp pins the target, which a fix naming another target saves
+    /// again; `None` when `--target` pins it.
+    fn stamped_file(&self) -> Option<&StampedFile> {
         None
     }
 
@@ -213,6 +244,14 @@ pub trait TargetRegistry {
         None
     }
 
+    /// The first string of `kept` that is longer than an NBT string holds, as each edition this
+    /// registry stands for saves it (`spec/entities` "Two tiers"); empty when some target holds
+    /// them all or the registry measures none.
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        let _ = kept;
+        Vec::new()
+    }
+
     /// What a cell holding `state` holds at the pinned target, or `None` when the registry cannot
     /// say.
     fn contents(&self, state: &BlockState) -> Option<Contents> {
@@ -252,6 +291,13 @@ pub trait TargetRegistry {
     /// The other edition's entity `id` names, when the target's edition has none; `None` when it
     /// has one or the registry cannot say.
     fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
+        let _ = id;
+        None
+    }
+
+    /// Why the target's edition can have no entity, item or enchantment of `id`, going by the
+    /// characters it is written with (`spec/entities` "Two tiers"); `None` when it can.
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
         let _ = id;
         None
     }
@@ -299,6 +345,18 @@ pub struct AbsentEntity {
     pub reason: String,
 }
 
+/// An id no entity, item or enchantment of one edition is written with, as
+/// [`TargetRegistry::inadmissible_id`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InadmissibleId {
+    /// The target that can have none, as a diagnostic names it, such as `"java 26.3"`.
+    pub registry: String,
+    /// The edition that can.
+    pub admitted_by: Edition,
+    /// The rule of the target's edition the id breaks, as the registry words it.
+    pub reason: String,
+}
+
 /// What the versions of an edition make of a block id, as a lowering with no target weighs it,
 /// in ascending order of standing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -323,6 +381,20 @@ pub trait EditionTables: TokenVocabulary {
 
     /// The other edition's entity `id` names, when no version of `edition` has one.
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity>;
+
+    /// Why `edition` can have no entity, item or enchantment of `id`, going by the characters it is
+    /// written with; `None` when it can.
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
+        let _ = (edition, id);
+        None
+    }
+
+    /// The first string of `kept` that is longer than an NBT string holds, as the version of
+    /// `edition` that saves it shortest does; `None` when some version holds them all.
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let _ = (edition, kept);
+        None
+    }
 }
 
 /// The registry of a lowering with no target. It lifts every abstract token, block id no version
@@ -384,6 +456,23 @@ impl TargetRegistry for NoTarget<'_> {
         self.editions
             .first()
             .and_then(|edition| self.tables.absent_entity(*edition, id))
+    }
+
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let refused: Option<Vec<InadmissibleId>> = self
+            .editions
+            .iter()
+            .map(|edition| self.tables.inadmissible_id(*edition, id))
+            .collect();
+        refused?.into_iter().next()
+    }
+
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.editions
+            .iter()
+            .map(|edition| self.tables.overlong_string(*edition, kept))
+            .collect::<Option<_>>()
+            .unwrap_or_default()
     }
 }
 
@@ -453,7 +542,8 @@ pub enum DomainFault {
     },
     /// The block has the property, but it takes no such value.
     ValueOutside {
-        /// The values it takes, in its table's order.
+        /// The values it takes, on Bedrock in the order Java's table lists them and on Java in its
+        /// own table's.
         values: Vec<String>,
     },
 }
@@ -677,18 +767,19 @@ pub struct AbsentConcept {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredElsewhere {
     edition: Edition,
-    sides: Sides,
+    before: Vec<String>,
+    after: Vec<String>,
 }
 
 /// Which sides of the target a version writing the id lies on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Sides {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sides<'a> {
     /// Only before it: the last version that does.
-    Until(String),
+    Until(&'a str),
     /// Only after it: the first version that does.
-    Since(String),
+    Since(&'a str),
     /// Both: the last before and the first after.
-    Both { until: String, since: String },
+    Both { until: &'a str, since: &'a str },
 }
 
 impl DeclaredElsewhere {
@@ -696,13 +787,22 @@ impl DeclaredElsewhere {
     /// after it, write; `None` when neither does.
     #[must_use]
     pub fn new(edition: Edition, until: Option<String>, since: Option<String>) -> Option<Self> {
-        let sides = match (until, since) {
-            (Some(until), Some(since)) => Sides::Both { until, since },
-            (Some(until), None) => Sides::Until(until),
-            (None, Some(since)) => Sides::Since(since),
-            (None, None) => return None,
-        };
-        Some(Self { edition, sides })
+        Self::among(
+            edition,
+            until.into_iter().collect(),
+            since.into_iter().collect(),
+        )
+    }
+
+    /// The answer for an id each version of `before` the target and of `after` it writes, both
+    /// oldest first; `None` when both are empty.
+    #[must_use]
+    pub fn among(edition: Edition, before: Vec<String>, after: Vec<String>) -> Option<Self> {
+        (!before.is_empty() || !after.is_empty()).then_some(Self {
+            edition,
+            before,
+            after,
+        })
     }
 
     /// The pinned target's edition.
@@ -714,23 +814,26 @@ impl DeclaredElsewhere {
     /// The last version before the target that writes the id.
     #[must_use]
     pub fn until(&self) -> Option<&str> {
-        match &self.sides {
-            Sides::Until(until) | Sides::Both { until, .. } => Some(until),
-            Sides::Since(_) => None,
-        }
+        self.before.last().map(String::as_str)
     }
 
     /// The first version after the target that writes the id.
     #[must_use]
     pub fn since(&self) -> Option<&str> {
-        match &self.sides {
-            Sides::Since(since) | Sides::Both { since, .. } => Some(since),
-            Sides::Until(_) => None,
+        self.after.first().map(String::as_str)
+    }
+
+    pub(crate) fn sides(&self) -> Sides<'_> {
+        match (self.until(), self.since()) {
+            (Some(until), Some(since)) => Sides::Both { until, since },
+            (Some(until), None) => Sides::Until(until),
+            (None, since) => Sides::Since(since.expect("some version writes the id")),
         }
     }
 
-    pub(crate) fn sides(&self) -> &Sides {
-        &self.sides
+    /// Every version that writes the id, oldest first.
+    pub(crate) fn versions(&self) -> Vec<String> {
+        self.before.iter().chain(&self.after).cloned().collect()
     }
 }
 
