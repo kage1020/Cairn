@@ -421,9 +421,6 @@ pub struct CircuitRegion {
 /// (`spec/redstone` "Place-and-route").
 pub const MIN_VOID: u32 = 3;
 
-/// The fewest layers a reservation holding a `counter` needs, its feedback crossing a layer up.
-pub const MIN_COUNTER_VOID: u32 = 4;
-
 /// The usable reservations among [`circuit_lines`], in the same order.
 #[must_use]
 pub fn circuit_regions(module: &IntentModule) -> Vec<CircuitRegion> {
@@ -529,10 +526,7 @@ impl VoidDefect {
             Self::Missing => "add",
             Self::NotReserving { .. } => "set",
         };
-        format!(
-            "Fix: {verb} `void={MIN_VOID}`, or `void={MIN_COUNTER_VOID}` when the logic holds a \
-             `counter`"
-        )
+        format!("Fix: {verb} `void={MIN_VOID}`")
     }
 }
 

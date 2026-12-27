@@ -237,32 +237,6 @@ fn a_signal_no_line_names_is_read_as_the_output_of_the_cell_driving_it() {
 }
 
 #[test]
-fn a_counter_feedback_input_asks_for_room_rather_than_a_nearer_cell() {
-    let mut routed = routed(
-        "theme t:\n  slot wall -> @cobblestone\nstruct room size=16x9\n  floor mat_slot=wall\n  \
-         lever id=l at=inside.left offset=1 y=0 -> sig.a\n  \
-         lamp id=m at=inside.front offset=12 y=0 lit_by=sig.p\n  \
-         logic sig.p = counter(sig.a, 2)\n  circuit region=floor void=4\n",
-    );
-    assert_eq!(compile_delay(&routed).diagnostics, []);
-    let (net, sink) = feeding(&routed.scopes[0].ir, TilePort::Feedback);
-    strand_beside(&mut routed, net, |_| true);
-    let layout = &routed.scopes[0].ir;
-    assert_eq!(
-        compile_delay(&routed).diagnostics,
-        [refused(
-            layout,
-            sink,
-            "struct=room: the feedback input of this `RepeaterCounter` cell reads `sig.p` at 0 and \
-             needs 1: the signal leaves the `RepeaterCounter` cell at 15 and runs over 16 blocks \
-             of dust, more than the 15 a signal runs, and no block of that dust is a spot where a \
-             buffer repeater fits",
-            &cell_fix("RepeaterCounter"),
-        )]
-    );
-}
-
-#[test]
 fn a_net_a_comparator_and_drives_runs_from_the_strength_it_passes_on() {
     let source = LONG_WIRE.replace(
         "  door[id=d] opened_by=sig.a",

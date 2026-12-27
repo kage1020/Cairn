@@ -28,9 +28,6 @@ use crate::tile::{self, MAX_COUNTER_STAGES, MAX_PULSE_STAGES, Template, TilePort
 /// The fewest layers a reservation needs, re-exported from core.
 pub use cairn_lang_core::intent::MIN_VOID;
 
-/// The fewest layers a reservation holding a `counter` needs, re-exported from core.
-pub use cairn_lang_core::intent::MIN_COUNTER_VOID;
-
 /// The clear columns between the parts of a cell's tile and another tile's, widest first, that
 /// placement tries.
 pub(crate) const MARGINS: [i32; 3] = [2, 1, 0];
@@ -280,7 +277,7 @@ fn refusal(
             | EditionCell::BedrockRepeaterCounter { stages } => (
                 stages,
                 MAX_COUNTER_STAGES,
-                "a `counter`'s inverted operand runs past every stage on one strand of dust",
+                "a `counter`'s lock runs past every stage on one strand of dust",
                 "",
             ),
             _ => continue,
@@ -297,16 +294,15 @@ fn refusal(
             ));
         }
     }
-    let (needed, why) = needed_void(ir);
-    (region.void < needed).then(|| {
+    (region.void < MIN_VOID).then(|| {
         error_with_footer(
             DiagnosticCode::RouteCongestion,
             region.span.clone(),
             format!(
-                "{scope} `void={void}` reserves too few layers: {why}, {needed} in all",
+                "{scope} `void={void}` reserves too few layers: a circuit needs the bottom layer, a layer of cells and the layer under the floor that reaches its sensors and actuators, {MIN_VOID} in all",
                 void = region.void,
             ),
-            format!("Fix: set `void={needed}` or more"),
+            format!("Fix: set `void={MIN_VOID}` or more"),
         )
     })
 }
@@ -350,18 +346,6 @@ fn tiles_and_nets(
                 NetSink {
                     tile: index,
                     port: TilePort::Cell(driver.port),
-                },
-            ));
-        }
-        if matches!(
-            cell.cell,
-            EditionCell::JavaRepeaterCounter { .. } | EditionCell::BedrockRepeaterCounter { .. }
-        ) {
-            sinks.push((
-                NetRef::Cell(saturating_index(index)),
-                NetSink {
-                    tile: index,
-                    port: TilePort::Feedback,
                 },
             ));
         }
@@ -970,27 +954,6 @@ fn congestion(scope: &str, layout: &CircuitLayout) -> Diagnostic {
     )
 }
 
-/// The fewest layers the scope's circuit needs under its base plane, and why.
-fn needed_void(ir: &EditionNetlistIr) -> (u32, &'static str) {
-    let counter = ir.cells.iter().any(|cell| {
-        matches!(
-            cell.cell,
-            EditionCell::JavaRepeaterCounter { .. } | EditionCell::BedrockRepeaterCounter { .. }
-        )
-    });
-    if counter {
-        (
-            MIN_COUNTER_VOID,
-            "a `counter` crosses its feedback over its own wire a layer up, so its circuit needs the bottom layer, two layers of cells and the layer under the floor",
-        )
-    } else {
-        (
-            MIN_VOID,
-            "a circuit needs the bottom layer, a layer of cells and the layer under the floor that reaches its sensors and actuators",
-        )
-    }
-}
-
 /// `E_NO_CIRCUIT_REGION` for a scope with something to place and no `circuit` line the walk found.
 fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diagnostic {
     let span = source
@@ -1000,20 +963,12 @@ fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diag
         .or_else(|| source.outputs.first().map(|o| o.span.clone()))
         .unwrap_or_default();
     let (primary, fix) = match kind {
-        ScopeKind::Struct | ScopeKind::Def => {
-            let (needed, _) = needed_void(source);
-            let circuit = if needed == MIN_COUNTER_VOID {
-                "a circuit holding a `counter`"
-            } else {
-                "a circuit"
-            };
-            (
-                "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them",
-                format!(
-                    "Fix: add a `circuit region=<label> void={needed}` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and {circuit} needs {needed}"
-                ),
-            )
-        }
+        ScopeKind::Struct | ScopeKind::Def => (
+            "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them",
+            format!(
+                "Fix: add a `circuit region=<label> void={MIN_VOID}` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and a circuit needs {MIN_VOID}"
+            ),
+        ),
         ScopeKind::Site => (
             "this `site` has redstone cells or actuators to build, and a `site` has no base plane of its own to reserve room under",
             "Fix: move the redstone into a `struct` or `def` with a `size=WxH` header and a `circuit region=<label> void=<N>` line at its top level".to_owned(),

@@ -16,14 +16,14 @@ fn v(x: i32, y: i32, z: i32) -> Voxel {
 }
 
 /// A floor of blocks at `y = 0` under `x` and `z` from 0 to 9, and `parts` on it.
-fn world(parts: &[(Voxel, Part)], seeds: &[(Voxel, bool)]) -> Sim {
+fn world(parts: &[(Voxel, Part)]) -> Sim {
     let mut all: Vec<(Voxel, Part)> = parts.to_vec();
     for x in 0..10 {
         for z in 0..10 {
             all.push((v(x, 0, z), Part::Block));
         }
     }
-    let mut sim = Sim::new(all, seeds.iter().copied(), Order::Forward);
+    let mut sim = Sim::new(all, Order::Forward);
     assert!(sim.settle(32));
     sim
 }
@@ -35,7 +35,7 @@ fn dust_row(from: i32, to: i32, z: i32) -> Vec<(Voxel, Part)> {
 /// Dust loses one level a block, and a source over it drives it at its own level.
 #[test]
 fn dust_loses_a_level_each_block_from_its_source() {
-    let mut sim = world(&dust_row(0, 9, 5), &[]);
+    let mut sim = world(&dust_row(0, 9, 5));
     sim.set_input(v(0, 2, 5), 15);
     let levels: Vec<u8> = (0..10).map(|x| sim.power(v(x, 1, 5))).collect();
     assert_eq!(levels, [15, 14, 13, 12, 11, 10, 9, 8, 7, 6]);
@@ -49,14 +49,14 @@ fn a_block_over_the_lower_dust_cuts_a_climb() {
         (v(2, 1, 5), Part::Block),
         (v(2, 2, 5), Part::Dust),
     ];
-    let mut sim = world(&climb, &[]);
+    let mut sim = world(&climb);
     sim.set_input(v(1, 2, 5), 15);
     assert_eq!(sim.power(v(2, 2, 5)), 14);
 
     let mut cut = climb.to_vec();
     cut.push((v(0, 1, 5), Part::Dust));
     cut.push((v(1, 2, 5), Part::Block));
-    let mut sim = world(&cut, &[]);
+    let mut sim = world(&cut);
     sim.set_input(v(0, 2, 5), 15);
     assert_eq!(sim.power(v(1, 1, 5)), 14);
     assert_eq!(sim.power(v(2, 2, 5)), 0);
@@ -71,7 +71,7 @@ fn dust_joined_on_one_side_points_on_into_the_block_past_it() {
         (v(3, 1, 5), Part::Block),
         (v(4, 1, 5), Part::Torch { facing: Face::East }),
     ];
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     assert_eq!(
         sim.sides(v(2, 1, 5)),
         [
@@ -98,7 +98,7 @@ fn dust_running_past_a_block_leaves_it_unpowered() {
             facing: Face::South,
         },
     ));
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     sim.set_input(v(1, 2, 5), 15);
     assert!(sim.settle(8));
     assert!(sim.is_on(v(3, 1, 7)));
@@ -118,7 +118,7 @@ fn a_repeater_stretches_a_short_pulse_to_its_delay() {
         ),
         (v(3, 1, 5), Part::Dust),
     ];
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     sim.set_input(v(1, 2, 5), 15);
     sim.step();
     sim.set_input(v(1, 2, 5), 0);
@@ -153,7 +153,7 @@ fn a_repeater_driven_into_from_the_side_holds_its_output() {
             },
         ),
     ];
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     sim.set_input(v(1, 2, 5), 15);
     assert!(sim.settle(4));
     assert_eq!(sim.power(v(3, 1, 5)), 15);
@@ -183,7 +183,7 @@ fn a_subtracting_comparator_takes_its_side_from_its_rear() {
         (v(3, 1, 5), Part::Dust),
         (v(2, 1, 6), Part::Dust),
     ];
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     sim.set_input(v(1, 2, 5), 12);
     sim.set_input(v(2, 2, 6), 5);
     assert!(sim.settle(4));
@@ -203,7 +203,7 @@ fn a_torch_powers_the_block_over_it_whole() {
         (v(2, 2, 5), Part::Block),
         (v(2, 3, 5), Part::Dust),
     ];
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     assert_eq!(sim.power(v(2, 3, 5)), 15);
     sim.set_input(v(1, 2, 5), 15);
     assert!(sim.settle(4));
@@ -223,7 +223,7 @@ fn a_torch_turned_off_unpowers_dust_beside_the_block_over_it_on_its_tick() {
         (v(8, 1, 5), Part::Block),
         (v(8, 2, 5), Part::Dust),
     ]);
-    let mut sim = world(&parts, &[]);
+    let mut sim = world(&parts);
     let start = sim.now;
     let state = |sim: &Sim| {
         (
@@ -268,7 +268,7 @@ fn a_torch_that_powers_its_own_block_never_rests() {
             parts.push((v(x, 0, z), Part::Block));
         }
     }
-    let mut sim = Sim::new(parts, [], Order::Forward);
+    let mut sim = Sim::new(parts, Order::Forward);
     let ticks = sim.rest_ticks();
     assert!(!sim.settle(ticks));
 }
@@ -406,20 +406,17 @@ fn tick_alongside(sim: &mut Sim, reference: &mut Sim, run: &str) {
     panic!("{run} comes to rest");
 }
 
-/// Checks that the circuit of `parts` and `seeds`, from rest through every combination of the
-/// sources over `pads` switched on and back off, runs tick for tick as its exhaustive twin, in
-/// either order.
-fn runs_as_its_exhaustive_twin(
-    parts: &[(Voxel, Part)],
-    seeds: &[(Voxel, bool)],
-    pads: &[Voxel],
-    run: &str,
-) {
+/// Checks that `circuit`, from rest through every combination of the sources over `pads` switched
+/// on and back off, runs tick for tick as its exhaustive twin, in either order.
+fn runs_as_its_exhaustive_twin(circuit: &Built, pads: &[Voxel], run: &str) {
     for order in [Order::Forward, Order::Reverse] {
-        let mut rest = Sim::new(parts.to_vec(), seeds.to_vec(), order);
+        let mut rest = circuit
+            .clone()
+            .rest(order)
+            .unwrap_or_else(|| panic!("{run} comes to rest"));
         let mut reference = exhaustive_twin(&rest);
         let run = format!("{run} in {order:?}");
-        tick_alongside(&mut rest, &mut reference, &format!("{run}, from rest"));
+        tick_alongside(&mut rest, &mut reference, &format!("{run}, at rest"));
         for row in 1..1u32 << pads.len() {
             let (mut sim, mut reference) = (rest.clone(), reference.clone());
             let on: Vec<Voxel> = (0..pads.len())
@@ -448,7 +445,7 @@ fn each_example_runs_as_it_does_with_every_part_reread_after_each_change() {
         for edition in [Edition::Java, Edition::Bedrock] {
             let legalized = fixtures::legalized(&example(name), edition);
             for entry in &legalized.scopes {
-                let Built { parts, seeds } = built(&entry.ir).expect("the example's circuit lays");
+                let circuit = built(&entry.ir).expect("the example's circuit lays");
                 let pads: Vec<Voxel> = entry
                     .ir
                     .tiles
@@ -456,12 +453,7 @@ fn each_example_runs_as_it_does_with_every_part_reread_after_each_change() {
                     .filter(|tile| matches!(tile.kind, TileKind::Pad { .. }))
                     .map(|tile| tile.origin.up())
                     .collect();
-                runs_as_its_exhaustive_twin(
-                    &parts,
-                    &seeds,
-                    &pads,
-                    &format!("{name} on {edition:?}"),
-                );
+                runs_as_its_exhaustive_twin(&circuit, &pads, &format!("{name} on {edition:?}"));
             }
         }
     }
@@ -474,13 +466,13 @@ fn each_cell_runs_as_it_does_with_every_part_reread_after_each_change() {
     for cell in EditionCell::iter() {
         let template = cell_template(cell);
         for rotation in Rotation::ALL {
-            let Built { parts, seeds } = fixtures::bench(&template, rotation, origin);
+            let circuit = fixtures::bench(&template, rotation, origin);
             let feeds: Vec<Voxel> = template
                 .ports
                 .iter()
                 .map(|port| rotation.place(origin, port.at).up())
                 .collect();
-            runs_as_its_exhaustive_twin(&parts, &seeds, &feeds, &format!("{cell:?} {rotation:?}"));
+            runs_as_its_exhaustive_twin(&circuit, &feeds, &format!("{cell:?} {rotation:?}"));
         }
     }
 }

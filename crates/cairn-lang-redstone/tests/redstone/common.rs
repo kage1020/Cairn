@@ -350,7 +350,7 @@ pub fn cells(layout: &CircuitLayout) -> Vec<(EditionCell, Vec<CellPortDriver>)> 
                         port,
                         net: layout.nets[input.net].source,
                     }),
-                    _ => None,
+                    TilePort::Actuator => None,
                 })
                 .collect();
             Some((cell, drivers))
