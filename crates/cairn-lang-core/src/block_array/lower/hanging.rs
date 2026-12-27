@@ -14,7 +14,9 @@ use crate::block_array::args::{
 };
 use crate::block_array::geometry::Declared;
 use crate::block_array::material::{PaintingLookup, is_stand_in};
-use crate::block_array::{Bbox, BlockArray, BlockState, Compass, Entity, EntityData, PaletteIndex};
+use crate::block_array::{
+    Bbox, BlockArray, BlockState, Compass, Entity, EntityData, PaletteIndex, StampedFile,
+};
 
 use super::canvas::{Canvas, MemberCanvas};
 use super::constraints::{Surroundings, note};
@@ -85,8 +87,9 @@ fn hang_painting(
             known,
             elsewhere,
         } => {
+            let stamped = ctx.registry.and_then(|registry| registry.stamped_file());
             return Err(Box::new(unknown_variant(
-                member, name, &registry, &known, &elsewhere,
+                member, name, &registry, &known, &elsewhere, stamped,
             )));
         }
         PaintingLookup::Unrecorded => (None, NonZeroU32::MIN, NonZeroU32::MIN),
@@ -397,13 +400,15 @@ fn variant_of(member: &Member) -> Result<&str, Refusal> {
     }
 }
 
-/// The `E_INVALID_MEMBER` for a variant `registry` has no painting of.
+/// The `E_INVALID_MEMBER` for a variant `registry` has no painting of, `stamped` being the file
+/// whose stamp pins it.
 fn unknown_variant(
     member: &Member,
     name: &str,
     registry: &str,
     known: &[String],
     elsewhere: &[String],
+    stamped: Option<&StampedFile>,
 ) -> Diagnostic {
     let mut notes = Vec::new();
     if elsewhere.is_empty() {
@@ -416,8 +421,14 @@ fn unknown_variant(
             known.join(", ")
         ));
     } else {
+        let build = match stamped {
+            Some(file) => file
+                .resave(elsewhere)
+                .map_or_else(String::new, |save| format!("{save}, or ")),
+            None => "pass a `--target` that has it, or ".to_owned(),
+        };
         notes.push(format!(
-            "`{name}` is a painting of {}: pass a `--target` that has it, or pick another",
+            "`{name}` is a painting of {}: {build}pick another",
             elsewhere.join(", ")
         ));
     }
@@ -445,7 +456,7 @@ pub(super) fn fill_item_frame(
         ctx,
         &mut unread,
     );
-    let item = item_of(member, "item", &mut unread);
+    let item = item_of(member, "item", ctx.registry, &mut unread);
     let glowing = read_or_ignore(
         member,
         "glowing",
@@ -534,8 +545,9 @@ pub(super) fn refuse_taken_frame_cells(
             && refused
                 .iter()
                 .any(|line| line.start <= finding.span.start && finding.span.end <= line.end)
+            && let Some(consequence) = finding.notes.last_mut()
         {
-            finding.notes = vec![note(NOT_BUILT)];
+            *consequence = note(NOT_BUILT);
         }
     }
 }

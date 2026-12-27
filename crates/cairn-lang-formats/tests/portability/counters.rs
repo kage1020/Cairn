@@ -12,7 +12,7 @@ use cairn_lang_formats::portability::{
 };
 use cairn_lang_formats::registry::{
     AbsentCatalog, AbsentIndex, AliasCatalog, AliasIndex, BlocksCatalog, BlocksIndex,
-    SensitivityCatalog, StateMapIndex, StatesCatalog,
+    SensitivityCatalog, StateMapIndex, StatesCatalog, builtin_pack,
 };
 use indexmap::IndexMap;
 
@@ -432,7 +432,6 @@ fn a_bedrock_pack_without_a_state_map_writes_no_entry() {
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::StatesUnmapped {
-            states: String::new(),
             detail: "no version that writes the block carries a state map".to_owned(),
         },
     );
@@ -527,6 +526,43 @@ fn an_absent_id_is_named_with_the_nearest_id_the_edition_declares() {
             shared: Vec::new(),
         },
     );
+}
+
+/// `glass` is within the cap of `grass` in both editions' own tables.
+#[test]
+fn a_retired_spelling_is_named_with_the_blocks_it_named_and_no_guess() {
+    let ir = one_state_ir(vec![BlockState::bare("minecraft:grass")]);
+    let (java, bedrock) = (builtin_pack(Edition::Java), builtin_pack(Edition::Bedrock));
+    for report in [
+        portability_for_java(
+            &ir,
+            java.blocks(),
+            &no_aliases(),
+            &AbsentIndex::empty(),
+            None,
+        ),
+        portability_for_bedrock(
+            &ir,
+            bedrock.blocks(),
+            &no_aliases(),
+            &AbsentIndex::empty(),
+            bedrock.states(),
+        )
+        .expect("the palette carries no blockstate a pack would have refused"),
+    ] {
+        assert_eq!(
+            only_reason(&report),
+            &UnsupportedReason::AbsentFromEdition {
+                suggestion: None,
+                aliases: vec![
+                    "minecraft:grass_block".to_owned(),
+                    "minecraft:short_grass".to_owned(),
+                ],
+                mapped: Vec::new(),
+                shared: Vec::new(),
+            },
+        );
+    }
 }
 
 #[test]
@@ -810,11 +846,14 @@ fn a_block_no_version_maps_the_states_of_is_named_by_the_states_it_carries() {
     }]);
     let report = bedrock_report(&ir, &table(), &no_aliases());
     assert_eq!(report.counts().unsupported, 1);
-    assert_eq!(report.unsupported()[0].id, "minecraft:frame");
+    let entry = &report.unsupported()[0];
+    assert_eq!(
+        (entry.id.as_str(), entry.states.as_str()),
+        ("minecraft:frame", "facing=north")
+    );
     assert_eq!(
         only_reason(&report),
         &UnsupportedReason::StatesUnmapped {
-            states: "facing=north".to_owned(),
             detail: "no Java block maps onto `minecraft:frame` there, so the canonical vocabulary \
                      names none of its states"
                 .to_owned(),

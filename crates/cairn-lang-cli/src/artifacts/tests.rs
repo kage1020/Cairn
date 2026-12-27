@@ -476,6 +476,23 @@ fn a_litematic_refusal_another_format_avoids_says_so() {
 }
 
 #[test]
+fn a_litematic_past_the_voxels_cairn_reads_of_one_file_is_noted() {
+    assert_eq!(
+        [67_108_864, 67_108_865].map(|voxels| unread_litematic("town.litematic", voxels)),
+        [
+            None,
+            Some(
+                "note: the regions of `town.litematic` hold 67108865 voxels together, past the \
+                 67108864 `cairn import` and `cairn diff-blocks` read of one file; split the site \
+                 into smaller ones, or compile with `--structure-format nbt`, to write files they \
+                 read"
+                    .to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_schem_palette_key_nbt_cannot_hold_is_sent_to_a_format_that_stores_properties_apart() {
     let mut block_ir = lowered_probe(Edition::Java);
     let array = block_ir

@@ -9,7 +9,7 @@ use crate::block_array::args::diag_invalid_member;
 use crate::block_array::joins::Face;
 
 use super::cell_box::{Cell, Named, named_cell};
-use super::fixture::{Fixture, Refusal};
+use super::fixture::{Fixture, Refusal, Toward};
 use super::members::StructCtx;
 
 /// The note on a compass `facing=`, saying which way each word looks.
@@ -25,6 +25,42 @@ fn stands(what: &str) -> String {
         "write `at=` as the coordinate triple `x,y,z` of the cell the {what} stands in, as in \
          `at=1,1,1`, or as a wall anchor, `at=<side>.outside` or `at=inside.<side>`"
     )
+}
+
+/// The compass face `word` names as a member's `facing=` at a coordinate triple, or the refusal of
+/// any other word, for a member that by a wall takes no `facing=`.
+pub(super) fn compass_facing(
+    fixture: Fixture,
+    member: &Member,
+    word: &str,
+) -> Result<Face, Refusal> {
+    if let Some(face) = Face::from_name(word).filter(|face| COMPASS_FACES.contains(face)) {
+        return Ok(face);
+    }
+    let mut notes = vec![COMPASS.to_owned()];
+    if Toward::HORIZONTAL
+        .iter()
+        .any(|toward| toward.name() == word)
+    {
+        notes.push(format!(
+            "`{word}` names a way from a wall, which the {} does not take: by a wall it faces away \
+             from it, with no `facing=`",
+            fixture.noun,
+        ));
+    } else {
+        notes.extend(
+            nearest_match(word, COMPASS_FACES.map(Face::as_str))
+                .map(|near| did_you_mean(&format!("facing={near}"))),
+        );
+    }
+    Err(Box::new(diag_invalid_member(
+        member,
+        format!(
+            "unknown {} `facing={word}` at a coordinate triple",
+            fixture.keyword
+        ),
+        notes,
+    )))
 }
 
 /// How a line's `at=` names the cell its member stands in.

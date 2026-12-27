@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::io::Write;
 
 use cairn_lang_core::block_array::{BlockArray, BlockArrayIr};
+use cairn_lang_core::ids::excerpt;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{CompoundStream, NbtIoError, check_java_string, stream_java_uncompressed};
 use indexmap::IndexMap;
@@ -15,7 +16,6 @@ use crate::data_version::JavaTarget;
 use crate::java_structure::{
     JavaStructureError, palette_entry, placed_block_entities, prepare_structure,
 };
-use crate::nbt_text::excerpt;
 use crate::site_frame::site_origin;
 
 /// The keys every Litematica palette entry names its block and properties by.
@@ -252,6 +252,13 @@ impl Litematic<'_> {
     #[must_use]
     pub fn stem(&self) -> &str {
         &self.file.stem
+    }
+
+    /// The voxels its regions hold together; [`read_litematic`](super::read_litematic) refuses a
+    /// file past [`MAX_LITEMATIC_VOLUME`](super::MAX_LITEMATIC_VOLUME).
+    #[must_use]
+    pub const fn total_volume(&self) -> i32 {
+        self.total_volume
     }
 
     /// Gzip-writes the schematic, packing each region's `BlockStates` from the grid as it goes.

@@ -179,11 +179,11 @@ impl EditionCell {
             Self::JavaTorchPulse { stages } | Self::BedrockTorchPulse { stages } => {
                 2 * u64::from(stages.get()) + 2
             }
-            Self::JavaTorchEdgeRising
-            | Self::BedrockTorchEdgeRising
+            Self::JavaTorchEdgeRising | Self::BedrockTorchEdgeRising => 4,
+            Self::JavaTorchEdgeFalling
+            | Self::BedrockTorchEdgeFalling
             | Self::JavaRepeaterCounter { .. }
-            | Self::BedrockRepeaterCounter { .. } => 4,
-            Self::JavaTorchEdgeFalling | Self::BedrockTorchEdgeFalling => 3,
+            | Self::BedrockRepeaterCounter { .. } => 3,
             Self::JavaRepeaterOr
             | Self::BedrockRepeaterOr
             | Self::JavaInverterTorch
@@ -303,6 +303,16 @@ impl EditionNetlistIr {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inputs.is_empty() && self.outputs.is_empty() && self.cells.is_empty()
+    }
+
+    /// The sensor whose signal reaches the actuator bound at `bound` unchanged, by its binding or
+    /// through `logic` that only renames it.
+    pub(crate) fn sensor_driving(&self, bound: &Span) -> Option<&NetlistInput> {
+        let output = self.outputs.iter().find(|output| output.span == *bound)?;
+        match output.driver {
+            NetRef::Input(input) => self.inputs.get(usize::try_from(input).ok()?),
+            NetRef::Cell(_) => None,
+        }
     }
 }
 

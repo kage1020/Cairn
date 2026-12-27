@@ -12,7 +12,10 @@ use cairn_lang_formats::build::run_level::{
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
 use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
-use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
+use cairn_lang_formats::litematic::{
+    LitematicError, MAX_LITEMATIC_VOLUME, litematic_files, prepare_litematic,
+};
+use cairn_lang_formats::lock_path::{default_lock_is_writable, default_lock_path};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
 use cairn_lang_formats::target::PreparedStructure;
 use cairn_lang_formats::write_path::{self, WritePath};
@@ -21,7 +24,7 @@ use crate::cli::StructureFormat;
 use crate::folders::{make_folders, remove_folders};
 use crate::lockfile::build_lockfile;
 use crate::name_case::NameCase;
-use crate::report::report_structure_message;
+use crate::report::{path_span, report_structure_message};
 use crate::staging;
 
 /// The directory `file`'s artifacts go in, made if missing, with each directory made for it, the
@@ -122,7 +125,11 @@ pub(crate) fn prepare_artifacts<'a>(
                     report_structure_message(&refusal);
                     ExitCode::from(1)
                 })?;
-                let path = claims.claim(&scope, &output_filename(&stem, OutputExt::Litematic))?;
+                let file_name = output_filename(&stem, OutputExt::Litematic);
+                let path = claims.claim(&scope, &file_name)?;
+                if let Some(note) = unread_litematic(&file_name, schematic.total_volume()) {
+                    errln!("{note}");
+                }
                 prepared.push((path, PreparedStructure::Litematic(schematic)));
             }
             note_entities_left_out(block_ir, ".litematic");
@@ -183,6 +190,21 @@ fn note_entities_left_out(block_ir: &BlockArrayIr, format: &str) {
         "note: a `{format}` file writes no entities, so the {left_out} {entities} the build places \
          {are} left out; `--structure-format nbt` writes them"
     );
+}
+
+/// The note that `cairn` does not read back the `.litematic` `file_name`, whose regions hold
+/// `voxels` together, or `None` when it does (`spec/ecosystem-interop` "Litematica").
+fn unread_litematic(file_name: &str, voxels: i32) -> Option<String> {
+    usize::try_from(voxels)
+        .is_ok_and(|voxels| voxels > MAX_LITEMATIC_VOLUME)
+        .then(|| {
+            format!(
+                "note: the regions of `{file_name}` hold {voxels} voxels together, past the \
+                 {MAX_LITEMATIC_VOLUME} `cairn import` and `cairn diff-blocks` read of one file; \
+                 split the site into smaller ones, or compile with `--structure-format nbt`, to \
+                 write files they read"
+            )
+        })
 }
 
 /// How to build a site `refusal` keeps from being one `.litematic`, when another format can.
@@ -436,16 +458,12 @@ pub(crate) fn check_source_is_left_alone(
         .map(|(path, _)| (staging::Kind::Artifact, path.as_path()));
     for (kind, output) in artifacts.chain([(staging::Kind::Lockfile, lock_path)]) {
         let shown = output.display();
-        let elsewhere = match kind {
-            staging::Kind::Lockfile => "give `--lock` a `.lock` path elsewhere",
-            _ => "compile with `--out` naming another directory",
-        };
+        let elsewhere = elsewhere(kind);
         let reached = match WritePath::reaching(&source, output) {
             Ok(None) => continue,
             Ok(Some(reached)) => reached,
             Err(unidentified) => {
-                let what = format!("{kind} `{shown}`");
-                report_unidentified(&what, file, &unidentified, &format!(", or {elsewhere}"));
+                report_unidentified_output(kind, output, file, &unidentified);
                 return Err(ExitCode::from(1));
             }
         };
@@ -499,7 +517,7 @@ pub(crate) fn check_scratch_is_free(
 
 /// Say that the file system cannot tell `unidentified`'s path, one `what` is written through, from
 /// the source `file`, and that the path should be readable, with `fix` after.
-pub(crate) fn report_unidentified(what: &str, file: &Path, unidentified: &Unidentified, fix: &str) {
+fn report_unidentified(what: &str, file: &Path, unidentified: &Unidentified, fix: &str) {
     errln!(
         "error: cannot tell whether {what} would be written over `{}`, the source being \
          compiled: {unidentified}",
@@ -509,6 +527,59 @@ pub(crate) fn report_unidentified(what: &str, file: &Path, unidentified: &Uniden
         "  note: check that `{}` can be read{fix}",
         unidentified.path.display()
     );
+}
+
+/// Where to have a compile write a file of `kind` in place of the path it has.
+fn elsewhere(kind: staging::Kind) -> &'static str {
+    match kind {
+        staging::Kind::Lockfile => "give `--lock` a `.lock` path elsewhere",
+        _ => "compile with `--out` naming another directory",
+    }
+}
+
+/// Where to have a compile write a file of `kind` whose path the file system does not take.
+fn takable(kind: staging::Kind) -> &'static str {
+    match kind {
+        staging::Kind::Lockfile => "give `--lock` a `.lock` path it takes, such as a shorter one",
+        _ => {
+            "shorten the name of the struct, site or place it holds, or compile with `--out` \
+             naming a directory it fits in, such as one with a shorter path or on another file \
+             system"
+        }
+    }
+}
+
+/// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
+pub(crate) fn leave_out(file: &Path) -> String {
+    if default_lock_is_writable(file) {
+        format!(
+            ", or leave it out to write {}",
+            path_span(&default_lock_path(file))
+        )
+    } else {
+        String::new()
+    }
+}
+
+/// Say that the `kind` at `output` cannot be written, since the file system cannot tell one of its
+/// paths from the source `file`, or does not take it as a path.
+pub(crate) fn report_unidentified_output(
+    kind: staging::Kind,
+    output: &Path,
+    file: &Path,
+    unidentified: &Unidentified,
+) {
+    let what = format!("{kind} `{}`", output.display());
+    let leave_out = match kind {
+        staging::Kind::Lockfile => leave_out(file),
+        _ => String::new(),
+    };
+    if !unidentified.is_untakable() {
+        let fix = format!(", or {}{leave_out}", elsewhere(kind));
+        return report_unidentified(&what, file, unidentified, &fix);
+    }
+    errln!("error: {what} cannot be written: the file system does not take {unidentified}");
+    errln!("  note: {}{leave_out}", takable(kind));
 }
 
 /// Refuse a `--lock` that would land on a path the artifacts already own, scratch names included.

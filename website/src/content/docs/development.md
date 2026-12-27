@@ -19,6 +19,7 @@ language spec rather than the compiler, start at the [Specification](/spec/) and
 | `rustfmt.toml` | Edition 2024, `max_width = 100`. |
 | `crates/` | The Rust workspace (below). |
 | `eval/` | The evaluation harness and its prompt set ([below](#the-evaluation-harness)). |
+| `xtask/` | `cargo xtask lint`: the rules that hold files to each other. |
 | `editors/vscode/` | VS Code extension. |
 | `examples/` | Worked `.crn` examples. |
 | `website/` | This site: Astro + Starlight, including the specification, and the `cairn-lang-docs` crate that embeds its pages. |
@@ -37,6 +38,7 @@ Each crate maps back to the spec chapter it implements:
 | [`cairn-lang-tree-sitter`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-tree-sitter/README.md) | Grammar for editor highlighting, also published to npm | lib |
 | [`cairn-lang-docs`](https://github.com/kage1020/Cairn/blob/main/website/rust/README.md) | This site's Markdown pages, embedded for `cairn docs` | lib |
 | `eval` | The harness the [Evaluation Framework](/spec/evaluation/) calls for, run as `cargo eval` | lib + bin, unpublished |
+| `xtask` | The repository's own lint rules, run as `cargo xtask lint` | bin, unpublished |
 
 ## Dependency rules
 
@@ -110,10 +112,14 @@ CI runs these on Linux, macOS, and Windows, checks the workspace once more at th
 declared MSRV, and builds the API docs on Linux (below). Run them before opening a PR.
 
 ```sh
+export RUSTFLAGS="-D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
 cargo test --workspace --locked --no-fail-fast --doc
 ```
+
+CI sets the same `RUSTFLAGS`, so any new warning fails a build of any target, the tests and benches
+included.
 
 `--all-targets` adds the bench targets, which `--workspace` alone does not select, and runs each
 bench once, as an untimed test. It also leaves out the doctests, which the last command runs.
@@ -126,12 +132,6 @@ platform. It also runs `cargo xtask lint`, which compares files with each other 
 behaviour: README inventories, spec citations, the diagnostic catalog, the copies of the
 version, and the lint configuration. `cargo xtask lint --list` names the rules, and each rule's
 module in `xtask/src/rules/` explains why it exists.
-
-CI sets `RUSTFLAGS=-D warnings`, so any new warning fails the build. To match it locally:
-
-```sh
-RUSTFLAGS="-D warnings" cargo build --workspace --locked
-```
 
 CI also builds the API docs twice on Linux, with rustdoc's warnings fatal, because clippy does not
 see a doc link to a private item or to a path that no longer resolves. The first run covers the
@@ -170,13 +170,12 @@ pnpm run build:wasm
 ```
 
 The script, `website/scripts/build-wasm.sh`, writes the module to `src/playground/pkg/`, which git
-ignores, and fails when the module outgrows the size budget it sets. `--install` installs rustup,
-the target and `wasm-pack` first where they are missing, as the deploy does. `pnpm build` bundles
-the module when it is there; without it the site still builds, and the playground says it was
-built without one.
+ignores, and prints the size of the module. `--install` installs rustup, the target and `wasm-pack`
+first where they are missing, as the deploy does. `pnpm build` bundles the module when it is there;
+without it the site still builds, and the playground says it was built without one.
 
-CI's `WebAssembly` job builds the module, holds it to the budget, and runs the tests that only a
-wasm32 build compiles, in Node:
+CI's `WebAssembly` job builds the module, and runs the tests that only a wasm32 build compiles, in
+Node:
 
 ```sh
 wasm-pack test --node crates/cairn-lang-wasm
@@ -234,26 +233,26 @@ maps, from GeyserMC's Java-to-Bedrock mappings, pinned the same way, and reads t
 the Java release each mapping follows to name its states, so the Bedrock run needs Java 25 as well.
 For both editions it derives `connections.json`, what each block is to the rules that join panes,
 fences and walls, from the block tags in the server jar of the Java release each version's states
-follow, the version itself on Java and the release its state map follows on Bedrock, and the block
-models in that release's client jar, which it downloads beside the server jar. For Java it derives
-`conductors.json` too, which block states conduct redstone power: it boots each version's server
-jar and asks every state through `.github/scripts/RedstoneConductors.java`, which it runs from its
-source with the jar's classes on the class path, so it needs a JDK rather than a bare Java runtime,
-and for a release that obfuscates its names it reads the names from the server mappings Mojang
-publishes beside the jar. Bedrock's `conductors.json` is written by hand, by the rule
-[Versioning and Editions §10.3](/spec/versioning-editions/#103-backend--data-tables) gives, and
-`cargo xtask lint bedrock-conductors` fails when a regenerated `states.json` names a Java conductor
-it leaves out: give the block a row, conducting or `"unsettled": true`, or record in
+follow, the version itself on Java and the release its state map follows on Bedrock, and from what
+that server says of every block state: which of its faces are sturdy and what it covers of a wall
+below it. For Java it derives `conductors.json` too, which block states conduct redstone power, from
+the same answers. To ask, it boots the server jar with `.github/scripts/BlockStateProbe.java`, which
+it runs from its source with the jar's classes on the class path, so both runs need a JDK rather
+than a bare Java runtime, and for a release that obfuscates its names it reads the names from the
+server mappings Mojang publishes beside the jar. Bedrock's `conductors.json` is written by hand, by
+the rule [Versioning and Editions §10.3](/spec/versioning-editions/#103-backend--data-tables) gives,
+and `cargo xtask lint bedrock-conductors` fails when a regenerated `states.json` names a Java
+conductor it leaves out: give the block a row, conducting or `"unsettled": true`, or record in
 `xtask/src/rules/bedrock_conductors.rs` the source that shows Bedrock makes it pass no power. For
-Java it also writes `defaults.json`, each block's default state, from the same `reports/blocks.json`,
-which marks one state of each block as its default. It rewrites the edition's `blocks.json`, each
-targetable row's `data_version` on Java or `block_version` on Bedrock and `latest` in
-`data_versions.json`, Bedrock's `states.json`, `connections.json`, Java's `conductors.json` and
-`defaults.json`, and the `extracted` record in `pack.json`.
+Java it also writes `defaults.json`, each block's default state, from the same
+`reports/blocks.json`, which marks one state of each block as its default. It rewrites the edition's
+`blocks.json`, each targetable row's `data_version` on Java or `block_version` on Bedrock and
+`latest` in `data_versions.json`, Bedrock's `states.json`, `connections.json`, Java's
+`conductors.json` and `defaults.json`, and the `extracted` record in `pack.json`.
 
 ```sh
 python3 .github/scripts/extract_registry.py java --java <path to a JDK 25>
-python3 .github/scripts/extract_registry.py bedrock --java <path to Java 25>
+python3 .github/scripts/extract_registry.py bedrock --java <path to a JDK 25>
 ```
 
 With `--check` it writes nothing and fails when a committed file differs from what the game says,
@@ -274,6 +273,13 @@ an id no Java version's `blocks.json` declares and a state value none gives the 
 or removed block fails the catalog's load test until its row follows. Its hash is its own, outside
 the pack hashes, and the `the_builtin_catalog_loads_and_hashes_its_text` snapshot moves with every
 edit.
+
+The retired spellings, the table in `src/registry/retired.rs` of `cairn-lang-formats`, are written
+by hand too: the ids releases older than any target used, each with the ids its blocks go by since
+([Versioning and
+Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)). Its tests refuse a
+listed id some version's `blocks.json` declares and a spelling none does. When a target is dropped,
+add a row for each id only it declared.
 
 ### The evaluation harness
 

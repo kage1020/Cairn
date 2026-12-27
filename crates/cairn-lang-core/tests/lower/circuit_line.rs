@@ -14,7 +14,7 @@ fn reserving(void: &str) -> String {
     )
 }
 
-const FIX: &str = "Fix: set `void=3`, or `void=4` when the logic holds a `counter`";
+const FIX: &str = "Fix: set `void=3`";
 
 #[test]
 fn a_void_that_is_not_a_whole_number_from_1_to_4294967295_is_refused_with_the_layers_to_write() {
@@ -54,7 +54,7 @@ fn a_circuit_line_with_no_void_is_told_the_layers_to_add() {
             "circuit region=floor",
             "this `circuit` line reserves nothing: it has no `void=<N>`, the layers it reserves \
              under the base plane, a whole number from 1 to 4294967295",
-            vec!["Fix: add `void=3`, or `void=4` when the logic holds a `counter`"],
+            vec!["Fix: add `void=3`"],
         )],
     );
 }

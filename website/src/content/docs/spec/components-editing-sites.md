@@ -536,11 +536,14 @@ what its site builds under it, so at a pinned target a bridge of a block that fa
 The strip's row is its plane, and every cell a placement of its site takes up on that plane is in
 the way. On a row from its ground row to its top, a placement takes up every cell of its `size=`
 footprint, the room inside its walls as much as the walls, so a strip neither crosses a room nor
-runs in at a window. It also takes up every block it builds there outside the footprint, such as an
-eave. A placement whose top is below the row takes up none of it, so a strip can bridge over a lower
-building. When the L would cross a taken cell, the compiler searches that plane for a detour: the
-shortest route around the obstacle, and among equal-length routes the one with the fewest turns,
-with deterministic tie-breaking so the same source always lays the same strip.
+runs in at a window. Outside the footprint, a placement the walkway does not join takes up the rest
+of its box too, the overhang ring under its eaves, since its file writes air there. One of the two
+it joins takes up only the blocks it builds in that ring, such as an eave, and leaves the rest open,
+since its own ports stand there. A placement whose top is below the row takes up none of it, so a
+strip can bridge over a lower building. When the L would cross a taken cell, the compiler searches
+that plane for a detour: the shortest route around the obstacle, and among equal-length routes the
+one with the fewest turns, with deterministic tie-breaking so the same source always lays the same
+strip.
 
 The row falls back to the straight L, with the colliding cells skipped, only when no unobstructed
 route exists at all:
@@ -550,10 +553,9 @@ route exists at all:
 - the target is fully enclosed;
 - the search goes past the router's area cap.
 
-The router searches the box spanning both ports and every cell the placements of the walkway's site
-take up on the walk plane, so the cap can be reached by a distant pair of ports or by placements
-spread wide. A placement of another site is never in the way, since each site is a layout of its
-own.
+The router searches the box spanning both ports and every placement of the walkway's site that
+reaches the walk plane, so the cap can be reached by a distant pair of ports or by placements spread
+wide. A placement of another site is never in the way, since each site is a layout of its own.
 
 That earns one `W_WALKWAY_BLOCKED` naming the concrete cause and its remedy: move the buried door
 or window (or the block on its port cell), widen the gap, bring the two structures closer, or bring
@@ -607,12 +609,11 @@ adds a note to `E_PARTIAL_BUILD` and one to the count of scopes that did not low
 | Code | Cause |
 |---|---|
 | `E_CONNECT_ARITY` | The row's shape is not `FROM.PORT to TO.PORT`. Enforced before resolution, since an unreadable endpoint costs the row its walkway. |
-| `E_UNRESOLVED_PORT` | The right-of-dot port id names no door or window of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap. When the id belongs to a door or window under a `level` inside a `level`, or to another member of the body or of a `level` in it at any depth, the finding says so instead, with a note at that member. |
+| `E_UNRESOLVED_PORT` | The right-of-dot port id names no door or window of the referenced def's body or of a `level` directly in it. Carries a nearest-match note when one fits the spell cap. When the id belongs to a door or window under a `level` inside a `level`, or to another member of the body or of a `level` in it at any depth, the finding says so instead, with a note at that member. When no member a build reads carries the id, and a door or window refused under an `@edition` guard does, there is no `E_UNRESOLVED_PORT`: the repair is on the refused line, and its `E_SEMANTIC_IN_EDITION_GUARD` carries a note at the endpoint. The note says what the id would be on, were every guard's lines written outside it: that one port; several, all but one of which need another id; or a door or window that is still no port, such as one under a `level` inside a `level`. |
 | `E_AMBIGUOUS_PORT` | The def exposes the same `id=` on more than one door or window of its body or of a `level` directly in it. Rename the collision. |
 | `E_SELF_CONNECT` | Both ends name one port, which joins nothing. The note names up to three other ports the placement's def exposes, leaving out an id two doors or windows carry, or asks for a port of another placement when it exposes no other. |
 | `E_MISSING_PATH_MATERIAL` | The row omits `path=`, or gives it a value that is not a `@TOKEN` (`path=gravel`), so walkway lowering has nothing to lay. |
 | `E_UNRESOLVED_PLACE_REF` | The head place id does not name a prior place in this site (shared with [§9.3.3](#933-cross-scope-references)). When a `place` row further down declares the id, the finding notes that row in place of a nearest-match suggestion, saying to move the `connect` row below it. |
 | `W_WALKWAY_BLOCKED` | No unobstructed route exists; the row falls back to the straight L and the rest of the strip still lays. When every cell of the straight L overlaps a placement, or the straight L alone is past the router's search-area cap, nothing is laid and the walkway is lost. |
 | `W_DUPLICATE_WALKWAY` | The same two ports, in either order, already have a walkway laid in this site; the duplicate row is dropped. |
-| `E_PLACEMENT_OVERLAP` | The strip lays a cell inside the box of a placement other than the two it joins, as under that placement's eaves: the router keeps a strip off the cells placements take up on its row only, which leave out the overhang under their eaves ([Lint](/spec/lint/#sites-and-placements)). |
 | `W_INVALID_WALKWAY_IDENT` | A site, place or port id cannot be carried in the walkway's name ([Lint](/spec/lint/)); the row is dropped. |

@@ -3,43 +3,53 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::sync::OnceLock;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
-    DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, NativePair, NativeState, OutOfDomain, PaintingLookup, PaintingVariant, SharedSpelling,
-    StateDomain, Support, TargetRegistry, UnmappedState,
+    DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding,
+    InadmissibleId, JoinKind, Joins, Kept, NativePair, NativeState, OutOfDomain, OverlongString,
+    PaintingLookup, PaintingVariant, SharedSpelling, StampedFile, StateDomain, Support,
+    TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
 use cairn_lang_core::resolve::{
-    SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
+    RequirementError, SemanticSensitiveFinding, SpellingTable, VersionOrder, compare_versions,
+    validate_version_label,
 };
 use cairn_lang_core::suggest::{IdReading, TokenVocabulary, nearest_match};
 use indexmap::IndexMap;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
-use super::absent::{AbsentError, AbsentIndex};
-use super::aliases::{AliasError, AliasIndex};
-use super::blocks::{BlockStates, BlocksError, BlocksIndex};
-use super::conductors::{ConductorIndex, ConductorsError};
-use super::connections::{ConnectionIndex, ConnectionsError};
-use super::constraints::{ConstraintIndex, ConstraintsCatalog, ConstraintsError};
+use super::absent::{AbsentError, AbsentIndex, SUPPORTED_ABSENT_SCHEMA};
+use super::aliases::{AliasError, AliasIndex, SUPPORTED_ALIASES_SCHEMA};
+use super::blocks::{BlockStates, BlocksError, BlocksIndex, SUPPORTED_BLOCKS_SCHEMA};
+use super::conductors::{ConductorIndex, ConductorsError, SUPPORTED_CONDUCTORS_SCHEMA};
+use super::connections::{ConnectionIndex, ConnectionsError, SUPPORTED_CONNECTIONS_SCHEMA};
+use super::constraints::{
+    ConstraintIndex, ConstraintsCatalog, ConstraintsError, SUPPORTED_CONSTRAINTS_SCHEMA,
+};
 use super::data_versions::{
     BedrockTarget, DataVersionEntry, DataVersionTable, JavaTarget, UnsupportedTarget,
 };
-use super::defaults::{DefaultIndex, DefaultsError};
+use super::defaults::{DefaultIndex, DefaultsError, SUPPORTED_DEFAULTS_SCHEMA};
 use super::hash::pack_hash;
 use super::manifest::PackManifest;
-use super::materials::{MaterialsError, MaterialsIndex};
-use super::meanings::{MeaningIndex, MeaningsError};
-use super::paintings::{PaintingIndex, PaintingsError};
+use super::materials::{MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA};
+use super::meanings::{MeaningIndex, MeaningsError, SUPPORTED_MEANINGS_SCHEMA};
+use super::paintings::{PaintingIndex, PaintingsError, SUPPORTED_PAINTINGS_SCHEMA};
 use super::respelled::{Respelled, respelled_at};
-use super::states::{StateMapIndex, StateRefusal, StatesError, VersionStates, WATER_LAYER_STATE};
+use super::retired::retired_spellings;
+use super::states::{
+    SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, StateMapIndex, StateRefusal,
+    StatesError, VersionStates, WATER_LAYER_STATE,
+};
+use crate::nbt_text::{Saving, overlong_string};
 
 /// The state of a slab that fills its cell, which the game never lets hold water although its
 /// block takes `waterlogged=true`.
@@ -157,6 +167,9 @@ pub struct RegistryPack {
 #[derive(Debug, Clone)]
 pub struct PackView<'a> {
     edition: Edition,
+    /// The editions whose builds the lowering answers for, which refuse an id or a painting only
+    /// together.
+    stands_for: Vec<Edition>,
     materials: &'a MaterialsIndex,
     blocks: &'a BlocksIndex,
     /// Edition-wide; `ids` narrows a group to the spellings this target declares.
@@ -164,6 +177,10 @@ pub struct PackView<'a> {
     absent: &'a AbsentIndex,
     meanings: &'a MeaningIndex,
     mc_version: Option<&'a str>,
+    /// The structure file whose stamp pins [`Self::mc_version`].
+    stamped: Option<StampedFile>,
+    /// How the pinned version saves a string; `None` unpinned.
+    saving: Option<Saving>,
     /// The pinned version's sorted ids; `None` unpinned or without a `blocks` component.
     ids: Option<&'a [String]>,
     /// The pinned version's state map; `None` unpinned or without a `states` component.
@@ -268,13 +285,19 @@ impl TargetRegistry for PackView<'_> {
                         !matches!(map.resolve(&bare), Err(StateRefusal::Unmapped { .. }))
                     })
         };
-        let until = self.targetable[..at].iter().rev().find(writes);
-        let since = self.targetable[at + 1..].iter().find(writes);
-        DeclaredElsewhere::new(
+        let writing = |versions: &[&str]| -> Vec<String> {
+            let written = versions.iter().filter(writes);
+            written.map(|version| (*version).to_owned()).collect()
+        };
+        DeclaredElsewhere::among(
             self.edition,
-            until.map(|version| (*version).to_owned()),
-            since.map(|version| (*version).to_owned()),
+            writing(&self.targetable[..at]),
+            writing(&self.targetable[at + 1..]),
         )
+    }
+
+    fn stamped_file(&self) -> Option<&StampedFile> {
+        self.stamped.as_ref()
     }
 
     fn absent_concept(&self, id: &str) -> Option<AbsentConcept> {
@@ -321,6 +344,41 @@ impl TargetRegistry for PackView<'_> {
             .filter_map(|version| self.waterlogged_by_default_at(version, state));
         let first = said.next()?;
         said.all(|wet| wet == first).then_some(first)
+    }
+
+    fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
+        // `None` for a target that declares the block and gives it no default, which takes none.
+        let by_target: Option<Vec<_>> = self
+            .targetable
+            .iter()
+            .filter_map(|version| {
+                let domain = self.domain_at(version, &state.id, Reading::Entry);
+                let declared = domain.is_some()
+                    || self
+                        .blocks
+                        .ids_for(version)
+                        .is_some_and(|ids| contains(ids, &state.id));
+                declared.then(|| Some((self.defaults_at(version, state)?, domain?)))
+            })
+            .collect();
+        let by_target = by_target.unwrap_or_default();
+        let Some((oldest, _)) = by_target.first() else {
+            return Vec::new();
+        };
+        oldest
+            .iter()
+            .filter(|(key, value)| {
+                key.as_str() != WATER_LAYER_STATE
+                    && !state.properties.contains_key(*key)
+                    && by_target
+                        .iter()
+                        .any(|(defaults, _)| defaults.get(*key) != Some(*value))
+                    && by_target.iter().all(|(_, domain)| {
+                        domain.get(*key).is_some_and(|held| held.contains(value))
+                    })
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
     }
 
     fn holds_water(&self, state: &BlockState) -> Option<bool> {
@@ -374,14 +432,17 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
-        let version = self.mc_version?;
-        match self.respelled_here(version, &state.id)? {
-            Respelled::Renamed(spelling) => Some(BlockState {
-                id: spelling.to_owned(),
-                properties: state.properties.clone(),
-            }),
-            Respelled::Apart => Some(state.clone()),
-        }
+        let spelling = match self.mc_version {
+            Some(version) => match self.respelled_here(version, &state.id)? {
+                Respelled::Renamed(spelling) | Respelled::Displaced(spelling) => spelling,
+                Respelled::Apart => return Some(state.clone()),
+            },
+            None => self.displaced_everywhere(&state.id)?,
+        };
+        Some(BlockState {
+            id: spelling.to_owned(),
+            properties: state.properties.clone(),
+        })
     }
 
     fn aliases_for(&self, id: &str) -> Vec<String> {
@@ -395,6 +456,13 @@ impl TargetRegistry for PackView<'_> {
             .filter(|spelling| contains(ids, spelling))
             .cloned()
             .collect()
+    }
+
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let ids = self.ids?;
+        let mut spellings = retired_spellings(id)?;
+        spellings.retain(|spelling| contains(ids, spelling));
+        Some(spellings)
     }
 
     fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
@@ -559,15 +627,20 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
-        self.mc_version?;
         self.constraints?;
-        Some(self.sturdy(state)?.contains(face))
+        Some(self.closed_faces(state)?.contains(face))
     }
 
     fn solid(&self, state: &BlockState) -> Option<bool> {
-        self.mc_version?;
         self.constraints?;
-        Some(self.sturdy(state)? == Faces::ALL)
+        Some(self.closed_faces(state)? == Faces::ALL)
+    }
+
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.saving
+            .and_then(|saving| overlong_string(kept, saving))
+            .into_iter()
+            .collect()
     }
 
     fn entity_box(&self, id: &str) -> Option<EntityBox> {
@@ -581,56 +654,19 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn painting(&self, variant: &str) -> PaintingLookup {
-        if self.paintings.is_empty() {
-            return PaintingLookup::Unrecorded;
-        }
-        let known = |painting: &super::paintings::Painting| {
-            PaintingLookup::Known(PaintingVariant {
-                spelling: painting.spelling.clone(),
-                width: painting.width,
-                height: painting.height,
-            })
-        };
-        if let Some(version) = self.mc_version {
-            if let Some(painting) = self.paintings.at(version, variant) {
-                return known(painting);
+        let mut unknown = None;
+        for edition in &self.stands_for {
+            let answer = if *edition == self.edition {
+                self.painting_here(variant)
+            } else {
+                builtin_pack(*edition).view(None).painting_here(variant)
+            };
+            if !matches!(answer, PaintingLookup::Unknown { .. }) {
+                return answer;
             }
-            return PaintingLookup::Unknown {
-                registry: self.label.clone(),
-                known: self
-                    .paintings
-                    .variants_at(version)
-                    .map(str::to_owned)
-                    .collect(),
-                elsewhere: self
-                    .paintings
-                    .everywhere(variant)
-                    .map(|(version, _)| version.to_owned())
-                    .collect(),
-            };
+            unknown.get_or_insert(answer);
         }
-        // Unpinned, a variant some version has hangs as every version that has it agrees.
-        let mut found = self
-            .paintings
-            .everywhere(variant)
-            .map(|(_, painting)| painting);
-        let Some(first) = found.next() else {
-            return PaintingLookup::Unknown {
-                registry: self.label.clone(),
-                known: self
-                    .paintings
-                    .every_variant()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-                elsewhere: Vec::new(),
-            };
-        };
-        if found.all(|other| other == first) {
-            known(first)
-        } else {
-            PaintingLookup::Unrecorded
-        }
+        unknown.unwrap_or_else(|| self.painting_here(variant))
     }
 
     fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
@@ -641,6 +677,16 @@ impl TargetRegistry for PackView<'_> {
                 declared_by: self.edition.other(),
                 reason: reason.to_owned(),
             })
+    }
+
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let java_alone = self.stands_for.iter().all(|e| *e == Edition::Java);
+        (java_alone && id.contains(|c: char| c.is_ascii_uppercase())).then(|| InadmissibleId {
+            registry: self.label.clone(),
+            admitted_by: Edition::Bedrock,
+            reason: "a Java identifier holds no upper-case letter, and a Bedrock add-on's may"
+                .to_owned(),
+        })
     }
 
     fn contents(&self, state: &BlockState) -> Option<Contents> {
@@ -704,6 +750,80 @@ impl<'a> PackView<'a> {
         }
     }
 
+    /// This view, for a lowering that answers for the builds of each of `editions`: it refuses only
+    /// an entity, item or enchantment id that none of them can have, and a painting none of them
+    /// has.
+    #[must_use]
+    pub fn standing_for(self, editions: &[Edition]) -> Self {
+        Self {
+            stands_for: editions.to_vec(),
+            ..self
+        }
+    }
+
+    /// What the view's own edition says of the painting `variant`.
+    fn painting_here(&self, variant: &str) -> PaintingLookup {
+        if self.paintings.is_empty() {
+            return PaintingLookup::Unrecorded;
+        }
+        let known = |painting: &super::paintings::Painting| {
+            PaintingLookup::Known(PaintingVariant {
+                spelling: painting.spelling.clone(),
+                width: painting.width,
+                height: painting.height,
+            })
+        };
+        if let Some(version) = self.mc_version {
+            if let Some(painting) = self.paintings.at(version, variant) {
+                return known(painting);
+            }
+            return PaintingLookup::Unknown {
+                registry: self.label.clone(),
+                known: self
+                    .paintings
+                    .variants_at(version)
+                    .map(str::to_owned)
+                    .collect(),
+                elsewhere: self
+                    .paintings
+                    .everywhere(variant)
+                    .map(|(version, _)| version.to_owned())
+                    .collect(),
+            };
+        }
+        // Unpinned, a variant some version has hangs as every version that has it agrees.
+        let mut found = self
+            .paintings
+            .everywhere(variant)
+            .map(|(_, painting)| painting);
+        let Some(first) = found.next() else {
+            return PaintingLookup::Unknown {
+                registry: self.label.clone(),
+                known: self
+                    .paintings
+                    .every_variant()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                elsewhere: Vec::new(),
+            };
+        };
+        if found.all(|other| other == first) {
+            known(first)
+        } else {
+            PaintingLookup::Unrecorded
+        }
+    }
+
+    /// This view, pinned by the stamp of `file`, whose findings' fixes save the file again.
+    #[must_use]
+    pub(crate) fn stamped_by(self, file: StampedFile) -> Self {
+        Self {
+            stamped: Some(file),
+            ..self
+        }
+    }
+
     /// The findings of each member of `block_ir` whose blocks `catalog` lists as meaning something
     /// else across a boundary version of this view's edition, one per boundary, member by member.
     #[must_use]
@@ -748,32 +868,56 @@ impl<'a> PackView<'a> {
     /// states, or no version is pinned.
     #[must_use]
     pub fn respelling(&self, token: &BlockState) -> Option<Respelling> {
-        let version = self.mc_version?;
-        let meant = self.meanings.meant(token);
-        let state = meant.as_ref().unwrap_or(token);
-        let (palette, through) = match self.respelled_here(version, &state.id) {
-            Some(Respelled::Renamed(spelling)) => (
-                BlockState {
-                    id: spelling.to_owned(),
-                    properties: state.properties.clone(),
-                },
-                SpellingTable::Aliases,
-            ),
-            Some(Respelled::Apart) => (state.clone(), SpellingTable::StateMap),
-            None if meant.is_some() && self.ids.is_some_and(|ids| contains(ids, &state.id)) => {
-                (state.clone(), SpellingTable::Meanings)
-            }
-            None => return None,
-        };
-        if matches!(self.state_domain(&palette), StateDomain::Checked(outside) if !outside.is_empty())
-        {
+        let (written, through) = self.written(token)?;
+        let through = through?;
+        (written != token.id).then_some(Respelling { written, through })
+    }
+
+    /// The id the pinned version writes the canonical token `token` under; `None` when it refuses
+    /// the token's block or states, or no version is pinned.
+    #[must_use]
+    pub fn written_id(&self, token: &BlockState) -> Option<String> {
+        self.written(token).map(|(id, _)| id)
+    }
+
+    /// [`Self::written_id`] with the table that maps the token there, `None` where it is the
+    /// token's own block under its own id.
+    fn written(&self, token: &BlockState) -> Option<(String, Option<SpellingTable>)> {
+        let (palette, through) = self.palette_entry(token)?;
+        let domain = self.token_state_domain(&palette);
+        if matches!(domain, StateDomain::Checked(outside) if !outside.is_empty()) {
             return None;
         }
-        let written = match self.states {
+        let id = match self.states {
             Some(map) => map.resolve(&palette).ok()?.id,
             None => palette.id,
         };
-        (written != token.id).then_some(Respelling { written, through })
+        Some((id, through))
+    }
+
+    /// The palette entry the pinned version holds for the canonical token `token`, with the table
+    /// that maps the token there, `None` where it is the token's own block under its own id.
+    fn palette_entry(&self, token: &BlockState) -> Option<(BlockState, Option<SpellingTable>)> {
+        let version = self.mc_version?;
+        let meant = self.meanings.meant(token);
+        let through_meaning = meant.is_some().then_some(SpellingTable::Meanings);
+        let state = meant.unwrap_or_else(|| token.clone());
+        let under = |spelling: &str, table| {
+            let entry = BlockState {
+                id: spelling.to_owned(),
+                properties: state.properties.clone(),
+            };
+            Some((entry, Some(table)))
+        };
+        match self.respelled_here(version, &state.id) {
+            Some(Respelled::Renamed(spelling)) => under(spelling, SpellingTable::Aliases),
+            Some(Respelled::Displaced(spelling)) => under(spelling, SpellingTable::StateMap),
+            Some(Respelled::Apart) => Some((state, Some(SpellingTable::StateMap))),
+            None if self.ids.is_none_or(|ids| contains(ids, &state.id)) => {
+                Some((state, through_meaning))
+            }
+            None => None,
+        }
     }
 
     /// The default state of the block `id` at the pinned version, each of its properties with the
@@ -784,9 +928,23 @@ impl<'a> PackView<'a> {
         self.defaults.default_state(self.mc_version?, id)
     }
 
-    /// How `version` writes the canonical block `id` names when its table does not declare `id`.
+    /// How `version` writes the canonical block `id` names when it is not under `id`.
     fn respelled_here(&self, version: &str, id: &str) -> Option<Respelled<'a>> {
         respelled_at(self.blocks, self.aliases, self.state_maps, version, id)
+    }
+
+    /// The one id every targetable version writes the canonical block `id` names under because
+    /// `id` is another block's there; `None` when any version writes it otherwise.
+    fn displaced_everywhere(&self, id: &str) -> Option<&'a str> {
+        let mut spellings =
+            self.targetable
+                .iter()
+                .map(|version| match self.respelled_here(version, id) {
+                    Some(Respelled::Displaced(spelling)) => Some(spelling),
+                    _ => None,
+                });
+        let first = spellings.next()??;
+        spellings.all(|other| other == Some(first)).then_some(first)
     }
 
     /// What the pinned version's tables say about `state`'s properties read as `reading`.
@@ -817,7 +975,10 @@ impl<'a> PackView<'a> {
                     properties: domain.keys().cloned().collect(),
                 },
                 Some(values) if !values.contains(value) => DomainFault::ValueOutside {
-                    values: values.clone(),
+                    values: match &self.states {
+                        Some(map) => in_java_order(map, id, reading == Reading::Entry, key, values),
+                        None => values.clone(),
+                    },
                 },
                 Some(_) => return None,
             };
@@ -871,6 +1032,22 @@ impl<'a> PackView<'a> {
             })
     }
 
+    /// The default state of the block `state` names at `version`: Java's from the `defaults` table,
+    /// Bedrock's from the state map; `None` when neither gives it one.
+    fn defaults_at(
+        &self,
+        version: &'a str,
+        state: &BlockState,
+    ) -> Option<&'a IndexMap<String, String>> {
+        match self.edition {
+            Edition::Java => self.defaults.default_state(version, &state.id),
+            Edition::Bedrock => self
+                .state_maps?
+                .at(version)?
+                .default_state(&state.id, &state.properties),
+        }
+    }
+
     /// Whether `version` places `state`, which leaves `waterlogged` out, waterlogged where
     /// `waterlogged=false` would place it dry: Java at the block's default state, Bedrock at its
     /// family's default in the state map; `None` when the version's tables do not give the block.
@@ -917,8 +1094,20 @@ impl<'a> PackView<'a> {
         answers.all(|other| other == first).then_some(first)
     }
 
-    /// The faces of `state` its model covers whole, at the pinned version or at every version
-    /// alike unpinned; `None` when the tables cannot say or the versions disagree.
+    /// The faces of `state` nothing passes through at the pinned version; `None` unpinned or when
+    /// the tables cannot say.
+    fn closed_faces(&self, state: &BlockState) -> Option<Faces> {
+        let joins = self.joins_at(self.mc_version?, state)?;
+        // A block never joined by a face fills its cell, leaves too, which are sturdy on no face.
+        Some(if joins.never_joined_by_face {
+            Faces::ALL
+        } else {
+            joins.sturdy
+        })
+    }
+
+    /// The sturdy faces of `state` at the pinned version, or at every version alike unpinned;
+    /// `None` when the tables cannot say or the versions disagree.
     fn sturdy(&self, state: &BlockState) -> Option<Faces> {
         if let Some(version) = self.mc_version {
             return Some(self.joins_at(version, state)?.sturdy);
@@ -1079,12 +1268,36 @@ pub enum RegistryError {
         #[source]
         source: std::io::Error,
     },
-    /// The manifest or `data_versions` declared a schema newer than this build reads.
+    /// The manifest names a component file that is not inside the pack directory.
+    #[error(
+        "registry pack manifest: `files.{key}` = `{}` is outside the pack directory; name a file \
+         inside it, such as `{key}.json`",
+        .file.escape_debug()
+    )]
+    FileOutsidePack {
+        /// The component's key under `files`, such as `"aliases"`.
+        key: &'static str,
+        /// The path the manifest gives it.
+        file: String,
+    },
+    /// The path the manifest gives a component leads out of the pack directory through a link.
+    #[error(
+        "registry pack manifest: `files.{key}` = `{}` is a link out of the pack directory; put \
+         the file itself inside it",
+        .file.escape_debug()
+    )]
+    FileLinkedOutsidePack {
+        /// The component's key under `files`, such as `"aliases"`.
+        key: &'static str,
+        /// The path the manifest gives it.
+        file: String,
+    },
+    /// The manifest or a component declared a schema newer than this build reads.
     #[error(
         "unsupported registry pack {kind} schema_version {got}; this Cairn supports up to {supported}"
     )]
     UnsupportedSchemaVersion {
-        /// `"manifest"` or `"data_versions"`.
+        /// `"manifest"`, or the component, such as `"data_versions"`.
         kind: &'static str,
         /// The declared version.
         got: u32,
@@ -1131,7 +1344,7 @@ pub enum RegistryError {
     },
     /// A row's label holds a character outside printable ASCII, which a lock cannot record.
     #[error(
-        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; a lock records the label and refuses one outside printable ASCII, so spell it with characters from the space to `~`",
+        "registry pack `data_versions` row `{}` holds {}, which is not printable ASCII; spell it as a version, as in `1.21.4`, which a lock can record",
         .mc_version.escape_debug(),
         quoted_char(*.found)
     )]
@@ -1140,6 +1353,26 @@ pub enum RegistryError {
         mc_version: String,
         /// The first character outside printable ASCII.
         found: char,
+    },
+    /// A row's label is not shaped as a version, so no floor and no `--target` names it.
+    #[error("registry pack `data_versions` row `{}`: {reason}", .mc_version.escape_debug())]
+    LabelNotAVersion {
+        /// The row.
+        mc_version: String,
+        /// What of the label no version has.
+        reason: RequirementError,
+    },
+    /// A row's version number is below 1, which no release has.
+    #[error(
+        "registry pack `data_versions` row `{mc_version}` has {key} {value}; every release's is above 0"
+    )]
+    VersionNumberNotPositive {
+        /// The row.
+        mc_version: String,
+        /// `"data_version"` or `"block_version"`.
+        key: &'static str,
+        /// The number it gives.
+        value: i32,
     },
     /// The manifest's edition is not the one the pack was loaded as.
     #[error("registry pack edition `{got:?}` does not match expected `{expected:?}`")]
@@ -1787,6 +2020,14 @@ impl RegistryPack {
         }
     }
 
+    /// How the version of `row` saves a string.
+    fn saving(&self, row: &DataVersionEntry) -> Saving {
+        match self.manifest.edition {
+            Edition::Bedrock => Saving::Bedrock,
+            Edition::Java => Saving::Java(row.data_version),
+        }
+    }
+
     /// The view block-array lowering consults for `mc_version`; `None` skips the id and state
     /// checks.
     ///
@@ -1814,12 +2055,19 @@ impl RegistryPack {
         });
         PackView {
             edition: self.manifest.edition,
+            stands_for: vec![self.manifest.edition],
             materials: &self.materials,
             blocks: &self.blocks,
             aliases: &self.aliases,
             absent: &self.absent,
             meanings: &self.meanings,
             mc_version,
+            stamped: None,
+            saving: mc_version.and_then(|version| {
+                let mut rows = self.data_versions.versions.iter();
+                rows.find(|row| row.mc_version == version)
+                    .map(|row| self.saving(row))
+            }),
             ids,
             states: mc_version.and_then(|version| self.states.as_ref()?.at(version)),
             state_maps: self.states.as_ref(),
@@ -1871,6 +2119,35 @@ pub fn builtin_pack(edition: Edition) -> &'static RegistryPack {
     })
 }
 
+/// `values`, those `key` takes on `id` in `map`, as the built-in Java pack's newest table with each
+/// of [`VersionStates::java_families`] lists them, one block after another.
+pub(crate) fn in_java_order(
+    map: &VersionStates<'_>,
+    id: &str,
+    with_sharers: bool,
+    key: &str,
+    values: &[String],
+) -> Vec<String> {
+    // A state map gives one Java block's values over several families, in no order of its own.
+    let read_as = map.java_families(id, with_sharers).unwrap_or_default();
+    let java = builtin_pack(Edition::Java).blocks();
+    let listed = read_as.iter().flat_map(|(block, _)| {
+        java.versions()
+            .filter_map(|version| java.states_of(version, block)?.domain(key))
+            .last()
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+    });
+    let mut ordered: Vec<String> = Vec::with_capacity(values.len());
+    for value in listed.chain(values.iter().cloned()) {
+        if values.contains(&value) && !ordered.contains(&value) {
+            ordered.push(value);
+        }
+    }
+    ordered
+}
+
 /// The built-in packs' version tables, for the core passes that weigh a version.
 #[must_use]
 pub fn builtin_version_tables() -> VersionTables<'static> {
@@ -1914,10 +2191,17 @@ pub fn parse_constraints(
     java: &RegistryPack,
     bedrock: &RegistryPack,
 ) -> Result<ConstraintIndex, ConstraintsError> {
-    let catalog: ConstraintsCatalog =
-        serde_json::from_str(text).map_err(|err| ConstraintsError::Parse {
-            message: err.to_string(),
-        })?;
+    let catalog: ConstraintsCatalog = serde_json::from_str(text).map_err(|err| {
+        newer_schema(text, SUPPORTED_CONSTRAINTS_SCHEMA).map_or_else(
+            || ConstraintsError::Parse {
+                message: err.to_string(),
+            },
+            |got| ConstraintsError::UnsupportedSchemaVersion {
+                got,
+                supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            },
+        )
+    })?;
     ConstraintIndex::from_catalog(
         catalog,
         HashHex::from_bytes(text.as_bytes()),
@@ -2065,12 +2349,32 @@ impl EditionTables for BuiltinEditions {
         builtin_pack(edition).id_standing(id)
     }
 
+    fn raw_form(&self, edition: Edition, state: &BlockState) -> Option<BlockState> {
+        let pack = builtin_pack(edition);
+        (pack.view(None).raw_form(state))
+            .filter(|written| pack.id_standing(&written.id) == IdStanding::Declared)
+    }
+
     fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup {
         builtin_pack(edition).view(None).painting(variant)
     }
 
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
         builtin_pack(edition).view(None).absent_entity(id)
+    }
+
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
+        builtin_pack(edition).view(None).inadmissible_id(id)
+    }
+
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let pack = builtin_pack(edition);
+        pack.targetable()
+            .into_iter()
+            .map(|row| overlong_string(kept, pack.saving(row)))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .min_by_key(|found| found.bytes)
     }
 }
 
@@ -2101,27 +2405,74 @@ enum Component {
 }
 
 impl Component {
-    fn parse_error(self, source: serde_json::Error) -> RegistryError {
-        let file = match self {
-            Component::Manifest => return RegistryError::Manifest { source },
-            Component::DataVersions => "data_versions",
-            Component::Materials => "materials",
-            Component::Blocks => "blocks",
-            Component::Aliases => "aliases",
-            Component::Absent => "absent",
-            Component::Meanings => "meanings",
-            Component::States => "states",
-            Component::Sensitivity => "sensitivity",
-            Component::Connections => "connections",
-            Component::Conductors => "conductors",
-            Component::Paintings => "paintings",
-            Component::Defaults => "defaults",
-        };
-        RegistryError::File {
-            file: file.to_owned(),
-            source,
+    /// The component's key under `files`, or `manifest` for `pack.json` itself.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Manifest => "manifest",
+            Self::DataVersions => "data_versions",
+            Self::Materials => "materials",
+            Self::Blocks => "blocks",
+            Self::Aliases => "aliases",
+            Self::Absent => "absent",
+            Self::Meanings => "meanings",
+            Self::States => "states",
+            Self::Sensitivity => "sensitivity",
+            Self::Connections => "connections",
+            Self::Conductors => "conductors",
+            Self::Paintings => "paintings",
+            Self::Defaults => "defaults",
         }
     }
+
+    /// The highest `schema_version` this build reads the component at.
+    fn supported_schema(self) -> u32 {
+        match self {
+            Self::Manifest => SUPPORTED_MANIFEST_SCHEMA,
+            Self::DataVersions => SUPPORTED_DATA_VERSIONS_SCHEMA,
+            Self::Materials => SUPPORTED_MATERIALS_SCHEMA,
+            Self::Blocks => SUPPORTED_BLOCKS_SCHEMA,
+            Self::Aliases => SUPPORTED_ALIASES_SCHEMA,
+            Self::Absent => SUPPORTED_ABSENT_SCHEMA,
+            Self::Meanings => SUPPORTED_MEANINGS_SCHEMA,
+            Self::States => SUPPORTED_STATES_SCHEMA,
+            Self::Sensitivity => SUPPORTED_SENSITIVITY_SCHEMA,
+            Self::Connections => SUPPORTED_CONNECTIONS_SCHEMA,
+            Self::Conductors => SUPPORTED_CONDUCTORS_SCHEMA,
+            Self::Paintings => SUPPORTED_PAINTINGS_SCHEMA,
+            Self::Defaults => SUPPORTED_DEFAULTS_SCHEMA,
+        }
+    }
+
+    /// The refusal of `text`, which `source` says does not deserialise.
+    fn parse_error(self, text: &str, source: serde_json::Error) -> RegistryError {
+        let kind = self.key();
+        let supported = self.supported_schema();
+        match newer_schema(text, supported) {
+            Some(got) => RegistryError::UnsupportedSchemaVersion {
+                kind,
+                got,
+                supported,
+            },
+            None if self == Self::Manifest => RegistryError::Manifest { source },
+            None => RegistryError::File {
+                file: kind.to_owned(),
+                source,
+            },
+        }
+    }
+}
+
+/// The `schema_version` of `text`, a table that does not deserialise, when it is newer than
+/// `supported`, since a newer schema may declare the key the error is about.
+fn newer_schema(text: &str, supported: u32) -> Option<u32> {
+    #[derive(Deserialize)]
+    struct Schema {
+        schema_version: u32,
+    }
+    serde_json::from_str::<Schema>(text)
+        .ok()
+        .map(|schema| schema.schema_version)
+        .filter(|got| *got > supported)
 }
 
 /// Where [`load_pack`] reads each file from, so embedded and on-disk packs share one validation.
@@ -2163,12 +2514,31 @@ impl ComponentSource for BuiltinFiles {
 struct PackDir<'a>(&'a Path);
 
 impl ComponentSource for PackDir<'_> {
-    fn read_text(&self, _component: Component, file: &str) -> Result<Cow<'_, str>, RegistryError> {
+    fn read_text(&self, component: Component, file: &str) -> Result<Cow<'_, str>, RegistryError> {
+        let inside = Path::new(file)
+            .components()
+            .all(|part| matches!(part, path::Component::Normal(_) | path::Component::CurDir));
+        if !inside {
+            return Err(RegistryError::FileOutsidePack {
+                key: component.key(),
+                file: file.to_owned(),
+            });
+        }
         let path = self.0.join(file);
-        let bytes = std::fs::read(&path).map_err(|source| RegistryError::Io {
+        let unread = |source| RegistryError::Io {
             path: path.clone(),
             source,
-        })?;
+        };
+        let followed = path.canonicalize().map_err(unread)?;
+        let pack = self.0.canonicalize().map_err(unread)?;
+        // The manifest is the file the caller named, wherever a link keeps it.
+        if component != Component::Manifest && !followed.starts_with(&pack) {
+            return Err(RegistryError::FileLinkedOutsidePack {
+                key: component.key(),
+                file: file.to_owned(),
+            });
+        }
+        let bytes = std::fs::read(&followed).map_err(unread)?;
         String::from_utf8(bytes)
             .map(Cow::Owned)
             .map_err(|err| RegistryError::Io {
@@ -2368,7 +2738,7 @@ fn parse_component<T: DeserializeOwned>(
     text: &str,
     component: Component,
 ) -> Result<T, RegistryError> {
-    serde_json::from_str(text).map_err(|source| component.parse_error(source))
+    serde_json::from_str(text).map_err(|source| component.parse_error(text, source))
 }
 
 /// Refuses an alias group no version declares a single spelling of. One is enough, since a group
@@ -2993,6 +3363,24 @@ fn validate_data_versions(table: &DataVersionTable, edition: Edition) -> Result<
                 mc_version: entry.mc_version.clone(),
                 found,
             });
+        }
+        validate_version_label(&entry.mc_version).map_err(|reason| {
+            RegistryError::LabelNotAVersion {
+                mc_version: entry.mc_version.clone(),
+                reason,
+            }
+        })?;
+        for (key, value) in [
+            ("data_version", Some(entry.data_version)),
+            ("block_version", entry.block_version),
+        ] {
+            if let Some(value) = value.filter(|value| *value <= 0) {
+                return Err(RegistryError::VersionNumberNotPositive {
+                    mc_version: entry.mc_version.clone(),
+                    key,
+                    value,
+                });
+            }
         }
     }
     if !table

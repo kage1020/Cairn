@@ -7,6 +7,7 @@ use std::io::Read;
 use cairn_lang_core::block_array::{
     BlockState, Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex,
 };
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
@@ -42,7 +43,7 @@ pub enum StructureReadError {
     #[error("{0}")]
     Nbt(#[from] NbtReadError),
     /// A field is absent, or not the shape the game saves.
-    #[error("`{path}` is missing or is not {expected}")]
+    #[error("`{}` is missing or is not {expected}", shown_text(path))]
     Malformed {
         /// The field, as `blocks[3].pos`.
         path: String,
@@ -67,8 +68,9 @@ pub enum StructureReadError {
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
     #[error(
-        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
-         file's entities, block entity data, palettes and metadata must fit together"
+        "reading `{}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together",
+        shown_text(path)
     )]
     HeldTooMuch {
         /// The field, as `entities`.
@@ -101,7 +103,10 @@ pub enum StructureReadError {
         size: String,
     },
     /// A field of the root stored a second time.
-    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    #[error(
+        "`{}` is stored twice, where a compound holds each name once",
+        shown_text(path)
+    )]
     StoredTwice {
         /// The field.
         path: String,

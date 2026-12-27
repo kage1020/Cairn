@@ -2,4 +2,4 @@
 source: crates/cairn-lang-formats/src/registry/constraints/tests.rs
 expression: builtin.hash().to_string()
 ---
-sha256:bc3b5879b0797913f5cc0cb13be6b53a5b2dc10d3d9828700994e35986772c3e
+sha256:b81a47b40ab67911855007781d8704d90ab3507f0b0ff9e67166fc66475c5262

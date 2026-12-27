@@ -8,6 +8,7 @@ use cairn_lang_core::{CAIRN_VERSION, Edition, UnknownEdition};
 use serde_json::json;
 
 use super::*;
+use crate::write_path::scratch_paths;
 
 /// A source two editions lower apart: Bedrock's theme variant leaves a slot unbound.
 const EDITION_SPECIFIC: &str = "@cairn 2026.06\n\n\
@@ -35,11 +36,20 @@ fn run_with(
     lock: Option<&Path>,
     format: ReportFormat,
 ) -> (Result<InfoDocument, Refusal>, Vec<String>) {
-    let editions = RequestedEditions::default();
+    run_for(source, &RequestedEditions::default(), lock, format)
+}
+
+/// `info` on `source` at `probe.crn` for `editions`, as [`run_with`] gives it.
+fn run_for(
+    source: &str,
+    editions: &RequestedEditions,
+    lock: Option<&Path>,
+    format: ReportFormat,
+) -> (Result<InfoDocument, Refusal>, Vec<String>) {
     let request = InfoRequest {
         file: Path::new("probe.crn"),
         source,
-        editions: &editions,
+        editions,
         lock,
         format,
     };
@@ -134,10 +144,14 @@ fn a_report_carries_the_lock_it_read_and_sends_the_note_explaining_it() {
     );
     assert_eq!(
         sent,
-        [format!(
-            "note: no lockfile at {LOCK}, so no target is verified; no/such/dir is not a \
-             directory, so `cairn compile --lock {LOCK}` cannot write one there"
-        )],
+        [
+            format!("note: no lockfile at {LOCK}, so no target is verified"),
+            format!(
+                "note: `cairn compile` refuses `--lock {LOCK}`, whose directory no/such/dir does \
+                 not exist; create no/such/dir, or give `--lock` a path in a directory that \
+                 exists, or leave it out to read probe.crn.lock"
+            ),
+        ],
     );
 }
 
@@ -200,6 +214,37 @@ fn a_lock_named_at_the_default_path_is_still_the_one_compile_is_told_to_write() 
 }
 
 #[test]
+fn a_lock_path_in_a_command_is_quoted_as_the_shell_reads_it_back() {
+    let commands = if cfg!(windows) {
+        [
+            r#"`cairn compile --lock "my hut.lock"`"#,
+            r#"`cairn compile --lock "it's.lock"`"#,
+            r"`cairn compile --lock .\-x.lock`",
+            "`cairn compile` with that lock path as `--lock`",
+        ]
+    } else {
+        [
+            "`cairn compile --lock 'my hut.lock'`",
+            r"`cairn compile --lock 'it'\''s.lock'`",
+            "`cairn compile --lock ./-x.lock`",
+            r#""cairn compile --lock 'a`b.lock'""#,
+        ]
+    };
+    for (lock, command) in ["my hut.lock", "it's.lock", "-x.lock", "a`b.lock"]
+        .into_iter()
+        .zip(commands)
+    {
+        let (_, sent) = run_with(HUT, Some(Path::new(lock)), ReportFormat::Json);
+        assert_eq!(
+            sent,
+            [format!(
+                "note: no lockfile at {lock}, so no target is verified; {command} writes one"
+            )],
+        );
+    }
+}
+
+#[test]
 fn a_warning_is_sent_to_the_sink_and_the_source_is_still_reported_on() {
     for format in [ReportFormat::Text, ReportFormat::Json] {
         let (result, sent) = run(WARNED, format);
@@ -242,6 +287,37 @@ fn an_edition_error_is_held_for_the_document_or_sent_under_its_edition() {
         .position(|line| line == "note: reported for --editions bedrock")
         .unwrap_or_else(|| panic!("the header naming the edition: {sent:?}"));
     assert_eq!(sent[header + 1], "finding E_UNRESOLVED_SLOT");
+}
+
+#[test]
+fn an_unknown_painting_is_refused_in_the_name_of_an_edition_the_report_is_about() {
+    let source = "theme t:\n  slot a -> @cobblestone\n\nstruct hut size=5x5\n  walls mat_slot=a \
+                  height=3\n  painting variant=nosuch at=1,1,1 facing=north\n";
+    for (editions, named) in [
+        (&["bedrock"][..], "bedrock"),
+        (&["java"], "java"),
+        (&["java", "bedrock"], "java"),
+    ] {
+        let names: Vec<String> = editions.iter().map(|&name| name.to_owned()).collect();
+        let asked = requested_editions(&names).expect("the editions are known");
+        let (result, _) = run_for(source, &asked, None, ReportFormat::Json);
+        let refusal = result.expect_err("no edition has the painting");
+        let primaries: Vec<&str> = refusal
+            .findings
+            .iter()
+            .map(|found| match found {
+                Found::Core(d) => d.primary.as_str(),
+                Found::Circuit(d) => d.primary.as_str(),
+            })
+            .collect();
+        assert_eq!(
+            primaries,
+            [format!(
+                "painting `variant=nosuch` is no painting `{named}` has"
+            )],
+            "{editions:?}",
+        );
+    }
 }
 
 #[test]
@@ -333,6 +409,81 @@ fn a_lock_flag_whose_scratch_file_is_the_source_gives_the_fix_rather_than_a_comp
 }
 
 #[test]
+fn a_taken_scratch_path_names_the_entry_to_move_aside_rather_than_a_compile() {
+    let (dir, file) = hut_on_disk();
+    let lock = dir.path().join("hut.crn.lock");
+    let [staged, backup] = scratch_paths(&lock);
+    std::fs::write(&staged, "").expect("write scratch");
+    std::fs::write(&backup, "").expect("write scratch");
+    let missing = format!(
+        "note: no lockfile at {}, so no target is verified",
+        lock.display()
+    );
+    let refused = |asked: &str, scratch: &Path| {
+        format!(
+            "note: `cairn compile` refuses {asked}, whose scratch path {0} already holds an \
+             entry; move {0} aside",
+            scratch.display(),
+        )
+    };
+
+    for (flag, asked) in [
+        (None, format!("to write {}", lock.display())),
+        (Some(lock.as_path()), format!("`--lock {}`", lock.display())),
+    ] {
+        assert_eq!(
+            run_on_disk(&file, flag).1,
+            [
+                missing.clone(),
+                refused(&asked, &staged),
+                refused(&asked, &backup),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_lock_flag_naming_a_directory_gives_a_file_in_it_rather_than_a_compile() {
+    let (dir, file) = hut_on_disk();
+    let locks = dir.path().join("locks");
+    std::fs::create_dir(&locks).expect("make directory");
+    let unread = |path: &Path| {
+        format!(
+            "note: {}: the lockfile could not be read (lockfile I/O: a directory, not a file)",
+            path.display(),
+        )
+    };
+
+    assert_eq!(
+        run_at(&file, &locks).1,
+        [
+            unread(&locks),
+            format!(
+                "note: `cairn compile` refuses `--lock {}`, which is a directory; give `--lock` a \
+                 `.lock` path, such as `{}`, or leave it out to read {}.lock",
+                locks.display(),
+                locks.join("hut.crn.lock").display(),
+                file.display(),
+            ),
+        ],
+    );
+
+    let default = dir.path().join("hut.crn.lock");
+    std::fs::create_dir(&default).expect("make directory");
+    assert_eq!(
+        run_on_disk(&file, None).1,
+        [
+            unread(&default),
+            format!(
+                "note: `cairn compile` refuses to write {0}, which is a directory; move {0} \
+                 aside, or give `--lock` a `.lock` path elsewhere",
+                default.display(),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_lock_flag_naming_the_source_gives_the_fix_rather_than_a_compile() {
     let (_dir, file) = hut_on_disk();
 
@@ -364,7 +515,7 @@ fn a_lock_flag_ending_in_crn_gives_the_fix_rather_than_a_compile() {
     let lock = dir.path().join("other.crn");
     let fix = format!(
         "note: `cairn compile` refuses `--lock {lock}`, which ends in `.crn` as a source does; \
-         give `--lock` a `.lock` path, such as {lock}.lock, or leave it out to read {file}.lock",
+         give `--lock` a `.lock` path, such as `{lock}.lock`, or leave it out to read {file}.lock",
         lock = lock.display(),
         file = file.display(),
     );
@@ -495,41 +646,90 @@ fn a_lock_path_the_file_system_cannot_answer_for_names_no_compile() {
             format!(
                 "note: `cairn compile` refuses to write {lock}, since it cannot tell {looped} \
                  from {file}, the source ({error}); check that {looped} can be read, or give \
-                 `--lock` a `.lock` path elsewhere"
+                 `--lock` a `.lock` path elsewhere, or leave it out to read {file}.lock"
             ),
         ],
     );
 }
 
 #[test]
+fn a_lock_path_too_long_for_the_file_system_is_to_be_given_a_shorter_one() {
+    let (dir, hut) = hut_on_disk();
+    // The lock's own name fits, and its `.tmp` scratch path does not.
+    let file = dir.path().join(format!("{}.crn", "b".repeat(243)));
+    std::fs::write(&file, HUT).expect("write source");
+    let lock = default_lock_path(&file);
+    let [staged, _] = scratch_paths(&lock);
+    let error = std::fs::metadata(&staged).expect_err("the name is too long");
+    let refused = |(document, sent): (InfoDocument, Vec<String>), leave_out: &str| {
+        assert_eq!(document.verified_target.reading, LockReading::Missing);
+        let (lock, staged) = (lock.display(), staged.display());
+        assert_eq!(
+            sent,
+            [
+                format!("note: no lockfile at {lock}, so no target is verified"),
+                format!(
+                    "note: `cairn compile` refuses to write {lock}, since the file system does \
+                     not take {staged} ({error}); give `--lock` a `.lock` path it takes, such as \
+                     a shorter one{leave_out}"
+                ),
+            ],
+        );
+    };
+
+    refused(run_on_disk(&file, None), "");
+    refused(run_at(&file, &lock), "");
+    refused(
+        run_at(&hut, &lock),
+        &format!(", or leave it out to read {}.lock", hut.display()),
+    );
+}
+
+#[test]
 fn a_raw_bedrock_id_built_for_java_is_reported_with_the_java_blocks_the_state_map_writes_as_it() {
-    let source = "struct s size=3x3\n  raw_block mat=minecraft:unlit_redstone_torch at=1,0,1\n";
+    let source = "struct s size=3x3\n  \
+                  raw_block mat=minecraft:unlit_redstone_torch at=1,0,1\n  \
+                  raw_block mat=minecraft:unlit_redstone_torch[facing=north] at=0,0,1\n";
     let (result, sent) = run(source, ReportFormat::Text);
     let document = result.expect("info reports on the source");
     let java = &document.axes.edition_portability[0];
     assert_eq!(java.edition, Edition::Java);
+    let entry = |states: &str, mapped: &[&str]| UnsupportedEntry {
+        id: "minecraft:unlit_redstone_torch".to_owned(),
+        states: states.to_owned(),
+        reason: UnsupportedReason::AbsentFromEdition {
+            suggestion: None,
+            aliases: Vec::new(),
+            mapped: mapped.iter().map(|&block| block.to_owned()).collect(),
+            shared: Vec::new(),
+        },
+    };
     assert_eq!(
         java.unsupported_entries,
-        [UnsupportedEntry {
-            id: "minecraft:unlit_redstone_torch".to_owned(),
-            reason: UnsupportedReason::AbsentFromEdition {
-                suggestion: None,
-                aliases: Vec::new(),
-                mapped: vec![
-                    "minecraft:redstone_torch[lit=false]".to_owned(),
-                    "minecraft:redstone_wall_torch[lit=false]".to_owned(),
+        [
+            entry(
+                "",
+                &[
+                    "minecraft:redstone_torch[lit=false]",
+                    "minecraft:redstone_wall_torch[lit=false]",
                 ],
-                shared: Vec::new(),
-            },
-        }],
+            ),
+            entry(
+                "facing=north",
+                &["minecraft:redstone_wall_torch[facing=north,lit=false]"],
+            ),
+        ],
     );
     assert_eq!(
-        sent[..2],
+        sent[..3],
         [
-            "note: what `unsupported: 1` counts on java:",
+            "note: what `unsupported: 2` counts on java:",
             "  note: `minecraft:unlit_redstone_torch` — no supported version of this edition \
              declares that id; it spells the block `minecraft:redstone_torch[lit=false]`, \
              `minecraft:redstone_wall_torch[lit=false]`, per the Bedrock state map",
+            "  note: `minecraft:unlit_redstone_torch[facing=north]` — no \
+             supported version of this edition declares that id; it spells the block \
+             `minecraft:redstone_wall_torch[facing=north,lit=false]`, per the Bedrock state map",
         ],
     );
 }

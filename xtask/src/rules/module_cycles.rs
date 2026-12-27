@@ -19,7 +19,7 @@ pub const RULE: Rule = Rule {
 /// A module's path from its crate root, empty for the root.
 type ModPath = Vec<String>;
 
-/// A path that names another module, as written.
+/// A path as a module writes it.
 struct Reference {
     segments: Vec<String>,
     line: usize,
@@ -35,6 +35,16 @@ struct Module {
     globs: Vec<Vec<String>>,
     references: Vec<Reference>,
 }
+
+/// What a path names: a module, or an item of the module given.
+#[derive(Debug, PartialEq, Eq)]
+enum Target {
+    Module(ModPath),
+    ItemOf(ModPath),
+}
+
+/// The `use` paths being followed, each with the module that writes it.
+type Following = BTreeSet<(ModPath, Vec<String>)>;
 
 /// Where a reference is written: its file, line and path.
 type Site = (PathBuf, usize, String);
@@ -96,15 +106,12 @@ fn item_name(item: &syn::Item) -> Option<String> {
     Some(ident.to_string())
 }
 
-/// The keywords a path to a module of the same crate opens with.
-const ROOTS: [&str; 3] = ["crate", "super", "self"];
-
-/// The `crate::`, `super::` and `self::` paths an item writes, inside macro calls too.
+/// The paths of more than one segment an item writes, inside macro calls too.
 #[derive(Default)]
-struct Paths(Vec<Reference>);
-
-fn is_path_root(tree: &TokenTree) -> bool {
-    matches!(tree, TokenTree::Ident(ident) if ROOTS.iter().any(|root| ident == root))
+struct Paths {
+    references: Vec<Reference>,
+    /// The type parameters and the names of a block's own items in scope.
+    locals: Vec<String>,
 }
 
 fn is_path_separator(trees: &[TokenTree]) -> bool {
@@ -132,7 +139,30 @@ fn path_end(trees: &[TokenTree], start: usize) -> usize {
     end
 }
 
+/// Whether `trees` open with a name a macro fills in: `$name`, or `quote!`'s `#name`.
+fn is_interpolated(trees: &[TokenTree]) -> bool {
+    matches!(
+        trees,
+        [TokenTree::Punct(sigil), TokenTree::Ident(name), ..]
+            if matches!(sigil.as_char(), '$' | '#') && name != "crate"
+    )
+}
+
 impl Paths {
+    /// Adds a path, unless a local name opens it.
+    fn record(&mut self, reference: Reference) {
+        if !self.locals.contains(&reference.segments[0]) {
+            self.references.push(reference);
+        }
+    }
+
+    /// Runs `visit`, then drops the names it brought into scope.
+    fn scoped(&mut self, visit: impl FnOnce(&mut Self)) {
+        let outer = self.locals.len();
+        visit(self);
+        self.locals.truncate(outer);
+    }
+
     /// Records each path a macro's tokens write, since `syn` leaves a macro's body unparsed.
     fn visit_tokens(&mut self, tokens: TokenStream) {
         let trees: Vec<TokenTree> = tokens.into_iter().collect();
@@ -140,7 +170,17 @@ impl Paths {
         while index < trees.len() {
             if let TokenTree::Group(group) = &trees[index] {
                 self.visit_tokens(group.stream());
-            } else if is_path_root(&trees[index]) {
+            } else if is_path_separator(&trees[index..]) {
+                // What follows a leading `::` is another crate's, and `<T>::` a type's.
+                index = match trees.get(index + 2) {
+                    Some(TokenTree::Ident(_)) => path_end(&trees, index + 2),
+                    _ => index + 2,
+                };
+                continue;
+            } else if is_interpolated(&trees[index..]) {
+                index += 2;
+                continue;
+            } else if matches!(trees[index], TokenTree::Ident(_)) {
                 let end = path_end(&trees, index);
                 let path: TokenStream = trees[index..end].iter().cloned().collect();
                 if end > index + 1
@@ -148,7 +188,9 @@ impl Paths {
                 {
                     let mut module = Module::default();
                     module.add_use(&tree, &mut Vec::new());
-                    self.0.extend(module.references);
+                    for reference in module.references {
+                        self.record(reference);
+                    }
                     index = end;
                     continue;
                 }
@@ -160,14 +202,8 @@ impl Paths {
 
 impl<'ast> Visit<'ast> for Paths {
     fn visit_path(&mut self, path: &'ast syn::Path) {
-        if path.leading_colon.is_none()
-            && path.segments.len() > 1
-            && path
-                .segments
-                .first()
-                .is_some_and(|first| ROOTS.iter().any(|root| first.ident == root))
-        {
-            self.0.push(Reference {
+        if path.leading_colon.is_none() && path.segments.len() > 1 {
+            self.record(Reference {
                 segments: path.segments.iter().map(|s| s.ident.to_string()).collect(),
                 line: path
                     .segments
@@ -181,7 +217,39 @@ impl<'ast> Visit<'ast> for Paths {
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
         let mut module = Module::default();
         module.add_use(&item.tree, &mut Vec::new());
-        self.0.extend(module.references);
+        self.references.extend(module.references);
+    }
+
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        self.scoped(|paths| syn::visit::visit_item(paths, item));
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        self.scoped(|paths| syn::visit::visit_impl_item(paths, item));
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        self.scoped(|paths| syn::visit::visit_trait_item(paths, item));
+    }
+
+    fn visit_type_param(&mut self, param: &'ast syn::TypeParam) {
+        self.locals.push(param.ident.to_string());
+        syn::visit::visit_type_param(self, param);
+    }
+
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.scoped(|paths| {
+            for stmt in &block.stmts {
+                if let syn::Stmt::Item(syn::Item::Use(item)) = stmt {
+                    let mut module = Module::default();
+                    module.add_use(&item.tree, &mut Vec::new());
+                    paths.locals.extend(module.imports.into_keys());
+                } else if let syn::Stmt::Item(item) = stmt {
+                    paths.locals.extend(item_name(item));
+                }
+            }
+            syn::visit::visit_block(paths, block);
+        });
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -314,64 +382,89 @@ impl Crate {
                     module.items.extend(item_name(other));
                     let mut paths = Paths::default();
                     paths.visit_item(other);
-                    module.references.extend(paths.0);
+                    module.references.extend(paths.references);
                 }
             }
         }
         self.modules.insert(at.path.clone(), module);
     }
 
-    /// The module `segments`, written in `from`, names or names an item of.
-    fn resolve(&self, from: &[String], segments: &[String], depth: usize) -> Option<ModPath> {
-        if depth > 16 {
-            return None;
-        }
-        let (first, rest) = segments.split_first()?;
+    /// What `path`, written in `from`, names.
+    fn resolve(
+        &self,
+        from: &[String],
+        path: &[String],
+        following: &mut Following,
+    ) -> Option<Target> {
         let mut at = from.to_vec();
-        let rest = match first.as_str() {
-            "crate" => {
-                at.clear();
-                rest
-            }
-            "self" => rest,
-            "super" => {
-                at.pop()?;
-                let supers = rest.iter().take_while(|s| *s == "super").count();
-                for _ in 0..supers {
+        let mut rest = path;
+        while let Some((first, tail)) = rest.split_first() {
+            match first.as_str() {
+                "crate" => at.clear(),
+                "self" => {}
+                "super" => {
                     at.pop()?;
                 }
-                &rest[supers..]
+                _ => break,
             }
-            _ => {
-                let module = self.modules.get(&at)?;
-                if !module.children.contains(first)
-                    && !module.items.contains(first)
-                    && !module.imports.contains_key(first)
-                {
-                    return None;
-                }
-                segments
-            }
-        };
-        for (index, segment) in rest.iter().enumerate() {
-            let module = self.modules.get(&at)?;
-            if module.children.contains(segment) {
-                at.push(segment.clone());
-            } else if module.items.contains(segment) {
-                return Some(at);
-            } else if let Some(target) = module.imports.get(segment) {
-                let mut path = target.clone();
-                path.extend_from_slice(&rest[index + 1..]);
-                return self.resolve(&at, &path, depth + 1);
-            } else {
-                return module.globs.iter().find_map(|glob| {
-                    let mut path = glob.clone();
-                    path.extend_from_slice(&rest[index..]);
-                    self.resolve(&at, &path, depth + 1)
-                });
+            rest = tail;
+        }
+        for name in rest {
+            match self.lookup(&at, name, following)? {
+                Target::Module(next) => at = next,
+                item @ Target::ItemOf(_) => return Some(item),
             }
         }
-        Some(at)
+        Some(Target::Module(at))
+    }
+
+    /// What the path of a `use` in `from` names, or nothing while that path is being followed.
+    fn follow(
+        &self,
+        from: &[String],
+        path: &[String],
+        following: &mut Following,
+    ) -> Option<Target> {
+        let step = (from.to_vec(), path.to_vec());
+        if !following.insert(step.clone()) {
+            return None;
+        }
+        let target = self.resolve(from, path, following);
+        following.remove(&step);
+        target
+    }
+
+    /// What `name` names in the module at `from`, by its own items and imports or through a glob.
+    fn lookup(&self, from: &[String], name: &str, following: &mut Following) -> Option<Target> {
+        let mut seen = BTreeSet::from([from.to_vec()]);
+        let mut queue = VecDeque::from([from.to_vec()]);
+        while let Some(mut at) = queue.pop_front() {
+            let Some(module) = self.modules.get(&at) else {
+                continue;
+            };
+            if module.children.contains(name) {
+                at.push(name.to_owned());
+                return Some(Target::Module(at));
+            }
+            if module.items.contains(name) {
+                return Some(Target::ItemOf(at));
+            }
+            if let Some(path) = module.imports.get(name) {
+                let target = self.follow(&at, path, following);
+                if target.is_some() {
+                    return target;
+                }
+                continue;
+            }
+            for glob in &module.globs {
+                if let Some(Target::Module(next)) = self.follow(&at, glob, following)
+                    && seen.insert(next.clone())
+                {
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
     }
 
     /// For each parent, each import from the subtree of one child into another's, with where the
@@ -380,7 +473,8 @@ impl Crate {
         let mut edges: BTreeMap<ModPath, BTreeMap<(String, String), Site>> = BTreeMap::new();
         for (from, module) in &self.modules {
             for reference in &module.references {
-                let Some(to) = self.resolve(from, &reference.segments, 0) else {
+                let target = self.resolve(from, &reference.segments, &mut Following::new());
+                let Some(Target::Module(to) | Target::ItemOf(to)) = target else {
                     continue;
                 };
                 let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();

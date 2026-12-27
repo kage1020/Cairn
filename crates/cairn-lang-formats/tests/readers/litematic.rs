@@ -7,7 +7,7 @@ use cairn_lang_core::block_array::{
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::litematic::{
     LitematicMetadata, LitematicReadError, LitematicReadRegion, LitematicSchematic,
-    litematic_files, prepare_litematic, read_litematic,
+    MAX_LITEMATIC_VOLUME, litematic_files, prepare_litematic, read_litematic,
 };
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
@@ -616,6 +616,49 @@ fn a_region_past_the_block_array_budget_is_refused_before_its_states_are_decoded
     );
 }
 
+/// The gzip of a root whose `Regions` holds a region of air of each of `sizes`, named `r0` on.
+fn regions_of_air(sizes: &[[i32; 3]]) -> Vec<u8> {
+    let mut regions = Compound::new();
+    for (index, size) in sizes.iter().enumerate() {
+        let voxels: usize = size
+            .iter()
+            .map(|&axis| axis.unsigned_abs() as usize)
+            .product();
+        let states = vec![0; (voxels * 2).div_ceil(64)];
+        regions.insert(
+            format!("r{index}"),
+            Tag::Compound(region([0; 3], *size, states)),
+        );
+    }
+    gzip(&root_bytes(vec![
+        ("Version", Tag::Int(7)),
+        ("MinecraftDataVersion", Tag::Int(4189)),
+        ("Metadata", Tag::Compound(Compound::new())),
+        ("Regions", Tag::Compound(regions)),
+    ]))
+}
+
+#[test]
+fn a_region_that_takes_the_files_voxels_past_the_limit_is_refused_by_its_path() {
+    // Four full regions are the limit, so the refusal of the fifth is also their acceptance.
+    let full = [[256; 3]; 4];
+    assert_eq!(full.len() * MAX_STRUCTURE_VOLUME, MAX_LITEMATIC_VOLUME);
+    let err = read_error(&regions_of_air(&[&full[..], &[[1; 3], [2; 3]]].concat()));
+    assert!(
+        matches!(
+            &err,
+            LitematicReadError::RegionsTooLarge { path, limit: MAX_LITEMATIC_VOLUME }
+                if path == "Regions.r4"
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "`Regions.r4` takes the voxels of the file's regions past 67108864, the most this reader \
+         holds of one file; save some of its regions as a file of their own"
+    );
+}
+
 /// A region whose palette is air and then `len - 1` other blocks, every voxel air.
 fn region_with_palette(len: usize) -> Compound {
     let mut palette = vec![named("minecraft:air")];
@@ -933,4 +976,29 @@ fn input_past_the_root_is_refused_in_the_stream_and_after_the_gzip_member() {
     let mut garbage = gzip(&root);
     garbage.extend(b"not a gzip member");
     assert_eq!(gzip_error(&garbage), std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn a_region_name_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let refused = |stored: Compound| {
+        let mut regions = Compound::new();
+        regions.insert("a\nb\u{1b}[31m", Tag::Compound(stored));
+        read_error(&gzip(&root_bytes(vec![
+            ("Version", Tag::Int(7)),
+            ("MinecraftDataVersion", Tag::Int(4189)),
+            ("Metadata", Tag::Compound(Compound::new())),
+            ("Regions", Tag::Compound(regions)),
+        ])))
+        .to_string()
+    };
+    assert_eq!(
+        [
+            refused(Compound::new()),
+            refused(region([0; 3], [257, 256, 256], vec![])),
+        ],
+        [
+            r"`Regions.a\nb\u{1b}[31m.Position` is missing or is not a compound of x, y and z ints",
+            r"region `a\nb\u{1b}[31m` holds 16842752 voxels, past the 16777216 a block array may hold",
+        ]
+    );
 }

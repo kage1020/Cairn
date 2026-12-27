@@ -10,12 +10,13 @@ use crate::registry::{BedrockForm, NoCanonicalSpelling, StateRefusal, StateValue
 /// `derives_connections` holds.
 fn said_of(why: NoCanonicalSpelling, derives_connections: bool) -> String {
     let unspelled = Unspelled {
+        id: "minecraft:post".to_owned(),
         block: "minecraft:post[kind=1]".to_owned(),
         why: Unwritten::NoSpelling(why),
         cells: 2,
         derives_connections,
     };
-    unspelled_loss(&unspelled, "1.0")
+    unspelled_loss(&[&unspelled], "1.0")
 }
 
 fn said(why: NoCanonicalSpelling) -> String {

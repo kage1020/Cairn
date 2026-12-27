@@ -429,7 +429,7 @@ fn a_ripple_and_a_constraint_check_name_cells_as_an_at_writes_them_whatever_the_
                  `minecraft:chest[facing=south,type=single]`",
                 vec![
                     "it hangs only on a whole face: a full block's side, or the face of a slab or \
-                     stair that covers its cell; a glass pane, fence, wall or air gives none",
+                     stair that covers its cell; a glass pane, fence, wall, leaves or air gives none",
                     "put a full block where it hangs, or move the member so it hangs on one",
                 ],
             ),

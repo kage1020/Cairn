@@ -6,12 +6,13 @@ use std::collections::HashMap;
 
 use crate::block_array::joins::{Face, JoinKind, Joins};
 use crate::block_array::material::TargetRegistry;
+use crate::block_array::wire::{Wire, spread_wires, wire_toward};
 use crate::block_array::{BlockState, Dims, PaletteIndex};
 
 use super::canvas::{Canvas, LazySlot, ScopePalette};
 use super::cell_box::Cell;
+use super::defaults::{with_defaults, write_defaults};
 use super::phase::Phase;
-use super::waterlogged::{dried, keep_dry};
 
 /// How high a wall's side stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,33 +41,6 @@ impl Height {
     }
 }
 
-/// How a redstone dust's side joins the block toward it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Wire {
-    None,
-    Side,
-    Up,
-}
-
-impl Wire {
-    fn from_value(value: &str) -> Option<Self> {
-        Some(match value {
-            "none" => Self::None,
-            "side" => Self::Side,
-            "up" => Self::Up,
-            _ => return None,
-        })
-    }
-
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Side => "side",
-            Self::Up => "up",
-        }
-    }
-}
-
 /// A chest's `type`: single, or the half of a pair it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ChestType {
@@ -76,6 +50,24 @@ enum ChestType {
 }
 
 impl ChestType {
+    fn from_value(value: &str) -> Option<Self> {
+        Some(match value {
+            "single" => Self::Single,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => return None,
+        })
+    }
+
+    /// The side a chest facing `facing` meets its partner on, or `None` for a single one.
+    const fn partner_side(self, facing: Face) -> Option<Face> {
+        match self {
+            Self::Single => None,
+            Self::Left => facing.clockwise(),
+            Self::Right => facing.counter_clockwise(),
+        }
+    }
+
     const fn as_str(self) -> &'static str {
         match self {
             Self::Single => "single",
@@ -95,8 +87,8 @@ enum Settled {
     Wall([Height; 4], bool),
     /// Whether a fence gate meets a wall on either side across the way it faces.
     InWall(bool),
-    /// A chest's `type`, or `None` for one whose state or member keeps its own.
-    Pair(Option<ChestType>),
+    /// A chest's `type`.
+    Pair(ChestType),
     /// A dust's sides per [`Face::SIDES`].
     Wires([Wire; 4]),
 }
@@ -122,9 +114,9 @@ struct Derived {
 }
 
 /// Set the connection states each pane, fence, wall, fence gate, chest and dust on `canvas` leaves
-/// out, then [`keep_dry`] every block, and answer per palette slot the keys the rules set at every
-/// cell that holds it, a member `keeps_state` marks keeping its blocks' states
-/// (`spec/materials-themes` "Raw blocks").
+/// out, then [`write_defaults`], and answer per palette slot the keys the rules set at every cell
+/// that holds it, a member `keeps_state` marks keeping its blocks' states (`spec/materials-themes`
+/// "Raw blocks").
 pub(super) fn derive_connections(
     canvas: &mut Canvas,
     palette: &mut ScopePalette,
@@ -132,13 +124,13 @@ pub(super) fn derive_connections(
     keeps_state: &[bool],
 ) -> Vec<Vec<String>> {
     let painted = repaint_connections(canvas, palette, registry, keeps_state);
-    keep_dry(registry, palette, canvas);
+    write_defaults(registry, palette, canvas);
     keys_by_slot(canvas, painted)
 }
 
 /// Set the connection states each pane, fence, wall, fence gate, chest and dust on `canvas` leaves
-/// out, repainting it under its member and [`dried`] unless that member is raw, and answer what
-/// each slot was painted onto.
+/// out, repainting it under its member and [`with_defaults`] unless that member is raw, and answer
+/// what each slot was painted onto.
 fn repaint_connections(
     canvas: &mut Canvas,
     palette: &mut ScopePalette,
@@ -169,6 +161,7 @@ fn repaint_connections(
         let grid = Grid {
             canvas,
             palette,
+            registry,
             joins: &joins,
             keeps_state,
         };
@@ -213,6 +206,7 @@ fn keys_by_slot(canvas: &Canvas, painted: HashMap<PaletteIndex, Derived>) -> Vec
 struct Grid<'a> {
     canvas: &'a Canvas,
     palette: &'a ScopePalette,
+    registry: &'a dyn TargetRegistry,
     joins: &'a [Joins],
     /// Per member of the flattened paint list, whether the blocks it placed keep their state.
     keeps_state: &'a [bool],
@@ -255,16 +249,17 @@ impl Grid<'_> {
             .map_or_else(Joins::default, |slot| self.joins[usize::from(slot.0)])
     }
 
-    /// Whether `cell` holds no block: air of any kind, or a cell outside the body.
-    fn holds_nothing(&self, cell: Option<Cell>) -> bool {
-        cell.and_then(|cell| self.canvas.slot_at(cell))
-            .is_none_or(|slot| self.palette.state(usize::from(slot.0)).is_air())
+    /// The block at `cell`; `None` for air of any kind or a cell outside the body.
+    fn block_at(&self, cell: Cell) -> Option<&BlockState> {
+        let slot = self.canvas.slot_at(cell)?;
+        Some(self.palette.state(usize::from(slot.0))).filter(|state| !state.is_air())
     }
 
-    /// Whether `cell` holds redstone dust.
-    fn holds_dust(&self, cell: Option<Cell>) -> bool {
-        cell.and_then(|cell| self.canvas.slot_at(cell))
-            .is_some_and(|slot| self.joins[usize::from(slot.0)].kind == Some(JoinKind::Dust))
+    /// What the block at `cell` is to the rules; nothing outside the body.
+    fn joins_at(&self, cell: Cell) -> Joins {
+        self.canvas
+            .slot_at(cell)
+            .map_or_else(Joins::default, |slot| self.joins[usize::from(slot.0)])
     }
 
     /// Whether the member that placed the block at `cell` keeps its state.
@@ -292,7 +287,7 @@ impl Grid<'_> {
     }
 
     /// What the rules settle of the block at `cell`, with `above` what they settled of the block
-    /// over it; a chest is left unpaired for [`Self::pair_chests`].
+    /// over it; a chest that writes no `type` is single until [`Self::pair_chests`].
     fn settle(&self, cell: Cell, above: Option<Settled>) -> Option<Settled> {
         let (state, kind) = self.joiner(cell)?;
         let keeps_state = self.keeps_state(cell);
@@ -310,7 +305,13 @@ impl Grid<'_> {
                 Settled::Wall(heights, up)
             }
             JoinKind::FenceGate { facing, .. } => Settled::InWall(self.in_wall(cell, facing)),
-            JoinKind::Chest { .. } => Settled::Pair(None),
+            JoinKind::Chest { .. } => Settled::Pair(
+                state
+                    .properties
+                    .get("type")
+                    .and_then(|value| ChestType::from_value(value))
+                    .unwrap_or(ChestType::Single),
+            ),
             JoinKind::Dust => Settled::Wires(self.wires(cell, state)),
         })
     }
@@ -349,50 +350,26 @@ impl Grid<'_> {
     /// A dust's sides: each its line does not write joins what the game joins dust to, and a dust
     /// joined on neither side of one axis then joins both sides of the other.
     fn wires(&self, cell: Cell, state: &BlockState) -> [Wire; 4] {
-        let open_above = self.holds_nothing(stepped(cell, Face::Up));
-        let mut wires = Face::SIDES.map(|side| {
+        let at = |(dx, dy, dz): (i32, i32, i32)| {
+            Some((
+                cell.0.checked_add_signed(dx)?,
+                cell.1.checked_add_signed(dy)?,
+                cell.2.checked_add_signed(dz)?,
+            ))
+        };
+        let near = |step| at(step).map_or_else(Joins::default, |cell| self.joins_at(cell));
+        let cuts = |step| {
+            at(step)
+                .and_then(|cell| self.block_at(cell))
+                .is_some_and(|state| self.registry.conducts(state) != Some(false))
+        };
+        spread_wires(Face::SIDES.map(|side| {
             state
                 .properties
                 .get(side.as_str())
                 .and_then(|value| Wire::from_value(value))
-                .unwrap_or_else(|| self.wire_toward(cell, side, open_above))
-        });
-        let [north, east, south, west] = wires.map(|wire| wire != Wire::None);
-        let (across, along) = (!north && !south, !east && !west);
-        for (i, wire) in wires.iter_mut().enumerate() {
-            let east_west = i % 2 == 1;
-            if *wire == Wire::None && (if east_west { across } else { along }) {
-                *wire = Wire::Side;
-            }
-        }
-        wires
-    }
-
-    /// How dust at `cell` joins the block toward `side`, read as `RedStoneWireBlock` does, with a
-    /// block in the way of a diagonal taken to cut it.
-    fn wire_toward(&self, cell: Cell, side: Face, open_above: bool) -> Wire {
-        let Some(next) = stepped(cell, side) else {
-            return Wire::None;
-        };
-        let beside = self.joins_beside(cell, side);
-        if open_above
-            && beside.sturdy.contains(Face::Up)
-            && self.holds_dust(stepped(next, Face::Up))
-        {
-            return if beside.sturdy.contains(side.opposite()) {
-                Wire::Up
-            } else {
-                Wire::Side
-            };
-        }
-        let joins_it = beside.kind == Some(JoinKind::Dust) || beside.dust.contains(side.opposite());
-        if joins_it
-            || (self.holds_nothing(Some(next)) && self.holds_dust(stepped(next, Face::Down)))
-        {
-            Wire::Side
-        } else {
-            Wire::None
-        }
+                .unwrap_or_else(|| wire_toward(near, cuts, side))
+        }))
     }
 
     /// Whether the block above `cell`, settled as `above`, covers the part of the wall there that
@@ -406,13 +383,14 @@ impl Grid<'_> {
             };
         };
         match (kind, under) {
+            (JoinKind::FenceGate { open: true, .. } | JoinKind::Dust, _) => false,
             (
-                JoinKind::FenceGate { open: true, .. } | JoinKind::Chest { .. } | JoinKind::Dust,
-                _,
-            ) => false,
-            (JoinKind::FenceGate { .. } | JoinKind::Pane | JoinKind::Fence { .. }, Under::Post) => {
-                true
-            }
+                JoinKind::FenceGate { .. }
+                | JoinKind::Pane
+                | JoinKind::Fence { .. }
+                | JoinKind::Chest { .. },
+                Under::Post,
+            ) => true,
             (JoinKind::Wall, Under::Post) => matches!(
                 above,
                 Some(Settled::Wall(heights, up)) if up || heights.iter().any(|&h| h != Height::None)
@@ -420,6 +398,10 @@ impl Grid<'_> {
             (JoinKind::FenceGate { facing, .. }, Under::Side(side)) => {
                 across(facing, Face::SIDES[side])
             }
+            (JoinKind::Chest { facing }, Under::Side(side)) => matches!(
+                above,
+                Some(Settled::Pair(pair)) if pair.partner_side(facing) == Some(Face::SIDES[side])
+            ),
             (JoinKind::Pane | JoinKind::Fence { .. } | JoinKind::Wall, Under::Side(side)) => {
                 above.is_some_and(|above| above.joins(side))
             }
@@ -527,7 +509,7 @@ impl Grid<'_> {
                     (true, None) => ChestType::Single,
                     (false, _) => ChestType::Right,
                 };
-                here[layer_index(dims, cell)] = Some(Settled::Pair(Some(pair)));
+                here[layer_index(dims, cell)] = Some(Settled::Pair(pair));
                 let Some(next) = next else {
                     break;
                 };
@@ -564,10 +546,11 @@ enum Under {
 struct Derivation {
     /// The connection keys it sets that the block's state leaves out.
     keys: Vec<String>,
-    /// The state as derived, which a cell keeps where it is not dried.
+    /// The state as derived, which a raw member's cell keeps.
     kept: LazySlot,
-    /// The state as [`dried`] dries it for any other member, or `None` where it stays as it is.
-    dry: Option<LazySlot>,
+    /// The state as [`with_defaults`] writes it for any other member, or `None` where that is
+    /// `kept`.
+    written: Option<LazySlot>,
 }
 
 /// The repainting of settled layers, each state derived once per slot and [`Settled`].
@@ -615,10 +598,10 @@ impl Repaint<'_> {
             let Some(derivation) = derivation else {
                 continue;
             };
-            // A raw member's block is never dried: it keeps the game's `waterlogged` default.
-            let lazy = match (canvas.phase_of(owner), &mut derivation.dry) {
+            // A raw member's block keeps the game's defaults.
+            let lazy = match (canvas.phase_of(owner), &mut derivation.written) {
                 (Some(Phase::Raw), _) | (_, None) => &mut derivation.kept,
-                (_, Some(dry)) => dry,
+                (_, Some(written)) => written,
             };
             let repainted = lazy.intern(palette);
             canvas.for_member(owner).paint(cell, || repainted);
@@ -665,7 +648,7 @@ fn derivation(
     }
     Some(Derivation {
         keys,
-        dry: dried(registry, &derived).map(LazySlot::new),
+        written: with_defaults(registry, &derived).map(LazySlot::new),
         kept: LazySlot::new(derived),
     })
 }
@@ -692,11 +675,7 @@ fn derived_state(state: &BlockState, settled: Settled) -> BlockState {
             set("up", flag(up));
         }
         Settled::InWall(in_wall) => set("in_wall", flag(in_wall)),
-        Settled::Pair(pair) => {
-            if let Some(pair) = pair {
-                set("type", pair.as_str());
-            }
-        }
+        Settled::Pair(pair) => set("type", pair.as_str()),
         Settled::Wires(wires) => {
             for (side, wire) in Face::SIDES.iter().zip(wires) {
                 set(side.as_str(), wire.as_str());

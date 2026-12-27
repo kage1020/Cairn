@@ -77,6 +77,7 @@ cargo eval compare baseline.json proposal.json
 | `website` | Astro + Starlight docs site: spec, tutorial and guides in English and 日本語, the developer guide in English, and the playground. Also the `cairn-lang-docs` crate, which embeds the site's Markdown pages for `cairn docs` |
 | `examples` | `.crn` sources (lockfiles are generated output and stay untracked) |
 | `eval` | The evaluation harness, run as `cargo eval`: the prompt set, the model backends and the metrics of the spec's Evaluation Framework |
+| `xtask` | The rules `cargo xtask lint` runs, which hold files such as README tables, spec citations and manifests to the code |
 
 The [Developer Guide](https://cairn.kage1020.com/development/) covers the dependency rules between crates in more detail.
 

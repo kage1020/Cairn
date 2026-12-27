@@ -15,7 +15,7 @@ Per [redstone](https://cairn.kage1020.com/spec/redstone/), the logical redstone 
 | Logic synthesis | `synthesize(&IntentModule)` | An edition-neutral Logic IR DAG from sensor bindings, actuator arguments, and `logic sig.X = <expr>` lines |
 | Netlist | `compile_netlist(&ScopedLogicIr)` | Logical Cells and nets, still edition-neutral and delay-free |
 | Edition selection | `compile_edition_netlist(&ScopedNetlistIr, Edition)` | The target-edition realisation of each cell, such as Java `ComparatorAND` and Bedrock `TorchAND` |
-| Portability | `verify_portable(&IntentModule, &BlockArrayIr, Edition)` | `E_NO_PORTABLE_IMPL` for the components of the built struct that read one another through a block update |
+| Portability | `verify_portable(&ScopedEditionNetlistIr, &IntentModule, &BlockArrayIr, Option<&dyn TargetRegistry>)` | `E_NO_PORTABLE_IMPL` for the components of the built struct that read one another through a block update |
 | Placement | `compile_placement(&ScopedEditionNetlistIr, &IntentModule, &BlockArrayIr)` | Each sensor's pad and each actuator's riser under it, then each cell's tile at the free spot nearest the tiles its nets join |
 | Routing | `compile_routing(&ScopedCircuitLayout)` | Each net's dust from its driver to every input it feeds, up and down staircases, apart from every other net's |
 | Delay insertion | `compile_delay(&ScopedCircuitLayout)` | A buffer repeater in a net's dust wherever an input would read its signal weaker than it needs |

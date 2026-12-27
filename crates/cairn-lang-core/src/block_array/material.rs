@@ -3,6 +3,8 @@
 
 use std::num::NonZeroU32;
 
+use indexmap::IndexMap;
+
 use crate::Edition;
 use crate::ast::{Value, ValueKind};
 use crate::error::Span;
@@ -11,9 +13,10 @@ use crate::resolve::{Resolution, TokenKind, classify_token};
 use crate::state_literal::split_folded;
 use crate::suggest::{TokenVocabulary, nearest_match, nearest_namespaced_id};
 
-use super::BlockState;
 use super::constraint::{Constraint, Contents, EntityBox};
 use super::joins::{Face, Joins};
+use super::stamped::StampedFile;
+use super::{BlockEntityData, BlockState, Entity, Trade};
 
 /// A block state the pinned target's state map has no form for, as
 /// [`TargetRegistry::unmapped_state`] reports it.
@@ -25,6 +28,30 @@ pub struct UnmappedState {
     pub reason: String,
     /// The edition's other targetable versions whose state maps have a form for it, oldest first.
     pub mapped_at: Vec<String>,
+}
+
+/// What a member keeps strings in, for [`TargetRegistry::overlong_strings`] to measure.
+#[derive(Debug, Clone, Copy)]
+pub enum Kept<'a> {
+    /// The block entity beside its block.
+    BlockEntity(&'a BlockEntityData),
+    /// An entity, apart from the trades a villager offers.
+    Entity(&'a Entity),
+    /// A trade a villager offers.
+    Trade(&'a Trade),
+}
+
+/// A string longer than a target's NBT holds, as [`TargetRegistry::overlong_strings`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlongString {
+    /// The string, before the target quotes it.
+    pub text: String,
+    /// The bytes it takes as the target saves it.
+    pub bytes: usize,
+    /// The encoding of those bytes, `"Modified UTF-8"` or `"UTF-8"`.
+    pub encoding: &'static str,
+    /// Whether the target saves it as a JSON string, whose quotes and escapes `bytes` counts.
+    pub as_json: bool,
 }
 
 /// What the registry pack tells lowering, for one compile.
@@ -44,6 +71,13 @@ pub trait TargetRegistry {
     fn aliases_for(&self, id: &str) -> Vec<String> {
         let _ = id;
         Vec::new()
+    }
+
+    /// The ids the pinned target declares for the blocks `id` named in releases older than any
+    /// target, in registry order; `None` when `id` is no such retired spelling.
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let _ = id;
+        None
     }
 
     /// For `state`, whose id the pinned target does not declare, each block the Bedrock state map
@@ -82,13 +116,25 @@ pub trait TargetRegistry {
         None
     }
 
-    /// The state the palette holds for `state`, the block a token names, when the pinned target
-    /// does not declare its id but writes the block under another spelling (`spec/materials-themes`
+    /// The state the palette holds for `state`, the block a token names, when the target does not
+    /// declare its id for that block but writes it under another spelling (`spec/materials-themes`
     /// "Mappings across version and edition"): `state` itself where its state map writes the block
-    /// apart; `None` otherwise, and with no version pinned.
+    /// apart; `None` otherwise, and unpinned unless every version writes it under that one spelling.
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
         let _ = state;
         None
+    }
+
+    /// The block a raw member names to place `state`, the block a token names, by the id every
+    /// target writes it under; `None` when no one id does.
+    fn raw_form(&self, state: &BlockState) -> Option<BlockState> {
+        let meant = self.meant(state).unwrap_or_else(|| state.clone());
+        let written = self.respelled(&meant).unwrap_or(meant);
+        let declared = match self.block_ids() {
+            Some(ids) => ids.contains(&written.id),
+            None => self.may_declare(&written.id),
+        };
+        declared.then_some(written)
     }
 
     /// Why the pinned target's state map has no form for `state`, or `None` when it has one, the
@@ -96,6 +142,12 @@ pub trait TargetRegistry {
     /// (`spec/versioning-editions` "Java / Bedrock portability").
     fn unmapped_state(&self, state: &BlockState) -> Option<UnmappedState> {
         let _ = state;
+        None
+    }
+
+    /// The structure file whose stamp pins the target, which a fix naming another target saves
+    /// again; `None` when `--target` pins it.
+    fn stamped_file(&self) -> Option<&StampedFile> {
         None
     }
 
@@ -161,6 +213,14 @@ pub trait TargetRegistry {
         None
     }
 
+    /// Each property `state` leaves out, other than `waterlogged`, whose default differs between the
+    /// edition's targets, with the value lowering writes so that every target builds one block
+    /// (`spec/blockstate` "Defaults that move between targets").
+    fn moved_defaults(&self, state: &BlockState) -> Vec<(String, String)> {
+        let _ = state;
+        Vec::new()
+    }
+
     /// What `state` needs of the cells beside it for the game to keep it at the pinned target
     /// (`spec/lint` "Constraint checks"), or `None` when it needs nothing or the registry cannot
     /// say.
@@ -205,6 +265,14 @@ pub trait TargetRegistry {
         None
     }
 
+    /// The first string of `kept` that is longer than an NBT string holds, as each edition this
+    /// registry stands for saves it (`spec/entities` "Two tiers"); empty when some target holds
+    /// them all or the registry measures none.
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        let _ = kept;
+        Vec::new()
+    }
+
     /// What a cell holding `state` holds at the pinned target, or `None` when the registry cannot
     /// say.
     fn contents(&self, state: &BlockState) -> Option<Contents> {
@@ -244,6 +312,13 @@ pub trait TargetRegistry {
     /// The other edition's entity `id` names, when the target's edition has none; `None` when it
     /// has one or the registry cannot say.
     fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
+        let _ = id;
+        None
+    }
+
+    /// Why the target's edition can have no entity, item or enchantment of `id`, going by the
+    /// characters it is written with (`spec/entities` "Two tiers"); `None` when it can.
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
         let _ = id;
         None
     }
@@ -291,6 +366,18 @@ pub struct AbsentEntity {
     pub reason: String,
 }
 
+/// An id no entity, item or enchantment of one edition is written with, as
+/// [`TargetRegistry::inadmissible_id`] answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InadmissibleId {
+    /// The target that can have none, as a diagnostic names it, such as `"java 26.3"`.
+    pub registry: String,
+    /// The edition that can.
+    pub admitted_by: Edition,
+    /// The rule of the target's edition the id breaks, as the registry words it.
+    pub reason: String,
+}
+
 /// What the versions of an edition make of a block id, as a lowering with no target weighs it,
 /// in ascending order of standing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -310,11 +397,30 @@ pub trait EditionTables: TokenVocabulary {
     /// What the versions of `edition` make of block `id`.
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding;
 
+    /// What `edition`'s versions together answer [`TargetRegistry::raw_form`] for `state`.
+    fn raw_form(&self, edition: Edition, state: &BlockState) -> Option<BlockState> {
+        (self.id_standing(edition, &state.id) == IdStanding::Declared).then(|| state.clone())
+    }
+
     /// What `edition`'s painting table, read across its versions, says of `variant`.
     fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup;
 
     /// The other edition's entity `id` names, when no version of `edition` has one.
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity>;
+
+    /// Why `edition` can have no entity, item or enchantment of `id`, going by the characters it is
+    /// written with; `None` when it can.
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
+        let _ = (edition, id);
+        None
+    }
+
+    /// The first string of `kept` that is longer than an NBT string holds, as the version of
+    /// `edition` that saves it shortest does; `None` when some version holds them all.
+    fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
+        let _ = (edition, kept);
+        None
+    }
 }
 
 /// The registry of a lowering with no target. It lifts every abstract token, block id no version
@@ -360,6 +466,14 @@ impl TargetRegistry for NoTarget<'_> {
         id.starts_with(STAND_IN_MARK) || self.standing(id) > IdStanding::Unknown
     }
 
+    fn raw_form(&self, state: &BlockState) -> Option<BlockState> {
+        let mut forms = (self.editions.iter()).map(|edition| self.tables.raw_form(*edition, state));
+        let first = forms.next()??;
+        forms
+            .all(|form| form.as_ref() == Some(&first))
+            .then_some(first)
+    }
+
     fn state_domain(&self, _state: &BlockState) -> StateDomain {
         StateDomain::Unpinned
     }
@@ -376,6 +490,23 @@ impl TargetRegistry for NoTarget<'_> {
         self.editions
             .first()
             .and_then(|edition| self.tables.absent_entity(*edition, id))
+    }
+
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let refused: Option<Vec<InadmissibleId>> = self
+            .editions
+            .iter()
+            .map(|edition| self.tables.inadmissible_id(*edition, id))
+            .collect();
+        refused?.into_iter().next()
+    }
+
+    fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
+        self.editions
+            .iter()
+            .map(|edition| self.tables.overlong_string(*edition, kept))
+            .collect::<Option<_>>()
+            .unwrap_or_default()
     }
 }
 
@@ -445,7 +576,8 @@ pub enum DomainFault {
     },
     /// The block has the property, but it takes no such value.
     ValueOutside {
-        /// The values it takes, in its table's order.
+        /// The values it takes, on Bedrock in the order Java's table lists them and on Java in its
+        /// own table's.
         values: Vec<String>,
     },
 }
@@ -571,12 +703,18 @@ pub struct UnknownId {
     pub origin: IdOrigin,
     /// Closest id the target does declare, within `nearest_match`'s edit cap; `None` when another
     /// version of the edition writes the id, the id is a block only the other edition has,
-    /// [`Self::mapped`] or [`Self::shared`] names a block, or [`Self::token_writes`] is set.
+    /// [`Self::mapped`] or [`Self::shared`] names a block, or [`Self::token_writes`] or
+    /// [`Self::retired`] is set.
     pub suggestion: Option<String>,
-    /// The ids this target declares for the same block, from the registry's alias table, less
-    /// any [`Self::shared`] names, which stand for other blocks too; empty when
-    /// [`Self::token_writes`] is set.
+    /// The ids this target declares for the same block, from the registry's alias table, or for
+    /// the blocks a [`Self::retired`] id named, less any [`Self::shared`] names, which stand for
+    /// other blocks too; empty when [`Self::token_writes`] is set.
     pub aliases: Vec<String>,
+    /// Whether only releases older than any target used the id, as they did `minecraft:grass`.
+    pub retired: bool,
+    /// Each block of [`Self::aliases`] and [`Self::suggestion`] that does not take every pair of
+    /// the literal the author wrote after the id, holding only the pairs it does not take.
+    pub refused: Vec<BlockState>,
     /// The blocks the Bedrock state map pairs with the id, spelled for this target; empty when
     /// `absent` is set.
     pub mapped: Vec<BlockState>,
@@ -669,18 +807,19 @@ pub struct AbsentConcept {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredElsewhere {
     edition: Edition,
-    sides: Sides,
+    before: Vec<String>,
+    after: Vec<String>,
 }
 
 /// Which sides of the target a version writing the id lies on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Sides {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sides<'a> {
     /// Only before it: the last version that does.
-    Until(String),
+    Until(&'a str),
     /// Only after it: the first version that does.
-    Since(String),
+    Since(&'a str),
     /// Both: the last before and the first after.
-    Both { until: String, since: String },
+    Both { until: &'a str, since: &'a str },
 }
 
 impl DeclaredElsewhere {
@@ -688,13 +827,22 @@ impl DeclaredElsewhere {
     /// after it, write; `None` when neither does.
     #[must_use]
     pub fn new(edition: Edition, until: Option<String>, since: Option<String>) -> Option<Self> {
-        let sides = match (until, since) {
-            (Some(until), Some(since)) => Sides::Both { until, since },
-            (Some(until), None) => Sides::Until(until),
-            (None, Some(since)) => Sides::Since(since),
-            (None, None) => return None,
-        };
-        Some(Self { edition, sides })
+        Self::among(
+            edition,
+            until.into_iter().collect(),
+            since.into_iter().collect(),
+        )
+    }
+
+    /// The answer for an id each version of `before` the target and of `after` it writes, both
+    /// oldest first; `None` when both are empty.
+    #[must_use]
+    pub fn among(edition: Edition, before: Vec<String>, after: Vec<String>) -> Option<Self> {
+        (!before.is_empty() || !after.is_empty()).then_some(Self {
+            edition,
+            before,
+            after,
+        })
     }
 
     /// The pinned target's edition.
@@ -706,23 +854,26 @@ impl DeclaredElsewhere {
     /// The last version before the target that writes the id.
     #[must_use]
     pub fn until(&self) -> Option<&str> {
-        match &self.sides {
-            Sides::Until(until) | Sides::Both { until, .. } => Some(until),
-            Sides::Since(_) => None,
-        }
+        self.before.last().map(String::as_str)
     }
 
     /// The first version after the target that writes the id.
     #[must_use]
     pub fn since(&self) -> Option<&str> {
-        match &self.sides {
-            Sides::Since(since) | Sides::Both { since, .. } => Some(since),
-            Sides::Until(_) => None,
+        self.after.first().map(String::as_str)
+    }
+
+    pub(crate) fn sides(&self) -> Sides<'_> {
+        match (self.until(), self.since()) {
+            (Some(until), Some(since)) => Sides::Both { until, since },
+            (Some(until), None) => Sides::Until(until),
+            (None, since) => Sides::Since(since.expect("some version writes the id")),
         }
     }
 
-    pub(crate) fn sides(&self) -> &Sides {
-        &self.sides
+    /// Every version that writes the id, oldest first.
+    pub(crate) fn versions(&self) -> Vec<String> {
+        self.before.iter().chain(&self.after).cloned().collect()
     }
 }
 
@@ -885,22 +1036,24 @@ pub(crate) fn validated_spelling(
         return Ok(state);
     };
     let state = registry.meant(&state).unwrap_or(state);
-    let Some(ids) = registry.block_ids() else {
+    if let Some(written) = registry.respelled(&state) {
+        return Ok(written);
+    }
+    if registry.block_ids().is_none() {
         if registry.may_write_token(&state.id) {
             return Ok(state);
         }
         return Ok(stand_in(&state.id));
-    };
-    if !ids.contains(&state.id)
-        && let Some(respelled) = registry.respelled(&state)
-    {
-        return Ok(respelled);
     }
-    validated_id(state, Some(registry), origin)
+    let reading = match origin {
+        IdOrigin::Authored => IdReading::Token,
+        IdOrigin::Catalog { .. } | IdOrigin::Builtin { .. } => IdReading::Entry,
+    };
+    validated_id(state, Some(registry), origin, reading)
 }
 
-/// Refuse `state` when the pinned target does not declare its id; pass it when none is pinned,
-/// as a stand-in when no version the registry covers declares it.
+/// Refuse `state`, whose id is read as `reading`, when the pinned target does not declare the id;
+/// pass it when none is pinned, as a stand-in when no version the registry covers declares it.
 ///
 /// # Errors
 ///
@@ -909,6 +1062,7 @@ pub(crate) fn validated_id(
     state: BlockState,
     registry: Option<&dyn TargetRegistry>,
     origin: &IdOrigin,
+    reading: IdReading,
 ) -> Result<BlockState, Box<UnknownId>> {
     let Some(registry) = registry else {
         return Ok(state);
@@ -923,9 +1077,9 @@ pub(crate) fn validated_id(
     if ids.contains(&state.id) {
         return Ok(state);
     }
-    // An id another version writes, the other edition declares or the state map pairs with a
-    // block is no typo, so it gets no nearest spelling; aliases answer it either way, and only an
-    // id none of them has can carry both. A block only the other edition has is no respelling.
+    // An id a version or older release writes, the other edition declares or the state map pairs
+    // with a block is no typo, so it gets no nearest spelling; aliases answer it either way. A
+    // block only the other edition has is no respelling.
     let elsewhere = registry.declared_elsewhere(&state.id);
     let absent = registry.absent_concept(&state.id);
     let (mapped, shared) = if absent.is_some() {
@@ -943,23 +1097,39 @@ pub(crate) fn validated_id(
             .is_some_and(|respelled| respelled.id == state.id);
     // An alias names an id the token is written under, which without the state builds another
     // block.
+    let retired = registry.retired_spellings(&state.id);
+    let is_retired = retired.is_some();
     let mut aliases = if token_writes {
         Vec::new()
     } else {
-        registry.aliases_for(&state.id)
+        retired.unwrap_or_else(|| registry.aliases_for(&state.id))
     };
     if let Some(shared) = &shared {
         aliases.retain(|alias| !shared.blocks().contains(alias));
     }
+    let suggestion = (elsewhere.is_none()
+        && absent.is_none()
+        && mapped.is_empty()
+        && shared.is_none()
+        && !token_writes
+        && !is_retired)
+        .then(|| nearest_namespaced_id(&state.id, ids.iter()))
+        .flatten();
+    let refused = if matches!(origin, IdOrigin::Authored) {
+        refused_pairs(
+            aliases.iter().chain(&suggestion),
+            &state.properties,
+            registry,
+            reading,
+        )
+    } else {
+        Vec::new()
+    };
     Err(Box::new(UnknownId {
-        suggestion: (elsewhere.is_none()
-            && absent.is_none()
-            && mapped.is_empty()
-            && shared.is_none()
-            && !token_writes)
-            .then(|| nearest_namespaced_id(&state.id, ids.iter()))
-            .flatten(),
+        suggestion,
         aliases,
+        refused,
+        retired: is_retired,
         mapped,
         shared,
         token_writes,
@@ -969,6 +1139,40 @@ pub(crate) fn validated_id(
         origin: origin.clone(),
         id: state.id,
     }))
+}
+
+/// Each of `blocks`, read as `reading`, with the pairs of `properties` it does not take at the
+/// target of `registry`, leaving out a block that takes them all.
+fn refused_pairs<'a>(
+    blocks: impl Iterator<Item = &'a String>,
+    properties: &IndexMap<String, String>,
+    registry: &dyn TargetRegistry,
+    reading: IdReading,
+) -> Vec<BlockState> {
+    blocks
+        .filter_map(|id| {
+            let mut block = BlockState {
+                id: id.clone(),
+                properties: properties.clone(),
+            };
+            let read = match reading {
+                IdReading::Token => {
+                    let meant = registry.meant(&block).unwrap_or_else(|| block.clone());
+                    registry.respelled(&meant).unwrap_or(meant)
+                }
+                IdReading::Entry => block.clone(),
+            };
+            match reading.domain(&read, registry) {
+                StateDomain::Checked(outside) => block
+                    .properties
+                    .retain(|key, _| outside.iter().any(|fault| fault.key == *key)),
+                // The target has no form for the block with any pair.
+                StateDomain::AnsweredElsewhere => {}
+                StateDomain::Unpinned | StateDomain::Unrecorded => return None,
+            }
+            (!block.properties.is_empty()).then_some(block)
+        })
+        .collect()
 }
 
 /// The state a block id names as written, `minecraft:light[level=15]` with its literal's
