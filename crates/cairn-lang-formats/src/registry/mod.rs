@@ -19,6 +19,7 @@ pub mod materials;
 pub mod meanings;
 pub mod paintings;
 mod respelled;
+mod retired;
 pub mod states;
 
 pub use absent::{AbsentCatalog, AbsentEntry, AbsentError, AbsentIndex, SUPPORTED_ABSENT_SCHEMA};
@@ -63,6 +64,7 @@ pub use states::{
 };
 
 pub(crate) use respelled::{Respelled, respelled_at};
+pub(crate) use retired::retired_spellings;
 
 pub use materials::{
     MaterialEntry, MaterialsCatalog, MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA,

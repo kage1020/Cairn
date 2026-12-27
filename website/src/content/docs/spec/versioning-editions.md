@@ -499,6 +499,16 @@ written as `skull`, never with `skull` as its spelling, which would build a head
 map pairing of the block's own, or an alias of its own, still answers first, and a target that
 writes the ID is named after this answer as after any other.
 
+A rename can also be older than any target. `grass` was Java's grass block before 1.13 and its short
+grass until 1.20.2, `wood` was the wood of every tree on Bedrock, stripped or not, and no version of
+either edition the packs carry declares them, so no pack's table pairs them with a block and the
+nearest ID is another block's: `glass` and `loom`. The compiler holds one hand-written table of such
+**retired** IDs for both editions, each with every block it named, spelled for both. The error is
+answered with the spellings the pinned target declares, `grass_block` and `short_grass` for `grass`,
+or says that no ID of the target replaces it, and no distance search runs. The set is never written
+in the ID's place, as a target's own rename is. It decides nothing but this answer, so no hash
+covers the table.
+
 An `aliases` row is a **group of spellings**: the names one block has worn, across editions and
 across one edition's own range, including the several IDs one old spelling split into.
 
@@ -1122,22 +1132,23 @@ Because two different repairs hide behind one figure, each counted entry is name
 an ID no other version of the edition declares: the Bedrock state map where it pairs the ID with a
 block, so an entry this edition writes under another ID is reported as that ID with its states
 (`unlit_redstone_torch` on Java is `redstone_torch[lit=false]` or `redstone_wall_torch[lit=false]`),
-else the `aliases` component where it has a row, so an entry this edition has under another name is
-reported as that name rather than as a dead end, else the block the map writes it as together with
-other blocks, where it writes no form of it apart, so `red_bed` on Bedrock is reported as written as
-`bed`, without the tokens the pinned answer names, and a `did you mean` where none of them has one.
-They are alternatives, not a sequence: a pairing or a row is the pack's word about which block this
-is, and printing a distance guess beside it would ask the reader to choose between them. An entry
-the edition's `absent` component lists is answered with that row's reason instead, and none of them
-runs: the block is the other edition's, so the repair is a block this edition has or a build for the
-other ([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is `no_counterpart`, with
-the sentence as `detail`. The map and the `aliases` component are asked of the edition here too: a
-block or spelling *some* supported version declares is an answer, where a pinned build would keep
-only its own version's, and on Bedrock the answer is the newest version's whose map has one.
-`--format json` carries them as `edition_portability[].unsupported_entries`, one element per unit of
-the count, in palette order. Each carries its `id`, its `states` as `key=value` pairs, comma-joined,
-and its `reason`; an element for an ID the edition does not declare also carries the state map's
-answers as `mapped` and `shared`, beside `aliases` and `suggestion`.
+else the `aliases` component where it has a row, or the retired spellings
+([§10.4](#which-registry-an-unknown-id-is-unknown-to)), so an entry this edition has under another
+name is reported as that name rather than as a dead end, else the block the map writes it as
+together with other blocks, where it writes no form of it apart, so `red_bed` on Bedrock is reported
+as written as `bed`, without the tokens the pinned answer names, and a `did you mean` where none of
+them has one. They are alternatives, not a sequence: a pairing or a row is the pack's word about
+which block this is, and printing a distance guess beside it would ask the reader to choose between
+them. An entry the edition's `absent` component lists is answered with that row's reason instead,
+and none of them runs: the block is the other edition's, so the repair is a block this edition has
+or a build for the other ([§10.7](#a-block-only-the-other-edition-has)). Its JSON `reason` is
+`no_counterpart`, with the sentence as `detail`. The map and the `aliases` component are asked of
+the edition here too: a block or spelling *some* supported version declares is an answer, where a
+pinned build would keep only its own version's, and on Bedrock the answer is the newest version's
+whose map has one. `--format json` carries them as `edition_portability[].unsupported_entries`, one
+element per unit of the count, in palette order. Each carries its `id`, its `states` as `key=value`
+pairs, comma-joined, and its `reason`; an element for an ID the edition does not declare also
+carries the state map's answers as `mapped` and `shared`, beside `aliases` and `suggestion`.
 
 Both questions are asked of the *edition* rather than of a version, because this row reports across
 a whole compatible range. An ID valid for only part of that range is therefore not `unsupported`, as

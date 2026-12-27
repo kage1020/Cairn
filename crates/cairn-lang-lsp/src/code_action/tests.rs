@@ -135,6 +135,20 @@ fn an_ids_only_alias_replaces_it_and_is_the_preferred_fix() {
 }
 
 #[test]
+fn a_retired_ids_only_block_replaces_it_and_is_not_the_preferred_fix() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:stickyPistonArmCollision at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:stickyPistonArmCollision` with `minecraft:piston_head`, a block \
+             it named",
+            false,
+            source.replace("stickyPistonArmCollision", "piston_head"),
+        )],
+    );
+}
+
+#[test]
 fn an_id_written_with_its_namespace_is_replaced_with_one_and_keeps_its_state_literal() {
     let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x] at=1,0,1\n";
     assert_eq!(

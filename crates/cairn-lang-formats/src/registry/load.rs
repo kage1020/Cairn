@@ -42,6 +42,7 @@ use super::materials::{MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEM
 use super::meanings::{MeaningIndex, MeaningsError, SUPPORTED_MEANINGS_SCHEMA};
 use super::paintings::{PaintingIndex, PaintingsError, SUPPORTED_PAINTINGS_SCHEMA};
 use super::respelled::{Respelled, respelled_at};
+use super::retired::retired_spellings;
 use super::states::{
     SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, StateMapIndex, StateRefusal,
     StatesError, VersionStates, WATER_LAYER_STATE,
@@ -414,6 +415,13 @@ impl TargetRegistry for PackView<'_> {
             .filter(|spelling| contains(ids, spelling))
             .cloned()
             .collect()
+    }
+
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let ids = self.ids?;
+        let mut spellings = retired_spellings(id)?;
+        spellings.retain(|spelling| contains(ids, spelling));
+        Some(spellings)
     }
 
     fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
