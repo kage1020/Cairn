@@ -208,34 +208,43 @@ fn a_file_import_cannot_read_or_stamp_is_refused_with_nothing_written() {
     assert_eq!(fs::read(&artifact).expect("the artifact reads"), original);
 }
 
-/// The gzipped `.nbt` at `path` with its `DataVersion` set to `data_version`.
-fn with_data_version(path: &Path, data_version: i32) -> Vec<u8> {
+/// The gzipped `.nbt` at `path` with the bytes that follow its one `tag` overwritten by `value`.
+fn with_overwritten(path: &Path, tag: &[u8], value: &[u8]) -> Vec<u8> {
     let mut body = nbt_body(path);
-    let tag = b"\x03\x00\x0bDataVersion";
     let at = body
         .windows(tag.len())
         .position(|window| window == tag)
-        .expect("a `DataVersion` int")
+        .expect("the tag is in the body")
         + tag.len();
-    body[at..at + 4].copy_from_slice(&data_version.to_be_bytes());
+    body[at..at + value.len()].copy_from_slice(value);
     let mut gz = GzEncoder::new(Vec::new(), Compression::default());
     gz.write_all(&body).expect("the body gzips");
     gz.finish().expect("the gzip finishes")
 }
 
+/// The gzipped `.nbt` at `path` with its `DataVersion` set to `data_version`.
+fn with_data_version(path: &Path, data_version: i32) -> Vec<u8> {
+    with_overwritten(
+        path,
+        b"\x03\x00\x0bDataVersion",
+        &data_version.to_be_bytes(),
+    )
+}
+
 #[test]
-fn a_cell_no_raw_member_writes_is_refused_with_nothing_written() {
+fn a_block_no_raw_member_spells_is_refused_with_nothing_written() {
     let tmp = tempfile::tempdir().expect("a temp dir");
     let src = write_source(
         tmp.path(),
-        "pane.crn",
-        "@cairn 2026.11.0\nstruct pane size=2x1\n  raw_block mat=minecraft:glass_pane at=0,0,0\n  \
-         raw_block mat=minecraft:stone at=1,0,0\n",
+        "odd.crn",
+        "@cairn 2026.11.0\nstruct odd size=1x1\n  raw_block mat=minecraft:stone at=0,0,0\n",
     );
     let out = tmp.path().join("built");
     let run = Run::from(compile(&src, "java", "1.21.4", &out, None));
     assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
-    let artifact = out.join("pane.nbt");
+    let artifact = out.join("odd.nbt");
+    let odd = with_overwritten(&artifact, b"\x04Name\x00\x0fminecraft:", b"2tone");
+    fs::write(&artifact, odd).expect("write the edited structure");
     let before = entries(&out);
 
     let run = import(&[&artifact]);
@@ -245,11 +254,11 @@ fn a_cell_no_raw_member_writes_is_refused_with_nothing_written() {
             Some(1),
             "",
             format!(
-                "error: cannot import `{}`: `pane` cell 0,0,0 holds `minecraft:glass_pane`, and \
-                 the written raw members build \
-                 `minecraft:glass_pane[east=true,north=false,south=false,west=false]` there, so \
-                 no raw member writes it; the transliteration is refused rather than written \
-                 wrong, and the file is worth reporting\n",
+                "error: cannot import `{}`: `odd` holds `minecraft:2tone`, whose id no `mat=` can \
+                 spell: a block is `namespace:path[property=value]`, each name ASCII letters, \
+                 digits and `_` that does not start with a digit, and a value such a name or \
+                 digits alone. Fix: replace the block in the structure with one the target \
+                 declares, and save the file again\n",
                 artifact.display()
             )
             .as_str()
