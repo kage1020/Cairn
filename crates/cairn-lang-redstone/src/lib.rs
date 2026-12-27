@@ -15,6 +15,7 @@ pub mod edition_netlist_ir;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod geometry;
+pub(crate) mod givers;
 pub(crate) mod grid;
 pub mod legalize;
 pub mod logic_ir;

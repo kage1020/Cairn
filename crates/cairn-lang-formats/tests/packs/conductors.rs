@@ -447,10 +447,10 @@ fn the_java_order_check_reads_whether_a_block_passes_power_from_the_target_s_tab
             ),
             (
                 None,
-                "Fix: move the observer `sw` so that neither it nor a block it powers whole \
-                 stands beside the cell above the piston `p`, or redesign the logic to be \
-                 order-independent; or build it by hand as raw members under an `@edition java` \
-                 guard"
+                "Fix: move the observer `sw` so that no block that gives power, and no block it \
+                 powers through, stands beside the cell above the piston `p`, or redesign the \
+                 logic to be order-independent; or build it by hand as raw members under an \
+                 `@edition java` guard"
                     .to_owned(),
             ),
         ],

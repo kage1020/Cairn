@@ -40,7 +40,7 @@ pub fn build_circuits(
         return found.all;
     }
     let netlist = compile_edition_netlist(&compile_netlist(&synth.scoped), edition);
-    if found.stop(verify_portable(module, built, edition, registry)) {
+    if found.stop(verify_portable(&netlist, module, built, registry)) {
         return found.all;
     }
     let placement = compile_placement(&netlist, module, built, registry);

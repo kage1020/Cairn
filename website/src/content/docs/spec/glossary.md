@@ -179,7 +179,8 @@ implementations and authors SHOULD use these exact spellings. The vocabulary is 
 - **QC / BUD.** Quasi-connectivity / block-update-detector behaviors. **Not absorbed** by the cell
   library; a circuit that depends on update-order semantics is an `E_NO_PORTABLE_IMPL` compile
   error: an observer that watches what the circuit drives, and on Java a piston or dispenser a
-  sensor powers through the cell above it. See [redstone §14.6](/spec/redstone/#146-edition-differences).
+  block outside the circuit powers through the cell above it. See
+  [redstone §14.6](/spec/redstone/#146-edition-differences).
 
 ## Lint and evaluation
 
