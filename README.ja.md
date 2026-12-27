@@ -136,7 +136,7 @@ verified target:           bedrock 1.21.60/block version 18168865, source unchan
 ドキュメントは英語版の <https://cairn.kage1020.com/> を基準とします。日本語訳は `/ja/<path>/` の下にあります (<https://cairn.kage1020.com/ja/>)。
 
 - [チュートリアル](https://cairn.kage1020.com/ja/tutorial/): インストールから、ワールドに構造ファイルを置くまでの最短ルート。
-- [サンプル](examples/): `cottage` / `themed-tower` / `village` / `redstone-door` と、メンバーを 1 つずつ扱う小さなファイル。
+- [サンプル](examples/): `farmhouse` / `vault` / `farmstead` などの一棟まるごとの建物、チュートリアルで扱う `cottage` / `themed-tower` / `village` / `redstone-door`、メンバーを 1 つずつ扱う小さなファイル。
 - [仕様](https://cairn.kage1020.com/ja/spec/): 規範となるリファレンス。全章に共通の[用語集](https://cairn.kage1020.com/ja/spec/glossary/)もあります。
 - [開発者ガイド](https://cairn.kage1020.com/development/): ワークスペースの構成、依存関係のルール、ビルド・テスト・lint のコマンド (英語のみ)。
 - [ロードマップ](https://cairn.kage1020.com/ja/roadmap/): 各月の目標。

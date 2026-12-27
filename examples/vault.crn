@@ -1,0 +1,73 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A strongroom whose iron door answers to three levers, and whose alarm
+# remembers a thief.
+# Demonstrates: a door built of iron, which only a signal opens; and, or and
+# not combining sensors into a combination lock; latch holding a signal after
+# what set it is gone; and assert truth pinning the one setting that opens.
+#
+# The door opens while the first and third levers are down and the second is
+# up. Standing before the jewel sets the alarm, which stays lit until the
+# combination is set: the same setting holds it off for whoever knows it.
+#
+# The circuit lies in the four layers under the floor: placed four blocks
+# down, as `/place template minecraft:vault ~ ~-4 ~` does, the floor is one
+# step above the ground.
+
+theme strongroom:
+  slot floor -> @polished_andesite
+  slot wall  -> @stone_bricks
+  slot cap   -> @smooth_stone
+  slot door  -> @iron_door
+  slot bars  -> @iron_bars
+  slot step  -> @stone_brick_stairs
+  slot course  -> @polished_basalt
+  slot cornice -> @deepslate_brick_stairs
+  walls[class=shell] -> trim=@polished_deepslate
+
+struct vault size=21x13
+  floor  mat_slot=floor
+  walls  class=shell mat_slot=wall height=4
+  roof   kind=flat mat_slot=cap overhang=1
+  door   id=gate side=front at=center mat_slot=door
+  window class=grille side=left  offset=3 y=3 size=1x1 repeat=3 step=3 mat_slot=bars
+  window class=grille side=right offset=3 y=3 size=1x1 repeat=3 step=3 mat_slot=bars
+
+  # A dark course along the top of the walls, and a cornice under the roof's edge.
+  beam  id=course_front kind=pillar at=front.top mat_slot=course
+  beam  id=course_back  kind=pillar at=back.top  mat_slot=course
+  beam  id=course_left  kind=pillar at=left.top  mat_slot=course
+  beam  id=course_right kind=pillar at=right.top mat_slot=course
+  stair id=cornice_front kind=stairs mat_slot=cornice side=front y=4 half=top facing=in
+  stair id=cornice_back  kind=stairs mat_slot=cornice side=back  y=4 half=top facing=in
+  stair id=cornice_left  kind=stairs mat_slot=cornice side=left  y=4 half=top facing=in
+  stair id=cornice_right kind=stairs mat_slot=cornice side=right y=4 half=top facing=in
+
+  # A step of stone all round, which roofs the trench the circuit leaves there.
+  stair id=step_front kind=stairs mat_slot=step side=front y=0 half=bottom facing=in
+  stair id=step_back  kind=stairs mat_slot=step side=back  y=0 half=bottom facing=in
+  stair id=step_left  kind=stairs mat_slot=step side=left  y=0 half=bottom facing=in
+  stair id=step_right kind=stairs mat_slot=step side=right y=0 half=bottom facing=in
+
+  # The jewel hangs on the back wall, over the plate a thief must stand on.
+  item_frame id=jewel at=inside.back offset=10 y=2 item=diamond
+  pressure_plate id=trip at=inside.back offset=10 y=1 -> sig.trip
+  chest id=gold   at=inside.left  offset=5 y=1
+  chest id=silver at=inside.left  offset=6 y=1
+  chest id=deeds  at=inside.right offset=5 y=1
+  chest id=seals  at=inside.right offset=6 y=1
+
+  # The combination: three levers on the footing, left of the door.
+  lever id=first  at=front.outside offset=2 y=0 -> sig.a
+  lever id=second at=front.outside offset=4 y=0 -> sig.b
+  lever id=third  at=front.outside offset=6 y=0 -> sig.c
+  logic sig.code = sig.a and not sig.b and sig.c
+  door[id=gate] opened_by=sig.code
+
+  logic sig.alarm = latch(set=sig.trip, reset=sig.code)
+  lamp id=beacon at=front.outside offset=16 y=0 lit_by=sig.alarm
+
+  circuit region=floor void=4
+
+  assert truth(sig.a, sig.b, sig.c -> sig.code) { 000->0; 001->0; 010->0; 011->0; 100->0; 101->1; 110->0; 111->0 }

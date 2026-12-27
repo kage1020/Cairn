@@ -1,0 +1,61 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A feasting hall with a door at each end of its long front, and a lever
+# inside each door that switches the lamps set in its floor.
+# Demonstrates: column standing a row of posts, a def of the file placed in
+# the body as furniture, and xor wiring two levers as a two-way switch: flip
+# either one, and the lamps change.
+#
+# The circuit lies in the three layers under the floor: placed four blocks
+# down, as `/place template minecraft:longhouse ~ ~-4 ~` does, the floor is
+# level with the ground.
+
+# Two benches with a board between them, written facing front.
+def feast size=2x3:
+  fill mat_slot=bench_back  from=0,0,0 to=1,0,0
+  fill mat_slot=board       from=0,0,1 to=1,0,1
+  fill mat_slot=bench_front from=0,0,2 to=1,0,2
+
+theme hall:
+  slot floor  -> @spruce_planks
+  slot wall   -> @oak_planks
+  slot roof   -> @spruce_stairs
+  slot post   -> @stripped_spruce_log
+  slot glass  -> @glass_pane
+  slot door   -> @spruce_door
+  slot board       -> @spruce_slab[type=top]
+  slot bench_back  -> @spruce_stairs[facing=north]
+  slot bench_front -> @spruce_stairs[facing=south]
+  walls[class=hall]   -> trim=@spruce_log
+  window[class=light] -> frame=@spruce_log
+  door[class=way]     -> frame=@spruce_log
+
+struct longhouse size=21x11
+  floor  mat_slot=floor
+  walls  class=hall mat_slot=wall height=4
+  roof   kind=hip mat_slot=roof
+  door   id=west_door class=way side=front offset=2  mat_slot=door
+  door   id=east_door class=way side=front offset=18 mat_slot=door
+  window class=light side=front offset=6 y=2 size=2x2 sym=true mat_slot=glass
+  window class=light side=back  offset=4 y=2 size=1x2 repeat=3 step=6 mat_slot=glass
+
+  # Posts down the middle of the hall, the hearth at one end and stores at the other.
+  column id=posts at=5,1,5 height=4 repeat=3 step=5,0,0 mat_slot=post
+  place  use=fireplace at=inside.left offset=4 y=1
+  place  use=barrel    at=inside.right offset=3 y=1
+  place  use=barrel    at=inside.right offset=4 y=1
+  chest  id=stores     at=inside.right offset=6 y=1
+  place  use=feast at=7,1,4
+  place  use=feast at=12,1,4
+
+  # A lever inside each door. Either one switches the lamps along the back wall.
+  lever id=west_switch at=inside.front offset=4  y=0 -> sig.west
+  lever id=east_switch at=inside.front offset=16 y=0 -> sig.east
+  logic sig.lit = sig.west xor sig.east
+  lamp id=glow_a at=inside.back offset=7  y=0 lit_by=sig.lit
+  lamp id=glow_b at=inside.back offset=10 y=0 lit_by=sig.lit
+  lamp id=glow_c at=inside.back offset=13 y=0 lit_by=sig.lit
+  circuit region=floor void=3
+
+  assert truth(sig.west, sig.east -> sig.lit) { 00->0; 01->1; 10->1; 11->0 }

@@ -1,14 +1,31 @@
 ---
 title: "Examples"
-description: Worked .crn files, each kept small so the language surface is the only thing on screen.
+description: Worked .crn files, from whole builds to small files that put one part of the language on screen.
 ---
 
-Every file lives in
-[`examples/`](https://github.com/kage1020/Cairn/tree/main/examples) and is intentionally minimal.
-The [Tutorial](/tutorial/) walks through the four in the first group.
+Every file lives in [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples). The first
+group is whole builds, furnished and closed to the weather. The rest are intentionally minimal,
+one part of the language to a file, and the [Tutorial](/tutorial/) walks through the four under
+[Start here](#start-here).
 
 > Every file here compiles with the current compiler, and a file with `logic` gets its circuit built
 > under its floor.
+
+## Builds
+
+| File | Shows |
+|---|---|
+| [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | A timber-framed house on a stone footing, under a hip roof: corner posts and frames round the openings from the theme's selector rows, a step round the footing from `stair` bands, a hearth with its chimney, and the furniture library. |
+| [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | Three storeys stacked by `level`, two of stone and a timber lookout: each floor laid by `fill`, slits and openings left unglazed, and a ladder run up one corner by `raw_repeat`. |
+| [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | A hall with a door at each end and a lever inside each. `xor` makes the two a two-way switch, so either one changes the lamps in the floor. Posts from `column`, and a `def` of the file placed as benches and boards. |
+| [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | A walled garden with no roof: a gateway from `arch`, a basin from a `def`, trees and hedges from `fill`. Its lamps read the sky: `not` turns the daylight sensor's signal into night, and `or` lets a lever light them by day. |
+| [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | A strongroom whose iron door opens to one setting of three levers, `and` and `not` making the combination. A `latch` holds the alarm lamp lit from the moment the plate before the jewel is stood on until the combination is set. |
+| [`farmstead.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmstead.crn) | A `site`: one `def` of a house built under two themes, a barn and a well, stood beside one another by relation and joined by `connect` walkways. |
+
+A build with a circuit keeps it in the layers under its floor, so its structure starts that many
+blocks under the floor. The comment at the top of each says how far down to place it for the floor
+to meet the ground. `farmstead.crn` is a `site`: it writes a structure for each building and each
+walkway, and its lockfile lists the origin of each.
 
 ## Start here
 

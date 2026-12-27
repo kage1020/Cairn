@@ -1,0 +1,58 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A walled garden whose lamps come on at dusk, and by day when the lever by
+# its gate is thrown.
+# Demonstrates: a struct with no roof, arch cutting a gateway, a def placed in
+# the body as a basin, a water fill, and a circuit that reads the sky: not
+# turns the daylight sensor's signal into night, and or lets a lever override
+# it.
+#
+# The circuit lies in the four layers under the lawn: placed five blocks
+# down, as `/place template minecraft:garden ~ ~-5 ~` does, the lawn is
+# level with the ground.
+
+def basin size=3x3:
+  fill mat_slot=rim from=0,0,0 to=2,0,0
+  fill mat_slot=rim from=0,0,2 to=2,0,2
+  fill mat_slot=rim from=0,0,1 to=0,0,1
+  fill mat_slot=rim from=2,0,1 to=2,0,1
+
+theme cloistered:
+  slot lawn   -> @moss_block
+  slot wall   -> @stone_bricks
+  slot rim    -> @stone_brick_slab
+  slot hedge  -> @oak_leaves[persistent=true]
+  slot trunk  -> @oak_log
+  slot bloom  -> @poppy
+  walls[class=bound] -> trim=@mossy_stone_bricks
+
+struct garden size=15x11
+  floor  mat_slot=lawn
+  walls  class=bound mat_slot=wall height=4
+  arch   id=gateway from=6,1,10 to=8,3,10
+
+  # A basin of water in the middle, a tree at each end, hedges along the back
+  # wall and a bed of poppies either side of the gateway.
+  place  use=basin at=6,1,4
+  fill   id=pool fluid=water from=7,1,5 to=7,1,5
+  column id=trunks at=3,1,5 height=2 repeat=2 step=8,0,0 mat_slot=trunk
+  fill   id=crown_west mat_slot=hedge from=2,3,4 to=4,4,6
+  fill   id=crown_east mat_slot=hedge from=10,3,4 to=12,4,6
+  fill   id=hedge_west mat_slot=hedge from=2,1,1 to=5,1,1
+  fill   id=hedge_east mat_slot=hedge from=9,1,1 to=12,1,1
+  fill   id=bed_west   mat_slot=bloom from=2,1,9 to=3,1,9
+  fill   id=bed_east   mat_slot=bloom from=11,1,9 to=12,1,9
+
+  # Lamps set in the lawn at the foot of the walls. They light when the sun is
+  # down, or whenever the lever inside the gate is on.
+  daylight id=sun    at=inside.back  offset=7 y=0 -> sig.day
+  lever    id=switch at=inside.front offset=4 y=0 -> sig.switch
+  logic sig.lit = not sig.day or sig.switch
+  lamp id=west_a at=inside.left  offset=2 y=0 lit_by=sig.lit
+  lamp id=west_b at=inside.left  offset=8 y=0 lit_by=sig.lit
+  lamp id=east_a at=inside.right offset=2 y=0 lit_by=sig.lit
+  lamp id=east_b at=inside.right offset=8 y=0 lit_by=sig.lit
+  circuit region=floor void=4
+
+  assert truth(sig.day, sig.switch -> sig.lit) { 00->1; 01->1; 10->0; 11->1 }

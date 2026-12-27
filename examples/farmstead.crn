@@ -1,0 +1,97 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A farmstead: a house, a cottage behind it, a barn and a well, with paths
+# between the doors.
+# Demonstrates: def as a reusable building, one def built under two themes,
+# site standing places beside one another by relation, and connect laying a
+# walkway from port to port.
+#
+# Each building and walkway is a structure of its own, and the lockfile
+# gives the origin of each: placed one block under those, the floors and
+# the paths are level with the ground.
+
+def house size=9x7:
+  floor  mat_slot=floor
+  walls  id=footing mat_slot=base height=1
+  level  id=ground y=1
+    walls  class=frame mat_slot=wall height=3
+  roof   kind=hip mat_slot=roof
+  door   id=entry side=front at=center
+  door   id=yard  side=back  at=center
+  window class=framed side=left  offset=3 y=2 size=1x2 mat_slot=glass
+  window class=framed side=right offset=3 y=2 size=1x2 mat_slot=glass
+  window side=front offset=1 y=2 size=2x2 sym=true mat_slot=glass
+  bed    id=cot   at=inside.right offset=1 y=1
+  chest  id=trunk at=inside.left  offset=1 y=1
+  place  use=table at=2,1,2
+  place  use=chair at=3,1,2 facing=west
+
+def barn size=9x11:
+  floor  mat_slot=floor
+  walls  class=frame mat_slot=wall height=5
+  roof   kind=hip mat_slot=roof
+  door   id=entry side=front at=center
+  window class=framed side=front offset=4 y=4 size=1x1 mat_slot=glass
+  window side=left  offset=2 y=2 size=1x1 repeat=3 step=3 mat_slot=glass
+  window side=right offset=2 y=2 size=1x1 repeat=3 step=3 mat_slot=glass
+  # A hayloft over the back half, and bales under it.
+  fill   id=loft  mat_slot=floor from=1,3,1 to=7,3,5
+  fill   id=bales mat_slot=hay   from=1,1,1 to=3,2,2
+  fill   id=stack mat_slot=hay   from=6,1,1 to=7,1,3
+  chest  id=feed  at=inside.right offset=2 y=1
+
+def well size=3x3:
+  floor  mat_slot=base
+  walls  id=rim mat_slot=base height=1
+  # Four posts carry the roof: the walls over the rim keep their corners and lose the rest.
+  level  id=frame y=1
+    walls  class=posts mat_slot=post height=2
+    window side=front offset=1 y=1 size=1x2
+    window side=back  offset=1 y=1 size=1x2
+    window side=left  offset=1 y=1 size=1x2
+    window side=right offset=1 y=1 size=1x2
+  roof   kind=hip mat_slot=roof
+  fill   id=water fluid=water from=1,1,1 to=1,1,1
+
+theme oak:
+  slot floor -> @spruce_planks
+  slot base  -> @cobblestone
+  slot wall  -> @calcite
+  slot roof  -> @dark_oak_stairs
+  slot glass -> @glass_pane
+  slot post  -> @dark_oak_fence
+  slot hay   -> @hay_block
+  walls[class=frame]   -> trim=@dark_oak_log
+  window[class=framed] -> frame=@stripped_spruce_log
+
+theme stone:
+  slot floor -> @oak_planks
+  slot base  -> @mossy_cobblestone
+  slot wall  -> @stone_bricks
+  slot roof  -> @deepslate_tile_stairs
+  slot glass -> @glass_pane
+  slot post  -> @spruce_fence
+  slot hay   -> @hay_block
+  walls[class=frame]   -> trim=@spruce_log
+  window[class=framed] -> frame=@spruce_planks
+
+theme red_barn:
+  slot floor -> @spruce_planks
+  slot base  -> @cobblestone
+  slot wall  -> @mangrove_planks
+  slot roof  -> @deepslate_tile_stairs
+  slot glass -> @glass_pane
+  slot post  -> @spruce_fence
+  slot hay   -> @hay_block
+  walls[class=frame]   -> trim=@stripped_birch_log
+  window[class=framed] -> frame=@stripped_birch_log
+
+site farmstead:
+  place id=house   use=house theme=oak      at=origin
+  place id=barn    use=barn  theme=red_barn east_of=house gap=6
+  place id=cottage use=house theme=stone    north_of=house gap=5
+  place id=well    use=well  theme=stone    north_of=barn gap=4
+
+  connect house.entry   to barn.entry  path=@gravel
+  connect cottage.entry to house.yard  path=@gravel
