@@ -3354,7 +3354,7 @@ fn a_broken_body_line_keeps_its_error_to_itself() {
 
 /// A truth table cut short on its last line, at each point a row can stop, and the errors that
 /// leaves.
-const UNFINISHED_TABLES: [(&str, usize); 13] = [
+const UNFINISHED_TABLES: [(&str, usize); 14] = [
     ("{", 1),
     ("{ 0", 1),
     ("{ 0 ->", 1),
@@ -3369,6 +3369,8 @@ const UNFINISHED_TABLES: [(&str, usize); 13] = [
     ("{ ; # c", 2),
     ("{ 2 -> 1", 2),
     ("{ x", 2),
+    // What the header before the table would take.
+    ("{ c.d )", 2),
 ];
 
 #[test]
@@ -3409,6 +3411,7 @@ fn a_broken_line_in_a_truth_table_keeps_its_error_to_itself() {
         ("    x -> 1", 1),
         ("    2", 1),
         ("    floor c=d", 1),
+        ("    c.d )", 1),
         ("    ;", 1),
         ("   x", 1),
         // The tab has an error of its own inside the line's.

@@ -279,6 +279,20 @@ static bool scan_table_break(Scanner *s, TSLexer *lexer) {
   return true;
 }
 
+// A word no row holds, as the one token no state takes: as the grammar's own token, a state
+// before the table could take it, and a version would leave the table through it. It ends before
+// a `-`, so a row can go on at its arrow. `begun` says the word starts behind the lookahead.
+static bool scan_stray_word(TSLexer *lexer, bool begun) {
+  while (!at_line_break(lexer) && lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
+         lexer->lookahead != ';' && lexer->lookahead != '}' && lexer->lookahead != '#' &&
+         lexer->lookahead != '-') {
+    advance(lexer);
+    begun = true;
+  }
+  if (begun) lexer->result_symbol = ERROR_SENTINEL;
+  return begun;
+}
+
 static bool scan_token(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // Error recovery offers every external token at once, `_error_sentinel` among them. Only a
   // body line's break is answered, so the line's error ends there; at the top level the break
@@ -346,18 +360,30 @@ static bool scan_token(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       lexer->result_symbol = BIT_PATTERN;
       return true;
     }
-    return false;
+    // An arrow with no inputs before it has its `-` behind the lookahead.
+    return scan_stray_word(lexer, lexer->lookahead == '>');
   }
 
   // A truth row's output: one `0` or `1` with no digit of any kind behind it, since core's
-  // `scan_number` reads `12` as one integer.
+  // `scan_number` reads `12` as one integer. A `-` alone is the grammar's own token.
   if (valid_symbols[BIT]) {
     while (lexer->lookahead == ' ') skip(lexer);
-    if (lexer->lookahead != '0' && lexer->lookahead != '1') return false;
+    if (lexer->lookahead == '0' || lexer->lookahead == '1') {
+      advance(lexer);
+      if (lexer->lookahead >= '0' && lexer->lookahead <= '9') return scan_stray_word(lexer, true);
+      lexer->result_symbol = BIT;
+      return true;
+    }
+    if (lexer->lookahead != '-') return scan_stray_word(lexer, false);
     advance(lexer);
-    if (lexer->lookahead >= '0' && lexer->lookahead <= '9') return false;
-    lexer->result_symbol = BIT;
-    return true;
+    return lexer->lookahead == '>' && scan_stray_word(lexer, true);
+  }
+
+  // Behind a row's inputs, where the arrow is the grammar's own token.
+  if (valid_symbols[TABLE_CUT]) {
+    if (lexer->lookahead != '-') return scan_stray_word(lexer, false);
+    advance(lexer);
+    return lexer->lookahead != '>' && scan_stray_word(lexer, true);
   }
 
   // The blank and comment lines a file opens with, which no line break precedes. An indented first
