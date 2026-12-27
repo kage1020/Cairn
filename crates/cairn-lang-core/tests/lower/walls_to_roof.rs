@@ -265,6 +265,22 @@ fn walls_under_a_level_at_the_base_rise_as_walls_in_the_body_do() {
 }
 
 #[test]
+fn walls_rise_under_a_roof_that_falls_back_for_its_material() {
+    let body = |walls: &str| {
+        format!(
+            "  floor mat_slot=floor\n  \
+             walls mat_slot=wall height=3{walls}\n  \
+             roof  kind=gable mat_slot=thatch\n"
+        )
+    };
+    let with = built("5x5", &body(" to_roof=true"));
+    let without = built("5x5", &body(""));
+    assert_eq!(summary(&with), summary(&without));
+    let (bound, unraised) = pair("5x5", "kind=gable");
+    assert_eq!(gained(&with, &without), gained(&bound, &unraised));
+}
+
+#[test]
 fn a_theme_trim_runs_up_the_corner_columns() {
     let body = "  floor mat_slot=floor\n  \
                 walls class=shell mat_slot=wall height=3 to_roof=true\n  \
