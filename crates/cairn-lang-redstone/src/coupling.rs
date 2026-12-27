@@ -556,7 +556,9 @@ fn surface(array: &BlockArray, givers: &Givers<'_>, painted: &HashMap<Cell, Pain
             let cell = (x, 0, z);
             let powers_under = state_at(array, cell)
                 .filter(|_| givers.spread(cell).is_some_and(Spread::powers_under));
-            if let (Some(state), Some(span)) = (powers_under, givers.laid_by(cell)) {
+            if let Some(state) = powers_under
+                && let Some(span) = givers.laid_by(cell)
+            {
                 let named = match givers.sensor(cell) {
                     Some(sensor) => format!("`{}`", sensor.keyword),
                     None => format!("`{}`", block_named(state)),
