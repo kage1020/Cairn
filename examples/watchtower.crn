@@ -26,8 +26,8 @@ struct watchtower size=9x9
   window class=slit side=left  offset=4 y=2 size=1x2
   window class=slit side=right offset=4 y=2 size=1x2
 
+  # Each floor above stops short of one corner, where the ladder comes up.
   level id=guardroom y=4
-    # The floor stops short of one corner, where the ladder comes up.
     fill   id=boards  mat_slot=deck from=2,0,1 to=7,0,7
     fill   id=landing mat_slot=deck from=1,0,2 to=1,0,7
     window class=slit side=front offset=4 y=2 size=1x2

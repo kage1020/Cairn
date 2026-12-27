@@ -51,7 +51,7 @@ fn only_finding<'a>(source: &'a str, out: &PlacementOutput) -> Finding<'a> {
 #[test]
 fn each_example_lays_a_pad_per_sensor_a_riser_per_actuator_and_a_tile_per_cell() {
     type Example = (&'static str, &'static [TileKind], (u32, u32, u32));
-    let expected: [Example; 3] = [
+    let expected: [Example; 6] = [
         (
             "redstone-door.crn",
             &[
@@ -94,6 +94,43 @@ fn each_example_lays_a_pad_per_sensor_a_riser_per_actuator_and_a_tile_per_cell()
             ],
             (4, 14, 12),
         ),
+        (
+            "longhouse.crn",
+            &[
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Riser,
+                TileKind::Riser,
+                TileKind::Riser,
+            ],
+            (3, 21, 11),
+        ),
+        (
+            "garden.crn",
+            &[
+                TileKind::Pad {
+                    pad: PadKind::Repeater,
+                },
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Riser,
+                TileKind::Riser,
+                TileKind::Riser,
+                TileKind::Riser,
+            ],
+            (4, 15, 11),
+        ),
+        (
+            "vault.crn",
+            &[
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Pad { pad: PadKind::Dust },
+                TileKind::Riser,
+                TileKind::Riser,
+            ],
+            (4, 23, 15),
+        ),
     ];
     let cells = |name: &str, edition: Edition| -> Vec<EditionCell> {
         match (name, edition) {
@@ -111,8 +148,39 @@ fn each_example_lays_a_pad_per_sensor_a_riser_per_actuator_and_a_tile_per_cell()
                     EditionCell::BedrockTorchAnd,
                 ]
             }
-            (_, Edition::Java) => vec![EditionCell::JavaComparatorAnd, EditionCell::JavaRepeaterOr],
-            _ => vec![EditionCell::BedrockTorchAnd, EditionCell::BedrockRepeaterOr],
+            ("crossbar.crn", Edition::Java) => {
+                vec![EditionCell::JavaComparatorAnd, EditionCell::JavaRepeaterOr]
+            }
+            ("crossbar.crn", _) => {
+                vec![EditionCell::BedrockTorchAnd, EditionCell::BedrockRepeaterOr]
+            }
+            ("longhouse.crn", Edition::Java) => vec![EditionCell::JavaTorchXor],
+            ("longhouse.crn", _) => vec![EditionCell::BedrockTorchXor],
+            ("garden.crn", Edition::Java) => {
+                vec![EditionCell::JavaInverterTorch, EditionCell::JavaRepeaterOr]
+            }
+            ("garden.crn", _) => {
+                vec![
+                    EditionCell::BedrockInverterTorch,
+                    EditionCell::BedrockRepeaterOr,
+                ]
+            }
+            (_, Edition::Java) => {
+                vec![
+                    EditionCell::JavaInverterTorch,
+                    EditionCell::JavaComparatorAnd,
+                    EditionCell::JavaComparatorAnd,
+                    EditionCell::JavaTorchLatch,
+                ]
+            }
+            _ => {
+                vec![
+                    EditionCell::BedrockInverterTorch,
+                    EditionCell::BedrockTorchAnd,
+                    EditionCell::BedrockTorchAnd,
+                    EditionCell::BedrockTorchLatch,
+                ]
+            }
         }
     };
     for ((name, structure), (example, fixed, (void, width, depth))) in

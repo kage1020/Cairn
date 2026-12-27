@@ -1,0 +1,788 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: oak
+    slots:
+      floor:
+        kind: Token
+        value: spruce_planks
+      base:
+        kind: Token
+        value: cobblestone
+      wall:
+        kind: Token
+        value: calcite
+      roof:
+        kind: Token
+        value: dark_oak_stairs
+      glass:
+        kind: Token
+        value: glass_pane
+      post:
+        kind: Token
+        value: dark_oak_fence
+      hay:
+        kind: Token
+        value: hay_block
+    selectors:
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: frame
+        bindings:
+          trim:
+            kind: Token
+            value: dark_oak_log
+      - keyword: window
+        attrs:
+          class:
+            kind: Ident
+            value: framed
+        bindings:
+          frame:
+            kind: Token
+            value: stripped_spruce_log
+  - name: stone
+    slots:
+      floor:
+        kind: Token
+        value: oak_planks
+      base:
+        kind: Token
+        value: mossy_cobblestone
+      wall:
+        kind: Token
+        value: stone_bricks
+      roof:
+        kind: Token
+        value: deepslate_tile_stairs
+      glass:
+        kind: Token
+        value: glass_pane
+      post:
+        kind: Token
+        value: spruce_fence
+      hay:
+        kind: Token
+        value: hay_block
+    selectors:
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: frame
+        bindings:
+          trim:
+            kind: Token
+            value: spruce_log
+      - keyword: window
+        attrs:
+          class:
+            kind: Ident
+            value: framed
+        bindings:
+          frame:
+            kind: Token
+            value: spruce_planks
+  - name: red_barn
+    slots:
+      floor:
+        kind: Token
+        value: spruce_planks
+      base:
+        kind: Token
+        value: cobblestone
+      wall:
+        kind: Token
+        value: mangrove_planks
+      roof:
+        kind: Token
+        value: deepslate_tile_stairs
+      glass:
+        kind: Token
+        value: glass_pane
+      post:
+        kind: Token
+        value: spruce_fence
+      hay:
+        kind: Token
+        value: hay_block
+    selectors:
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: frame
+        bindings:
+          trim:
+            kind: Token
+            value: stripped_birch_log
+      - keyword: window
+        attrs:
+          class:
+            kind: Ident
+            value: framed
+        bindings:
+          frame:
+            kind: Token
+            value: stripped_birch_log
+defs:
+  - name: house
+    size:
+      w: 9
+      h: 7
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - id: footing
+        address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: base
+        arguments:
+          height:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: ground
+        address: "level[0]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+        children:
+          members:
+            - class: frame
+              address: "level[0].walls[0]"
+              role:
+                kind: Walls
+              mat_slot: wall
+              arguments:
+                height:
+                  kind: Int
+                  value: 3
+              intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: hip
+        intent_state: {}
+      - id: entry
+        address: "door@front[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - id: yard
+        address: "door@back[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: back
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - class: framed
+        address: "window@left[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: left
+          offset:
+            kind: Int
+            value: 3
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 2
+        intent_state: {}
+      - class: framed
+        address: "window@right[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: right
+          offset:
+            kind: Int
+            value: 3
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 2
+        intent_state: {}
+      - address: "window@front[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          offset:
+            kind: Int
+            value: 1
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 2
+              h: 2
+          sym:
+            kind: Bool
+            value: true
+        intent_state: {}
+      - id: cot
+        address: "bed@inside.right[0]"
+        role:
+          kind: Bed
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 1
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: trunk
+        address: "chest@inside.left[0]"
+        role:
+          kind: Chest
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - left
+          offset:
+            kind: Int
+            value: 1
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - address: "place[0]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: table
+          at:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 2
+        intent_state: {}
+      - address: "place[1]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: chair
+          at:
+            kind: Coord
+            value:
+              x: 3
+              y: 1
+              z: 2
+          facing:
+            kind: Ident
+            value: west
+        intent_state: {}
+  - name: barn
+    size:
+      w: 9
+      h: 11
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - class: frame
+        address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: wall
+        arguments:
+          height:
+            kind: Int
+            value: 5
+        intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: hip
+        intent_state: {}
+      - id: entry
+        address: "door@front[0]"
+        role:
+          kind: Door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - class: framed
+        address: "window@front[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          offset:
+            kind: Int
+            value: 4
+          y:
+            kind: Int
+            value: 4
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 1
+        intent_state: {}
+      - address: "window@left[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: left
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 1
+          repeat:
+            kind: Int
+            value: 3
+          step:
+            kind: Int
+            value: 3
+        intent_state: {}
+      - address: "window@right[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: right
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 1
+          repeat:
+            kind: Int
+            value: 3
+          step:
+            kind: Int
+            value: 3
+        intent_state: {}
+      - id: loft
+        address: "fill[2]"
+        role:
+          kind: Fill
+        mat_slot: floor
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 1
+              y: 3
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 7
+              y: 3
+              z: 5
+        intent_state: {}
+      - id: bales
+        address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: hay
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 1
+              y: 1
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 3
+              y: 2
+              z: 2
+        intent_state: {}
+      - id: stack
+        address: "fill[1]"
+        role:
+          kind: Fill
+        mat_slot: hay
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 7
+              y: 1
+              z: 3
+        intent_state: {}
+      - id: feed
+        address: "chest@inside.right[0]"
+        role:
+          kind: Chest
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+  - name: well
+    size:
+      w: 3
+      h: 3
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: base
+        arguments: {}
+        intent_state: {}
+      - id: rim
+        address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: base
+        arguments:
+          height:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: frame
+        address: "level[0]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+        children:
+          members:
+            - class: posts
+              address: "level[0].walls[0]"
+              role:
+                kind: Walls
+              mat_slot: post
+              arguments:
+                height:
+                  kind: Int
+                  value: 2
+              intent_state: {}
+            - address: "level[0].window@front[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: front
+                offset:
+                  kind: Int
+                  value: 1
+                y:
+                  kind: Int
+                  value: 1
+                size:
+                  kind: Size
+                  value:
+                    w: 1
+                    h: 2
+              intent_state: {}
+            - address: "level[0].window@back[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: back
+                offset:
+                  kind: Int
+                  value: 1
+                y:
+                  kind: Int
+                  value: 1
+                size:
+                  kind: Size
+                  value:
+                    w: 1
+                    h: 2
+              intent_state: {}
+            - address: "level[0].window@left[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: left
+                offset:
+                  kind: Int
+                  value: 1
+                y:
+                  kind: Int
+                  value: 1
+                size:
+                  kind: Size
+                  value:
+                    w: 1
+                    h: 2
+              intent_state: {}
+            - address: "level[0].window@right[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: right
+                offset:
+                  kind: Int
+                  value: 1
+                y:
+                  kind: Int
+                  value: 1
+                size:
+                  kind: Size
+                  value:
+                    w: 1
+                    h: 2
+              intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: hip
+        intent_state: {}
+      - id: water
+        address: "fill[0]"
+        role:
+          kind: Fill
+        arguments:
+          fluid:
+            kind: Ident
+            value: water
+          from:
+            kind: Coord
+            value:
+              x: 1
+              y: 1
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 1
+              y: 1
+              z: 1
+        intent_state: {}
+sites:
+  - name: farmstead
+    placements:
+      - id: house
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: house
+          theme:
+            kind: Ident
+            value: oak
+          at:
+            kind: Ident
+            value: origin
+        intent_state: {}
+      - id: barn
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: barn
+          theme:
+            kind: Ident
+            value: red_barn
+          east_of:
+            kind: Ident
+            value: house
+          gap:
+            kind: Int
+            value: 6
+        intent_state: {}
+      - id: cottage
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: house
+          theme:
+            kind: Ident
+            value: stone
+          north_of:
+            kind: Ident
+            value: house
+          gap:
+            kind: Int
+            value: 5
+        intent_state: {}
+      - id: well
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: well
+          theme:
+            kind: Ident
+            value: stone
+          north_of:
+            kind: Ident
+            value: barn
+          gap:
+            kind: Int
+            value: 4
+        intent_state: {}
+      - role:
+          kind: Connect
+        positional:
+          - kind: DotRef
+            value:
+              - house
+              - entry
+          - kind: Ident
+            value: to
+          - kind: DotRef
+            value:
+              - barn
+              - entry
+        arguments:
+          path:
+            kind: Token
+            value: gravel
+        intent_state: {}
+      - role:
+          kind: Connect
+        positional:
+          - kind: DotRef
+            value:
+              - cottage
+              - entry
+          - kind: Ident
+            value: to
+          - kind: DotRef
+            value:
+              - house
+              - yard
+        arguments:
+          path:
+            kind: Token
+            value: gravel
+        intent_state: {}
+structs: []

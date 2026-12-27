@@ -1,0 +1,470 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: timber
+    slots:
+      floor:
+        kind: Token
+        value: spruce_planks
+      base:
+        kind: Token
+        value: cobblestone
+      wall:
+        kind: Token
+        value: calcite
+      roof:
+        kind: Token
+        value: dark_oak_stairs
+      glass:
+        kind: Token
+        value: glass_pane
+      step:
+        kind: Token
+        value: cobblestone_stairs
+      door:
+        kind: Token
+        value: spruce_door
+      stack:
+        kind: Token
+        value: bricks
+      cot:
+        kind: Token
+        value: bed.red
+    selectors:
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: frame
+        bindings:
+          trim:
+            kind: Token
+            value: dark_oak_log
+      - keyword: door
+        attrs:
+          id:
+            kind: Ident
+            value: entry
+        bindings:
+          frame:
+            kind: Token
+            value: stripped_spruce_log
+      - keyword: window
+        attrs:
+          class:
+            kind: Ident
+            value: framed
+        bindings:
+          frame:
+            kind: Token
+            value: stripped_spruce_log
+defs: []
+sites: []
+structs:
+  - name: farmhouse
+    size:
+      w: 11
+      h: 7
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - id: footing
+        address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: base
+        arguments:
+          height:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: ground
+        address: "level[0]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+        children:
+          members:
+            - class: frame
+              address: "level[0].walls[0]"
+              role:
+                kind: Walls
+              mat_slot: wall
+              arguments:
+                height:
+                  kind: Int
+                  value: 3
+              intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: hip
+          overhang:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: entry
+        address: "door@front[0]"
+        role:
+          kind: Door
+        mat_slot: door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - address: "window@front[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          offset:
+            kind: Int
+            value: 1
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 2
+              h: 2
+          sym:
+            kind: Bool
+            value: true
+        intent_state: {}
+      - class: framed
+        address: "window@left[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: left
+          offset:
+            kind: Int
+            value: 3
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 2
+        intent_state: {}
+      - class: framed
+        address: "window@right[0]"
+        role:
+          kind: Window
+        mat_slot: glass
+        arguments:
+          side:
+            kind: Ident
+            value: right
+          offset:
+            kind: Int
+            value: 3
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 2
+        intent_state: {}
+      - id: step_front
+        address: "stair@front[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: front
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_back
+        address: "stair@back[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: back
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_left
+        address: "stair@left[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: left
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_right
+        address: "stair@right[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: right
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - address: "place@inside.back[2]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: fireplace
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 4
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: chimney
+        address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: stack
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 5
+              y: 4
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 5
+              y: 9
+              z: 1
+        intent_state: {}
+      - address: "place@inside.back[3]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: bookcase
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 7
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - address: "place@inside.back[0]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: crafting_table
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - address: "place@inside.back[1]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: furnace
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 3
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: cot
+        address: "bed@inside.right[0]"
+        role:
+          kind: Bed
+        mat_slot: cot
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 1
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: trunk
+        address: "chest@inside.right[0]"
+        role:
+          kind: Chest
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 3
+          y:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - address: "place[1]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: table
+          at:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 4
+        intent_state: {}
+      - address: "place[0]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: chair
+          at:
+            kind: Coord
+            value:
+              x: 1
+              y: 1
+              z: 4
+          facing:
+            kind: Ident
+            value: east
+        intent_state: {}
+      - address: "place[2]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: chair
+          at:
+            kind: Coord
+            value:
+              x: 3
+              y: 1
+              z: 4
+          facing:
+            kind: Ident
+            value: west
+        intent_state: {}

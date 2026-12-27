@@ -1,0 +1,603 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Theme
+    name: timber
+    body:
+      - kind: Slot
+        slot: floor
+        value:
+          kind: Token
+          value: spruce_planks
+      - kind: Slot
+        slot: base
+        value:
+          kind: Token
+          value: cobblestone
+      - kind: Slot
+        slot: wall
+        value:
+          kind: Token
+          value: calcite
+      - kind: Slot
+        slot: roof
+        value:
+          kind: Token
+          value: dark_oak_stairs
+      - kind: Slot
+        slot: glass
+        value:
+          kind: Token
+          value: glass_pane
+      - kind: Slot
+        slot: step
+        value:
+          kind: Token
+          value: cobblestone_stairs
+      - kind: Slot
+        slot: door
+        value:
+          kind: Token
+          value: spruce_door
+      - kind: Slot
+        slot: stack
+        value:
+          kind: Token
+          value: bricks
+      - kind: Slot
+        slot: cot
+        value:
+          kind: Token
+          value: bed.red
+      - kind: Selector
+        keyword: walls
+        attrs:
+          - key: class
+            value:
+              kind: Ident
+              value: frame
+        bindings:
+          - key: trim
+            value:
+              kind: Token
+              value: dark_oak_log
+      - kind: Selector
+        keyword: door
+        attrs:
+          - key: id
+            value:
+              kind: Ident
+              value: entry
+        bindings:
+          - key: frame
+            value:
+              kind: Token
+              value: stripped_spruce_log
+      - kind: Selector
+        keyword: window
+        attrs:
+          - key: class
+            value:
+              kind: Ident
+              value: framed
+        bindings:
+          - key: frame
+            value:
+              kind: Token
+              value: stripped_spruce_log
+  - kind: Struct
+    name: farmhouse
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 11
+            h: 7
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: floor
+      - kind: Generic
+        keyword: walls
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: footing
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: base
+          - key: height
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: level
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: ground
+          - key: y
+            value:
+              kind: Int
+              value: 1
+        children:
+          - kind: Generic
+            keyword: walls
+            args:
+              - key: class
+                value:
+                  kind: Ident
+                  value: frame
+              - key: mat_slot
+                value:
+                  kind: Ident
+                  value: wall
+              - key: height
+                value:
+                  kind: Int
+                  value: 3
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: kind
+            value:
+              kind: Ident
+              value: hip
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: roof
+          - key: overhang
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: door
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: entry
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: at
+            value:
+              kind: Ident
+              value: center
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: door
+      - kind: Generic
+        keyword: window
+        args:
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: offset
+            value:
+              kind: Int
+              value: 1
+          - key: y
+            value:
+              kind: Int
+              value: 2
+          - key: size
+            value:
+              kind: Size
+              value:
+                w: 2
+                h: 2
+          - key: sym
+            value:
+              kind: Bool
+              value: true
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: glass
+      - kind: Generic
+        keyword: window
+        args:
+          - key: class
+            value:
+              kind: Ident
+              value: framed
+          - key: side
+            value:
+              kind: Ident
+              value: left
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 2
+          - key: size
+            value:
+              kind: Size
+              value:
+                w: 1
+                h: 2
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: glass
+      - kind: Generic
+        keyword: window
+        args:
+          - key: class
+            value:
+              kind: Ident
+              value: framed
+          - key: side
+            value:
+              kind: Ident
+              value: right
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 2
+          - key: size
+            value:
+              kind: Size
+              value:
+                w: 1
+                h: 2
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: glass
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_front
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_back
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: back
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_left
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: left
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_right
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: right
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: fireplace
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 4
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: chimney
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: stack
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 4
+                z: 1
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 9
+                z: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: bookcase
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 7
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: crafting_table
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: furnace
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: bed
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: cot
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 1
+          - key: y
+            value:
+              kind: Int
+              value: 1
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: cot
+      - kind: Generic
+        keyword: chest
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: trunk
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: table
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 1
+                z: 4
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: chair
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 1
+                y: 1
+                z: 4
+          - key: facing
+            value:
+              kind: Ident
+              value: east
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: chair
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 1
+                z: 4
+          - key: facing
+            value:
+              kind: Ident
+              value: west
