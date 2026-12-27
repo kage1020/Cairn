@@ -2,6 +2,8 @@
 //! cells its triples name and those of each copy its `raw_repeat` asks for (`spec/materials-themes`
 //! "Raw blocks").
 
+use std::fmt::Write as _;
+
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
@@ -87,10 +89,21 @@ fn raw_state(
         if let ValueKind::Token(token) = &written.value.kind
             && classify_token(&written.value) == TokenKind::Canonical
         {
-            notes.push(format!(
-                "`@{token}` is a canonical token, which a theme binds to a `mat_slot=`; write \
-                 `mat=minecraft:{token}` to place the block it names"
-            ));
+            let mut note =
+                format!("`@{token}` is a canonical token, which a theme binds to a `mat_slot=`");
+            let named = block_id_state(token);
+            let raw = match ctx.registry {
+                Some(registry) => registry.raw_form(&named),
+                None => Some(named),
+            };
+            if let Some(block) = raw {
+                let _ = write!(
+                    note,
+                    "; write `mat={}` to place the block it names",
+                    block.literal()
+                );
+            }
+            notes.push(note);
         }
         diagnostics.push(diag_invalid_member(
             member,

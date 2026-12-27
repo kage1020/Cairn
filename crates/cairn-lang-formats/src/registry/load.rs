@@ -2311,6 +2311,12 @@ impl EditionTables for BuiltinEditions {
         builtin_pack(edition).id_standing(id)
     }
 
+    fn raw_form(&self, edition: Edition, state: &BlockState) -> Option<BlockState> {
+        let pack = builtin_pack(edition);
+        (pack.view(None).raw_form(state))
+            .filter(|written| pack.id_standing(&written.id) == IdStanding::Declared)
+    }
+
     fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup {
         builtin_pack(edition).view(None).painting(variant)
     }

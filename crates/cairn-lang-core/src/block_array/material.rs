@@ -125,6 +125,18 @@ pub trait TargetRegistry {
         None
     }
 
+    /// The block a raw member names to place `state`, the block a token names, by the id every
+    /// target writes it under; `None` when no one id does.
+    fn raw_form(&self, state: &BlockState) -> Option<BlockState> {
+        let meant = self.meant(state).unwrap_or_else(|| state.clone());
+        let written = self.respelled(&meant).unwrap_or(meant);
+        let declared = match self.block_ids() {
+            Some(ids) => ids.contains(&written.id),
+            None => self.may_declare(&written.id),
+        };
+        declared.then_some(written)
+    }
+
     /// Why the pinned target's state map has no form for `state`, or `None` when it has one, the
     /// registry keeps no state map, or `state` is not one of its block's states
     /// (`spec/versioning-editions` "Java / Bedrock portability").
@@ -385,6 +397,11 @@ pub trait EditionTables: TokenVocabulary {
     /// What the versions of `edition` make of block `id`.
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding;
 
+    /// What `edition`'s versions together answer [`TargetRegistry::raw_form`] for `state`.
+    fn raw_form(&self, edition: Edition, state: &BlockState) -> Option<BlockState> {
+        (self.id_standing(edition, &state.id) == IdStanding::Declared).then(|| state.clone())
+    }
+
     /// What `edition`'s painting table, read across its versions, says of `variant`.
     fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup;
 
@@ -447,6 +464,14 @@ impl TargetRegistry for NoTarget<'_> {
 
     fn may_write_token(&self, id: &str) -> bool {
         id.starts_with(STAND_IN_MARK) || self.standing(id) > IdStanding::Unknown
+    }
+
+    fn raw_form(&self, state: &BlockState) -> Option<BlockState> {
+        let mut forms = (self.editions.iter()).map(|edition| self.tables.raw_form(*edition, state));
+        let first = forms.next()??;
+        forms
+            .all(|form| form.as_ref() == Some(&first))
+            .then_some(first)
     }
 
     fn state_domain(&self, _state: &BlockState) -> StateDomain {

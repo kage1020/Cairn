@@ -1,12 +1,12 @@
 //! How a pinned version writes a canonical token its table does not declare, and the block a
 //! meaning token picks, per `spec/materials-themes` "Mappings across version and edition".
 
-use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    BlockState, DomainFault, IdStanding, StateDomain, TargetRegistry,
+    BlockState, DomainFault, IdStanding, StateDomain, TargetRegistry, findings_without_target,
 };
 use cairn_lang_core::resolve::SpellingTable;
-use cairn_lang_formats::registry::{Respelling, builtin_pack};
+use cairn_lang_core::{Edition, lower, parse};
+use cairn_lang_formats::registry::{BuiltinEditions, Respelling, builtin_pack};
 
 use crate::common::{
     compile_source, lower_source, mcstructure_root, supported_versions, written_palette,
@@ -183,6 +183,52 @@ fn a_token_whose_id_bedrock_gives_another_block_is_respelled_through_the_state_m
             "every version writes `{id}` as `{written}`",
         );
         assert_eq!(respelled(Edition::Java, "1.21.4", id), None);
+    }
+}
+
+#[test]
+fn a_token_on_a_raw_member_is_answered_with_the_id_every_edition_weighed_writes_its_block_under() {
+    const JAVA: Option<Edition> = Some(Edition::Java);
+    const BEDROCK: Option<Edition> = Some(Edition::Bedrock);
+    for (token, edition, raw) in [
+        ("stone_stairs", JAVA, Some("minecraft:stone_stairs")),
+        (
+            "stone_stairs",
+            BEDROCK,
+            Some("minecraft:normal_stone_stairs"),
+        ),
+        ("stone_stairs", None, None),
+        ("oak_planks", None, Some("minecraft:oak_planks")),
+        (
+            "cauldron[fluid=water]",
+            JAVA,
+            Some("minecraft:water_cauldron"),
+        ),
+        // Bedrock's `cauldron` holds the water in a state, which no id names.
+        ("cauldron[fluid=water]", BEDROCK, None),
+        ("no_such_block", JAVA, None),
+    ] {
+        let source = format!("struct s size=1x1\n  raw_block mat=@{token} at=0,0,0\n");
+        let ir = lower(&parse(&source).expect("the source parses"));
+        let notes: Vec<Vec<String>> = findings_without_target(&ir, edition, &BuiltinEditions)
+            .into_iter()
+            .map(|finding| finding.notes.into_iter().map(|note| note.message).collect())
+            .collect();
+        let place = raw.map_or_else(String::new, |id| {
+            format!("; write `mat={id}` to place the block it names")
+        });
+        assert_eq!(
+            notes,
+            [[
+                "write `mat=` as the block id itself, `namespace:path`, as in \
+                 `mat=minecraft:stone`"
+                    .to_owned(),
+                format!(
+                    "`@{token}` is a canonical token, which a theme binds to a `mat_slot=`{place}"
+                ),
+            ]],
+            "@{token} for {edition:?}",
+        );
     }
 }
 
