@@ -147,7 +147,23 @@ impl Drawn {
 
 /// The cells the roof `member` draws over the body of `ctx`: none when it draws nothing.
 pub(super) fn roof_cells(member: &Member, ctx: &StructCtx<'_>) -> Vec<Cell> {
-    Drawn::of(member, ctx).map_or_else(Vec::new, Drawn::cells)
+    match Drawn::of(member, ctx) {
+        Some(drawn) if !material_refused(member, ctx) => drawn.cells(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the pinned target refuses the material of the roof `member`, which then is not built.
+fn material_refused(member: &Member, ctx: &StructCtx<'_>) -> bool {
+    let mut reported_where_the_roof_is_painted = Vec::new();
+    let state = resolve_member_state(
+        member,
+        ctx.scope,
+        ctx.registry,
+        &mut reported_where_the_roof_is_painted,
+        ctx.theme_missing,
+    );
+    matches!(state, MemberState::Refused)
 }
 
 /// Paint a roof's voxels, interning each face's state under `base_id` on first use only.

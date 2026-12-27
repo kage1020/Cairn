@@ -633,6 +633,25 @@ fn a_roof_whose_material_is_outside_its_block_is_not_built() {
 }
 
 #[test]
+fn walls_gain_no_row_under_a_roof_whose_material_is_outside_its_block() {
+    let body = |walls: &str| {
+        format!(
+            "theme t:\n  slot wall -> @cobblestone\n  slot r -> @oak_stairs[facing=up]\n\n\
+             struct s size=7x5\n  walls mat_slot=wall height=3{walls}\n  \
+             roof kind=gable mat_slot=r overhang=1\n"
+        )
+    };
+    let source = body(" to_roof=true");
+    let out = lowered_at(&source, &Tables::pinned());
+    the_stair_literal_alone(&source, &out);
+    assert_eq!(
+        only_structure(&out),
+        only_structure(&lowered_at(&body(""), &Tables::pinned())),
+        "the walls end at their `height=` rows",
+    );
+}
+
+#[test]
 fn an_eave_stair_whose_material_is_outside_its_block_is_not_built() {
     let roofed = "theme t:\n  slot wall -> @cobblestone\n  slot eave -> @oak_stairs[facing=up]\n\n\
                   struct s size=3x1\n  walls mat_slot=wall height=1\n  \
