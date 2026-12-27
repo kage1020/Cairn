@@ -193,7 +193,7 @@ state it leaves out at that block's Java default where the block's family holds 
 value the family holds, so `oak_double_slab` is `oak_slab[type=double]` and `oak_slab` with no
 `type` a bottom slab. A state the family holds at several values, none of them its default, is read
 at each, so Bedrock's `flowing_water` is `water` at every `level` from 1 to 15. The connection rules
-([Blockstate §6.1](/spec/blockstate/#connections)), the [constraint
+([Blockstate Model §6.1](/spec/blockstate/#connections)), the [constraint
 checks](/spec/lint/#constraint-checks) and the conductor table below answer for an entry only what
 they answer alike for every canonical state it reads as.
 
@@ -210,7 +210,7 @@ What dropping a property costs is not in GeyserMC's mappings, so `sensitivity` i
 one row per property and the blocks it covers, or every other block that drops it. A `missing_state`
 loses a value other than the Java default (a stair's `shape` up to 1.21.60), and a `derived` one
 loses nothing the lowering derived, because Bedrock works it out itself (a fence's connections), but
-loses at any value one a member's material or line wrote ([Blockstate
+loses at any value one a member's material or line wrote ([Blockstate Model
 §6.1](/spec/blockstate/#connections)). A `block_entity` one loses nothing, because Bedrock keeps it
 in the block's block entity, which the writer fills from it: a chest's `type`, as the pairing of its
 two halves, and a note block's `note` ([Entities §8.1](/spec/entities/#81-two-tiers)). A
@@ -220,7 +220,7 @@ refuses each entry whose value it would have to keep there. A row's `reason` is 
 The loader refuses a dropped property no row classifies, and the extractor a row nothing drops.
 
 Both packs carry a `connections` component: what each block is to the rules that join panes, fences,
-walls, chests and redstone dust to their neighbours ([Blockstate
+walls, chests and redstone dust to their neighbours ([Blockstate Model
 §6.1](/spec/blockstate/#connections)). It is read off the Java release each version's states follow,
 the version itself on Java and the release its state map follows on Bedrock, so `ids` names
 canonical blocks in both. The release's block tags say which blocks are walls, fences and fence
