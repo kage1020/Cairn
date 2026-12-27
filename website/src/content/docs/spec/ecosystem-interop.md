@@ -329,7 +329,7 @@ the diff reports `E_DECOMPILE_DIFF` ([Lint §11.1](/spec/lint/#import)).
 
 The metrics are defined on any two sets of bodies, and the library computes them for any caller,
 such as an evaluation harness
-([Evaluation §13.2](/spec/evaluation/#132-reverse-conversion-auxiliary-metrics)). Between two
+([Evaluation Framework §13.2](/spec/evaluation/#132-reverse-conversion-auxiliary-metrics)). Between two
 editions or two versions nothing is respelled: ids are compared as each side writes them, so a
 block one version renamed, or one the other edition spells otherwise, is replaced, and a property
 one side leaves out is read at the defaults of STRUCTURE's target. `cairn diff-blocks` does not

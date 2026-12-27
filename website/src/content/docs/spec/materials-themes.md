@@ -109,11 +109,12 @@ that builds nothing, refused or with a `mat_slot=` that resolves to no block, la
 A `window` written without a `mat_slot=`, cut to air, is still framed.
 
 **The part is the member's.** It is laid in its member's phase
-([Compilation §4.1](/spec/compilation/#41-phase-evaluation)) and its cells are that member's, so a
-later phase builds over them and a member of the same phase that meets them is judged as any two
-members are ([Compilation §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). The
-corner posts are painted with the walls, in `massing`. A frame is laid in `openings` once every
-opening is cut and every door hung, so the order the openings are written in moves no frame:
+([Compilation Model §4.1](/spec/compilation/#41-phase-evaluation)) and its cells are that member's,
+so a later phase builds over them and a member of the same phase that meets them is judged as any
+two members are ([Compilation Model
+§4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). The corner posts are painted
+with the walls, in `massing`. A frame is laid in `openings` once every opening is cut and every door
+hung, so the order the openings are written in moves no frame:
 
 - The ring is the column on each side of the opening and the row above and the row below it,
   corners included, clipped to the wall course that holds the opening.

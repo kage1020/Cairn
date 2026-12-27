@@ -31,7 +31,9 @@ use super::aliases::{AliasError, AliasIndex, SUPPORTED_ALIASES_SCHEMA};
 use super::blocks::{BlockStates, BlocksError, BlocksIndex, SUPPORTED_BLOCKS_SCHEMA};
 use super::conductors::{ConductorIndex, ConductorsError, SUPPORTED_CONDUCTORS_SCHEMA};
 use super::connections::{ConnectionIndex, ConnectionsError, SUPPORTED_CONNECTIONS_SCHEMA};
-use super::constraints::{ConstraintIndex, ConstraintsCatalog, ConstraintsError};
+use super::constraints::{
+    ConstraintIndex, ConstraintsCatalog, ConstraintsError, SUPPORTED_CONSTRAINTS_SCHEMA,
+};
 use super::data_versions::{
     BedrockTarget, DataVersionEntry, DataVersionTable, JavaTarget, UnsupportedTarget,
 };
@@ -165,7 +167,8 @@ pub struct RegistryPack {
 #[derive(Debug, Clone)]
 pub struct PackView<'a> {
     edition: Edition,
-    /// The editions whose builds the lowering answers for, which refuse an id only together.
+    /// The editions whose builds the lowering answers for, which refuse an id or a painting only
+    /// together.
     stands_for: Vec<Edition>,
     materials: &'a MaterialsIndex,
     blocks: &'a BlocksIndex,
@@ -650,56 +653,19 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn painting(&self, variant: &str) -> PaintingLookup {
-        if self.paintings.is_empty() {
-            return PaintingLookup::Unrecorded;
-        }
-        let known = |painting: &super::paintings::Painting| {
-            PaintingLookup::Known(PaintingVariant {
-                spelling: painting.spelling.clone(),
-                width: painting.width,
-                height: painting.height,
-            })
-        };
-        if let Some(version) = self.mc_version {
-            if let Some(painting) = self.paintings.at(version, variant) {
-                return known(painting);
+        let mut unknown = None;
+        for edition in &self.stands_for {
+            let answer = if *edition == self.edition {
+                self.painting_here(variant)
+            } else {
+                builtin_pack(*edition).view(None).painting_here(variant)
+            };
+            if !matches!(answer, PaintingLookup::Unknown { .. }) {
+                return answer;
             }
-            return PaintingLookup::Unknown {
-                registry: self.label.clone(),
-                known: self
-                    .paintings
-                    .variants_at(version)
-                    .map(str::to_owned)
-                    .collect(),
-                elsewhere: self
-                    .paintings
-                    .everywhere(variant)
-                    .map(|(version, _)| version.to_owned())
-                    .collect(),
-            };
+            unknown.get_or_insert(answer);
         }
-        // Unpinned, a variant some version has hangs as every version that has it agrees.
-        let mut found = self
-            .paintings
-            .everywhere(variant)
-            .map(|(_, painting)| painting);
-        let Some(first) = found.next() else {
-            return PaintingLookup::Unknown {
-                registry: self.label.clone(),
-                known: self
-                    .paintings
-                    .every_variant()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-                elsewhere: Vec::new(),
-            };
-        };
-        if found.all(|other| other == first) {
-            known(first)
-        } else {
-            PaintingLookup::Unrecorded
-        }
+        unknown.unwrap_or_else(|| self.painting_here(variant))
     }
 
     fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
@@ -784,12 +750,67 @@ impl<'a> PackView<'a> {
     }
 
     /// This view, for a lowering that answers for the builds of each of `editions`: it refuses only
-    /// an entity, item or enchantment id that none of them can have.
+    /// an entity, item or enchantment id that none of them can have, and a painting none of them
+    /// has.
     #[must_use]
     pub fn standing_for(self, editions: &[Edition]) -> Self {
         Self {
             stands_for: editions.to_vec(),
             ..self
+        }
+    }
+
+    /// What the view's own edition says of the painting `variant`.
+    fn painting_here(&self, variant: &str) -> PaintingLookup {
+        if self.paintings.is_empty() {
+            return PaintingLookup::Unrecorded;
+        }
+        let known = |painting: &super::paintings::Painting| {
+            PaintingLookup::Known(PaintingVariant {
+                spelling: painting.spelling.clone(),
+                width: painting.width,
+                height: painting.height,
+            })
+        };
+        if let Some(version) = self.mc_version {
+            if let Some(painting) = self.paintings.at(version, variant) {
+                return known(painting);
+            }
+            return PaintingLookup::Unknown {
+                registry: self.label.clone(),
+                known: self
+                    .paintings
+                    .variants_at(version)
+                    .map(str::to_owned)
+                    .collect(),
+                elsewhere: self
+                    .paintings
+                    .everywhere(variant)
+                    .map(|(version, _)| version.to_owned())
+                    .collect(),
+            };
+        }
+        // Unpinned, a variant some version has hangs as every version that has it agrees.
+        let mut found = self
+            .paintings
+            .everywhere(variant)
+            .map(|(_, painting)| painting);
+        let Some(first) = found.next() else {
+            return PaintingLookup::Unknown {
+                registry: self.label.clone(),
+                known: self
+                    .paintings
+                    .every_variant()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                elsewhere: Vec::new(),
+            };
+        };
+        if found.all(|other| other == first) {
+            known(first)
+        } else {
+            PaintingLookup::Unrecorded
         }
     }
 
@@ -2141,10 +2162,17 @@ pub fn parse_constraints(
     java: &RegistryPack,
     bedrock: &RegistryPack,
 ) -> Result<ConstraintIndex, ConstraintsError> {
-    let catalog: ConstraintsCatalog =
-        serde_json::from_str(text).map_err(|err| ConstraintsError::Parse {
-            message: err.to_string(),
-        })?;
+    let catalog: ConstraintsCatalog = serde_json::from_str(text).map_err(|err| {
+        newer_schema(text, SUPPORTED_CONSTRAINTS_SCHEMA).map_or_else(
+            || ConstraintsError::Parse {
+                message: err.to_string(),
+            },
+            |got| ConstraintsError::UnsupportedSchemaVersion {
+                got,
+                supported: SUPPORTED_CONSTRAINTS_SCHEMA,
+            },
+        )
+    })?;
     ConstraintIndex::from_catalog(
         catalog,
         HashHex::from_bytes(text.as_bytes()),
@@ -2380,30 +2408,36 @@ impl Component {
         }
     }
 
-    /// The refusal of `text`, which `source` says does not deserialise: its schema when that is
-    /// newer than this build reads, since a newer one may declare the key `source` is about.
+    /// The refusal of `text`, which `source` says does not deserialise.
     fn parse_error(self, text: &str, source: serde_json::Error) -> RegistryError {
-        #[derive(Deserialize)]
-        struct Schema {
-            schema_version: u32,
-        }
         let kind = self.key();
         let supported = self.supported_schema();
-        match serde_json::from_str::<Schema>(text) {
-            Ok(Schema {
-                schema_version: got,
-            }) if got > supported => RegistryError::UnsupportedSchemaVersion {
+        match newer_schema(text, supported) {
+            Some(got) => RegistryError::UnsupportedSchemaVersion {
                 kind,
                 got,
                 supported,
             },
-            _ if self == Self::Manifest => RegistryError::Manifest { source },
-            _ => RegistryError::File {
+            None if self == Self::Manifest => RegistryError::Manifest { source },
+            None => RegistryError::File {
                 file: kind.to_owned(),
                 source,
             },
         }
     }
+}
+
+/// The `schema_version` of `text`, a table that does not deserialise, when it is newer than
+/// `supported`, since a newer schema may declare the key the error is about.
+fn newer_schema(text: &str, supported: u32) -> Option<u32> {
+    #[derive(Deserialize)]
+    struct Schema {
+        schema_version: u32,
+    }
+    serde_json::from_str::<Schema>(text)
+        .ok()
+        .map(|schema| schema.schema_version)
+        .filter(|got| *got > supported)
 }
 
 /// Where [`load_pack`] reads each file from, so embedded and on-disk packs share one validation.
