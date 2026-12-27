@@ -196,10 +196,42 @@ fn a_shed_carries_every_wall_up_to_its_slope() {
     assert_eq!(gained(&with, &without), cobblestone(sides.chain(front)));
 }
 
+/// How many columns the ring column `(x, z)` of a 5x4 footprint lies from a shed's low wall.
+type FromTheLowWall = fn(u32, u32) -> u32;
+
+/// A shed's low edge seats on the wall opposite `slope_to=`, and its slope climbs a row for each
+/// column toward the wall named.
+#[test]
+fn each_slope_side_raises_a_column_by_its_distance_from_the_low_wall() {
+    let sides: [(&str, FromTheLowWall); 4] = [
+        ("front", |_, z| z),
+        ("back", |_, z| 3 - z),
+        ("left", |x, _| 4 - x),
+        ("right", |x, _| x),
+    ];
+    for (side, distance) in sides {
+        let (with, without) = pair("5x4", &format!("kind=shed slope_to={side}"));
+        let ring = (0..5)
+            .flat_map(|x| (0..4).map(move |z| (x, z)))
+            .filter(|&(x, z)| x == 0 || x == 4 || z == 0 || z == 3);
+        let expected =
+            cobblestone(ring.flat_map(|(x, z)| (0..distance(x, z)).map(move |up| (x, 4 + up, z))));
+        assert_eq!(gained(&with, &without), expected, "slope_to={side}");
+    }
+}
+
 #[test]
 fn a_hip_gains_the_rows_under_its_eaves_and_no_other() {
     let (with, without) = pair("7x5", "kind=hip");
     assert_eq!(gained(&with, &without), Vec::new());
+
+    // The ring is x = 1..=7, z = 1..=5, one row under the course that passes over it.
+    let (with, without) = pair("7x5", "kind=hip overhang=1");
+    let ring = (1..=7)
+        .flat_map(|x| (1..=5).map(move |z| (x, z)))
+        .filter(|&(x, z)| x == 1 || x == 7 || z == 1 || z == 5);
+    let expected = cobblestone(ring.map(|(x, z)| (x, 4, z)));
+    assert_eq!(gained(&with, &without), expected);
 
     // The ring is x = 2..=8, z = 2..=6, two rows under the course that passes over it.
     let (with, without) = pair("7x5", "kind=hip overhang=2");
@@ -216,6 +248,20 @@ fn a_flat_roof_seats_on_every_column_so_nothing_is_gained() {
         let (with, without) = pair("7x5", roof);
         assert_eq!(gained(&with, &without), Vec::new(), "{roof}");
     }
+}
+
+#[test]
+fn walls_under_a_level_at_the_base_rise_as_walls_in_the_body_do() {
+    let under_a_level = built(
+        "7x5",
+        "  floor mat_slot=floor\n  \
+         level y=0\n    \
+         walls mat_slot=wall height=3 to_roof=true\n  \
+         roof  kind=gable mat_slot=roof overhang=1\n",
+    );
+    let in_the_body = built("7x5", &shell(" to_roof=true", "kind=gable overhang=1"));
+    assert_eq!(summary(&under_a_level), Vec::new());
+    assert!(same_build(&under_a_level, &in_the_body));
 }
 
 #[test]

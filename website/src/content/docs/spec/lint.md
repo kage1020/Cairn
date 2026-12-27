@@ -1513,15 +1513,14 @@ or `raw_repeat` is that key today. A `mat_slot=` of either kind is not looked up
 slot name the theme does not declare is this warning rather than `E_UNRESOLVED_SLOT`, and a misspelt
 one is not caught. And a key **routed past**: one the keyword reads only under some ways of writing
 a sibling argument, on a member that writes it another way, or only beside a member its struct
-does not hold for it. The boundary is the keyword: a
-spec-defined key on a keyword the compiler knows is reported this way, while a spec-defined
-*keyword* it does not know is `E_UNKNOWN_KEYWORD` and its arguments are not judged at all. All three
-make the build differ from the source. The rule forbids *silent* substitution, and all three are
-announced. For an unreached key the gap is the compiler's rather than the source's, which is why it
-is not a refusal. An inapplicable key is no gap at all: the key is one every member accepts and its
-value changes nothing in the build, so the warning asks for its removal, where a refusal would make
-a key every member accepts one that some refuse. Whether autofix is offered is up to the
-implementation.
+does not hold for it. The boundary is the keyword: a spec-defined key on a keyword the compiler
+knows is reported this way, while a spec-defined *keyword* it does not know is `E_UNKNOWN_KEYWORD`
+and its arguments are not judged at all. All three make the build differ from the source. The rule
+forbids *silent* substitution, and all three are announced. For an unreached key the gap is the
+compiler's rather than the source's, which is why it is not a refusal. An inapplicable key is no
+gap at all: the key is one every member accepts and its value changes nothing in the build, so the
+warning asks for its removal, where a refusal would make a key every member accepts one that some
+refuse. Whether autofix is offered is up to the implementation.
 
 An unreadable value is reported whether or not its member is then built. The value is wrong wherever
 the member ends up, so it is a repair of its own, and holding the finding back until a refusal on
