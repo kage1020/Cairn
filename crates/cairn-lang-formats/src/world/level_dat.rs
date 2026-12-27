@@ -1,5 +1,6 @@
 //! The version a Java world's `level.dat` records, with a Bedrock world's told apart from it.
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
@@ -207,14 +208,14 @@ fn release_parts<R: Read>(nbt: &mut NbtReader<R>) -> Result<Option<String>, NbtR
 /// The names of the folders in `dir` that hold a `level.dat`, sorted; none when `dir` cannot be
 /// read.
 #[must_use]
-pub fn worlds_in(dir: &Path) -> Vec<String> {
+pub fn worlds_in(dir: &Path) -> Vec<OsString> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut worlds: Vec<String> = entries
+    let mut worlds: Vec<OsString> = entries
         .filter_map(Result::ok)
         .filter(|entry| entry.path().join(LEVEL_DAT).is_file())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name())
         .collect();
     worlds.sort();
     worlds

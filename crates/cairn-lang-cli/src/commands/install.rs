@@ -1,6 +1,7 @@
 //! `cairn install`: Java structure files placed in a world, where `/place template` loads them,
 //! each held to the world's version (`spec/versioning-editions` "Cross-version application").
 
+use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -666,13 +667,13 @@ fn report_worlds_near(world: &Path) {
     } else {
         parent
     });
-    let named = world
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned());
-    match named
-        .as_deref()
-        .and_then(|named| nearest_match(named, beside.iter().map(String::as_str)))
-    {
+    let near = world.file_name().and_then(|named| {
+        let spelled: Vec<Cow<'_, str>> = beside.iter().map(|name| name.to_string_lossy()).collect();
+        let near = nearest_match(&named.to_string_lossy(), spelled.iter().map(Cow::as_ref))?;
+        let at = spelled.iter().position(|name| name == near)?;
+        beside.get(at)
+    });
+    match near {
         Some(near) => {
             let folder = parent.join(near);
             let argument = shell_argument(&folder);
