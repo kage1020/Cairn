@@ -143,6 +143,29 @@ A `short_span` of 1 or 2 rises exactly one layer, which is layer `0`, and has no
 authored coordinates and shift inward by `+N`. The roof spans the full inflated box, so eaves and
 gable ends extend past the wall ring.
 
+**Walls to the roof.** A roof seats on the wall top and a sloped one climbs away from it, which
+leaves air between the top of a wall and the roof over it: under the triangle a gable's slopes
+make over its two end walls, under a shed's one slope, and under an eave that an `overhang=`
+carries past the wall. Past an overhang of 1 that air is open to the outside on every side, a
+hip's included. `walls to_roof=true` fills it. Each column of the ring goes on from the row above
+the wall top to the row below the lowest cell a roof draws over that column. The rows gained are
+built from what the walls below them are: their material, and a theme's `trim=` on the corner
+columns ([Materials and Themes](/spec/materials-themes/#selector-bindings)). A column a roof seats
+on gains no row, so the key adds nothing under a `flat` roof, or under a `hip` with no overhang.
+
+The rows gained are cells the walls fill and nothing else of theirs. The wall top stays the last of
+the `height=` rows: a roof seats on it, a `beam` at `<side>.top` lies on it, and the volume is the
+one [§4.7](#47-level-grouping-and-volume-derivation) derives without the key. A `door` or `window`
+is cut in the `height=` rows alone, so one that reaches into the rows gained is refused as it is
+without them ([Syntax §5.4](/spec/syntax/#54-selectors)).
+
+The key is read on the `walls` whose top row is the wall top, in a struct that writes a `roof`.
+On `walls` that end below the wall top, and in a struct that writes no `roof`, it gains no row and
+is reported as `W_IGNORED_ARGUMENT` ([Lint §11.3](/spec/lint/#113-error-vs-warning)). Under a roof
+that is written and draws nothing it gains no row either, and that roof's own finding is the only
+one. A value that is not `true` or `false` is unreadable: the walls are built as they are without
+the key, and the value is reported as `W_IGNORED_ARGUMENT`.
+
 **Stair orientation.** Slope rows are `half=bottom, shape=straight` with `facing` pointed at the
 ridge: `south` on the `-z` slope and `north` on the `+z` slope for an x-axis ridge, `east` / `west`
 mirrored for a z-axis ridge.
@@ -159,7 +182,8 @@ faces and a stair serves one, so the void is unavoidable and the rule fixes the 
 `roof kind=shed slope_to=front|back|left|right [overhang=N] mat_slot=...` lowers to a single stair
 slope rising toward the wall named in `slope_to=`. Rows are shaped like a gable's low slope
 (`half=bottom, shape=straight`), but only one slope is emitted, so the opposite wall keeps its
-authored height.
+authored height. `walls to_roof=true` carries all four walls up to the slope
+([§4.3](#43-gable-roof-voxel-rules)).
 
 - **Slope axis.** `slope_to=front|back` rises along `z`; `slope_to=left|right` rises along `x`. The
   high edge sits on the named wall, the low edge on the opposite one.
@@ -237,7 +261,8 @@ Each term counts only the members that will paint:
 - `overhang`: the largest `overhang=` on any roof that will draw (a `kind=` the compiler knows,
   plus a `slope_to=` if that kind is `shed`).
 - `wall_top`: the largest `N + height` over the walls whose `mat_slot=` resolves, `N` being the
-  enclosing level's offset and `0` in the body.
+  enclosing level's offset and `0` in the body. The rows `to_roof=true` gains are not counted: they
+  lie under a roof, whose rise already holds them.
 - `roof_extra`: the tallest per-kind contribution from [§4.3](#43-gable-roof-voxel-rules)–[§4.6](#46-flat-roof-voxel-rules).
 - `1`: the base plane, which every struct has.
 - `imported`: one more than the highest row an `origin=imported` raw member names, the last copy of

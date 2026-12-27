@@ -478,7 +478,7 @@ impl MemberRole {
     pub fn own_keys(&self) -> Option<&'static [&'static str]> {
         Some(match self {
             Self::Floor => &[],
-            Self::Walls => &["height"],
+            Self::Walls => &["height", "to_roof"],
             Self::Fill => &["from", "to", "fluid", "kind"],
             Self::Door => &["side", "at", "offset", "opened_by", "hinge", "open"],
             Self::Window => &[
