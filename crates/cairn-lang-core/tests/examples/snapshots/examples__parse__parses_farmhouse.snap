@@ -8,6 +8,37 @@ headers:
   - kind: Requires
     requirement: version>=1.20
 items:
+  - kind: Def
+    name: chimney
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 1
+            h: 1
+    body:
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: stack
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 0
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 5
+                z: 0
   - kind: Theme
     name: timber
     body:
@@ -418,29 +449,18 @@ items:
               kind: Int
               value: 1
       - kind: Generic
-        keyword: fill
+        keyword: place
         args:
-          - key: id
+          - key: use
             value:
               kind: Ident
               value: chimney
-          - key: mat_slot
-            value:
-              kind: Ident
-              value: stack
-          - key: from
+          - key: at
             value:
               kind: Coord
               value:
                 x: 5
                 y: 4
-                z: 1
-          - key: to
-            value:
-              kind: Coord
-              value:
-                x: 5
-                y: 9
                 z: 1
       - kind: Generic
         keyword: place

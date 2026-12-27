@@ -4,7 +4,12 @@
 # A timber-framed farmhouse on a stone footing: the place to start.
 # Demonstrates: struct, theme slots, selector rows laying corner posts and
 # frames round openings, eave bands of stairs as a step round the footing,
-# and the furniture library.
+# the furniture library, and a def of the file placed in the body.
+
+# A def placed in a body is laid once the roof is, so this stack comes
+# through the roof where a fill of the struct would be cut by it.
+def chimney size=1x1:
+  fill mat_slot=stack from=0,0,0 to=0,5,0
 
 theme timber:
   slot floor  -> @spruce_planks
@@ -41,7 +46,7 @@ struct farmhouse size=11x7
 
   # The hearth in the middle of the back wall, and its chimney through the roof.
   place use=fireplace at=inside.back offset=4 y=1
-  fill  id=chimney mat_slot=stack from=5,4,1 to=5,9,1
+  place use=chimney   at=5,4,1
   place use=bookcase       at=inside.back offset=7 y=1
   place use=crafting_table at=inside.back offset=2 y=1
   place use=furnace        at=inside.back offset=3 y=1
