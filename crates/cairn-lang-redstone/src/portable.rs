@@ -331,10 +331,12 @@ impl<'a> Body<'a> {
         let over = |_: Cell, to: Cell| to == above;
         let into = |from: Cell, to: Cell| to == at && Some(from) != front;
         let passes = |cell: Cell| self.conducts(cell);
+        // Coupling refuses power it knows reaches the actuator, so only that is left to it.
+        let surely = |cell: Cell| self.says_conducts(cell) == Some(true);
         let mut sources: Vec<(&'a Span, String)> = Vec::new();
         for source in self.givers.near(&[above]) {
             if self.givers.reach(source, over, passes).is_none()
-                || self.givers.reach(source, into, passes).is_some()
+                || self.givers.reach(source, into, surely).is_some()
             {
                 continue;
             }
@@ -360,15 +362,21 @@ impl<'a> Body<'a> {
     /// Whether the block at `cell` passes on the power it is given, as the registry says, or where
     /// it cannot say, any block but air, a sensor, a piston and a door.
     fn conducts(&self, cell: Cell) -> bool {
-        let Some(state) = state_at(self.array, cell) else {
+        if state_at(self.array, cell).is_none() {
             return false;
-        };
-        if let Some(conducts) = self.registry.and_then(|registry| registry.conducts(state)) {
-            return conducts;
         }
-        !self.components.iter().any(|component| {
-            component.cells.contains(&cell) && !matches!(component.keyword(), "lamp" | "dispenser")
+        self.says_conducts(cell).unwrap_or_else(|| {
+            !self.components.iter().any(|component| {
+                component.cells.contains(&cell)
+                    && !matches!(component.keyword(), "lamp" | "dispenser")
+            })
         })
+    }
+
+    /// Whether the registry says the block at `cell` passes on the power it is given; `None` where
+    /// it cannot say or no block stands.
+    fn says_conducts(&self, cell: Cell) -> Option<bool> {
+        self.registry?.conducts(state_at(self.array, cell)?)
     }
 }
 

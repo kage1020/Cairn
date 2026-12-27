@@ -211,12 +211,12 @@ fn a_block_the_target_says_passes_no_power_carries_none_to_the_cell_above() {
 
 #[test]
 fn a_pressure_plate_powers_the_block_under_it_whole_and_daylight_powers_none() {
-    let torch = "redstone_torch at=inside.back offset=2 y=2";
+    let stone = "raw_block mat=minecraft:stone at=4,2,1";
     let plate = "pressure_plate id=sw at=inside.back offset=2 y=3 -> sig.a";
-    assert_eq!(found(&wired(&[PISTON, torch, plate]), Edition::Java), []);
+    assert_eq!(found(&wired(&[PISTON, stone, plate]), Edition::Java), []);
     let daylight = "daylight id=sw at=inside.back offset=2 y=3 -> sig.a";
     assert_eq!(
-        found(&wired(&[PISTON, torch, daylight]), Edition::Java),
+        found(&wired(&[PISTON, stone, daylight]), Edition::Java),
         [quasi_connected(
             PISTON,
             "the piston `p`",
@@ -343,6 +343,27 @@ fn a_block_that_gives_power_over_the_cell_above_a_java_actuator_is_refused_whate
             assert_eq!(found(&src, Edition::Bedrock), [], "{giver}");
         }
     }
+}
+
+#[test]
+fn power_that_may_also_reach_a_java_actuator_through_a_block_the_target_cannot_answer_for_is_refused()
+ {
+    let lever = "raw_block mat=minecraft:lever[face=floor,facing=south] at=5,2,1";
+    let unknown = "raw_block mat=create:brass_block at=5,1,1";
+    assert_eq!(
+        found(&beside_a_block(&[PISTON, unknown, lever]), Edition::Java),
+        [quasi_connected(
+            PISTON,
+            "the piston `p`",
+            "the block `minecraft:lever`"
+        )],
+    );
+    // Coupling refuses power that surely reaches the piston.
+    let stone = "raw_block mat=minecraft:stone at=5,1,1";
+    assert_eq!(
+        found(&beside_a_block(&[PISTON, stone, lever]), Edition::Java),
+        []
+    );
 }
 
 #[test]

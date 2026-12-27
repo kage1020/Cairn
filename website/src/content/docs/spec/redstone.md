@@ -817,10 +817,11 @@ checked against the structure as built for the edition:
 
 A [Tier 0 part](#tier-0-parts) and a raw member are the author's, so neither is checked as the
 component that reads another. A block that also powers the actuator directly is no dependence on
-order and is not reported here: [§14.5](#145-place-and-route) refuses it on either edition. Every
-command that builds a circuit runs the check before place-and-route
-([§14.8](#148-connection-to-the-ir-and-phases)). Here the lever two rows above the dispenser stands
-beside the cell above it:
+order and is not reported here: [§14.5](#145-place-and-route) refuses it on either edition. Power
+that would reach the actuator through a block the table cannot say of is not counted so, since §14.5
+takes such a block to pass none. Every command that builds a circuit runs the check before
+place-and-route ([§14.8](#148-connection-to-the-ir-and-phases)). Here the lever two rows above the
+dispenser stands beside the cell above it:
 
 ```
 theme t:
