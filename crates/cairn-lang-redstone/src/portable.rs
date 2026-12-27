@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    BlockArray, BlockArrayIr, Dims, Face, ResolvedBlock, ResolvedMember, TargetRegistry,
+    BlockArray, BlockArrayIr, Dims, Face, ResolvedMember, TargetRegistry,
 };
 use cairn_lang_core::error::Span;
 use cairn_lang_core::ids::shown_text;
@@ -13,7 +13,7 @@ use cairn_lang_core::intent::{Actuator, IntentModule, Member, SENSOR_HOSTS};
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition_netlist_ir::ScopedEditionNetlistIr;
-use crate::givers::Givers;
+use crate::givers::{Givers, component_blocks};
 use crate::logic_ir::ScopeKind;
 use crate::spread::{Cell, state_at, step};
 use crate::synth::{actuator_host, patch_candidates, prose_list, signal_named_by};
@@ -171,17 +171,12 @@ impl<'a> Body<'a> {
                 if member.role.actuator().is_none() && !SENSOR_HOSTS.contains(&keyword) {
                     return None;
                 }
-                let first = resolved.resolved_state.first()?;
+                let (first, _) = component_blocks(resolved).next()?;
                 Some(Component {
                     member,
                     scope,
-                    cells: resolved
-                        .resolved_state
-                        .iter()
-                        .flat_map(ResolvedBlock::cells)
-                        .collect(),
+                    cells: component_blocks(resolved).map(|(_, cell)| cell).collect(),
                     facing: first
-                        .state
                         .properties
                         .get("facing")
                         .map(String::as_str)

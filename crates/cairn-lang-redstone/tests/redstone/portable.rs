@@ -537,6 +537,20 @@ fn an_observer_with_no_tail_or_watching_what_nothing_drives_is_left_alone() {
 }
 
 #[test]
+fn an_observer_watching_the_frame_round_a_driven_door_is_left_alone() {
+    let wall = "  slot wall -> @cobblestone\n";
+    let src = room(
+        "  door id=d side=front at=center opened_by=sig.a\n  \
+         observer id=ob at=inside.front offset=2 y=2 facing=out -> sig.o\n  \
+         lever id=sw at=inside.back offset=1 y=2 -> sig.a\n",
+    )
+    .replacen(wall, &format!("{wall}  door[id=d] -> frame=@stone\n"), 1);
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(found(&src, edition), [], "{edition:?}");
+    }
+}
+
+#[test]
 fn a_def_placed_twice_is_reported_once_under_the_def() {
     let src = "theme t:\n  slot wall -> @cobblestone\n\n\
                def hut size=7x5:\n  walls mat_slot=wall height=4\n  \
