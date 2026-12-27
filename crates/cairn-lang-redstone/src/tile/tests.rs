@@ -20,8 +20,7 @@ struct Bench {
 impl Bench {
     fn new(template: Template, rotation: Rotation, order: Order, origin: Voxel) -> Self {
         let laid = fixtures::bench(&template, rotation, origin);
-        let mut sim = Sim::new(laid.parts, laid.seeds, order);
-        assert!(sim.settle(64), "the tile comes to rest");
+        let sim = laid.rest(order).expect("the tile comes to rest");
         let mut bench = Self {
             sim,
             template,

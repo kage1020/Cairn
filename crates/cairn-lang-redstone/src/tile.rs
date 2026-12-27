@@ -80,8 +80,9 @@ pub(crate) struct Template {
     pub(crate) groups: Vec<Vec<Rel>>,
     /// The strength [`Self::groups`] hold while the output is on.
     pub(crate) strength: Option<Strength>,
-    /// Torches unlit and diodes powered at rest.
-    pub(crate) seeds: Vec<(Rel, bool)>,
+    /// The torches and repeaters that keep the tile's state, each with whether it is on while the
+    /// tile is off.
+    pub(crate) state: Vec<(Rel, bool)>,
     /// Cells the tile's own dust climbs past, which must stay air.
     pub(crate) air: Vec<Rel>,
     /// The torch whose light is the tile's output, for a riser.
@@ -238,8 +239,8 @@ impl Builder {
         self
     }
 
-    fn seed(&mut self, x: i32, y: i32, z: i32, on: bool) -> &mut Self {
-        self.template.seeds.push((Rel::new(x, y, z), on));
+    fn state(&mut self, x: i32, y: i32, z: i32, on: bool) -> &mut Self {
+        self.template.state.push((Rel::new(x, y, z), on));
         self
     }
 
@@ -534,8 +535,8 @@ fn latch() -> Template {
         .dust(5, 4)
         .dust(5, 3)
         .groups(&[&[(5, 0)]])
-        .seed(0, 0, 2, false)
-        .seed(5, 0, 1, false)
+        .state(3, 0, 2, true)
+        .state(5, 0, 1, false)
         .done()
 }
 
@@ -560,12 +561,12 @@ fn counter(stages: u32) -> Template {
         .block(-1, 1)
         .torch(-1, 0, Face::North);
     for x in first..=last {
-        builder.repeater(x, 0, Face::East, RepeaterDelay::ONE);
+        builder
+            .repeater(x, 0, Face::East, RepeaterDelay::ONE)
+            .state(x, 0, 0, false);
     }
     for x in (first..=last).step_by(2) {
-        builder
-            .repeater(x, -1, Face::South, RepeaterDelay::ONE)
-            .seed(x, 0, -1, true);
+        builder.repeater(x, -1, Face::South, RepeaterDelay::ONE);
     }
     builder.out(last + 1, 0, 0).row(last + 1, first, 1).done()
 }
@@ -620,8 +621,7 @@ pub(crate) fn riser_template() -> Template {
         .put(-1, -1, 0, Part::Torch { facing: Face::East })
         .put(-2, -1, 0, Part::Block)
         .put(-3, -1, 0, Part::Dust)
-        .port_at(Rel::new(-4, -1, 0), TilePort::Actuator, 2)
-        .seed(0, 0, 0, false);
+        .port_at(Rel::new(-4, -1, 0), TilePort::Actuator, 2);
     builder.template.probe = Some(Rel::new(0, 0, 0));
     builder.template.strength = None;
     builder.template.clone()

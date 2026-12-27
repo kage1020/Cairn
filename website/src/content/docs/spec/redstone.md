@@ -376,9 +376,10 @@ its Edition Cell's ticks, counted as every cell's are ([§14.6](#146-edition-dif
 `reset` wins: a `latch` whose `set` and `reset` are both on is off, and stays off when they turn off
 together. Every macro acts on an operand that holds each change for at least a stage, and what one
 does with an operand that changes back sooner is not specified; an edge and `pulse(x, 1)` are on for
-a whole stage, so either can drive any macro. A `latch` and a `counter` start off, as every macro
-does when the structure is built: the tile tier writes each cell in the state it settles to with its
-operands off.
+a whole stage, so either can drive any macro. A `counter` starts off, and so does a `latch`, unless
+its `set` is on and its `reset` off with every sensor off: the tile tier writes each cell in the
+state the circuit rests in with its sensors off, and no change an operand goes through before it
+rests sets a `latch` or steps a `counter`.
 
 **Delay is carried in neither the Logic IR nor the Netlist IR. It is determined for the first time
 in the Placement IR** ([§14.8](#148-connection-to-the-ir-and-phases)). `and` is logically
@@ -674,10 +675,11 @@ left. Every choice in them is ordered, so one source lays one circuit.
    token: `@redstone_dust.default` for dust, `@redstone_torch.wall` for a torch, `@repeater.default`
    for a repeater, `@comparator.default` for a comparator, and `@circuit.block` for every other
    block. Each is written in the state the circuit rests in with every sensor off, which this stage
-   finds by running the circuit until nothing changes: dust with its power and the sides it joins, a
-   torch lit or not, a repeater powered and locked or not, and a comparator, which only a Java
-   circuit lays ([§14.6](#146-edition-differences)), with the strength it outputs, which the
-   structure keeps in its block entity. A `latch`, a `counter` and every other macro start off
+   finds by running the circuit until nothing changes, each `latch` and `counter` held off until its
+   operands have come to rest: dust with its power and the sides it joins, a torch lit or not, a
+   repeater powered and locked or not, and a comparator, which only a Java circuit lays
+   ([§14.6](#146-edition-differences)), with the strength it outputs, which the structure keeps in
+   its block entity. So a `latch` and a `counter` start as the time model says
    ([§14.4](#144-time-model)). Bedrock keeps an unlit torch and a powered repeater or comparator in
    blocks of their own, such as `unlit_redstone_torch` and `powered_repeater`, and its build writes
    those. A target whose pack declares no block for one of these tokens is

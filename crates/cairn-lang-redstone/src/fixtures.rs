@@ -125,7 +125,7 @@ pub(crate) fn drive(layout: &CircuitLayout, on: &[&str]) -> Vec<(String, bool)> 
 }
 
 /// `template`'s parts turned by `rotation` and laid at `origin`, a block under each that needs
-/// one and a floor at `y = 0`, with its seeds there.
+/// one and a floor at `y = 0`, with its state there.
 pub(crate) fn bench(template: &Template, rotation: Rotation, origin: Voxel) -> Built {
     let place = |rel: Rel| rotation.place(origin, rel);
     let mut parts: Vec<(Voxel, Part)> = template
@@ -149,12 +149,15 @@ pub(crate) fn bench(template: &Template, rotation: Rotation, origin: Voxel) -> B
             parts.push((Voxel::new(x, 0, z), Part::Block));
         }
     }
-    let seeds = template
-        .seeds
+    let state = template
+        .state
         .iter()
         .map(|(rel, on)| (place(*rel), *on))
         .collect();
-    Built { parts, seeds }
+    Built {
+        parts,
+        states: vec![state],
+    }
 }
 
 fn assert_clean(pass: &str, diagnostics: &[Diagnostic]) {

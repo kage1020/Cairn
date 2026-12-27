@@ -4,3 +4,6 @@
   repeater. Its output now changes three ticks after the operand, one sooner than before, its tile
   is smaller, and it holds up to five stages.
 - *(redstone)* A circuit that holds a `counter` fits `void=3`, as any other does.
+- *(redstone)* A `latch` or a `counter` whose operand pulses while the circuit comes to rest is
+  built off. `latch(set=edge_falling(sig.a and sig.b), reset=sig.c)` was built on, with every sensor
+  off, and `counter(edge_falling(sig.a and sig.b), 1)` could be one step ahead.
