@@ -112,10 +112,14 @@ CI runs these on Linux, macOS, and Windows, checks the workspace once more at th
 declared MSRV, and builds the API docs on Linux (below). Run them before opening a PR.
 
 ```sh
+export RUSTFLAGS="-D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
 cargo test --workspace --locked --no-fail-fast --doc
 ```
+
+CI sets the same `RUSTFLAGS`, so any new warning fails a build of any target, the tests and benches
+included.
 
 `--all-targets` adds the bench targets, which `--workspace` alone does not select, and runs each
 bench once, as an untimed test. It also leaves out the doctests, which the last command runs.
@@ -128,12 +132,6 @@ platform. It also runs `cargo xtask lint`, which compares files with each other 
 behaviour: README inventories, spec citations, the diagnostic catalog, the copies of the
 version, and the lint configuration. `cargo xtask lint --list` names the rules, and each rule's
 module in `xtask/src/rules/` explains why it exists.
-
-CI sets `RUSTFLAGS=-D warnings`, so any new warning fails the build. To match it locally:
-
-```sh
-RUSTFLAGS="-D warnings" cargo build --workspace --locked
-```
 
 CI also builds the API docs twice on Linux, with rustdoc's warnings fatal, because clippy does not
 see a doc link to a private item or to a path that no longer resolves. The first run covers the

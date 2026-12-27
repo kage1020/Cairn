@@ -99,6 +99,50 @@ fn the_bedrock_pack_lacks_the_display_entities_pinned_or_not() {
 }
 
 #[test]
+fn a_view_standing_for_other_editions_answers_a_painting_for_them() {
+    let standing_for = |editions: &[Edition], variant: &str| {
+        builtin_view(Edition::Java, None)
+            .standing_for(editions)
+            .painting(variant)
+    };
+    let unknown_to = |edition: Edition| PaintingLookup::Unknown {
+        registry: edition.as_str().to_owned(),
+        known: builtin_pack(edition)
+            .paintings()
+            .every_variant()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        elsewhere: Vec::new(),
+    };
+    for (editions, spelling, refused_by) in [
+        (&[Edition::Java][..], "minecraft:kebab", Edition::Java),
+        (&[Edition::Bedrock], "Kebab", Edition::Bedrock),
+        (
+            &[Edition::Java, Edition::Bedrock],
+            "minecraft:kebab",
+            Edition::Java,
+        ),
+        (
+            &[Edition::Bedrock, Edition::Java],
+            "Kebab",
+            Edition::Bedrock,
+        ),
+    ] {
+        assert_eq!(
+            standing_for(editions, "kebab"),
+            known(spelling, 1, 1),
+            "{editions:?}",
+        );
+        assert_eq!(
+            standing_for(editions, "nosuch"),
+            unknown_to(refused_by),
+            "{editions:?}",
+        );
+    }
+}
+
+#[test]
 fn a_pinned_view_answers_what_is_solid_and_how_big_an_entity_is_and_an_unpinned_one_does_not() {
     let block = |id: &str| BlockState::bare(format!("minecraft:{id}"));
     let pinned = builtin_view(Edition::Java, Some("26.3"));
