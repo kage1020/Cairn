@@ -8,6 +8,7 @@ use super::addressing::assign_addresses;
 use super::edit::{apply_edits, select_refused};
 use super::guard::{refused_member_lines, without_guards};
 use super::member::{Destination, LabelKey, args_to_map, destination};
+use super::refused_port::refused_ports;
 use super::{
     Arguments, AssertIr, DefIr, IntentModule, IntentState, LogicBinding, Member, MemberBody,
     SelectorRule, SemanticLevel, SiteIr, Size, StructIr, ThemeIr, ValueWithSpan,
@@ -20,16 +21,15 @@ use super::{
 pub fn lower(module: &Module) -> IntentModule {
     let mut intent = lower_items(module);
     apply_edits(&mut intent, &module.edits);
-    if intent.edits.iter().any(|edit| edit.selected.is_empty()) {
-        let refusals = refused_member_lines(&module.items);
-        if !refusals.is_empty() {
-            let unguarded = lower_items(&Module {
-                headers: Vec::new(),
-                items: without_guards(&module.items),
-                edits: Vec::new(),
-            });
-            select_refused(&mut intent, &unguarded, &refusals);
-        }
+    let refusals = refused_member_lines(&module.items);
+    if !refusals.is_empty() {
+        let unguarded = lower_items(&Module {
+            headers: Vec::new(),
+            items: without_guards(&module.items),
+            edits: Vec::new(),
+        });
+        select_refused(&mut intent, &unguarded, &refusals);
+        intent.refused_ports = refused_ports(&intent, &unguarded, &refusals);
     }
     intent
 }
@@ -74,6 +74,7 @@ fn lower_items(module: &Module) -> IntentModule {
         sites,
         structs,
         edits: Vec::new(),
+        refused_ports: Vec::new(),
         as_written: None,
     }
 }

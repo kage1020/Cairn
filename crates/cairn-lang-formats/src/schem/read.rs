@@ -9,6 +9,7 @@ use std::io::Read;
 use cairn_lang_core::block_array::{
     BlockState, Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex,
 };
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use indexmap::IndexMap;
@@ -59,7 +60,7 @@ pub enum SchemReadError {
     #[error("{0}")]
     Nbt(#[from] NbtReadError),
     /// A field is absent, or not the shape the specification gives it.
-    #[error("`{path}` is missing or is not {expected}")]
+    #[error("`{}` is missing or is not {expected}", shown_text(path))]
     Malformed {
         /// The field, as `Schematic.Blocks.Palette`.
         path: String,
@@ -68,8 +69,9 @@ pub enum SchemReadError {
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
     #[error(
-        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
-         file's entities, block entity data, palettes and metadata must fit together"
+        "reading `{}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together",
+        shown_text(path)
     )]
     HeldTooMuch {
         /// The field, as `Schematic.Entities[0]`.
@@ -78,7 +80,11 @@ pub enum SchemReadError {
         limit: usize,
     },
     /// A field away from where the file's `Version` keeps it.
-    #[error("`{path}` is not where a version {version} `.schem` keeps it, which is `{belongs}`")]
+    #[error(
+        "`{}` is not where a version {version} `.schem` keeps it, which is `{}`",
+        shown_text(path),
+        shown_text(belongs)
+    )]
     Misplaced {
         /// The field, as stored, such as `Schematic.Palette`.
         path: String,
@@ -89,7 +95,10 @@ pub enum SchemReadError {
     },
     /// A field, a `Palette` key, or a block entity's `Id`, `Pos` or version 3 `Data`, stored a
     /// second time.
-    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    #[error(
+        "`{}` is stored twice, where a compound holds each name once",
+        shown_text(path)
+    )]
     Repeated {
         /// The field.
         path: String,
@@ -127,8 +136,10 @@ pub enum SchemReadError {
     },
     /// Two `Palette` keys that spell one block state.
     #[error(
-        "`{path}` spells one block state as both `{first}` and `{second}`, where each state takes \
-         one index"
+        "`{path}` spells one block state as both `{}` and `{}`, where each state takes \
+         one index",
+        shown_text(first),
+        shown_text(second)
     )]
     DuplicateState {
         /// The palette's field.
@@ -140,8 +151,10 @@ pub enum SchemReadError {
     },
     /// Two `Palette` keys that map to one index.
     #[error(
-        "`{path}` maps both `{first}` and `{second}` to index {index}, where an index names one \
-         block state"
+        "`{path}` maps both `{}` and `{}` to index {index}, where an index names one \
+         block state",
+        shown_text(first),
+        shown_text(second)
     )]
     SharedIndex {
         /// The palette's field.
@@ -173,7 +186,8 @@ pub enum SchemReadError {
     },
     /// A block entity at the voxel of an earlier one.
     #[error(
-        "`{path}` is block entity {first}'s position too, where a voxel holds one block entity"
+        "`{}` is block entity {first}'s position too, where a voxel holds one block entity",
+        shown_text(path)
     )]
     DuplicatePosition {
         /// The later block entity's `Pos`, as `Schematic.Blocks.BlockEntities[3].Pos`.

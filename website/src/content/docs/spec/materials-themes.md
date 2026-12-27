@@ -109,11 +109,12 @@ that builds nothing, refused or with a `mat_slot=` that resolves to no block, la
 A `window` written without a `mat_slot=`, cut to air, is still framed.
 
 **The part is the member's.** It is laid in its member's phase
-([Compilation §4.1](/spec/compilation/#41-phase-evaluation)) and its cells are that member's, so a
-later phase builds over them and a member of the same phase that meets them is judged as any two
-members are ([Compilation §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). The
-corner posts are painted with the walls, in `massing`. A frame is laid in `openings` once every
-opening is cut and every door hung, so the order the openings are written in moves no frame:
+([Compilation Model §4.1](/spec/compilation/#41-phase-evaluation)) and its cells are that member's,
+so a later phase builds over them and a member of the same phase that meets them is judged as any
+two members are ([Compilation Model
+§4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). The corner posts are painted
+with the walls, in `massing`. A frame is laid in `openings` once every opening is cut and every door
+hung, so the order the openings are written in moves no frame:
 
 - The ring is the column on each side of the opening and the row above and the row below it,
   corners included, clipped to the wall course that holds the opening.
@@ -149,11 +150,13 @@ little-endian NBT, or Bedrock's `weirdo_direction`. The canonical vocabulary spe
 state values as Java does: `@oak_stairs[facing=east]` writes Java's `facing`, and the Bedrock backend
 maps it to its own `weirdo_direction`.
 
-A canonical token is written as `minecraft:<token>` where the pinned target declares that ID, and
-through the target's tables where it does not ([§7.3](#73-mappings-across-version-and-edition)), so
-`@water_cauldron` is written on Bedrock as its `cauldron` holding water. Its states are the ones the
-token's Java block takes, and the Bedrock writer maps them through the pack's state map for the
-target version: `@oak_log[axis=x]` is written as `pillar_axis=x` on every Bedrock version, while
+A canonical token names its Java block on every edition. It is written as `minecraft:<token>` where
+the pinned target declares that ID for that block, and through the target's tables where it does not
+([§7.3](#73-mappings-across-version-and-edition)), so `@water_cauldron` is written on Bedrock as its
+`cauldron` holding water, and `@stone_stairs` as `normal_stone_stairs`, since Bedrock's
+`stone_stairs` is Java's cobblestone stairs. Its states are the ones the token's Java block takes,
+and the Bedrock writer maps them through the pack's state map for the target version:
+`@oak_log[axis=x]` is written as `pillar_axis=x` on every Bedrock version, while
 `@cherry_wood[axis=x]` is `E_STATE_UNMAPPED` at 1.21.40, whose map has no form for it.
 
 Tokens come in two kinds:
@@ -251,32 +254,37 @@ target's registry pack tables answer the token first, in this order:
    that no version declares two of its spellings, the token is written under the one spelling the
    target declares: Java 26.3 writes `@chain` as `iron_chain`, and Java 1.21.4 writes `@iron_chain`
    as `chain`.
-3. **State map**, on Bedrock, where the pinned version does not declare the ID. A Java block the
-   version's state map writes as a Bedrock block is written as that block when no other Java block
-   mapped onto it takes any of the same forms there, so what is written still says which block it
-   was. `@oak_sign` is written as `standing_sign`, and `@stone_bricks` at 1.21.0 as
-   `stonebrick[stone_brick_type=default]`, a merge resolved per target. The palette keeps the Java
-   block and its states, which the writer maps as it maps any other's. A bed is not written so:
-   Bedrock keeps every bed's colour, and every flower pot's plant, in the block entity, so its
-   blocks cannot tell them apart and `@black_bed` stays `E_UNKNOWN_ID` there, whose note names
-   `@bed.black`, the catalog token a `bed` member builds it from.
+3. **State map**, on Bedrock, where the pinned version does not declare the ID for the token's own
+   block. A Java block the version's state map writes as a Bedrock block is written as that block
+   when no other Java block mapped onto it takes any of the same forms there, so what is written
+   still says which block it was. `@oak_sign` is written as `standing_sign`, and `@stone_bricks` at
+   1.21.0 as `stonebrick[stone_brick_type=default]`, a merge resolved per target. The palette keeps
+   the Java block and its states, which the writer maps as it maps any other's. Where the version
+   does declare the ID but writes another Java block under it, the token is written as the block its
+   own maps onto, before a rename is looked for, and the palette holds that ID with the token's
+   states: `@snow[layers=3]` is written as `snow_layer` with `height=2`, since Bedrock's `snow` is
+   Java's `snow_block`. A bed is not written so: Bedrock keeps every bed's colour, and every flower
+   pot's plant, in the block entity, so its blocks cannot tell them apart and `@black_bed` stays
+   `E_UNKNOWN_ID` there, whose note names `@bed.black`, the catalog token a `bed` member builds it
+   from.
 
 A token none of them answers is `E_UNKNOWN_ID`, with a note naming the target's spelling from the
 Bedrock state map or the pack's `aliases` where either has one: `@stonebrick` on Bedrock 1.21.60 is
 answered with the four blocks 1.21.40 split it into, since choosing one would be the silent
 substitution [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference) forbids. With no
-target pinned, a token some targetable version writes under another spelling lowers as itself, so
-the range-wide passes of `cairn check` and `cairn info`, and the language server, neither refuse
-what a pinned build writes nor miss what every pinned build raises on it: a `shed` roof bound to
-`@oak_sign` is `E_INCOMPATIBLE_MATERIAL` there too. A raw block names the ID it writes and is not
-read through these tables ([§7.4](#74-raw-blocks)), so a meaning token is no state of it and
-`raw_block mat=minecraft:cauldron[fluid=water]` is `E_STATE_DOMAIN`, since `cauldron` has no
-`fluid`. An abstract token resolves through its catalog entry and that entry's `overrides`
-([§7.2](#72-canonical-vocabulary)), and the block it maps is then read through these tables as a
-canonical token's is: `@floor.stone.smooth`, whose entry maps `stone_bricks`, is written at Bedrock
-1.21.0 as `stonebrick[stone_brick_type=default]`, as `@stone_bricks` is. `cairn info` names each
-canonical token a version writes under another ID, with the ID it writes ([Versioning and
+target pinned, a token some targetable version writes under another spelling lowers as itself,
+except one whose ID every targetable version writes another block under, which lowers under the one
+ID they all write its own as. So the range-wide passes of `cairn check` and `cairn info`, and the
+language server, neither refuse what a pinned build writes nor miss what every pinned build raises
+on it: a `shed` roof bound to `@oak_sign` is `E_INCOMPATIBLE_MATERIAL` there too. A raw block names
+the ID it writes and is not read through these tables ([§7.4](#74-raw-blocks)), so a meaning token
+is no state of it and `raw_block mat=minecraft:cauldron[fluid=water]` is `E_STATE_DOMAIN`, since
+`cauldron` has no `fluid`. An abstract token resolves through its catalog entry and that entry's
+`overrides` ([§7.2](#72-canonical-vocabulary)), and the block it maps is then read through these
+tables as a canonical token's is: `@floor.stone.smooth`, whose entry maps `stone_bricks`, is written
+at Bedrock 1.21.0 as `stonebrick[stone_brick_type=default]`, as `@stone_bricks` is. `cairn info`
+names each canonical token a version writes under another ID, with the ID it writes ([Versioning and
 Editions](/spec/versioning-editions/#the-respelled-row)).
 
 No floor is inferred for a new block: `@pale_oak_planks` with no `@requires` checks clean on Java
@@ -284,8 +292,9 @@ No floor is inferred for a new block: `@pale_oak_planks` with no `@requires` che
 writes it, and `cairn info` starts Java's inferred range there ([Versioning and
 Editions](/spec/versioning-editions/#the-inferred-range-row)). A deleted id is `E_UNKNOWN_ID`,
 naming the last target that writes it, and ends the inferred range there, so a floor above that
-target that some target meets is `E_REQUIRES_CONFLICT`; an id no version declares names the nearest
-block the target has when one is near enough.
+target that some target meets is `E_REQUIRES_CONFLICT`; an id no version declares names what the
+target calls the blocks older releases used it for, where they did, or else the nearest block the
+target has when one is near enough.
 
 **Only ID, state, and serialization differences may be absorbed.** Concept absence and
 game-behaviour differences are not.

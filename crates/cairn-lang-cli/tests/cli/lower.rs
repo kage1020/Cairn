@@ -208,6 +208,29 @@ fn a_guarded_line_check_refuses_fails_the_lowering_that_leaves_it_out() {
 }
 
 #[test]
+fn an_id_only_bedrock_can_have_is_lowered_with_no_edition_and_refused_for_java() {
+    let tmp = TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "golem.crn",
+        "struct s size=5x5\n  raw_block mat=minecraft:dirt at=2,0,2\n  \
+         spawn at=1,0,1 type=mymod:Golem\n",
+    );
+    let file = src.to_str().unwrap();
+    let unpinned = Run::from(cairn("lower", &[file, "--format", "json"]));
+    assert_eq!(unpinned.code, Some(0), "stderr={}", unpinned.stderr);
+    assert_stream(&unpinned.stderr, &[]);
+    let ir: serde_json::Value = serde_json::from_str(&unpinned.stdout).expect("valid JSON");
+    assert_eq!(
+        ir["structures"]["struct::s"]["entities"][0]["id"],
+        "mymod:Golem"
+    );
+    let java = Run::from(cairn("lower", &[file, "--edition", "java"]));
+    assert_eq!(java.code, Some(1), "stderr={}", java.stderr);
+    assert_stream(&java.stderr, &[(3, 3, "error", "E_INVALID_MEMBER")]);
+}
+
+#[test]
 fn the_ascii_dump_lists_each_member_that_built_a_cell_by_its_address() {
     let source = concat!(
         "theme t:\n",

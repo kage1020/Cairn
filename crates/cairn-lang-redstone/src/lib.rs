@@ -15,6 +15,7 @@ pub mod edition_netlist_ir;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod geometry;
+pub(crate) mod givers;
 pub(crate) mod grid;
 pub mod legalize;
 pub mod logic_ir;
@@ -26,6 +27,7 @@ pub mod placement_ir;
 pub mod portable;
 pub mod routing;
 pub(crate) mod sim;
+pub(crate) mod spread;
 pub mod synth;
 pub mod tile;
 pub mod verify;
@@ -48,7 +50,7 @@ pub use netlist_ir::{
     CellNode, CellPortDriver, LogicalCell, NetRef, NetlistInput, NetlistOutput, PortName,
     ScopedNetlistIr, ScopedNetlistIrEntry,
 };
-pub use placement::{MIN_COUNTER_VOID, MIN_VOID, PlacementOutput, compile_placement};
+pub use placement::{MIN_VOID, PlacementOutput, compile_placement};
 pub use placement_ir::{
     Buffer, CircuitBlock, CircuitEntity, CircuitLayout, CircuitNet, LayoutStage, NetSink,
     PlacedTile, Reservation, ScopedCircuitLayout, ScopedCircuitLayoutEntry, TileInput, TileKind,

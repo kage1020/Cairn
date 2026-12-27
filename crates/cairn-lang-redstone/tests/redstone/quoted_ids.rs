@@ -1,10 +1,12 @@
 //! A finding that names a component or a patch by an `id=`, which a string literal may spell with
 //! a character that would not read as itself, writes that character as its escape.
 
-use cairn_lang_core::{Edition, lower, parse};
+use cairn_lang_core::Edition;
 use cairn_lang_redstone::verify_portable;
 
-use crate::common::{Finding, Named, built, findings, placement_of, synth_source};
+use crate::common::{
+    Finding, Named, built, edition_netlist_from_source, findings, placement_of, synth_source,
+};
 
 /// A floored and walled struct `room size=15x11`, `body` after its walls, and a circuit under it.
 fn room(body: &str) -> String {
@@ -109,11 +111,11 @@ fn a_quasi_connected_piston_and_its_source_are_named_by_their_ids_escaped() {
          lever id=\"s\u{200b}w\" at=inside.back offset=2 y=3 -> sig.a\n  \
          logic sig.p = not sig.a\n  circuit region=floor void=2\n"
     );
-    let intent = lower(&parse(&src).expect("parse"));
+    let (netlist, intent) = edition_netlist_from_source(&src, Edition::Java);
     let found: Vec<(String, String)> = verify_portable(
+        &netlist,
         &intent,
         &built(&intent, Edition::Java),
-        Edition::Java,
         Some(&Named),
     )
     .into_iter()

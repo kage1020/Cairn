@@ -52,20 +52,30 @@ impl Session {
 
     /// A session whose findings `diagnose` computes.
     fn start_diagnosing(client: Client, diagnose: Diagnose) -> Self {
-        Self::start_running(client, diagnose, HoverDocument::hover)
+        Self::start_running(client, diagnose, HoverDocument::hover, Command::run)
     }
 
     /// A session with a client that takes pushed diagnostics, whose hovers `describe` answers.
     fn start_describing(describe: Describe) -> Self {
-        Self::start_running(PUSHED, compute_diagnostics, describe)
+        Self::start_running(PUSHED, compute_diagnostics, describe, Command::run)
     }
 
-    fn start_running(client: Client, diagnose: Diagnose, describe: Describe) -> Self {
+    /// A session with a client that takes pushed diagnostics, whose commands `execute` runs.
+    fn start_executing(execute: Execute) -> Self {
+        Self::start_running(PUSHED, compute_diagnostics, HoverDocument::hover, execute)
+    }
+
+    fn start_running(
+        client: Client,
+        diagnose: Diagnose,
+        describe: Describe,
+        execute: Execute,
+    ) -> Self {
         let (server, end) = Connection::memory();
         let (report_end, ended) = mpsc::channel();
         thread::spawn(move || {
-            let teardown =
-                main_loop(&server, client, diagnose, describe).map_err(|err| err.to_string());
+            let teardown = main_loop(&server, client, diagnose, describe, execute)
+                .map_err(|err| err.to_string());
             // A test no longer waiting for the end has failed already.
             let _ = report_end.send(teardown);
         });
@@ -992,22 +1002,37 @@ fn a_stopped_diagnostics_thread_does_nothing_still_queued() {
     );
 }
 
-/// The [`Workers`] a test drives by hand, with the receiving end of each queue.
-fn workers() -> (Workers, mpsc::Receiver<Job>, mpsc::Receiver<HoverJob>) {
-    let (diagnostics, queued) = mpsc::channel();
+/// The receiving end of each queue of the [`Workers`] a test drives by hand.
+struct Queues {
+    diagnostics: mpsc::Receiver<Job>,
+    hovers: mpsc::Receiver<HoverJob>,
+    commands: mpsc::Receiver<CommandJob>,
+}
+
+/// The [`Workers`] a test drives by hand, with their queues.
+fn workers() -> (Workers, Queues) {
+    let (diagnostics, jobs) = mpsc::channel();
     let (hovers, pointed) = mpsc::channel();
+    let (commands, asked) = mpsc::channel();
     let workers = Workers {
         diagnostics,
         diagnostics_ended: crossbeam_channel::never(),
         hovers,
         hovers_ended: crossbeam_channel::never(),
+        commands,
+        commands_ended: crossbeam_channel::never(),
     };
-    (workers, queued, pointed)
+    let queues = Queues {
+        diagnostics: jobs,
+        hovers: pointed,
+        commands: asked,
+    };
+    (workers, queues)
 }
 
 #[test]
-fn a_cancel_request_is_handed_to_both_threads_in_either_mode() {
-    let (workers, queued, pointed) = workers();
+fn a_cancel_request_is_handed_to_each_thread_in_either_mode() {
+    let (workers, queues) = workers();
     let mut store = DocumentStore::new();
     for mode in [DiagnosticsMode::Push, DiagnosticsMode::Pull] {
         for id in [serde_json::json!(5), serde_json::json!("pull-5")] {
@@ -1023,18 +1048,22 @@ fn a_cancel_request_is_handed_to_both_threads_in_either_mode() {
     let by_name = || RequestId::from("pull-5".to_owned());
     let ids = [by_number(), by_name(), by_number(), by_name()];
     assert_eq!(
-        queued.try_iter().collect::<Vec<_>>(),
+        queues.diagnostics.try_iter().collect::<Vec<_>>(),
         ids.clone().map(Job::Cancel),
     );
     assert_eq!(
-        pointed.try_iter().collect::<Vec<_>>(),
-        ids.map(HoverJob::Cancel),
+        queues.hovers.try_iter().collect::<Vec<_>>(),
+        ids.clone().map(HoverJob::Cancel),
+    );
+    assert_eq!(
+        queues.commands.try_iter().collect::<Vec<_>>(),
+        ids.map(CommandJob::Cancel),
     );
 }
 
 #[test]
 fn a_did_close_is_handed_to_the_hover_thread_in_either_mode() {
-    let (workers, queued, pointed) = workers();
+    let (workers, queues) = workers();
     let mut store = DocumentStore::new();
     let uri = || lsp_types::Uri::from_str(TEST_URI).expect("valid uri");
     for mode in [DiagnosticsMode::Push, DiagnosticsMode::Pull] {
@@ -1047,13 +1076,14 @@ fn a_did_close_is_handed_to_the_hover_thread_in_either_mode() {
             .expect("the queues are open");
     }
     assert_eq!(
-        queued.try_iter().collect::<Vec<_>>(),
+        queues.diagnostics.try_iter().collect::<Vec<_>>(),
         [Job::Publish((uri(), Publication::Cleared))],
     );
     assert_eq!(
-        pointed.try_iter().collect::<Vec<_>>(),
+        queues.hovers.try_iter().collect::<Vec<_>>(),
         [HoverJob::Forget(uri()), HoverJob::Forget(uri())],
     );
+    assert_eq!(queues.commands.try_iter().collect::<Vec<_>>(), []);
 }
 
 #[test]
@@ -1364,7 +1394,7 @@ fn send_hover(session: &Session, id: i64) {
 #[test]
 fn a_hover_is_handed_to_the_hover_thread_with_the_stored_text() {
     let (server, client) = Connection::memory();
-    let (workers, _, pointed_at) = workers();
+    let (workers, queues) = workers();
     let mut store = DocumentStore::new();
     store.open(
         lsp_types::Uri::from_str(TEST_URI).expect("valid uri"),
@@ -1380,7 +1410,7 @@ fn a_hover_is_handed_to_the_hover_thread_with_the_stored_text() {
     );
     handle_hover(&server, &workers.hovers, &store, request).expect("the queue is open");
     assert_eq!(
-        pointed_at.try_iter().collect::<Vec<_>>(),
+        queues.hovers.try_iter().collect::<Vec<_>>(),
         [pointed(74, FLOOR)]
     );
     assert_eq!(sent(&client), Vec::<serde_json::Value>::new());
@@ -1527,6 +1557,7 @@ fn a_cancel_sent_after_shutdown_reaches_a_hover_still_queued() {
         },
         compute_diagnostics,
         gated_hover,
+        Command::run,
     );
     session.did_open(FLOOR, 1);
     send_hover(&session, 76);
@@ -1583,9 +1614,11 @@ fn a_thread_s_error_or_panic_says_which_thread_it_came_from() {
     let ended = thread::scope(|scope| {
         let failing = scope.spawn(|| -> Result<(), DynError> { Err("the client is gone".into()) });
         let panicking = scope.spawn(|| -> Result<(), DynError> { panic!("the passes failed") });
+        let building = scope.spawn(|| -> Result<(), DynError> { panic!("the build failed") });
         [
             joined(failing, Worker::Diagnostics),
             joined(panicking, Worker::Hover),
+            joined(building, Worker::Command),
         ]
         .map(|ended| ended.map_err(|err| err.to_string()))
     });
@@ -1594,6 +1627,7 @@ fn a_thread_s_error_or_panic_says_which_thread_it_came_from() {
         [
             Err("the diagnostics thread failed: the client is gone".to_owned()),
             Err("the hover thread panicked: the passes failed".to_owned()),
+            Err("the command thread panicked: the build failed".to_owned()),
         ],
     );
 }
@@ -1603,35 +1637,42 @@ fn a_session_ends_with_each_error_less_a_stop_that_a_threads_own_error_explains(
     let failed = |message: &str| -> Result<(), DynError> { Err(message.into()) };
     let diagnostics = "the diagnostics thread failed: the client is gone";
     let hover = "the hover thread panicked: the description failed";
+    let command = "the command thread panicked: the build failed";
     let early = "exit notification received before shutdown request";
     let ended = |dispatched: Result<Teardown, DynError>, threads| {
         outcome(dispatched, threads).map_err(|err| err.to_string())
     };
     assert_eq!(
-        ended(Ok(Teardown::AfterShutdown), [Ok(()), Ok(())]),
+        ended(Ok(Teardown::AfterShutdown), [Ok(()), Ok(()), Ok(())]),
         Ok(Teardown::AfterShutdown),
     );
     assert_eq!(
-        ended(Err(Stopped(Worker::Hover).into()), [Ok(()), failed(hover)]),
+        ended(
+            Err(Stopped(Worker::Hover).into()),
+            [Ok(()), failed(hover), Ok(())]
+        ),
         Err(hover.to_owned()),
     );
     assert_eq!(
-        ended(Ok(Teardown::AfterShutdown), [failed(diagnostics), Ok(())]),
+        ended(
+            Ok(Teardown::AfterShutdown),
+            [failed(diagnostics), Ok(()), Ok(())]
+        ),
         Err(diagnostics.to_owned()),
     );
     assert_eq!(
         ended(
             Err(Stopped(Worker::Diagnostics).into()),
-            [failed(diagnostics), failed(hover)],
+            [failed(diagnostics), failed(hover), failed(command)],
         ),
-        Err(format!("{diagnostics}; {hover}")),
+        Err(format!("{diagnostics}; {hover}; {command}")),
     );
     assert_eq!(
-        ended(Err(early.into()), [failed(diagnostics), Ok(())]),
+        ended(Err(early.into()), [failed(diagnostics), Ok(()), Ok(())]),
         Err(format!("{early}; {diagnostics}")),
     );
     assert_eq!(
-        ended(Err(early.into()), [Ok(()), Ok(())]),
+        ended(Err(early.into()), [Ok(()), Ok(()), Ok(())]),
         Err(early.to_owned()),
     );
 }
@@ -1823,6 +1864,145 @@ fn execute_command_runs_each_command_on_the_open_document() {
         }),
     );
     session.shutdown();
+}
+
+/// Sends a `cairn.info` request on [`TEST_URI`], for a test that reads the answer itself.
+fn send_info(session: &Session, id: i64) {
+    session.send(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "workspace/executeCommand",
+        "params": { "command": "cairn.info", "arguments": [{ "uri": TEST_URI }] },
+    }));
+}
+
+/// A `cairn.info` on `text`, as [`Command::from_params`] reads it from the store.
+fn info_on(text: &str) -> Command {
+    let uri = lsp_types::Uri::from_str(TEST_URI).expect("valid uri");
+    let mut store = DocumentStore::new();
+    store.open(uri, text.to_owned());
+    let params = serde_json::json!({ "command": "cairn.info", "arguments": [{ "uri": TEST_URI }] });
+    Command::from_params(&store, params).expect("the arguments are read")
+}
+
+/// The text of the document `command` runs on, as its result.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "it answers in place of `Command::run`, as an `Execute`"
+)]
+fn echoing(command: &Command) -> Result<serde_json::Value, CommandRefused> {
+    let (Command::Info { source, .. } | Command::DiffBlocks { source, .. }) = command;
+    Ok(serde_json::json!(source))
+}
+
+/// Whether [`gated_command`] may answer, and how it learns that it may.
+static COMMAND_GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// [`echoing`], once [`COMMAND_GATE`] opens.
+fn gated_command(command: &Command) -> Result<serde_json::Value, CommandRefused> {
+    let (open, opened) = &COMMAND_GATE;
+    let open = open.lock().expect("the gate is not poisoned");
+    drop(
+        opened
+            .wait_while(open, |open| !*open)
+            .expect("the gate is not poisoned"),
+    );
+    echoing(command)
+}
+
+#[test]
+fn a_running_command_holds_up_no_other_request_or_diagnostics_and_answers_on_the_text_it_was_sent_on()
+ {
+    let session = Session::start_executing(gated_command);
+    session.did_open(FLOOR, 1);
+    session.read_until_method("textDocument/publishDiagnostics");
+    send_info(&session, 90);
+    let completion = session.request_completion(91, TEST_URI, 1, 2);
+    assert!(completion_labels(&completion).contains(&"walls"));
+    assert_eq!(session.request_hover(92, TEST_URI, 1, 3)["id"], 92);
+    session.did_change(TEST_URI, WIDE, 2);
+    let published = session.read_until_method("textDocument/publishDiagnostics");
+    assert_eq!(published["params"]["version"], 2);
+    let (open, opened) = &COMMAND_GATE;
+    *open.lock().expect("the gate is not poisoned") = true;
+    opened.notify_all();
+    assert_eq!(session.read_response(90)["result"], FLOOR);
+    session.shutdown();
+}
+
+#[test]
+fn a_command_cancelled_while_queued_is_answered_cancelled() {
+    let (server, client) = Connection::memory();
+    let (queue, asked) = mpsc::channel();
+    for job in [
+        CommandJob::Run(RequestId::from(5), info_on(FLOOR)),
+        CommandJob::Run(RequestId::from(6), info_on(WIDE)),
+        CommandJob::Cancel(RequestId::from(5)),
+        CommandJob::Cancel(RequestId::from(8)),
+    ] {
+        queue.send(job).expect("the queue is open");
+    }
+    drop(queue);
+    serve_commands(&server, &asked, echoing, &AtomicBool::new(false))
+        .expect("every command is answered");
+
+    assert_eq!(
+        sent(&client),
+        [
+            serde_json::json!({
+                "id": 5,
+                "error": {
+                    "code": -32800,
+                    "message": "`workspace/executeCommand` cancelled by the client before it ran",
+                },
+            }),
+            serde_json::json!({ "id": 6, "result": WIDE }),
+        ],
+    );
+}
+
+/// Set by [`stopping_command`], as `main_loop` sets it once `dispatch` returns.
+static STOPPED_BY_COMMAND: AtomicBool = AtomicBool::new(false);
+
+/// [`echoing`], by a thread that is told to stop as it answers.
+fn stopping_command(command: &Command) -> Result<serde_json::Value, CommandRefused> {
+    STOPPED_BY_COMMAND.store(true, Ordering::Relaxed);
+    echoing(command)
+}
+
+#[test]
+fn a_stopped_command_thread_runs_nothing_still_queued() {
+    let (server, client) = Connection::memory();
+    let (queue, asked) = mpsc::channel();
+    for id in [1, 2] {
+        queue
+            .send(CommandJob::Run(RequestId::from(id), info_on(FLOOR)))
+            .expect("the queue is open");
+    }
+    drop(queue);
+    serve_commands(&server, &asked, stopping_command, &STOPPED_BY_COMMAND)
+        .expect("the answer is sent");
+
+    assert_eq!(
+        sent(&client),
+        [serde_json::json!({ "id": 1, "result": FLOOR })]
+    );
+}
+
+/// A command that is never answered: its build panics.
+fn panicking_command(_: &Command) -> Result<serde_json::Value, CommandRefused> {
+    panic!("the build failed");
+}
+
+#[test]
+fn a_panic_on_the_command_thread_ends_the_session() {
+    let session = Session::start_executing(panicking_command);
+    session.did_open(FLOOR, 1);
+    send_info(&session, 93);
+    assert_eq!(
+        session.join(),
+        Err("the command thread panicked: the build failed".to_owned()),
+    );
 }
 
 // ------------------------------------- the store mirrors the client's open set

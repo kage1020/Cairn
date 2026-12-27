@@ -1,5 +1,5 @@
-//! A finding that quotes a member's `id=`, which a string literal may spell with a character that
-//! would not read as itself, writes that character as its escape.
+//! A finding that quotes a member's `id=` or another value, which a string literal may spell with a
+//! character that would not read as itself, writes that character as its escape.
 
 use cairn_lang_core::check::DiagnosticCode;
 
@@ -114,5 +114,29 @@ fn a_suggestion_spells_an_id_as_its_escape() {
         let expected: Vec<Finding<'_>> =
             vec![(DiagnosticCode::InvalidMember, line, primary, notes)];
         assert_eq!(findings(&src, &out), expected, "{members}");
+    }
+}
+
+#[test]
+fn a_value_of_the_wrong_kind_is_quoted_with_its_string_escaped() {
+    for (line, primary) in [
+        (
+            "door side=\"fr\u{1b}[2J\" at=center",
+            "`side=` must be one of front, back, left, right, not string `\"fr\\u{1b}[2J\"`",
+        ),
+        (
+            "lever at={a:\"x\u{202e}\"} offset=1",
+            "lever `at=` must be a two-segment reference, not NBT compound `{a:\"x\\u{202e}\"}`",
+        ),
+    ] {
+        let src = room(line);
+        let out = lowered(&src);
+        assert_eq!(
+            findings(&src, &out)
+                .into_iter()
+                .map(|(code, at, primary, _)| (code, at, primary))
+                .collect::<Vec<_>>(),
+            [(DiagnosticCode::InvalidMember, line, primary)],
+        );
     }
 }

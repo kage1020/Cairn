@@ -326,7 +326,7 @@ fn diag_no_attachment_face(
         notes: vec![
             note(
                 "it hangs only on a whole face: a full block's side, or the face of a slab or \
-                 stair that covers its cell; a glass pane, fence, wall or air gives none",
+                 stair that covers its cell; a glass pane, fence, wall, leaves or air gives none",
             ),
             note("put a full block where it hangs, or move the member so it hangs on one"),
         ],
@@ -348,11 +348,12 @@ fn diag_unsupported(
     let valid = match needs {
         Support::Sturdy => format!(
             "it needs the whole face of the block {below_or_above} it: a full block, or a slab \
-             or stair whose face covers its cell"
+             or stair whose face covers its cell; leaves hold nothing"
         ),
         Support::Center => format!(
             "it needs the centre of the face of the block {below_or_above} it: a full block, a \
-             slab or stair whose face covers its cell, or the post of a fence, wall, pane or chain"
+             slab or stair whose face covers its cell, or the post of a fence, wall, pane or chain; \
+             leaves hold nothing"
         ),
     };
     Diagnostic {

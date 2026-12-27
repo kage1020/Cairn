@@ -4,8 +4,9 @@
 use std::fmt;
 
 use cairn_lang_core::Edition;
+use cairn_lang_core::block_array::StampedFile;
 
-use crate::registry::{DataVersionEntry, builtin_pack};
+use crate::registry::{DataVersionEntry, PackView, builtin_pack};
 
 /// How the stamped target stands to the version a file was saved at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,15 +34,32 @@ pub struct ImportStamp {
     edition: Edition,
     mc_version: String,
     saved: Option<SavedVersion>,
+    saved_there: bool,
 }
 
 impl ImportStamp {
-    /// The stamp of `edition`'s shipped `mc_version` for a file saved at `saved`.
-    pub(super) fn new(edition: Edition, mc_version: String, saved: Option<SavedVersion>) -> Self {
+    /// The stamp of a Java file saved at `saved`, for the shipped `mc_version`.
+    pub(super) fn java(mc_version: String, saved: SavedVersion) -> Self {
         Self {
-            edition,
+            edition: Edition::Java,
+            mc_version,
+            saved: Some(saved),
+            saved_there: saved.fit == StampFit::Exact,
+        }
+    }
+
+    /// The stamp of a `.mcstructure` saved at `saved`, for the shipped `mc_version`, `uniform` when
+    /// every entry of its palette carries that version.
+    pub(super) fn bedrock(mc_version: String, saved: Option<SavedVersion>, uniform: bool) -> Self {
+        let saved_there = uniform
+            && saved.is_some_and(|saved| {
+                saved.fit == StampFit::Exact && BlockVersion(saved.version).release() == mc_version
+            });
+        Self {
+            edition: Edition::Bedrock,
             mc_version,
             saved,
+            saved_there,
         }
     }
 
@@ -57,11 +75,46 @@ impl ImportStamp {
         &self.mc_version
     }
 
+    /// The registry view of the version stamped.
+    pub(super) fn registry(&self) -> PackView<'_> {
+        builtin_pack(self.edition).view(Some(&self.mc_version))
+    }
+
+    /// The file `name` that carries this stamp.
+    pub(crate) fn of_file(&self, name: &str) -> StampedFile {
+        let edition = self.edition;
+        let key = |row: &DataVersionEntry| match edition {
+            Edition::Java => Some(row.data_version),
+            Edition::Bedrock => row.block_version,
+        };
+        let stamps = |row: &DataVersionEntry| {
+            key(row)
+                .and_then(|saved| candidates(edition, saved, key).ok())
+                .map_or_else(Vec::new, |(versions, _)| versions)
+        };
+        StampedFile {
+            name: name.to_owned(),
+            edition,
+            mc_version: self.mc_version.clone(),
+            stamps: builtin_pack(edition)
+                .targetable()
+                .into_iter()
+                .map(|row| (row.mc_version.clone(), stamps(row)))
+                .collect(),
+        }
+    }
+
     /// The version the file was saved at, `None` for a `.mcstructure` whose palette carries none,
     /// which is stamped with the latest shipped target.
     #[must_use]
     pub fn saved(&self) -> Option<SavedVersion> {
         self.saved
+    }
+
+    /// Whether the file counts as saved at [`Self::mc_version`], whose game then rewrites nothing in
+    /// it on load.
+    pub(super) fn saved_there(&self) -> bool {
+        self.saved_there
     }
 
     /// The saved version as a reader names it: `DataVersion 3955 (1.21.1)`, or
@@ -111,6 +164,14 @@ fn saved_label(edition: Edition, saved: Option<i32>) -> String {
 
 /// A packed Bedrock block-state version, printed `major.minor.patch.revision`.
 struct BlockVersion(i32);
+
+impl BlockVersion {
+    /// The release it is numbered after, the first to save it.
+    fn release(&self) -> String {
+        let [major, minor, patch, _] = self.0.to_be_bytes();
+        format!("{major}.{minor}.{patch}")
+    }
+}
 
 impl fmt::Display for BlockVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -172,20 +233,4 @@ pub(super) fn candidates(
         saved: saved_label(edition, Some(saved)),
         newest,
     })
-}
-
-/// The shipped targets of `edition` that a file written at `mc_version` can be read back stamped
-/// with, oldest first.
-pub(crate) fn stamps_of_a_file_written_at(edition: Edition, mc_version: &str) -> Vec<String> {
-    let key = |row: &DataVersionEntry| match edition {
-        Edition::Java => Some(row.data_version),
-        Edition::Bedrock => row.block_version,
-    };
-    builtin_pack(edition)
-        .targetable()
-        .into_iter()
-        .find(|row| row.mc_version == mc_version)
-        .and_then(key)
-        .and_then(|saved| candidates(edition, saved, key).ok())
-        .map_or_else(Vec::new, |(versions, _)| versions)
 }

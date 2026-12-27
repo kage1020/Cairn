@@ -801,6 +801,278 @@ class StatesText(unittest.TestCase):
         self.assertEqual(body["families"][0]["states"], {})
 
 
+# --- the block state probe ----------------------------------------------------------------------
+
+
+def answer(
+    conducts: bool = False, sturdy: tuple[str, ...] = (), covers: tuple[str, ...] = ()
+) -> registry.Answer:
+    return registry.Answer(conducts, sturdy, covers)
+
+
+# The probe's names as Mojang's mappings of an obfuscated server write them, with a field, an
+# overload and a class the probe does not reach beside them.
+MAPPINGS = """\
+# {"id":"sourceFile","fileName":"SharedConstants.java"}
+net.minecraft.SharedConstants -> ab:
+    int WORLD_RESOLUTION -> a
+    12:20:void tryDetectVersion():88:96 -> b
+net.minecraft.server.Bootstrap -> ka:
+    30:44:void bootStrap() -> a
+net.minecraft.world.level.block.Block -> dfy:
+    net.minecraft.core.IdMapper BLOCK_STATE_REGISTRY -> q
+net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase -> dzz$a:
+    7:7:boolean isRedstoneConductor() -> f
+    8:8:boolean isRedstoneConductor(net.minecraft.world.level.BlockGetter,net.minecraft.core.BlockPos) -> g
+    9:9:net.minecraft.world.phys.shapes.VoxelShape getCollisionShape(net.minecraft.world.level.BlockGetter,net.minecraft.core.BlockPos) -> h
+    10:10:boolean isFaceSturdy(net.minecraft.world.level.BlockGetter,net.minecraft.core.BlockPos,net.minecraft.core.Direction) -> c
+net.minecraft.world.level.BlockGetter -> dcc:
+    int getMaxLightLevel() -> m
+net.minecraft.world.level.EmptyBlockGetter -> dcd:
+    net.minecraft.world.level.EmptyBlockGetter INSTANCE -> a
+net.minecraft.core.BlockPos -> jd:
+    net.minecraft.core.BlockPos ZERO -> c
+net.minecraft.core.Direction -> ji:
+    net.minecraft.core.Direction DOWN -> a
+net.minecraft.world.phys.shapes.BooleanOp -> fbl:
+    net.minecraft.world.phys.shapes.BooleanOp ONLY_FIRST -> e
+net.minecraft.world.phys.shapes.Shapes -> fcb:
+    11:11:net.minecraft.world.phys.shapes.VoxelShape box(double,double,double,double,double,double) -> b
+    12:12:boolean joinIsNotEmpty(net.minecraft.world.phys.shapes.VoxelShape,net.minecraft.world.phys.shapes.VoxelShape,net.minecraft.world.phys.shapes.BooleanOp) -> c
+net.minecraft.world.phys.shapes.VoxelShape -> fcd:
+    13:13:net.minecraft.world.phys.shapes.VoxelShape getFaceShape(net.minecraft.core.Direction) -> a
+net.minecraft.Util -> ac:
+    void shutdownExecutors() -> h
+"""
+
+
+class ProbeArguments(Case):
+    def test_an_obfuscated_server_is_asked_by_the_names_its_mappings_give(self) -> None:
+        self.assertEqual(
+            " ".join(registry.probe_arguments(MAPPINGS)),
+            "ab b ka a dfy q dcd a dcc jd fcd ji a fbl e "
+            "dzz$a g dzz$a c dzz$a h fcd a fcb b fcb c",
+        )
+
+    def test_a_server_that_keeps_its_names_is_asked_by_them(self) -> None:
+        self.assertEqual(
+            registry.probe_arguments(None)[:9],
+            [
+                "net.minecraft.SharedConstants",
+                "tryDetectVersion",
+                "net.minecraft.server.Bootstrap",
+                "bootStrap",
+                "net.minecraft.world.level.block.Block",
+                "BLOCK_STATE_REGISTRY",
+                "net.minecraft.world.level.EmptyBlockGetter",
+                "INSTANCE",
+                "net.minecraft.world.level.BlockGetter",
+            ],
+        )
+
+    def test_mappings_that_lack_a_name_the_probe_needs_are_refused(self) -> None:
+        lacking = MAPPINGS.replace("    net.minecraft.core.Direction DOWN -> a\n", "").replace(
+            "net.minecraft.server.Bootstrap -> ka:\n    30:44:void bootStrap() -> a\n", ""
+        )
+        self.assertEqual(
+            self.refusal(registry.probe_arguments, lacking),
+            "the mappings name no `net.minecraft.server.Bootstrap.bootStrap`, "
+            "`net.minecraft.core.Direction.DOWN`",
+        )
+
+    def test_mappings_that_give_a_member_two_names_are_refused(self) -> None:
+        down = "    net.minecraft.core.Direction DOWN -> a\n"
+        self.assertEqual(
+            self.refusal(
+                registry.probe_arguments, MAPPINGS.replace(down, down + down.replace("a\n", "b\n"))
+            ),
+            "the mappings give `net.minecraft.core.Direction.DOWN` two names",
+        )
+
+    def test_a_line_that_is_no_mapping_is_refused(self) -> None:
+        self.assertEqual(
+            self.refusal(registry.probe_arguments, "net.minecraft.SharedConstants\n"),
+            "a line of the mappings names no class: 'net.minecraft.SharedConstants'",
+        )
+
+
+class ServerMappings(Case):
+    """`server_mappings` offline, Mojang's metadata and downloads faked."""
+
+    BODY = MAPPINGS.encode("utf-8")
+    DOWNLOAD = {"url": "https://example.invalid/server.txt", "sha1": hashlib.sha1(BODY).hexdigest()}
+
+    def setUp(self) -> None:
+        self.cache = self.temporary_folder()
+        self.cached = self.cache / "server-mappings-1.21.txt"
+        self.fetched: list[str] = []
+        self.downloads: dict = {"server_mappings": self.DOWNLOAD}
+        self.patch(registry, "version_meta", lambda version, cache: {"downloads": self.downloads})
+
+    def serve(self, body: bytes) -> None:
+        def fetch(url: str, timeout: int) -> bytes:
+            self.fetched.append(url)
+            return body
+
+        self.patch(registry, "fetch", fetch)
+
+    def test_a_release_mojang_publishes_no_mappings_for_keeps_its_names(self) -> None:
+        self.downloads = {}
+        self.serve(b"")
+        self.assertEqual(registry.server_mappings("1.21", self.cache), (None, None))
+        self.assertEqual(self.fetched, [])
+
+    def test_cached_mappings_that_match_mojangs_sha1_are_read_without_a_download(self) -> None:
+        self.cached.write_bytes(self.BODY)
+        self.serve(b"")
+        self.assertEqual(registry.server_mappings("1.21", self.cache), (MAPPINGS, self.DOWNLOAD))
+        self.assertEqual(self.fetched, [])
+
+    def test_cached_mappings_that_fail_it_are_downloaded_again(self) -> None:
+        self.cached.write_bytes(b"corrupt")
+        self.serve(self.BODY)
+        self.assertEqual(registry.server_mappings("1.21", self.cache), (MAPPINGS, self.DOWNLOAD))
+        self.assertEqual(self.fetched, [self.DOWNLOAD["url"]])
+        self.assertEqual(self.cached.read_bytes(), self.BODY)
+
+    def test_a_download_that_fails_it_is_refused_and_not_cached(self) -> None:
+        self.serve(b"corrupt")
+        self.assertEqual(
+            self.refusal(registry.server_mappings, "1.21", self.cache),
+            "the 1.21 server mappings do not match the SHA-1 Mojang publishes",
+        )
+        self.assertFalse(self.cached.exists())
+
+
+class ProbeClasspath(Case):
+    def test_the_bundled_class_path_is_unpacked_in_the_order_the_bundler_lists_it(self) -> None:
+        folder = self.temporary_folder()
+        jar = folder / "server.jar"
+        with zipfile.ZipFile(jar, "w") as bundler:
+            bundler.writestr("META-INF/classpath-joined", "libraries/b.jar;versions/1.21/a.jar\n")
+            bundler.writestr("META-INF/libraries/b.jar", b"library")
+            bundler.writestr("META-INF/versions/1.21/a.jar", b"game")
+        into = folder / "classpath"
+        self.assertEqual(
+            registry.probe_classpath(jar, into),
+            [into / "libraries/b.jar", into / "versions/1.21/a.jar"],
+        )
+        self.assertEqual((into / "versions/1.21/a.jar").read_bytes(), b"game")
+
+    def test_a_jar_that_lists_a_file_it_does_not_hold_is_refused(self) -> None:
+        folder = self.temporary_folder()
+        jar = folder / "server.jar"
+        with zipfile.ZipFile(jar, "w") as bundler:
+            bundler.writestr("META-INF/classpath-joined", "libraries/b.jar")
+        self.assertEqual(
+            self.refusal(registry.probe_classpath, jar, folder / "classpath"),
+            "server.jar does not unpack its class path: "
+            "\"There is no item named 'META-INF/libraries/b.jar' in the archive\"",
+        )
+
+
+class ProbedStates(Case):
+    """`probed_states` offline: the jars, the mappings and the probe's run are faked."""
+
+    SERVER = {"url": "https://example.invalid/server.jar", "sha1": "0" * 40}
+    MAPPED = {"url": "https://example.invalid/server.txt", "sha1": "1" * 40}
+
+    def setUp(self) -> None:
+        self.work = self.temporary_folder()
+        self.cache = self.temporary_folder()
+        self.root = self.work / "1.21" / "probe"
+        self.runs: list[tuple[list[str], float | None]] = []
+        self.patch(registry, "server_jar", lambda version, cache: (cache / "server.jar", 21))
+        self.patch(registry, "server_download", lambda version, cache: (self.SERVER, 21))
+        self.patch(registry, "server_mappings", lambda version, cache: (MAPPINGS, self.MAPPED))
+        self.patch(registry, "probe_classpath", lambda jar, into: [into / "a.jar", into / "b.jar"])
+
+    def probe(self, returncode: int, answers: str | None) -> None:
+        def run_tool(command: list[str], cwd: Path | None = None, timeout: float | None = None):
+            self.runs.append((command, timeout))
+            if answers is not None:
+                Path(command[4]).write_text(answers + "\n", encoding="utf-8")
+            return mock.Mock(returncode=returncode, stdout="booted\n", stderr="")
+
+        self.patch(registry, "run_tool", run_tool)
+
+    def states(self) -> tuple[list[registry.Answer], dict]:
+        return registry.probed_states("1.21", "java", self.cache, self.work)
+
+    def test_the_probe_runs_from_its_source_with_the_servers_classes_and_its_names(self) -> None:
+        self.probe(0, "1;up,down;north,post\n0;;")
+        self.assertEqual(
+            self.states(),
+            (
+                [answer(True, ("down", "up"), ("post", "north")), answer()],
+                {"server": self.SERVER, "mappings": self.MAPPED},
+            ),
+        )
+        classpath = (
+            f"{self.root / 'classpath' / 'a.jar'}{registry.os.pathsep}"
+            f"{self.root / 'classpath' / 'b.jar'}"
+        )
+        self.assertEqual(
+            self.runs,
+            [
+                (
+                    [
+                        "java",
+                        "-cp",
+                        classpath,
+                        str(registry.PROBE),
+                        str(self.root / f"answers-{'0' * 40}.txt"),
+                        *registry.probe_arguments(MAPPINGS),
+                    ],
+                    registry.PROBE_TIMEOUT,
+                )
+            ],
+        )
+
+    def test_a_probe_that_fails_is_refused_with_a_log_that_outlives_the_run(self) -> None:
+        self.probe(1, None)
+        log = self.cache / "block-state-probe-1.21.log"
+        self.assertEqual(
+            self.refusal(self.states),
+            f"the 1.21 block state probe failed (exit 1, log in {log}):\nbooted",
+        )
+        self.assertEqual(log.read_text(encoding="utf-8"), "booted\n")
+
+    def test_a_probe_that_runs_past_its_time_is_stopped_and_refused(self) -> None:
+        def run_tool(command: list[str], cwd: Path | None = None, timeout: float | None = None):
+            raise registry.subprocess.TimeoutExpired(command, timeout)
+
+        self.patch(registry, "run_tool", run_tool)
+        self.assertEqual(
+            self.refusal(self.states),
+            f"the 1.21 block state probe ran past {registry.PROBE_TIMEOUT} s and was stopped",
+        )
+
+    def test_the_answers_of_the_same_jar_are_read_again_and_another_jars_are_not(self) -> None:
+        self.root.mkdir(parents=True)
+        (self.root / f"answers-{'0' * 40}.txt").write_text("0;down;\n", encoding="utf-8")
+        (self.root / f"answers-{'2' * 40}.txt").write_text("0;up;\n", encoding="utf-8")
+        self.probe(0, "1;;")
+        self.assertEqual(self.states()[0], [answer(sturdy=("down",))])
+        self.assertEqual(self.runs, [])
+        self.SERVER = {**self.SERVER, "sha1": "3" * 40}
+        self.assertEqual(self.states()[0], [answer(True)])
+        self.assertEqual(len(self.runs), 1)
+
+    def test_a_line_that_is_no_answer_is_refused(self) -> None:
+        no_answer = "which is no answer about a block state"
+        for line, refused in [
+            ("1;down", f"the probe answered '1;down', {no_answer}"),
+            ("x;;", f"the probe answered 'x;;', {no_answer}"),
+            (
+                "0;;post,top",
+                "the probe answered '0;;post,top', whose 'post,top' are not all of "
+                "('post', 'north', 'east', 'south', 'west')",
+            ),
+        ]:
+            self.assertEqual(self.refusal(registry.read_answer, line), refused)
+
+
 # --- the connection table -----------------------------------------------------------------------
 
 
@@ -811,149 +1083,6 @@ def archive(files: dict[str, object]) -> zipfile.ZipFile:
         for name, body in files.items():
             out.writestr(name, json.dumps(body))
     return zipfile.ZipFile(buffer)
-
-
-# A stair facing east as the game's model draws it: a bottom slab and the upper step at the back.
-STAIR_MODEL = {
-    "elements": [
-        {"from": [0, 0, 0], "to": [16, 8, 16], "faces": {f: {} for f in registry.FACES}},
-        {"from": [8, 8, 0], "to": [16, 16, 16], "faces": {f: {} for f in registry.FACES}},
-    ]
-}
-
-
-class WholeFaces(unittest.TestCase):
-    def test_a_face_two_boxes_cover_between_them_is_whole(self):
-        boxes = registry.placed_boxes(
-            registry.model_boxes(
-                archive(
-                    {
-                        "assets/minecraft/models/block/stairs.json": STAIR_MODEL,
-                    }
-                ),
-                "block/stairs",
-                {},
-            ),
-            0,
-            0,
-        )
-        self.assertEqual(registry.whole_faces(boxes), {"down", "east"})
-
-    def test_a_turned_model_turns_its_whole_faces(self):
-        client = archive({"assets/minecraft/models/block/stairs.json": STAIR_MODEL})
-        boxes = registry.model_boxes(client, "block/stairs", {})
-        # A quarter turn about y takes east to south; a half turn about x takes down to up.
-        self.assertEqual(
-            registry.whole_faces(registry.placed_boxes(boxes, 0, 90)), {"down", "south"}
-        )
-        self.assertEqual(registry.whole_faces(registry.placed_boxes(boxes, 180, 0)), {"up", "east"})
-
-    def test_a_box_that_shows_no_face_there_or_is_turned_by_an_angle_covers_nothing(self):
-        client = archive(
-            {
-                "assets/minecraft/models/block/hollow.json": {
-                    "elements": [
-                        {"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"up": {}, "down": {}}},
-                        {
-                            "from": [0, 0, 0],
-                            "to": [16, 16, 16],
-                            "faces": {"north": {}},
-                            "rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45},
-                        },
-                    ]
-                },
-            }
-        )
-        boxes = registry.placed_boxes(registry.model_boxes(client, "block/hollow", {}), 0, 0)
-        self.assertEqual(registry.whole_faces(boxes), {"up", "down"})
-
-    def test_a_square_left_open_by_a_sliver_is_not_covered(self):
-        self.assertTrue(registry.covers_square([(0, 8.5, 0, 16), (8.5, 16, 0, 16)]))
-        self.assertFalse(registry.covers_square([(0, 8, 0, 16), (8.5, 16, 0, 16)]))
-        self.assertTrue(registry.covers_square([(6, 10, 6, 10)], (7, 9, 7, 9)))
-        self.assertFalse(registry.covers_square([(6, 10, 6, 10)], (7, 9, 0, 9)))
-
-    def test_a_turn_about_x_comes_before_the_turn_about_y(self):
-        # Up turns to north about x, and north to east about y; the other order leaves north.
-        self.assertEqual(registry.turned((0, 1, 0), 90, 0), (0, 0, -1))
-        self.assertEqual(registry.turned((0, 0, -1), 0, 90), (1, 0, 0))
-        self.assertEqual(registry.turned((0, 1, 0), 90, 90), (1, 0, 0))
-
-
-def box(low, high):
-    """A box showing every face."""
-    return (low, high, frozenset(registry.FACES))
-
-
-class CoveredParts(unittest.TestCase):
-    def test_a_box_resting_on_the_bottom_covers_the_parts_under_it(self):
-        lantern = [box((5, 0, 5), (11, 7, 11)), box((6, 7, 6), (10, 9, 10))]
-        self.assertEqual(registry.covered_parts(lantern), {"post"})
-        slab = [box((0, 0, 0), (16, 8, 16))]
-        self.assertEqual(registry.covered_parts(slab), set(registry.WALL_PARTS))
-        # A log of a campfire lying east to west covers the post and the strips it crosses.
-        log = [box((0, 0, 6), (16, 4, 10))]
-        self.assertEqual(registry.covered_parts(log), {"post", "east", "west"})
-
-    def test_a_box_off_the_bottom_or_without_height_covers_nothing(self):
-        self.assertEqual(registry.covered_parts([box((0, 8, 0), (16, 16, 16))]), set())
-        self.assertEqual(registry.covered_parts([box((0, 0, 0), (16, 0, 16))]), set())
-
-    def test_a_box_drawing_faces_across_one_horizontal_axis_alone_covers_nothing(self):
-        # A torch's two crossed planes before 1.21.4, each drawing only the faces across it.
-        planes = [
-            ((7, 0, 0), (9, 16, 16), frozenset({"west", "east"})),
-            ((0, 0, 7), (16, 16, 9), frozenset({"north", "south"})),
-        ]
-        self.assertEqual(registry.covered_parts(planes), set())
-        portal = [((0, 0, 6), (16, 16, 10), frozenset({"north", "south"}))]
-        self.assertEqual(registry.covered_parts(portal), set())
-
-    def test_a_box_drawing_its_top_alone_covers_what_it_rests_on(self):
-        capped = [((7, 0, 7), (9, 10, 9), frozenset({"up"}))]
-        self.assertEqual(registry.covered_parts(capped), {"post"})
-
-    def test_a_turned_box_closed_across_both_horizontal_axes_covers_what_it_rests_on(self):
-        # A short piston head's arm, its ends hidden by the plate and the base, turned to face up.
-        arm = [((6, 6, 4), (10, 10, 16), frozenset({"down", "up", "west", "east"}))]
-        placed = registry.placed_boxes(arm, 270, 0)
-        self.assertEqual(placed, [((6, 0, 6), (10, 12, 10), frozenset(registry.SIDES))])
-        self.assertEqual(registry.covered_parts(placed), {"post"})
-
-
-class StateModels(unittest.TestCase):
-    def test_a_variant_is_the_one_whose_key_the_state_holds(self):
-        blockstate = {
-            "variants": {"type=bottom": {"model": "a"}, "type=top": {"model": "b", "x": 180}}
-        }
-        self.assertEqual(
-            registry.state_models(blockstate, {"type": "top", "waterlogged": "false"}),
-            [[{"model": "b", "x": 180}]],
-        )
-
-    def test_a_multipart_draws_every_part_whose_condition_holds(self):
-        blockstate = {
-            "multipart": [
-                {"apply": {"model": "post"}},
-                {"apply": {"model": "side"}, "when": {"north": "low|tall"}},
-                {
-                    "apply": {"model": "cap"},
-                    "when": {"OR": [{"up": "true"}, {"AND": [{"east": "!none"}]}]},
-                },
-            ]
-        }
-        self.assertEqual(
-            registry.state_models(blockstate, {"north": "tall", "east": "low", "up": "false"}),
-            [[{"model": "post"}, {"model": "side"}, {"model": "cap"}]],
-        )
-        self.assertEqual(
-            registry.state_models(blockstate, {"north": "none", "east": "none", "up": "false"}),
-            [[{"model": "post"}]],
-        )
-
-    def test_a_state_no_variant_matches_is_refused(self):
-        with self.assertRaises(load.Refused):
-            registry.state_models({"variants": {"type=bottom": {"model": "a"}}}, {"type": "top"})
 
 
 class TagMembers(unittest.TestCase):
@@ -1078,7 +1207,7 @@ class DustFaces(unittest.TestCase):
 
 class DustNames(unittest.TestCase):
     def report(self, names) -> dict:
-        return {f"minecraft:{name}": report_block({}, {}) for name in names}
+        return report({name: ({}, {}) for name in names})
 
     def test_a_report_holding_every_named_block_and_a_lightning_rod_passes(self):
         registry.check_dust_names(self.report((*registry.DUST_NAMED, "waxed_lightning_rod")))
@@ -1090,14 +1219,8 @@ class DustNames(unittest.TestCase):
                 registry.check_dust_names(self.report(names))
 
 
-FULL_MODEL = {
-    "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": {f: {} for f in registry.FACES}}]
-}
-LANTERN_MODEL = {"elements": [{"from": [5, 0, 5], "to": [11, 7, 11], "faces": {"up": {}}}]}
-
-
-def connection_jars() -> tuple[zipfile.ZipFile, zipfile.ZipFile]:
-    """A server declaring the tags the rules read, and a client drawing a few blocks."""
+def tagged_server() -> zipfile.ZipFile:
+    """A server declaring the tags the rules read, over a few blocks."""
     tags = {
         "walls": ["minecraft:cobblestone_wall"],
         "fences": [],
@@ -1109,82 +1232,54 @@ def connection_jars() -> tuple[zipfile.ZipFile, zipfile.ZipFile]:
         "buttons": [],
         "pressure_plates": [],
     }
-    server = archive(
+    return archive(
         {f"data/minecraft/tags/block/{tag}.json": {"values": v} for tag, v in tags.items()}
     )
-    full = {"variants": {"": {"model": "block/full"}}}
-    client = archive(
-        {
-            "assets/minecraft/models/block/full.json": FULL_MODEL,
-            "assets/minecraft/models/block/lantern.json": LANTERN_MODEL,
-            "assets/minecraft/blockstates/stone.json": full,
-            "assets/minecraft/blockstates/oak_leaves.json": full,
-            "assets/minecraft/blockstates/cobblestone_wall.json": full,
-            "assets/minecraft/blockstates/torch.json": {"variants": {"": {"model": "block/air"}}},
-            "assets/minecraft/models/block/air.json": {},
-            "assets/minecraft/blockstates/lantern.json": {
-                "variants": {
-                    "hanging=false": {"model": "block/lantern"},
-                    "hanging=true": {"model": "block/air"},
-                }
-            },
-            "assets/minecraft/blockstates/oak_fence_gate.json": {
-                "variants": {"": {"model": "block/air"}}
-            },
-        }
-    )
-    return server, client
-
-
-def report_block(properties: dict[str, list[str]], default: dict[str, str]) -> dict:
-    """A `blocks.json` entry with every state of `properties`, `default` the default one."""
-    keys = sorted(properties)
-    states = []
-    for values in itertools.product(*(properties[k] for k in keys)):
-        state = dict(zip(keys, values))
-        states.append({"properties": state, **({"default": True} if state == default else {})})
-    return {"properties": properties, "states": states} if keys else {"states": [{"default": True}]}
 
 
 class ConnectionTable(unittest.TestCase):
     def test_each_block_is_read_with_its_kind_tags_faces_and_covered_parts(self):
-        server, client = connection_jars()
-        gate_states = {
-            "facing": ["north", "south", "west", "east"],
-            "in_wall": registry.BOOLEAN,
-            "open": registry.BOOLEAN,
-            "powered": registry.BOOLEAN,
-        }
-        report = {
-            "minecraft:stone": report_block({}, {}),
-            "minecraft:oak_leaves": report_block({}, {}),
-            "minecraft:torch": report_block({}, {}),
-            "minecraft:lantern": report_block({"hanging": registry.BOOLEAN}, {"hanging": "false"}),
-            "minecraft:cobblestone_wall": report_block(
-                {**registry.KIND_STATES["wall"], "waterlogged": registry.BOOLEAN},
-                {
-                    "east": "none",
-                    "north": "none",
-                    "south": "none",
-                    "west": "none",
-                    "up": "true",
-                    "waterlogged": "false",
-                },
-            ),
-            "minecraft:oak_fence_gate": report_block(
-                gate_states,
-                {"facing": "north", "in_wall": "false", "open": "false", "powered": "false"},
-            ),
-        }
-        every_face = registry.Lookup((), (("", tuple(registry.FACES)),))
-        every_part = registry.Lookup((), (("", tuple(registry.WALL_PARTS)),))
-        self.assertEqual(
-            registry.connection_table(report, server, client),
+        blocks = report(
             {
-                "stone": registry.Joins(None, False, False, sturdy=every_face, covers=every_part),
-                "oak_leaves": registry.Joins(
-                    None, True, False, sturdy=every_face, covers=every_part
+                "stone": ({}, {}),
+                "oak_leaves": ({}, {}),
+                "torch": ({}, {}),
+                "lantern": ({"hanging": registry.BOOLEAN}, {"hanging": "false"}),
+                "cobblestone_wall": (
+                    registry.KIND_STATES["wall"],
+                    {"east": "none", "north": "none", "south": "none", "west": "none", "up": "true"},
                 ),
+                "oak_fence_gate": (
+                    registry.KIND_STATES["fence_gate"],
+                    {"facing": "north", "in_wall": "false", "open": "false"},
+                ),
+            }
+        )
+        whole = answer(sturdy=registry.FACES, covers=registry.WALL_PARTS)
+        answers = {
+            "stone": lambda states: whole,
+            "oak_leaves": lambda states: answer(covers=registry.WALL_PARTS),
+            "torch": lambda states: answer(),
+            "lantern": lambda states: answer(covers=("post",) * (states["hanging"] == "false")),
+            "cobblestone_wall": lambda states: answer(covers=("post",) * (states["up"] == "true")),
+            "oak_fence_gate": lambda states: answer(covers=("post",)),
+        }
+        every_part = registry.Lookup((), (("", registry.WALL_PARTS),))
+        self.assertEqual(
+            registry.connection_table(
+                blocks,
+                tagged_server(),
+                [answers[name](states) for name, states in registry.java_states(blocks).rows],
+            ),
+            {
+                "stone": registry.Joins(
+                    None,
+                    False,
+                    False,
+                    sturdy=registry.Lookup((), (("", registry.FACES),)),
+                    covers=every_part,
+                ),
+                "oak_leaves": registry.Joins(None, True, False, sturdy=None, covers=every_part),
                 "torch": registry.Joins(None, False, True, sturdy=None),
                 "lantern": registry.Joins(
                     None,
@@ -1194,8 +1289,8 @@ class ConnectionTable(unittest.TestCase):
                     covers=registry.Lookup(("hanging",), (("false", ("post",)), ("true", ()))),
                     defaults=(("hanging", "false"),),
                 ),
-                # A connecting block's faces are its own, and what it covers is its states'.
-                "cobblestone_wall": registry.Joins("wall", False, False, sturdy=every_face),
+                # What a connecting block covers is its connection states'.
+                "cobblestone_wall": registry.Joins("wall", False, False, sturdy=None),
                 "oak_fence_gate": registry.Joins(
                     "fence_gate",
                     False,
@@ -1205,11 +1300,6 @@ class ConnectionTable(unittest.TestCase):
                 ),
             },
         )
-
-    def test_a_block_the_client_ships_no_blockstate_for_is_refused(self):
-        server, client = connection_jars()
-        with self.assertRaises(load.Refused):
-            registry.connection_table({"minecraft:dirt": report_block({}, {})}, server, client)
 
 
 class ConnectionsText(unittest.TestCase):
@@ -1276,246 +1366,6 @@ class ConnectionsText(unittest.TestCase):
 
 # --- the conductor table ------------------------------------------------------------------------
 
-# The probe's names as Mojang's mappings of an obfuscated server write them, with a field, an
-# overload and a class the probe does not reach beside them.
-MAPPINGS = """\
-# {"id":"sourceFile","fileName":"SharedConstants.java"}
-net.minecraft.SharedConstants -> ab:
-    int WORLD_RESOLUTION -> a
-    12:20:void tryDetectVersion():88:96 -> b
-net.minecraft.server.Bootstrap -> ka:
-    30:44:void bootStrap() -> a
-net.minecraft.world.level.block.Block -> dfy:
-    net.minecraft.core.IdMapper BLOCK_STATE_REGISTRY -> q
-net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase -> dzz$a:
-    7:7:boolean isRedstoneConductor() -> f
-    8:8:boolean isRedstoneConductor(net.minecraft.world.level.BlockGetter,net.minecraft.core.BlockPos) -> g
-net.minecraft.world.level.BlockGetter -> dcc:
-    int getMaxLightLevel() -> m
-net.minecraft.world.level.EmptyBlockGetter -> dcd:
-    net.minecraft.world.level.EmptyBlockGetter INSTANCE -> a
-net.minecraft.core.BlockPos -> jd:
-    net.minecraft.core.BlockPos ZERO -> c
-net.minecraft.Util -> ac:
-    void shutdownExecutors() -> h
-"""
-
-
-class ProbeArguments(Case):
-    def test_an_obfuscated_server_is_asked_by_the_names_its_mappings_give(self) -> None:
-        self.assertEqual(
-            registry.probe_arguments(MAPPINGS),
-            ["ab", "b", "ka", "a", "dfy", "q", "dzz$a", "g", "dcc", "dcd", "a", "jd", "c"],
-        )
-
-    def test_a_server_that_keeps_its_names_is_asked_by_them(self) -> None:
-        self.assertEqual(
-            registry.probe_arguments(None),
-            [
-                "net.minecraft.SharedConstants",
-                "tryDetectVersion",
-                "net.minecraft.server.Bootstrap",
-                "bootStrap",
-                "net.minecraft.world.level.block.Block",
-                "BLOCK_STATE_REGISTRY",
-                "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase",
-                "isRedstoneConductor",
-                "net.minecraft.world.level.BlockGetter",
-                "net.minecraft.world.level.EmptyBlockGetter",
-                "INSTANCE",
-                "net.minecraft.core.BlockPos",
-                "ZERO",
-            ],
-        )
-
-    def test_mappings_that_lack_a_name_the_probe_needs_are_refused(self) -> None:
-        lacking = MAPPINGS.replace("    net.minecraft.core.BlockPos ZERO -> c\n", "").replace(
-            "net.minecraft.server.Bootstrap -> ka:\n    30:44:void bootStrap() -> a\n", ""
-        )
-        self.assertEqual(
-            self.refusal(registry.probe_arguments, lacking),
-            "the mappings name no `net.minecraft.server.Bootstrap.bootStrap`, "
-            "`net.minecraft.core.BlockPos.ZERO`",
-        )
-
-    def test_mappings_that_give_a_member_two_names_are_refused(self) -> None:
-        twice = MAPPINGS.replace(
-            "    net.minecraft.core.BlockPos ZERO -> c\n",
-            "    net.minecraft.core.BlockPos ZERO -> c\n    net.minecraft.core.BlockPos ZERO -> d\n",
-        )
-        self.assertEqual(
-            self.refusal(registry.probe_arguments, twice),
-            "the mappings give `net.minecraft.core.BlockPos.ZERO` two names",
-        )
-
-    def test_a_line_that_is_no_mapping_is_refused(self) -> None:
-        self.assertEqual(
-            self.refusal(registry.probe_arguments, "net.minecraft.SharedConstants\n"),
-            "a line of the mappings names no class: 'net.minecraft.SharedConstants'",
-        )
-
-
-class ServerMappings(Case):
-    """`server_mappings` offline, Mojang's metadata and downloads faked."""
-
-    BODY = MAPPINGS.encode("utf-8")
-    DOWNLOAD = {"url": "https://example.invalid/server.txt", "sha1": hashlib.sha1(BODY).hexdigest()}
-
-    def setUp(self) -> None:
-        self.cache = self.temporary_folder()
-        self.cached = self.cache / "server-mappings-1.21.txt"
-        self.fetched: list[str] = []
-        self.downloads: dict = {"server_mappings": self.DOWNLOAD}
-        self.patch(registry, "version_meta", lambda version, cache: {"downloads": self.downloads})
-
-    def serve(self, body: bytes) -> None:
-        def fetch(url: str, timeout: int) -> bytes:
-            self.fetched.append(url)
-            return body
-
-        self.patch(registry, "fetch", fetch)
-
-    def test_a_release_mojang_publishes_no_mappings_for_keeps_its_names(self) -> None:
-        self.downloads = {}
-        self.serve(b"")
-        self.assertEqual(registry.server_mappings("1.21", self.cache), (None, None))
-        self.assertEqual(self.fetched, [])
-
-    def test_cached_mappings_that_match_mojangs_sha1_are_read_without_a_download(self) -> None:
-        self.cached.write_bytes(self.BODY)
-        self.serve(b"")
-        self.assertEqual(registry.server_mappings("1.21", self.cache), (MAPPINGS, self.DOWNLOAD))
-        self.assertEqual(self.fetched, [])
-
-    def test_cached_mappings_that_fail_it_are_downloaded_again(self) -> None:
-        self.cached.write_bytes(b"corrupt")
-        self.serve(self.BODY)
-        self.assertEqual(registry.server_mappings("1.21", self.cache), (MAPPINGS, self.DOWNLOAD))
-        self.assertEqual(self.fetched, [self.DOWNLOAD["url"]])
-        self.assertEqual(self.cached.read_bytes(), self.BODY)
-
-    def test_a_download_that_fails_it_is_refused_and_not_cached(self) -> None:
-        self.serve(b"corrupt")
-        self.assertEqual(
-            self.refusal(registry.server_mappings, "1.21", self.cache),
-            "the 1.21 server mappings do not match the SHA-1 Mojang publishes",
-        )
-        self.assertFalse(self.cached.exists())
-
-
-class ProbeClasspath(Case):
-    def test_the_bundled_class_path_is_unpacked_in_the_order_the_bundler_lists_it(self) -> None:
-        folder = self.temporary_folder()
-        jar = folder / "server.jar"
-        with zipfile.ZipFile(jar, "w") as bundler:
-            bundler.writestr("META-INF/classpath-joined", "libraries/b.jar;versions/1.21/a.jar\n")
-            bundler.writestr("META-INF/libraries/b.jar", b"library")
-            bundler.writestr("META-INF/versions/1.21/a.jar", b"game")
-        into = folder / "classpath"
-        self.assertEqual(
-            registry.probe_classpath(jar, into),
-            [into / "libraries/b.jar", into / "versions/1.21/a.jar"],
-        )
-        self.assertEqual((into / "versions/1.21/a.jar").read_bytes(), b"game")
-
-    def test_a_jar_that_lists_a_file_it_does_not_hold_is_refused(self) -> None:
-        folder = self.temporary_folder()
-        jar = folder / "server.jar"
-        with zipfile.ZipFile(jar, "w") as bundler:
-            bundler.writestr("META-INF/classpath-joined", "libraries/b.jar")
-        self.assertEqual(
-            self.refusal(registry.probe_classpath, jar, folder / "classpath"),
-            "server.jar does not unpack its class path: "
-            "\"There is no item named 'META-INF/libraries/b.jar' in the archive\"",
-        )
-
-
-class ConductingStates(Case):
-    """`conducting_states` offline: the jars, the mappings and the probe's run are faked."""
-
-    SERVER = {"url": "https://example.invalid/server.jar", "sha1": "0" * 40}
-    MAPPED = {"url": "https://example.invalid/server.txt", "sha1": "1" * 40}
-
-    def setUp(self) -> None:
-        self.work = self.temporary_folder()
-        self.cache = self.temporary_folder()
-        self.root = self.work / "1.21" / "probe"
-        self.runs: list[tuple[list[str], float | None]] = []
-        self.patch(registry, "server_jar", lambda version, cache: (cache / "server.jar", 21))
-        self.patch(registry, "server_download", lambda version, cache: (self.SERVER, 21))
-        self.patch(registry, "server_mappings", lambda version, cache: (MAPPINGS, self.MAPPED))
-        self.patch(registry, "probe_classpath", lambda jar, into: [into / "a.jar", into / "b.jar"])
-
-    def probe(self, returncode: int, answers: str | None) -> None:
-        def run_tool(command: list[str], cwd: Path | None = None, timeout: float | None = None):
-            self.runs.append((command, timeout))
-            if answers is not None:
-                Path(command[4]).write_text(answers + "\n", encoding="utf-8")
-            return mock.Mock(returncode=returncode, stdout="booted\n", stderr="")
-
-        self.patch(registry, "run_tool", run_tool)
-
-    def states(self) -> tuple[str, dict]:
-        return registry.conducting_states("1.21", "java", self.cache, self.work)
-
-    def test_the_probe_runs_from_its_source_with_the_servers_classes_and_its_names(self) -> None:
-        self.probe(0, "0110")
-        self.assertEqual(
-            self.states(),
-            ("0110", {"mc_version": "1.21", "server": self.SERVER, "mappings": self.MAPPED}),
-        )
-        classpath = (
-            f"{self.root / 'classpath' / 'a.jar'}{registry.os.pathsep}"
-            f"{self.root / 'classpath' / 'b.jar'}"
-        )
-        self.assertEqual(
-            self.runs,
-            [
-                (
-                    [
-                        "java",
-                        "-cp",
-                        classpath,
-                        str(registry.PROBE),
-                        str(self.root / f"conductors-{'0' * 40}.txt"),
-                        *registry.probe_arguments(MAPPINGS),
-                    ],
-                    registry.PROBE_TIMEOUT,
-                )
-            ],
-        )
-
-    def test_a_probe_that_fails_is_refused_with_a_log_that_outlives_the_run(self) -> None:
-        self.probe(1, None)
-        log = self.cache / "conductor-probe-1.21.log"
-        self.assertEqual(
-            self.refusal(self.states),
-            f"the 1.21 conductor probe failed (exit 1, log in {log}):\nbooted",
-        )
-        self.assertEqual(log.read_text(encoding="utf-8"), "booted\n")
-
-    def test_a_probe_that_runs_past_its_time_is_stopped_and_refused(self) -> None:
-        def run_tool(command: list[str], cwd: Path | None = None, timeout: float | None = None):
-            raise registry.subprocess.TimeoutExpired(command, timeout)
-
-        self.patch(registry, "run_tool", run_tool)
-        self.assertEqual(
-            self.refusal(self.states),
-            f"the 1.21 conductor probe ran past {registry.PROBE_TIMEOUT} s and was stopped",
-        )
-
-    def test_the_answers_of_the_same_jar_are_read_again_and_another_jars_are_not(self) -> None:
-        self.root.mkdir(parents=True)
-        (self.root / f"conductors-{'0' * 40}.txt").write_text("01\n", encoding="utf-8")
-        (self.root / f"conductors-{'2' * 40}.txt").write_text("10\n", encoding="utf-8")
-        self.probe(0, "11")
-        self.assertEqual(self.states()[0], "01")
-        self.assertEqual(self.runs, [])
-        self.SERVER = {**self.SERVER, "sha1": "3" * 40}
-        self.assertEqual(self.states()[0], "11")
-        self.assertEqual(len(self.runs), 1)
-
-
 class ConductorTable(unittest.TestCase):
     REPORT = report(
         {
@@ -1528,9 +1378,12 @@ class ConductorTable(unittest.TestCase):
         }
     )
 
+    def answers(self, bits: str) -> list[registry.Answer]:
+        return [answer(bit == "1") for bit in bits]
+
     def test_a_block_is_read_with_the_fewest_properties_that_decide_whether_it_conducts(self):
         self.assertEqual(
-            registry.conductor_table(self.REPORT, "10000011"),
+            registry.conductor_table(self.REPORT, self.answers("10000011")),
             {
                 "oak_slab": registry.Conduction(
                     registry.StateRule(
@@ -1542,14 +1395,10 @@ class ConductorTable(unittest.TestCase):
             },
         )
 
-    def test_answers_that_are_not_one_bit_per_state_are_refused(self):
-        for answers, refused in [
-            ("10", "the probe answered 2 times for 8 block states"),
-            ("1000001x", "the probe answered 'x', which is neither 0 nor 1"),
-        ]:
-            with self.assertRaises(load.Refused) as caught:
-                registry.conductor_table(self.REPORT, answers)
-            self.assertEqual(str(caught.exception), refused)
+    def test_answers_that_are_not_one_per_state_are_refused(self):
+        with self.assertRaises(load.Refused) as caught:
+            registry.conductor_table(self.REPORT, self.answers("10"))
+        self.assertEqual(str(caught.exception), "the probe answered 2 times for 8 block states")
 
 
 class ConductorsText(unittest.TestCase):

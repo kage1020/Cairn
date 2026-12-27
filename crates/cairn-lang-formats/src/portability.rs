@@ -18,7 +18,7 @@ use thiserror::Error;
 
 use crate::bedrock_state::{BedrockStateError, translate_states};
 use crate::registry::{
-    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, respelled_at,
+    AbsentIndex, AliasIndex, BlocksIndex, Respelled, StateMapIndex, respelled_at, retired_spellings,
 };
 
 /// One edition's portability counts and the entries behind them. The fields are private so each
@@ -207,17 +207,16 @@ pub fn portability_for_bedrock(
             ) else {
                 continue;
             };
-            let spelled = if ids.binary_search(&entry.id).is_ok() {
-                Cow::Borrowed(entry)
-            } else {
-                match respelled(version) {
-                    Some(Respelled::Renamed(spelling)) => Cow::Owned(BlockState {
+            let spelled = match respelled(version) {
+                Some(Respelled::Renamed(spelling) | Respelled::Displaced(spelling)) => {
+                    Cow::Owned(BlockState {
                         id: spelling.to_owned(),
                         properties: entry.properties.clone(),
-                    }),
-                    Some(Respelled::Apart) => Cow::Borrowed(entry),
-                    None => continue,
+                    })
                 }
+                Some(Respelled::Apart) => Cow::Borrowed(entry),
+                None if ids.binary_search(&entry.id).is_ok() => Cow::Borrowed(entry),
+                None => continue,
             };
             // No wildcard arm: a new refusal must be classified here.
             match translate_states(&map, &spelled, derived) {
@@ -245,8 +244,8 @@ pub fn portability_for_bedrock(
             }),
             (false, None, detail) => report.push_unsupported(UnsupportedEntry {
                 id: entry.id.clone(),
+                states: entry.properties_text(),
                 reason: UnsupportedReason::StatesUnmapped {
-                    states: entry.properties_text(),
                     detail: detail.unwrap_or_else(|| {
                         "no version that writes the block carries a state map".to_owned()
                     }),
@@ -294,9 +293,9 @@ fn merge_dropped(dropped: &mut Vec<DroppedIntent>, intent: DroppedIntent) {
 }
 
 /// The entry for a block the tables refute: the pack's reason when the block is the other
-/// edition's, or else the edition-wide aliases, the `mapped` blocks of the state map and the
-/// blocks it writes the block as together with others, `shared`, and with neither of those, the
-/// nearest id, as `E_UNKNOWN_ID` would offer them.
+/// edition's, or else the edition-wide aliases or the successors of a retired id, the `mapped`
+/// blocks of the state map and those it writes the block as together with others, `shared`, and
+/// with no word from any table, the nearest id, as `E_UNKNOWN_ID` would offer them.
 fn absent_entry(
     blocks: &BlocksIndex,
     aliases: &AliasIndex,
@@ -305,16 +304,18 @@ fn absent_entry(
     mapped: &[BlockState],
     shared: &[&str],
 ) -> UnsupportedEntry {
+    let retired = retired_spellings(&state.id);
     let reason = match absent.reason_for(&state.id) {
         Some(detail) => UnsupportedReason::NoCounterpart {
             detail: detail.to_owned(),
         },
         None => UnsupportedReason::AbsentFromEdition {
-            suggestion: (mapped.is_empty() && shared.is_empty())
+            suggestion: (mapped.is_empty() && shared.is_empty() && retired.is_none())
                 .then(|| nearest_namespaced_id(&state.id, blocks.declared_ids()))
                 .flatten(),
-            aliases: aliases
-                .spellings_of(&state.id)
+            aliases: retired
+                .as_deref()
+                .unwrap_or_else(|| aliases.spellings_of(&state.id))
                 .iter()
                 .filter(|spelling| {
                     blocks.declared_by_some_version(spelling) == Some(true)
@@ -328,6 +329,7 @@ fn absent_entry(
     };
     UnsupportedEntry {
         id: state.id.clone(),
+        states: state.properties_text(),
         reason,
     }
 }

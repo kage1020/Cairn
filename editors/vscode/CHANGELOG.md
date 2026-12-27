@@ -7,7 +7,9 @@ Extension versions track the Cairn CLI CalVer tag (`YYYY.M.PATCH`). From 2026.12
 ### Fixed
 
 - The grammar highlights `logic`, `assert` and `requires` lines, the logic primitives and `assert` words on them, and the braces and keys of the `nbt={...}` compound an `edit` line sets.
+- The grammar highlights both sides of a truth row alike, a don't-care `-` with the bits: `1- -> -` in full, where only the `1` was.
 - Enter indents the line after one that opens a body (a `theme`, `def`, `site` or `struct` header, with or without a trailing `:` or comment, a `level`, `raw_repeat` or `@edition` line, and an `assert truth(...) {` line with a comment after its `{`) by two spaces, and a truth table's `}` outdents. `.crn` files indent with two spaces by default, as Cairn reads them.
+- The grammar highlights the floor after `@requires` as it does on a part's `requires` line, and reads a `#` inside quotes on either as text.
 
 ## 2026.12.0 — 2026-12-02
 

@@ -145,6 +145,8 @@ pub(crate) struct Sim {
     output: Vec<u8>,
     /// Dust's power level.
     power: Vec<u8>,
+    /// The components kept as they are until released.
+    held: Vec<bool>,
     /// The tick each component has pending.
     pending: Vec<Option<u32>>,
     /// The components `pending` has due on each tick, unsorted.
@@ -357,13 +359,9 @@ impl Board {
 }
 
 impl Sim {
-    /// A world of `parts` at rest: every torch lit and every diode off, except where `seeds`
-    /// says otherwise, then each part reading what powers it.
-    pub(crate) fn new(
-        parts: impl IntoIterator<Item = (Voxel, Part)>,
-        seeds: impl IntoIterator<Item = (Voxel, bool)>,
-        order: Order,
-    ) -> Self {
+    /// A world of `parts`, every torch lit and every diode off, then each part reading what powers
+    /// it.
+    pub(crate) fn new(parts: impl IntoIterator<Item = (Voxel, Part)>, order: Order) -> Self {
         let board = Arc::new(Board::new(parts));
         let count = board.parts.len();
         let mut sim = Self {
@@ -374,6 +372,7 @@ impl Sim {
                 .collect(),
             output: vec![0; count],
             power: vec![0; count],
+            held: vec![false; count],
             pending: vec![None; count],
             agenda: BTreeMap::new(),
             inputs: HashMap::new(),
@@ -381,11 +380,6 @@ impl Sim {
             order,
             board: Arc::clone(&board),
         };
-        for (voxel, on) in seeds {
-            if let Some(i) = board.index(voxel) {
-                sim.on[i] = on;
-            }
-        }
         let wires: Vec<usize> = (0..board.wires.len()).collect();
         sim.propagate(&wires, &board.components);
         sim
@@ -456,6 +450,26 @@ impl Sim {
         }
         let (wires, readers) = self.board.reached_from(voxel);
         self.propagate(&wires, &readers);
+    }
+
+    /// Keeps the torch or repeater at `voxel` on or off, whatever powers it, until
+    /// [`Self::release`].
+    pub(crate) fn hold(&mut self, voxel: Voxel, on: bool) {
+        let Some(i) = self.board.index(voxel) else {
+            return;
+        };
+        self.on[i] = on;
+        self.held[i] = true;
+        let board = Arc::clone(&self.board);
+        self.propagate(&board.fed[i], &board.readers[i]);
+    }
+
+    /// Lets the torch or repeater at `voxel` read what powers it again.
+    pub(crate) fn release(&mut self, voxel: Voxel) {
+        if let Some(i) = self.board.index(voxel) {
+            self.held[i] = false;
+            self.schedule(i);
+        }
     }
 
     /// Runs one tick: each part due takes its turn, in [`Order`], seeing every change before it.
@@ -657,6 +671,9 @@ impl Sim {
 
     /// Whether the part `i` would change if it took a tick now.
     fn wants_change(&self, i: usize) -> bool {
+        if self.held[i] {
+            return false;
+        }
         let at = self.board.voxels[i];
         match self.board.parts[i] {
             Part::Torch { facing } => self.on[i] == self.torch_powered(at, facing),
@@ -695,6 +712,9 @@ impl Sim {
 
     /// Runs the part `i`'s tick; whether it changed.
     fn tick(&mut self, i: usize) -> bool {
+        if self.held[i] {
+            return false;
+        }
         let at = self.board.voxels[i];
         match self.board.parts[i] {
             Part::Torch { facing } => {

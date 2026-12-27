@@ -304,7 +304,8 @@
       "when": { "open": "false" },
       "defaults": { "open": "false" },
       "faces": ["up"]
-    }
+    },
+    { "ids": ["cactus", "honey_block"], "faces": ["down"] }
   ],
   "entity_aabb": [
     { "entities": ["armor_stand"], "width": 0.5, "height": 1.975 },

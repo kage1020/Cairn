@@ -318,6 +318,8 @@ pub struct DroppedIntent {
 pub struct UnsupportedEntry {
     /// The palette entry's block id, verbatim as the lowering interned it.
     pub id: String,
+    /// The entry's `key=value` pairs, comma-joined; an id appears once per state combination.
+    pub states: String,
     /// Why this entry has no form on the edition.
     #[serde(flatten)]
     pub reason: UnsupportedReason,
@@ -332,7 +334,8 @@ pub enum UnsupportedReason {
         /// The nearest id the edition declares, when close enough to be a plausible typo.
         suggestion: Option<String>,
         /// The ids this edition declares for the same block, from the registry pack's alias table,
-        /// less any in `shared`, which stand for other blocks too.
+        /// or for the blocks a retired spelling named, less any in `shared`, which stand for
+        /// other blocks too.
         aliases: Vec<String>,
         /// The blocks the Bedrock state map pairs with the entry, each as a state literal this
         /// edition declares the id of.
@@ -348,8 +351,6 @@ pub enum UnsupportedReason {
     },
     /// The edition has the block, but no version's state map has a form for these states.
     StatesUnmapped {
-        /// The entry's `key=value` pairs, comma-joined.
-        states: String,
         /// Why, as the newest version's state map says it.
         detail: String,
     },

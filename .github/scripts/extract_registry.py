@@ -27,15 +27,16 @@ never joined by a face are those `Block.isExceptionForConnection` names. Dust jo
 along its facing, an observer at its back when that is a side, and every block whose class
 answers `isSignalSource`: by the `buttons` and `pressure_plates` tags, and by name for the rest,
 which no tag lists, so those names are the game's code as read here. Which faces of each state
-are whole comes from the block models the release's client jar ships.
+are sturdy, and what the state covers of a wall under it, the release's server is asked.
 
 The Java pack gets a conductor table: the block states that pass redstone power, so that a block
-powered whole powers what is beside it. No data file of the game says which they are, so each
-version's server is asked: `RedstoneConductors.java`, beside this script, boots the server's
-registries and asks every block state the game's own `isRedstoneConductor`, reaching the game by
-the names Mojang's mappings give an obfuscated release, and each block's answers are factored into
-the fewest properties that decide them. Bedrock's game cannot be asked, so its table is written by
+powered whole powers what is beside it. Bedrock's game cannot be asked, so its table is written by
 hand.
+
+No data file of the game holds what a server is asked, so `BlockStateProbe.java`, beside this
+script, boots the server's registries and asks every block state through the game's own methods,
+reaching them by the names Mojang's mappings give an obfuscated release. Each block's answers are
+factored into the fewest properties that decide them.
 
 The Java pack gets each block's default state too, read off the same `--reports`: the value the
 game builds for a property a structure's palette entry leaves out. Bedrock's are its state maps'.
@@ -594,601 +595,17 @@ def state_map_sources(tables: list[Table]) -> list[dict]:
     return sources
 
 
-# --- the connection table -----------------------------------------------------------------------
+# --- the block state probe ----------------------------------------------------------------------
 
-# A block's faces as the game names the directions they look toward, each with the axis it is
-# perpendicular to and whether it is that axis's high side.
-FACES = {
-    "down": (1, False),
-    "up": (1, True),
-    "north": (2, False),
-    "south": (2, True),
-    "west": (0, False),
-    "east": (0, True),
-}
-# The block tags the connection rules read.
-CONNECTION_TAGS = ("walls", "fences", "wooden_fences", "fence_gates", "wall_post_override")
-# What `Block.isExceptionForConnection` names: a pane, fence or wall never joins these by a face.
-# The game tests `LeavesBlock` rather than the tag, and the tag lists every one of them.
-EXCEPTION_TAGS = ("leaves", "shulker_boxes")
-EXCEPTION_BLOCKS = ("barrier", "carved_pumpkin", "jack_o_lantern", "melon", "pumpkin")
-BOOLEAN = ["true", "false"]
-# What `RedStoneWireBlock.shouldConnectTo` joins dust to on any side: the blocks whose class
-# answers `isSignalSource`, by tag where one lists them and else by name. A repeater and an
-# observer are joined on some sides only, and dust itself is a kind.
-SIGNAL_SOURCE_TAGS = ("buttons", "pressure_plates")
-SIGNAL_SOURCE_BLOCKS = (
-    "calibrated_sculk_sensor",
-    "comparator",
-    "daylight_detector",
-    "detector_rail",
-    "jukebox",
-    "lectern",
-    "lever",
-    "redstone_block",
-    "redstone_torch",
-    "redstone_wall_torch",
-    "sculk_sensor",
-    "target",
-    "trapped_chest",
-    "tripwire_hook",
-)
-# Every lightning rod, the weathering copper ones among them, is named so.
-LIGHTNING_ROD = "lightning_rod"
-# The blocks the dust rules name, each of which every release's report must hold.
-DUST_NAMED = ("redstone_wire", "repeater", "observer", *SIGNAL_SOURCE_BLOCKS)
-SIDES = ("north", "south", "west", "east")
-OPPOSITE = {
-    "down": "up",
-    "up": "down",
-    "north": "south",
-    "south": "north",
-    "west": "east",
-    "east": "west",
-}
-# The states each kind of connecting block holds, with the values the rules read and write.
-KIND_STATES = {
-    "pane": {side: BOOLEAN for side in ("east", "north", "south", "west")},
-    "fence": {side: BOOLEAN for side in ("east", "north", "south", "west")},
-    "wall": {
-        **{side: ["none", "low", "tall"] for side in ("east", "north", "south", "west")},
-        "up": BOOLEAN,
-    },
-    "fence_gate": {
-        "facing": ["north", "south", "west", "east"],
-        "in_wall": BOOLEAN,
-        "open": BOOLEAN,
-    },
-    "chest": {
-        "facing": ["north", "south", "west", "east"],
-        "type": ["single", "left", "right"],
-    },
-    "redstone_dust": {side: ["up", "side", "none"] for side in SIDES},
-}
-# A pane is any block holding exactly these states that is no fence: the game has no tag for them.
-PANE_STATES = {**KIND_STATES["pane"], WATER_LAYER_STATE: BOOLEAN}
-# The states the rules read of a block of each kind that it does not derive.
-KIND_READS = {"fence_gate": ("facing", "open"), "chest": ("facing",)}
-# The square of a wall's cell, `(x0, x1, z0, z1)`, that the bottom of the block above must cover
-# to cover each part of the wall, as `WallBlock` tests its post and its sides.
-WALL_PARTS = {
-    "post": (7, 9, 7, 9),
-    "north": (7, 9, 0, 9),
-    "east": (7, 16, 7, 9),
-    "south": (7, 9, 7, 16),
-    "west": (0, 9, 7, 9),
-}
-
-# A box of a model, `(low corner, high corner, faces it shows)`.
-Box = tuple[tuple[float, float, float], tuple[float, float, float], frozenset[str]]
-
-
-@dataclass(frozen=True)
-class Lookup:
-    """The names that hold in each of a block's states, looked up from the values of `reads`."""
-
-    reads: tuple[str, ...]
-    # The `reads` values, comma-joined, to the names held there; one `""` key without `reads`.
-    table: tuple[tuple[str, tuple[str, ...]], ...]
-
-
-@dataclass(frozen=True)
-class Joins:
-    """What one block is to the connection rules at one release."""
-
-    # `pane`, `wall`, `fence`, `wooden_fence`, `fence_gate`, `chest` or `redstone_dust`; `None` for
-    # one that only has faces.
-    kind: str | None
-    never_joined_by_face: bool
-    # Whether the game's `wall_post_override` tag holds it.
-    raises_post: bool
-    # Its whole faces; `None` when no state has one.
-    sturdy: Lookup | None
-    # The `WALL_PARTS` its bottom covers; `None` for a connecting block, which the rules read by
-    # its connection states, and when no state covers one.
-    covers: Lookup | None = None
-    # The default state's value of each property the rules read of the block, by name.
-    defaults: tuple[tuple[str, str], ...] = ()
-    # The faces dust beside them joins; `None` for none.
-    dust: Lookup | None = None
-
-
-def nested_jar(jar: Path) -> zipfile.ZipFile:
-    """The server jar a bundler `jar` carries, which holds the game's data."""
-    try:
-        outer = zipfile.ZipFile(jar)
-        inner = [
-            name
-            for name in outer.namelist()
-            if name.startswith("META-INF/versions/") and name.endswith(".jar")
-        ]
-        if len(inner) != 1:
-            raise Refused(f"{jar.name} bundles {len(inner)} server jars, not one")
-        return zipfile.ZipFile(io.BytesIO(outer.read(inner[0])))
-    except (OSError, zipfile.BadZipFile) as problem:
-        raise Refused(f"{jar.name} does not read: {problem}") from None
-
-
-def client_jar(version: str, cache: Path) -> Path:
-    """The client jar for `version` in `cache`, which holds the block models."""
-    download = version_meta(version, cache)["downloads"]["client"]
-    jar = cache / f"client-{version}.jar"
-    if not jar.exists() or hashlib.sha1(jar.read_bytes()).hexdigest() != download["sha1"]:
-        body = fetch(download["url"], 300)
-        if hashlib.sha1(body).hexdigest() != download["sha1"]:
-            raise Refused(f"the {version} client jar does not match the SHA-1 Mojang publishes")
-        write_atomically(jar, body)
-    return jar
-
-
-def tag_files(server: zipfile.ZipFile, tag: str) -> list[str]:
-    """The files that declare block tag `tag`: the game's own, then each feature pack's.
-
-    A feature pack's blocks exist only in a world that enables it, and so do the tags it adds them
-    to, so its entries are read with the game's.
-    """
-    # The folder is `blocks` before 1.21 and `block` from it.
-    declares = re.compile(
-        rf"data/{NAMESPACE}/(?:datapacks/[^/]+/data/{NAMESPACE}/)?tags/blocks?/{re.escape(tag)}\.json"
-    )
-    found = [name for name in server.namelist() if declares.fullmatch(name)]
-    return sorted(found, key=lambda name: ("/datapacks/" in name, name))
-
-
-def tag_members(server: zipfile.ZipFile, tag: str) -> set[str]:
-    """The bare ids block tag `tag` holds, its nested tags followed."""
-    held: set[str] = set()
-    pending, seen = [tag], set()
-    while pending:
-        name = pending.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        files = tag_files(server, name)
-        if not files:
-            raise Refused(f"the server declares no block tag `{name}`")
-        for path in files:
-            body = json.loads(server.read(path))
-            if body.get("replace"):
-                raise Refused(f"{path} replaces the tag rather than adding to it")
-            for entry in body["values"]:
-                entry = entry["id"] if isinstance(entry, dict) else entry
-                if entry.startswith("#"):
-                    pending.append(bare(entry[1:]))
-                else:
-                    held.add(bare(entry))
-    return held
-
-
-def turned(vector: tuple[float, float, float], x: int, y: int) -> tuple[float, float, float]:
-    """`vector` turned as a block state's `x` and `y` turn its model: first about x, then y."""
-    if x % 90 or y % 90:
-        raise Refused(f"a model is turned by x={x}, y={y}, which is no quarter turn")
-    a, b, c = vector
-    for _ in range(x // 90 % 4):
-        # A quarter turn about x takes up to north.
-        a, b, c = a, c, -b
-    for _ in range(y // 90 % 4):
-        # A quarter turn about y takes north to east.
-        a, b, c = -c, b, a
-    return (a, b, c)
-
-
-def face_toward(normal: tuple[float, float, float]) -> str:
-    """The face whose outward normal is `normal`."""
-    for face, (axis, high) in FACES.items():
-        if normal[axis] == (1 if high else -1) and sum(map(abs, normal)) == 1:
-            return face
-    raise Refused(f"{normal} is no face's normal")
-
-
-def normal_of(face: str) -> tuple[int, int, int]:
-    """The outward normal of `face`."""
-    axis, high = FACES[face]
-    return tuple((1 if high else -1) if i == axis else 0 for i in range(3))
-
-
-def model_boxes(client: zipfile.ZipFile, ref: str, cache: dict) -> list[Box]:
-    """The boxes of the model `ref` names that sit square in the block, with the faces each shows.
-
-    A model the game draws in code has none, and a box turned by an angle covers no face whole.
-    """
-    if ref in cache:
-        return cache[ref]
-    path = bare(ref if ":" in ref else f"{NAMESPACE}:{ref}")
-    if path.startswith("builtin/"):
-        cache[ref] = []
-        return []
-    try:
-        model = json.loads(client.read(f"assets/{NAMESPACE}/models/{path}.json"))
-    except KeyError:
-        raise Refused(f"the client ships no model `{ref}`") from None
-    if "elements" in model:
-        boxes = []
-        for element in model["elements"]:
-            rotation = element.get("rotation", {})
-            if any(rotation.get(key, 0) for key in ("angle", "x", "y", "z")):
-                continue
-            unknown = set(element["faces"]) - set(FACES)
-            if unknown:
-                raise Refused(f"model `{ref}` shows {sorted(unknown)}, which are no faces")
-            boxes.append(
-                (tuple(element["from"]), tuple(element["to"]), frozenset(element["faces"]))
-            )
-    elif "parent" in model:
-        boxes = model_boxes(client, model["parent"], cache)
-    else:
-        boxes = []
-    cache[ref] = boxes
-    return boxes
-
-
-def placed_boxes(boxes: list[Box], x: int, y: int) -> list[Box]:
-    """`boxes` turned about the block's centre as a state's `x` and `y` turn them."""
-    placed = []
-    for low, high, faces in boxes:
-        corners = [
-            tuple(c + 8 for c in turned(tuple(c - 8 for c in corner), x, y))
-            for corner in (low, high)
-        ]
-        placed.append(
-            (
-                tuple(min(a, b) for a, b in zip(*corners)),
-                tuple(max(a, b) for a, b in zip(*corners)),
-                frozenset(face_toward(turned(normal_of(face), x, y)) for face in faces),
-            )
-        )
-    return placed
-
-
-def covers_square(
-    rects: list[tuple[float, float, float, float]],
-    square: tuple[float, float, float, float] = (0, 16, 0, 16),
-) -> bool:
-    """Whether `rects`, each `(u0, u1, v0, v1)`, cover `square`, the whole face unless given,
-    between them."""
-    lo_u, hi_u, lo_v, hi_v = square
-    us = sorted({lo_u, hi_u, *(u for r in rects for u in r[:2] if lo_u < u < hi_u)})
-    vs = sorted({lo_v, hi_v, *(v for r in rects for v in r[2:] if lo_v < v < hi_v)})
-    return all(
-        any(r[0] <= u0 and u1 <= r[1] and r[2] <= v0 and v1 <= r[3] for r in rects)
-        for u0, u1 in zip(us, us[1:])
-        for v0, v1 in zip(vs, vs[1:])
-    )
-
-
-def whole_faces(boxes: list[Box]) -> frozenset[str]:
-    """The faces of the block that the faces `boxes` show on its boundary cover whole."""
-    whole = set()
-    for face, (axis, high) in FACES.items():
-        plane = 16 if high else 0
-        across = [i for i in range(3) if i != axis]
-        rects = [
-            (low[across[0]], top[across[0]], low[across[1]], top[across[1]])
-            for low, top, shows in boxes
-            if face in shows and (top if high else low)[axis] == plane
-        ]
-        if covers_square(rects):
-            whole.add(face)
-    return frozenset(whole)
-
-
-def covered_parts(boxes: list[Box]) -> frozenset[str]:
-    """The `WALL_PARTS` the solid boxes that rest on the block's bottom cover, seen from above."""
-    resting = [
-        (low[0], top[0], low[2], top[2])
-        for low, top, shows in boxes
-        if low[1] == 0 and top[1] > 0 and is_solid(shows)
-    ]
-    return frozenset(part for part, square in WALL_PARTS.items() if covers_square(resting, square))
-
-
-def is_solid(shows: frozenset[str]) -> bool:
-    """Whether a box drawing `shows` stands for a solid: it draws its top or bottom, or faces
-    across both horizontal axes."""
-    # A box drawing faces across one horizontal axis alone is a plane, as a torch's crossed planes
-    # or a portal are; a box whose top and bottom are hidden by another, as a piston's arm, is not.
-    return bool(
-        shows & {"up", "down"} or (shows & {"west", "east"} and shows & {"north", "south"})
-    )
-
-
-def condition_holds(when: dict | None, properties: dict[str, str]) -> bool:
-    """Whether a multipart `when` holds for `properties`."""
-    if when is None:
-        return True
-    if "OR" in when:
-        return any(condition_holds(term, properties) for term in when["OR"])
-    if "AND" in when:
-        return all(condition_holds(term, properties) for term in when["AND"])
-    for key, wanted in when.items():
-        wanted = wanted if isinstance(wanted, str) else json.dumps(wanted)
-        negated = wanted.startswith("!")
-        if (properties.get(key) in wanted.lstrip("!").split("|")) == negated:
-            return False
-    return True
-
-
-def state_models(blockstate: dict, properties: dict[str, str]) -> list[list[dict]]:
-    """Each set of models the game may draw `properties` with, every set one choice per part."""
-
-    def listed(models: dict | list[dict]) -> list[dict]:
-        return models if isinstance(models, list) else [models]
-
-    if "variants" in blockstate:
-        matching = [
-            models
-            for key, models in blockstate["variants"].items()
-            if all(
-                properties.get(k) == v
-                for k, v in (pair.split("=") for pair in key.split(",") if pair)
-            )
-        ]
-        if len(matching) != 1:
-            raise Refused(f"{len(matching)} variants match the state {properties}, not one")
-        return [[model] for model in listed(matching[0])]
-    parts = [
-        listed(part["apply"])
-        for part in blockstate.get("multipart", [])
-        if condition_holds(part.get("when"), properties)
-    ]
-    return [list(choice) for choice in itertools.product(*parts)] if parts else []
-
-
-def state_shapes(
-    client: zipfile.ZipFile, blockstate: dict, properties: dict[str, str], cache: dict
-) -> tuple[frozenset[str], frozenset[str]]:
-    """The faces of a state that are whole, and the `WALL_PARTS` its bottom covers, whichever of
-    its models the game draws."""
-    drawn = state_models(blockstate, properties)
-    if not drawn:
-        return frozenset(), frozenset()
-    faces, parts = None, None
-    for models in drawn:
-        boxes = [
-            box
-            for model in models
-            for box in placed_boxes(
-                model_boxes(client, model["model"], cache), model.get("x", 0), model.get("y", 0)
-            )
-        ]
-        whole, covered = whole_faces(boxes), covered_parts(boxes)
-        faces = whole if faces is None else faces & whole
-        parts = covered if parts is None else parts & covered
-    return faces, parts
-
-
-def lookup(
-    name: str, block: dict, rows: list[tuple[dict[str, str], dict]], held: str
-) -> Lookup | None:
-    """The `held` names of each state in `rows` as a lookup; `None` when no state holds one."""
-    if not any(names[held] for _, names in rows):
-        return None
-    rule = decided_by(rows, sorted(block.get("properties", {})), held)
-    if rule is None:
-        raise Refused(f"the {held} of `{name}` are no function of its states")
-    return Lookup(rule.reads, rule.table)
-
-
-def block_shapes(
-    client: zipfile.ZipFile, name: str, block: dict, cache: dict, connects: bool
-) -> tuple[Lookup | None, Lookup | None]:
-    """The whole faces of each state of `block` and, unless it `connects`, the `WALL_PARTS` its
-    bottom covers, read off its models."""
-    try:
-        blockstate = json.loads(client.read(f"assets/{NAMESPACE}/blockstates/{name}.json"))
-    except KeyError:
-        raise Refused(f"the client ships no blockstate file for `{name}`") from None
-    rows = []
-    for state in block["states"]:
-        properties = dict(state.get("properties", {}))
-        faces, parts = state_shapes(client, blockstate, properties, cache)
-        rows.append(
-            (
-                properties,
-                {
-                    "faces": tuple(face for face in FACES if face in faces),
-                    "covers": () if connects else tuple(p for p in WALL_PARTS if p in parts),
-                },
-            )
-        )
-    return lookup(name, block, rows, "faces"), lookup(name, block, rows, "covers")
-
-
-def block_kind(name: str, states: dict, tags: dict[str, set[str]]) -> str | None:
-    """Which kind of connecting block `name` is, checked against the states that kind derives."""
-    kinds = [
-        kind
-        for kind, held in (
-            ("wall", name in tags["walls"]),
-            ("fence", name in tags["fences"]),
-            ("fence_gate", name in tags["fence_gates"]),
-            ("pane", states == PANE_STATES and name not in tags["fences"]),
-            # No tag names them: a chest is any block whose `type` takes these values.
-            ("chest", states.get("type") == KIND_STATES["chest"]["type"]),
-            # Nor dust, which is the one block the game names so.
-            ("redstone_dust", name == "redstone_wire"),
-        )
-        if held
-    ]
-    if len(kinds) > 1:
-        raise Refused(f"`{name}` is both {' and '.join(kinds)}")
-    if not kinds:
-        return None
-    kind = kinds[0]
-    held = KIND_STATES[kind].items()
-    if any(sorted(states.get(key, ())) != sorted(values) for key, values in held):
-        raise Refused(f"`{name}` is a {kind} without a {kind}'s states")
-    if kind == "fence" and name in tags["wooden_fences"]:
-        return "wooden_fence"
-    return kind
-
-
-def dust_faces(name: str, states: dict, tags: dict[str, set[str]]) -> Lookup | None:
-    """The faces of `name` that dust beside them joins, or `None` for none."""
-
-    def per_facing(faces) -> Lookup:
-        # Dust lies on the block under it, so it joins a block by a side only.
-        table = (
-            (facing, tuple(face for face in FACES if face in faces(facing) and face in SIDES))
-            for facing in states["facing"]
-        )
-        return Lookup(("facing",), tuple(sorted(table)))
-
-    if name == "repeater":
-        return per_facing(lambda facing: (facing, OPPOSITE[facing]))
-    if name == "observer":
-        return per_facing(lambda facing: (OPPOSITE[facing],))
-    if (
-        name in SIGNAL_SOURCE_BLOCKS
-        or name.endswith(LIGHTNING_ROD)
-        or any(name in tags[tag] for tag in SIGNAL_SOURCE_TAGS)
-    ):
-        return Lookup((), (("", tuple(face for face in FACES if face in SIDES)),))
-    return None
-
-
-def check_dust_names(report: dict) -> None:
-    """Refuse a `--reports` `blocks.json` that holds no block the dust rules name, or no lightning
-    rod, since a renamed or removed block would otherwise leave dust joining nothing there."""
-    names = {bare(identifier) for identifier in report}
-    missing = [name for name in DUST_NAMED if name not in names]
-    if not any(name.endswith(LIGHTNING_ROD) for name in names):
-        missing.append(f"*{LIGHTNING_ROD}")
-    if missing:
-        listed = ", ".join(f"`{name}`" for name in missing)
-        raise Refused(
-            f"the blocks report holds no {listed}, which the dust rules name: update "
-            "`DUST_NAMED` and `dust_faces` to the game's blocks"
-        )
-
-
-def connection_table(
-    report: dict, server: zipfile.ZipFile, client: zipfile.ZipFile
-) -> dict[str, Joins]:
-    """What each block of a `--reports` `blocks.json` that the connection rules read is to them."""
-    tags = {
-        tag: tag_members(server, tag)
-        for tag in (*CONNECTION_TAGS, *EXCEPTION_TAGS, *SIGNAL_SOURCE_TAGS)
-    }
-    exceptions = set(EXCEPTION_BLOCKS).union(*(tags[tag] for tag in EXCEPTION_TAGS))
-    cache: dict = {}
-    table = {}
-    for identifier, block in sorted(report.items()):
-        name = bare(identifier)
-        states = {k: list(v) for k, v in block.get("properties", {}).items()}
-        kind = block_kind(name, states, tags)
-        sturdy, covers = block_shapes(client, name, block, cache, kind is not None)
-        dust = dust_faces(name, states, tags)
-        reads = {
-            *(sturdy.reads if sturdy else ()),
-            *(covers.reads if covers else ()),
-            *(dust.reads if dust else ()),
-            *KIND_READS.get(kind, ()),
-        }
-        default = next(dict(s.get("properties", {})) for s in block["states"] if s.get("default"))
-        joins = Joins(
-            kind=kind,
-            never_joined_by_face=name in exceptions,
-            raises_post=name in tags["wall_post_override"],
-            sturdy=sturdy,
-            covers=covers,
-            defaults=tuple(sorted((key, default[key]) for key in reads)),
-            dust=dust,
-        )
-        if joins != Joins(None, False, False, None):
-            table[name] = joins
-    return table
-
-
-def extract_connections(
-    releases: dict[str, str], java: str, cache: Path, work: Path
-) -> dict[str, dict[str, Joins]]:
-    """Each pack version's connection table, read off the Java release `releases` names for it."""
-    by_release: dict[str, dict[str, Joins]] = {}
-    for release in dict.fromkeys(releases.values()):
-        report = java_report(release, java, cache, work)
-        check_dust_names(report.blocks)
-        jar, _ = server_jar(release, cache)
-        with nested_jar(jar) as server, zipfile.ZipFile(client_jar(release, cache)) as client:
-            by_release[release] = connection_table(report.blocks, server, client)
-        print(f"connections from Java {release}: {len(by_release[release])} blocks", flush=True)
-    return {version: by_release[release] for version, release in releases.items()}
-
-
-def joins_json(joins: Joins, versions: list[str], ids: list[str]) -> dict:
-    """One `connections.json` row."""
-    row: dict = {"mc_versions": versions, "ids": ids}
-    if joins.kind is not None:
-        row["kind"] = joins.kind
-    if joins.never_joined_by_face:
-        row["never_joined_by_face"] = True
-    if joins.raises_post:
-        row["raises_post"] = True
-    if joins.defaults:
-        row["defaults"] = dict(joins.defaults)
-    for field, held in (("sturdy", joins.sturdy), ("covers", joins.covers), ("dust", joins.dust)):
-        if held is None:
-            continue
-        if held.reads:
-            row[field] = {
-                "reads": list(held.reads),
-                "map": {key: list(names) for key, names in held.table},
-            }
-        else:
-            row[field] = list(held.table[0][1])
-    return row
-
-
-def connections_text(tables: dict[str, dict[str, Joins]]) -> str:
-    """`connections.json`: one row per way of joining and set of versions, with its ids."""
-    return rows_text(CONNECTIONS_SCHEMA, tables, joins_json)
-
-
-def connection_sources(releases: dict[str, str], cache: Path) -> list[dict]:
-    """Where each version's connection table came from, as `pack.json` records it."""
-    sources = []
-    for version, release in releases.items():
-        downloads = version_meta(release, cache)["downloads"]
-        sources.append(
-            {
-                "mc_version": version,
-                "java": release,
-                **{
-                    jar: {"url": downloads[jar]["url"], "sha1": downloads[jar]["sha1"]}
-                    for jar in ("server", "client")
-                },
-            }
-        )
-    return sources
-
-
-# --- the conductor table ------------------------------------------------------------------------
-
-# The program that asks a server which of its block states conduct, run from its source.
-PROBE = Path(__file__).resolve().with_name("RedstoneConductors.java")
+# The program that asks a server about each of its block states, run from its source.
+PROBE = Path(__file__).resolve().with_name("BlockStateProbe.java")
 BLOCK_GETTER = "net.minecraft.world.level.BlockGetter"
 BLOCK_POS = "net.minecraft.core.BlockPos"
+DIRECTION = "net.minecraft.core.Direction"
+BLOCK_STATE = "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase"
+VOXEL_SHAPE = "net.minecraft.world.phys.shapes.VoxelShape"
+SHAPES = "net.minecraft.world.phys.shapes.Shapes"
+BOOLEAN_OP = "net.minecraft.world.phys.shapes.BooleanOp"
 # What the probe reaches, in the order it takes the names, each as `(class, member, parameters)`:
 # a method with the parameter types its mappings write, a field with `None`, a bare class with no
 # member.
@@ -1196,14 +613,18 @@ PROBE_NAMES = (
     ("net.minecraft.SharedConstants", "tryDetectVersion", ()),
     ("net.minecraft.server.Bootstrap", "bootStrap", ()),
     ("net.minecraft.world.level.block.Block", "BLOCK_STATE_REGISTRY", None),
-    (
-        "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase",
-        "isRedstoneConductor",
-        (BLOCK_GETTER, BLOCK_POS),
-    ),
-    (BLOCK_GETTER, None, None),
     ("net.minecraft.world.level.EmptyBlockGetter", "INSTANCE", None),
-    (BLOCK_POS, "ZERO", None),
+    (BLOCK_GETTER, None, None),
+    (BLOCK_POS, None, None),
+    (VOXEL_SHAPE, None, None),
+    (DIRECTION, "DOWN", None),
+    (BOOLEAN_OP, "ONLY_FIRST", None),
+    (BLOCK_STATE, "isRedstoneConductor", (BLOCK_GETTER, BLOCK_POS)),
+    (BLOCK_STATE, "isFaceSturdy", (BLOCK_GETTER, BLOCK_POS, DIRECTION)),
+    (BLOCK_STATE, "getCollisionShape", (BLOCK_GETTER, BLOCK_POS)),
+    (VOXEL_SHAPE, "getFaceShape", (DIRECTION,)),
+    (SHAPES, "box", ("double",) * 6),
+    (SHAPES, "joinIsNotEmpty", (VOXEL_SHAPE, VOXEL_SHAPE, BOOLEAN_OP)),
 )
 # The seconds the probe may take to boot the game's registries and ask every state.
 PROBE_TIMEOUT = 600
@@ -1211,15 +632,22 @@ PROBE_TIMEOUT = 600
 # parameters and the lines it was inlined from, then the obfuscated name.
 MAPPED_MEMBER = re.compile(r"(?:\d+:\d+:)?\S+ ([^\s(]+)(\(([^)]*)\))?(?::\d+(?::\d+)?)? -> (\S+)")
 MAPPED_CLASS = re.compile(r"(\S+) -> (\S+):")
+# A block's faces, as the game names the directions they look toward.
+FACES = ("down", "up", "north", "south", "west", "east")
+# The parts of a wall that the block above it can cover.
+WALL_PARTS = ("post", "north", "east", "south", "west")
 
 
 @dataclass(frozen=True)
-class Conduction:
-    """In which states one block conducts redstone power, read off its states' answers."""
+class Answer:
+    """What a server says of one block state."""
 
-    rule: StateRule
-    # The default state's value of each property `rule` reads.
-    defaults: tuple[tuple[str, str], ...]
+    # Whether it conducts redstone power.
+    conducts: bool
+    # Its sturdy `FACES`.
+    sturdy: tuple[str, ...]
+    # The `WALL_PARTS` of a wall under it that it covers.
+    covers: tuple[str, ...]
 
 
 def server_mappings(version: str, cache: Path) -> tuple[str | None, dict | None]:
@@ -1308,19 +736,36 @@ def probe_classpath(jar: Path, into: Path) -> list[Path]:
     return paths
 
 
-def conducting_states(version: str, java: str, cache: Path, work: Path) -> tuple[str, dict]:
-    """One `1` or `0` per block state of the `version` server, in global id order, for whether it
-    conducts redstone power, with the jars the answers came from. The answers are kept in `work`
-    under the jar's SHA-1, and the probe's log in `cache`, which outlives a refused run."""
+def read_answer(line: str) -> Answer:
+    """The answer the probe writes as `line`."""
+
+    def named(field: str, known: tuple[str, ...]) -> tuple[str, ...]:
+        names = field.split(",") if field else []
+        if set(names) - set(known):
+            raise Refused(f"the probe answered {line!r}, whose {field!r} are not all of {known}")
+        return tuple(name for name in known if name in names)
+
+    fields = line.split(";")
+    if len(fields) != 3 or fields[0] not in ("0", "1"):
+        raise Refused(f"the probe answered {line!r}, which is no answer about a block state")
+    return Answer(fields[0] == "1", named(fields[1], FACES), named(fields[2], WALL_PARTS))
+
+
+def probed_states(
+    version: str, java: str, cache: Path, work: Path
+) -> tuple[list[Answer], dict]:
+    """What the `version` server says of each of its block states, in global id order, with the
+    files the answers came from. The answers are kept in `work` under the jar's SHA-1, and the
+    probe's log in `cache`, which outlives a refused run."""
     jar, _ = server_jar(version, cache)
     download, _ = server_download(version, cache)
     mappings, mapped_by = server_mappings(version, cache)
     root = work / version / "probe"
-    out = root / f"conductors-{download['sha1']}.txt"
+    out = root / f"answers-{download['sha1']}.txt"
     if not out.exists():
         root.mkdir(parents=True, exist_ok=True)
         classpath = probe_classpath(jar, root / "classpath")
-        log = cache / f"conductor-probe-{version}.log"
+        log = cache / f"block-state-probe-{version}.log"
         try:
             run = run_tool(
                 [
@@ -1332,38 +777,393 @@ def conducting_states(version: str, java: str, cache: Path, work: Path) -> tuple
             )
         except subprocess.TimeoutExpired:
             raise Refused(
-                f"the {version} conductor probe ran past {PROBE_TIMEOUT} s and was stopped"
+                f"the {version} block state probe ran past {PROBE_TIMEOUT} s and was stopped"
             ) from None
         log.write_text(run.stdout + run.stderr, encoding="utf-8")
         if run.returncode != 0 or not out.exists():
             tail = "\n".join((run.stdout + run.stderr).strip().splitlines()[-30:])
             raise Refused(
-                f"the {version} conductor probe failed (exit {run.returncode}, log in {log}):\n{tail}"
+                f"the {version} block state probe failed (exit {run.returncode}, log in {log}):\n"
+                f"{tail}"
             )
-    source = {"mc_version": version, "server": {"url": download["url"], "sha1": download["sha1"]}}
+    source = {"server": {"url": download["url"], "sha1": download["sha1"]}}
     if mapped_by is not None:
         source["mappings"] = mapped_by
-    return out.read_text(encoding="utf-8").strip(), source
+    lines = out.read_text(encoding="utf-8").splitlines()
+    return [read_answer(line) for line in lines], source
 
 
-def conductor_table(report: dict, answers: str) -> dict[str, Conduction]:
-    """Each block of a `--reports` `blocks.json` that conducts in some state, with the states it
-    conducts in, from `answers`, one per state in id order."""
-    java = java_states(report)
+def answered_states(
+    java: JavaStates, answers: list[Answer]
+) -> dict[str, list[tuple[dict[str, str], Answer]]]:
+    """Each block's states with its share of `answers`, one per state in id order."""
     if len(answers) != len(java.rows):
         raise Refused(
             f"the probe answered {len(answers)} times for {len(java.rows)} block states"
         )
-    if odd := sorted(set(answers) - {"0", "1"}):
-        raise Refused(f"the probe answered {', '.join(map(repr, odd))}, which is neither 0 nor 1")
-    rows: dict[str, list[tuple[dict[str, str], dict]]] = {}
+    states: dict[str, list[tuple[dict[str, str], Answer]]] = {}
     for (name, properties), answer in zip(java.rows, answers):
-        rows.setdefault(name, []).append((properties, {"conducts": answer == "1"}))
-    table = {}
-    for name, states in sorted(rows.items()):
-        if not any(held["conducts"] for _, held in states):
+        states.setdefault(name, []).append((properties, answer))
+    return states
+
+
+# --- the connection table -----------------------------------------------------------------------
+
+# The block tags the connection rules read.
+CONNECTION_TAGS = ("walls", "fences", "wooden_fences", "fence_gates", "wall_post_override")
+# What `Block.isExceptionForConnection` names: a pane, fence or wall never joins these by a face.
+# The game tests `LeavesBlock` rather than the tag, and the tag lists every one of them.
+EXCEPTION_TAGS = ("leaves", "shulker_boxes")
+EXCEPTION_BLOCKS = ("barrier", "carved_pumpkin", "jack_o_lantern", "melon", "pumpkin")
+BOOLEAN = ["true", "false"]
+# What `RedStoneWireBlock.shouldConnectTo` joins dust to on any side: the blocks whose class
+# answers `isSignalSource`, by tag where one lists them and else by name. A repeater and an
+# observer are joined on some sides only, and dust itself is a kind.
+SIGNAL_SOURCE_TAGS = ("buttons", "pressure_plates")
+SIGNAL_SOURCE_BLOCKS = (
+    "calibrated_sculk_sensor",
+    "comparator",
+    "daylight_detector",
+    "detector_rail",
+    "jukebox",
+    "lectern",
+    "lever",
+    "redstone_block",
+    "redstone_torch",
+    "redstone_wall_torch",
+    "sculk_sensor",
+    "target",
+    "trapped_chest",
+    "tripwire_hook",
+)
+# Every lightning rod, the weathering copper ones among them, is named so.
+LIGHTNING_ROD = "lightning_rod"
+# The blocks the dust rules name, each of which every release's report must hold.
+DUST_NAMED = ("redstone_wire", "repeater", "observer", *SIGNAL_SOURCE_BLOCKS)
+SIDES = ("north", "south", "west", "east")
+OPPOSITE = {
+    "down": "up",
+    "up": "down",
+    "north": "south",
+    "south": "north",
+    "west": "east",
+    "east": "west",
+}
+# The states each kind of connecting block holds, with the values the rules read and write.
+KIND_STATES = {
+    "pane": {side: BOOLEAN for side in ("east", "north", "south", "west")},
+    "fence": {side: BOOLEAN for side in ("east", "north", "south", "west")},
+    "wall": {
+        **{side: ["none", "low", "tall"] for side in ("east", "north", "south", "west")},
+        "up": BOOLEAN,
+    },
+    "fence_gate": {
+        "facing": ["north", "south", "west", "east"],
+        "in_wall": BOOLEAN,
+        "open": BOOLEAN,
+    },
+    "chest": {
+        "facing": ["north", "south", "west", "east"],
+        "type": ["single", "left", "right"],
+    },
+    "redstone_dust": {side: ["up", "side", "none"] for side in SIDES},
+}
+# A pane is any block holding exactly these states that is no fence: the game has no tag for them.
+PANE_STATES = {**KIND_STATES["pane"], WATER_LAYER_STATE: BOOLEAN}
+# The states the rules read of a block of each kind that it does not derive.
+KIND_READS = {"fence_gate": ("facing", "open"), "chest": ("facing",)}
+
+
+@dataclass(frozen=True)
+class Lookup:
+    """The names that hold in each of a block's states, looked up from the values of `reads`."""
+
+    reads: tuple[str, ...]
+    # The `reads` values, comma-joined, to the names held there; one `""` key without `reads`.
+    table: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+@dataclass(frozen=True)
+class Joins:
+    """What one block is to the connection rules at one release."""
+
+    # `pane`, `wall`, `fence`, `wooden_fence`, `fence_gate`, `chest` or `redstone_dust`; `None` for
+    # one that only has faces.
+    kind: str | None
+    never_joined_by_face: bool
+    # Whether the game's `wall_post_override` tag holds it.
+    raises_post: bool
+    # Its sturdy faces; `None` when no state has one.
+    sturdy: Lookup | None
+    # The `WALL_PARTS` its bottom covers; `None` for a connecting block, which the rules read by
+    # its connection states, and when no state covers one.
+    covers: Lookup | None = None
+    # The default state's value of each property the rules read of the block, by name.
+    defaults: tuple[tuple[str, str], ...] = ()
+    # The faces dust beside them joins; `None` for none.
+    dust: Lookup | None = None
+
+
+def nested_jar(jar: Path) -> zipfile.ZipFile:
+    """The server jar a bundler `jar` carries, which holds the game's data."""
+    try:
+        outer = zipfile.ZipFile(jar)
+        inner = [
+            name
+            for name in outer.namelist()
+            if name.startswith("META-INF/versions/") and name.endswith(".jar")
+        ]
+        if len(inner) != 1:
+            raise Refused(f"{jar.name} bundles {len(inner)} server jars, not one")
+        return zipfile.ZipFile(io.BytesIO(outer.read(inner[0])))
+    except (OSError, zipfile.BadZipFile) as problem:
+        raise Refused(f"{jar.name} does not read: {problem}") from None
+
+
+def tag_files(server: zipfile.ZipFile, tag: str) -> list[str]:
+    """The files that declare block tag `tag`: the game's own, then each feature pack's.
+
+    A feature pack's blocks exist only in a world that enables it, and so do the tags it adds them
+    to, so its entries are read with the game's.
+    """
+    # The folder is `blocks` before 1.21 and `block` from it.
+    declares = re.compile(
+        rf"data/{NAMESPACE}/(?:datapacks/[^/]+/data/{NAMESPACE}/)?tags/blocks?/{re.escape(tag)}\.json"
+    )
+    found = [name for name in server.namelist() if declares.fullmatch(name)]
+    return sorted(found, key=lambda name: ("/datapacks/" in name, name))
+
+
+def tag_members(server: zipfile.ZipFile, tag: str) -> set[str]:
+    """The bare ids block tag `tag` holds, its nested tags followed."""
+    held: set[str] = set()
+    pending, seen = [tag], set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
             continue
-        rule = decided_by(states, sorted(java.domains[name]), "conducts")
+        seen.add(name)
+        files = tag_files(server, name)
+        if not files:
+            raise Refused(f"the server declares no block tag `{name}`")
+        for path in files:
+            body = json.loads(server.read(path))
+            if body.get("replace"):
+                raise Refused(f"{path} replaces the tag rather than adding to it")
+            for entry in body["values"]:
+                entry = entry["id"] if isinstance(entry, dict) else entry
+                if entry.startswith("#"):
+                    pending.append(bare(entry[1:]))
+                else:
+                    held.add(bare(entry))
+    return held
+
+
+def lookup(
+    name: str, block: dict, rows: list[tuple[dict[str, str], dict]], held: str
+) -> Lookup | None:
+    """The `held` names of each state in `rows` as a lookup; `None` when no state holds one."""
+    if not any(names[held] for _, names in rows):
+        return None
+    rule = decided_by(rows, sorted(block.get("properties", {})), held)
+    if rule is None:
+        raise Refused(f"the {held} of `{name}` are no function of its states")
+    return Lookup(rule.reads, rule.table)
+
+
+def block_shapes(
+    name: str, block: dict, states: list[tuple[dict[str, str], Answer]], connects: bool
+) -> tuple[Lookup | None, Lookup | None]:
+    """The sturdy faces of each of `states`, those of `block`, and, unless it `connects`, the
+    `WALL_PARTS` it covers."""
+    rows = [
+        (properties, {"faces": answer.sturdy, "covers": () if connects else answer.covers})
+        for properties, answer in states
+    ]
+    return lookup(name, block, rows, "faces"), lookup(name, block, rows, "covers")
+
+
+def block_kind(name: str, states: dict, tags: dict[str, set[str]]) -> str | None:
+    """Which kind of connecting block `name` is, checked against the states that kind derives."""
+    kinds = [
+        kind
+        for kind, held in (
+            ("wall", name in tags["walls"]),
+            ("fence", name in tags["fences"]),
+            ("fence_gate", name in tags["fence_gates"]),
+            ("pane", states == PANE_STATES and name not in tags["fences"]),
+            # No tag names them: a chest is any block whose `type` takes these values.
+            ("chest", states.get("type") == KIND_STATES["chest"]["type"]),
+            # Nor dust, which is the one block the game names so.
+            ("redstone_dust", name == "redstone_wire"),
+        )
+        if held
+    ]
+    if len(kinds) > 1:
+        raise Refused(f"`{name}` is both {' and '.join(kinds)}")
+    if not kinds:
+        return None
+    kind = kinds[0]
+    held = KIND_STATES[kind].items()
+    if any(sorted(states.get(key, ())) != sorted(values) for key, values in held):
+        raise Refused(f"`{name}` is a {kind} without a {kind}'s states")
+    if kind == "fence" and name in tags["wooden_fences"]:
+        return "wooden_fence"
+    return kind
+
+
+def dust_faces(name: str, states: dict, tags: dict[str, set[str]]) -> Lookup | None:
+    """The faces of `name` that dust beside them joins, or `None` for none."""
+
+    def per_facing(faces) -> Lookup:
+        # Dust lies on the block under it, so it joins a block by a side only.
+        table = (
+            (facing, tuple(face for face in FACES if face in faces(facing) and face in SIDES))
+            for facing in states["facing"]
+        )
+        return Lookup(("facing",), tuple(sorted(table)))
+
+    if name == "repeater":
+        return per_facing(lambda facing: (facing, OPPOSITE[facing]))
+    if name == "observer":
+        return per_facing(lambda facing: (OPPOSITE[facing],))
+    if (
+        name in SIGNAL_SOURCE_BLOCKS
+        or name.endswith(LIGHTNING_ROD)
+        or any(name in tags[tag] for tag in SIGNAL_SOURCE_TAGS)
+    ):
+        return Lookup((), (("", tuple(face for face in FACES if face in SIDES)),))
+    return None
+
+
+def check_dust_names(report: dict) -> None:
+    """Refuse a `--reports` `blocks.json` that holds no block the dust rules name, or no lightning
+    rod, since a renamed or removed block would otherwise leave dust joining nothing there."""
+    names = {bare(identifier) for identifier in report}
+    missing = [name for name in DUST_NAMED if name not in names]
+    if not any(name.endswith(LIGHTNING_ROD) for name in names):
+        missing.append(f"*{LIGHTNING_ROD}")
+    if missing:
+        listed = ", ".join(f"`{name}`" for name in missing)
+        raise Refused(
+            f"the blocks report holds no {listed}, which the dust rules name: update "
+            "`DUST_NAMED` and `dust_faces` to the game's blocks"
+        )
+
+
+def connection_table(
+    report: dict, server: zipfile.ZipFile, answers: list[Answer]
+) -> dict[str, Joins]:
+    """What each block of a `--reports` `blocks.json` that the connection rules read is to them,
+    from `answers`, one per state in id order."""
+    tags = {
+        tag: tag_members(server, tag)
+        for tag in (*CONNECTION_TAGS, *EXCEPTION_TAGS, *SIGNAL_SOURCE_TAGS)
+    }
+    exceptions = set(EXCEPTION_BLOCKS).union(*(tags[tag] for tag in EXCEPTION_TAGS))
+    answered = answered_states(java_states(report), answers)
+    table = {}
+    for identifier, block in sorted(report.items()):
+        name = bare(identifier)
+        states = {k: list(v) for k, v in block.get("properties", {}).items()}
+        kind = block_kind(name, states, tags)
+        sturdy, covers = block_shapes(name, block, answered[name], kind is not None)
+        dust = dust_faces(name, states, tags)
+        reads = {
+            *(sturdy.reads if sturdy else ()),
+            *(covers.reads if covers else ()),
+            *(dust.reads if dust else ()),
+            *KIND_READS.get(kind, ()),
+        }
+        default = next(dict(s.get("properties", {})) for s in block["states"] if s.get("default"))
+        joins = Joins(
+            kind=kind,
+            never_joined_by_face=name in exceptions,
+            raises_post=name in tags["wall_post_override"],
+            sturdy=sturdy,
+            covers=covers,
+            defaults=tuple(sorted((key, default[key]) for key in reads)),
+            dust=dust,
+        )
+        if joins != Joins(None, False, False, None):
+            table[name] = joins
+    return table
+
+
+def extract_connections(
+    releases: dict[str, str], java: str, cache: Path, work: Path
+) -> tuple[dict[str, dict[str, Joins]], list[dict]]:
+    """Each pack version's connection table, read off the Java release `releases` names for it, and
+    where each came from."""
+    tables: dict[str, dict[str, Joins]] = {}
+    origins: dict[str, dict] = {}
+    for release in dict.fromkeys(releases.values()):
+        report = java_report(release, java, cache, work)
+        check_dust_names(report.blocks)
+        answers, origins[release] = probed_states(release, java, cache, work)
+        jar, _ = server_jar(release, cache)
+        with nested_jar(jar) as server:
+            tables[release] = connection_table(report.blocks, server, answers)
+        print(f"connections from Java {release}: {len(tables[release])} blocks", flush=True)
+    return (
+        {version: tables[release] for version, release in releases.items()},
+        [
+            {"mc_version": version, "java": release, **origins[release]}
+            for version, release in releases.items()
+        ],
+    )
+
+
+def joins_json(joins: Joins, versions: list[str], ids: list[str]) -> dict:
+    """One `connections.json` row."""
+    row: dict = {"mc_versions": versions, "ids": ids}
+    if joins.kind is not None:
+        row["kind"] = joins.kind
+    if joins.never_joined_by_face:
+        row["never_joined_by_face"] = True
+    if joins.raises_post:
+        row["raises_post"] = True
+    if joins.defaults:
+        row["defaults"] = dict(joins.defaults)
+    for field, held in (("sturdy", joins.sturdy), ("covers", joins.covers), ("dust", joins.dust)):
+        if held is None:
+            continue
+        if held.reads:
+            row[field] = {
+                "reads": list(held.reads),
+                "map": {key: list(names) for key, names in held.table},
+            }
+        else:
+            row[field] = list(held.table[0][1])
+    return row
+
+
+def connections_text(tables: dict[str, dict[str, Joins]]) -> str:
+    """`connections.json`: one row per way of joining and set of versions, with its ids."""
+    return rows_text(CONNECTIONS_SCHEMA, tables, joins_json)
+
+
+# --- the conductor table ------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Conduction:
+    """In which states one block conducts redstone power, read off its states' answers."""
+
+    rule: StateRule
+    # The default state's value of each property `rule` reads.
+    defaults: tuple[tuple[str, str], ...]
+
+
+def conductor_table(report: dict, answers: list[Answer]) -> dict[str, Conduction]:
+    """Each block of a `--reports` `blocks.json` that conducts in some state, with the states it
+    conducts in, from `answers`, one per state in id order."""
+    java = java_states(report)
+    table = {}
+    for name, states in sorted(answered_states(java, answers).items()):
+        if not any(answer.conducts for _, answer in states):
+            continue
+        rows = [(properties, {"conducts": answer.conducts}) for properties, answer in states]
+        rule = decided_by(rows, sorted(java.domains[name]), "conducts")
         if rule is None:
             raise Refused(f"whether `{name}` conducts is no function of its states")
         default = java.defaults[name]
@@ -1378,9 +1178,9 @@ def extract_conductors(
     tables, sources = {}, []
     for version in versions:
         report = java_report(version, java, cache, work)
-        answers, source = conducting_states(version, java, cache, work)
+        answers, source = probed_states(version, java, cache, work)
         tables[version] = conductor_table(report.blocks, answers)
-        sources.append(source)
+        sources.append({"mc_version": version, **source})
         print(f"conductors of Java {version}: {len(tables[version])} blocks", flush=True)
     return tables, sources
 
@@ -1651,7 +1451,7 @@ def extract(edition: str, java: str, cache: Path, work: Path) -> Extracted:
         version: version if edition == "java" else BEDROCK_STATE_MAPS[version][2]
         for version in versions
     }
-    connections = extract_connections(releases, java, cache, work)
+    connections, connection_sources = extract_connections(releases, java, cache, work)
     conductors, conductor_sources = (
         extract_conductors(versions, java, cache, work) if edition == "java" else ({}, [])
     )
@@ -1660,7 +1460,7 @@ def extract(edition: str, java: str, cache: Path, work: Path) -> Extracted:
         tables,
         maps,
         connections,
-        connection_sources(releases, cache),
+        connection_sources,
         conductors,
         conductor_sources,
         defaults,
@@ -1681,7 +1481,7 @@ def main(argv: list[str] | None = None) -> int:
         "--cache",
         type=Path,
         default=Path.home() / ".cache" / "cairn-minecraft",
-        help="where the server and client jars, palettes and state maps are kept",
+        help="where the server jars, their mappings, the palettes and state maps are kept",
     )
     parser.add_argument(
         "--check", action="store_true", help="write nothing; fail when a file differs"

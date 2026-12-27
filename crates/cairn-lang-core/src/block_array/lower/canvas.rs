@@ -203,8 +203,9 @@ pub(super) struct Canvas {
     block_entities: Vec<(u32, BlockEntity)>,
     /// Each entity a member placed, with that member and the start of its line.
     entities: Vec<(u32, usize, Entity)>,
-    /// Each trade a `trade` line offers, with the start of the line of the villager it names.
-    trades: Vec<(usize, Trade)>,
+    /// Each trade a member offers, with that member and the start of the line of the villager it
+    /// names.
+    trades: Vec<(u32, usize, Trade)>,
     /// Each cell a `place` member painted for a line of the file's def it builds, with that member
     /// and the start of that line, in the order painted.
     built_by: Vec<(u32, usize, (u32, u32, u32))>,
@@ -262,8 +263,8 @@ impl Canvas {
                     trades.extend(
                         self.trades
                             .iter()
-                            .filter(|(villager, _)| villager == line)
-                            .map(|(_, trade)| trade.clone()),
+                            .filter(|(_, villager, _)| villager == line)
+                            .map(|(_, _, trade)| trade.clone()),
                     );
                 }
                 let (x, y, z) = entity.block_pos;
@@ -281,20 +282,32 @@ impl Canvas {
             .collect()
     }
 
-    /// Each block entity whose member still holds its cell, in the order of their cells, as
-    /// [`Dims::index`] lays them out, and in the order they were set within one cell.
-    pub(super) fn block_entities(&self) -> Vec<BlockEntity> {
-        let mut kept: Vec<(usize, BlockEntity)> = self
+    /// Each trade a placed villager offers, after its member's index in the flattened paint list
+    /// and the villager's cell, in line order.
+    pub(super) fn trades(&self) -> impl Iterator<Item = (u32, (u32, u32, u32), &Trade)> {
+        self.trades.iter().filter_map(|(member, villager, trade)| {
+            let (_, _, entity) = self.entities.iter().find(|(_, line, _)| line == villager)?;
+            Some((*member, entity.block_pos, trade))
+        })
+    }
+
+    /// Each block entity whose member still holds its cell, after that member's index, in the
+    /// order of their cells, as [`Dims::index`] lays them out, and in the order they were set
+    /// within one cell.
+    pub(super) fn block_entities(&self) -> Vec<(u32, BlockEntity)> {
+        let mut kept: Vec<(usize, u32, BlockEntity)> = self
             .block_entities
             .iter()
             .filter_map(|(member, entity)| {
                 let (x, y, z) = entity.pos;
                 let cell = self.dims.index(x, y, z)?;
-                (self.owner_of(cell) == Some(*member)).then(|| (cell, entity.clone()))
+                (self.owner_of(cell) == Some(*member)).then(|| (cell, *member, entity.clone()))
             })
             .collect();
-        kept.sort_by_key(|(cell, _)| *cell);
-        kept.into_iter().map(|(_, entity)| entity).collect()
+        kept.sort_by_key(|(cell, _, _)| *cell);
+        kept.into_iter()
+            .map(|(_, member, entity)| (member, entity))
+            .collect()
     }
 
     /// Record that a write named `slot`, for a state a member settled on in a cell it no longer
@@ -538,7 +551,7 @@ impl MemberCanvas<'_> {
 
     /// Offer `trade` from the villager whose line starts at byte `villager`.
     pub(super) fn offer_trade(&mut self, villager: usize, trade: Trade) {
-        self.canvas.trades.push((villager, trade));
+        self.canvas.trades.push((self.member, villager, trade));
     }
 
     /// [`Self::paint`] without the assertion, for a cell the author placed; whether it existed.

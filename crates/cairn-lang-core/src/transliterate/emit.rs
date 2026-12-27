@@ -310,6 +310,15 @@ fn spellings(entry: &GridEntry, registry: &dyn TargetRegistry) -> Option<Spellin
         }
         written.properties.insert(key.clone(), value.clone());
     }
+    // The target builds a connection state left out at its default, where the compile derives it.
+    for key in connections.iter().map(|key| (*key).to_owned()) {
+        let said = entry.state.properties.contains_key(&key)
+            || entry.unread.contains(&key)
+            || entry.needed.contains(&key);
+        if let Some(default) = entry.defaults.get(&key).filter(|_| !said) {
+            written.properties.insert(key, default.clone());
+        }
+    }
     written.properties.sort_keys();
     let mut derived = written.clone();
     derived

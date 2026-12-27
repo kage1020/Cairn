@@ -7,5 +7,3 @@
   not declare resolves as a canonical token's block does, through the version's meaning, alias and
   state-map tables, so a registry pack need not carry an `overrides` entry for a version that
   writes the block under another ID.
-- *(lsp)* Hover on an abstract token names the versions that declare its block when not all do,
-  as it does for a canonical token.
