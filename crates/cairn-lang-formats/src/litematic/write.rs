@@ -254,6 +254,13 @@ impl Litematic<'_> {
         &self.file.stem
     }
 
+    /// The voxels its regions hold together; [`read_litematic`](super::read_litematic) refuses a
+    /// file past [`MAX_LITEMATIC_VOLUME`](super::MAX_LITEMATIC_VOLUME).
+    #[must_use]
+    pub const fn total_volume(&self) -> i32 {
+        self.total_volume
+    }
+
     /// Gzip-writes the schematic, packing each region's `BlockStates` from the grid as it goes.
     ///
     /// # Errors

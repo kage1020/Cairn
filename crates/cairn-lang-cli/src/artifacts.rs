@@ -12,7 +12,9 @@ use cairn_lang_formats::build::run_level::{
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
 use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
-use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
+use cairn_lang_formats::litematic::{
+    LitematicError, MAX_LITEMATIC_VOLUME, litematic_files, prepare_litematic,
+};
 use cairn_lang_formats::lock_path::{default_lock_is_writable, default_lock_path};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
 use cairn_lang_formats::target::PreparedStructure;
@@ -123,7 +125,11 @@ pub(crate) fn prepare_artifacts<'a>(
                     report_structure_message(&refusal);
                     ExitCode::from(1)
                 })?;
-                let path = claims.claim(&scope, &output_filename(&stem, OutputExt::Litematic))?;
+                let file_name = output_filename(&stem, OutputExt::Litematic);
+                let path = claims.claim(&scope, &file_name)?;
+                if let Some(note) = unread_litematic(&file_name, schematic.total_volume()) {
+                    errln!("{note}");
+                }
                 prepared.push((path, PreparedStructure::Litematic(schematic)));
             }
             note_entities_left_out(block_ir, ".litematic");
@@ -184,6 +190,21 @@ fn note_entities_left_out(block_ir: &BlockArrayIr, format: &str) {
         "note: a `{format}` file writes no entities, so the {left_out} {entities} the build places \
          {are} left out; `--structure-format nbt` writes them"
     );
+}
+
+/// The note that `cairn` does not read back the `.litematic` `file_name`, whose regions hold
+/// `voxels` together, or `None` when it does (`spec/ecosystem-interop` "Litematica").
+fn unread_litematic(file_name: &str, voxels: i32) -> Option<String> {
+    usize::try_from(voxels)
+        .is_ok_and(|voxels| voxels > MAX_LITEMATIC_VOLUME)
+        .then(|| {
+            format!(
+                "note: the regions of `{file_name}` hold {voxels} voxels together, past the \
+                 {MAX_LITEMATIC_VOLUME} `cairn import` and `cairn diff-blocks` read of one file; \
+                 split the site into smaller ones, or compile with `--structure-format nbt`, to \
+                 write files they read"
+            )
+        })
 }
 
 /// How to build a site `refusal` keeps from being one `.litematic`, when another format can.

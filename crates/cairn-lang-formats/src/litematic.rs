@@ -8,7 +8,8 @@ mod read;
 mod write;
 
 pub use read::{
-    LitematicMetadata, LitematicReadError, LitematicReadRegion, LitematicSchematic, read_litematic,
+    LitematicMetadata, LitematicReadError, LitematicReadRegion, LitematicSchematic,
+    MAX_LITEMATIC_VOLUME, read_litematic,
 };
 pub use write::{
     Litematic, LitematicError, LitematicFile, LitematicRegion, litematic_files, prepare_litematic,
