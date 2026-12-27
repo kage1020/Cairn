@@ -626,7 +626,7 @@ fn regions_of_air(sizes: &[[i32; 3]]) -> Vec<u8> {
             .product();
         let states = vec![0; (voxels * 2).div_ceil(64)];
         regions.insert(
-            &format!("r{index}"),
+            format!("r{index}"),
             Tag::Compound(region([0; 3], *size, states)),
         );
     }
