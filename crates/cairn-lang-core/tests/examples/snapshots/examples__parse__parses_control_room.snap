@@ -31,6 +31,16 @@ items:
         value:
           kind: Token
           value: stone_button
+      - kind: Slot
+        slot: step
+        value:
+          kind: Token
+          value: stone_brick_stairs
+      - kind: Slot
+        slot: shelf
+        value:
+          kind: Token
+          value: "stone_brick_slab[type=top]"
   - kind: Struct
     name: control_room
     args:
@@ -59,6 +69,10 @@ items:
             value:
               kind: Int
               value: 4
+          - key: to_roof
+            value:
+              kind: Bool
+              value: true
       - kind: Generic
         keyword: door
         args:
@@ -201,6 +215,56 @@ items:
           value:
             - sig
             - tick
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: power_shelf
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: shelf
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 1
+                z: 11
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 1
+                z: 11
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: bell_shelf
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: shelf
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 11
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 11
       - kind: Logic
         lhs:
           - sig
@@ -266,7 +330,7 @@ items:
           - key: offset
             value:
               kind: Int
-              value: 1
+              value: 4
           - key: y
             value:
               kind: Int
@@ -324,6 +388,130 @@ items:
               value:
                 - sig
                 - tick
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_front
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_back
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: back
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_left
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: left
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_right
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: right
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
       - kind: Generic
         keyword: circuit
         args:

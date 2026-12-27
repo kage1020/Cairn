@@ -37,7 +37,7 @@ fn a_buffer_stands_in_its_own_net_dust_wherever_the_dust_would_run_too_weak() {
         ),
         (
             load_example("control-room.crn"),
-            [&[0, 1, 0, 2, 0, 1], &[0, 1, 0, 1, 1, 0]],
+            [&[0, 1, 0, 1, 0, 1], &[0, 0, 0, 1, 1, 0]],
         ),
         (load_example("crossbar.crn"), [&[0, 0, 1, 0], &[0, 2, 0, 0]]),
         (LONG_WIRE_SOURCE.to_owned(), java_and_bedrock(&[1, 1, 0])),
