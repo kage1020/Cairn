@@ -719,6 +719,29 @@ fn a_state_picks_the_family_and_so_the_bedrock_id() {
 }
 
 #[test]
+fn a_default_state_is_that_of_the_one_family_an_id_is_read_through() {
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let at = index.at("1.0").expect("a mapped version");
+    let default = |id: &str| {
+        at.default_state(id, &IndexMap::new()).map(|state| {
+            let pairs: Vec<String> = state.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            pairs.join(",")
+        })
+    };
+    let some = |state: &str| Some(state.to_owned());
+    assert_eq!(
+        default("minecraft:oak_slab"),
+        some("type=bottom,waterlogged=false"),
+    );
+    // Both signs are written under it through one family, and the logs through one each.
+    assert_eq!(default("minecraft:standing_sign"), some("rotation=0"));
+    assert_eq!(default("minecraft:log"), None);
+    // Its family holds no banner facing the default way.
+    assert_eq!(default("minecraft:wall_banner"), None);
+    assert_eq!(default("minecraft:jigsaw"), None);
+}
+
+#[test]
 fn waterlogged_is_the_water_layer_not_a_state() {
     let mut expected = form(
         "minecraft:oak_slab",

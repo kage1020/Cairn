@@ -32,6 +32,7 @@ mod l_walkway;
 mod level_ports;
 mod level_scoped_members;
 mod member_geometry;
+mod moved_defaults;
 mod no_theme_bound;
 mod note_block;
 mod own_line_first;
