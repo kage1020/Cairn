@@ -5,6 +5,10 @@
 # Demonstrates: lever, button, daylight and observer driving signals; lamp, piston and
 # dispenser driven by them, the piston through a patch; facing= turning an observer, a
 # piston and a dispenser; sticky= on the piston; and a button built from its own slot.
+#
+# The circuit lies in the four layers under the floor: placed four blocks down, as
+# `/place template minecraft:control_room ~ ~-4 ~` does, the floor is one step above
+# the ground.
 
 theme works:
   slot floor -> @floor.stone.smooth
