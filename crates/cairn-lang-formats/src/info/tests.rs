@@ -36,11 +36,20 @@ fn run_with(
     lock: Option<&Path>,
     format: ReportFormat,
 ) -> (Result<InfoDocument, Refusal>, Vec<String>) {
-    let editions = RequestedEditions::default();
+    run_for(source, &RequestedEditions::default(), lock, format)
+}
+
+/// `info` on `source` at `probe.crn` for `editions`, as [`run_with`] gives it.
+fn run_for(
+    source: &str,
+    editions: &RequestedEditions,
+    lock: Option<&Path>,
+    format: ReportFormat,
+) -> (Result<InfoDocument, Refusal>, Vec<String>) {
     let request = InfoRequest {
         file: Path::new("probe.crn"),
         source,
-        editions: &editions,
+        editions,
         lock,
         format,
     };
@@ -278,6 +287,37 @@ fn an_edition_error_is_held_for_the_document_or_sent_under_its_edition() {
         .position(|line| line == "note: reported for --editions bedrock")
         .unwrap_or_else(|| panic!("the header naming the edition: {sent:?}"));
     assert_eq!(sent[header + 1], "finding E_UNRESOLVED_SLOT");
+}
+
+#[test]
+fn an_unknown_painting_is_refused_in_the_name_of_an_edition_the_report_is_about() {
+    let source = "theme t:\n  slot a -> @cobblestone\n\nstruct hut size=5x5\n  walls mat_slot=a \
+                  height=3\n  painting variant=nosuch at=1,1,1 facing=north\n";
+    for (editions, named) in [
+        (&["bedrock"][..], "bedrock"),
+        (&["java"], "java"),
+        (&["java", "bedrock"], "java"),
+    ] {
+        let names: Vec<String> = editions.iter().map(|&name| name.to_owned()).collect();
+        let asked = requested_editions(&names).expect("the editions are known");
+        let (result, _) = run_for(source, &asked, None, ReportFormat::Json);
+        let refusal = result.expect_err("no edition has the painting");
+        let primaries: Vec<&str> = refusal
+            .findings
+            .iter()
+            .map(|found| match found {
+                Found::Core(d) => d.primary.as_str(),
+                Found::Circuit(d) => d.primary.as_str(),
+            })
+            .collect();
+        assert_eq!(
+            primaries,
+            [format!(
+                "painting `variant=nosuch` is no painting `{named}` has"
+            )],
+            "{editions:?}",
+        );
+    }
 }
 
 #[test]

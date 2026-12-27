@@ -165,7 +165,8 @@ pub struct RegistryPack {
 #[derive(Debug, Clone)]
 pub struct PackView<'a> {
     edition: Edition,
-    /// The editions whose builds the lowering answers for, which refuse an id only together.
+    /// The editions whose builds the lowering answers for, which refuse an id or a painting only
+    /// together.
     stands_for: Vec<Edition>,
     materials: &'a MaterialsIndex,
     blocks: &'a BlocksIndex,
@@ -650,56 +651,19 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn painting(&self, variant: &str) -> PaintingLookup {
-        if self.paintings.is_empty() {
-            return PaintingLookup::Unrecorded;
-        }
-        let known = |painting: &super::paintings::Painting| {
-            PaintingLookup::Known(PaintingVariant {
-                spelling: painting.spelling.clone(),
-                width: painting.width,
-                height: painting.height,
-            })
-        };
-        if let Some(version) = self.mc_version {
-            if let Some(painting) = self.paintings.at(version, variant) {
-                return known(painting);
+        let mut unknown = None;
+        for edition in &self.stands_for {
+            let answer = if *edition == self.edition {
+                self.painting_here(variant)
+            } else {
+                builtin_pack(*edition).view(None).painting_here(variant)
+            };
+            if !matches!(answer, PaintingLookup::Unknown { .. }) {
+                return answer;
             }
-            return PaintingLookup::Unknown {
-                registry: self.label.clone(),
-                known: self
-                    .paintings
-                    .variants_at(version)
-                    .map(str::to_owned)
-                    .collect(),
-                elsewhere: self
-                    .paintings
-                    .everywhere(variant)
-                    .map(|(version, _)| version.to_owned())
-                    .collect(),
-            };
+            unknown.get_or_insert(answer);
         }
-        // Unpinned, a variant some version has hangs as every version that has it agrees.
-        let mut found = self
-            .paintings
-            .everywhere(variant)
-            .map(|(_, painting)| painting);
-        let Some(first) = found.next() else {
-            return PaintingLookup::Unknown {
-                registry: self.label.clone(),
-                known: self
-                    .paintings
-                    .every_variant()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-                elsewhere: Vec::new(),
-            };
-        };
-        if found.all(|other| other == first) {
-            known(first)
-        } else {
-            PaintingLookup::Unrecorded
-        }
+        unknown.unwrap_or_else(|| self.painting_here(variant))
     }
 
     fn absent_entity(&self, id: &str) -> Option<AbsentEntity> {
@@ -784,12 +748,67 @@ impl<'a> PackView<'a> {
     }
 
     /// This view, for a lowering that answers for the builds of each of `editions`: it refuses only
-    /// an entity, item or enchantment id that none of them can have.
+    /// an entity, item or enchantment id that none of them can have, and a painting none of them
+    /// has.
     #[must_use]
     pub fn standing_for(self, editions: &[Edition]) -> Self {
         Self {
             stands_for: editions.to_vec(),
             ..self
+        }
+    }
+
+    /// What the view's own edition says of the painting `variant`.
+    fn painting_here(&self, variant: &str) -> PaintingLookup {
+        if self.paintings.is_empty() {
+            return PaintingLookup::Unrecorded;
+        }
+        let known = |painting: &super::paintings::Painting| {
+            PaintingLookup::Known(PaintingVariant {
+                spelling: painting.spelling.clone(),
+                width: painting.width,
+                height: painting.height,
+            })
+        };
+        if let Some(version) = self.mc_version {
+            if let Some(painting) = self.paintings.at(version, variant) {
+                return known(painting);
+            }
+            return PaintingLookup::Unknown {
+                registry: self.label.clone(),
+                known: self
+                    .paintings
+                    .variants_at(version)
+                    .map(str::to_owned)
+                    .collect(),
+                elsewhere: self
+                    .paintings
+                    .everywhere(variant)
+                    .map(|(version, _)| version.to_owned())
+                    .collect(),
+            };
+        }
+        // Unpinned, a variant some version has hangs as every version that has it agrees.
+        let mut found = self
+            .paintings
+            .everywhere(variant)
+            .map(|(_, painting)| painting);
+        let Some(first) = found.next() else {
+            return PaintingLookup::Unknown {
+                registry: self.label.clone(),
+                known: self
+                    .paintings
+                    .every_variant()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                elsewhere: Vec::new(),
+            };
+        };
+        if found.all(|other| other == first) {
+            known(first)
+        } else {
+            PaintingLookup::Unrecorded
         }
     }
 
