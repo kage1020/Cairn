@@ -257,9 +257,10 @@ Once every member of a body is painted, each glass pane, run of bars, fence, wal
 redstone dust in it takes its connection states from the blocks beside it, as the game sets them
 when a block is placed. Each chest in it pairs by the rule below, which is Cairn's own: the game
 pairs chests in the order they are placed, which a build does not have. A face of a block is
-**sturdy** when the block's model covers it whole: a full block's every face, a bottom slab's
-bottom, an upright stair's bottom and back. Leaves, shulker boxes, barriers, melons, pumpkins,
-carved pumpkins and jack o'lanterns are never joined by a face.
+**sturdy** when the shape by which the block supports others covers it whole: a full block's every
+face, a bottom slab's bottom, an upright stair's bottom and back. Leaves support nothing, so no face
+of theirs is sturdy. Shulker boxes, barriers, melons, pumpkins, carved pumpkins and jack o'lanterns
+are sturdy on every face and never joined by one.
 
 - A pane's `north`, `east`, `south` and `west` are `true` toward a sturdy face, a pane or a wall.
 - A fence's are `true` toward a sturdy face, a fence of its own group, or a fence gate facing
@@ -268,16 +269,16 @@ carved pumpkins and jack o'lanterns are never joined by a face.
 - A wall's sides join a sturdy face, a wall, a pane, or a fence gate facing across them. A side
   that joins nothing is `none`. One that joins is `tall` where the block above covers it, and
   `low` otherwise.
-- A block covers a part of the wall under it, the post or a side, when the solid boxes of its model
-  that rest on its bottom cover that part seen from above. The model stands in for the shape the
-  game's `WallBlock` tests, and the parts are taken as it takes them: the post is the two-by-two
-  square in the middle of the cell, and a side the strip as wide from the middle to that edge. A box
-  is solid when it draws its top or bottom face, or faces across both horizontal axes, so a nether
-  portal, whose box draws only the two faces of its pane, covers nothing. A full block or a bottom
-  slab covers the post and every side, and a lantern or a flower pot only the post. A connecting
-  block above is read by its connection states instead: a pane or a fence covers the post and each
-  side it joins, a wall each side it joins and the post when its own post is up or a side joins, and
-  a closed fence gate the post and the sides it spans. An open one covers nothing.
+- A block covers a part of the wall under it, the post or a side, when the bottom of its collision
+  shape covers that part, as the game's `WallBlock` tests it: the post is the square two sixteenths
+  of a block across in the middle of the cell, and a side the strip as wide from the middle to that
+  edge. A full block or a bottom slab covers the post and every side, and a lantern, a flower pot or
+  an upright chain only the post. A block nothing collides with, such as a torch, a button or one
+  layer of snow, covers nothing. A connecting block above is read by its connection states instead:
+  a pane or a fence covers the post and each side it joins, a wall each side it joins and the post
+  when its own post is up or a side joins, a closed fence gate the post and the sides it spans, and
+  a chest the post and, for half of a pair, the side its other half stands on. An open fence gate
+  and redstone dust cover nothing.
 - A wall's `up`, its post, rises under a wall whose post is up, where no side joins, and where a
   side joins without the one opposite it, as at an end, a corner or a branch. Otherwise it stays
   down where two opposite sides stand tall, and anywhere else rises only under a block the game's
@@ -335,14 +336,6 @@ at every cell that holds it, which is how the writer tells the two apart. No lin
 of a circuit laid under the struct ([Redstone
 §14.5](/spec/redstone/#145-place-and-route)), so every state of an entry only the circuit holds is
 derived.
-
-A face, and what a block covers, are read off the block's model as the release's client draws it,
-while the game reads its collision shape. The two disagree for a few blocks. Honey, cactus and
-powder snow are drawn whole and collide inset. A block the game draws in code, such as a chest or
-a head, and a barrier, which has no model, cover nothing here. A block whose shape is one box
-around the parts its model draws, such as a campfire or two candles, covers here only what those
-parts do. One that rests on its bottom without colliding, such as a floor button or one layer of
-snow, covers here what its model does.
 
 ## 6.2 `intent_state` and `resolved_state`
 

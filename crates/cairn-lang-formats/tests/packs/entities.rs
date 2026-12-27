@@ -103,6 +103,7 @@ fn a_pinned_view_answers_what_is_solid_and_how_big_an_entity_is_and_an_unpinned_
     let block = |id: &str| BlockState::bare(format!("minecraft:{id}"));
     let pinned = builtin_view(Edition::Java, Some("26.3"));
     assert_eq!(pinned.solid(&block("cobblestone")), Some(true));
+    assert_eq!(pinned.solid(&block("oak_leaves")), Some(true));
     assert_eq!(pinned.solid(&block("glass_pane")), Some(false));
     assert_eq!(
         pinned.entity_box("minecraft:villager"),

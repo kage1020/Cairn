@@ -222,6 +222,28 @@ fn a_torch_stands_on_a_post_or_an_upright_chain_and_not_on_a_lying_one() {
 }
 
 #[test]
+fn leaves_hold_no_block_up_and_keep_their_water_in() {
+    for (edition, version) in TARGETS {
+        let view = pinned(edition, version);
+        let leaves = state("oak_leaves", &[]);
+        for held in ["torch", "redstone_wire"] {
+            assert_eq!(
+                view.holds(&state(held, &[]), &leaves),
+                Some(false),
+                "{version} {held}"
+            );
+        }
+        for face in [Face::Down, Face::North, Face::East, Face::South, Face::West] {
+            assert_eq!(
+                view.keeps_water(&leaves, face),
+                Some(true),
+                "{version} {face:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_lantern_hangs_under_an_upright_chain_and_a_repeater_does_not_stand_on_a_post() {
     let lantern = state("lantern", &[("hanging", "true")]);
     for (edition, version) in TARGETS {

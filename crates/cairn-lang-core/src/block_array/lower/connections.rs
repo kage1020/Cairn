@@ -50,6 +50,24 @@ enum ChestType {
 }
 
 impl ChestType {
+    fn from_value(value: &str) -> Option<Self> {
+        Some(match value {
+            "single" => Self::Single,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => return None,
+        })
+    }
+
+    /// The side a chest facing `facing` meets its partner on, or `None` for a single one.
+    const fn partner_side(self, facing: Face) -> Option<Face> {
+        match self {
+            Self::Single => None,
+            Self::Left => facing.clockwise(),
+            Self::Right => facing.counter_clockwise(),
+        }
+    }
+
     const fn as_str(self) -> &'static str {
         match self {
             Self::Single => "single",
@@ -69,8 +87,8 @@ enum Settled {
     Wall([Height; 4], bool),
     /// Whether a fence gate meets a wall on either side across the way it faces.
     InWall(bool),
-    /// A chest's `type`, or `None` for one whose state or member keeps its own.
-    Pair(Option<ChestType>),
+    /// A chest's `type`.
+    Pair(ChestType),
     /// A dust's sides per [`Face::SIDES`].
     Wires([Wire; 4]),
 }
@@ -269,7 +287,7 @@ impl Grid<'_> {
     }
 
     /// What the rules settle of the block at `cell`, with `above` what they settled of the block
-    /// over it; a chest is left unpaired for [`Self::pair_chests`].
+    /// over it; a chest that writes no `type` is single until [`Self::pair_chests`].
     fn settle(&self, cell: Cell, above: Option<Settled>) -> Option<Settled> {
         let (state, kind) = self.joiner(cell)?;
         let keeps_state = self.keeps_state(cell);
@@ -287,7 +305,13 @@ impl Grid<'_> {
                 Settled::Wall(heights, up)
             }
             JoinKind::FenceGate { facing, .. } => Settled::InWall(self.in_wall(cell, facing)),
-            JoinKind::Chest { .. } => Settled::Pair(None),
+            JoinKind::Chest { .. } => Settled::Pair(
+                state
+                    .properties
+                    .get("type")
+                    .and_then(|value| ChestType::from_value(value))
+                    .unwrap_or(ChestType::Single),
+            ),
             JoinKind::Dust => Settled::Wires(self.wires(cell, state)),
         })
     }
@@ -359,13 +383,14 @@ impl Grid<'_> {
             };
         };
         match (kind, under) {
+            (JoinKind::FenceGate { open: true, .. } | JoinKind::Dust, _) => false,
             (
-                JoinKind::FenceGate { open: true, .. } | JoinKind::Chest { .. } | JoinKind::Dust,
-                _,
-            ) => false,
-            (JoinKind::FenceGate { .. } | JoinKind::Pane | JoinKind::Fence { .. }, Under::Post) => {
-                true
-            }
+                JoinKind::FenceGate { .. }
+                | JoinKind::Pane
+                | JoinKind::Fence { .. }
+                | JoinKind::Chest { .. },
+                Under::Post,
+            ) => true,
             (JoinKind::Wall, Under::Post) => matches!(
                 above,
                 Some(Settled::Wall(heights, up)) if up || heights.iter().any(|&h| h != Height::None)
@@ -373,6 +398,10 @@ impl Grid<'_> {
             (JoinKind::FenceGate { facing, .. }, Under::Side(side)) => {
                 across(facing, Face::SIDES[side])
             }
+            (JoinKind::Chest { facing }, Under::Side(side)) => matches!(
+                above,
+                Some(Settled::Pair(pair)) if pair.partner_side(facing) == Some(Face::SIDES[side])
+            ),
             (JoinKind::Pane | JoinKind::Fence { .. } | JoinKind::Wall, Under::Side(side)) => {
                 above.is_some_and(|above| above.joins(side))
             }
@@ -480,7 +509,7 @@ impl Grid<'_> {
                     (true, None) => ChestType::Single,
                     (false, _) => ChestType::Right,
                 };
-                here[layer_index(dims, cell)] = Some(Settled::Pair(Some(pair)));
+                here[layer_index(dims, cell)] = Some(Settled::Pair(pair));
                 let Some(next) = next else {
                     break;
                 };
@@ -646,11 +675,7 @@ fn derived_state(state: &BlockState, settled: Settled) -> BlockState {
             set("up", flag(up));
         }
         Settled::InWall(in_wall) => set("in_wall", flag(in_wall)),
-        Settled::Pair(pair) => {
-            if let Some(pair) = pair {
-                set("type", pair.as_str());
-            }
-        }
+        Settled::Pair(pair) => set("type", pair.as_str()),
         Settled::Wires(wires) => {
             for (side, wire) in Face::SIDES.iter().zip(wires) {
                 set(side.as_str(), wire.as_str());

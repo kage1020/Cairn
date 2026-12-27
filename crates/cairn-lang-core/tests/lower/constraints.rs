@@ -110,21 +110,21 @@ impl TargetRegistry for Catalog {
 }
 
 const HANG_VALID: &str = "it hangs only on a whole face: a full block's side, or the face of a \
-                          slab or stair that covers its cell; a glass pane, fence, wall or air \
+                          slab or stair that covers its cell; a glass pane, fence, wall, leaves or air \
                           gives none";
 const HANG_FIX: &str = "put a full block where it hangs, or move the member so it hangs on one";
 const CENTRE_BELOW: &str = "it needs the centre of the face of the block below it: a full block, \
                             a slab or stair whose face covers its cell, or the post of a fence, \
-                            wall, pane or chain";
+                            wall, pane or chain; leaves hold nothing";
 const CENTRE_BELOW_FIX: &str =
     "put a block that gives it that face below it, or move the member onto one";
 const CENTRE_ABOVE: &str = "it needs the centre of the face of the block above it: a full block, \
                             a slab or stair whose face covers its cell, or the post of a fence, \
-                            wall, pane or chain";
+                            wall, pane or chain; leaves hold nothing";
 const CENTRE_ABOVE_FIX: &str =
     "put a block that gives it that face above it, or move the member onto one";
 const WHOLE_BELOW: &str = "it needs the whole face of the block below it: a full block, or a \
-                           slab or stair whose face covers its cell";
+                           slab or stair whose face covers its cell; leaves hold nothing";
 const FALLS_VALID: &str = "it stays only on a block, and falls through air or a fluid";
 const FALLS_FIX: &str = "put a block under it, or build it of a block that does not fall";
 const SPILL_VALID: &str = "water stays where each face it flows through, down and sideways, \

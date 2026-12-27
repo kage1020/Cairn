@@ -52,7 +52,7 @@ pub struct ConnectionRow {
     /// The default state's value of each property the rules read.
     #[serde(default)]
     pub defaults: IndexMap<String, String>,
-    /// The faces their models cover whole.
+    /// Their sturdy faces.
     #[serde(default)]
     pub sturdy: Option<ByState>,
     /// What their bottoms cover of a wall below: `post`, and the directions of its sides.

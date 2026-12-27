@@ -60,7 +60,7 @@ impl TargetRegistry for Rules {
                 covers: whole,
                 ..Joins::default()
             },
-            "oak_leaves" => Joins {
+            "melon" => Joins {
                 sturdy: Faces::ALL,
                 covers: whole,
                 never_joined_by_face: true,
@@ -79,11 +79,11 @@ impl TargetRegistry for Rules {
                 covers: covers(true, &[]),
                 ..Joins::default()
             },
-            // Its logs lie across the way it faces, so it covers the post and the sides they cross.
-            "campfire" => Joins {
+            // Its frame stands across the way it faces, over the post and the sides it spans.
+            "bell" => Joins {
                 covers: match value("facing", "north") {
-                    "east" | "west" => covers(true, &[Face::East, Face::West]),
-                    _ => covers(true, &[Face::North, Face::South]),
+                    "east" | "west" => covers(true, &[Face::North, Face::South]),
+                    _ => covers(true, &[Face::East, Face::West]),
                 },
                 ..Joins::default()
             },
@@ -226,10 +226,10 @@ fn a_pane_joins_the_whole_faces_and_the_panes_beside_it() {
 }
 
 #[test]
-fn a_pane_never_joins_leaves_by_their_faces() {
+fn a_pane_never_joins_a_melon_by_its_faces() {
     let out = lowered_with(
         &yard(
-            "@oak_leaves",
+            "@melon",
             1,
             "window side=front offset=1 y=1 size=1x1 mat_slot=glass",
         ),
@@ -300,11 +300,11 @@ fn a_wall_raises_its_post_under_a_block_whose_bottom_covers_only_the_post() {
 fn a_wall_stands_tall_on_the_sides_the_block_above_covers() {
     // Covered on both sides, the post stays down; covered across them, only the post rises.
     assert_eq!(
-        wall_under("@campfire[facing=east]"),
+        wall_under("@bell[facing=north]"),
         wall("tall", "none", "none", false, "tall"),
     );
     assert_eq!(
-        wall_under("@campfire[facing=north]"),
+        wall_under("@bell[facing=east]"),
         wall("low", "none", "none", true, "low"),
     );
 }
@@ -351,11 +351,38 @@ fn a_wall_reads_a_connecting_block_above_by_the_sides_it_joins() {
         wall_under("@cobblestone_wall[east=none,west=none,up=false]"),
         wall("low", "none", "none", false, "low"),
     );
+    // A chest covers the post, and one that is half of a pair the side its partner stands on too.
+    for (above, east, west) in [
+        ("@chest", "low", "low"),
+        ("@chest[facing=north,type=left]", "tall", "low"),
+        ("@chest[facing=north,type=right]", "low", "tall"),
+        ("@chest[facing=west,type=left]", "low", "low"),
+    ] {
+        assert_eq!(
+            wall_under(above),
+            wall(east, "none", "none", true, west),
+            "{above}"
+        );
+    }
     // A wall above whose post is down still covers the post under it when a side joins.
     assert_eq!(
         wall_under("@cobblestone_wall[north=low,south=low,east=none,west=none,up=false]"),
         wall("low", "none", "none", true, "low"),
     );
+}
+
+#[test]
+fn a_wall_stands_tall_toward_where_the_halves_of_a_chest_pair_over_it_meet() {
+    let src = "theme t:\n  slot wall -> @cobblestone_wall\n  slot chest -> @chest\n\n\
+               struct s size=5x3\n  walls mat_slot=wall height=2\n  \
+               window side=front offset=1 y=2 size=2x1 mat_slot=chest\n";
+    let out = lowered_with(src, &Rules);
+    assert_eq!(out.diagnostics, []);
+    let ba = only_structure(&out);
+    assert_eq!(at(ba, 1, 2, 2), "minecraft:chest[type=left]");
+    assert_eq!(at(ba, 2, 2, 2), "minecraft:chest[type=right]");
+    assert_eq!(at(ba, 1, 1, 2), wall("tall", "none", "none", true, "low"));
+    assert_eq!(at(ba, 2, 1, 2), wall("low", "none", "none", true, "tall"));
 }
 
 #[test]
