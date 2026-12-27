@@ -804,9 +804,10 @@ or `place` body once every member of it is painted and its connections are deriv
 ([Blockstate](/spec/blockstate/#connections)). So a block is judged against what the build put
 beside it, whichever member put it there. What a block needs of its neighbour is the catalog's
 answer, and what the neighbour gives is the pinned version's, read from the registry pack the way
-the connection rules read it: a face of a block is sturdy when its model covers it whole, which a
-full block's every face is, glass among them, and a glass pane's side is not. A Bedrock target reads
-each block as the canonical states its palette entry reads as ([Versioning and
+the connection rules read it: a face of a block is sturdy when the shape by which the block supports
+others covers it whole, which a full block's every face is, glass among them, and a glass pane's
+side or any face of leaves is not. A Bedrock target reads each block as the canonical states its
+palette entry reads as ([Versioning and
 Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)): `oak_double_slab` is
 `oak_slab[type=double]`, sturdy on every face, and `oak_slab` with no `type` a bottom slab. A cell
 holds air when its block is `air`, `cave_air` or `void_air`, which every check reads alike, and
@@ -821,17 +822,18 @@ water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_w
   or hangs from the block above it, as its row says, and needs that block's face toward it to be
   sturdy, or only its centre to be. A centre is held by a sturdy face, by the top or bottom of the
   post of a pane, fence or wall, and by a face of the `center_support` table: the ends of an upright
-  chain, the top of a closed fence gate. A block the row names in `also_on` holds it whatever its
-  faces, as a hopper holds redstone dust. So a torch stands on a fence post and a hanging lantern
-  under a chain, and a repeater on neither.
+  chain, the top of a closed fence gate, the bottom of a cactus or a honey block. A block the row
+  names in `also_on` holds it whatever its faces, as a hopper holds redstone dust. So a torch stands
+  on a fence post and a hanging lantern under a chain, and a repeater on neither.
 - **Gravity** (`W_UNSUPPORTED_BLOCK`). A block of the `gravity` table falls where the cell below it
   holds air, water or lava.
 - **Fluid** (`W_WATER_SPILL`). Water flows down and to the four sides, never up. From a cell of
   water it reaches each such neighbour that holds air, and from a waterlogged block each one through
-  a face of the block that is not sturdy. A block is waterlogged when its state writes
-  `waterlogged=true`, or leaves `waterlogged` out where the target places it waterlogged, as a raw
-  member's coral may ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)). A neighbour
-  holding any other block keeps it out, a glass pane as well as a full block.
+  a face of the block that is not sturdy, except that leaves, which fill their cell, let none
+  through. A block is waterlogged when its state writes `waterlogged=true`, or leaves `waterlogged`
+  out where the target places it waterlogged, as a raw member's coral may ([Blockstate Model
+  §6.3](/spec/blockstate/#63-waterlogged)). A neighbour holding any other block keeps it out, a
+  glass pane as well as a full block.
 
 A cell outside the body's array is not judged: what stands there is the world's, which the build
 does not know. Nor is a neighbour the pack cannot answer for at the target, as when the canonical
@@ -1675,7 +1677,8 @@ nothing.
 The check reads each entity a member places and reports `W_ENTITY_CLIPPING` at the member where its
 box overlaps:
 
-- a cell holding a block all six of whose faces are sturdy, which the entity would stand inside;
+- a cell holding leaves, or a block all six of whose faces are sturdy, which the entity would stand
+  inside;
 - a cell of a door, open or closed, which its swing passes through;
 - the box of an entity a line written before it places, which would push the two apart.
 

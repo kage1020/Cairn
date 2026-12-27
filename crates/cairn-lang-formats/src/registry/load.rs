@@ -627,15 +627,13 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn keeps_water(&self, state: &BlockState, face: Face) -> Option<bool> {
-        self.mc_version?;
         self.constraints?;
-        Some(self.sturdy(state)?.contains(face))
+        Some(self.closed_faces(state)?.contains(face))
     }
 
     fn solid(&self, state: &BlockState) -> Option<bool> {
-        self.mc_version?;
         self.constraints?;
-        Some(self.sturdy(state)? == Faces::ALL)
+        Some(self.closed_faces(state)? == Faces::ALL)
     }
 
     fn overlong_strings(&self, kept: Kept<'_>) -> Vec<OverlongString> {
@@ -1096,8 +1094,20 @@ impl<'a> PackView<'a> {
         answers.all(|other| other == first).then_some(first)
     }
 
-    /// The faces of `state` its model covers whole, at the pinned version or at every version
-    /// alike unpinned; `None` when the tables cannot say or the versions disagree.
+    /// The faces of `state` nothing passes through at the pinned version; `None` unpinned or when
+    /// the tables cannot say.
+    fn closed_faces(&self, state: &BlockState) -> Option<Faces> {
+        let joins = self.joins_at(self.mc_version?, state)?;
+        // A block never joined by a face fills its cell, leaves too, which are sturdy on no face.
+        Some(if joins.never_joined_by_face {
+            Faces::ALL
+        } else {
+            joins.sturdy
+        })
+    }
+
+    /// The sturdy faces of `state` at the pinned version, or at every version alike unpinned;
+    /// `None` when the tables cannot say or the versions disagree.
     fn sturdy(&self, state: &BlockState) -> Option<Faces> {
         if let Some(version) = self.mc_version {
             return Some(self.joins_at(version, state)?.sturdy);

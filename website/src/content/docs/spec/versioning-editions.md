@@ -234,8 +234,10 @@ blocks never joined by a face are the ones the game names in code. Which faces d
 joins is the game's code too: a repeater's two along its facing, an observer's back when that is a
 side, and every side of a block that gives off a signal from any side, the `buttons` and
 `pressure_plates` tags' and the rest by name. Which faces of each state are sturdy, and which parts
-of a wall below its bottom covers, are read off the block models the release's client jar ships,
-each a lookup over the fewest properties that decide it where it varies:
+of a wall below it covers, no file of the game says: the extraction boots the release's server jar
+and asks every block state, through the methods the game's own rules ask, and `extracted` names the
+jar and, for a release that obfuscates its names, the mappings Mojang publishes for it. Each is a
+lookup over the fewest properties that decide it where it varies:
 
 ```json
 { "mc_versions": ["1.20.4", "1.21", "1.21.4", "26.3"], "ids": ["acacia_slab", "..."],
@@ -252,11 +254,12 @@ A row's `kind` is `pane`, `wall`, `fence`, `wooden_fence`, `fence_gate`, `chest`
 `never_joined_by_face` marks a block a pane, fence or wall never joins by a face, `raises_post` one
 in the `wall_post_override` tag, and `defaults` gives the default of each state the rules read,
 which a state that leaves it out takes, a fence gate's `facing` and `open` and a chest's `facing`
-among them. `covers` names `post` and the sides' directions, and a row with a `kind` has none, since
-the rules read a connecting block by its connection states. `dust` names the sideways faces dust
-beside the block joins, as a list or a lookup like `sturdy`'s, a repeater's reading its `facing`; a
-row without it is joined by no dust. A block no row names is nothing to the rules. Every target
-postdates 1.16, where wall connections turned from booleans into `none` / `low` / `tall`
+among them. A block `never_joined_by_face` marks fills its cell, leaves included, though none of
+their faces is sturdy. `covers` names `post` and the sides' directions, and a row with a `kind` has
+none, since the rules read a connecting block by its connection states. `dust` names the sideways
+faces dust beside the block joins, as a list or a lookup like `sturdy`'s, a repeater's reading its
+`facing`; a row without it is joined by no dust. A block no row names is nothing to the rules. Every
+target postdates 1.16, where wall connections turned from booleans into `none` / `low` / `tall`
 ([§10.5](#105-which-version-is-it-for-has-three-answers)), so a wall's sides are derived as those
 three values at every target.
 

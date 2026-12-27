@@ -82,7 +82,7 @@ fn the_tuff_walls_behind_1_20_4s_experiment_are_walls_there_too() {
 }
 
 #[test]
-fn a_face_is_sturdy_where_the_states_model_covers_it_whole() {
+fn a_face_is_sturdy_where_the_game_holds_other_blocks_on_it() {
     let faces = |id, properties: &[(&str, &str)]| {
         joins(Edition::Java, Some("1.21"), &state(id, properties)).map(|joins| joins.sturdy)
     };
@@ -99,11 +99,20 @@ fn a_face_is_sturdy_where_the_states_model_covers_it_whole() {
         Some(Faces::NONE.with(Face::Down).with(Face::East)),
     );
     assert_eq!(faces("glass_pane", &[]), Some(Faces::NONE));
+    // Drawn whole, honey and cactus collide inset; soul sand lies lower and still holds blocks up.
+    assert_eq!(faces("honey_block", &[]), Some(Faces::NONE));
+    assert_eq!(faces("cactus", &[]), Some(Faces::NONE));
+    assert_eq!(faces("soul_sand", &[]), Some(Faces::ALL));
+    assert_eq!(faces("barrier", &[]), Some(Faces::ALL));
+    assert_eq!(
+        faces("ladder", &[("facing", "north")]),
+        Some(Faces::NONE.with(Face::South))
+    );
     let leaves = joins(Edition::Java, Some("1.21"), &state("oak_leaves", &[]));
     assert_eq!(
         leaves,
         Some(Joins {
-            sturdy: Faces::ALL,
+            sturdy: Faces::NONE,
             covers: every_part(),
             never_joined_by_face: true,
             ..Joins::default()
@@ -120,7 +129,7 @@ fn every_part() -> Covers {
 }
 
 #[test]
-fn what_a_bottom_covers_of_a_wall_is_read_off_the_parts_of_the_model_resting_on_it() {
+fn a_block_covers_the_parts_of_a_wall_its_collision_shape_rests_on() {
     let covers = |id, properties: &[(&str, &str)]| {
         joins(Edition::Java, Some("1.21"), &state(id, properties)).map(|joins| joins.covers)
     };
@@ -140,17 +149,38 @@ fn what_a_bottom_covers_of_a_wall_is_read_off_the_parts_of_the_model_resting_on_
         Some(Covers::default())
     );
     assert_eq!(covers("flower_pot", &[]), Some(post));
-    // Only a solid box counts: not a torch's crossed planes, nor a portal's pane.
-    assert_eq!(covers("soul_torch", &[]), Some(post));
+    assert_eq!(covers("cactus", &[]), Some(post));
+    assert_eq!(covers("ender_chest", &[]), Some(post));
+    assert_eq!(covers("chain", &[]), Some(post));
+    assert_eq!(covers("chain", &[("axis", "x")]), Some(Covers::default()));
+    // One pickle or many collide in one box around the middle.
+    for pickles in ["1", "2", "3", "4"] {
+        assert_eq!(covers("sea_pickle", &[("pickles", pickles)]), Some(post));
+    }
+    for facing in ["north", "east"] {
+        assert_eq!(
+            covers("campfire", &[("facing", facing)]),
+            Some(every_part())
+        );
+    }
+    // Nothing collides with a torch, a floor button or one layer of snow.
+    assert_eq!(covers("soul_torch", &[]), Some(Covers::default()));
     assert_eq!(
-        covers("nether_portal", &[("axis", "x")]),
+        covers("oak_button", &[("face", "floor")]),
         Some(Covers::default())
     );
-    // The arm of a short head facing up draws no top or bottom, but is closed on both axes.
-    assert_eq!(
-        covers("piston_head", &[("facing", "up"), ("short", "true")]),
-        Some(post)
-    );
+    assert_eq!(covers("snow", &[]), Some(Covers::default()));
+    assert_eq!(covers("snow", &[("layers", "2")]), Some(every_part()));
+    // The arm of a head facing up reaches into the base below, long or short.
+    for short in ["false", "true"] {
+        assert_eq!(
+            covers("piston_head", &[("facing", "up"), ("short", short)]),
+            Some(post)
+        );
+    }
+    // A plant that stands off the middle covers only what it covers wherever it stands.
+    assert_eq!(covers("bamboo", &[]), Some(Covers::default()));
+    assert_eq!(covers("pointed_dripstone", &[]), Some(post));
     // A connecting block is read by its connection states instead.
     assert_eq!(covers("cobblestone_wall", &[]), Some(Covers::default()));
 }
@@ -205,16 +235,12 @@ fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on()
         joins(Edition::Java, None, &state("redstone_torch", &[])),
         Some(Joins {
             raises_post: true,
-            covers: Covers {
-                post: true,
-                sides: Faces::NONE,
-            },
             dust: SIDES,
             ..Joins::default()
         }),
     );
-    // Its bottom covers the post at 26.3 alone, though every target declares it.
-    let sign = state("oak_wall_hanging_sign", &[]);
+    // The upper half of a seedling covers the post before 26.3 alone.
+    let seedling = state("pitcher_crop", &[("half", "upper")]);
     let post = Joins {
         covers: Covers {
             post: true,
@@ -224,11 +250,11 @@ fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on()
     };
     assert_eq!(
         (
-            joins(Edition::Java, Some("1.21.4"), &sign),
-            joins(Edition::Java, Some("26.3"), &sign),
-            joins(Edition::Java, None, &sign),
+            joins(Edition::Java, Some("1.21.4"), &seedling),
+            joins(Edition::Java, Some("26.3"), &seedling),
+            joins(Edition::Java, None, &seedling),
         ),
-        (Some(Joins::default()), Some(post), Some(Joins::default())),
+        (Some(post), Some(Joins::default()), Some(Joins::default())),
     );
 }
 
@@ -285,8 +311,8 @@ fn a_chest_is_read_with_the_way_it_faces_and_an_ender_chest_pairs_with_none() {
     );
     assert_eq!(at(Edition::Java, "1.21", "copper_chest", &[]), None);
     assert_eq!(
-        at(Edition::Java, "1.21", "ender_chest", &[]),
-        Some(Joins::default())
+        at(Edition::Java, "1.21", "ender_chest", &[]).map(|joins| joins.kind),
+        Some(None)
     );
     assert_eq!(
         at(Edition::Bedrock, "1.21.0", "chest", &[]),
