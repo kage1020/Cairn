@@ -338,6 +338,24 @@ fn block_entities_reported(import: &RawImport, file: &Written<'_>, format: Impor
     held == reported
 }
 
+/// Each example with a block the import reads back by its id alone at Bedrock 1.21.0: a raw
+/// block cannot name the state that picks one kind of stone bricks out of that version's
+/// `stonebrick`, so the import writes it bare, as it does any `@stone_bricks` there.
+const STONE_BRICKS_AT_1_21_0: [(&str, &str); 7] = [
+    ("control-room.crn", "minecraft:stone_bricks"),
+    ("farmstead.crn", "minecraft:stone_bricks"),
+    ("garden.crn", "minecraft:mossy_stone_bricks"),
+    ("garden.crn", "minecraft:stone_bricks"),
+    ("vault.crn", "minecraft:stone_bricks"),
+    ("watchtower.crn", "minecraft:chiseled_stone_bricks"),
+    ("watchtower.crn", "minecraft:stone_bricks"),
+];
+
+/// A row of [`STONE_BRICKS_AT_1_21_0`] as the example, the version and the block.
+fn owned((name, block): (&str, &str)) -> (String, String, String) {
+    (name.to_owned(), "1.21.0".to_owned(), block.to_owned())
+}
+
 #[test]
 fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
     let mut unbuilt: Vec<(String, Edition, String)> = Vec::new();
@@ -425,48 +443,7 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
     }
     assert_eq!(unbuilt, Vec::<(String, Edition, String)>::new());
     assert!(compared > 0, "no file was compared");
-    // A raw block cannot name the state that picks one kind of stone bricks out of 1.21.0's
-    // `stonebrick`, so the import writes it bare, as it does any `@stone_bricks` there.
-    assert_eq!(
-        by_id_alone,
-        [
-            (
-                "control-room.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:stone_bricks".to_owned()
-            ),
-            (
-                "farmstead.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:stone_bricks".to_owned()
-            ),
-            (
-                "garden.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:mossy_stone_bricks".to_owned()
-            ),
-            (
-                "garden.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:stone_bricks".to_owned()
-            ),
-            (
-                "vault.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:stone_bricks".to_owned()
-            ),
-            (
-                "watchtower.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:chiseled_stone_bricks".to_owned()
-            ),
-            (
-                "watchtower.crn".to_owned(),
-                "1.21.0".to_owned(),
-                "minecraft:stone_bricks".to_owned()
-            ),
-        ],
-    );
+    assert_eq!(by_id_alone, STONE_BRICKS_AT_1_21_0.map(owned));
 }
 
 #[test]

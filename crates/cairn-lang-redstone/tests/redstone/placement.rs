@@ -48,146 +48,99 @@ fn only_finding<'a>(source: &'a str, out: &PlacementOutput) -> Finding<'a> {
     finding
 }
 
+/// One example's circuit as placement lays it: its cells on each edition, the pad of each sensor,
+/// the risers that follow them, and its reservation's `void`, width and depth.
+struct Laid {
+    name: &'static str,
+    java: &'static [EditionCell],
+    bedrock: &'static [EditionCell],
+    pads: &'static [PadKind],
+    risers: usize,
+    reservation: (u32, u32, u32),
+}
+
+/// What each of [`EXAMPLES`] lays, in their order.
+const LAID: [Laid; 6] = [
+    Laid {
+        name: "redstone-door.crn",
+        java: &[EditionCell::JavaRepeaterOr],
+        bedrock: &[EditionCell::BedrockRepeaterOr],
+        pads: &[PadKind::Block, PadKind::Dust],
+        risers: 1,
+        reservation: (3, 9, 7),
+    },
+    Laid {
+        name: "control-room.crn",
+        java: &[
+            EditionCell::JavaInverterTorch,
+            EditionCell::JavaComparatorAnd,
+        ],
+        bedrock: &[
+            EditionCell::BedrockInverterTorch,
+            EditionCell::BedrockTorchAnd,
+        ],
+        pads: &[
+            PadKind::Dust,
+            PadKind::Repeater,
+            PadKind::Dust,
+            PadKind::Observer,
+        ],
+        risers: 3,
+        reservation: (4, 19, 15),
+    },
+    Laid {
+        name: "crossbar.crn",
+        java: &[EditionCell::JavaComparatorAnd, EditionCell::JavaRepeaterOr],
+        bedrock: &[EditionCell::BedrockTorchAnd, EditionCell::BedrockRepeaterOr],
+        pads: &[PadKind::Block, PadKind::Block],
+        risers: 2,
+        reservation: (4, 14, 12),
+    },
+    Laid {
+        name: "longhouse.crn",
+        java: &[EditionCell::JavaTorchXor],
+        bedrock: &[EditionCell::BedrockTorchXor],
+        pads: &[PadKind::Dust, PadKind::Dust],
+        risers: 3,
+        reservation: (3, 21, 11),
+    },
+    Laid {
+        name: "garden.crn",
+        java: &[EditionCell::JavaInverterTorch, EditionCell::JavaRepeaterOr],
+        bedrock: &[
+            EditionCell::BedrockInverterTorch,
+            EditionCell::BedrockRepeaterOr,
+        ],
+        pads: &[PadKind::Repeater, PadKind::Dust],
+        risers: 4,
+        reservation: (4, 15, 11),
+    },
+    Laid {
+        name: "vault.crn",
+        java: &[
+            EditionCell::JavaInverterTorch,
+            EditionCell::JavaComparatorAnd,
+            EditionCell::JavaComparatorAnd,
+            EditionCell::JavaTorchLatch,
+        ],
+        bedrock: &[
+            EditionCell::BedrockInverterTorch,
+            EditionCell::BedrockTorchAnd,
+            EditionCell::BedrockTorchAnd,
+            EditionCell::BedrockTorchLatch,
+        ],
+        pads: &[PadKind::Dust, PadKind::Dust, PadKind::Dust, PadKind::Dust],
+        risers: 2,
+        reservation: (4, 23, 15),
+    },
+];
+
 #[test]
 fn each_example_lays_a_pad_per_sensor_a_riser_per_actuator_and_a_tile_per_cell() {
-    type Example = (&'static str, &'static [TileKind], (u32, u32, u32));
-    let expected: [Example; 6] = [
-        (
-            "redstone-door.crn",
-            &[
-                TileKind::Pad {
-                    pad: PadKind::Block,
-                },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Riser,
-            ],
-            (3, 9, 7),
-        ),
-        (
-            "control-room.crn",
-            &[
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Pad {
-                    pad: PadKind::Repeater,
-                },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Pad {
-                    pad: PadKind::Observer,
-                },
-                TileKind::Riser,
-                TileKind::Riser,
-                TileKind::Riser,
-            ],
-            (4, 19, 15),
-        ),
-        (
-            "crossbar.crn",
-            &[
-                TileKind::Pad {
-                    pad: PadKind::Block,
-                },
-                TileKind::Pad {
-                    pad: PadKind::Block,
-                },
-                TileKind::Riser,
-                TileKind::Riser,
-            ],
-            (4, 14, 12),
-        ),
-        (
-            "longhouse.crn",
-            &[
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Riser,
-                TileKind::Riser,
-                TileKind::Riser,
-            ],
-            (3, 21, 11),
-        ),
-        (
-            "garden.crn",
-            &[
-                TileKind::Pad {
-                    pad: PadKind::Repeater,
-                },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Riser,
-                TileKind::Riser,
-                TileKind::Riser,
-                TileKind::Riser,
-            ],
-            (4, 15, 11),
-        ),
-        (
-            "vault.crn",
-            &[
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Pad { pad: PadKind::Dust },
-                TileKind::Riser,
-                TileKind::Riser,
-            ],
-            (4, 23, 15),
-        ),
-    ];
-    let cells = |name: &str, edition: Edition| -> Vec<EditionCell> {
-        match (name, edition) {
-            ("redstone-door.crn", Edition::Java) => vec![EditionCell::JavaRepeaterOr],
-            ("redstone-door.crn", _) => vec![EditionCell::BedrockRepeaterOr],
-            ("control-room.crn", Edition::Java) => {
-                vec![
-                    EditionCell::JavaInverterTorch,
-                    EditionCell::JavaComparatorAnd,
-                ]
-            }
-            ("control-room.crn", _) => {
-                vec![
-                    EditionCell::BedrockInverterTorch,
-                    EditionCell::BedrockTorchAnd,
-                ]
-            }
-            ("crossbar.crn", Edition::Java) => {
-                vec![EditionCell::JavaComparatorAnd, EditionCell::JavaRepeaterOr]
-            }
-            ("crossbar.crn", _) => {
-                vec![EditionCell::BedrockTorchAnd, EditionCell::BedrockRepeaterOr]
-            }
-            ("longhouse.crn", Edition::Java) => vec![EditionCell::JavaTorchXor],
-            ("longhouse.crn", _) => vec![EditionCell::BedrockTorchXor],
-            ("garden.crn", Edition::Java) => {
-                vec![EditionCell::JavaInverterTorch, EditionCell::JavaRepeaterOr]
-            }
-            ("garden.crn", _) => {
-                vec![
-                    EditionCell::BedrockInverterTorch,
-                    EditionCell::BedrockRepeaterOr,
-                ]
-            }
-            (_, Edition::Java) => {
-                vec![
-                    EditionCell::JavaInverterTorch,
-                    EditionCell::JavaComparatorAnd,
-                    EditionCell::JavaComparatorAnd,
-                    EditionCell::JavaTorchLatch,
-                ]
-            }
-            _ => {
-                vec![
-                    EditionCell::BedrockInverterTorch,
-                    EditionCell::BedrockTorchAnd,
-                    EditionCell::BedrockTorchAnd,
-                    EditionCell::BedrockTorchLatch,
-                ]
-            }
-        }
-    };
-    for ((name, structure), (example, fixed, (void, width, depth))) in
-        EXAMPLES.into_iter().zip(expected)
-    {
-        assert_eq!(name, example);
-        for edition in [Edition::Java, Edition::Bedrock] {
+    assert_eq!(EXAMPLES.len(), LAID.len());
+    for ((name, structure), laid) in EXAMPLES.into_iter().zip(LAID) {
+        assert_eq!(name, laid.name);
+        for (edition, cells) in [(Edition::Java, laid.java), (Edition::Bedrock, laid.bedrock)] {
             let scoped = placed(&load_example(name), edition);
             let [entry] = scoped.scopes.as_slice() else {
                 panic!("{name}: one circuit: {:#?}", scoped.scopes);
@@ -198,20 +151,21 @@ fn each_example_lays_a_pad_per_sensor_a_riser_per_actuator_and_a_tile_per_cell()
             assert_eq!(
                 (
                     layout.region.label.as_str(),
-                    layout.region.void(),
-                    layout.region.width,
-                    layout.region.depth
+                    (
+                        layout.region.void(),
+                        layout.region.width,
+                        layout.region.depth
+                    ),
                 ),
-                ("floor", void, width, depth),
+                ("floor", laid.reservation),
                 "{name}: the reservation spans the built struct",
             );
-            let mut kinds: Vec<TileKind> = cells(name, edition)
-                .into_iter()
-                .map(|cell| TileKind::Cell { cell })
+            let kinds: Vec<TileKind> = (cells.iter().map(|&cell| TileKind::Cell { cell }))
+                .chain(laid.pads.iter().map(|&pad| TileKind::Pad { pad }))
+                .chain(std::iter::repeat_n(TileKind::Riser, laid.risers))
                 .collect();
-            kinds.extend_from_slice(fixed);
-            let laid: Vec<TileKind> = layout.tiles.iter().map(|tile| tile.kind).collect();
-            assert_eq!(laid, kinds, "{name} on {edition:?}");
+            let tiles: Vec<TileKind> = layout.tiles.iter().map(|tile| tile.kind).collect();
+            assert_eq!(tiles, kinds, "{name} on {edition:?}");
         }
     }
 }

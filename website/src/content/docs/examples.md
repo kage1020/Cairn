@@ -4,7 +4,7 @@ description: Worked .crn files, from whole builds to small files that put one pa
 ---
 
 Every file lives in [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples). The first
-group is whole builds, furnished and closed to the weather. The rest are intentionally minimal,
+group is whole builds, furnished and made to be walked into. The rest are intentionally minimal,
 one part of the language to a file, and the [Tutorial](/tutorial/) walks through the four under
 [Start here](#start-here).
 
