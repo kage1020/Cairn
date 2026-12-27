@@ -1,5 +1,5 @@
 //! A door or window directly under a `level` is a port on that level's base row, and a walkway
-//! joins two ports on one row, round every cell the placements of its site take up on that row
+//! joins two ports on one row, round what the placements of its site take up on that row
 //! (`spec/components-editing-sites` "Ports and `connect`").
 
 use cairn_lang_core::block_array::{BlockArrayIr, Footprint};
@@ -218,8 +218,8 @@ fn walkways_of_one_site_on_two_rows_are_each_laid_on_their_own_row() {
 }
 
 #[test]
-fn a_walkway_under_the_eaves_of_a_third_placement_on_a_raised_row_is_reported() {
-    let (source, out) = lowered_site(
+fn a_walkway_on_a_raised_row_rounds_the_eaves_of_a_placement_it_does_not_join() {
+    let (_, out) = lowered_site(
         "def tower size=3x3:\n  \
          floor mat_slot=wall\n  \
          walls mat_slot=wall height=5\n  \
@@ -234,21 +234,8 @@ fn a_walkway_under_the_eaves_of_a_third_placement_on_a_raised_row_is_reported() 
          place id=b use=tower theme=t east_of=c\n  \
          connect a.e to b.e path=@cobblestone\n",
     );
-    assert_eq!(
-        findings(&source, &out),
-        [(
-            DiagnosticCode::PlacementOverlap,
-            CONNECT,
-            "walkway `a.e ↔ b.e` lays 5 cells inside `place id=c`, within (3, 3, 4) to (7, 3, 4)",
-            vec![
-                "`place id=c` spans (3, 0, 0) to (7, 6, 4)",
-                "a walkway may lay no cell inside a placement other than the two it joins: \
-                 `place id=c`'s file writes air in every cell its body does not fill, so \
-                 whichever of it and the walkway is placed second decides what those cells \
-                 hold; move `place id=c` off the route between `a.e` and `b.e`",
-            ],
-        )],
-    );
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(walkway(&out), Some(((1, 3, 3), Footprint { x: 9, z: 3 })),);
 }
 
 #[test]
