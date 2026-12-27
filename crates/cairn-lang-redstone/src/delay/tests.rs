@@ -287,6 +287,170 @@ fn a_net_a_comparator_and_drives_runs_from_the_strength_it_passes_on() {
     );
 }
 
+/// A `size` struct over `void` circuit layers whose levers drive `sig.a`, `sig.b` and `sig.c` from
+/// `offsets` along the front, the left and the right, with the lamps and the logic of `lines`.
+fn three_levers(size: &str, void: u32, offsets: [u32; 3], lines: &[&str]) -> String {
+    let [a, b, c] = offsets;
+    let lines = lines.join("\n  ");
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\nstruct s size={size}\n  floor mat_slot=wall\n  \
+         walls mat_slot=wall height=4\n  roof kind=flat mat_slot=wall overhang=1\n  \
+         lever id=la at=inside.front offset={a} y=0 -> sig.a\n  \
+         lever id=lb at=inside.left offset={b} y=0 -> sig.b\n  \
+         lever id=lc at=inside.right offset={c} y=0 -> sig.c\n  \
+         {lines}\n  circuit region=floor void={void}\n"
+    )
+}
+
+/// A lamp lit by `sig.a and sig.b` and `sig.b and sig.c`, over three comparators, two of them
+/// driving the third.
+fn chained(size: &str) -> String {
+    let lines = [
+        "lamp id=o at=inside.back offset=5 y=0 lit_by=sig.o",
+        "logic sig.m = sig.a and sig.b",
+        "logic sig.n = sig.b and sig.c",
+        "logic sig.o = sig.m and sig.n",
+    ];
+    three_levers(size, 5, [1, 5, 3], &lines)
+}
+
+/// The net of `layout` that carries `signal`.
+fn carrying(layout: &CircuitLayout, signal: &str) -> usize {
+    let (_, source) = layout
+        .signal_defs
+        .iter()
+        .find(|(name, _)| name.to_string() == signal)
+        .expect("the source defines the signal");
+    layout
+        .nets
+        .iter()
+        .position(|net| net.source == *source)
+        .expect("something reads the signal")
+}
+
+/// How many buffers delay insertion lays in the net of each of `signals`.
+fn laid<const N: usize>(routed: &ScopedCircuitLayout, signals: [&str; N]) -> [usize; N] {
+    let out = compile_delay(routed);
+    assert_eq!(out.diagnostics, []);
+    let layout = &out.scoped.scopes[0].ir;
+    signals.map(|signal| layout.nets[carrying(layout, signal)].wire.buffers.len())
+}
+
+#[test]
+fn an_input_a_comparator_feeds_is_lifted_by_a_buffer_in_the_net_the_comparator_reads_at_its_rear() {
+    let lines = [
+        "lamp id=o at=inside.back offset=2 y=0 lit_by=sig.o",
+        "logic sig.o = sig.a and sig.b",
+    ];
+    let routed = routed(&three_levers("12x10", 5, [2, 2, 3], &lines));
+    let layout = &routed.scopes[0].ir;
+    let grid = Grid::of(layout).expect("the routed circuit lays");
+    let short = buffered(layout, &grid, &Levels::new()).expect_err("the lamp reads too little");
+    assert_eq!(short.net, carrying(layout, "sig.o"));
+    assert_eq!(laid(&routed, ["sig.a", "sig.b", "sig.o"]), [1, 0, 0]);
+}
+
+/// The net `routed` stops at, by its signal, and the strength its driver leaves, with no input
+/// needing more than its port does.
+fn first_short(routed: &ScopedCircuitLayout) -> (String, u8) {
+    let layout = &routed.scopes[0].ir;
+    let grid = Grid::of(layout).expect("the routed circuit lays");
+    let short = buffered(layout, &grid, &Levels::new()).expect_err("an input reads too little");
+    let source = &layout.nets[short.net].source;
+    let (signal, _) = layout
+        .signal_defs
+        .iter()
+        .find(|(_, defines)| *defines == source)
+        .expect("a line names the signal");
+    (signal.to_string(), short.driven)
+}
+
+#[test]
+fn a_comparator_needs_more_at_its_rear_where_the_comparator_it_feeds_does_and_its_net_has_no_spot()
+{
+    let routed = routed(&chained("12x14"));
+    assert_eq!(first_short(&routed), ("sig.o".to_owned(), 1));
+    assert_eq!(
+        laid(
+            &routed,
+            ["sig.a", "sig.b", "sig.c", "sig.m", "sig.n", "sig.o"]
+        ),
+        [1, 0, 0, 0, 1, 1]
+    );
+}
+
+#[test]
+fn an_input_no_buffer_behind_a_chain_of_comparators_lifts_is_the_one_refused() {
+    let routed = routed(&chained("11x11"));
+    let layout = &routed.scopes[0].ir;
+    let net = carrying(layout, "sig.o");
+    let out = compile_delay(&routed);
+    assert_eq!(
+        out.diagnostics,
+        [refused(
+            layout,
+            layout.nets[net].sinks[0],
+            "struct=s: the riser under this actuator reads `sig.o` at 0 and needs 2: the signal \
+             leaves the `ComparatorAND` cell at 1 and runs over 5 blocks of dust, and no block of \
+             that dust is a spot where a buffer repeater fits",
+            "Fix: widen the struct's `size=WxH`, so the wire from the `ComparatorAND` cell has \
+             room for a buffer repeater",
+        )]
+    );
+}
+
+#[test]
+fn a_comparator_s_net_that_lays_at_a_weaker_and_a_stronger_signal_is_given_the_stronger() {
+    let lines = [
+        "lamp id=o at=inside.back offset=6 y=0 lit_by=sig.o",
+        "lamp id=p at=inside.back offset=2 y=0 lit_by=sig.p",
+        "logic sig.m = sig.a and sig.b",
+        "logic sig.o = sig.m",
+        "logic sig.p = sig.m or sig.c",
+    ];
+    let routed = routed(&three_levers("13x10", 4, [1, 4, 2], &lines));
+    let layout = &routed.scopes[0].ir;
+    let grid = Grid::of(layout).expect("the routed circuit lays");
+    let net = carrying(layout, "sig.m");
+    let lays: Vec<u8> = (1..=15)
+        .filter(|level| {
+            let (mut layout, mut grid) = (layout.clone(), grid.clone());
+            buffer_net(&mut layout, &mut grid, net, *level, &Levels::new()).is_ok()
+        })
+        .collect();
+    assert_eq!(lays, [2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15]);
+    assert_eq!(first_short(&routed), ("sig.m".to_owned(), 10));
+    assert_eq!(laid(&routed, ["sig.a", "sig.b", "sig.m"]), [1, 0, 1]);
+}
+
+#[test]
+fn a_refusal_past_a_net_a_comparator_s_rear_lifted_names_the_input_that_stays_short() {
+    let lines = [
+        "lamp id=o at=inside.back offset=4 y=0 lit_by=sig.o",
+        "lamp id=p at=inside.back offset=1 y=0 lit_by=sig.p",
+        "logic sig.m = sig.a and sig.b",
+        "logic sig.o = sig.m",
+        "logic sig.p = sig.m xor sig.c",
+    ];
+    let routed = routed(&three_levers("12x15", 5, [3, 3, 1], &lines));
+    assert_eq!(first_short(&routed), ("sig.m".to_owned(), 1));
+    let layout = &routed.scopes[0].ir;
+    let net = carrying(layout, "sig.p");
+    let out = compile_delay(&routed);
+    assert_eq!(
+        out.diagnostics,
+        [refused(
+            layout,
+            layout.nets[net].sinks[0],
+            "struct=s: the riser under this actuator reads `sig.p` at 0 and needs 2: the signal \
+             leaves the `TorchXOR` cell at 15 and runs over 16 blocks of dust, more than the 15 a \
+             signal runs, and no block of that dust is a spot where a buffer repeater fits",
+            "Fix: widen the struct's `size=WxH`, so the wire from the `TorchXOR` cell has room for \
+             a buffer repeater",
+        )]
+    );
+}
+
 #[test]
 fn a_wire_laid_over_another_part_is_refused_as_a_compiler_bug_naming_where() {
     let mut routed = routed(LONG_WIRE);

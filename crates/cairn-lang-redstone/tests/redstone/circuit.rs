@@ -255,6 +255,26 @@ fn a_truth_row_the_circuit_breaks_stops_the_build_and_leaves_the_struct_as_it_wa
 }
 
 #[test]
+fn an_and_whose_output_only_a_buffer_behind_its_comparator_lifts_still_computes_and() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\
+         struct s size=12x10\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  \
+         lever id=la at=inside.front offset=2 y=0 -> sig.a\n  \
+         lever id=lb at=inside.left offset=2 y=0 -> sig.b\n  \
+         lamp id=o at=inside.back offset=2 y=0 lit_by=sig.o\n  \
+         logic sig.o = sig.a and sig.b\n  \
+         assert truth(sig.a, sig.b -> sig.o) { 00 -> 0; 01 -> 0; 10 -> 0; 11 -> 1 }\n  \
+         circuit region=floor void=5\n";
+    let (before, after, found) = build(source, Edition::Java);
+    assert_eq!(findings(source, &found), []);
+    let key = "struct::s";
+    assert_eq!(
+        after.structures[key].dims.y,
+        before.structures[key].dims.y + 5
+    );
+}
+
+#[test]
 fn an_assertion_left_unchecked_is_reported_and_the_circuit_still_laid() {
     // `sig.d` is another name of `sig.a`, so no run rests with the two apart.
     let line = "assert truth(sig.a, sig.d -> sig.n) { 10 -> 0; 01 -> 1 }";
