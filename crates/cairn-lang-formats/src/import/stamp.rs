@@ -6,7 +6,7 @@ use std::fmt;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::StampedFile;
 
-use crate::registry::{DataVersionEntry, builtin_pack};
+use crate::registry::{DataVersionEntry, PackView, builtin_pack};
 
 /// How the stamped target stands to the version a file was saved at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,11 @@ impl ImportStamp {
     #[must_use]
     pub fn mc_version(&self) -> &str {
         &self.mc_version
+    }
+
+    /// The registry view of the version stamped.
+    pub(super) fn registry(&self) -> PackView<'_> {
+        builtin_pack(self.edition).view(Some(&self.mc_version))
     }
 
     /// The file `name` that carries this stamp.

@@ -308,8 +308,9 @@ carved pumpkins and jack o'lanterns are never joined by a face.
 A state the block's material or line writes is kept, and only the others are derived:
 `@glass_pane[north=true]` keeps `north=true` and joins its other sides as above. A raw block keeps
 every state, written or not: its neighbours read it as they read any block, and none of its own is
-derived. One its line marks `origin=imported` is joined as a material's block is instead, keeping
-the states its `mat=` writes and deriving the rest ([Materials and Themes
+derived. A connection state it leaves out is left out of a Java file too, so the game builds it at
+the block's default. One its line marks `origin=imported` is joined as a material's block is
+instead, keeping the states its `mat=` writes and deriving the rest ([Materials and Themes
 §7.4](/spec/materials-themes/#74-raw-blocks)). The states are resolved state, never intent
 ([§6.2](#62-intent_state-and-resolved_state)).
 

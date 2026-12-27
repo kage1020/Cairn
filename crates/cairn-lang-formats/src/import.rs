@@ -234,7 +234,7 @@ impl DecodedStructure {
     /// The registry view of the stamped target, which checks the written blocks.
     #[must_use]
     pub fn registry(&self) -> PackView<'_> {
-        builtin_pack(self.stamp.edition()).view(Some(self.stamp.mc_version()))
+        self.stamp.registry()
     }
 
     /// The comment lines the written source opens with: where it came from and why it is
@@ -532,7 +532,7 @@ fn decode_nbt<R: Read>(
     let stamp = java_stamp(read.data_version)?;
     let unit = GridUnit {
         name: unit_names([(stem, read.volume.dims())]).remove(0),
-        grid: grid::java_grid(&read.volume),
+        grid: grid::java_grid(&read.volume, &stamp.registry()),
         corner: (0, 0, 0),
         comment: Vec::new(),
     };
@@ -571,6 +571,7 @@ fn decode_litematic<R: Read>(
         return Err(ImportError::NoRegions);
     }
     let stamp = java_stamp(read.data_version)?;
+    let registry = stamp.registry();
     let names = unit_names(
         read.regions
             .iter()
@@ -586,7 +587,7 @@ fn decode_litematic<R: Read>(
             let (x, y, z) = region.min_corner;
             let unit = GridUnit {
                 name,
-                grid: grid::java_grid(&region.volume),
+                grid: grid::java_grid(&region.volume, &registry),
                 corner: region.min_corner,
                 comment: vec![format!(
                     "region `{}`, its minimum corner at {x},{y},{z} of the schematic",
@@ -622,7 +623,7 @@ fn decode_schem<R: Read>(
     };
     let unit = GridUnit {
         name,
-        grid: grid::java_grid(&read.volume),
+        grid: grid::java_grid(&read.volume, &stamp.registry()),
         corner: (0, 0, 0),
         comment,
     };

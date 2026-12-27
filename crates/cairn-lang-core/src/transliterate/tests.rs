@@ -247,6 +247,29 @@ fn a_cell_whose_stored_connections_the_compile_would_not_derive_writes_them_all(
 }
 
 #[test]
+fn a_connection_state_the_grid_leaves_out_is_written_at_its_default_where_the_compile_derives_another()
+ {
+    let bare = GridEntry {
+        defaults: ["east", "north", "south", "west"]
+            .map(|side| (side.to_owned(), "false".to_owned()))
+            .into(),
+        ..GridEntry::exact(state("minecraft:glass_pane[waterlogged=false]"))
+    };
+    let out = written(&[unit(
+        "panes",
+        grid(Dims { x: 4, y: 1, z: 1 }, "sp.p", &[stone(), ('p', bare)]),
+    )]);
+    assert_eq!(
+        body(&out),
+        "struct panes size=4x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n  \
+           raw_block mat=minecraft:glass_pane[east=false,north=false,south=false,\
+           waterlogged=false,west=false] at=1,0,0 origin=imported\n  \
+           raw_block mat=minecraft:glass_pane[waterlogged=false] at=3,0,0 origin=imported\n"
+    );
+}
+
+#[test]
 fn a_state_at_its_default_or_one_the_target_does_not_read_is_left_out() {
     let log = GridEntry {
         state: state("minecraft:oak_log[axis=y,lit=false]"),
