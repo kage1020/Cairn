@@ -135,6 +135,41 @@ fn an_ids_only_alias_replaces_it_and_is_the_preferred_fix() {
 }
 
 #[test]
+fn a_retired_ids_only_block_replaces_it_and_is_not_the_preferred_fix() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:stickyPistonArmCollision at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:stickyPistonArmCollision` with `minecraft:piston_head`, a block \
+             it named",
+            false,
+            source.replace("stickyPistonArmCollision", "piston_head"),
+        )],
+    );
+}
+
+#[test]
+fn a_retired_ids_block_that_does_not_take_a_written_pair_replaces_it_without_the_pair() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:grass[snowy=true] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [
+            edit(
+                "Replace `minecraft:grass` with `minecraft:grass_block`, a block it named",
+                false,
+                source.replace("minecraft:grass", "minecraft:grass_block"),
+            ),
+            edit(
+                "Replace `minecraft:grass[snowy=true]` with `minecraft:short_grass`, a block it \
+                 named, dropping `snowy=true`",
+                false,
+                source.replace("minecraft:grass[snowy=true]", "minecraft:short_grass"),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn an_id_written_with_its_namespace_is_replaced_with_one_and_keeps_its_state_literal() {
     let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x] at=1,0,1\n";
     assert_eq!(

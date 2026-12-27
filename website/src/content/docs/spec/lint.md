@@ -484,7 +484,7 @@ stand, such as the roof that taller walls lift.
 | `E_OUTPUT_NAME_COLLISION` | Two artifacts a build would write share a file name, ignoring case and Unicode normalization: a `struct` and a `place` of one name, one `id=` placed in two sites, or two walkways whose names flatten alike. |
 | `E_OUTPUT_NAME_TOO_LONG` | An artifact a build would write, or a site, which `--structure-format litematic` writes as a file, has a name longer than 239 bytes in UTF-8, which leaves no room for the longest extension and scratch suffix a build adds, `.mcstructure.tmp`. |
 | `E_INVALID_PLACE_ORIGIN` | A `site`'s `place` carries no origin selector or more than one, an `at=` other than `origin`, or an `east_of=` / `north_of=` that is not a label ([§9.3](/spec/components-editing-sites/#93-multi-building-with-site)). |
-| `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell, or a `connect` row's walkway lays a cell inside the box of a placement it does not join ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
+| `E_PLACEMENT_OVERLAP` | Two `place` rows of one site resolve to boxes that share a cell ([Entities §8.2](/spec/entities/#82-anchor-conventions)). |
 | `E_UNRESOLVED_PLACE_REF` | A `place use=`, an `east_of=` / `north_of=`, or a `connect` endpoint names a place or def that does not exist. A body's `place use=` may name a def of the furniture library as well ([§9.1.2](/spec/components-editing-sites/#912-the-furniture-library)). |
 | `E_UNRESOLVED_THEME_REF` | A `site`'s `place theme=` names a theme the module does not declare. |
 | `W_DEFERRED_PLACE` | An `east_of=` / `north_of=` names a `place` refused for its id, so the row naming it is not placed either. |
@@ -540,13 +540,11 @@ relative rows can come back onto a row placed along another chain. The finding i
 row, with a note at the earlier one, and names both boxes and the box they share. Its fix is the
 `gap=` that moves the later row clear along the axis its selector steps, which moves every row
 placed relative to it too, or for an `at=origin` row, which no `gap=` moves, a relative selector.
-A walkway is compared by the cells it lays rather than by its box, against every placement of its
-site but its two ends, and the finding is on the `connect` row with a note at the placement. The
-router keeps a strip off the cells placements take up on its row, which leave out the overhang under
-their eaves ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)), so a strip routed
-under the eaves of a third placement is one. Each site is a layout of its own whose first row stands
-at the world origin, so rows of two sites are not compared, and a walkway routes around the
-placements of its own site only.
+A walkway lays no cell inside the box of a placement of its site it does not join, so it overlaps
+none: its strip goes round the box, or skips the cells inside it under `W_WALKWAY_BLOCKED`
+([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). Each site is a layout of its own
+whose first row stands at the world origin, so rows of two sites are not compared, and a walkway
+routes around the placements of its own site only.
 Inside one body, overlapping members merge by phase; between two structure files there is nothing
 to merge. A placement's file writes air in every cell its body does not fill, so which of two
 overlapping files holds a shared cell depends on the order they are placed in, and the source names
@@ -1009,9 +1007,9 @@ water and lava are not, and a sign, standing or on a wall, to nothing. AABB inte
 inside a body, where the phase order merges the members and `W_PHASE_CONFLICT` reports a later line
 of one phase that changes a cell an earlier one built ([Compilation Model
 §4.8](/spec/compilation/#48-within-phase-conflicts-and-the-palette)). Between bodies it holds only
-in part: two `place` rows of a site whose boxes share a cell, or a walkway that lays a cell inside a
-placement it does not join, are `E_PLACEMENT_OVERLAP`, while a strip under the eaves of a placement
-it joins and two walkways against each other are not compared yet
+in part: two `place` rows of a site whose boxes share a cell are `E_PLACEMENT_OVERLAP`, and a
+walkway lays no cell inside a placement it does not join, while a strip under the eaves of a
+placement it joins and two walkways against each other are not compared yet
 ([Sites and placements](#sites-and-placements)). Geometry holds only in part: a
 door, window, eave stair, chest, trapdoor, note block, sign, bed, entity, sensor or actuator its own
 line puts outside its struct is not drawn and is reported as `E_INVALID_MEMBER`, and one that only a
@@ -1045,8 +1043,8 @@ declares is named. The note reads ``did you mean `X`?``, with `X` written as the
 fenced, as Markdown fences a code span, by runs of backticks one longer than the longest it holds,
 with a space inside each when it starts or ends with a backtick.
 `E_UNKNOWN_ID` instead names the target's nearest block, or, when another target of the edition
-writes the ID, that target. The nearest block answers a typo only: another edition's spelling is
-answered as [Versioning and
+writes the ID, that target. The nearest block answers a typo only: another edition's spelling, or
+one only releases older than any target used, is answered as [Versioning and
 Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to) says, never with a
 block that is merely near it. On a bare word or dotted name, `E_UNKNOWN_SLOT_TARGET` answers by the
 lines that read the slot in a scope bound to the slot's logical theme, the unsuffixed theme and each
@@ -1070,7 +1068,8 @@ the nearest blocks to `grass` and `wood` are `glass` and `loom`, which would bui
 finding, a meaning-breaking substitution
 [Materials and Themes §7.2](/spec/materials-themes/#72-canonical-vocabulary) forbids, while an
 abstract token is a choice a theme policy may downgrade anyway. So `stne` and `grass` are answered
-with nothing. Its note lists what the slot takes as the values that would be valid, since a member
+with nothing, while the token `@grass` is an `E_UNKNOWN_ID` naming the blocks `grass` once was.
+Its note lists what the slot takes as the values that would be valid, since a member
 of another keyword whose slot binds a member form is refused, and so is a `hologram` whose slot
 binds a token ([Materials and Themes](/spec/materials-themes/)). The nearest keyword, argument key
 and block, and the nearest pair of `E_STATE_DOMAIN`, are carried as `data.suggestion` too
@@ -1194,7 +1193,7 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 | `E_DUPLICATE_SELECTOR` | `{ "kind": "duplicate_selector", "rebound": ["frame"] }`. The binding keys this row takes over from an earlier one, without the trailing `=`. Never empty. |
 | `E_UNKNOWN_KEYWORD` | `{ "kind": "unknown_keyword", "keyword", "suggestion"? }`. The keyword as written, and the nearest one the line's body takes, the one the `did you mean` note names; absent when none is within the threshold. |
 | `E_UNKNOWN_ARGUMENT` | `{ "kind": "unknown_argument", "key", "suggestion"? }`. The key as written, without the trailing `=`, and the nearest key the line takes, the one the note names; absent when none is within the threshold. The span is the argument's value, so the key is the word before the value's `=`. |
-| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "refused"?, "mapped"?, "since"?, "until"?, "declared_by"? }`. See below. |
+| `E_UNKNOWN_ID` | `{ "kind": "unknown_id", "id", "registry", "origin", "token"?, "suggestion"?, "aliases"?, "retired"?, "refused"?, "mapped"?, "since"?, "until"?, "declared_by"? }`. See below. |
 | `E_PARITY_UNSUPPORTED` | `{ "kind": "parity_unsupported", "id", "registry", "declared_by", "reason" }`. The block or entity ID, the target that cannot build it as `"<edition> <version>"`, the edition that has it (`java` or `bedrock`), and the pack's sentence for what it is and why the target's edition has none. |
 | `E_STATE_DOMAIN` | `{ "kind": "state_domain", "id", "key", "value", "registry", "reason", "valid", "origin", "suggestion"?, "valid_at"? }`. See below. |
 | `E_STATE_UNMAPPED` | `{ "kind": "state_unmapped", "id", "states", "registry" }`. The block ID, its `key=value` pairs comma-joined, and the target whose state map has no form for them, as `"<edition> <version>"`. |
@@ -1218,21 +1217,27 @@ below omit `data` entirely, so the JSON key is absent rather than `null`.
 `token` accompanies `catalog` and `builtin` and is absent for `authored`. `suggestion` is absent
 when no declared ID is within the typo threshold, and when another version of the edition declares
 the ID, `mapped` names a block, or the Bedrock state map writes the ID as a block it writes other
-IDs as too or writes the ID's canonical token apart, any of which makes it no typo. A rename is normally past the threshold, and a renamed ID
-near its replacement carries both only when no version of the edition declares it.
+IDs as too or writes the ID's canonical token apart, or the ID is a retired spelling, any of which
+makes it no typo. A rename is normally past the threshold, and a renamed ID near its replacement
+carries both only when no version of the edition declares it.
 
 `aliases` is the other half, and the two are different claims about the same ID. A suggestion is a
 guess from a string distance; an alias is the registry pack's `aliases` component stating that two
 names are one block, so a quick-fix may apply an alias unasked when it is the only one, and should
-not apply a suggestion. It holds every ID the target declares for that block, the closed set, never
-a pick from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock
-state map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor
-head on Bedrock 1.21.0, which would build a head of no kind. Where the state map writes the ID's
-canonical token apart, under an ID with a state a raw block's literal cannot name, every alias is
-left out, and the rendered note names the token instead: on Bedrock 1.21.0 `mossy_stone_bricks` is
-`stonebrick[stone_brick_type=mossy]`, and its alias `stonebrick` would build plain stone bricks. A set of two or more is a block the
-target split, and picking one of them is the author's choice. The rendered note prints the first few
-and counts the rest; the payload is where the whole set lives. See [Versioning and Editions
+not apply a suggestion. For a retired spelling, one only releases older than any target used, it is
+the IDs of the blocks that spelling named, from the table of retired IDs instead, and `retired` is
+`true`, absent otherwise. Such a block may take a state the spelling carried, as
+`stickyPistonArmCollision` was `piston_head[type=sticky]`, so a quick-fix should not apply even an
+only one unasked. It holds every ID the target declares for that block, the closed set, never a pick
+from it, in the pack's own order, and is absent when the pack names none. An ID the Bedrock state
+map writes other IDs as too names no one block, so it is left out, as `skull` is for a floor head on
+Bedrock 1.21.0, which would build a head of no kind. Where the state map writes the ID's canonical
+token apart, under an ID with a state a raw block's literal cannot name, every alias is left out,
+and the rendered note names the token instead: on Bedrock 1.21.0 `mossy_stone_bricks` is
+`stonebrick[stone_brick_type=mossy]`, and its alias `stonebrick` would build plain stone bricks. A
+set of two or more is a block the target split, or the several a retired spelling named, and picking
+one of them is the author's choice. The rendered note prints the first few and counts the rest; the
+payload is where the whole set lives. See [Versioning and Editions
 §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference).
 
 `refused` says what a state literal written after an `authored` ID would lose: each of the
@@ -1298,11 +1303,11 @@ holds `2^130`.
 `primary` and the notes are prose for a person. An `authored` `E_UNKNOWN_ID` offers each of its
 `mapped`, which replaces the ID together with any state literal written after it, preferred only
 when it is the only one and its own literal holds every pair the written one does, or, with no
-`mapped`, each of its `aliases`, preferred only when it is the only one, then its `suggestion`,
-which is not preferred. Either replaces the ID alone and keeps a literal it takes whole; where
-`refused` lists it, it replaces the literal too, leaving out the pairs listed there, names them in
-its title and is not preferred. A `catalog` or `builtin` one offers nothing, since the repair is in
-the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
+`mapped`, each of its `aliases`, preferred only when it is the only one and the ID is not `retired`,
+then its `suggestion`, which is not preferred. Either replaces the ID alone and keeps a literal it
+takes whole; where `refused` lists it, it replaces the literal too, leaving out the pairs listed
+there, names them in its title and is not preferred. A `catalog` or `builtin` one offers nothing,
+since the repair is in the pack. `E_UNKNOWN_KEYWORD` and `E_UNKNOWN_ARGUMENT` offer their
 `suggestion`, not preferred. `E_VERSION_CAP` offers lowering `floor` to `target` on the floor's line
 and, alongside it, to a client that says it runs the `cairn.setTarget` command, pinning the first of
 `valid`. That command's arguments are the `edition` and the version, and the client pins the version

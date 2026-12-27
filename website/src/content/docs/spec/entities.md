@@ -80,9 +80,13 @@ edition's that its own edition lacks ([Versioning and
 Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)). An item's id, an
 enchantment's and a `spawn`'s `type=` are written as given, each a word the build namespaces as
 `minecraft:` or a namespaced id, and the game drops what it does not have when it places the
-structure. A `spawn` whose `type=` names an entity its edition's pack lists as lacking is the
-exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in a Bedrock build, and
-is not written.
+structure. Neither edition has an id of its own with an upper-case letter in it, so `Diamond`,
+`minecraft:Cat` and `Minecraft:cat` are no ids, whichever key writes them. In a Java build an id of
+any other namespace with one, such as `mymod:Golem`, is none either, since a Java identifier holds
+no upper-case letter, while a Bedrock build writes it as given, so a source built for both holds
+such a line under `@edition bedrock`. A `spawn` whose `type=` names an entity its edition's pack
+lists as lacking is the exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in
+a Bedrock build, and is not written.
 
 ### Hanging entities
 
@@ -382,11 +386,12 @@ its box reaches into, a block, a door or another entity, is the constraint check
 body is its own structure, written with air in every cell it does not fill, so placing one over the
 other erases what was there and there is nothing to merge. Once the coordinate solver has placed
 every row of a site, two rows whose boxes share a cell are `E_PLACEMENT_OVERLAP` on the later row
-([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and a cell its
-strip lays inside the box of a placement other than the two it joins is the same error. Its two ends
-are left out: the strip starts one block outside each port's wall, which an `overhang=` puts inside
-that placement's box. So a strip that runs on under the eaves of a placement it joins is not
-reported, though that placement's file writes air there too. The cells of the walkway's box that
+([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and its strip
+lays no cell inside the box of a placement other than the two it joins ([Components, Editing and
+Sites §9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). Its two ends are left out:
+the strip starts one block outside each port's wall, which an `overhang=` puts inside that
+placement's box. So a strip that runs on under the eaves of a placement it joins is not reported,
+though that placement's file writes air there too. The cells of the walkway's box that
 its strip does not lay are structure voids, which placing its file leaves as the world has them
 ([Lint](/spec/lint/#sites-and-placements)).
 

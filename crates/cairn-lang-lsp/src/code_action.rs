@@ -79,6 +79,7 @@ fn fixes(
                 origin,
                 suggestion,
                 aliases,
+                retired,
                 refused,
                 mapped,
                 ..
@@ -90,6 +91,7 @@ fn fixes(
             &Answers {
                 mapped: &mapped,
                 aliases: &aliases,
+                retired,
                 suggestion: suggestion.as_deref(),
                 refused: &refused,
             },
@@ -142,8 +144,10 @@ fn fixes(
 struct Answers<'a> {
     /// The blocks the state map pairs with the id, each as a state literal.
     mapped: &'a [String],
-    /// The ids the alias table gives the same block.
+    /// The ids the alias table gives the same block, or a `retired` id's blocks.
     aliases: &'a [String],
+    /// Whether only releases older than any target used the id.
+    retired: bool,
     /// The nearest id by spelling.
     suggestion: Option<&'a str>,
     /// Each of `aliases` and `suggestion` that does not take every written pair, as a state
@@ -152,9 +156,8 @@ struct Answers<'a> {
 }
 
 /// Each block the state map pairs with an id the author wrote, replacing the id and its state
-/// literal, preferred when it is the only one and keeps every pair of that literal, else each of
-/// its aliases, preferred when it is the only one and takes every such pair, then the nearest
-/// spelling.
+/// literal, else each of its aliases, then the nearest spelling; an only block or alias is preferred
+/// when it keeps every pair of that literal and the id is not retired.
 fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<Fix> {
     let Some(written) = written_id(source, span, id) else {
         return Vec::new();
@@ -175,6 +178,7 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
     let Answers {
         mapped,
         aliases,
+        retired,
         suggestion,
         refused,
     } = *answers;
@@ -197,8 +201,8 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         }
     });
     let aliases = if mapped.is_empty() { aliases } else { &[] };
-    // `article` stands before the block in the title.
-    let replaced = |id: &str, article: &str, preferred: bool| {
+    // `article` and `note` stand before and after the block in the title.
+    let replaced = |id: &str, article: &str, note: &str, preferred: bool| {
         let block = spelled(id);
         let Some(literal) = refused.iter().find_map(|refused| {
             refused
@@ -206,7 +210,7 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
                 .filter(|rest| rest.starts_with('['))
         }) else {
             return Fix {
-                title: format!("Replace `{text}` with {article}`{block}`"),
+                title: format!("Replace `{text}` with {article}`{block}`{note}"),
                 change: Change::Replace(written.clone(), block),
                 preferred,
             };
@@ -223,7 +227,7 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
         };
         Fix {
             title: format!(
-                "Replace `{}` with {article}`{block}`, dropping `{}`",
+                "Replace `{}` with {article}`{block}`{note}, dropping `{}`",
                 &source[with_literal.clone()],
                 joined(&dropped),
             ),
@@ -231,10 +235,16 @@ fn id_fixes(source: &str, span: &Span, id: &str, answers: &Answers<'_>) -> Vec<F
             preferred: false,
         }
     };
-    let alias_fixes = aliases
-        .iter()
-        .map(|alias| replaced(alias, "its alias ", aliases.len() == 1));
-    let suggestion_fix = suggestion.map(|suggestion| replaced(suggestion, "", false));
+    let alias_fixes = aliases.iter().map(|alias| {
+        if retired {
+            // The block a retired id named may be the alias under a state, as a sticky piston's
+            // head is `piston_head[type=sticky]`.
+            replaced(alias, "", ", a block it named", false)
+        } else {
+            replaced(alias, "its alias ", "", aliases.len() == 1)
+        }
+    });
+    let suggestion_fix = suggestion.map(|suggestion| replaced(suggestion, "", "", false));
     mapped_fixes
         .chain(alias_fixes)
         .chain(suggestion_fix)

@@ -402,6 +402,45 @@ fn a_source_no_supported_version_can_build_says_so() {
 }
 
 #[test]
+fn an_id_only_bedrock_can_have_is_reported_for_java_alone() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "golem.crn",
+        "theme t:\n  slot wall -> @cobblestone\nstruct s size=7x5\n  floor mat_slot=wall\n  \
+         walls mat_slot=wall height=4\n  spawn at=4,1,3 type=mymod:Golem\n  \
+         item_frame at=inside.front offset=2 y=1 item=mymod:Orb\n",
+    );
+    let (code, _, stderr) = info_raw(&src, "bedrock");
+    assert_eq!(code, Some(0), "stderr={stderr}");
+    assert_stream(&stderr, &[]);
+
+    let (code, stdout, stderr) = info_raw(&src, "java,bedrock");
+    assert_eq!(code, Some(1), "stderr={stderr}");
+    assert_eq!(stdout, "");
+    let first: Vec<&str> = stderr
+        .lines()
+        .filter(|line| !line.starts_with("  note: "))
+        .take(3)
+        .collect();
+    let file = src.display();
+    assert_eq!(
+        first,
+        [
+            "note: reported for --editions java".to_owned(),
+            format!(
+                "{file}:6:3: error[E_INVALID_MEMBER]: spawn `type=` must be an id `java` can \
+                 have, not block id `mymod:Golem`"
+            ),
+            format!(
+                "{file}:7:48: warning[W_IGNORED_ARGUMENT]: `item=` must be an id `java` can \
+                 have, not block id `mymod:Orb`; the value was ignored"
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_frame_bedrock_builds_over_a_block_refuses_its_report_and_leaves_java_buildable() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let src = tmp.path().join("framed.crn");

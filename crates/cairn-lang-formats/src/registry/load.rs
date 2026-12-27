@@ -9,10 +9,10 @@ use std::sync::OnceLock;
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
     AbsentConcept, AbsentEntity, BlockArrayIr, BlockIdSet, BlockState, Constraint, Contents,
-    DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding, JoinKind,
-    Joins, Kept, NativePair, NativeState, OutOfDomain, OverlongString, PaintingLookup,
-    PaintingVariant, SharedSpelling, StampedFile, StateDomain, Support, TargetRegistry,
-    UnmappedState,
+    DeclaredElsewhere, DomainFault, EditionTables, EntityBox, Face, Faces, IdStanding,
+    InadmissibleId, JoinKind, Joins, Kept, NativePair, NativeState, OutOfDomain, OverlongString,
+    PaintingLookup, PaintingVariant, SharedSpelling, StampedFile, StateDomain, Support,
+    TargetRegistry, UnmappedState,
 };
 use cairn_lang_core::check::VersionTables;
 use cairn_lang_core::lock::{HashHex, unrecordable_label_char};
@@ -42,6 +42,7 @@ use super::materials::{MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEM
 use super::meanings::{MeaningIndex, MeaningsError, SUPPORTED_MEANINGS_SCHEMA};
 use super::paintings::{PaintingIndex, PaintingsError, SUPPORTED_PAINTINGS_SCHEMA};
 use super::respelled::{Respelled, respelled_at};
+use super::retired::retired_spellings;
 use super::states::{
     SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, StateMapIndex, StateRefusal,
     StatesError, VersionStates, WATER_LAYER_STATE,
@@ -164,6 +165,8 @@ pub struct RegistryPack {
 #[derive(Debug, Clone)]
 pub struct PackView<'a> {
     edition: Edition,
+    /// The editions whose builds the lowering answers for, which refuse an id only together.
+    stands_for: Vec<Edition>,
     materials: &'a MaterialsIndex,
     blocks: &'a BlocksIndex,
     /// Edition-wide; `ids` narrows a group to the spellings this target declares.
@@ -412,6 +415,13 @@ impl TargetRegistry for PackView<'_> {
             .filter(|spelling| contains(ids, spelling))
             .cloned()
             .collect()
+    }
+
+    fn retired_spellings(&self, id: &str) -> Option<Vec<String>> {
+        let ids = self.ids?;
+        let mut spellings = retired_spellings(id)?;
+        spellings.retain(|spelling| contains(ids, spelling));
+        Some(spellings)
     }
 
     fn mapped_spellings(&self, state: &BlockState) -> Vec<BlockState> {
@@ -667,6 +677,16 @@ impl TargetRegistry for PackView<'_> {
             })
     }
 
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        let java_alone = self.stands_for.iter().all(|e| *e == Edition::Java);
+        (java_alone && id.contains(|c: char| c.is_ascii_uppercase())).then(|| InadmissibleId {
+            registry: self.label.clone(),
+            admitted_by: Edition::Bedrock,
+            reason: "a Java identifier holds no upper-case letter, and a Bedrock add-on's may"
+                .to_owned(),
+        })
+    }
+
     fn contents(&self, state: &BlockState) -> Option<Contents> {
         self.agreed_of(state, |read| Contents::of_id(&read.id))
     }
@@ -724,6 +744,16 @@ impl<'a> PackView<'a> {
     pub fn with_constraints(self, catalog: &'a ConstraintIndex) -> Self {
         Self {
             constraints: Some(catalog),
+            ..self
+        }
+    }
+
+    /// This view, for a lowering that answers for the builds of each of `editions`: it refuses only
+    /// an entity, item or enchantment id that none of them can have.
+    #[must_use]
+    pub fn standing_for(self, editions: &[Edition]) -> Self {
+        Self {
+            stands_for: editions.to_vec(),
             ..self
         }
     }
@@ -1924,6 +1954,7 @@ impl RegistryPack {
         });
         PackView {
             edition: self.manifest.edition,
+            stands_for: vec![self.manifest.edition],
             materials: &self.materials,
             blocks: &self.blocks,
             aliases: &self.aliases,
@@ -2216,6 +2247,10 @@ impl EditionTables for BuiltinEditions {
 
     fn absent_entity(&self, edition: Edition, id: &str) -> Option<AbsentEntity> {
         builtin_pack(edition).view(None).absent_entity(id)
+    }
+
+    fn inadmissible_id(&self, edition: Edition, id: &str) -> Option<InadmissibleId> {
+        builtin_pack(edition).view(None).inadmissible_id(id)
     }
 
     fn overlong_string(&self, edition: Edition, kept: Kept<'_>) -> Option<OverlongString> {
