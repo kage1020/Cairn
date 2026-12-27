@@ -25,9 +25,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -61,6 +61,10 @@ the CSS idea, applied to blocks.
 **Positions are semantic.** `side=front`, `offset=2`, `y=2`, `at=center` are positions along a wall.
 No absolute coordinates appear anywhere you write.
 
+**The walls meet the roof.** `height=4` counts the rows the walls have on every side. A gable climbs
+from there, which would leave the two end walls open under its slopes, and `to_roof=true` carries
+each wall on up to the roof over it.
+
 **Order does not matter.** Move the `window` line above `walls` and it is still cut as an opening
 in the wall. The compiler sorts commands into fixed phases before evaluating them, so you can write
 lines in whatever order reads best.
@@ -68,8 +72,7 @@ lines in whatever order reads best.
 **Blockstate is derived.** Nobody writes `facing`, `half`, or `shape` for the roof's stairs. The
 compiler works them out from where each stair sits on the roof. The door is set the same way: it
 faces into the cottage, and its hinge is read from the wall on either side of it. So are the
-panes' connections: each pane joins the wall and the pane beside it, and leaves open the side that
-meets the door, whose side toward it is not whole.
+panes' connections: each pane joins the wall on either side of it.
 
 ## 2. Abstract materials and levels
 
@@ -92,7 +95,7 @@ struct keep size=11x9
     ...
 
   level id=floor2 y=5
-    walls  id=upper class=outer mat_slot=wall height=4
+    walls  id=upper class=outer mat_slot=wall height=4 to_roof=true
     window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
@@ -184,9 +187,9 @@ Once one cottage works, reuse it.
 ```
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
-  walls  id=walls class=outer mat_slot=wall height=4
+  walls  id=walls class=outer mat_slot=wall height=4 to_roof=true
   door   id=entry class=entry side=front at=center
-  window id=front side=front y=2 offset=2 size=2x2 mat_slot=glass
+  window id=front side=front y=2 offset=2 size=1x2 sym=true mat_slot=glass
   roof   id=roof  kind=gable mat_slot=roof overhang=1
 
 site hamlet:

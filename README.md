@@ -36,9 +36,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -88,7 +88,7 @@ Diagnostics name what is wrong and what a valid value looks like, so a failed bu
 $ cairn info cottage.crn
 registry compatibility:    1.20 .. latest
 inferred range:            Java: 0.0 .. latest   Bedrock: 0.0 .. latest
-edition portability:       Java: portable: 12  degraded: 0  unsupported: 0   Bedrock: portable: 12  degraded: 0  unsupported: 0
+edition portability:       Java: portable: 10  degraded: 0  unsupported: 0   Bedrock: portable: 10  degraded: 0  unsupported: 0
 respelled:                 Java: none   Bedrock: none
 buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60
 intended targets:          (none declared)

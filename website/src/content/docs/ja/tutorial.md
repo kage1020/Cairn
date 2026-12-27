@@ -23,9 +23,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -50,9 +50,11 @@ cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
 
 **位置は意味で指定します。** `side=front`、`offset=2`、`y=2`、`at=center` は、どれも壁を基準にした位置です。絶対座標を書く場面はどこにもありません。
 
+**壁は屋根まで届きます。** `height=4` は、どの面の壁にも共通の段数です。切妻屋根はそこから上がっていくので、そのままでは 2 つの妻壁が斜面の下で開いたままになります。`to_roof=true` と書くと、壁はそれぞれ真上の屋根まで続きます。
+
 **書く順番は問いません。** `window` の行を `walls` より前に移しても、壁の開口としてきちんと切り抜かれます。コンパイラは評価の前にコマンドを固定のフェーズに振り分けるので、読みやすい順に書いて構いません。
 
-**ブロックステートは導出されます。** 屋根の階段の `facing`、`half`、`shape` は、どれも書いていません。コンパイラが、それぞれの階段が屋根のどこにあるかから求めます。ドアも同じように置かれます。小屋の内側を向き、蝶番の側は左右の壁から決まります。ガラス板のつながりも同じように導出します。どのガラス板も隣の壁とガラス板につながり、ドアに接する側は開いたままです。ドアのその側の面は完全ではないからです。
+**ブロックステートは導出されます。** 屋根の階段の `facing`、`half`、`shape` は、どれも書いていません。コンパイラが、それぞれの階段が屋根のどこにあるかから求めます。ドアも同じように置かれます。小屋の内側を向き、蝶番の側は左右の壁から決まります。ガラス板のつながりも同じように導出します。どのガラス板も左右の壁につながります。
 
 ## 2. 抽象マテリアルと階
 
@@ -74,7 +76,7 @@ struct keep size=11x9
     ...
 
   level id=floor2 y=5
-    walls  id=upper class=outer mat_slot=wall height=4
+    walls  id=upper class=outer mat_slot=wall height=4 to_roof=true
     window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
@@ -132,9 +134,9 @@ struct gatehouse size=7x5
 ```
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
-  walls  id=walls class=outer mat_slot=wall height=4
+  walls  id=walls class=outer mat_slot=wall height=4 to_roof=true
   door   id=entry class=entry side=front at=center
-  window id=front side=front y=2 offset=2 size=2x2 mat_slot=glass
+  window id=front side=front y=2 offset=2 size=1x2 sym=true mat_slot=glass
   roof   id=roof  kind=gable mat_slot=roof overhang=1
 
 site hamlet:

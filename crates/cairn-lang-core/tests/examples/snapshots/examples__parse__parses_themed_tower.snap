@@ -173,6 +173,10 @@ items:
                 value:
                   kind: Int
                   value: 4
+              - key: to_roof
+                value:
+                  kind: Bool
+                  value: true
           - kind: Generic
             keyword: window
             args:
