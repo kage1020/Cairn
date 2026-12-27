@@ -290,6 +290,51 @@ fn a_bedrock_world_is_refused() {
     assert!(!saves.path().join(&world).join("generated").exists());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_world_whose_name_is_not_utf_8_is_offered_as_its_folder_not_as_an_argument() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let saves = Saves::new();
+    let structure = saves.compiled("java", "1.20.4");
+    let world = saves
+        .path()
+        .join("saves")
+        .join(std::ffi::OsStr::from_bytes(b"caf\xe9 world"));
+    fs::create_dir_all(&world).expect("mkdir");
+    fs::write(
+        world.join("level.dat"),
+        java_level_dat(Some(3700), Some("1.20.4")),
+    )
+    .expect("write level.dat");
+
+    for (named, offer) in [
+        (
+            "saves",
+            "  note: it holds the worlds `caf\u{fffd} world`\n  fix: name the world's own folder, \
+             `saves/caf\u{fffd} world`, with `--world`\n",
+        ),
+        (
+            "saves/cafe world",
+            "  note: did you mean `saves/caf\u{fffd} world`?\n  fix: name the folder that holds the \
+             world's `level.dat`\n",
+        ),
+    ] {
+        let run = saves.install(&[&structure, "--world", named]);
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr),
+            (
+                Some(2),
+                "",
+                format!(
+                    "error[E_WORLD_UNREADABLE]: `{named}` holds no `level.dat`, so it is no \
+                     world's folder\n{offer}"
+                )
+            ),
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_world_folder_name_that_breaks_the_line_is_escaped_with_a_rename_for_its_fix() {
