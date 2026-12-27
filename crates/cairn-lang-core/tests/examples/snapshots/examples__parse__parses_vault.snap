@@ -63,6 +63,18 @@ items:
             value:
               kind: Token
               value: polished_deepslate
+      - kind: Selector
+        keyword: door
+        attrs:
+          - key: id
+            value:
+              kind: Ident
+              value: gate
+        bindings:
+          - key: frame
+            value:
+              kind: Token
+              value: chiseled_stone_bricks
   - kind: Struct
     name: vault
     args:
