@@ -49,3 +49,44 @@ fn a_circuit_rests_with_its_counters_and_latches_as_its_levers_off_leave_them() 
         }
     }
 }
+
+/// Each circuit leaves its counter no way out but beside the counter's own feedback.
+#[test]
+fn a_counter_counts_in_a_circuit_with_little_room_beside_its_output() {
+    for (depth, logic, after_each_rise) in [
+        (
+            9,
+            "counter(counter(sig.a, 1), 1)",
+            [true, true, false, false],
+        ),
+        (
+            11,
+            "counter(sig.a, 2) xor sig.b",
+            [false, true, true, false],
+        ),
+    ] {
+        for edition in [Edition::Java, Edition::Bedrock] {
+            for width in [23, 29] {
+                let source = format!(
+                    "theme t:\n  slot wall -> @oak_planks\n\n\
+                     struct s size={width}x{depth}\n  floor mat_slot=wall\n  walls mat_slot=wall height=3\n  \
+                     door id=d side=front at=center\n  \
+                     lever id=la at=inside.back offset=2 y=0 -> sig.a\n  \
+                     lever id=lb at=inside.left offset=3 y=0 -> sig.b\n  \
+                     logic sig.o = {logic}\n  \
+                     door[id=d] opened_by=sig.o\n  \
+                     circuit region=floor void=4\n"
+                );
+                let legalized = fixtures::legalized(&source, edition);
+                let on: &[&str] = &["sig.a"];
+                let trace = fixtures::drive_in_turn(&legalized.scopes[0].ir, &[on, &[]].repeat(4));
+                let expected: Vec<Vec<(String, bool)>> = after_each_rise
+                    .iter()
+                    .flat_map(|lit| [*lit, *lit])
+                    .map(|lit| vec![("sig.o".to_owned(), lit)])
+                    .collect();
+                assert_eq!(trace, expected, "{logic} on {edition:?} in {width}x{depth}");
+            }
+        }
+    }
+}

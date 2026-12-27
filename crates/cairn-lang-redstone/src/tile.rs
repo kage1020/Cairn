@@ -568,7 +568,11 @@ fn counter(stages: u32) -> Template {
     for x in (first..=last).step_by(2) {
         builder.repeater(x, -1, Face::South, RepeaterDelay::ONE);
     }
-    builder.out(last + 1, 0, 0).row(last + 1, first, 1).done()
+    builder.out(last + 1, 0, 0);
+    for x in (first..=last + 1).rev() {
+        builder.out(x, 0, 1);
+    }
+    builder.groups(&[&[(last + 1, 0)]]).done()
 }
 
 /// The kind of pad a sensor's signal enters the circuit by.

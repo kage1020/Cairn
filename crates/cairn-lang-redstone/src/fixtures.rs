@@ -96,6 +96,12 @@ pub(crate) fn legalized(source: &str, edition: Edition) -> ScopedCircuitLayout {
 /// Each riser's signal and whether its torch is lit, once `layout` settles from rest with the pads
 /// of the signals in `on` driven and every other pad off.
 pub(crate) fn drive(layout: &CircuitLayout, on: &[&str]) -> Vec<(String, bool)> {
+    drive_in_turn(layout, &[on]).remove(0)
+}
+
+/// What [`drive`] returns after each of `steps`, the signals whose pads are driven, each step
+/// starting where the one before it settled.
+pub(crate) fn drive_in_turn(layout: &CircuitLayout, steps: &[&[&str]]) -> Vec<Vec<(String, bool)>> {
     let named = |net: NetRef| {
         layout
             .signal_defs
@@ -104,24 +110,29 @@ pub(crate) fn drive(layout: &CircuitLayout, on: &[&str]) -> Vec<(String, bool)> 
             .unwrap_or_else(|| panic!("a signal defined by {net:?}"))
     };
     let mut sim = rest(layout).expect("the fixture's circuit comes to rest");
-    for tile in &layout.tiles {
-        let (TileKind::Pad { .. }, Some(net)) = (tile.kind, tile.output) else {
-            continue;
-        };
-        if on.contains(&named(layout.nets[net].source).as_str()) {
-            sim.set_input(tile.origin.up(), 15);
+    let mut trace = Vec::new();
+    for on in steps {
+        for tile in &layout.tiles {
+            let (TileKind::Pad { .. }, Some(net)) = (tile.kind, tile.output) else {
+                continue;
+            };
+            let driven = on.contains(&named(layout.nets[net].source).as_str());
+            sim.set_input(tile.origin.up(), if driven { 15 } else { 0 });
         }
+        assert!(sim.settle(256), "the fixture's circuit settles");
+        trace.push(
+            layout
+                .tiles
+                .iter()
+                .filter(|tile| tile.kind == TileKind::Riser)
+                .map(|tile| {
+                    let net = tile.inputs[0].net;
+                    (named(layout.nets[net].source), sim.is_on(tile.origin))
+                })
+                .collect(),
+        );
     }
-    assert!(sim.settle(256), "the fixture's circuit settles");
-    layout
-        .tiles
-        .iter()
-        .filter(|tile| tile.kind == TileKind::Riser)
-        .map(|tile| {
-            let net = tile.inputs[0].net;
-            (named(layout.nets[net].source), sim.is_on(tile.origin))
-        })
-        .collect()
+    trace
 }
 
 /// `template`'s parts turned by `rotation` and laid at `origin`, a block under each that needs
