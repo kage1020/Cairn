@@ -37,7 +37,7 @@ enum LinePosition {
 // INDENT past it is refused, since a short `serialize()` would read back as no state at all.
 #define MAX_INDENT_DEPTH                                            \
   ((TREE_SITTER_SERIALIZATION_BUFFER_SIZE - sizeof(uint16_t) * 2 -  \
-    sizeof(uint8_t) * 3 - sizeof(uint16_t)) /                       \
+    sizeof(uint8_t) * 4 - sizeof(uint16_t)) /                       \
    sizeof(uint16_t))
 
 typedef struct {
@@ -55,6 +55,8 @@ typedef struct {
   // The line breaks left before the table's next line, counted by one look ahead: a look at each
   // would take time quadratic in the blank and comment lines.
   uint16_t row_breaks;
+  // The `{` inside the table that no `}` has closed yet.
+  uint8_t stray_braces;
 } Scanner;
 
 static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -69,6 +71,7 @@ void *tree_sitter_cairn_external_scanner_create(void) {
   s->eof_newline_used = false;
   s->in_table = false;
   s->row_breaks = 0;
+  s->stray_braces = 0;
   return s;
 }
 
@@ -108,6 +111,9 @@ unsigned tree_sitter_cairn_external_scanner_serialize(void *payload, char *buffe
   if (size + sizeof(s->row_breaks) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
   memcpy(buffer + size, &s->row_breaks, sizeof(s->row_breaks));
   size += sizeof(s->row_breaks);
+  if (size + sizeof(s->stray_braces) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
+  memcpy(buffer + size, &s->stray_braces, sizeof(s->stray_braces));
+  size += sizeof(s->stray_braces);
   return size;
 }
 
@@ -120,6 +126,7 @@ static void reset_to_sentinel(Scanner *s) {
   s->eof_newline_used = false;
   s->in_table = false;
   s->row_breaks = 0;
+  s->stray_braces = 0;
 }
 
 void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {
@@ -134,6 +141,7 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
   s->eof_newline_used = false;
   s->in_table = false;
   s->row_breaks = 0;
+  s->stray_braces = 0;
   unsigned offset = 0;
   uint16_t len;
   if (offset + sizeof(len) > length) {
@@ -180,10 +188,18 @@ void tree_sitter_cairn_external_scanner_deserialize(void *payload, const char *b
     memcpy(&s->row_breaks, buffer + offset, sizeof(s->row_breaks));
     offset += sizeof(s->row_breaks);
   }
+  if (offset + sizeof(s->stray_braces) <= length) {
+    memcpy(&s->stray_braces, buffer + offset, sizeof(s->stray_braces));
+    offset += sizeof(s->stray_braces);
+  }
 }
 
 static bool at_line_break(TSLexer *lexer) {
   return lexer->lookahead == '\n' || lexer->lookahead == '\r' || lexer->eof(lexer);
+}
+
+static bool at_digit(TSLexer *lexer) {
+  return lexer->lookahead >= '0' && lexer->lookahead <= '9';
 }
 
 static bool at_line_start(const Scanner *s, TSLexer *lexer) {
@@ -275,32 +291,114 @@ static bool scan_table_break(Scanner *s, TSLexer *lexer) {
   lexer->mark_end(lexer);
   s->row_breaks = breaks_to_the_next_row(s, lexer);
   s->in_table = s->row_breaks > 0;
+  if (!s->in_table) s->stray_braces = 0;
   lexer->result_symbol = s->in_table ? ROW_BREAK : TABLE_CUT;
+  return true;
+}
+
+// A `{` inside the table, or the `}` that closes one, as a stray word of its own: as the grammar's
+// own tokens, the `{` would open a table for a version and the `}` close this one.
+static bool scan_stray_brace(Scanner *s, TSLexer *lexer) {
+  if (lexer->lookahead == '{') {
+    if (s->stray_braces < UINT8_MAX) s->stray_braces++;
+  } else if (lexer->lookahead == '}' && s->stray_braces > 0) {
+    s->stray_braces--;
+  } else {
+    return false;
+  }
+  advance(lexer);
+  lexer->mark_end(lexer);
+  lexer->result_symbol = ERROR_SENTINEL;
   return true;
 }
 
 // A word no row holds, as the one token no state takes: as the grammar's own token, a state
 // before the table could take it, and a version would leave the table through it. It ends before
 // a `-`, so a row can go on at its arrow. `begun` says the word starts behind the lookahead.
-static bool scan_stray_word(TSLexer *lexer, bool begun) {
-  while (!at_line_break(lexer) && lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
-         lexer->lookahead != ';' && lexer->lookahead != '}' && lexer->lookahead != '#' &&
-         lexer->lookahead != '-') {
+static bool scan_stray_word(Scanner *s, TSLexer *lexer, bool begun) {
+  if (!begun && scan_stray_brace(s, lexer)) return true;
+  while (!at_line_break(lexer)) {
+    int32_t c = lexer->lookahead;
+    if (c == ' ' || c == '\t' || c == ';' || c == '{' || c == '}' || c == '#' || c == '-') break;
     advance(lexer);
     begun = true;
+    if (c != '"') continue;
+    // A string holds any of those, up to its closing quote or the line's end.
+    while (!at_line_break(lexer) && lexer->lookahead != '"') advance(lexer);
+    if (!at_line_break(lexer)) advance(lexer);
   }
-  if (begun) lexer->result_symbol = ERROR_SENTINEL;
-  return begun;
+  if (!begun) return false;
+  lexer->mark_end(lexer);
+  lexer->result_symbol = ERROR_SENTINEL;
+  return true;
+}
+
+// Consumes the run of `0`, `1` and `-` at the lookahead, marks its end and returns its length. An
+// arrow's `-` is not of the run: it is left behind the lookahead, and `*arrow` says so.
+static uint32_t scan_bits(TSLexer *lexer, bool *arrow) {
+  uint32_t bits = 0;
+  *arrow = false;
+  for (;;) {
+    if (lexer->lookahead == '-') {
+      advance(lexer);
+      if (lexer->lookahead == '>') {
+        *arrow = true;
+        return bits;
+      }
+    } else if (lexer->lookahead == '0' || lexer->lookahead == '1') {
+      advance(lexer);
+    } else {
+      return bits;
+    }
+    bits++;
+    lexer->mark_end(lexer);
+  }
+}
+
+// Whether the one bit before the lookahead is a row's output: its row ends here, or the next
+// row's inputs start. Before an arrow or a stray word it is a row's inputs. A `-` is read past
+// to tell an arrow, so the bit's end is marked before this is asked.
+static bool at_output_end(const Scanner *s, TSLexer *lexer) {
+  switch (lexer->lookahead) {
+    case ';': case '#': case '0': case '1': return true;
+    case '}': return s->stray_braces == 0;
+    case '-': advance(lexer); return lexer->lookahead != '>';
+    default: return at_line_break(lexer);
+  }
+}
+
+// A table's token for error recovery, which offers every token at once and so does not say where
+// in a row the scan stands. Bits are a row's inputs, or its output when `at_output_end`. An
+// arrow, an output's `-`, a `;` and the table's `}` are the grammar's own, and the rest is stray.
+static bool scan_table_recovery(Scanner *s, TSLexer *lexer) {
+  bool dont_care = lexer->lookahead == '-';
+  bool arrow;
+  uint32_t bits = scan_bits(lexer, &arrow);
+  if (bits == 0) return !arrow && scan_stray_word(s, lexer, false);
+  if (bits == 1 && !arrow) {
+    // Core's `scan_number` reads `12` as one integer.
+    if (at_digit(lexer)) return scan_stray_word(s, lexer, true);
+    while (lexer->lookahead == ' ') advance(lexer);
+    if (at_output_end(s, lexer)) {
+      if (dont_care) return false;
+      lexer->result_symbol = BIT;
+      return true;
+    }
+  }
+  lexer->result_symbol = BIT_PATTERN;
+  return true;
 }
 
 static bool scan_token(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
-  // Error recovery offers every external token at once, `_error_sentinel` among them. Only a
-  // body line's break is answered, so the line's error ends there; at the top level the break
-  // would fold every declaration above into the error.
+  // Error recovery offers every external token at once, `_error_sentinel` among them. A table's
+  // tokens and a body line's break are answered, so the line's error ends there; at the top level
+  // the break would fold every declaration above into the error.
   if (valid_symbols[ERROR_SENTINEL]) {
     if (s->indent_stack.size <= 1) return false;
     while (lexer->lookahead == ' ') skip(lexer);
-    if (s->in_table && at_line_break(lexer)) return scan_table_break(s, lexer);
+    if (s->in_table) {
+      return at_line_break(lexer) ? scan_table_break(s, lexer) : scan_table_recovery(s, lexer);
+    }
     if (lexer->lookahead != '\n' && lexer->lookahead != '\r') return false;
     return emit_newline(s, lexer);
   }
@@ -318,6 +416,7 @@ static bool scan_token(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   if (valid_symbols[TABLE_START] || valid_symbols[TABLE_END]) {
     s->in_table = valid_symbols[TABLE_START];
     s->row_breaks = 0;
+    s->stray_braces = 0;
     lexer->result_symbol = s->in_table ? TABLE_START : TABLE_END;
     return true;
   }
@@ -339,51 +438,33 @@ static bool scan_token(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // are skipped and tabs are not, as core refuses a tab.
   if (valid_symbols[BIT_PATTERN]) {
     while (lexer->lookahead == ' ') skip(lexer);
-    bool scanned = false;
-    for (;;) {
-      if (lexer->lookahead == '0' || lexer->lookahead == '1') {
-        advance(lexer);
-        scanned = true;
-        lexer->mark_end(lexer);
-        continue;
-      }
-      if (lexer->lookahead == '-') {
-        advance(lexer);
-        if (lexer->lookahead == '>') break;
-        scanned = true;
-        lexer->mark_end(lexer);
-        continue;
-      }
-      break;
-    }
-    if (scanned) {
+    bool arrow;
+    if (scan_bits(lexer, &arrow) > 0) {
       lexer->result_symbol = BIT_PATTERN;
       return true;
     }
     // An arrow with no inputs before it has its `-` behind the lookahead.
-    return scan_stray_word(lexer, lexer->lookahead == '>');
+    return scan_stray_word(s, lexer, arrow);
   }
 
   // A truth row's output: one `0` or `1` with no digit of any kind behind it, since core's
-  // `scan_number` reads `12` as one integer. A `-` alone is the grammar's own token.
+  // `scan_number` reads `12` as one integer. A `-` is the grammar's own token, an arrow's too.
   if (valid_symbols[BIT]) {
     while (lexer->lookahead == ' ') skip(lexer);
     if (lexer->lookahead == '0' || lexer->lookahead == '1') {
       advance(lexer);
-      if (lexer->lookahead >= '0' && lexer->lookahead <= '9') return scan_stray_word(lexer, true);
+      if (at_digit(lexer)) return scan_stray_word(s, lexer, true);
       lexer->result_symbol = BIT;
       return true;
     }
-    if (lexer->lookahead != '-') return scan_stray_word(lexer, false);
-    advance(lexer);
-    return lexer->lookahead == '>' && scan_stray_word(lexer, true);
+    return lexer->lookahead != '-' && scan_stray_word(s, lexer, false);
   }
 
   // Behind a row's inputs, where the arrow is the grammar's own token.
   if (valid_symbols[TABLE_CUT]) {
-    if (lexer->lookahead != '-') return scan_stray_word(lexer, false);
+    if (lexer->lookahead != '-') return scan_stray_word(s, lexer, false);
     advance(lexer);
-    return lexer->lookahead != '>' && scan_stray_word(lexer, true);
+    return lexer->lookahead != '>' && scan_stray_word(s, lexer, true);
   }
 
   // The blank and comment lines a file opens with, which no line break precedes. An indented first
