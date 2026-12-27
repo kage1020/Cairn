@@ -13,7 +13,8 @@
 #
 # The circuit lies in the four layers under the floor: placed four blocks
 # down, as `/place template minecraft:vault ~ ~-4 ~` does, the floor is one
-# step above the ground.
+# step above the ground. No member reaches the four corners of the ring the
+# step runs in, so each is left a pit three blocks deep, to fill by hand.
 
 theme strongroom:
   slot floor -> @polished_andesite
@@ -44,7 +45,7 @@ struct vault size=21x13
   stair id=cornice_left  kind=stairs mat_slot=cornice side=left  y=4 half=top facing=in
   stair id=cornice_right kind=stairs mat_slot=cornice side=right y=4 half=top facing=in
 
-  # A step of stone all round, which roofs the trench the circuit leaves there.
+  # A step of stone along each wall, which roofs the trench the circuit leaves there.
   stair id=step_front kind=stairs mat_slot=step side=front y=0 half=bottom facing=in
   stair id=step_back  kind=stairs mat_slot=step side=back  y=0 half=bottom facing=in
   stair id=step_left  kind=stairs mat_slot=step side=left  y=0 half=bottom facing=in
