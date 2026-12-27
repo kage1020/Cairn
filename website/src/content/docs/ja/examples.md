@@ -1,11 +1,24 @@
 ---
 title: "サンプル"
-description: 実際の .crn ファイル集。言語の書き方だけに集中できるよう、どれも小さくまとめています。
+description: 実際の .crn ファイル集。家具まで置いた建築から、言語の一部分だけを見せる小さなファイルまで。
 ---
 
-どのファイルも [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples) にあり、あえて最小限の内容にしています。最初のグループの 4 つは、[チュートリアル](/ja/tutorial/)で順番に解説しています。
+どのファイルも [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples) にあります。最初のグループは、家具まで置いた、中を歩ける建築です。残りは言語の一部分だけを見せるよう、あえて最小限の内容にしています。[まずはここから](#まずはここから)の 4 つは、[チュートリアル](/ja/tutorial/)で順番に解説しています。
 
 > どのファイルも、現在のコンパイラでコンパイルできます。`logic` を持つファイルは、床下に回路が組み上がります。
+
+## 建築
+
+| ファイル | 内容 |
+|---|---|
+| [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | 石の土台に載った木組みの家と寄棟屋根。テーマのセレクタ行で角の柱と開口の枠を作り、`stair` の帯で土台の周りに段を巡らせ、家具ライブラリの暖炉を置く。煙突は本体に置いた `def` なので屋根のあとに積まれ、屋根を貫く。 |
+| [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | `level` で重ねた 3 層。石の 2 層と木の見張り台のそれぞれに `fill` で床を張り、ガラスを入れない細い窓と開口を開け、`raw_repeat` で角にはしごを通す。 |
+| [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | 両端にドアがあり、それぞれの内側の小卓の下にレバーのある広間。`xor` で 2 つのレバーを切り替えスイッチにするので、どちらを倒しても床のランプが切り替わる。`column` の柱と、ファイル内の `def` を長椅子と卓として置く `place`。 |
+| [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | 屋根のない、壁で囲んだ庭。`arch` の門、`def` の水盤、`fill` の木と生け垣。ランプは空の明るさで点く。`not` で日照センサーの信号を夜の信号に変え、`or` で門の脇の腰掛けの下のレバーから昼間も点けられるようにする。 |
+| [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | 3 つのレバーが決まった 1 通りの並びになったときだけ鉄のドアが開く金庫室。並びは `and` と `not` で書く。宝石の前の感圧板を踏むと警報のランプが点き、`latch` で保持されるので、正しい並びにするまで消えない。 |
+| [`farmstead.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmstead.crn) | `site`。1 つの `def` を 2 つのテーマで建てた家、納屋、井戸を位置関係で並べ、`connect` の通路で結ぶ。 |
+
+回路のある建築は床下の層に回路を持つので、構造ファイルは床よりその層の数だけ下から始まります。何ブロック下に置けばよいかは、各ファイルの冒頭のコメントに書いてあります。`farmstead.crn` は `site` なので、建物と通路ごとに構造ファイルが書き出され、それぞれの原点はロックファイルに並びます。
 
 ## まずはここから
 

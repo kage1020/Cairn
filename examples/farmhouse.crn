@@ -1,0 +1,57 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A timber-framed farmhouse on a stone footing: the place to start.
+# Demonstrates: struct, theme slots, selector rows laying corner posts and
+# frames round openings, eave bands of stairs as a step round the footing,
+# the furniture library, and a def of the file placed in the body.
+
+# A def placed in a body is laid once the roof is, so this stack comes
+# through the roof where a fill of the struct would be cut by it.
+def chimney size=1x1:
+  fill mat_slot=stack from=0,0,0 to=0,5,0
+
+theme timber:
+  slot floor  -> @spruce_planks
+  slot base   -> @cobblestone
+  slot wall   -> @calcite
+  slot roof   -> @dark_oak_stairs
+  slot glass  -> @glass_pane
+  slot step   -> @cobblestone_stairs
+  slot door   -> @spruce_door
+  slot stack  -> @bricks
+  slot cot    -> @bed.red
+  # Dark posts at the corners, and a timber ring round the door and the side windows.
+  walls[class=frame]   -> trim=@dark_oak_log
+  door[id=entry]       -> frame=@stripped_spruce_log
+  window[class=framed] -> frame=@stripped_spruce_log
+
+struct farmhouse size=11x7
+  floor  mat_slot=floor
+  # One course of stone, then the framed wall above it.
+  walls  id=footing mat_slot=base height=1
+  level  id=ground y=1
+    walls  class=frame mat_slot=wall height=3
+  roof   kind=hip mat_slot=roof overhang=1
+  door   id=entry side=front at=center mat_slot=door
+  window side=front offset=1 y=2 size=2x2 sym=true mat_slot=glass
+  window class=framed side=left  offset=3 y=2 size=1x2 mat_slot=glass
+  window class=framed side=right offset=3 y=2 size=1x2 mat_slot=glass
+
+  # A step of stone all round, under the eaves.
+  stair id=step_front kind=stairs mat_slot=step side=front y=0 half=bottom facing=in
+  stair id=step_back  kind=stairs mat_slot=step side=back  y=0 half=bottom facing=in
+  stair id=step_left  kind=stairs mat_slot=step side=left  y=0 half=bottom facing=in
+  stair id=step_right kind=stairs mat_slot=step side=right y=0 half=bottom facing=in
+
+  # The hearth in the middle of the back wall, and its chimney through the roof.
+  place use=fireplace at=inside.back offset=4 y=1
+  place use=chimney   at=5,4,1
+  place use=bookcase       at=inside.back offset=7 y=1
+  place use=crafting_table at=inside.back offset=2 y=1
+  place use=furnace        at=inside.back offset=3 y=1
+  bed   id=cot   at=inside.right offset=1 y=1 mat_slot=cot
+  chest id=trunk at=inside.right offset=3 y=1
+  place use=table at=2,1,4
+  place use=chair at=1,1,4 facing=east
+  place use=chair at=3,1,4 facing=west

@@ -1,0 +1,498 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: border
+    slots:
+      floor:
+        kind: Token
+        value: stone_bricks
+      stone:
+        kind: Token
+        value: stone_bricks
+      timber:
+        kind: Token
+        value: spruce_planks
+      deck:
+        kind: Token
+        value: spruce_planks
+      roof:
+        kind: Token
+        value: deepslate_tile_stairs
+      door:
+        kind: Token
+        value: spruce_door
+      step:
+        kind: Token
+        value: stone_brick_stairs
+    selectors:
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: keep
+        bindings:
+          trim:
+            kind: Token
+            value: polished_andesite
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: lookout
+        bindings:
+          trim:
+            kind: Token
+            value: spruce_log
+      - keyword: door
+        attrs:
+          id:
+            kind: Ident
+            value: gate
+        bindings:
+          frame:
+            kind: Token
+            value: chiseled_stone_bricks
+defs: []
+sites: []
+structs:
+  - name: watchtower
+    size:
+      w: 9
+      h: 9
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: floor
+        arguments: {}
+        intent_state: {}
+      - class: keep
+        address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: stone
+        arguments:
+          height:
+            kind: Int
+            value: 8
+        intent_state: {}
+      - address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: hip
+          overhang:
+            kind: Int
+            value: 1
+        intent_state: {}
+      - id: gate
+        address: "door@front[0]"
+        role:
+          kind: Door
+        mat_slot: door
+        arguments:
+          side:
+            kind: Ident
+            value: front
+          at:
+            kind: Ident
+            value: center
+        intent_state: {}
+      - class: slit
+        address: "window@left[0]"
+        role:
+          kind: Window
+        arguments:
+          side:
+            kind: Ident
+            value: left
+          offset:
+            kind: Int
+            value: 4
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 2
+        intent_state: {}
+      - class: slit
+        address: "window@right[0]"
+        role:
+          kind: Window
+        arguments:
+          side:
+            kind: Ident
+            value: right
+          offset:
+            kind: Int
+            value: 4
+          y:
+            kind: Int
+            value: 2
+          size:
+            kind: Size
+            value:
+              w: 1
+              h: 2
+        intent_state: {}
+      - id: guardroom
+        address: "level[0]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 4
+        intent_state: {}
+        children:
+          members:
+            - id: boards
+              address: "level[0].fill[0]"
+              role:
+                kind: Fill
+              mat_slot: deck
+              arguments:
+                from:
+                  kind: Coord
+                  value:
+                    x: 2
+                    y: 0
+                    z: 1
+                to:
+                  kind: Coord
+                  value:
+                    x: 7
+                    y: 0
+                    z: 7
+              intent_state: {}
+            - id: landing
+              address: "level[0].fill[1]"
+              role:
+                kind: Fill
+              mat_slot: deck
+              arguments:
+                from:
+                  kind: Coord
+                  value:
+                    x: 1
+                    y: 0
+                    z: 2
+                to:
+                  kind: Coord
+                  value:
+                    x: 1
+                    y: 0
+                    z: 7
+              intent_state: {}
+            - class: slit
+              address: "level[0].window@front[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: front
+                offset:
+                  kind: Int
+                  value: 4
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 1
+                    h: 2
+              intent_state: {}
+            - class: slit
+              address: "level[0].window@back[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: back
+                offset:
+                  kind: Int
+                  value: 4
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 1
+                    h: 2
+              intent_state: {}
+      - id: lookout
+        address: "level[1]"
+        role:
+          kind: Level
+        arguments:
+          y:
+            kind: Int
+            value: 8
+        intent_state: {}
+        children:
+          members:
+            - id: boards
+              address: "level[1].fill[0]"
+              role:
+                kind: Fill
+              mat_slot: deck
+              arguments:
+                from:
+                  kind: Coord
+                  value:
+                    x: 2
+                    y: 0
+                    z: 1
+                to:
+                  kind: Coord
+                  value:
+                    x: 7
+                    y: 0
+                    z: 7
+              intent_state: {}
+            - id: landing
+              address: "level[1].fill[1]"
+              role:
+                kind: Fill
+              mat_slot: deck
+              arguments:
+                from:
+                  kind: Coord
+                  value:
+                    x: 1
+                    y: 0
+                    z: 2
+                to:
+                  kind: Coord
+                  value:
+                    x: 1
+                    y: 0
+                    z: 7
+              intent_state: {}
+            - class: lookout
+              address: "level[1].walls[0]"
+              role:
+                kind: Walls
+              mat_slot: timber
+              arguments:
+                height:
+                  kind: Int
+                  value: 3
+              intent_state: {}
+            - class: view
+              address: "level[1].window@front[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: front
+                offset:
+                  kind: Int
+                  value: 2
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 5
+                    h: 1
+              intent_state: {}
+            - class: view
+              address: "level[1].window@back[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: back
+                offset:
+                  kind: Int
+                  value: 2
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 5
+                    h: 1
+              intent_state: {}
+            - class: view
+              address: "level[1].window@left[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: left
+                offset:
+                  kind: Int
+                  value: 2
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 5
+                    h: 1
+              intent_state: {}
+            - class: view
+              address: "level[1].window@right[0]"
+              role:
+                kind: Window
+              arguments:
+                side:
+                  kind: Ident
+                  value: right
+                offset:
+                  kind: Int
+                  value: 2
+                y:
+                  kind: Int
+                  value: 2
+                size:
+                  kind: Size
+                  value:
+                    w: 5
+                    h: 1
+              intent_state: {}
+      - id: step_front
+        address: "stair@front[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: front
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_back
+        address: "stair@back[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: back
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_left
+        address: "stair@left[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: left
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_right
+        address: "stair@right[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: right
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - address: "raw_repeat[0]"
+        role:
+          kind: RawRepeat
+        arguments:
+          count:
+            kind: Int
+            value: 9
+          step:
+            kind: Coord
+            value:
+              x: 0
+              y: 1
+              z: 0
+        intent_state: {}
+        children:
+          members:
+            - address: "raw_repeat[0].raw_block[0]"
+              role:
+                kind: RawBlock
+              arguments:
+                mat:
+                  kind: BlockId
+                  value: "minecraft:ladder[facing=south]"
+                at:
+                  kind: Coord
+                  value:
+                    x: 1
+                    y: 1
+                    z: 1
+              intent_state: {}

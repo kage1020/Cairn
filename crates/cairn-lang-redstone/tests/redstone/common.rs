@@ -26,10 +26,13 @@ pub fn load_example(name: &str) -> String {
 }
 
 /// The examples whose circuits build, each with its struct.
-pub const EXAMPLES: [(&str, &str); 3] = [
+pub const EXAMPLES: [(&str, &str); 6] = [
     ("redstone-door.crn", "gatehouse"),
     ("control-room.crn", "control_room"),
     ("crossbar.crn", "crossbar"),
+    ("longhouse.crn", "longhouse"),
+    ("garden.crn", "garden"),
+    ("vault.crn", "vault"),
 ];
 
 pub fn synth_source(source: &str) -> SynthOutput {

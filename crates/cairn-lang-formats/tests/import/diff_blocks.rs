@@ -337,6 +337,7 @@ fn the_one_bedrock_file_an_example_writes_agrees_with_the_example_at_every_cell(
         several_files,
         [
             "at-side-walkway.crn",
+            "farmstead.crn",
             "l-walkway.crn",
             "village.crn",
             "window-walkway.crn"
