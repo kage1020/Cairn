@@ -251,6 +251,8 @@ fn an_authored_id_the_target_lacks_is_refused_with_its_registry_named() {
             origin: IdOrigin::Authored,
             suggestion: Some("minecraft:oak_planks".into()),
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: false,
@@ -407,6 +409,8 @@ fn an_id_a_later_version_declares_is_answered_with_that_version_rather_than_a_sp
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: false,
@@ -433,6 +437,8 @@ fn an_id_the_state_map_pairs_with_a_block_is_answered_with_that_block_rather_tha
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: vec![slab],
             shared: None,
             token_writes: false,
@@ -473,6 +479,8 @@ fn an_id_the_state_map_writes_alongside_other_blocks_gets_no_nearest_spelling() 
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: Some(shared),
             token_writes: false,
@@ -490,13 +498,15 @@ fn a_raw_id_whose_token_the_state_map_writes_apart_says_the_token_writes_it_and_
         .apart("minecraft:mossy_stone_bricks");
     let raw = block_id_state("minecraft:mossy_stone_bricks");
     assert_eq!(
-        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        validated_id(raw, Some(&registry), &IdOrigin::Authored, IdReading::Entry),
         Err(Box::new(UnknownId {
             id: "minecraft:mossy_stone_bricks".into(),
             registry: "test 1.0".into(),
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: true,
@@ -514,13 +524,15 @@ fn a_raw_id_whose_token_the_target_spells_otherwise_is_not_written_by_the_token(
         .respelled("minecraft:chain", "minecraft:iron_chain");
     let raw = block_id_state("minecraft:chain");
     assert_eq!(
-        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        validated_id(raw, Some(&registry), &IdOrigin::Authored, IdReading::Entry),
         Err(Box::new(UnknownId {
             id: "minecraft:chain".into(),
             registry: "test 1.0".into(),
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: vec!["minecraft:iron_chain".into()],
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: false,
@@ -539,13 +551,15 @@ fn a_raw_id_the_state_map_pairs_with_a_block_is_not_written_by_its_token() {
         .apart("minecraft:oak_slab");
     let raw = block_id_state("minecraft:oak_slab");
     assert_eq!(
-        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        validated_id(raw, Some(&registry), &IdOrigin::Authored, IdReading::Entry),
         Err(Box::new(UnknownId {
             id: "minecraft:oak_slab".into(),
             registry: "test 1.0".into(),
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: vec![slab],
             shared: None,
             token_writes: false,
@@ -563,13 +577,15 @@ fn a_raw_id_only_the_other_edition_has_is_not_written_by_its_token() {
         .absent("minecraft:copper_golem_statue");
     let raw = block_id_state("minecraft:copper_golem_statue");
     assert_eq!(
-        validated_id(raw, Some(&registry), &IdOrigin::Authored),
+        validated_id(raw, Some(&registry), &IdOrigin::Authored, IdReading::Entry),
         Err(Box::new(UnknownId {
             id: "minecraft:copper_golem_statue".into(),
             registry: "test 1.0".into(),
             origin: IdOrigin::Authored,
             suggestion: None,
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: false,
@@ -611,6 +627,8 @@ fn a_catalog_mapping_onto_a_missing_id_names_the_token_that_reached_it() {
             },
             suggestion: Some("minecraft:stonebrick".into()),
             aliases: Vec::new(),
+            retired: false,
+            refused: Vec::new(),
             mapped: Vec::new(),
             shared: None,
             token_writes: false,
@@ -674,6 +692,8 @@ impl Respeller {
         Self {
             ids: vec![
                 "minecraft:iron_chain".to_owned(),
+                "minecraft:snow".to_owned(),
+                "minecraft:snow_layer".to_owned(),
                 "minecraft:water_cauldron".to_owned(),
             ],
         }
@@ -700,10 +720,9 @@ impl TargetRegistry for Respeller {
     }
 
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
-        // Answers for the declared `iron_chain` too, which the lowering must not ask.
         let id = match state.id.as_str() {
             "minecraft:chain" => "minecraft:iron_chain",
-            "minecraft:iron_chain" => "minecraft:chain",
+            "minecraft:snow" => "minecraft:snow_layer",
             _ => return None,
         };
         Some(BlockState {
@@ -723,6 +742,12 @@ fn a_canonical_token_the_target_respells_resolves_to_its_spelling() {
         iron_chain,
         BlockState::bare("minecraft:iron_chain"),
         "a declared id is written as itself"
+    );
+    let snow = resolve_block_state(&token("snow[layers=3]"), Some(&registry)).unwrap();
+    assert_eq!(
+        (snow.id.as_str(), snow.properties_text().as_str()),
+        ("minecraft:snow_layer", "layers=3"),
+        "an id the target declares for another block is not"
     );
 }
 

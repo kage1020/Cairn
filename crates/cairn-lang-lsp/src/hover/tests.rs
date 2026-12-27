@@ -225,11 +225,11 @@ fn a_material_token_shows_the_block_each_edition_names_and_what_binds_it() {
         Some((
             "`@floor.stone.smooth`, bound to slot `floor` by theme `stone`\n\n\
              - java: `minecraft:stone_bricks`\n\
-             - bedrock: `minecraft:stone_bricks`, declared by 1.21.40, 1.21.60, 1.26.60"
+             - bedrock: `minecraft:stone_bricks`, written `minecraft:stonebrick` at 1.21.0"
                 .to_owned(),
             range(1, 16, 35),
         )),
-        "an abstract token, with the versions that declare its block",
+        "an abstract token, with the version that writes its block under another id",
     );
     assert_eq!(
         shown(KEEP, "@cherry").map(|(text, _)| text),
@@ -239,17 +239,17 @@ fn a_material_token_shows_the_block_each_edition_names_and_what_binds_it() {
              - bedrock: `minecraft:cherry_planks`"
                 .to_owned()
         ),
-        "a canonical token every version declares",
+        "a canonical token every version writes under its own id",
     );
     assert_eq!(
         shown(KEEP, "@stonebrick").map(|(text, _)| text),
         Some(
             "`@stonebrick`, bound to slot `trim` by theme `stone`\n\n\
-             - java: `minecraft:stonebrick`, which no java version declares\n\
-             - bedrock: `minecraft:stonebrick`, declared by 1.21.0"
+             - java: `minecraft:stonebrick`, which no java version builds\n\
+             - bedrock: `minecraft:stonebrick`, built only at 1.21.0"
                 .to_owned()
         ),
-        "a canonical token only some versions declare",
+        "a canonical token only some versions build",
     );
     assert_eq!(
         shown(VILLAGE, "@gravel"),
@@ -369,6 +369,42 @@ fn a_member_has_no_cell_on_an_edition_its_guard_leaves_out() {
             quoted("raw_block"),
         )),
     );
+}
+
+#[test]
+fn an_entity_has_no_cell_in_a_struct_or_in_any_place_of_its_def() {
+    let source = "\
+theme oak:
+  slot wall -> @oak_planks
+
+struct room size=5x5
+  walls mat_slot=wall height=3
+  painting id=q at=inside.back offset=2 y=1 variant=kebab
+  item_frame at=inside.front offset=2 y=1
+
+def cell size=5x5:
+  walls mat_slot=wall height=3
+  villager id=v at=2,1,2
+
+site yard:
+  place id=a use=cell theme=oak at=origin
+  place id=b use=cell theme=oak east_of=a gap=2
+";
+    for (keyword, id) in [
+        ("painting", "`id=q`\n\n"),
+        ("item_frame", ""),
+        ("villager", "`id=v`\n\n"),
+    ] {
+        assert_eq!(
+            shown(source, keyword).map(|(text, _)| text),
+            Some(format!(
+                "{}\n\n---\n\n{id}**`intent_state`**: nothing written\n\n\
+                 **`resolved_state`** on java, with no version pinned: no cell\n\n\
+                 **`resolved_state`** on bedrock, with no version pinned: no cell",
+                quoted(keyword),
+            )),
+        );
+    }
 }
 
 const LANE: &str = "\
@@ -699,6 +735,34 @@ fn a_document_with_errors_shows_what_makes_cairn_lower_refuse_it_in_place_of_a_r
 }
 
 #[test]
+fn a_document_synthesis_refuses_names_its_errors_only_when_the_passes_before_it_find_none() {
+    let shown_with = |walls: &str, needle: &str| {
+        let source = format!(
+            "theme t:\n  slot a -> @oak_planks\nstruct s size=7x7\n  \
+             walls mat_slot={walls} height=3\n  \
+             door side=front at=center opened_by=sig.open\n  \
+             logic sig.open = sig.missing and sig.other\n"
+        );
+        shown(&source, needle).map(|(text, _)| text)
+    };
+    let walls = |reason: &str| {
+        Some(format!(
+            "{}\n\n---\n\n**`intent_state`**: nothing written\n\n{}",
+            quoted("walls"),
+            refused(reason),
+        ))
+    };
+    assert_eq!(
+        shown_with("a", "walls"),
+        walls("for `E_LOGIC_UNBOUND_SIGNAL` on line 6, and 1 more error"),
+    );
+    assert_eq!(
+        shown_with("nope", "walls"),
+        walls("for `E_UNRESOLVED_SLOT` on this line"),
+    );
+}
+
+#[test]
 fn a_line_an_edition_guard_refuses_shows_its_entry_and_the_refusal() {
     let source = "struct s size=3x3\n  @edition java\n    walls height=3\n";
     assert_eq!(
@@ -744,6 +808,75 @@ fn a_cursor_inside_a_word_shows_what_its_first_byte_does() {
 }
 
 #[test]
+fn an_edit_line_shows_the_entries_of_its_keywords_and_of_the_keys_it_sets() {
+    let source = "\
+struct s size=7x7
+  walls mat_slot=a height=3
+edit door[id=entry] set hinge=right mat_slot=b
+edit level[0].window@front[0] set shape=arch
+";
+    let nested = |name: &str, keyword: &str| {
+        let own = own_text(entry(name, Some(keyword)).expect("the keyword's own key"));
+        format!("{own}\n\n{}", quoted(keyword))
+    };
+    for (needle, text, at) in [
+        ("edit door", quoted("edit"), range(2, 0, 4)),
+        ("door[", quoted("door"), range(2, 5, 9)),
+        ("set hinge", nested("set", "edit"), range(2, 20, 23)),
+        ("hinge=", nested("hinge=", "door"), range(2, 24, 29)),
+        ("mat_slot=b", quoted("mat_slot="), range(2, 36, 44)),
+        ("level[0]", quoted("level"), range(3, 5, 10)),
+        ("window@", quoted("window"), range(3, 14, 20)),
+        ("shape=", nested("shape=", "window"), range(3, 34, 39)),
+    ] {
+        assert_eq!(shown(source, needle), Some((text, at)), "{needle}");
+    }
+    for (needle, past) in [
+        ("[id=entry]", 1),
+        ("right", 0),
+        ("@front", 1),
+        (" set hinge", 0),
+    ] {
+        assert_eq!(shown_inside(source, needle, past), None, "{needle}");
+    }
+}
+
+#[test]
+fn a_slot_row_s_member_form_shows_its_entry_and_those_of_the_keys_it_takes() {
+    let source = "\
+theme t:
+  slot a -> sign glowing=true text=lost
+  slot b -> text_display billboard=center scale=1.5
+  slot c -> level
+";
+    let nested = |key: &str, keyword: &str| {
+        let own = own_text(entry(key, Some(keyword)).expect("the keyword's own key"));
+        format!("{own}\n\n{}", quoted(keyword))
+    };
+    for (needle, text, at) in [
+        ("sign", quoted("sign"), range(1, 12, 16)),
+        ("glowing=", nested("glowing=", "sign"), range(1, 17, 24)),
+        ("text_display", quoted("text_display"), range(2, 12, 24)),
+        (
+            "billboard=",
+            nested("billboard=", "text_display"),
+            range(2, 25, 34),
+        ),
+        ("scale=", nested("scale=", "text_display"), range(2, 42, 47)),
+    ] {
+        assert_eq!(shown(source, needle), Some((text, at)), "{needle}");
+    }
+    for (needle, what) in [
+        ("text=", "a key the form does not take"),
+        ("true", "a key's value"),
+        ("level", "a member keyword that is no member form"),
+        ("a ->", "a slot's name"),
+    ] {
+        assert_eq!(shown(source, needle), None, "{what}");
+    }
+}
+
+#[test]
 fn nothing_is_shown_where_no_entry_or_value_describes_what_is_there() {
     let unknown = "struct s size=3x3\n  tower x=1\n";
     let broken = "struct s size=\n  walls height=3\n";
@@ -779,7 +912,8 @@ fn counted(name: &str, within: Option<&str>) -> usize {
 #[test]
 fn every_keyword_and_key_has_one_entry_and_no_entry_names_anything_else() {
     let page = cairn_lang_docs::page(REFERENCE).expect("the reference's page");
-    let mut expected = BTreeSet::new();
+    let mut expected = BTreeSet::from(["`edit`".to_owned()]);
+    assert_eq!(counted("set", Some("edit")), 1, "`edit`'s `set`");
     for kind in ItemKind::ALL {
         expected.insert(format!("`{}`", kind.keyword()));
     }
@@ -829,6 +963,67 @@ fn every_keyword_and_key_has_one_entry_and_no_entry_names_anything_else() {
 }
 
 #[test]
+fn a_canonical_token_shows_each_id_a_version_writes_it_under() {
+    for (token, java, bedrock) in [
+        (
+            "oak_sign",
+            "`minecraft:oak_sign`",
+            "`minecraft:oak_sign`, written `minecraft:standing_sign` at 1.21.0, 1.21.40, 1.21.60, \
+             1.26.60",
+        ),
+        (
+            "chain",
+            "`minecraft:chain`, written `minecraft:iron_chain` at 26.3",
+            "`minecraft:chain`, written `minecraft:iron_chain` at 1.26.60",
+        ),
+        (
+            "cauldron[fluid=water]",
+            "`minecraft:cauldron[fluid=water]`, written `minecraft:water_cauldron` at 1.20.4, \
+             1.21, 1.21.4, 26.3",
+            "`minecraft:cauldron[fluid=water]`",
+        ),
+        (
+            "cherry_wood",
+            "`minecraft:cherry_wood`",
+            "`minecraft:cherry_wood`, built only at 1.21.0, 1.21.60, 1.26.60",
+        ),
+        // 1.21.4 has the block with `active=`, and later versions with the other state.
+        (
+            "creaking_heart[active=true]",
+            "`minecraft:creaking_heart[active=true]`, built only at 1.21.4",
+            "`minecraft:creaking_heart[active=true]`, which no bedrock version builds",
+        ),
+    ] {
+        let source = format!("theme t:\n  slot a -> @{token}\n");
+        assert_eq!(
+            shown(&source, "@").map(|(text, _)| text),
+            Some(format!(
+                "`@{token}`, bound to slot `a` by theme `t`\n\n- java: {java}\n- bedrock: {bedrock}"
+            )),
+        );
+    }
+}
+
+#[test]
+fn a_block_some_versions_refuse_and_others_respell_names_both() {
+    let written = [
+        ("1.0", Some("minecraft:a".to_owned())),
+        ("2.0", Some("minecraft:b".to_owned())),
+        ("3.0", Some("minecraft:c".to_owned())),
+        ("4.0", Some("minecraft:b".to_owned())),
+        ("5.0", None),
+    ];
+    assert_eq!(
+        exceptions("minecraft:a", &written, Edition::Java),
+        [
+            "built only at 1.0, 2.0, 3.0, 4.0",
+            "written `minecraft:b` at 2.0, 4.0",
+            "written `minecraft:c` at 3.0",
+        ],
+    );
+}
+
+#[test]
 fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds() {
     let materials: cairn_lang_formats::registry::MaterialsCatalog = serde_json::from_str(
         r#"{ "schema_version": 1, "namespace": "minecraft", "entries": [
@@ -838,24 +1033,23 @@ fn an_abstract_token_with_overrides_names_each_version_and_the_block_it_builds()
         ] }"#,
     )
     .expect("the catalog parses");
-    let blocks: cairn_lang_formats::registry::BlocksCatalog = serde_json::from_str(
-        r#"{ "schema_version": 1, "namespace": "minecraft",
-             "base": { "mc_version": "1.20.4", "blocks": ["birch_planks"] },
-             "diffs": [
-                 { "mc_version": "1.21", "inherits": "1.20.4" },
-                 { "mc_version": "1.21.4", "inherits": "1.21", "added": ["pale_oak_planks"] }
-             ] }"#,
-    )
-    .expect("the block table parses");
     let materials = MaterialsIndex::from_catalog(materials).expect("the catalog loads");
-    let blocks = BlocksIndex::from_catalog(blocks, Edition::Java).expect("the block table folds");
+    let written = |id: &str| {
+        let own = Some(id.to_owned());
+        vec![
+            ("1.20.4", None),
+            ("1.21", None),
+            ("1.21.4", own),
+            ("26.3", None),
+        ]
+    };
     assert_eq!(
-        abstract_resolved(&materials, &blocks, "wood.pale", Edition::Java),
-        "`minecraft:pale_oak_planks`, declared by 1.21.4, `minecraft:birch_planks` at 1.20.4, \
+        abstract_resolved(&materials, written, "wood.pale", Edition::Java),
+        "`minecraft:pale_oak_planks`, built only at 1.21.4, `minecraft:birch_planks` at 1.20.4, \
          `minecraft:birch_planks` at 1.21",
     );
     assert_eq!(
-        abstract_resolved(&materials, &blocks, "wood.none", Edition::Java),
+        abstract_resolved(&materials, written, "wood.none", Edition::Java),
         "the materials catalog has no `@wood.none`",
     );
 }

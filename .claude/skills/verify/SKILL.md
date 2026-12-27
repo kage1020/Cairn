@@ -39,18 +39,21 @@ for `canary` in a hotfix. `check` reads every fragment in the tree, as the relea
 
 Add these when the change reaches them:
 
-- `crates/cairn-lang-tree-sitter/grammar.js` or its corpus: `pnpm install`, `pnpm run generate`
-  (the generated files must come out unchanged after you commit them) and `pnpm test`, in that
-  crate's directory.
+- Anything in `crates/cairn-lang-tree-sitter/`, or `examples/cottage.crn`: in that crate's
+  directory, `pnpm install --frozen-lockfile`, `pnpm run generate` (the generated files must come out
+  unchanged after you commit them), `pnpm test`, and
+  `CAIRN_REQUIRE_TREE_SITTER_CLI=1 cargo test -p cairn-lang-tree-sitter`. Without that variable a
+  missing `tree-sitter` CLI skips the comparison of `cottage.crn`'s highlighting with
+  `tests/data/cottage.ansi`. When the highlighting changes on purpose, regenerate that file with
+  `node_modules/.bin/tree-sitter highlight ../../examples/cottage.crn > tests/data/cottage.ansi`.
 - `website/`: `pnpm install`, `pnpm run build:wasm`, `pnpm run check`, `pnpm test`,
   `pnpm run build` and `pnpm --dir worker run deploy --dry-run` in `website/`, then
   `cargo xtask lint --site website/dist site-parity` from the root.
 - `cairn-lang-wasm`, or `cairn-lang-core`, `cairn-lang-nbt`, `cairn-lang-formats` or
   `cairn-lang-redstone`, which it is built from: CI's `WebAssembly` job. With the
-  `wasm32-unknown-unknown` target and `wasm-pack` installed, run
-  `sh website/scripts/build-wasm.sh`, which fails when the module outgrows its size budget,
-  `cargo clippy -p cairn-lang-wasm --target wasm32-unknown-unknown --all-targets -- -D warnings`
-  and `wasm-pack test --node crates/cairn-lang-wasm`.
+  `wasm32-unknown-unknown` target and `wasm-pack` installed, run `sh website/scripts/build-wasm.sh`,
+  `cargo clippy -p cairn-lang-wasm --target wasm32-unknown-unknown --all-targets -- -D warnings` and
+  `wasm-pack test --node crates/cairn-lang-wasm`.
 - `editors/vscode/`: `pnpm install`, `pnpm run package` and `pnpm test` in `editors/vscode/`.
   `pnpm test` opens VS Code and skips on Windows. CI runs it on Linux only, as
   `xvfb-run -a pnpm test`, which is also how to run it without a display.
@@ -62,9 +65,9 @@ Add these when the change reaches them:
   `python3 .github/scripts/minecraft_load.py --cairn ./target/debug/cairn`.
 - `crates/cairn-lang-formats/registry-data/` or `.github/scripts/extract_registry.py`: the same
   workflow's `Registry tables match the game` check reruns the extraction. Run
-  `python3 .github/scripts/extract_registry.py java --check --java <JDK 25>`, a JDK since it runs
-  the conductor probe from its source, and
-  `python3 .github/scripts/extract_registry.py bedrock --check --java <Java 25>`.
+  `python3 .github/scripts/extract_registry.py java --check --java <JDK 25>` and
+  `python3 .github/scripts/extract_registry.py bedrock --check --java <JDK 25>`, a JDK since they
+  run `BlockStateProbe.java` from its source.
 - A new dependency or a recently stabilised API: CI's `MSRV` job runs
   `cargo +<floor> check --workspace --locked --all-features`, where the floor is the `rust-version`
   in `Cargo.toml` with `.0` appended (`1.95` → `1.95.0`), since rustup reads `1.95` as the newest

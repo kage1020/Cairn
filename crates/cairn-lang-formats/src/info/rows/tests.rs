@@ -20,6 +20,7 @@ fn the_notes_answer_the_figure_they_sit_under() {
     let entries = vec![
         UnsupportedEntry {
             id: "minecraft:oak_sign".to_owned(),
+            states: String::new(),
             reason: UnsupportedReason::AbsentFromEdition {
                 suggestion: Some("minecraft:oak_log".to_owned()),
                 aliases: Vec::new(),
@@ -29,8 +30,8 @@ fn the_notes_answer_the_figure_they_sit_under() {
         },
         UnsupportedEntry {
             id: "minecraft:frame".to_owned(),
+            states: "facing=north".to_owned(),
             reason: UnsupportedReason::StatesUnmapped {
-                states: "facing=north".to_owned(),
                 detail: "no Java block maps onto `minecraft:frame` there".to_owned(),
             },
         },
@@ -44,7 +45,7 @@ fn the_notes_answer_the_figure_they_sit_under() {
                 unsupported_reason(&entries[0].reason)
             ),
             format!(
-                "  note: `minecraft:frame` — {}",
+                "  note: `minecraft:frame[facing=north]` — {}",
                 unsupported_reason(&entries[1].reason)
             ),
         ],
@@ -214,12 +215,11 @@ fn every_unsupported_reason_renders_the_repair_it_names() {
          `minecraft:standing_sign[rotation=4]`, per the Bedrock state map",
     );
     let unmapped = unsupported_reason(&UnsupportedReason::StatesUnmapped {
-        states: "facing=north".to_owned(),
         detail: "no Java block maps onto `minecraft:frame` there".to_owned(),
     });
     assert_eq!(
         unmapped,
-        "the edition has the block, but no version's state map has a form for `facing=north`: no \
+        "the edition has the block, but no version's state map has a form for the entry: no \
          Java block maps onto `minecraft:frame` there — bind the slot to another block, or build \
          for the other edition",
     );

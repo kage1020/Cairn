@@ -99,10 +99,55 @@ fn the_bedrock_pack_lacks_the_display_entities_pinned_or_not() {
 }
 
 #[test]
+fn a_view_standing_for_other_editions_answers_a_painting_for_them() {
+    let standing_for = |editions: &[Edition], variant: &str| {
+        builtin_view(Edition::Java, None)
+            .standing_for(editions)
+            .painting(variant)
+    };
+    let unknown_to = |edition: Edition| PaintingLookup::Unknown {
+        registry: edition.as_str().to_owned(),
+        known: builtin_pack(edition)
+            .paintings()
+            .every_variant()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        elsewhere: Vec::new(),
+    };
+    for (editions, spelling, refused_by) in [
+        (&[Edition::Java][..], "minecraft:kebab", Edition::Java),
+        (&[Edition::Bedrock], "Kebab", Edition::Bedrock),
+        (
+            &[Edition::Java, Edition::Bedrock],
+            "minecraft:kebab",
+            Edition::Java,
+        ),
+        (
+            &[Edition::Bedrock, Edition::Java],
+            "Kebab",
+            Edition::Bedrock,
+        ),
+    ] {
+        assert_eq!(
+            standing_for(editions, "kebab"),
+            known(spelling, 1, 1),
+            "{editions:?}",
+        );
+        assert_eq!(
+            standing_for(editions, "nosuch"),
+            unknown_to(refused_by),
+            "{editions:?}",
+        );
+    }
+}
+
+#[test]
 fn a_pinned_view_answers_what_is_solid_and_how_big_an_entity_is_and_an_unpinned_one_does_not() {
     let block = |id: &str| BlockState::bare(format!("minecraft:{id}"));
     let pinned = builtin_view(Edition::Java, Some("26.3"));
     assert_eq!(pinned.solid(&block("cobblestone")), Some(true));
+    assert_eq!(pinned.solid(&block("oak_leaves")), Some(true));
     assert_eq!(pinned.solid(&block("glass_pane")), Some(false));
     assert_eq!(
         pinned.entity_box("minecraft:villager"),
@@ -213,4 +258,45 @@ fn a_spawn_of_a_display_under_an_edition_java_guard_is_refused_by_no_check() {
     assert_eq!(checked_at(&source, Edition::Java, "26.3"), []);
     assert_eq!(checked(&source, Some(Edition::Java)), []);
     assert_eq!(checked(&source, None), []);
+}
+
+#[test]
+fn an_id_of_another_namespace_in_upper_case_is_refused_by_a_java_build_alone() {
+    let refused_by_java = |line: &str, code, at: &str, said: &str| {
+        let source = room_with(line);
+        let found = |registry: &str| [(code, at.to_owned(), said.replace("REGISTRY", registry))];
+        assert_eq!(
+            checked_at(&source, Edition::Java, "26.3"),
+            found("java 26.3")
+        );
+        assert_eq!(checked(&source, Some(Edition::Java)), found("java"));
+    };
+    let spawn = "spawn at=4,1,3 type=mymod:Golem";
+    refused_by_java(
+        spawn,
+        "E_INVALID_MEMBER",
+        spawn,
+        "spawn `type=` must be an id `REGISTRY` can have, not block id `mymod:Golem`",
+    );
+    let display = "item_display at=4,1,3 item=mymod:Orb";
+    refused_by_java(
+        display,
+        "E_INVALID_MEMBER",
+        display,
+        "item_display `item=` must be an id `REGISTRY` can have, not block id `mymod:Orb`",
+    );
+    let frame = "item_frame at=inside.front offset=2 y=1 item=mymod:Orb";
+    refused_by_java(
+        frame,
+        "W_IGNORED_ARGUMENT",
+        "mymod:Orb",
+        "`item=` must be an id `REGISTRY` can have, not block id `mymod:Orb`; the value was ignored",
+    );
+
+    for line in [spawn, frame] {
+        let source = room_with(line);
+        assert_eq!(checked_at(&source, Edition::Bedrock, "1.26.60"), []);
+        assert_eq!(checked(&source, Some(Edition::Bedrock)), []);
+        assert_eq!(checked(&source, None), []);
+    }
 }

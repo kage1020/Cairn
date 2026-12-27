@@ -324,9 +324,10 @@ fn no_dust_lies_under_the_circuit_block_a_floor_cell_nothing_reads_powers_whole(
 }
 
 /// Whether a floor-row block powers the block under it whole, by its id and state.
-const POWERS_UNDER: [(&str, bool); 27] = [
+const POWERS_UNDER: [(&str, bool); 28] = [
     ("stone", false),
     ("redstone_block", false),
+    ("redstone_wire", false),
     ("lever", false),
     ("lever[face=wall]", false),
     ("lever[face=ceiling]", false),

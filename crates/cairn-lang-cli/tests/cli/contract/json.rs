@@ -380,10 +380,10 @@ fn an_authored_state_no_bedrock_version_maps_is_counted_as_unsupported() {
     assert!(stdout.contains("unsupported: 1"), "{stdout}");
     assert!(
         stderr.contains(
-            "  note: `minecraft:frame` — the edition has the block, but no version's state map \
-             has a form for `facing=north`: no Java block maps onto `minecraft:frame` there, so \
-             the canonical vocabulary names none of its states — bind the slot to another block, \
-             or build for the other edition"
+            "  note: `minecraft:frame[facing=north]` — the edition has the block, but no \
+             version's state map has a form for the entry: no Java block maps onto \
+             `minecraft:frame` there, so the canonical vocabulary names none of its states — bind \
+             the slot to another block, or build for the other edition"
         ),
         "{stderr}",
     );

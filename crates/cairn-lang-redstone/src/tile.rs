@@ -12,9 +12,9 @@ use crate::part::{Part, RepeaterDelay};
 /// its repeaters, and dust carries 15 blocks.
 pub const MAX_PULSE_STAGES: u32 = 6;
 
-/// The most stages a `counter` cell holds: its inverted operand runs along every stage on one
-/// strand of dust, and dust carries 15 blocks.
-pub const MAX_COUNTER_STAGES: u32 = 4;
+/// The most stages a `counter` cell holds: its lock runs along every stage on one strand of dust,
+/// and dust carries 15 blocks.
+pub const MAX_COUNTER_STAGES: u32 = 5;
 
 /// The delay of each repeater a `delay` or `pulse` runs its operand through: a repeater stretches
 /// a change shorter than its delay, and one as long meets its own tick, so only a one-tick
@@ -26,19 +26,16 @@ const MACRO_REPEATER: RepeaterDelay = RepeaterDelay::ONE;
 pub enum TilePort {
     /// A cell's operand.
     Cell(PortName),
-    /// A `counter`'s own output, fed back.
-    Feedback,
     /// The signal an actuator's riser carries up to it.
     Actuator,
 }
 
 impl TilePort {
-    /// The port's name in the JSON form: the operand's, `feedback` or `actuator`.
+    /// The port's name in the JSON form: the operand's, or `actuator`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Cell(port) => port.as_str(),
-            Self::Feedback => "feedback",
             Self::Actuator => "actuator",
         }
     }
@@ -83,8 +80,9 @@ pub(crate) struct Template {
     pub(crate) groups: Vec<Vec<Rel>>,
     /// The strength [`Self::groups`] hold while the output is on.
     pub(crate) strength: Option<Strength>,
-    /// Torches unlit and diodes powered at rest.
-    pub(crate) seeds: Vec<(Rel, bool)>,
+    /// The torches and repeaters that keep the tile's state, each with whether it is on while the
+    /// tile is off.
+    pub(crate) state: Vec<(Rel, bool)>,
     /// Cells the tile's own dust climbs past, which must stay air.
     pub(crate) air: Vec<Rel>,
     /// The torch whose light is the tile's output, for a riser.
@@ -241,8 +239,8 @@ impl Builder {
         self
     }
 
-    fn seed(&mut self, x: i32, y: i32, z: i32, on: bool) -> &mut Self {
-        self.template.seeds.push((Rel::new(x, y, z), on));
+    fn state(&mut self, x: i32, y: i32, z: i32, on: bool) -> &mut Self {
+        self.template.state.push((Rel::new(x, y, z), on));
         self
     }
 
@@ -537,53 +535,44 @@ fn latch() -> Template {
         .dust(5, 4)
         .dust(5, 3)
         .groups(&[&[(5, 0)]])
-        .seed(0, 0, 2, false)
-        .seed(5, 0, 1, false)
+        .state(3, 0, 2, true)
+        .state(5, 0, 1, false)
         .done()
 }
 
-/// `stages` master–slave pairs of repeaters, masters locked by `a` and slaves by `not a`, the
-/// last slave fed back inverted to the first master over the inverter of `a`, with `a` entering by
-/// a repeater since the wire's dust would otherwise have to carry it past every stage.
+/// `stages` repeaters in a ring, each reading the one before it through another repeater and the
+/// first the last through a torch, unlocked while neither `not a` nor `a` three ticks late is on:
+/// for the two ticks after `a` turns on, in which one reads no change of another.
 fn counter(stages: u32) -> Template {
     let n = coord(usize::try_from(stages.clamp(1, MAX_COUNTER_STAGES)).unwrap_or(1));
+    let (first, last) = (0, 2 * n - 2);
     let mut builder = Builder::default();
-    builder
-        .port(-6, -2, PortName::A, 1)
-        .repeater(-5, -2, Face::East, RepeaterDelay::ONE)
-        .row(-4, 2 * n, -2)
-        .dust(-4, -1)
-        .block(-4, 0)
-        .torch(-4, 1, Face::South)
-        .row(-4, 2 * n + 1, 2)
-        .port_at(Rel::new(-5, 1, 0), TilePort::Feedback, 1)
-        .block(-5, 0)
-        .put(
-            -4,
-            1,
-            0,
-            Part::Repeater {
-                facing: Face::East,
-                delay: RepeaterDelay::ONE,
-            },
-        )
-        .put(-3, 1, 0, Part::Dust)
-        .block(-3, 0)
-        .put(-2, 1, 0, Part::Dust)
-        .block(-2, 0)
-        .dust(-1, 0)
-        .block(0, 0)
-        .torch(1, 0, Face::East);
-    builder.template.air.push(Rel::new(-1, 1, 0));
-    for i in 1..=n {
-        builder
-            .repeater(2 * i, 0, Face::East, RepeaterDelay::ONE)
-            .repeater(2 * i + 1, 0, Face::East, RepeaterDelay::ONE)
-            .repeater(2 * i, -1, Face::South, RepeaterDelay::TWO)
-            .repeater(2 * i + 1, 1, Face::North, RepeaterDelay::ONE)
-            .seed(2 * i + 1, 0, 1, true);
+    builder.port(-6, -2, PortName::A, 2);
+    for x in -5..=-3 {
+        builder.repeater(x, -2, Face::East, RepeaterDelay::ONE);
     }
-    builder.seed(2, 0, 0, true).out(2 * n + 2, 0, 0).done()
+    builder
+        .row(-2, last, -2)
+        .dust(-6, -1)
+        .block(-6, 0)
+        .torch(-5, 0, Face::East)
+        .dust(-4, 0)
+        .row(-4, -2, -1)
+        .block(-1, 1)
+        .torch(-1, 0, Face::North);
+    for x in first..=last {
+        builder
+            .repeater(x, 0, Face::East, RepeaterDelay::ONE)
+            .state(x, 0, 0, false);
+    }
+    for x in (first..=last).step_by(2) {
+        builder.repeater(x, -1, Face::South, RepeaterDelay::ONE);
+    }
+    builder.out(last + 1, 0, 0);
+    for x in (first..=last + 1).rev() {
+        builder.out(x, 0, 1);
+    }
+    builder.groups(&[&[(last + 1, 0)]]).done()
 }
 
 /// The kind of pad a sensor's signal enters the circuit by.
@@ -636,8 +625,7 @@ pub(crate) fn riser_template() -> Template {
         .put(-1, -1, 0, Part::Torch { facing: Face::East })
         .put(-2, -1, 0, Part::Block)
         .put(-3, -1, 0, Part::Dust)
-        .port_at(Rel::new(-4, -1, 0), TilePort::Actuator, 2)
-        .seed(0, 0, 0, false);
+        .port_at(Rel::new(-4, -1, 0), TilePort::Actuator, 2);
     builder.template.probe = Some(Rel::new(0, 0, 0));
     builder.template.strength = None;
     builder.template.clone()

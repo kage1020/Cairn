@@ -477,3 +477,15 @@ fn palettes_is_read_over_palette_in_either_order_as_the_game_reads_it() {
         );
     }
 }
+
+#[test]
+fn a_property_name_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let mut properties = Compound::new();
+    properties.insert("a\nb\u{1b}[31m", Tag::Int(2));
+    let mut stairs = named("minecraft:oak_stairs");
+    stairs.insert("Properties", Tag::Compound(properties));
+    assert_eq!(
+        read_error(&structure([1, 1, 1], vec![stairs], vec![])).to_string(),
+        r"`palette[0].Properties.a\nb\u{1b}[31m` is missing or is not a string"
+    );
+}

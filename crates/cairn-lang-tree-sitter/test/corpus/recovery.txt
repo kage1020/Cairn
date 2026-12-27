@@ -170,3 +170,174 @@ struc t size=3x3
     (identifier)
     (integer)
     (UNEXPECTED '\n')))
+
+==================
+A word ending an unclosed truth table keeps its error to its line
+==================
+
+struct s size=3x3
+  assert truth(a.b -> c.d) { x
+  door side=front
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (assert_stmt
+        (truth_form
+          (signal_list
+            (signal_ref
+              (identifier)
+              (identifier)))
+          (signal_ref
+            (identifier)
+            (identifier))
+          (ERROR)
+          (MISSING "}")))
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (identifier))))))))
+
+==================
+Words the header would take, ending an unclosed truth table, keep their error to their line
+==================
+
+struct s size=3x3
+  assert truth(a.b -> c.d) { c.d )
+  door side=front
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (assert_stmt
+        (truth_form
+          (signal_list
+            (signal_ref
+              (identifier)
+              (identifier)))
+          (signal_ref
+            (identifier)
+            (identifier))
+          (ERROR)
+          (MISSING "}")))
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (identifier))))))))
+
+==================
+A word in a truth row leaves the row its arrow and output
+==================
+
+struct s size=3x3
+  assert truth(a.b -> c.d) { 0 x -> 1; 1 -> 0 }
+  door side=front
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (assert_stmt
+        (truth_form
+          (signal_list
+            (signal_ref
+              (identifier)
+              (identifier)))
+          (signal_ref
+            (identifier)
+            (identifier))
+          (truth_row
+            (bit_pattern)
+            (ERROR)
+            (bit))
+          (truth_row
+            (bit_pattern)
+            (bit))))
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (identifier))))))))
+
+==================
+Words between a truth table's rows keep their error to their line
+==================
+
+struct s size=3x3
+  assert truth(a.b -> c.d) {
+    0 -> 1
+    x y
+    1 -> 0
+  }
+  door side=front
+
+---
+
+(source_file
+  (struct_decl
+    (identifier)
+    (attribute_list
+      (attribute
+        (identifier)
+        (size_literal
+          (integer)
+          (integer))))
+    (struct_body
+      (assert_stmt
+        (truth_form
+          (signal_list
+            (signal_ref
+              (identifier)
+              (identifier)))
+          (signal_ref
+            (identifier)
+            (identifier))
+          (truth_row
+            (bit_pattern)
+            (bit))
+          (ERROR
+            (identifier))
+          (truth_row
+            (bit_pattern)
+            (bit))))
+      (member_stmt
+        (member_keyword)
+        (command_arg_list
+          (command_arg
+            (attribute
+              (identifier)
+              (identifier))))))))

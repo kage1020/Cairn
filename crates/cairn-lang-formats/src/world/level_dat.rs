@@ -1,5 +1,6 @@
 //! The version a Java world's `level.dat` records, with a Bedrock world's told apart from it.
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
@@ -34,6 +35,9 @@ pub enum LevelDatError {
     /// The folder holds no `level.dat`.
     #[error("holds no `level.dat`")]
     Missing,
+    /// A folder is where `level.dat` goes.
+    #[error("has a folder at `level.dat`, where a world keeps a file")]
+    Folder,
     /// `level.dat` is there but cannot be read.
     #[error("has a `level.dat` that cannot be read: {0}")]
     Io(#[source] io::Error),
@@ -60,7 +64,11 @@ pub enum LevelDatError {
 ///
 /// [`LevelDatError`], naming which of its ways the file fails to be a Java world's.
 pub fn read_level_dat(world: &Path) -> Result<WorldVersion, LevelDatError> {
-    let mut file = File::open(world.join(LEVEL_DAT)).map_err(|err| {
+    let path = world.join(LEVEL_DAT);
+    if path.is_dir() {
+        return Err(LevelDatError::Folder);
+    }
+    let mut file = File::open(path).map_err(|err| {
         if is_absent(&err) {
             LevelDatError::Missing
         } else {
@@ -200,14 +208,14 @@ fn release_parts<R: Read>(nbt: &mut NbtReader<R>) -> Result<Option<String>, NbtR
 /// The names of the folders in `dir` that hold a `level.dat`, sorted; none when `dir` cannot be
 /// read.
 #[must_use]
-pub fn worlds_in(dir: &Path) -> Vec<String> {
+pub fn worlds_in(dir: &Path) -> Vec<OsString> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut worlds: Vec<String> = entries
+    let mut worlds: Vec<OsString> = entries
         .filter_map(Result::ok)
         .filter(|entry| entry.path().join(LEVEL_DAT).is_file())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name())
         .collect();
     worlds.sort();
     worlds

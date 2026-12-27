@@ -262,7 +262,7 @@ impl Covers {
 pub struct Joins {
     /// The kind of connecting block it is, or `None` for one that only offers its faces.
     pub kind: Option<JoinKind>,
-    /// The faces the state's model covers whole.
+    /// The state's sturdy faces (`spec/blockstate` "Connections").
     pub sturdy: Faces,
     /// What its bottom covers of a wall below, read when it is no connecting block.
     pub covers: Covers,

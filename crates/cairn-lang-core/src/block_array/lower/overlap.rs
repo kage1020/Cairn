@@ -1,17 +1,15 @@
-//! Placements of one site whose boxes share a cell, and walkway strips laid inside a placement they
-//! do not join (`spec/entities` "Anchor conventions").
+//! Placements of one site whose boxes share a cell (`spec/entities` "Anchor conventions").
 
 use std::fmt;
 
 use indexmap::IndexMap;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
-use crate::resolve::ValidatedConnect;
 
 use crate::block_array::Placement;
 
 use super::anchor::PlaceAnchor;
-use super::site_floor::{Cell, PlacedBody};
+use super::site_floor::PlacedBody;
 
 /// The cells a placement's structure file writes, or the part two of them share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,28 +33,6 @@ impl WorldBox {
         }
     }
 
-    /// The box around every one of `cells`, or `None` when there are none.
-    fn around(cells: impl IntoIterator<Item = Cell>) -> Option<Self> {
-        cells.into_iter().fold(None, |held, (x, y, z)| {
-            let cell = (i64::from(x), i64::from(y), i64::from(z));
-            Some(held.map_or(Self::cell(cell), |held: Self| held.including(cell)))
-        })
-    }
-
-    const fn cell(cell: (i64, i64, i64)) -> Self {
-        Self {
-            min: cell,
-            max: cell,
-        }
-    }
-
-    fn including(self, (x, y, z): (i64, i64, i64)) -> Self {
-        Self {
-            min: (self.min.0.min(x), self.min.1.min(y), self.min.2.min(z)),
-            max: (self.max.0.max(x), self.max.1.max(y), self.max.2.max(z)),
-        }
-    }
-
     /// The cells both boxes hold, or `None` when they share none.
     fn meet(self, other: Self) -> Option<Self> {
         let min = (
@@ -70,13 +46,6 @@ impl WorldBox {
             self.max.2.min(other.max.2),
         );
         (min.0 <= max.0 && min.1 <= max.1 && min.2 <= max.2).then_some(Self { min, max })
-    }
-
-    fn contains(self, (x, y, z): Cell) -> bool {
-        let (x, y, z) = (i64::from(x), i64::from(y), i64::from(z));
-        (self.min.0..=self.max.0).contains(&x)
-            && (self.min.1..=self.max.1).contains(&y)
-            && (self.min.2..=self.max.2).contains(&z)
     }
 }
 
@@ -158,62 +127,5 @@ fn diag_placement_overlap(
             },
         ],
         data: None,
-    }
-}
-
-/// Report every placement of `connect`'s site, other than the two it joins, that `strip` lays a
-/// cell inside.
-pub(super) fn report_strip_overlaps(
-    connect: &ValidatedConnect,
-    strip: &[Cell],
-    ends: (&str, &str),
-    placed: &IndexMap<String, PlacedBody>,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    for (key, body) in placed {
-        if body.placement.site != connect.site || key == ends.0 || key == ends.1 {
-            continue;
-        }
-        let body_box = WorldBox::of(&body.placement);
-        let inside: Vec<Cell> = strip
-            .iter()
-            .copied()
-            .filter(|&cell| body_box.contains(cell))
-            .collect();
-        let Some(shared) = WorldBox::around(inside.iter().copied()) else {
-            continue;
-        };
-        let id = &body.placement.place_id;
-        let cells = if inside.len() == 1 { "cell" } else { "cells" };
-        diagnostics.push(Diagnostic {
-            code: DiagnosticCode::PlacementOverlap,
-            span: connect.span.clone(),
-            primary: format!(
-                "walkway `{from} ↔ {to}` lays {count} {cells} inside `place id={id}`, within \
-                 {shared}",
-                from = connect.from,
-                to = connect.to,
-                count = inside.len(),
-            ),
-            notes: vec![
-                DiagnosticNote {
-                    span: Some(body.row.clone()),
-                    message: format!("`place id={id}` spans {body_box}"),
-                },
-                DiagnosticNote {
-                    span: None,
-                    message: format!(
-                        "a walkway may lay no cell inside a placement other than the two it \
-                         joins: `place id={id}`'s file writes air in every cell its body does \
-                         not fill, so whichever of it and the walkway is placed second decides \
-                         what those cells hold; move `place id={id}` off the route between \
-                         `{from}` and `{to}`",
-                        from = connect.from,
-                        to = connect.to,
-                    ),
-                },
-            ],
-            data: None,
-        });
     }
 }

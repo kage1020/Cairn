@@ -1371,3 +1371,12 @@ fn input_past_the_root_is_refused_in_the_stream_and_after_the_gzip_member() {
     garbage.extend(b"not a gzip member");
     assert_eq!(gzip_error(&garbage), std::io::ErrorKind::InvalidInput);
 }
+
+#[test]
+fn a_palette_key_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let palette = [("minecraft:stone", 0), ("a\nb\u{1b}[31m", 1)];
+    assert_eq!(
+        read_error(&v3_bytes(schematic_v3([1, 1, 1], &palette, &[0]))).to_string(),
+        r"`Schematic.Blocks.Palette.a\nb\u{1b}[31m` is missing or is not keyed by a block state, `namespace:id[name=value,...]`"
+    );
+}

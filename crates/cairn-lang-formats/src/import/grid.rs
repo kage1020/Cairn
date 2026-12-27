@@ -9,23 +9,41 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 
 use crate::bedrock_structure::BedrockVolume;
-use crate::registry::{NoCanonicalSpelling, StateValue, VersionStates};
-use crate::unspelled::derived_connections;
+use crate::registry::{NoCanonicalSpelling, PackView, StateValue, VersionStates};
+use crate::unspelled::{derived_connections, same_reason};
 use crate::volume::{BlockVolume, StoredBlockEntity};
 
 /// The Bedrock ids the second layer holds where a block stands in water.
 const WATER_IDS: [&str; 2] = ["minecraft:water", "minecraft:flowing_water"];
 
-/// A Java volume as a grid: every state as the file stores it, with no default, so an import
-/// leaves none out for being at its default.
-pub(super) fn java_grid(volume: &BlockVolume) -> BlockGrid {
+/// A Java volume as a grid: every state as the file stores it, with `view`'s default for each
+/// connection state alone, so an import leaves no other out for being at its default.
+pub(super) fn java_grid(volume: &BlockVolume, view: &PackView<'_>) -> BlockGrid {
     let palette = volume
         .palette()
         .iter()
-        .map(|state| GridEntry::exact(state.clone()))
+        .map(|state| GridEntry {
+            defaults: connection_defaults(&state.id, view),
+            ..GridEntry::exact(state.clone())
+        })
         .collect();
     BlockGrid::new(volume.dims(), palette, volume.voxels().to_vec())
         .expect("a block volume's voxels fill its extents and index its palette")
+}
+
+/// The value `view`'s target builds for each connection state an entry of the block `id` leaves out.
+fn connection_defaults(id: &str, view: &PackView<'_>) -> IndexMap<String, String> {
+    let Some(defaults) = view.default_state(id) else {
+        return IndexMap::new();
+    };
+    derived_connections(view, id)
+        .iter()
+        .filter_map(|key| {
+            defaults
+                .get(*key)
+                .map(|value| ((*key).to_owned(), value.clone()))
+        })
+        .collect()
 }
 
 /// What a Bedrock volume reads as at one version's state map.
@@ -54,6 +72,8 @@ pub(super) struct BedrockLosses {
 /// A `block_palette` entry no canonical state writes, which is written by its id alone.
 #[derive(Debug)]
 pub(super) struct Unspelled {
+    /// The entry's `name`.
+    pub(super) id: String,
     /// The entry, as `name[states]`.
     pub(super) block: String,
     /// Why no canonical state writes it.
@@ -62,6 +82,19 @@ pub(super) struct Unspelled {
     pub(super) cells: usize,
     /// Whether the connection rules derive states for its id alone, which no line need match.
     pub(super) derives_connections: bool,
+}
+
+impl Unspelled {
+    /// Whether `self` and `other` are states of one id with one reason no canonical state writes
+    /// them.
+    pub(super) fn is_lost_as(&self, other: &Self) -> bool {
+        let same = match (&self.why, &other.why) {
+            (Unwritten::Untyped { keys: a }, Unwritten::Untyped { keys: b }) => a == b,
+            (Unwritten::NoSpelling(a), Unwritten::NoSpelling(b)) => same_reason(a, b),
+            _ => false,
+        };
+        same && self.id == other.id
+    }
 }
 
 /// Why no canonical state is written for a `block_palette` entry.
@@ -258,6 +291,7 @@ fn unspelled_entry(
     let named = unspelled.entry(block.clone());
     let place = named.index();
     named.or_insert(Unspelled {
+        id: name.to_owned(),
         block,
         why,
         cells: 0,

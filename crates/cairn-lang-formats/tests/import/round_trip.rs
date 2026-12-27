@@ -255,7 +255,7 @@ fn imports_as_read_back(
         let by_id = || {
             back.by_id_alone
                 .iter()
-                .any(|read| read.block == spelled(&built))
+                .any(|read| read.blocks.contains(&spelled(&built)))
         };
         assert!(
             cell == read_as || (built.is_air() && is_frame(read_as)) || by_id(),
@@ -359,7 +359,8 @@ fn every_example_that_builds_imports_to_a_source_that_builds_the_same_blocks() {
                     by_id_alone.extend(
                         back.by_id_alone
                             .iter()
-                            .map(|read| (name.clone(), version.clone(), read.block.clone())),
+                            .flat_map(|read| &read.blocks)
+                            .map(|block| (name.clone(), version.clone(), block.clone())),
                     );
                 }
                 let formats: &[ImportFormat] = match edition {
@@ -632,4 +633,62 @@ fn a_block_entity_a_raw_block_writes_with_no_id_is_imported_under_its_blocks_id_
             Ok(agreeing)
         ))
     );
+}
+
+/// The source after its header, each member's `origin=imported` dropped.
+fn members(import: &RawImport) -> String {
+    let source = &import.transliteration.source;
+    let at = source
+        .find("\nstruct ")
+        .expect("the import writes a struct")
+        + 1;
+    source[at..].replace(" origin=imported", "")
+}
+
+#[test]
+fn a_raw_block_written_without_its_connection_states_imports_at_their_defaults() {
+    let source = "struct row size=11x1\n  \
+                    raw_repeat count=6 step=2,0,0\n    \
+                      raw_block mat=minecraft:stone at=0,0,0\n  \
+                    raw_block mat=minecraft:glass_pane at=1,0,0\n  \
+                    raw_block mat=minecraft:oak_fence at=3,0,0\n  \
+                    raw_block mat=minecraft:cobblestone_wall at=5,0,0\n  \
+                    raw_block mat=minecraft:redstone_wire at=7,0,0\n  \
+                    raw_block mat=minecraft:chest at=9,0,0\n";
+    let agreeing = Metrics {
+        block_iou: 1.0,
+        state_accuracy: 1.0,
+        residual_ratio: 1.0,
+    };
+    let expected = "struct row size=11x1\n  \
+                      raw_repeat count=6 step=2,0,0\n    \
+                        raw_block mat=minecraft:stone at=0,0,0\n  \
+                      raw_block mat=minecraft:glass_pane[east=false,north=false,south=false,\
+                      west=false] at=1,0,0\n  \
+                      raw_block mat=minecraft:oak_fence[east=false,north=false,south=false,\
+                      west=false] at=3,0,0\n  \
+                      raw_block mat=minecraft:cobblestone_wall[east=none,north=none,south=none,\
+                      up=true,west=none] at=5,0,0\n  \
+                      raw_block mat=minecraft:redstone_wire[east=none,north=none,south=none,\
+                      west=none] at=7,0,0\n  \
+                      raw_block mat=minecraft:chest at=9,0,0\n";
+    for version in admitted_versions(builtin_pack(Edition::Java), source, Edition::Java) {
+        let ir = compile_source(source, Edition::Java, &version).expect("the source builds");
+        for format in [
+            ImportFormat::Nbt,
+            ImportFormat::Litematic,
+            ImportFormat::Schem,
+        ] {
+            for file in written(&ir, format, &version) {
+                let import = imported(&file, format);
+                assert_eq!(members(&import), expected, "{} at {version}", file.name);
+                let run = diff_blocks(&import.transliteration.source, &import.decoded);
+                let metrics = run
+                    .outcome
+                    .map(|compared| compared.document.report.metrics)
+                    .map_err(|refusal| refusal.messages().to_vec());
+                assert_eq!(metrics, Ok(agreeing), "{} at {version}", file.name);
+            }
+        }
+    }
 }

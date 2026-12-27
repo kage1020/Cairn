@@ -421,6 +421,7 @@ fn refused(root: &Compound) -> (String, Vec<(String, String)>) {
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
@@ -447,6 +448,71 @@ fn a_shared_block_version_no_target_declares_whole_is_stamped_with_the_one_decla
             "bedrock 1.26.60".to_owned(),
             vec![("E_UNKNOWN_ID".to_owned(), "minecraft:chain".to_owned())]
         )
+    );
+}
+
+/// The target `root`'s import is refused at, and whether the file counts as saved there.
+fn refused_as_saved(root: &Compound) -> (String, bool) {
+    let error = import_raw(
+        mcstructure_bytes(root).as_slice(),
+        ImportFormat::Mcstructure,
+        "mixed.mcstructure",
+    )
+    .expect_err("the stamped target refuses a block");
+    let ImportError::Transliterate(TransliterateError::Refused {
+        target,
+        saved_there,
+        ..
+    }) = error
+    else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    (target, saved_there)
+}
+
+#[test]
+fn a_file_counts_as_saved_at_its_stamp_only_when_its_whole_palette_was_first_saved_there() {
+    let wool_at = |versions: [Option<i32>; 2]| {
+        let mut root = mcstructure_root(
+            &spelled_array("mixed", Dims { x: 1, y: 1, z: 1 }, &["minecraft:stone"]),
+            "1.21.60",
+        );
+        let palette = block_palette(&mut root);
+        assert_eq!(palette.len(), 2, "air and the stone entry");
+        for (entry, version) in palette.iter_mut().zip(versions) {
+            let Tag::Compound(entry) = entry else {
+                panic!("a compound");
+            };
+            if entry.entries["name"] == Tag::String("minecraft:stone".to_owned()) {
+                entry.insert("name", Tag::String("minecraft:wool".to_owned()));
+            }
+            entry.entries.shift_remove("version");
+            if let Some(version) = version {
+                entry.insert("version", Tag::Int(version));
+            }
+        }
+        root
+    };
+    let shared = target("1.21.60").block_version;
+    assert_eq!(target("1.26.60").block_version, shared);
+    assert_eq!(
+        [
+            wool_at([Some(shared), Some(shared)]),
+            chain_and_slabs(&["lime", "black"], "top"),
+            wool_at([Some(shared), Some(17_959_425)]),
+            wool_at([Some(shared), None]),
+            wool_at([Some(18_160_000), Some(18_160_000)]),
+            wool_at([None, None]),
+        ]
+        .map(|root| refused_as_saved(&root)),
+        [
+            ("bedrock 1.21.60".to_owned(), true),
+            ("bedrock 1.26.60".to_owned(), false),
+            ("bedrock 1.21.60".to_owned(), false),
+            ("bedrock 1.21.60".to_owned(), false),
+            ("bedrock 1.21.40".to_owned(), false),
+            ("bedrock 1.26.60".to_owned(), false),
+        ]
     );
 }
 
@@ -579,6 +645,7 @@ fn a_block_whose_id_alone_the_map_refuses_is_refused_with_the_compile_error() {
         target,
         source,
         errors,
+        ..
     }) = &error
     else {
         panic!("expected the compile's refusal, got {error:?}");
@@ -826,28 +893,75 @@ fn a_wall_with_no_canonical_state_is_written_by_its_id_whatever_connections_the_
         "struct walls size=2x1\n  \
            raw_fill mat=minecraft:cobblestone_wall from=0,0,0 to=1,0,0 origin=imported\n"
     );
-    let lost = |east: &str, java_east: &str| {
-        loss(
-            "walls",
-            LossKind::Unspelled,
-            &format!(
-                "`minecraft:cobblestone_wall[wall_block_type=andesite,\
-                 wall_connection_type_east={east},wall_connection_type_north=none,\
-                 wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]` \
-                 (1 cell) is a state of `minecraft:andesite_wall`, which bedrock 1.21.0 does not \
-                 declare, and the state map writes `minecraft:cobblestone_wall[east={java_east},\
-                 north=none,south=none,up=true,waterlogged=false,west=none]` as \
-                 `minecraft:cobblestone_wall[wall_block_type=cobblestone,\
-                 wall_connection_type_east={east},wall_connection_type_north=none,\
-                 wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=1]`; \
-                 so it is written by its id alone and builds that block's default states, its \
-                 connection states as the rules derive them"
-            ),
-        )
-    };
     assert_eq!(
         import.decoded.losses[1..],
-        [lost("none", "none"), lost("short", "low")]
+        [wall_loss(
+            "andesite",
+            "; the same goes for 1 more state of `minecraft:cobblestone_wall` (1 cell)"
+        )]
+    );
+}
+
+/// The loss of a lone `kind` wall saved at bedrock 1.21.0 in 1 cell of `walls`, ending in `others`.
+fn wall_loss(kind: &str, others: &str) -> SemanticLoss {
+    loss(
+        "walls",
+        LossKind::Unspelled,
+        &format!(
+            "`minecraft:cobblestone_wall[wall_block_type={kind},wall_connection_type_east=none,\
+             wall_connection_type_north=none,wall_connection_type_south=none,\
+             wall_connection_type_west=none,wall_post_bit=1]` (1 cell) is a state of \
+             `minecraft:{kind}_wall`, which bedrock 1.21.0 does not declare, and the state map \
+             writes `minecraft:cobblestone_wall[east=none,north=none,south=none,up=true,\
+             waterlogged=false,west=none]` as `minecraft:cobblestone_wall[\
+             wall_block_type=cobblestone,wall_connection_type_east=none,\
+             wall_connection_type_north=none,wall_connection_type_south=none,\
+             wall_connection_type_west=none,wall_post_bit=1]`; so it is written by its id alone \
+             and builds that block's default states, its connection states as the rules derive \
+             them{others}"
+        ),
+    )
+}
+
+#[test]
+fn states_of_one_id_with_no_canonical_state_for_one_reason_share_a_loss() {
+    let walls = spelled_array(
+        "walls",
+        Dims { x: 6, y: 1, z: 1 },
+        &[
+            "minecraft:andesite_wall",
+            "minecraft:diorite_wall",
+            "minecraft:andesite_wall[east=low,up=true]",
+            "minecraft:andesite_wall[west=low,up=true]",
+            "minecraft:andesite_wall[east=low,up=true]",
+            "minecraft:cobblestone_wall",
+        ],
+    );
+    let mut root = mcstructure_root(&walls, "1.21.0");
+    let palette = block_palette(&mut root);
+    let Some(Tag::Compound(plain)) = palette.last_mut() else {
+        panic!("a compound");
+    };
+    let mut bogus = Compound::new();
+    bogus.insert("bogus", Tag::Int(1));
+    plain.insert("states", Tag::Compound(bogus));
+    let import = imported(&root, "walls.mcstructure");
+    assert_eq!(
+        import.decoded.losses[1..],
+        [
+            wall_loss(
+                "andesite",
+                "; the same goes for 2 more states of `minecraft:cobblestone_wall` (3 cells)"
+            ),
+            wall_loss("diorite", ""),
+            loss(
+                "walls",
+                LossKind::Unspelled,
+                "`minecraft:cobblestone_wall[bogus=1]` (1 cell) has no canonical state at bedrock \
+                 1.21.0, so it is written by its id alone and builds that block's default states, \
+                 its connection states as the rules derive them"
+            ),
+        ]
     );
 }
 

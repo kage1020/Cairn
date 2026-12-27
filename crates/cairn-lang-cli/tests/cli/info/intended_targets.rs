@@ -137,6 +137,28 @@ fn info_prints_the_declared_targets_beside_the_buildable_ones() {
     );
 }
 
+/// The `intended_targets` array of `cairn info --format json` holds each label as written.
+#[test]
+fn info_escapes_a_label_in_its_text_row_alone() {
+    let fixture = fixture("@intended_targets [\"1.20.4\", \"1.21\u{202e}4\"]\n");
+    let (code, stdout, stderr) = run("info", &fixture, &[]);
+    assert_eq!(code, Some(0), "got: {stderr}");
+    let row = stdout
+        .lines()
+        .find(|line| line.starts_with("intended targets:"));
+    assert_eq!(
+        row,
+        Some("intended targets:          1.20.4, 1.21\\u{202e}4")
+    );
+    let (code, stdout, stderr) = run("info", &fixture, &["--format", "json"]);
+    assert_eq!(code, Some(0), "got: {stderr}");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
+    assert_eq!(
+        parsed["intended_targets"],
+        serde_json::json!(["1.20.4", "1.21\u{202e}4"]),
+    );
+}
+
 #[test]
 fn info_says_so_when_no_targets_are_declared() {
     let fixture = fixture("");

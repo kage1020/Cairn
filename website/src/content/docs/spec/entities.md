@@ -51,11 +51,14 @@ holds a raw member ([Versioning and Editions
 `painting`, `item_frame`, `armor_stand`, `villager`, the three displays and `spawn`, and
 `raw_block`; on any other line `nbt=` is `E_UNKNOWN_ARGUMENT`. The build that keeps the line puts
 the compound over what it writes for the entity, key by key at the top level: a key the compound
-names replaces the writer's own, and every other key is added. A `raw_block`'s compound is the
-block entity of its block, written as given. The compiler checks the compound's syntax and nothing
-in it. A string keeps every character it is written with, in the Modified UTF-8 of Java's NBT or
-the UTF-8 of Bedrock's, and a writer refuses one longer than an NBT string holds, 65,535 bytes in
-that encoding, and names the entity's cell.
+names replaces the writer's own, and every other key is added. A `raw_block`'s compound is the block
+entity of its block, written as given. The compiler checks the compound's syntax and nothing in it.
+A string keeps every character it is written with, in the Modified UTF-8 of Java's NBT or the UTF-8
+of Bedrock's. One longer than an NBT string holds, 65,535 bytes in that encoding, is
+`E_INVALID_MEMBER` on the line that writes it, naming the cell it is kept at. So is a display's
+text, an entity's `type=`, or an item or enchantment id of that length; one a `trade` writes is
+refused on the `trade` line, naming its villager's cell. With no target pinned, one every target
+refuses is reported ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
 A villager trading hall is a staple build and display entities are core to modern decoration.
 Sending them to `nbt={}` would cost generation quality and edit stability, so they are structured.
@@ -77,9 +80,13 @@ edition's that its own edition lacks ([Versioning and
 Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)). An item's id, an
 enchantment's and a `spawn`'s `type=` are written as given, each a word the build namespaces as
 `minecraft:` or a namespaced id, and the game drops what it does not have when it places the
-structure. A `spawn` whose `type=` names an entity its edition's pack lists as lacking is the
-exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in a Bedrock build, and
-is not written.
+structure. Neither edition has an id of its own with an upper-case letter in it, so `Diamond`,
+`minecraft:Cat` and `Minecraft:cat` are no ids, whichever key writes them. In a Java build an id of
+any other namespace with one, such as `mymod:Golem`, is none either, since a Java identifier holds
+no upper-case letter, while a Bedrock build writes it as given, so a source built for both holds
+such a line under `@edition bedrock`. A `spawn` whose `type=` names an entity its edition's pack
+lists as lacking is the exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in
+a Bedrock build, and is not written.
 
 ### Hanging entities
 
@@ -274,10 +281,10 @@ item of a list included, is `W_IGNORED_ARGUMENT`, which leaves that face blank o
 Text is black. Java saves each face as four messages with `has_glowing_text`, each message a JSON
 string before 1.21.5 and a plain string from it, as each release reads one. Bedrock saves each face
 as one `Text`, its lines joined by line breaks, with `IgnoreLighting` for glowing. Text keeps every
-character it is written with. A writer refuses a sign whose text is longer than the 65,535 bytes an
-NBT string holds, and names the sign's cell. Java counts each message as it saves it, in Modified
-UTF-8, so before 1.21.5 the count takes in the JSON string's quotes and escapes; Bedrock counts the
-joined `Text`, in UTF-8.
+character it is written with. A sign whose text is longer than the 65,535 bytes an NBT string holds
+is `E_INVALID_MEMBER` on its line, naming the sign's cell. Java counts each message as it saves it,
+in Modified UTF-8, so before 1.21.5 the count takes in the JSON string's quotes and escapes; Bedrock
+counts the joined `Text`, in UTF-8.
 
 Java names a bed's colour in its block, as `blue_bed`, and keeps nothing for it in a block entity.
 Bedrock has one bed block, `bed`, and keeps the colour in the block entity of each half, as the
@@ -379,11 +386,12 @@ its box reaches into, a block, a door or another entity, is the constraint check
 body is its own structure, written with air in every cell it does not fill, so placing one over the
 other erases what was there and there is nothing to merge. Once the coordinate solver has placed
 every row of a site, two rows whose boxes share a cell are `E_PLACEMENT_OVERLAP` on the later row
-([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and a cell its
-strip lays inside the box of a placement other than the two it joins is the same error. Its two ends
-are left out: the strip starts one block outside each port's wall, which an `overhang=` puts inside
-that placement's box. So a strip that runs on under the eaves of a placement it joins is not
-reported, though that placement's file writes air there too. The cells of the walkway's box that
+([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and its strip
+lays no cell inside the box of a placement other than the two it joins ([Components, Editing and
+Sites §9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). Its two ends are left out:
+the strip starts one block outside each port's wall, which an `overhang=` puts inside that
+placement's box. So a strip that runs on under the eaves of a placement it joins is not reported,
+though that placement's file writes air there too. The cells of the walkway's box that
 its strip does not lay are structure voids, which placing its file leaves as the world has them
 ([Lint](/spec/lint/#sites-and-placements)).
 

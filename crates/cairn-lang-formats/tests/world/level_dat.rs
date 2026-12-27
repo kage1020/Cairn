@@ -1,6 +1,7 @@
 //! A world folder's `level.dat`: the Java version it records, and each way it fails to be a Java
 //! world's.
 
+use std::ffi::OsString;
 use std::io::ErrorKind;
 
 use cairn_lang_formats::world::{
@@ -106,7 +107,7 @@ fn a_level_dat_that_is_a_folder() {
     let world = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir(world.path().join(LEVEL_DAT)).expect("mkdir");
     let err = read_level_dat(world.path()).expect_err("refused");
-    assert!(matches!(err, LevelDatError::Io(_)), "{err:?}");
+    assert!(matches!(err, LevelDatError::Folder), "{err:?}");
 }
 
 #[test]
@@ -207,6 +208,6 @@ fn worlds_in_lists_the_folders_holding_a_level_dat() {
     assert_eq!(worlds_in(saves.path()), ["Zeta", "alpha"]);
     assert_eq!(
         worlds_in(&saves.path().join("absent")),
-        Vec::<String>::new()
+        Vec::<OsString>::new()
     );
 }

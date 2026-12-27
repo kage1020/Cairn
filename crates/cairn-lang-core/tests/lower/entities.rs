@@ -5,8 +5,8 @@
 use cairn_lang_core::block_array::lower_to_block_array;
 use cairn_lang_core::block_array::{
     AbsentEntity, Billboard, BlockEntityData, BlockIdSet, BlockState, Compass, Enchantment, Entity,
-    EntityData, Face, Item, PaintingLookup, PaintingVariant, Profession, SignText, StackCount,
-    StateDomain, TargetRegistry, Trade, VillagerLevel,
+    EntityData, Face, InadmissibleId, Item, PaintingLookup, PaintingVariant, Profession, SignText,
+    StackCount, StateDomain, TargetRegistry, Trade, VillagerLevel,
 };
 use cairn_lang_core::{BlockArrayIr, DiagnosticCode, Edition, lower, parse, resolve};
 
@@ -109,6 +109,14 @@ impl TargetRegistry for Paintings {
             registry: "bedrock 1.21.60".to_owned(),
             declared_by: Edition::Java,
             reason: "Bedrock has no display entity".to_owned(),
+        })
+    }
+
+    fn inadmissible_id(&self, id: &str) -> Option<InadmissibleId> {
+        (!self.bedrock && id != id.to_ascii_lowercase()).then(|| InadmissibleId {
+            registry: "java 26.3".to_owned(),
+            admitted_by: Edition::Bedrock,
+            reason: "a Java identifier holds no upper-case letter".to_owned(),
         })
     }
 }
@@ -551,8 +559,8 @@ fn an_unread_argument_of_a_refused_bedrock_frame_says_the_frame_is_not_built() {
         (
             DiagnosticCode::IgnoredArgument,
             "4",
-            "`item=` must be an id such as `diamond` or `minecraft:diamond`, not integer `4`; the \
-             value was ignored",
+            "`item=` must be an id in lower case, such as `diamond` or `minecraft:diamond`, not \
+             integer `4`; the value was ignored",
             vec![note],
         )
     };
@@ -927,6 +935,166 @@ fn a_trade_is_kept_by_each_edition_whose_guard_holds_a_villager_of_its_id() {
 }
 
 #[test]
+fn an_id_of_the_minecraft_namespace_in_upper_case_is_no_id() {
+    let src = room(
+        "spawn at=1,1,1 type=Cat\n  spawn at=2,1,1 type=minecraft:Text_Display\n  \
+         spawn at=3,1,1 type=Minecraft:cat\n  item_display at=4,1,1 item=Diamond\n  \
+         villager id=v at=5,1,1\n  trade villager=v buy=Emerald sell=book\n  \
+         trade villager=v buy=emerald sell=book enchant=Mending\n  \
+         item_frame at=inside.front offset=2 y=1 item=Diamond",
+    );
+    let refused = |at, said, fix| (DiagnosticCode::InvalidMember, at, said, vec![fix]);
+    let ignored = |at, said, fix, kept| {
+        let notes = vec![fix, kept];
+        (DiagnosticCode::IgnoredArgument, at, said, notes)
+    };
+    let out = lowered(&src);
+    assert_eq!(
+        findings(&src, &out),
+        [
+            refused(
+                "spawn at=1,1,1 type=Cat",
+                "spawn `type=` must be an entity id in lower case, not identifier `Cat`",
+                "did you mean `type=cat`?",
+            ),
+            refused(
+                "spawn at=2,1,1 type=minecraft:Text_Display",
+                "spawn `type=` must be an entity id in lower case, not block id \
+                 `minecraft:Text_Display`",
+                "did you mean `type=minecraft:text_display`?",
+            ),
+            refused(
+                "spawn at=3,1,1 type=Minecraft:cat",
+                "spawn `type=` must be an entity id in lower case, not block id `Minecraft:cat`",
+                "did you mean `type=minecraft:cat`?",
+            ),
+            refused(
+                "item_display at=4,1,1 item=Diamond",
+                "item_display `item=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not identifier `Diamond`",
+                "did you mean `item=diamond`?",
+            ),
+            refused(
+                "trade villager=v buy=Emerald sell=book",
+                "trade `buy=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not identifier `Emerald`",
+                "did you mean `buy=emerald`?",
+            ),
+            ignored(
+                "Mending",
+                "`enchant=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not identifier `Mending`; the value was ignored",
+                "did you mean `enchant=mending`?",
+                "the item it sells carries no enchantment",
+            ),
+            ignored(
+                "Diamond",
+                "`item=` must be an id in lower case, such as `diamond` or `minecraft:diamond`, \
+                 not identifier `Diamond`; the value was ignored",
+                "did you mean `item=diamond`?",
+                "the frame is hung empty",
+            ),
+        ],
+    );
+    assert_eq!(
+        cells(&out),
+        [
+            ("minecraft:villager".to_owned(), (5, 1, 1)),
+            ("minecraft:item_frame".to_owned(), (2, 1, 3)),
+        ],
+    );
+}
+
+#[test]
+fn an_id_of_another_namespace_in_upper_case_is_one_where_the_edition_admits_it() {
+    let src = room(
+        "spawn at=1,1,1 type=mymod:Golem\n  villager id=v at=5,1,1\n  \
+         trade villager=v buy=mymod:Orb sell=book\n  \
+         trade villager=v buy=emerald sell=book enchant=mymod:Glow\n  \
+         item_frame at=inside.front offset=2 y=1 item=mymod:Orb",
+    );
+    let bedrock = lowered_with(&src, &Paintings { bedrock: true });
+    assert_eq!(findings(&src, &bedrock), Vec::<Finding<'_>>::new());
+    assert_eq!(cells(&bedrock)[0], ("mymod:Golem".to_owned(), (1, 1, 1)));
+
+    let rule = "a Java identifier holds no upper-case letter";
+    let guard = "hold the line under `@edition bedrock`, so that only Bedrock's build reads it";
+    let java = lowered_with(&src, &Paintings { bedrock: false });
+    assert_eq!(
+        findings(&src, &java),
+        [
+            (
+                DiagnosticCode::InvalidMember,
+                "spawn at=1,1,1 type=mymod:Golem",
+                "spawn `type=` must be an id `java 26.3` can have, not block id `mymod:Golem`",
+                vec![rule, guard],
+            ),
+            (
+                DiagnosticCode::InvalidMember,
+                "trade villager=v buy=mymod:Orb sell=book",
+                "trade `buy=` must be an id `java 26.3` can have, not block id `mymod:Orb`",
+                vec![rule, guard],
+            ),
+            (
+                DiagnosticCode::IgnoredArgument,
+                "mymod:Glow",
+                "`enchant=` must be an id `java 26.3` can have, not block id `mymod:Glow`; the \
+                 value was ignored",
+                vec![rule, guard, "the item it sells carries no enchantment"],
+            ),
+            (
+                DiagnosticCode::IgnoredArgument,
+                "mymod:Orb",
+                "`item=` must be an id `java 26.3` can have, not block id `mymod:Orb`; the value \
+                 was ignored",
+                vec![rule, guard, "the frame is hung empty"],
+            ),
+        ],
+    );
+    assert_eq!(
+        cells(&java),
+        [
+            ("minecraft:villager".to_owned(), (5, 1, 1)),
+            ("minecraft:item_frame".to_owned(), (2, 1, 3)),
+        ],
+    );
+}
+
+#[test]
+fn a_line_refused_for_an_id_only_the_other_edition_admits_is_moved_where_a_guard_holds_it() {
+    let src = room(
+        "@edition java\n    spawn at=1,1,1 type=mymod:Golem\n  \
+         item_display at=4,1,1 item=mymod:Orb",
+    );
+    let out = lowered_as(&src, Edition::Java);
+    let rule = "a Java identifier holds no upper-case letter";
+    assert_eq!(
+        findings(&src, &out),
+        [
+            (
+                DiagnosticCode::InvalidMember,
+                "spawn at=1,1,1 type=mymod:Golem",
+                "spawn `type=` must be an id `java 26.3` can have, not block id `mymod:Golem`",
+                vec![
+                    rule,
+                    "move the line from under `@edition java` to under `@edition bedrock`, so \
+                     that only Bedrock's build reads it",
+                ],
+            ),
+            (
+                DiagnosticCode::InvalidMember,
+                "item_display at=4,1,1 item=mymod:Orb",
+                "item_display `item=` must be an id `java 26.3` can have, not block id `mymod:Orb`",
+                vec![
+                    rule,
+                    "write `item=` with the item's id, such as `item=diamond_sword`",
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
 fn an_item_display_that_names_no_item_is_refused() {
     let src = room("item_display at=2,1,2\n  item_display at=3,1,2 item=\"sword\" scale=2");
     let out = lowered(&src);
@@ -943,8 +1111,8 @@ fn an_item_display_that_names_no_item_is_refused() {
             (
                 DiagnosticCode::InvalidMember,
                 "item_display at=3,1,2 item=\"sword\" scale=2",
-                "item_display `item=` must be an id such as `diamond` or `minecraft:diamond`, not \
-                 string `\"sword\"`",
+                "item_display `item=` must be an id in lower case, such as `diamond` or \
+                 `minecraft:diamond`, not string `\"sword\"`",
                 vec![fix],
             ),
         ],

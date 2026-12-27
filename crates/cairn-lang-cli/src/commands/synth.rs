@@ -140,7 +140,12 @@ fn dump_stage(
     let registry = builtin_pack(edition).view(None);
     let built = built_for(ir, edition, &registry);
     reporting.gate(&built.diagnostics)?;
-    reporting.gate(&verify_portable(ir, &built, edition, Some(&registry)))?;
+    reporting.gate(&verify_portable(
+        &edition_netlist,
+        ir,
+        &built,
+        Some(&registry),
+    ))?;
     if matches!(stage, SynthStage::Edition) {
         return dump("Edition Netlist IR", &edition_netlist);
     }

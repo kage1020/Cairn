@@ -669,3 +669,15 @@ fn position_data_other_than_a_block_entity_is_counted_by_its_key() {
         [("tick_queue_data".to_owned(), 1)]
     );
 }
+
+#[test]
+fn a_position_key_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let stored = [("a\nb\u{1b}[31m", Tag::Compound(Compound::new()))];
+    let err = read_mcstructure(one_stone_storing_position_data(&stored).as_slice())
+        .expect_err("the key is no voxel's index");
+    assert_eq!(
+        err.to_string(),
+        "`structure.palette.default.block_position_data.a\\nb\\u{1b}[31m` is missing or is not keyed by \
+         a voxel's index, in decimal as the game writes it"
+    );
+}

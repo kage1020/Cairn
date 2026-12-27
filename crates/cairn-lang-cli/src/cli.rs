@@ -124,13 +124,14 @@ pub(crate) enum Command {
                 exists only where a target is pinned: `stone_bricks` is a block on Bedrock \
                 1.21.40 and not on Bedrock 1.21.0, so with no version chosen there is no question \
                 to answer. The constraint catalog's checks run there too (`W_NO_ATTACHMENT_FACE`, \
-                `W_UNSUPPORTED_BLOCK`, `W_WATER_SPILL`), since what holds a block is the pinned \
-                version's answer. A version the edition does not ship \
-                still lowers, against the same unpinned view `cairn lower` uses, so every finding \
-                that needs no id table is reported before the target is refused. Leaving the flag \
-                off still lowers, with no target, and reports the findings every target that \
-                reads their line raises, plus each edition's errors when no `--edition` is pinned \
-                and every edition refuses the file (see `--edition`)."
+                `W_UNSUPPORTED_BLOCK`, `W_WATER_SPILL`, `W_ENTITY_CLIPPING`), since what holds a \
+                block, and what an entity's box reaches into, is the pinned version's answer. A \
+                version the edition does not ship still lowers, against the same unpinned view \
+                `cairn lower` uses, so every finding that needs no id table is reported before the \
+                target is refused. Leaving the flag off still lowers, with no target, and reports \
+                the findings every target that reads their line raises, plus each edition's errors \
+                when no `--edition` is pinned and every edition refuses the file (see \
+                `--edition`)."
         )]
         target: Option<String>,
         /// Output format for the diagnostics.
@@ -422,8 +423,8 @@ pub(crate) enum Command {
     },
     /// Install compiled Java structure files into a world, where `/place template` loads them.
     #[command(
-        long_about = "Install the Java structure files `cairn compile --edition java` wrote into \
-            the world folder `--world`, each where `/place template <namespace>:<name>` and a \
+        long_about = "Install `.nbt` structure files, which `cairn compile --edition java` writes \
+            by default, into the world folder `--world`, each where `/place template <namespace>:<name>` and a \
             structure block load it: `generated/<namespace>/structure/<name>.nbt`, or \
             `generated/<namespace>/structures/<name>.nbt` in a world saved before 26.1 Snapshot \
             6. The name is the file's name without `.nbt`, or `--name` for a single file, and may \
@@ -556,7 +557,7 @@ pub(crate) enum Command {
 /// `cairn install`'s arguments.
 #[derive(Args)]
 pub(crate) struct InstallArgs {
-    /// The Java structure files to install, as `cairn compile --edition java` wrote them.
+    /// The `.nbt` structure files to install, as `cairn compile --edition java` wrote them.
     #[arg(required = true)]
     pub(crate) structures: Vec<PathBuf>,
     /// The world folder, the one holding the world's `level.dat`.
