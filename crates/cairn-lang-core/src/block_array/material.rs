@@ -116,10 +116,10 @@ pub trait TargetRegistry {
         None
     }
 
-    /// The state the palette holds for `state`, the block a token names, when the pinned target
-    /// does not declare its id but writes the block under another spelling (`spec/materials-themes`
+    /// The state the palette holds for `state`, the block a token names, when the target does not
+    /// declare its id for that block but writes it under another spelling (`spec/materials-themes`
     /// "Mappings across version and edition"): `state` itself where its state map writes the block
-    /// apart; `None` otherwise, and with no version pinned.
+    /// apart; `None` otherwise, and unpinned unless every version writes it under that one spelling.
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
         let _ = state;
         None
@@ -1011,34 +1011,20 @@ pub(crate) fn validated_spelling(
         return Ok(state);
     };
     let state = registry.meant(&state).unwrap_or(state);
-    let Some(ids) = registry.block_ids() else {
+    if let Some(written) = registry.respelled(&state) {
+        return Ok(written);
+    }
+    if registry.block_ids().is_none() {
         if registry.may_write_token(&state.id) {
             return Ok(state);
         }
         return Ok(stand_in(&state.id));
-    };
-    if let Some(written) = palette_spelling(&state, &ids, registry) {
-        return Ok(written);
     }
     let reading = match origin {
         IdOrigin::Authored => IdReading::Token,
         IdOrigin::Catalog { .. } | IdOrigin::Builtin { .. } => IdReading::Entry,
     };
     validated_id(state, Some(registry), origin, reading)
-}
-
-/// `state`, the block a token means, as the palette of the pinned target, which declares `ids`,
-/// holds it; `None` when the target neither declares its id nor writes it under another spelling.
-fn palette_spelling(
-    state: &BlockState,
-    ids: &BlockIdSet<'_>,
-    registry: &dyn TargetRegistry,
-) -> Option<BlockState> {
-    if ids.contains(&state.id) {
-        Some(state.clone())
-    } else {
-        registry.respelled(state)
-    }
 }
 
 /// Refuse `state`, whose id is read as `reading`, when the pinned target does not declare the id;
@@ -1108,7 +1094,6 @@ pub(crate) fn validated_id(
         refused_pairs(
             aliases.iter().chain(&suggestion),
             &state.properties,
-            &ids,
             registry,
             reading,
         )
@@ -1132,11 +1117,10 @@ pub(crate) fn validated_id(
 }
 
 /// Each of `blocks`, read as `reading`, with the pairs of `properties` it does not take at the
-/// target of `registry`, which declares `ids`, leaving out a block that takes them all.
+/// target of `registry`, leaving out a block that takes them all.
 fn refused_pairs<'a>(
     blocks: impl Iterator<Item = &'a String>,
     properties: &IndexMap<String, String>,
-    ids: &BlockIdSet<'_>,
     registry: &dyn TargetRegistry,
     reading: IdReading,
 ) -> Vec<BlockState> {
@@ -1149,7 +1133,7 @@ fn refused_pairs<'a>(
             let read = match reading {
                 IdReading::Token => {
                     let meant = registry.meant(&block).unwrap_or_else(|| block.clone());
-                    palette_spelling(&meant, ids, registry).unwrap_or(meant)
+                    registry.respelled(&meant).unwrap_or(meant)
                 }
                 IdReading::Entry => block.clone(),
             };

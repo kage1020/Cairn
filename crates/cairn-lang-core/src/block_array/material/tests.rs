@@ -692,6 +692,8 @@ impl Respeller {
         Self {
             ids: vec![
                 "minecraft:iron_chain".to_owned(),
+                "minecraft:snow".to_owned(),
+                "minecraft:snow_layer".to_owned(),
                 "minecraft:water_cauldron".to_owned(),
             ],
         }
@@ -718,10 +720,9 @@ impl TargetRegistry for Respeller {
     }
 
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
-        // Answers for the declared `iron_chain` too, which the lowering must not ask.
         let id = match state.id.as_str() {
             "minecraft:chain" => "minecraft:iron_chain",
-            "minecraft:iron_chain" => "minecraft:chain",
+            "minecraft:snow" => "minecraft:snow_layer",
             _ => return None,
         };
         Some(BlockState {
@@ -741,6 +742,12 @@ fn a_canonical_token_the_target_respells_resolves_to_its_spelling() {
         iron_chain,
         BlockState::bare("minecraft:iron_chain"),
         "a declared id is written as itself"
+    );
+    let snow = resolve_block_state(&token("snow[layers=3]"), Some(&registry)).unwrap();
+    assert_eq!(
+        (snow.id.as_str(), snow.properties_text().as_str()),
+        ("minecraft:snow_layer", "layers=3"),
+        "an id the target declares for another block is not"
     );
 }
 

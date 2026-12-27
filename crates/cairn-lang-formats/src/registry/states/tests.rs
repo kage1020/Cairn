@@ -629,6 +629,45 @@ fn two_families_of_one_java_block_holding_one_state_overlap() {
 }
 
 #[test]
+fn a_java_block_whose_id_spells_another_needs_one_bedrock_id_of_its_own() {
+    // `log` spells `oak_log` and `birch_log`, so Java's `log` is written as each id of `written`,
+    // one per value of its `lit`.
+    let mapped = |written: &[(&str, Value)]| {
+        let mut catalog = states();
+        let families = catalog["families"].as_array_mut().expect("the families");
+        for ((id, bedrock_states), lit) in written.iter().zip(["true", "false"]) {
+            families.push(json!({
+                "mc_versions": ["1.0"], "ids": [format!("{id}=log")],
+                "java": { "lit": [lit] }, "defaults": { "lit": "true" }, "states": bedrock_states
+            }));
+        }
+        load(catalog, sensitivity())
+    };
+    let facing = json!({ "facing_direction": { "value": 0 } });
+    let index = mapped(&[("frame", facing.clone())]).expect("one id of its own");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    assert_eq!(at.displaced("minecraft:log"), Some("minecraft:frame"));
+    assert_eq!(
+        at.displaced("minecraft:oak_log"),
+        None,
+        "it spells no block"
+    );
+    assert_eq!(
+        at.displaced("minecraft:oak_stairs"),
+        None,
+        "it spells its own"
+    );
+    let displaced = StatesError::Displaced {
+        mc_version: "1.0".to_owned(),
+        java: "minecraft:log".to_owned(),
+    };
+    let shared = mapped(&[("oak_fence", json!({}))]);
+    assert_eq!(shared.unwrap_err(), displaced);
+    let several = mapped(&[("frame", facing.clone()), ("creeper_head", facing)]);
+    assert_eq!(several.unwrap_err(), displaced);
+}
+
+#[test]
 fn a_dropped_property_needs_one_classification_per_block() {
     assert_eq!(
         load(states(), without(sensitivity(), "/dropped_states/shape")).unwrap_err(),

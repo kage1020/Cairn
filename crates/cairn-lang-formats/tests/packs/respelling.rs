@@ -8,7 +8,9 @@ use cairn_lang_core::block_array::{
 use cairn_lang_core::resolve::SpellingTable;
 use cairn_lang_formats::registry::{Respelling, builtin_pack};
 
-use crate::common::{lower_source, supported_versions};
+use crate::common::{
+    compile_source, lower_source, mcstructure_root, supported_versions, written_palette,
+};
 
 fn state(id: &str, properties: &[(&str, &str)]) -> BlockState {
     let mut state = BlockState::bare(id);
@@ -118,6 +120,70 @@ fn a_java_block_bedrock_writes_apart_keeps_its_java_id_in_the_palette() {
         None,
         "1.21.60 declares the id",
     );
+}
+
+/// Bedrock's `snow` is Java's `snow_block`, and its `stone_stairs` Java's `cobblestone_stairs`.
+#[test]
+fn a_token_whose_id_bedrock_gives_another_block_is_written_as_its_own_java_block() {
+    let bedrock = builtin_pack(Edition::Bedrock);
+    for version in supported_versions(bedrock) {
+        // 1.26.60 is the first version to write a stair's corner.
+        let corner = if version == "1.26.60" {
+            "minecraft:corner=none,"
+        } else {
+            ""
+        };
+        let stairs =
+            |id: &str| format!("minecraft:{id}[{corner}upside_down_bit=0,weirdo_direction=0]");
+        for (token, written) in [
+            (
+                "snow",
+                "minecraft:snow_layer[covered_bit=0,height=0]".to_owned(),
+            ),
+            (
+                "snow[layers=3]",
+                "minecraft:snow_layer[covered_bit=0,height=2]".to_owned(),
+            ),
+            ("snow_block", "minecraft:snow[]".to_owned()),
+            ("stone_stairs[facing=east]", stairs("normal_stone_stairs")),
+            ("cobblestone_stairs[facing=east]", stairs("stone_stairs")),
+        ] {
+            let source = format!(
+                "theme t:\n  slot block -> @{token}\nstruct cell size=1x1\n  \
+                 fill mat_slot=block from=0,0,0 to=0,0,0\n"
+            );
+            let ir = compile_source(&source, Edition::Bedrock, version).expect("the source builds");
+            let root = mcstructure_root(&ir.structures["struct::cell"], version);
+            assert_eq!(
+                written_palette(&root),
+                ["minecraft:air[]".to_owned(), written],
+                "`@{token}` at {version}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_token_whose_id_bedrock_gives_another_block_is_respelled_through_the_state_map() {
+    let bedrock = builtin_pack(Edition::Bedrock);
+    for (id, written) in [
+        ("minecraft:snow", "minecraft:snow_layer"),
+        ("minecraft:stone_stairs", "minecraft:normal_stone_stairs"),
+    ] {
+        for version in supported_versions(bedrock) {
+            assert_eq!(
+                respelled(Edition::Bedrock, version, id),
+                Some(spelled(written, written, SpellingTable::StateMap)),
+                "{id} at {version}",
+            );
+        }
+        assert_eq!(
+            bedrock.view(None).respelled(&BlockState::bare(id)),
+            Some(BlockState::bare(written)),
+            "every version writes `{id}` as `{written}`",
+        );
+        assert_eq!(respelled(Edition::Java, "1.21.4", id), None);
+    }
 }
 
 /// Bedrock keeps a bed's colour and a pot's plant in the block entity, so every bed is one block.
