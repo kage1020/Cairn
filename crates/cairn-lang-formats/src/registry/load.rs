@@ -432,14 +432,17 @@ impl TargetRegistry for PackView<'_> {
     }
 
     fn respelled(&self, state: &BlockState) -> Option<BlockState> {
-        let version = self.mc_version?;
-        match self.respelled_here(version, &state.id)? {
-            Respelled::Renamed(spelling) => Some(BlockState {
-                id: spelling.to_owned(),
-                properties: state.properties.clone(),
-            }),
-            Respelled::Apart => Some(state.clone()),
-        }
+        let spelling = match self.mc_version {
+            Some(version) => match self.respelled_here(version, &state.id)? {
+                Respelled::Renamed(spelling) | Respelled::Displaced(spelling) => spelling,
+                Respelled::Apart => return Some(state.clone()),
+            },
+            None => self.displaced_everywhere(&state.id)?,
+        };
+        Some(BlockState {
+            id: spelling.to_owned(),
+            properties: state.properties.clone(),
+        })
     }
 
     fn aliases_for(&self, id: &str) -> Vec<String> {
@@ -901,14 +904,16 @@ impl<'a> PackView<'a> {
         let meant = self.meanings.meant(token);
         let through_meaning = meant.is_some().then_some(SpellingTable::Meanings);
         let state = meant.unwrap_or_else(|| token.clone());
+        let under = |spelling: &str, table| {
+            let entry = BlockState {
+                id: spelling.to_owned(),
+                properties: state.properties.clone(),
+            };
+            Some((entry, Some(table)))
+        };
         match self.respelled_here(version, &state.id) {
-            Some(Respelled::Renamed(spelling)) => Some((
-                BlockState {
-                    id: spelling.to_owned(),
-                    properties: state.properties,
-                },
-                Some(SpellingTable::Aliases),
-            )),
+            Some(Respelled::Renamed(spelling)) => under(spelling, SpellingTable::Aliases),
+            Some(Respelled::Displaced(spelling)) => under(spelling, SpellingTable::StateMap),
             Some(Respelled::Apart) => Some((state, Some(SpellingTable::StateMap))),
             None if self.ids.is_none_or(|ids| contains(ids, &state.id)) => {
                 Some((state, through_meaning))
@@ -925,9 +930,23 @@ impl<'a> PackView<'a> {
         self.defaults.default_state(self.mc_version?, id)
     }
 
-    /// How `version` writes the canonical block `id` names when its table does not declare `id`.
+    /// How `version` writes the canonical block `id` names when it is not under `id`.
     fn respelled_here(&self, version: &str, id: &str) -> Option<Respelled<'a>> {
         respelled_at(self.blocks, self.aliases, self.state_maps, version, id)
+    }
+
+    /// The one id every targetable version writes the canonical block `id` names under because
+    /// `id` is another block's there; `None` when any version writes it otherwise.
+    fn displaced_everywhere(&self, id: &str) -> Option<&'a str> {
+        let mut spellings =
+            self.targetable
+                .iter()
+                .map(|version| match self.respelled_here(version, id) {
+                    Some(Respelled::Displaced(spelling)) => Some(spelling),
+                    _ => None,
+                });
+        let first = spellings.next()??;
+        spellings.all(|other| other == Some(first)).then_some(first)
     }
 
     /// What the pinned version's tables say about `state`'s properties read as `reading`.
@@ -2318,6 +2337,12 @@ fn token_text(path: &str, states: &IndexMap<String, String>) -> String {
 impl EditionTables for BuiltinEditions {
     fn id_standing(&self, edition: Edition, id: &str) -> IdStanding {
         builtin_pack(edition).id_standing(id)
+    }
+
+    fn raw_form(&self, edition: Edition, state: &BlockState) -> Option<BlockState> {
+        let pack = builtin_pack(edition);
+        (pack.view(None).raw_form(state))
+            .filter(|written| pack.id_standing(&written.id) == IdStanding::Declared)
     }
 
     fn painting(&self, edition: Edition, variant: &str) -> PaintingLookup {

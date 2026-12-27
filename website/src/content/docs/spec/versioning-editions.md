@@ -180,13 +180,16 @@ family, among the Java blocks spelled that way, that takes its states. An ID tha
 its own Java block unless the entry carries a state that block does not take: Bedrock spells Java's
 `redstone_wall_torch` as `redstone_torch` too, so there `redstone_torch[facing=north,lit=true]` is
 the wall torch and `redstone_torch[lit=true]` the standing one. The states such an ID takes are
-those of every block it reads as, though the map need not write every combination of them under
-it. Bedrock writes the unlit wall torch as `unlit_redstone_torch`, so
+those of every block it reads as, though the map need not write every combination of them under it.
+Bedrock writes the unlit wall torch as `unlit_redstone_torch`, so
 `redstone_torch[facing=north,lit=false]` has no form there: it is `E_STATE_UNMAPPED`, whose reason
 names `unlit_redstone_torch`. A Java ID that is no Bedrock spelling at the version, such as
 `oak_sign`, reads as its own Java block's family too: that is how a canonical token Bedrock writes
 as a block of its own reaches the palette ([Materials and Themes
-§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)).
+§7.3](/spec/materials-themes/#73-mappings-across-version-and-edition)). A Java ID that spells only
+other Java blocks there, as `stone_stairs` spells `cobblestone_stairs`, never reads as its own,
+whose token reaches the palette under the Bedrock ID it is written as, `normal_stone_stairs`. The
+loader refuses a map that gives such a block no one Bedrock ID of its own.
 
 Read as a block, an entry is the canonical state of each block it reads as: its states, with each
 state it leaves out at that block's Java default where the block's family holds it, else at the one

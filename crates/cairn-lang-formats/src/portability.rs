@@ -207,17 +207,16 @@ pub fn portability_for_bedrock(
             ) else {
                 continue;
             };
-            let spelled = if ids.binary_search(&entry.id).is_ok() {
-                Cow::Borrowed(entry)
-            } else {
-                match respelled(version) {
-                    Some(Respelled::Renamed(spelling)) => Cow::Owned(BlockState {
+            let spelled = match respelled(version) {
+                Some(Respelled::Renamed(spelling) | Respelled::Displaced(spelling)) => {
+                    Cow::Owned(BlockState {
                         id: spelling.to_owned(),
                         properties: entry.properties.clone(),
-                    }),
-                    Some(Respelled::Apart) => Cow::Borrowed(entry),
-                    None => continue,
+                    })
                 }
+                Some(Respelled::Apart) => Cow::Borrowed(entry),
+                None if ids.binary_search(&entry.id).is_ok() => Cow::Borrowed(entry),
+                None => continue,
             };
             // No wildcard arm: a new refusal must be classified here.
             match translate_states(&map, &spelled, derived) {

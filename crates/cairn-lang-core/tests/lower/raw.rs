@@ -3,7 +3,8 @@
 
 use cairn_lang_core::DiagnosticCode;
 use cairn_lang_core::block_array::{
-    BlockArrayIr, BlockEntity, BlockEntityData, lower_to_block_array,
+    BlockArrayIr, BlockEntity, BlockEntityData, BlockIdSet, BlockState, TargetRegistry,
+    lower_to_block_array,
 };
 use cairn_lang_core::resolve::resolve;
 
@@ -305,6 +306,76 @@ fn a_raw_member_whose_line_names_no_block_or_no_cell_is_refused() {
             layer(only_structure(&out), 1),
             EMPTY_ROW,
             "{line} builds nothing"
+        );
+    }
+}
+
+/// A target that writes `stone_stairs` under another id, though it declares that one for another
+/// block, and `mossy_stone_bricks` under no id of its own.
+struct Respelling(Vec<String>);
+
+impl TargetRegistry for Respelling {
+    fn lookup(&self, _token: &str) -> Option<BlockState> {
+        None
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Some(BlockIdSet::new("test 2.0", &self.0))
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        match state.id.as_str() {
+            "minecraft:stone_stairs" => Some(BlockState {
+                id: "minecraft:normal_stone_stairs".to_owned(),
+                properties: state.properties.clone(),
+            }),
+            "minecraft:mossy_stone_bricks" => Some(state.clone()),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn a_canonical_token_on_a_raw_member_is_answered_with_the_id_the_target_writes_its_block_under() {
+    const BLOCK_ID: &str = "write `mat=` as the block id itself, `namespace:path`, as in \
+                            `mat=minecraft:stone`";
+    let mut ids: Vec<String> = ["cobblestone", "normal_stone_stairs", "stone_stairs"]
+        .map(|id| format!("minecraft:{id}"))
+        .to_vec();
+    ids.sort();
+    let target = Respelling(ids);
+    for (token, note) in [
+        (
+            "@stone_stairs[facing=east]",
+            "`@stone_stairs[facing=east]` is a canonical token, which a theme binds to a \
+             `mat_slot=`; write `mat=minecraft:normal_stone_stairs[facing=east]` to place the \
+             block it names",
+        ),
+        (
+            "@cobblestone",
+            "`@cobblestone` is a canonical token, which a theme binds to a `mat_slot=`; write \
+             `mat=minecraft:cobblestone` to place the block it names",
+        ),
+        (
+            "@mossy_stone_bricks",
+            "`@mossy_stone_bricks` is a canonical token, which a theme binds to a `mat_slot=`",
+        ),
+    ] {
+        let line = format!("raw_block mat={token} at=1,0,1");
+        let src = format!("struct s size=3x3\n  {line}\n");
+        let out = lowered_with(&src, &target);
+        assert_eq!(
+            findings(&src, &out),
+            [(
+                DiagnosticCode::InvalidMember,
+                line.as_str(),
+                format!("raw_block `mat=` must be a block id, not token `{token}`").as_str(),
+                vec![BLOCK_ID, note],
+            )],
         );
     }
 }

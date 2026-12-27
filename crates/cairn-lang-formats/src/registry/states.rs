@@ -164,6 +164,25 @@ struct VersionMap {
     refused_from: HashSet<String>,
 }
 
+impl VersionMap {
+    /// Whether `id` names its own Java block here, not a Bedrock spelling others map onto.
+    fn reads_as_java(&self, id: &str) -> bool {
+        self.refused_from.contains(id)
+            || self
+                .onto
+                .get(id)
+                .is_some_and(|forms| forms.iter().any(|(java, _)| java == id))
+            || (!self.onto.contains_key(id) && self.from.contains_key(id))
+    }
+
+    /// The Bedrock ids the Java block `java` is written as where `java` spells other Java blocks
+    /// here; `None` where it spells its own block or none.
+    fn displaced(&self, java: &str) -> Option<Vec<&str>> {
+        let forms = self.from.get(java).filter(|_| !self.reads_as_java(java))?;
+        Some(forms.iter().map(|(bedrock, _)| bedrock.as_str()).collect())
+    }
+}
+
 /// How a Java block's forms stand against those of the other Java blocks written as the same
 /// Bedrock ids at one version.
 struct Sharing<'a> {
@@ -291,6 +310,18 @@ pub enum StatesError {
         first: String,
         /// The other.
         second: String,
+    },
+    /// A Java block whose id spells another Java block at one version has no Bedrock id of its own
+    /// there.
+    #[error(
+        "registry pack `states` maps another block onto `{java}` at `{mc_version}`, so it must map \
+         the java block `{java}` onto one id that no other block maps onto"
+    )]
+    Displaced {
+        /// The version.
+        mc_version: String,
+        /// The Java id.
+        java: String,
     },
     /// Two families of one Java block at one version give it different properties or defaults.
     #[error(
@@ -453,17 +484,20 @@ impl StateMapIndex {
             .sort_by(|a, _, b, _| order[a.as_str()].cmp(&order[b.as_str()]));
         index.check_partitions()?;
         index.check_classified()?;
+        index.check_displaced()?;
         Ok(index)
     }
 
     /// The map of `mc_version`, or `None` when the pack carries none for it.
     #[must_use]
-    pub fn at<'a>(&'a self, mc_version: &'a str) -> Option<VersionStates<'a>> {
-        self.by_version.get(mc_version).map(|map| VersionStates {
-            index: self,
-            mc_version,
-            map,
-        })
+    pub fn at(&self, mc_version: &str) -> Option<VersionStates<'_>> {
+        self.by_version
+            .get_key_value(mc_version)
+            .map(|(mc_version, map)| VersionStates {
+                index: self,
+                mc_version,
+                map,
+            })
     }
 
     /// Every version the index maps, oldest first as the block tables order them.
@@ -608,6 +642,29 @@ impl StateMapIndex {
                             });
                         }
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a Java block whose id spells another at a version and that the version writes as
+    /// several Bedrock blocks, or as one that spells another Java block too, since no one id would
+    /// stand for it in a palette.
+    fn check_displaced(&self) -> Result<(), StatesError> {
+        for (version, map) in &self.by_version {
+            for java in map.from.keys() {
+                let Some(written) = map.displaced(java) else {
+                    continue;
+                };
+                let alone = written.iter().all(|id| {
+                    *id == written[0] && map.onto[*id].iter().all(|(own, _)| own == java)
+                });
+                if !alone {
+                    return Err(StatesError::Displaced {
+                        mc_version: version.clone(),
+                        java: java.clone(),
+                    });
                 }
             }
         }
@@ -1061,6 +1118,15 @@ impl<'a> VersionStates<'a> {
         self.sharing(java).is_some_and(|sharing| !sharing.shared)
     }
 
+    /// The Bedrock id this version writes the Java block `java` under, where `java` spells other
+    /// Java blocks here, as `stone_stairs` is Java's cobblestone stairs and Java's own are
+    /// `normal_stone_stairs`; `None` where `java` spells its own block or none.
+    #[must_use]
+    pub fn displaced(&self, java: &str) -> Option<&'a str> {
+        let map: &'a VersionMap = self.map;
+        map.displaced(java).and_then(|forms| forms.first().copied())
+    }
+
     /// Each Java block this version writes as the Bedrock `id` in every form it takes, carrying
     /// `key` at `value` in each, as `mossy_stone_bricks` is always
     /// `stonebrick[stone_brick_type=mossy]`; empty where a block written as `id` holds `key` at
@@ -1163,7 +1229,7 @@ impl<'a> VersionStates<'a> {
     #[must_use]
     pub fn spelled_for(&self, state: &BlockState) -> Option<BlockState> {
         let java = state.id.as_str();
-        if !self.reads_as_java(java) {
+        if !self.map.reads_as_java(java) {
             return None;
         }
         let mut state = state.clone();
@@ -1244,7 +1310,7 @@ impl<'a> VersionStates<'a> {
         with_sharers: bool,
     ) -> Option<Vec<(&'a str, usize)>> {
         let map: &'a VersionMap = self.map;
-        let own = self.reads_as_java(id);
+        let own = self.map.reads_as_java(id);
         let mut families: Vec<(&'a str, usize)> = Vec::new();
         if own {
             let (java, forms) = map
@@ -1338,17 +1404,6 @@ impl VersionStates<'_> {
         Some(domain)
     }
 
-    /// Whether `id` names its own Java block here rather than a Bedrock spelling others map onto.
-    fn reads_as_java(&self, id: &str) -> bool {
-        self.map.refused_from.contains(id)
-            || self
-                .map
-                .onto
-                .get(id)
-                .is_some_and(|forms| forms.iter().any(|(java, _)| java == id))
-            || (!self.map.onto.contains_key(id) && self.map.from.contains_key(id))
-    }
-
     /// Every form the Java block `java` takes as `bedrock` through family `at`, as keys equal for
     /// one form whatever order a family keeps its states in.
     fn form_keys(&self, bedrock: &str, java: &str, at: usize) -> Vec<String> {
@@ -1369,7 +1424,7 @@ impl VersionStates<'_> {
     /// one here, and that block has every property `given` carries or no other block mapped onto
     /// `id` has them.
     fn reads_as_own(&self, id: &str, given: &IndexMap<String, String>) -> bool {
-        if !self.reads_as_java(id) {
+        if !self.map.reads_as_java(id) {
             return false;
         }
         let own_takes = self
