@@ -49,7 +49,7 @@ pub use netlist_ir::{
     CellNode, CellPortDriver, LogicalCell, NetRef, NetlistInput, NetlistOutput, PortName,
     ScopedNetlistIr, ScopedNetlistIrEntry,
 };
-pub use placement::{MIN_COUNTER_VOID, MIN_VOID, PlacementOutput, compile_placement};
+pub use placement::{MIN_VOID, PlacementOutput, compile_placement};
 pub use placement_ir::{
     Buffer, CircuitBlock, CircuitEntity, CircuitLayout, CircuitNet, LayoutStage, NetSink,
     PlacedTile, Reservation, ScopedCircuitLayout, ScopedCircuitLayoutEntry, TileInput, TileKind,

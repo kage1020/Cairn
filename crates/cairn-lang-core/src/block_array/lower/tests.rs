@@ -1229,7 +1229,7 @@ fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
             "circuit region=floor void=0",
             "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves \
              under the base plane, not integer `0`",
-            "Fix: set `void=3`, or `void=4` when the logic holds a `counter`",
+            "Fix: set `void=3`",
         ),
     ] {
         let primary = format!("this `circuit` line reserves nothing: {reason}");

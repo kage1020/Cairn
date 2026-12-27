@@ -198,7 +198,7 @@ fn laid_for_java(source: &str) -> Vec<(&'static str, &str, String, Vec<String>)>
     .collect()
 }
 
-const VOID_FIX: &str = "Fix: set `void=3`, or `void=4` when the logic holds a `counter`";
+const VOID_FIX: &str = "Fix: set `void=3`";
 
 #[test]
 fn a_placed_scope_whose_void_reserves_nothing_is_refused_by_the_lowering_alone() {

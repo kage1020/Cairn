@@ -521,9 +521,6 @@ fn unreachable_input(scope: &str, layout: &CircuitLayout, short: ShortInput) -> 
                 cell.name()
             )
         }
-        (TileKind::Cell { cell }, _) => {
-            format!("the feedback input of this `{}` cell", cell.name())
-        }
         _ => "the riser under this actuator".to_owned(),
     };
     let signal = layout

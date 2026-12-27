@@ -420,9 +420,9 @@ cell. A scope with no `size=WxH` has no footprint to reserve under, so its line 
 whole number from 1 to 4294967295, reserves nothing and is `E_INVALID_MEMBER` on that line
 ([Lint](/spec/lint/#lowering)), in every scope, a `def` no `place` reaches and a `struct` lowering
 skips included. On a line with a usable `region=`, a `void=` written wrong or left out gets a
-message that names that range, and the fix offers the fewest layers a reservation needs: `void=3`,
-or `void=4` when the logic holds a `counter`. Such logic in a `site` is `E_NO_CIRCUIT_REGION` too,
-since a `site` has no base plane to reserve under.
+message that names that range, and the fix offers the fewest layers a reservation needs, `void=3`.
+Such logic in a `site` is `E_NO_CIRCUIT_REGION` too, since a `site` has no base plane to reserve
+under.
 
 **The reservation.** `void=N` reserves `N` layers under the base plane, across the whole footprint
 the struct is built on, the ring a roof's `overhang=` adds included. The built struct is `N`
@@ -435,16 +435,15 @@ A `void=` that takes the struct past the most blocks one structure holds, the vo
 The circuit lies in the top `min(N, 5)` of those layers, and any under them stay empty:
 
 - the **bottom** layer, laid whole with the circuit block, which everything over it stands on;
-- the **cells'** layer, which every cell's tile stands in, a `counter`'s rising one layer over it;
+- the **cells'** layer, which every cell's tile stands in;
 - up to **two** layers over that, where one signal's dust climbs over another's;
 - the **top** layer, directly under the floor, where the circuit meets the struct.
 
-So a reservation needs three layers, and four when its logic holds a `counter`, whose feedback
-crosses its own wire a layer up. A `void=` of fewer is `E_ROUTE_CONGESTION` on the `circuit` line,
-and the message names the count. The circuit block is `@circuit.block` ([Materials and
-Themes](/spec/materials-themes/#tier-1-tokens)), and it also fills every voxel of the top layer
-the circuit leaves empty under a block of the floor, except where a block would take a torch's
-power from under it or cut a climb of dust past it, which stays air.
+So a reservation needs three layers. A `void=` of fewer is `E_ROUTE_CONGESTION` on the `circuit`
+line, and the message names the count. The circuit block is `@circuit.block` ([Materials and
+Themes](/spec/materials-themes/#tier-1-tokens)), and it also fills every voxel of the top layer the
+circuit leaves empty under a block of the floor, except where a block would take a torch's power
+from under it or cut a climb of dust past it, which stays air.
 
 **Where the circuit meets the struct.** Each sensor whose signal something reads enters the
 circuit by a pad in the top layer under it, and each actuator a binding drives is driven by a
@@ -615,13 +614,13 @@ left. Every choice in them is ordered, so one source lays one circuit.
    cells' ports the shallower the reservation, and splitting the logic across several scopes where
    the scope's logic has more than one cell.
 
-   A `pulse` of more than 6 stages or a `counter` of more than 4 is `E_ATTENUATION_LIMIT` at its
+   A `pulse` of more than 6 stages or a `counter` of more than 5 is `E_ATTENUATION_LIMIT` at its
    `logic` line before anything is laid. The operand inverted runs a block of dust past each of a
-   `pulse`'s repeaters and past every stage of a `counter`, on one strand that goes dark past 15
-   blocks; the message offers `x and not delay(x, n)` for a longer pulse. A `delay` lays its
-   repeaters in one row, two for each stage, so one whose row with its port and output is longer
-   than both sides of the struct is `E_ROUTE_CONGESTION` at its `logic` line before its cells are
-   laid.
+   `pulse`'s repeaters, and the lock of a `counter` past every stage, each on one strand that goes
+   dark past 15 blocks; the message offers `x and not delay(x, n)` for a longer pulse. A `delay`
+   lays its repeaters in one row, two for each stage, so one whose row with its port and output is
+   longer than both sides of the struct is `E_ROUTE_CONGESTION` at its `logic` line before its cells
+   are laid.
 2. **Routing.** Each net's dust runs from the tile that drives it to every input it feeds, along a
    layer and up and down staircases. It takes the cheapest path from the net's dust so far to the
    nearest input it has not reached, a step along a layer costing 1 and a step up or down 2. A step
@@ -736,7 +735,7 @@ its inputs carries ([§14.5](#145-place-and-route)):
 | EDGE_RISING | `TorchEdgeRising`, a `TorchPulse` of one stage | the same | 4 | restores |
 | EDGE_FALLING | `TorchEdgeFalling`, the torch NOR of `a` and of `not a` through a repeater | the same | 3 | restores |
 | LATCH | `TorchLatch`, two torch NORs each powered by the other | the same | `set` 4, `reset` 5 | restores |
-| COUNTER `n` | `RepeaterCounter`, `n` flip-flops of locking repeaters in a twisted ring | the same | 4 | restores |
+| COUNTER `n` | `RepeaterCounter`, `n` locking repeaters in a twisted ring | the same | 3 | restores |
 
 An operand of `xor` reaches its own NOR straight and the other through the NOR of the two, so its
 output settles once that path has, two torches after the operand changes. Each port of
@@ -766,22 +765,22 @@ A macro's cell is built of torches and repeaters alone, the same on both edition
   off through the output torch alone, and its fall, while `set` is on, turns it back on five ticks
   later, through the repeater and those three torches after it. The hold is what makes `reset` win:
   while `reset` is on or has just fallen, `set` reaches nothing.
-- **`RepeaterCounter`**: each stage is a master–slave flip-flop of two repeaters, the master locked
-  while `a` is on and the slave while it is off. Each stage feeds the next and the last feeds the
-  first through an inverter, a twisted ring of `n` stages that steps through `2n` states from all
-  off, so its last stage, the output, changes every `n` times `a` turns on. `a` enters by a
-  one-tick repeater of its own, so the slave's lock lifts three ticks after `a` turns on and its
-  repeater passes the master on a tick later, four ticks in all, and the master locks at three,
-  before any stage it reads from can change.
+- **`RepeaterCounter`**: each stage is a flip-flop of one repeater, locked but for two ticks each
+  time `a` turns on. Each stage feeds the next through another repeater and the last feeds the first
+  through a torch, a twisted ring of `n` stages that steps through `2n` states from all off, so its
+  last stage, the output, changes every `n` times `a` turns on. The locks read one line, lit by
+  `not a` and by `a` through three one-tick repeaters, so it is dark from one tick after `a` turns
+  on until three, and each lock follows it a tick later. A stage's lock thus lifts two ticks after
+  `a` turns on and its repeater passes on what it reads a tick later, three ticks in all. That
+  reaches the next stage a tick after, as the next stage locks again, so each time `a` turns on
+  moves the ring by one state, and two ticks at least before the lock can lift again when `a` holds
+  each change for a stage.
 
 Each Edition Cell's Physical Tile is its parts at full size: a block, torch, repeater, comparator or
 dust in each voxel, the voxel each port reads, and the dust its output leaves by, which placement
 lays turned a quarter at a time ([§14.5](#145-place-and-route)). A port reads its operand as a block
 it powers, a repeater it drives, or dust, and dust that carries the operand on inside the tile needs
-the strength to reach its end, so a port says how strong the wire into it must arrive. The dust of a
-`counter`'s `a` runs on far past its port, and a wire that steps down into the cells' layer may have
-no straight, level stretch near the port where a buffer fits, so `a` enters its tile by a one-tick
-repeater of its own, and the wire into it needs only 1, as the wire into any repeater does.
+the strength to reach its end, so a port says how strong the wire into it must arrive.
 
 - **Absorbed**: repeater, observer, comparator, and orientation, all cell-implementation
   differences.

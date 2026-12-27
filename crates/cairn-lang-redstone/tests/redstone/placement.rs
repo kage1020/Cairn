@@ -241,7 +241,7 @@ fn a_reservation_too_shallow_for_its_layers_is_refused_on_its_circuit_line() {
 }
 
 #[test]
-fn a_counter_needs_a_layer_more_for_its_feedback() {
+fn a_counter_fits_the_fewest_layers_a_circuit_needs() {
     let source = room(
         "  door id=d side=front at=center\n  \
          lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
@@ -249,15 +249,7 @@ fn a_counter_needs_a_layer_more_for_its_feedback() {
          door[id=d] opened_by=sig.c\n  \
          circuit region=floor void=3\n",
     );
-    assert_eq!(
-        only_finding(&source, &java(&source)),
-        (
-            "E_ROUTE_CONGESTION",
-            "circuit region=floor void=3",
-            "struct=room: `void=3` reserves too few layers: a `counter` crosses its feedback over its own wire a layer up, so its circuit needs the bottom layer, two layers of cells and the layer under the floor, 4 in all".to_owned(),
-            vec![(None, "Fix: set `void=4` or more".to_owned())],
-        ),
-    );
+    assert_eq!(java(&source).diagnostics, []);
 }
 
 #[test]
@@ -472,9 +464,9 @@ fn a_macro_of_more_stages_than_its_dust_carries_is_refused_at_its_line() {
         ),
         (
             "counter",
-            "logic sig.p = counter(sig.a, 5)",
-            "a `counter`'s inverted operand runs past every stage on one strand of dust",
-            4,
+            "logic sig.p = counter(sig.a, 6)",
+            "a `counter`'s lock runs past every stage on one strand of dust",
+            5,
             "",
         ),
     ] {
@@ -2387,26 +2379,6 @@ fn a_scope_with_no_circuit_line_is_told_what_its_kind_can_do() {
                 "Fix: add a `circuit region=<label> void=3` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and a circuit needs 3".to_owned(),
             )],
         ),
-    );
-
-    let counting = room(
-        "  door id=d side=front at=center\n  \
-         lever id=l at=inside.back offset=4 y=0 -> sig.a\n  \
-         logic sig.c = counter(sig.a, 2)\n  \
-         door[id=d] opened_by=sig.c\n",
-    );
-    assert_eq!(
-        only_finding(&counting, &java(&counting)),
-        (
-            "E_NO_CIRCUIT_REGION",
-            "logic sig.c = counter(sig.a, 2)",
-            "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them".to_owned(),
-            vec![(
-                None,
-                "Fix: add a `circuit region=<label> void=4` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and a circuit holding a `counter` needs 4".to_owned(),
-            )],
-        ),
-        "a `counter` is offered the layer its feedback crosses",
     );
 
     let wired = room(
