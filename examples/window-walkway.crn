@@ -1,32 +1,24 @@
 @cairn 2026.06
 @requires version>=1.20
 
-# Walkway anchored to a window port on one end and a door port on the
-# other. Window ports anchor at `offset + size.w / 2` on the named wall
-# and pin to the ground row so the Manhattan strip stays flat — the
-# window's authored `y=` does not lift the port. The two placements
-# sit side-by-side along +x so a single x-leg clears both footprints
-# with zero `W_WALKWAY_BLOCKED` skips.
-#
-# The window's `y=` below is load-bearing for the Y-pin integration
-# assertion in `crates/cairn-lang-core/tests/lower/window_walkway.rs`: the test pins the
-# walkway origin at `(_, 0, _)`, so a regression that honours
-# `window.y` would lift the strip off the ground and fail loud there.
-# It sits above the door's opening rather than in it: `door` and
-# `window` are both openings, so a window inside the doorway would be
-# two members of one phase contesting a cell with nothing but the line
-# order to separate them (`W_PHASE_CONFLICT`).
+# Two cottages side by side, each with a light over its door, and a path from the door of
+# the first to the light of the second.
+# Demonstrates: connect to a window's port, which stands at the middle of the window's width
+# on the ground row whatever y= the window is written at, so the path stays flat. The light
+# sits over the doorway and not in it: two openings in one cell would contest it.
 
 def cottage size=5x5:
   floor  id=floor mat_slot=floor
-  walls  id=walls class=outer mat_slot=wall height=4
+  walls  id=walls class=outer mat_slot=wall height=4 to_roof=true
   door   id=entry side=front at=center
   window id=front side=front offset=2 y=3 size=1x1 mat_slot=glass
+  roof   id=roof kind=gable mat_slot=roof
 
 theme medieval:
   slot floor -> @oak_planks
   slot wall  -> @cobblestone
   slot glass -> @glass_pane
+  slot roof  -> @spruce_stairs
 
 site pair:
   place id=home1 use=cottage theme=medieval at=origin

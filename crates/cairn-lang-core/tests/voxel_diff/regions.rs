@@ -244,24 +244,30 @@ fn a_site_is_laid_as_one_body_moved_to_its_lowest_corner() {
     assert_eq!(
         region_lines(&report),
         [
-            "extra duo (1,0,1)..(12,0,16): 27 cells of minecraft:gravel → laid by a walkway",
-            "extra duo (13,1,0)..(15,3,2): 20 cells of minecraft:cobblestone → likely \
+            "extra duo (15,1,0)..(19,5,4): 52 cells of minecraft:cobblestone → likely \
              `walls[id=walls]` `height=3` too large",
-            "extra duo (0,1,13)..(2,3,15): 20 cells of minecraft:cobblestone → built by \
+            "extra duo (0,1,15)..(4,5,19): 52 cells of minecraft:cobblestone → built by \
              `walls[id=walls]` (line 12)",
-            "extra duo (13,1,13)..(15,3,15): 20 cells of minecraft:cobblestone → built by \
+            "extra duo (15,1,15)..(19,5,19): 52 cells of minecraft:cobblestone → built by \
              `walls[id=walls]` (line 12)",
-            "extra duo (13,0,0)..(15,0,2): 9 cells of minecraft:oak_planks → built by \
+            "extra duo (2,0,2)..(14,0,20): 31 cells of minecraft:gravel → laid by a walkway",
+            "extra duo (15,0,0)..(19,0,4): 25 cells of minecraft:oak_planks → built by \
              `floor[id=floor]` (line 11)",
-            "extra duo (0,0,13)..(2,0,15): 9 cells of minecraft:oak_planks → built by \
+            "extra duo (0,0,15)..(4,0,19): 25 cells of minecraft:oak_planks → built by \
              `floor[id=floor]` (line 11)",
-            "extra duo (13,0,13)..(15,0,15): 9 cells of minecraft:oak_planks → built by \
+            "extra duo (15,0,15)..(19,0,19): 25 cells of minecraft:oak_planks → built by \
              `floor[id=floor]` (line 11)",
-            "extra duo (13,1,1)..(14,2,2): 4 cells of minecraft:oak_door → built by \
+            "extra duo (15,4,0)..(19,6,4): 25 cells of minecraft:spruce_stairs → built by \
+             `roof[id=roof]` (line 15)",
+            "extra duo (0,4,15)..(4,6,19): 25 cells of minecraft:spruce_stairs → built by \
+             `roof[id=roof]` (line 15)",
+            "extra duo (15,4,15)..(19,6,19): 25 cells of minecraft:spruce_stairs → built by \
+             `roof[id=roof]` (line 15)",
+            "extra duo (15,1,2)..(17,2,4): 4 cells of minecraft:oak_door → built by \
              `door[id=entry]` (line 13)",
-            "extra duo (0,1,14)..(1,2,15): 4 cells of minecraft:oak_door → built by \
+            "extra duo (0,1,17)..(2,2,19): 4 cells of minecraft:oak_door → built by \
              `door[id=entry]` (line 13)",
-            "extra duo (13,1,14)..(14,2,15): 4 cells of minecraft:oak_door → built by \
+            "extra duo (15,1,17)..(17,2,19): 4 cells of minecraft:oak_door → built by \
              `door[id=entry]` (line 13)",
         ]
     );

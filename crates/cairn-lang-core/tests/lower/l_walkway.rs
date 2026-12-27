@@ -12,7 +12,7 @@ const WALKWAY_KEY: &str = "walkway::duo::home1.entry__home3.side_entry";
 
 #[test]
 fn l_walkway_spans_both_axes_with_pinned_bounding_box() {
-    // The L runs +x from (1, 0, 3) to x=12, then -z to (12, 0, -12).
+    // The L runs +x from (2, 0, 5) to x=14, then -z to (14, 0, -13).
     let out = lower_l_walkway();
     let walkway = out.walkways.get(WALKWAY_KEY).expect("walkway present");
     assert_eq!(walkway.site, "duo");
@@ -23,19 +23,19 @@ fn l_walkway_spans_both_axes_with_pinned_bounding_box() {
     assert_eq!(walkway.path_material, "minecraft:gravel");
     assert_eq!(
         walkway.origin,
-        (1, 0, -12),
+        (2, 0, -13),
         "L-walkway origin pins the (min_x, _, min_z) corner of the bounding box",
     );
     assert_eq!(
         walkway.footprint,
-        Footprint { x: 12, z: 16 },
+        Footprint { x: 13, z: 19 },
         "L-walkway spans both axes; pure-x or pure-z geometry cannot reproduce these dims",
     );
 }
 
 #[test]
 fn l_walkway_block_array_corner_cell_holds_gravel() {
-    // The elbow at world (12, 0, 3) is local (11, 0, 15).
+    // The elbow at world (14, 0, 5) is local (12, 0, 18).
     let out = lower_l_walkway();
     let ba = out
         .structures
@@ -43,8 +43,8 @@ fn l_walkway_block_array_corner_cell_holds_gravel() {
         .expect("walkway BlockArray present");
     let corner_idx = ba
         .dims
-        .index(11, 0, 15)
-        .expect("corner cell (11, 0, 15) within walkway dims");
+        .index(12, 0, 18)
+        .expect("corner cell (12, 0, 18) within walkway dims");
     let palette_idx = ba.voxels[corner_idx];
     assert_ne!(
         palette_idx,
@@ -59,8 +59,8 @@ fn l_walkway_block_array_corner_cell_holds_gravel() {
 }
 
 #[test]
-fn l_walkway_block_array_paints_27_gravel_cells() {
-    // A 12-cell x-leg and a 15-cell z-leg sharing the corner: 27 cells.
+fn l_walkway_block_array_paints_31_gravel_cells() {
+    // A 13-cell x-leg and a 19-cell z-leg sharing the corner: 31 cells.
     let out = lower_l_walkway();
     let ba = out
         .structures
@@ -75,7 +75,7 @@ fn l_walkway_block_array_paints_27_gravel_cells() {
         .expect("walkway palette contains gravel");
     let gravel_count = ba.voxels.iter().filter(|i| **i == gravel_idx).count();
     assert_eq!(
-        gravel_count, 27,
-        "expected 27 gravel cells (x-leg 12 + z-leg 15 after corner-dedup), got {gravel_count}",
+        gravel_count, 31,
+        "expected 31 gravel cells (x-leg 13 + z-leg 19 after corner-dedup), got {gravel_count}",
     );
 }
