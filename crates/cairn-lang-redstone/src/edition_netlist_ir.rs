@@ -304,6 +304,16 @@ impl EditionNetlistIr {
     pub fn is_empty(&self) -> bool {
         self.inputs.is_empty() && self.outputs.is_empty() && self.cells.is_empty()
     }
+
+    /// The sensor whose signal reaches the actuator bound at `bound` unchanged, by its binding or
+    /// through `logic` that only renames it.
+    pub(crate) fn sensor_driving(&self, bound: &Span) -> Option<&NetlistInput> {
+        let output = self.outputs.iter().find(|output| output.span == *bound)?;
+        match output.driver {
+            NetRef::Input(input) => self.inputs.get(usize::try_from(input).ok()?),
+            NetRef::Cell(_) => None,
+        }
+    }
 }
 
 /// Every scope's [`EditionNetlistIr`], in source order.

@@ -1695,7 +1695,7 @@ fn quoted_list<'w>(words: impl IntoIterator<Item = &'w str>) -> String {
 }
 
 /// `items` as a prose list joined by `and`, or empty for none.
-fn prose_list(items: &[String]) -> String {
+pub(crate) fn prose_list(items: &[String]) -> String {
     match items.split_last() {
         Some((last, [])) => last.clone(),
         Some((last, head)) => format!("{} and {last}", head.join(", ")),

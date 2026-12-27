@@ -800,25 +800,28 @@ checked against the structure as built for the edition:
   update reaches it. The finding is at the observer, with a note at the binding, and its fix names
   the order-free form of the same pulse, `edge_rising(sig.x) or edge_falling(sig.x)`.
 - **A piston or dispenser powered through the cell above it (QC), on Java.** A driven `piston` or
-  `dispenser` that a sensor powers through the cell above it and not directly, so it acts on that
-  power only once a block update reaches it. A sensor powers the cell above when it gives off a
-  signal into that cell, a `lever`, `button`, `pressure_plate` or `daylight` into every cell beside
-  it and an `observer` into the cell behind it, or when it powers whole a block beside that cell: a
-  `lever` or `button` the block it hangs on, a `pressure_plate` the block under it, and an
-  `observer` the block behind it. A block passes that power on when the target's `conductors`
-  table says it conducts, read as [§14.5](#145-place-and-route) reads it, with a version pinned or
-  not. Where the table cannot say, this check leans the other way from coupling, toward a finding:
-  any block but air, a sensor, a `piston` and a `door` is taken to pass it, a `lamp` and a
-  `dispenser` among them, since a finding too many is safer here than a circuit that waits on
-  update order unreported. A piston takes no power through its front. The finding is at the
-  actuator, with a note at the sensor. Bedrock has no quasi-connectivity, so this is no finding
-  there.
+  `dispenser` that a block outside the circuit powers through the cell above it and not directly, so
+  it acts on that power only once a block update reaches it. Any block that gives power is one,
+  whatever member lays it, a sensor, a redstone block, a [Tier 0 part](#tier-0-parts) or a raw
+  member's block, and its power reaches the cell above as it reaches an actuator in
+  [§14.5](#145-place-and-route): from beside that cell, or through a block beside it that it powers
+  through. A sensor whose signal drives the actuator unchanged is no such block, as there: it gives
+  the actuator no power the circuit does not give it too. A block passes power on when the target's
+  `conductors` table says it conducts, read as [§14.5](#145-place-and-route) reads it, with a
+  version pinned or not. Where the table cannot say, this check leans the other way from coupling,
+  toward a finding: any block but air, a sensor, a `piston` and a `door` is taken to pass it, a
+  `lamp` and a `dispenser` among them, since a finding too many is safer here than a circuit that
+  waits on update order unreported. A piston takes no power through its front. The finding is at the
+  actuator, with a note at the member that lays each such block. Bedrock has no quasi-connectivity,
+  so this is no finding there.
 
-A [Tier 0 part](#tier-0-parts) and a raw member are the author's, so neither is checked, and a
-sensor that also powers the component directly is no dependence on order and is not reported.
-Every command that builds a circuit runs the check before place-and-route
-([§14.8](#148-connection-to-the-ir-and-phases)). Here the lever two rows above the dispenser stands
-beside the cell above it:
+A [Tier 0 part](#tier-0-parts) and a raw member are the author's, so neither is checked as the
+component that reads another. A block that also powers the actuator directly is no dependence on
+order and is not reported here: [§14.5](#145-place-and-route) refuses it on either edition. Power
+that would reach the actuator through a block the table cannot say of is not counted so, since §14.5
+takes such a block to pass none. Every command that builds a circuit runs the check before
+place-and-route ([§14.8](#148-connection-to-the-ir-and-phases)). Here the lever two rows above the
+dispenser stands beside the cell above it:
 
 ```
 theme t:
@@ -838,7 +841,7 @@ struct s size=7x5
 dispenser.crn:8:3: error[E_NO_PORTABLE_IMPL]: struct=s: on java, the dispenser `p` also takes power from the lever `sw` through the cell above it, and acts on it only once a block update reaches it: this circuit requires update-order (quasi-connectivity) semantics
 dispenser.crn:9:3:   note: the lever `sw` powers the cell above the dispenser `p` from here
   note: bedrock has no quasi-connectivity, so this is no dependence on order there
-  note: Fix: move the lever `sw` so that neither it nor a block it powers whole stands beside the cell above the dispenser `p`, or redesign the logic to be order-independent; or build it by hand as raw members under an `@edition java` guard
+  note: Fix: move the lever `sw` so that no block that gives power, and no block it powers through, stands beside the cell above the dispenser `p`, or redesign the logic to be order-independent; or build it by hand as raw members under an `@edition java` guard
 ```
 
 On Bedrock the same source stops at place-and-route instead, since a lever three rows over the

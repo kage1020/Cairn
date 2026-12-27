@@ -5,37 +5,42 @@ use std::collections::{HashMap, HashSet};
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    BlockArray, BlockArrayIr, Dims, Face, PaletteIndex, ResolvedBlock, ResolvedMember,
-    TargetRegistry,
+    BlockArray, BlockArrayIr, Dims, Face, ResolvedBlock, ResolvedMember, TargetRegistry,
 };
 use cairn_lang_core::error::Span;
 use cairn_lang_core::ids::shown_text;
 use cairn_lang_core::intent::{Actuator, IntentModule, Member, SENSOR_HOSTS};
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
+use crate::edition_netlist_ir::ScopedEditionNetlistIr;
+use crate::givers::Givers;
 use crate::logic_ir::ScopeKind;
-use crate::spread::{self, Cell, beside, state_at, step, toward};
-use crate::synth::{actuator_host, patch_candidates, signal_named_by};
+use crate::spread::{Cell, state_at, step};
+use crate::synth::{actuator_host, patch_candidates, prose_list, signal_named_by};
 
-/// An `E_NO_PORTABLE_IMPL` for each component of `built` whose behaviour on `edition` depends on
-/// block-update order: an observer reading back an actuator the circuit drives, and on Java a
-/// driven piston or dispenser that a sensor powers through the cell above it, `registry` saying
-/// which blocks pass that power on.
+/// An `E_NO_PORTABLE_IMPL` for each component of `built` whose behaviour on the edition of
+/// `netlist` depends on block-update order: an observer reading back an actuator the circuit
+/// drives, and on Java a driven piston or dispenser that a block outside the circuit powers
+/// through the cell above it, `registry` saying which blocks pass that power on.
 #[must_use]
 pub fn verify_portable(
+    netlist: &ScopedEditionNetlistIr,
     module: &IntentModule,
     built: &BlockArrayIr,
-    edition: Edition,
     registry: Option<&dyn TargetRegistry>,
 ) -> Vec<Diagnostic> {
-    let lines = DeclaredLines::of(module);
+    // Nothing is driven where no scope has a netlist.
+    let Some(edition) = netlist.scopes.first().map(|scope| scope.ir.edition) else {
+        return Vec::new();
+    };
+    let lines = DeclaredLines::of(module, netlist);
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut seen: HashSet<(usize, usize)> = HashSet::new();
     for (key, members) in &built.members {
         let Some(array) = built.structures.get(key) else {
             continue;
         };
-        let body = Body::of(members, array, &lines, registry);
+        let body = Body::of(members, array, &lines, edition, registry);
         for diagnostic in body.findings(edition) {
             if seen.insert((diagnostic.span.start, diagnostic.span.end)) {
                 diagnostics.push(diagnostic);
@@ -50,12 +55,21 @@ pub fn verify_portable(
 /// the module's bindings drive.
 struct DeclaredLines<'a> {
     members: HashMap<(usize, usize), (&'a Member, String)>,
-    /// Each driven actuator's span, with the signal that drives it and where it is bound.
-    driven: HashMap<(usize, usize), (String, Span)>,
+    /// Each driven actuator, by span, with what drives it.
+    driven: HashMap<(usize, usize), Drive>,
+}
+
+/// What drives an actuator.
+struct Drive {
+    signal: String,
+    /// Where the signal is bound to the actuator.
+    bound: Span,
+    /// Where the sensor whose signal reaches the actuator unchanged is bound, if one's does.
+    sensor: Option<Span>,
 }
 
 impl<'a> DeclaredLines<'a> {
-    fn of(module: &'a IntentModule) -> Self {
+    fn of(module: &'a IntentModule, netlist: &ScopedEditionNetlistIr) -> Self {
         let mut lines = Self {
             members: HashMap::new(),
             driven: HashMap::new(),
@@ -86,7 +100,13 @@ impl<'a> DeclaredLines<'a> {
                         lines
                             .driven
                             .entry(key_of(&host.span))
-                            .or_insert_with(|| (signal.to_string(), value.span.clone()));
+                            .or_insert_with(|| Drive {
+                                signal: signal.to_string(),
+                                bound: value.span.clone(),
+                                sensor: (netlist.scopes.iter())
+                                    .find_map(|scope| scope.ir.sensor_driving(&value.span))
+                                    .map(|sensor| sensor.span.clone()),
+                            });
                     }
                 }
             }
@@ -105,8 +125,8 @@ struct Component<'a> {
     scope: &'a str,
     cells: Vec<Cell>,
     facing: Option<Face>,
-    /// The signal that drives it and where it is bound, for an actuator a binding drives.
-    driven_by: Option<(&'a str, &'a Span)>,
+    /// What drives it, for an actuator a binding drives.
+    driven_by: Option<&'a Drive>,
 }
 
 impl Component<'_> {
@@ -130,6 +150,7 @@ impl Component<'_> {
 /// One built body's components and the array they stand in.
 struct Body<'a> {
     components: Vec<Component<'a>>,
+    givers: Givers<'a>,
     array: &'a BlockArray,
     registry: Option<&'a dyn TargetRegistry>,
 }
@@ -139,6 +160,7 @@ impl<'a> Body<'a> {
         members: &'a [ResolvedMember],
         array: &'a BlockArray,
         lines: &'a DeclaredLines<'_>,
+        edition: Edition,
         registry: Option<&'a dyn TargetRegistry>,
     ) -> Self {
         let components = members
@@ -164,15 +186,13 @@ impl<'a> Body<'a> {
                         .get("facing")
                         .map(String::as_str)
                         .and_then(Face::from_name),
-                    driven_by: lines
-                        .driven
-                        .get(&key_of(&member.span))
-                        .map(|(signal, bound)| (signal.as_str(), bound)),
+                    driven_by: lines.driven.get(&key_of(&member.span)),
                 })
             })
             .collect();
         Self {
             components,
+            givers: Givers::of(array, members, edition, registry),
             array,
             registry,
         }
@@ -225,7 +245,7 @@ impl<'a> Body<'a> {
                 })
             }
         })?;
-        let (signal, bound) = actuator.driven_by?;
+        let Drive { signal, bound, .. } = actuator.driven_by?;
         Some(
             Diagnostic::new(
                 DiagnosticCode::NoPortableImpl,
@@ -249,93 +269,114 @@ impl<'a> Body<'a> {
         )
     }
 
-    /// The driven piston or dispenser `actuator`'s finding when a sensor powers the cell above it
-    /// and not the actuator itself.
+    /// The driven piston or dispenser `actuator`'s finding when a block outside the circuit powers
+    /// the cell above it and not the actuator itself.
     fn quasi_connected(&self, actuator: &Component<'_>) -> Option<Diagnostic> {
-        if !matches!(actuator.keyword(), "piston" | "dispenser") || actuator.driven_by.is_none() {
+        let sources = self.powering_over(actuator);
+        if sources.is_empty() {
             return None;
         }
-        let at = actuator.cell()?;
-        let above = step(at, Face::Up, self.array.dims)?;
-        // A piston takes no power through its front; a dispenser takes it through every face.
-        let front = (actuator.keyword() == "piston")
-            .then(|| actuator.facing.and_then(|f| step(at, f, self.array.dims)))
-            .flatten();
-        let sensor = self.components.iter().find(|sensor| {
-            let sources = self.sources(sensor);
-            let reaches = |target: Cell, barred: Option<Cell>| {
-                sources
-                    .iter()
-                    .any(|(from, into)| into.contains(&target) && Some(*from) != barred)
-            };
-            reaches(above, None) && !reaches(at, front)
-        })?;
         let named = actuator.named();
-        let source = sensor.named();
-        Some(
-            Diagnostic::new(
-                DiagnosticCode::NoPortableImpl,
-                actuator.member.span.clone(),
-                format!(
-                    "{} on java, {named} also takes power from {source} through the cell above \
-                     it, and acts on it only once a block update reaches it: this circuit \
-                     requires update-order (quasi-connectivity) semantics",
-                    actuator.scope,
-                ),
-            )
-            .with_note(
-                sensor.member.span.clone(),
+        let mut distinct: Vec<String> = Vec::new();
+        for (_, source) in &sources {
+            if !distinct.contains(source) {
+                distinct.push(source.clone());
+            }
+        }
+        let listed = prose_list(&distinct);
+        let found = Diagnostic::new(
+            DiagnosticCode::NoPortableImpl,
+            actuator.member.span.clone(),
+            format!(
+                "{} on java, {named} also takes power from {listed} through the cell above it, \
+                 and acts on it only once a block update reaches it: this circuit requires \
+                 update-order (quasi-connectivity) semantics",
+                actuator.scope,
+            ),
+        );
+        let found = sources.iter().fold(found, |found, (span, source)| {
+            found.with_note(
+                (*span).clone(),
                 format!("{source} powers the cell above {named} from here"),
             )
-            .with_footer(
-                "bedrock has no quasi-connectivity, so this is no dependence on order there",
-            )
-            .with_footer(format!(
-                "Fix: move {source} so that neither it nor a block it powers whole stands beside \
-                 the cell above {named}, or redesign the logic to be order-independent; or build \
-                 it by hand as raw members under an `@edition java` guard"
-            )),
+        });
+        Some(
+            found
+                .with_footer(
+                    "bedrock has no quasi-connectivity, so this is no dependence on order there",
+                )
+                .with_footer(format!(
+                    "Fix: move {listed} so that no block that gives power, and no block it powers \
+                     through, stands beside the cell above {named}, or redesign the logic to be \
+                     order-independent; or build it by hand as raw members under an `@edition \
+                     java` guard"
+                )),
         )
     }
 
-    /// The cells `sensor` powers, each with the cell the power leaves from: those beside the
-    /// sensor that it gives off a signal into, and those beside the block it powers whole.
-    fn sources(&self, sensor: &Component<'_>) -> Vec<(Cell, Vec<Cell>)> {
-        let dims = self.array.dims;
-        let Some((at, spread)) = sensor.cell().and_then(|at| {
-            let state = state_at(self.array, at)?;
-            Some((at, spread::of_sensor(sensor.keyword(), state)?))
-        }) else {
+    /// The members that lay a block powering the cell above `actuator`, a driven piston or
+    /// dispenser, and not the actuator itself, each by its line and what a finding calls it, but
+    /// the sensor whose signal drives the actuator unchanged.
+    fn powering_over(&self, actuator: &Component<'_>) -> Vec<(&'a Span, String)> {
+        let quasi = matches!(actuator.keyword(), "piston" | "dispenser");
+        let (Some(drive), Some(at)) = (actuator.driven_by.filter(|_| quasi), actuator.cell())
+        else {
             return Vec::new();
         };
-        let mut sources = vec![(at, toward(at, spread.gives, dims).collect())];
-        sources.extend(
-            toward(at, spread.through, dims)
-                .filter(|&block| self.conducts(block))
-                .map(|block| (block, beside(block, dims))),
-        );
+        let Some(above) = step(at, Face::Up, self.array.dims) else {
+            return Vec::new();
+        };
+        // A piston takes no power through its front; a dispenser takes it through every face.
+        let front = head_cell(actuator, self.array.dims);
+        let over = |_: Cell, to: Cell| to == above;
+        let into = |from: Cell, to: Cell| to == at && Some(from) != front;
+        let passes = |cell: Cell| self.conducts(cell);
+        // Coupling refuses power it knows reaches the actuator, so only that is left to it.
+        let surely = |cell: Cell| self.says_conducts(cell) == Some(true);
+        let mut sources: Vec<(&'a Span, String)> = Vec::new();
+        for source in self.givers.near(&[above]) {
+            if self.givers.reach(source, over, passes).is_none()
+                || self.givers.reach(source, into, surely).is_some()
+            {
+                continue;
+            }
+            let (Some(span), Some(state)) =
+                (self.givers.laid_by(source), state_at(self.array, source))
+            else {
+                continue;
+            };
+            let sensor = (self.components.iter()).find(|sensor| sensor.member.span == *span);
+            let drives = sensor
+                .and_then(|sensor| sensor.member.binding.as_ref())
+                .is_some_and(|tail| Some(&tail.span) == drive.sensor.as_ref());
+            if !drives && sources.iter().all(|(seen, _)| *seen != span) {
+                let named =
+                    sensor.map_or_else(|| format!("the block `{}`", state.id), Component::named);
+                sources.push((span, named));
+            }
+        }
+        sources.sort_by_key(|(span, _)| key_of(span));
         sources
     }
 
-    /// Whether the block at `cell` passes on the power a sensor gives it, as the registry says,
-    /// or where it cannot say, any block but air, a sensor, a piston and a door.
+    /// Whether the block at `cell` passes on the power it is given, as the registry says, or where
+    /// it cannot say, any block but air, a sensor, a piston and a door.
     fn conducts(&self, cell: Cell) -> bool {
-        let Some(slot) = self
-            .array
-            .dims
-            .index(cell.0, cell.1, cell.2)
-            .and_then(|i| self.array.voxels.get(i))
-            .filter(|slot| **slot != PaletteIndex::AIR)
-        else {
+        if state_at(self.array, cell).is_none() {
             return false;
-        };
-        let state = self.array.palette.entries.get(usize::from(slot.0));
-        if let Some(conducts) = state.and_then(|state| self.registry?.conducts(state)) {
-            return conducts;
         }
-        !self.components.iter().any(|component| {
-            component.cells.contains(&cell) && !matches!(component.keyword(), "lamp" | "dispenser")
+        self.says_conducts(cell).unwrap_or_else(|| {
+            !self.components.iter().any(|component| {
+                component.cells.contains(&cell)
+                    && !matches!(component.keyword(), "lamp" | "dispenser")
+            })
         })
+    }
+
+    /// Whether the registry says the block at `cell` passes on the power it is given; `None` where
+    /// it cannot say or no block stands.
+    fn says_conducts(&self, cell: Cell) -> Option<bool> {
+        self.registry?.conducts(state_at(self.array, cell)?)
     }
 }
 
