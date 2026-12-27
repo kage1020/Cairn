@@ -822,9 +822,9 @@ water or lava when its block reads as `water` or `lava`, as Bedrock's `flowing_w
   or hangs from the block above it, as its row says, and needs that block's face toward it to be
   sturdy, or only its centre to be. A centre is held by a sturdy face, by the top or bottom of the
   post of a pane, fence or wall, and by a face of the `center_support` table: the ends of an upright
-  chain, the top of a closed fence gate. A block the row names in `also_on` holds it whatever its
-  faces, as a hopper holds redstone dust. So a torch stands on a fence post and a hanging lantern
-  under a chain, and a repeater on neither.
+  chain, the top of a closed fence gate, the bottom of a cactus or a honey block. A block the row
+  names in `also_on` holds it whatever its faces, as a hopper holds redstone dust. So a torch stands
+  on a fence post and a hanging lantern under a chain, and a repeater on neither.
 - **Gravity** (`W_UNSUPPORTED_BLOCK`). A block of the `gravity` table falls where the cell below it
   holds air, water or lava.
 - **Fluid** (`W_WATER_SPILL`). Water flows down and to the four sides, never up. From a cell of

@@ -244,7 +244,7 @@ fn leaves_hold_no_block_up_and_keep_their_water_in() {
 }
 
 #[test]
-fn a_lantern_hangs_under_an_upright_chain_and_a_repeater_does_not_stand_on_a_post() {
+fn a_lantern_hangs_under_a_block_that_holds_its_centre_and_a_repeater_does_not_stand_on_a_post() {
     let lantern = state("lantern", &[("hanging", "true")]);
     for (edition, version) in TARGETS {
         let view = pinned(edition, version);
@@ -257,6 +257,17 @@ fn a_lantern_hangs_under_an_upright_chain_and_a_repeater_does_not_stand_on_a_pos
             Some(true),
             "{version}"
         );
+        for (host, held) in [
+            ("cactus", true),
+            ("honey_block", true),
+            ("oak_leaves", false),
+        ] {
+            assert_eq!(
+                view.holds(&lantern, &state(host, &[])),
+                Some(held),
+                "{version} {host}"
+            );
+        }
         assert_eq!(
             view.holds(&repeater, &state("oak_fence", &[])),
             Some(false),
