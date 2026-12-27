@@ -45,6 +45,15 @@ themes:
           trim:
             kind: Token
             value: polished_deepslate
+      - keyword: door
+        attrs:
+          id:
+            kind: Ident
+            value: gate
+        bindings:
+          frame:
+            kind: Token
+            value: chiseled_stone_bricks
 defs: []
 sites: []
 structs:

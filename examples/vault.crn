@@ -26,6 +26,7 @@ theme strongroom:
   slot course  -> @polished_basalt
   slot cornice -> @deepslate_brick_stairs
   walls[class=shell] -> trim=@polished_deepslate
+  door[id=gate]      -> frame=@chiseled_stone_bricks
 
 struct vault size=21x13
   floor  mat_slot=floor
