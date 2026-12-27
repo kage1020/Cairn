@@ -174,6 +174,61 @@ fn a_pad_lies_in_the_top_layer_under_its_sensor_and_a_riser_under_its_actuator()
     );
 }
 
+/// `source` with its theme laying a stone frame round the door `d`.
+fn framed(source: &str) -> String {
+    let wall = "  slot wall -> @oak_planks\n";
+    assert!(source.contains(wall), "{source}");
+    source.replacen(wall, &format!("{wall}  door[id=d] -> frame=@stone\n"), 1)
+}
+
+/// Each pad and riser of `source`'s one circuit, with the voxel its tile is laid from.
+fn terminals(source: &str, edition: Edition) -> Vec<(TileKind, Voxel)> {
+    placed(source, edition).scopes[0]
+        .ir
+        .tiles
+        .iter()
+        .filter(|tile| !matches!(tile.kind, TileKind::Cell { .. }))
+        .map(|tile| (tile.kind, tile.origin))
+        .collect()
+}
+
+#[test]
+fn a_framed_door_is_driven_from_under_the_door() {
+    let source = framed(&gate("  circuit region=floor void=4\n"));
+    for edition in [Edition::Java, Edition::Bedrock] {
+        assert_eq!(
+            terminals(&source, edition),
+            [
+                (
+                    TileKind::Pad {
+                        pad: PadKind::Block
+                    },
+                    Voxel::new(3, 3, 9)
+                ),
+                (TileKind::Pad { pad: PadKind::Dust }, Voxel::new(10, 3, 1)),
+                (TileKind::Riser, Voxel::new(7, 3, 10)),
+            ],
+            "{edition:?}",
+        );
+    }
+}
+
+#[test]
+fn a_sensor_beside_a_door_frame_gives_the_door_no_power() {
+    let source = framed(&room(
+        "  door id=d side=front at=center\n  \
+         pressure_plate id=p at=inside.front offset=6 y=1 -> sig.a\n  \
+         lever id=l at=inside.back offset=4 y=0 -> sig.b\n  \
+         logic sig.open = sig.a and sig.b\n  \
+         door[id=d] opened_by=sig.open\n  \
+         circuit region=floor void=4\n",
+    ));
+    for edition in [Edition::Java, Edition::Bedrock] {
+        let out = placement_of(&source, edition);
+        assert_eq!(findings(&source, &out.diagnostics), [], "{edition:?}");
+    }
+}
+
 #[test]
 fn a_sensor_nothing_reads_has_no_pad() {
     let source = room(

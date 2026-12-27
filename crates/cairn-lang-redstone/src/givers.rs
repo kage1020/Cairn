@@ -4,9 +4,7 @@
 use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{
-    BlockArray, BlockState, Dims, ResolvedBlock, ResolvedMember, TargetRegistry,
-};
+use cairn_lang_core::block_array::{BlockArray, BlockState, Dims, ResolvedMember, TargetRegistry};
 use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::SENSOR_HOSTS;
 
@@ -54,8 +52,7 @@ impl<'a> Givers<'a> {
                     keyword: member.role.as_str(),
                     span: &member.span,
                 };
-                (member.resolved_state.iter().flat_map(ResolvedBlock::cells))
-                    .map(move |cell| (cell, sensor))
+                component_blocks(member).map(move |(_, cell)| (cell, sensor))
             })
             .collect();
         Self {
@@ -136,6 +133,26 @@ impl<'a> Givers<'a> {
         near.dedup();
         near
     }
+}
+
+/// Each block `member` holds in the box its line declares, with its cell: a component's own
+/// cells, without the frame a theme lays round a door (`spec/materials-themes` "Selector
+/// bindings").
+pub(crate) fn component_blocks(
+    member: &ResolvedMember,
+) -> impl Iterator<Item = (&BlockState, Cell)> + '_ {
+    let declared = member.geometry.declared_bbox;
+    let (low, high) = (declared.min(), declared.max());
+    member.resolved_state.iter().flat_map(move |block| {
+        block
+            .cells()
+            .filter(move |&(x, y, z)| {
+                (low.0..=high.0).contains(&x)
+                    && (low.1..=high.1).contains(&y)
+                    && (low.2..=high.2).contains(&z)
+            })
+            .map(move |cell| (&block.state, cell))
+    })
 }
 
 /// The line of the last member of `resolved` that lays `block` at `cell`.

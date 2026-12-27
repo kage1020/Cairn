@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::block_array::{
-    BlockArray, BlockState, Dims, Face, ResolvedBlock, ResolvedMember, TargetRegistry,
+    BlockArray, BlockState, Dims, Face, ResolvedMember, TargetRegistry,
 };
 use cairn_lang_core::error::Span;
 use cairn_lang_core::ids::shown_text;
@@ -17,7 +17,7 @@ use cairn_lang_core::intent::{Actuator, Member, MemberRole, SENSOR_HOSTS};
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::edition_netlist_ir::EditionNetlistIr;
 use crate::geometry::Voxel;
-use crate::givers::{Givers, Reach, laid_by};
+use crate::givers::{Givers, Reach, component_blocks, laid_by};
 use crate::netlist_ir::NetRef;
 use crate::spread::{self, Cell, Spread, state_at, step};
 use crate::synth::{actuator_host, patch_candidates, signal_named_by};
@@ -537,24 +537,20 @@ fn painted(resolved: &[ResolvedMember], edition: Edition) -> HashMap<Cell, Paint
     let mut by_cell = HashMap::new();
     let mut laid = HashMap::new();
     for member in resolved {
-        let painter = Painter::of(&member.role);
+        let span = &member.span;
+        if let Some(painter) = Painter::of(&member.role) {
+            for (_, cell) in component_blocks(member) {
+                let paint = Paint {
+                    painter,
+                    by_keyword: true,
+                    span,
+                };
+                by_cell.insert(cell, paint);
+            }
+        }
         for block in &member.resolved_state {
-            for cell in block.cells() {
-                let span = &member.span;
-                match painter {
-                    Some(painter) => {
-                        let paint = Paint {
-                            painter,
-                            by_keyword: true,
-                            span,
-                        };
-                        by_cell.insert(cell, paint);
-                    }
-                    None if cell.1 < 2 => {
-                        laid.insert(cell, (&block.state, span));
-                    }
-                    None => {}
-                }
+            for cell in block.cells().filter(|cell| cell.1 < 2) {
+                laid.insert(cell, (&block.state, span));
             }
         }
     }
@@ -655,17 +651,12 @@ fn component<'a>(
 ) -> Option<Component<'a>> {
     let line = (member.span.start, member.span.end);
     let resolved = built.get(&line)?;
-    let cells: Vec<Cell> = resolved
-        .resolved_state
-        .iter()
-        .flat_map(ResolvedBlock::cells)
-        .collect();
-    let cell = cells.iter().copied().min_by_key(|&(x, y, z)| (y, z, x))?;
-    let facing = resolved
-        .resolved_state
-        .first()
-        .and_then(|block| block.state.properties.get("facing"))
+    let facing = component_blocks(resolved)
+        .next()
+        .and_then(|(state, _)| state.properties.get("facing"))
         .and_then(|name| Face::from_name(name));
+    let cells: Vec<Cell> = component_blocks(resolved).map(|(_, cell)| cell).collect();
+    let cell = cells.iter().copied().min_by_key(|&(x, y, z)| (y, z, x))?;
     let keyword = member.role.keyword();
     let named = match &member.id {
         Some(id) => format!("the {keyword} `{}`", shown_text(id)),
