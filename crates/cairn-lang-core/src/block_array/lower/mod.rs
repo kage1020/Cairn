@@ -56,6 +56,7 @@ mod strip;
 mod token_diag;
 mod trapdoor;
 mod turn;
+mod walls;
 mod waterlogged;
 mod window;
 mod without_target;

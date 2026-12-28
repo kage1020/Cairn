@@ -1512,15 +1512,15 @@ would be read for; `mat_slot=` on a `level`, `circuit`, `place`, `connect`, `raw
 or `raw_repeat` is that key today. A `mat_slot=` of either kind is not looked up in the theme, so a
 slot name the theme does not declare is this warning rather than `E_UNRESOLVED_SLOT`, and a misspelt
 one is not caught. And a key **routed past**: one the keyword reads only under some ways of writing
-a sibling argument, on a member that writes it another way. The boundary is the keyword: a
-spec-defined key on a keyword the compiler knows is reported this way, while a spec-defined
-*keyword* it does not know is `E_UNKNOWN_KEYWORD` and its arguments are not judged at all. All three
-make the build differ from the source. The rule forbids *silent* substitution, and all three are
-announced. For an unreached key the gap is the compiler's rather than the source's, which is why it
-is not a refusal. An inapplicable key is no gap at all: the key is one every member accepts and its
-value changes nothing in the build, so the warning asks for its removal, where a refusal would make
-a key every member accepts one that some refuse. Whether autofix is offered is up to the
-implementation.
+a sibling argument, on a member that writes it another way, or only beside a member its struct
+does not hold for it. The boundary is the keyword: a spec-defined key on a keyword the compiler
+knows is reported this way, while a spec-defined *keyword* it does not know is `E_UNKNOWN_KEYWORD`
+and its arguments are not judged at all. All three make the build differ from the source. The rule
+forbids *silent* substitution, and all three are announced. For an unreached key the gap is the
+compiler's rather than the source's, which is why it is not a refusal. An inapplicable key is no
+gap at all: the key is one every member accepts and its value changes nothing in the build, so the
+warning asks for its removal, where a refusal would make a key every member accepts one that some
+refuse. Whether autofix is offered is up to the implementation.
 
 An unreadable value is reported whether or not its member is then built. The value is wrong wherever
 the member ends up, so it is a repair of its own, and holding the finding back until a refusal on
@@ -1551,6 +1551,14 @@ An arm of that axis can also be the selector's *absence*, where that is itself a
 mistake. `place gap=` is the case: a row with no `at=` is placed relative to another and reads the
 distance, and `at=origin` is anchored absolutely and does not, so `at=origin gap=5` is the same
 silent drop ([§9.3.2](/spec/components-editing-sites/#932-origin-selectors)).
+
+A key that names another member is routed past where its struct does not hold that member for it.
+`walls to_roof=true` is the case: the walls rise to a roof, so on `walls` that end below the wall
+top, where another course and no roof is over them, and in a struct that writes no `roof`, the
+walls are built as they are without the key
+([Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules)). A struct whose `roof` is
+written and draws nothing raises no finding here: that roof's refusal or deferral is the whole
+repair, and the walls rise once it draws.
 
 Where the **selector** names no rule at all (a value the dispatch does not know, or nothing written
 on an axis with no absent arm), no finding is raised here: that member lowers to nothing and its

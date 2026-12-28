@@ -51,6 +51,24 @@ fn a_key_the_role_does_not_read_is_refused() {
     assert!(d.primary.contains("`walls`"), "got: {}", d.primary);
 }
 
+#[test]
+fn a_misspelt_to_roof_is_refused_with_the_key_one_edit_away() {
+    let src = "struct s size=5x5\n  walls mat_slot=wall height=3 to_rof=true\n";
+    let d = exactly_one(diagnose(src));
+    assert_eq!(
+        (d.code.as_str(), d.primary.as_str(), &src[d.span.clone()]),
+        (
+            "E_UNKNOWN_ARGUMENT",
+            "`to_rof=` is not an argument `walls` reads",
+            "true",
+        ),
+    );
+    assert_eq!(
+        notes(&d),
+        "did you mean `to_roof`?\nexpected one of: height, to_roof, id, class, mat_slot",
+    );
+}
+
 /// A keyword that does not read `nbt=` refuses it like any other key it does not take.
 #[test]
 fn a_compound_on_a_key_no_role_reads_is_refused_as_that_key() {
@@ -487,7 +505,10 @@ fn place_takes_the_closed_set_the_spec_fixes_and_nothing_else() {
 /// No `\` continuations: rustfmt would reindent them into the literal.
 const SWEEP: &[(&str, &str)] = &[
     ("floor", "  floor id=f class=c mat_slot=m\n"),
-    ("walls", "  walls id=w class=outer mat_slot=m height=3\n"),
+    (
+        "walls",
+        "  walls id=w class=outer mat_slot=m height=3 to_roof=true\n",
+    ),
     (
         "fill",
         "  fill id=f class=c mat_slot=m from=1,1,1 to=2,1,2\n  fill id=g fluid=water kind=source from=1,1,1 to=2,2,2\n",

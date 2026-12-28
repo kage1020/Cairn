@@ -69,6 +69,7 @@ mod unplaceable_plate;
 mod unread_mat_slot;
 mod unreadable_argument_values;
 mod village;
+mod walls_to_roof;
 mod window_mirror;
 mod window_shape;
 mod window_walkway;
