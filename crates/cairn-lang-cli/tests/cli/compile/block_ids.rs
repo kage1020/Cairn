@@ -296,7 +296,7 @@ fn window_bound_to(id: &str) -> String {
          window[class=small] -> frame=@{id}\n\n\
          struct s size=9x7\n  \
          walls mat_slot=wall height=5\n  \
-         window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass\n"
+         window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass\n"
     )
 }
 
