@@ -92,22 +92,11 @@ impl Painter {
     }
 }
 
-/// What a base-plane cell holds, as the top layer's block under it sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Overhead {
-    #[default]
-    Air,
-    /// A block that does not power the block under it whole.
-    Block,
-    /// A block that powers the block under it whole.
-    Powering,
-}
-
 /// One column of the base plane, as the top layer under it sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Column {
-    /// What the base-plane cell holds.
-    overhead: Overhead,
+    /// The cell holds a block that powers the block under it whole.
+    powers_under: bool,
     /// The cell is air, or a block nothing paints.
     pub(crate) plain: bool,
     /// The cell is plain and nothing beside or over it signals into it, so dust may run under it.
@@ -118,11 +107,6 @@ pub(crate) struct Column {
 }
 
 impl Column {
-    /// Whether the base-plane cell holds a block.
-    pub(crate) fn filled(self) -> bool {
-        self.overhead != Overhead::Air
-    }
-
     /// Whether dust may run under the cell for a pad whose sensor stands in column `own`, which
     /// may signal into the cell since its signal is the pad's.
     pub(crate) fn quiet_but_for(self, own: (i32, i32)) -> bool {
@@ -162,10 +146,7 @@ impl Surface {
     /// through the top layer's block between them, unless `(x, z)` is `own`, the column of the
     /// sensor of the pad the dust belongs to.
     pub(crate) fn powers_dust_under(&self, x: i32, z: i32, own: Option<(i32, i32)>) -> bool {
-        own != Some((x, z))
-            && self
-                .column(x, z)
-                .is_some_and(|column| column.overhead == Overhead::Powering)
+        own != Some((x, z)) && self.column(x, z).is_some_and(|column| column.powers_under)
     }
 
     /// The block at `(x, z)` of the base plane, if it powers the block under it whole.
@@ -573,24 +554,21 @@ fn surface(array: &BlockArray, givers: &Givers<'_>, painted: &HashMap<Cell, Pain
     for z in 0..depth {
         for x in 0..width {
             let cell = (x, 0, z);
-            let overhead = match state_at(array, cell) {
-                None => Overhead::Air,
-                Some(state) if givers.spread(cell).is_some_and(Spread::powers_under) => {
-                    let named = match givers.sensor(cell) {
-                        Some(sensor) => format!("`{}`", sensor.keyword),
-                        None => format!("`{}`", block_named(state)),
-                    };
-                    if let Some(span) = givers.laid_by(cell) {
-                        let block = PoweringBlock {
-                            named,
-                            span: span.clone(),
-                        };
-                        powering.insert((coord(x), coord(z)), block);
-                    }
-                    Overhead::Powering
-                }
-                Some(_) => Overhead::Block,
-            };
+            let powers_under = state_at(array, cell)
+                .filter(|_| givers.spread(cell).is_some_and(Spread::powers_under));
+            if let Some(state) = powers_under
+                && let Some(span) = givers.laid_by(cell)
+            {
+                let named = match givers.sensor(cell) {
+                    Some(sensor) => format!("`{}`", sensor.keyword),
+                    None => format!("`{}`", block_named(state)),
+                };
+                let block = PoweringBlock {
+                    named,
+                    span: span.clone(),
+                };
+                powering.insert((coord(x), coord(z)), block);
+            }
             let plain = !painted.contains_key(&(x, 0, z));
             let beside = [
                 x.checked_sub(1).map(|x| (x, 0, z)),
@@ -612,7 +590,7 @@ fn surface(array: &BlockArray, givers: &Givers<'_>, painted: &HashMap<Cell, Pain
             signalling.sort_unstable();
             signalling.dedup();
             columns.push(Column {
-                overhead,
+                powers_under: powers_under.is_some(),
                 plain,
                 quiet: plain && signalling.is_empty(),
                 heard: match signalling.as_slice() {

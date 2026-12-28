@@ -443,8 +443,10 @@ The circuit lies in the top `min(N, 5)` of those layers, and any under them stay
 So a reservation needs three layers. A `void=` of fewer is `E_ROUTE_CONGESTION` on the `circuit`
 line, and the message names the count. The circuit block is `@circuit.block` ([Materials and
 Themes](/spec/materials-themes/#tier-1-tokens)), and it also fills every voxel of the top layer the
-circuit leaves empty under a block of the floor, except where a block would take a torch's power
-from under it or cut a climb of dust past it, which stays air.
+circuit leaves empty, under a block of the floor row and under none alike. A voxel stays air only
+where a block would take a torch's power from under it, cut a climb of dust past it, or stand behind
+dust that joined nothing when a wire left it: the wire makes that dust a line, which points back
+into the voxel behind it and would power a block there.
 
 **Where the circuit meets the struct.** Each sensor whose signal something reads enters the
 circuit by a pad in the top layer under it, and each actuator a binding drives is driven by a

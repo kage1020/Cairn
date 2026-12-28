@@ -165,8 +165,102 @@ fn drawn(layout: &CircuitLayout) -> String {
     out
 }
 
+/// Two levers at the front of an 11x7 room and the lamp they light together at the back, each in
+/// the floor row, with `floor` and `roof` as the lines of the body that lay them.
+fn lamp_room(floor: &str, roof: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size=11x7\n{floor}  walls mat_slot=wall height=3\n{roof}  \
+         lever id=in0 at=inside.front offset=1 y=0 -> sig.a\n  \
+         lever id=in1 at=inside.front offset=3 y=0 -> sig.b\n  \
+         lamp id=out0 at=inside.back offset=2 y=0 lit_by=sig.o\n  \
+         logic sig.o = sig.a and sig.b\n  \
+         circuit region=floor void=4\n"
+    )
+}
+
+const FLOOR: &str = "  floor mat_slot=wall\n";
+
+/// The top layer of `layout` as [`drawn`] draws it.
+fn top_layer(layout: &CircuitLayout) -> Vec<String> {
+    let rows = layout.region.depth as usize;
+    drawn(layout)
+        .lines()
+        .skip(1)
+        .take(rows)
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_top_layer_is_filled_the_same_under_a_floor_and_under_none() {
+    let both = [Edition::Java, Edition::Bedrock].map(|edition| {
+        let floored = legalized(&lamp_room(FLOOR, ""), edition, None);
+        let bare = legalized(&lamp_room("", ""), edition, None);
+        assert_eq!(bare.blocks, floored.blocks, "{edition:?}");
+        top_layer(&bare)
+    });
+    assert_eq!(
+        both,
+        [
+            [
+                "###########",
+                "########i##",
+                "###########",
+                "###########",
+                "###---.####",
+                ".-.-#######",
+                "###.#######",
+            ],
+            [
+                "###########",
+                "####.###i##",
+                "#.##-######",
+                "#-##---####",
+                "#-#.##--.##",
+                "#-#-#######",
+                "#..-#######",
+            ],
+        ],
+    );
+}
+
+#[test]
+fn the_top_layer_is_filled_under_the_ring_an_overhang_adds() {
+    let roof = "  roof kind=flat mat_slot=wall overhang=1\n";
+    let both = [Edition::Java, Edition::Bedrock]
+        .map(|edition| top_layer(&legalized(&lamp_room(FLOOR, roof), edition, None)));
+    assert_eq!(
+        both,
+        [
+            [
+                "#############",
+                "#############",
+                "#########i###",
+                "#############",
+                "#############",
+                "####---.#####",
+                "#.-.-########",
+                "####.########",
+                "#############",
+            ],
+            [
+                "#############",
+                "#############",
+                "#########i###",
+                "##.##########",
+                "##-##########",
+                "##-#.########",
+                "##-#-########",
+                "##..-########",
+                "#############",
+            ],
+        ],
+    );
+}
+
 /// Every choice in the stages is ordered, so one source lays one circuit, the circuit block filling
-/// the top layer under the floor wherever it powers nothing and cuts no climb.
+/// the top layer wherever it powers nothing and cuts no climb.
 #[test]
 fn each_example_lays_the_circuit_it_always_lays() {
     for (name, _) in EXAMPLES {
