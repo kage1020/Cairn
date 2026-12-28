@@ -5,6 +5,10 @@
 # the end nearest the other, and a path from one door to the other.
 # Demonstrates: door at=right and at=left standing in the corner column where a wall
 # ends, and connect running one straight walkway between the ports they anchor.
+#
+# Each wall and the path is a structure of its own, and the lockfile gives the origin
+# of each. Place the path after the walls: its ends lie under their eaves, where a
+# wall's file writes air.
 
 def west_wall size=7x1:
   floor id=footing mat_slot=floor
