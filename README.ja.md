@@ -36,7 +36,7 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4 to_roof=true
+  walls  class=outer mat_slot=wall height=4
   door   side=front at=center
   window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
