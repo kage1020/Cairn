@@ -45,25 +45,17 @@ fn the_cells_that_differ_cluster_into_regions_the_largest_first() {
                 RegionKind::Extra,
                 [0, 4, 0],
                 [10, 8, 8],
-                99,
+                71,
                 "minecraft:spruce_stairs",
                 None
             ),
             (
-                RegionKind::Missing,
-                [1, 4, 1],
-                [9, 4, 7],
+                RegionKind::Replaced,
+                [1, 5, 1],
+                [9, 8, 7],
                 28,
                 "minecraft:cobblestone",
-                None
-            ),
-            (
-                RegionKind::Replaced,
-                [4, 2, 7],
-                [6, 3, 7],
-                4,
-                "minecraft:glass_pane",
-                Some("minecraft:cobblestone")
+                Some("minecraft:spruce_stairs")
             ),
             (
                 RegionKind::Replaced,
@@ -72,6 +64,22 @@ fn the_cells_that_differ_cluster_into_regions_the_largest_first() {
                 2,
                 "minecraft:cobblestone",
                 Some("minecraft:glass_pane")
+            ),
+            (
+                RegionKind::Replaced,
+                [3, 2, 7],
+                [3, 3, 7],
+                2,
+                "minecraft:glass_pane",
+                Some("minecraft:cobblestone")
+            ),
+            (
+                RegionKind::Replaced,
+                [7, 2, 7],
+                [7, 3, 7],
+                2,
+                "minecraft:glass_pane",
+                Some("minecraft:cobblestone")
             ),
             (
                 RegionKind::Replaced,
@@ -105,14 +113,17 @@ fn a_region_names_the_member_that_built_it_or_the_nearest_that_stops_short() {
             Cause::BuiltBy {
                 member: member("roof", "roof[0]", 18)
             },
-            Cause::ShortOf {
-                member: member("walls", "walls[0]", 15)
-            },
             Cause::BuiltBy {
-                member: member("walls", "walls[0]", 15)
+                member: member("roof", "roof[0]", 18)
             },
             Cause::BuiltBy {
                 member: member("window", "window@front[0]", 17)
+            },
+            Cause::BuiltBy {
+                member: member("walls", "walls[0]", 15)
+            },
+            Cause::BuiltBy {
+                member: member("walls", "walls[0]", 15)
             },
             Cause::BuiltBy {
                 member: member("window", "window@front[0]", 17)

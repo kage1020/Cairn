@@ -36,6 +36,7 @@ fn the_patch_sets_back_the_numbers_a_lift_got_wrong() {
             Some("edit window@front[0] set offset=2"),
             None,
             None,
+            None,
         ]
     );
 }

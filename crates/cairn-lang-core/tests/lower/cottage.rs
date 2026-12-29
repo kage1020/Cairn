@@ -91,8 +91,8 @@ fn cottage_wall_ring_at_y1_has_perimeter_minus_door() {
 fn cottage_door_stands_in_the_front_wall_facing_in() {
     let out = lowered(&read_example("cottage.crn"));
     let ba = out.structures.get("struct::cottage").unwrap();
-    // Front wall at z = overhang + size.h - 1 = 7. Center x = 1 + 4 = 5. A window is beside the
-    // upper half on both sides, so the wall either side is one row and the hinge tie goes left.
+    // Front wall at z = overhang + size.h - 1 = 7. Center x = 1 + 4 = 5. The wall stands beside
+    // both of its rows on either side, so the hinge tie goes left.
     assert_eq!(door_at(ba, 5, 1, 7), oak_door("north", "left"));
 }
 
@@ -100,8 +100,8 @@ fn cottage_door_stands_in_the_front_wall_facing_in() {
 fn cottage_window_pair_lowered_to_glass_panes() {
     let out = lowered(&read_example("cottage.crn"));
     let ba = out.structures.get("struct::cottage").unwrap();
-    // The primary at x∈[3,5), y∈[2,4), and its mirror at x∈[6,8).
-    for x in [3, 4, 6, 7] {
+    // The primary at x=3, y∈[2,4), and its mirror at x=7.
+    for x in [3, 7] {
         for y in [2, 3] {
             let i = ba.dims.index(x, y, 7).unwrap();
             let pi = ba.voxels[i];
@@ -111,6 +111,31 @@ fn cottage_window_pair_lowered_to_glass_panes() {
                 "expected glass at ({x},{y},7)",
             );
         }
+    }
+}
+
+#[test]
+fn cottage_end_walls_rise_under_the_gable_to_the_ridge() {
+    let out = lowered(&read_example("cottage.crn"));
+    let ba = out.structures.get("struct::cottage").unwrap();
+    let id_at = |x, y, z| {
+        let i = ba.dims.index(x, y, z).expect("in-range coord");
+        ba.palette.entries[usize::from(ba.voxels[i].0)].id.as_str()
+    };
+    // The ridge runs along x at z=4, y=9, so the end walls at x=1 and x=9 climb to y=8 there.
+    for x in [1, 9] {
+        let column: Vec<_> = (5..=9).map(|y| id_at(x, y, 4)).collect();
+        assert_eq!(
+            column,
+            [
+                "minecraft:cobblestone",
+                "minecraft:cobblestone",
+                "minecraft:cobblestone",
+                "minecraft:cobblestone",
+                "minecraft:spruce_stairs",
+            ],
+            "the column of the end wall at x={x} under the ridge",
+        );
     }
 }
 
