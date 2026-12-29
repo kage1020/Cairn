@@ -18,7 +18,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 | [`vault.crn`](https://github.com/kage1020/Cairn/blob/main/examples/vault.crn) | 3 つのレバーが決まった 1 通りの並びになったときだけ鉄のドアが開く金庫室。並びは `and` と `not` で書く。宝石の前の感圧板を踏むと警報のランプが点き、`latch` で保持されるので、正しい並びにするまで消えない。 |
 | [`farmstead.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmstead.crn) | `site`。1 つの `def` を 2 つのテーマで建てた家、納屋、井戸を位置関係で並べ、`connect` の通路で結ぶ。 |
 
-回路のある建築は床下の層に回路を持つので、構造ファイルは床よりその層の数だけ下から始まります。何ブロック下に置けばよいかは、各ファイルの冒頭のコメントに書いてあります。`farmstead.crn` は `site` なので、建物と通路ごとに構造ファイルが書き出され、それぞれの原点はロックファイルに並びます。
+回路のある建築は床下の層に回路を持つので、構造ファイルは床よりその層の数だけ下から始まります。何ブロック下に置けばよいかは、各ファイルの冒頭のコメントに書いてあります。`farmstead.crn` は `site` なので、建物と通路ごとに構造ファイルが書き出され、それぞれの原点はロックファイルに並びます。屋根に軒（`overhang=`）のある建物では、通路の端がその軒下に入ります。建物のファイルはそこに空気を書くので、`site` は建物を先に、通路をあとに置きます。
 
 ## まずはここから
 
@@ -33,7 +33,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 
 | ファイル | 内容 |
 |---|---|
-| [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`。正面の壁に向かって高くなる片流れの屋根。 |
+| [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`。正面の壁に向かって高くなる片流れの屋根と、その下まで壁を延ばす `to_roof=true`。 |
 | [`roof-hip.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-hip.crn) | 正方形の敷地に `kind=hip`。4 つの斜面が 1 つの頂部に集まる寄棟屋根。 |
 | [`roof-flat.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-flat.crn) | `kind=flat`。1 層の平らな屋根と、それを壁の外まで広げる軒の出 (overhang)。 |
 
@@ -41,19 +41,19 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 
 | ファイル | 内容 |
 |---|---|
-| [`l-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/l-walkway.crn) | 縦横どちらの位置も異なる 2 つのポートを、L 字の直交経路で結ぶ。 |
-| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | ドアを `at=left` / `at=right` に置くと、ポートが向き合う角の側に寄る。 |
-| [`window-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/window-walkway.crn) | 窓のポート。窓の矩形の中心を基準にし、地面の高さに固定される。 |
+| [`l-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/l-walkway.crn) | 縦横どちらの位置も異なる 2 つのポートを、まっすぐな 2 本をつないだ L 字の道で結ぶ。 |
+| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right`。2 つの塀それぞれの端に置いたドアと、その 2 つのポートを結ぶ道。 |
+| [`window-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/window-walkway.crn) | 窓のポートへの道。ポートは窓の幅の中央、地面の高さに立つ。 |
 
 ## ブロックステート
 
 | ファイル | 内容 |
 |---|---|
 | [`storeroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/storeroom.crn) | 壁を背にした `chest`。どのチェストも背にした壁から離れる向きを向き、並んだ 2 つは連結し、`size=single` で 2 つを別々に保つ。 |
-| [`workshop.crn`](https://github.com/kage1020/Cairn/blob/main/examples/workshop.crn) | `beam`、`trapdoor`、`note_block`、`bed`、`sign`。ドアと窓の上と左右の壁の上端に渡した原木、壁に沿って開いたトラップドアと座標の 3 つ組の位置で上半分に置いたトラップドア、行に書いた音と楽器を持つ音符ブロック、頭を奥の壁に付けた茶色のベッド、ドアの横に掛けた、行に書いた文字を持つ看板。 |
-| [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | 壁のそばに置いたすべてのセンサーとアクチュエーター。壁から離れる向きに掛けたレバーとボタン、日照センサー、上を向けたオブザーバーと粘着ピストン、ランプ、外を向いたディスペンサー、パッチで結び付けたピストン。 |
+| [`workshop.crn`](https://github.com/kage1020/Cairn/blob/main/examples/workshop.crn) | `beam`、`trapdoor`、`note_block`、`bed`、`sign`。ドアと窓の上と左右の壁の上端に渡した原木、壁に沿って開いたトラップドアと座標の 3 つ組の位置で上半分に置いたトラップドア、行に書いた音と楽器を持ち、ゲームがその楽器を与えるブロックの上に置いた音符ブロック、頭を奥の壁に付けた茶色のベッド、ドアの横に掛けた、行に書いた文字を持つ看板。 |
+| [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | 壁のそばに置いたすべてのセンサーとアクチュエーター。壁から離れる向きに掛けたレバーとボタン、日照センサー、上を向けたオブザーバーと粘着ピストン、ランプ、外を向いたディスペンサー、パッチで結び付けたピストン。回路が開けたままにする場所は、壁の周りの石の段と床のスイッチの上の棚で覆う。 |
 | [`mailroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/mailroom.crn) | 手で置く Tier 0 の部品。背後の手紙のチェストを読む `comparator`、その信号を強める `repeater`、それをランプまで運ぶ `redstone_dust`、ブロックに掛けて信号を反転し、もう 1 つのランプを点ける `redstone_torch`。 |
-| [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`。マテリアルで砂の床を塗り、水槽に置いたものの周りに水を注ぐ。仕切りの板ガラスと 1 つのチェストは水を含み、`waterlogged=false` のもう 1 つは乾いたまま残る。 |
+| [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`。マテリアルで水槽の正面のガラスと砂の床を塗り、水槽に置いたものの周りに水を注ぐ。仕切りの板ガラスと 1 つのチェストは水を含み、`waterlogged=false` のもう 1 つは乾いたまま残る。 |
 | [`cloister.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cloister.crn) | `column`、`arch`、アーチ形の `window`。正面の壁を貫き、逆さの階段から立ち上がる 3 つのアーチ、広間に並ぶシラカバの柱、各アーチの向かいに開けたアーチ形の窓、そして各アーチにランタンを吊るす `raw_repeat`。 |
 
 ## エンティティ

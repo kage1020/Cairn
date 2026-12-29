@@ -50,6 +50,9 @@ structs:
           height:
             kind: Int
             value: 8
+          to_roof:
+            kind: Bool
+            value: true
         intent_state: {}
       - address: "roof[0]"
         role:

@@ -15,8 +15,8 @@ items:
         value:
           kind: Size
           value:
-            w: 3
-            h: 3
+            w: 5
+            h: 5
     body:
       - kind: Generic
         keyword: floor
@@ -48,6 +48,10 @@ items:
             value:
               kind: Int
               value: 3
+          - key: to_roof
+            value:
+              kind: Bool
+              value: true
       - kind: Generic
         keyword: door
         args:
@@ -78,6 +82,21 @@ items:
             value:
               kind: Ident
               value: center
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: roof
+          - key: kind
+            value:
+              kind: Ident
+              value: gable
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: roof
   - kind: Theme
     name: medieval
     body:
@@ -91,6 +110,11 @@ items:
         value:
           kind: Token
           value: cobblestone
+      - kind: Slot
+        slot: roof
+        value:
+          kind: Token
+          value: spruce_stairs
   - kind: Site
     name: duo
     body:

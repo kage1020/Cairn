@@ -23,6 +23,12 @@ themes:
       knob:
         kind: Token
         value: stone_button
+      step:
+        kind: Token
+        value: stone_brick_stairs
+      shelf:
+        kind: Token
+        value: "stone_brick_slab[type=top]"
     selectors: []
 defs: []
 sites: []
@@ -47,6 +53,9 @@ structs:
           height:
             kind: Int
             value: 4
+          to_roof:
+            kind: Bool
+            value: true
         intent_state: {}
       - id: entry
         address: "door@front[0]"
@@ -164,6 +173,44 @@ structs:
           facing:
             kind: Ident
             value: up
+      - id: power_shelf
+        address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: shelf
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 11
+          to:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 11
+        intent_state: {}
+      - id: bell_shelf
+        address: "fill[1]"
+        role:
+          kind: Fill
+        mat_slot: shelf
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 11
+          to:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 11
+        intent_state: {}
       - id: light
         address: "lamp@inside.back[0]"
         role:
@@ -198,7 +245,7 @@ structs:
               - outside
           offset:
             kind: Int
-            value: 1
+            value: 4
           y:
             kind: Int
             value: 0
@@ -247,6 +294,94 @@ structs:
               - sig
               - tick
         intent_state: {}
+      - id: step_front
+        address: "stair@front[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: front
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_back
+        address: "stair@back[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: back
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_left
+        address: "stair@left[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: left
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
+      - id: step_right
+        address: "stair@right[0]"
+        role:
+          kind: Stair
+        mat_slot: step
+        arguments:
+          kind:
+            kind: Ident
+            value: stairs
+          side:
+            kind: Ident
+            value: right
+          y:
+            kind: Int
+            value: 0
+        intent_state:
+          half:
+            kind: Ident
+            value: bottom
+          facing:
+            kind: Ident
+            value: in
       - address: "circuit[0]"
         role:
           kind: Circuit

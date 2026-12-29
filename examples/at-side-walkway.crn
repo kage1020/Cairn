@@ -1,27 +1,34 @@
 @cairn 2026.06
 @requires version>=1.20
 
-# Pin the `at=left` and `at=right` door anchors at the integration
-# boundary. Two cottages sit side by side; each pulls its `front` door
-# toward the corner that faces the gap, so a single straight walkway
-# runs along z=3 from `west.east_corner` (front `at=right`, u=2) to
-# `east.west_corner` (front `at=left`, u=0). A regression that
-# silently rounds `at=left|right` back to `at=center` would shift one
-# of the ports by one cell and break the bounding-box assertions in
-# `crates/cairn-lang-core/tests/lower/at_side_walkway.rs`.
+# Two stretches of a roofed wall either side of a way through, each with a door at
+# the end nearest the other, and a path from one door to the other.
+# Demonstrates: door at=right and at=left standing in the corner column where a wall
+# ends, and connect running one straight walkway between the ports they anchor.
+#
+# Each wall and the path is a structure of its own, and the lockfile gives the origin
+# of each. Place the path after the walls: its ends lie under their eaves, where a
+# wall's file writes air.
 
-def cottage size=3x3:
-  floor id=floor mat_slot=floor
-  walls id=walls class=outer mat_slot=wall height=3
+def west_wall size=7x1:
+  floor id=footing mat_slot=floor
+  walls id=walls class=outer mat_slot=wall height=3 to_roof=true
   door  id=east_corner side=front at=right
+  roof  id=coping kind=gable mat_slot=roof overhang=1
+
+def east_wall size=7x1:
+  floor id=footing mat_slot=floor
+  walls id=walls class=outer mat_slot=wall height=3 to_roof=true
   door  id=west_corner side=front at=left
+  roof  id=coping kind=gable mat_slot=roof overhang=1
 
 theme medieval:
-  slot floor -> @oak_planks
+  slot floor -> @cobblestone
   slot wall  -> @cobblestone
+  slot roof  -> @spruce_stairs
 
 site duo:
-  place id=west use=cottage theme=medieval at=origin
-  place id=east use=cottage theme=medieval east_of=west gap=5
+  place id=west use=west_wall theme=medieval at=origin
+  place id=east use=east_wall theme=medieval east_of=west gap=5
 
   connect west.east_corner to east.west_corner path=@gravel

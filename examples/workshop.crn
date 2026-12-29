@@ -14,15 +14,17 @@ theme timber:
   slot hatch -> @spruce_trapdoor
   slot roof  -> @spruce_stairs
   slot cot   -> @bed.brown
+  slot glass -> @glass_pane
   slot board -> @sign.oak
 
 struct workshop size=7x5
   floor  mat_slot=floor
-  walls  mat_slot=wall height=4
+  walls  mat_slot=wall height=4 to_roof=true
   door   id=entry side=front at=center
-  window id=light side=back offset=2 y=2 size=3x1
+  window id=light side=back offset=2 y=2 size=3x1 mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
-  # A lintel over the door and the window, and a plate along each side wall's top.
+  # A lintel over the door and the window, and a plate along each side wall's top row,
+  # under its gable.
   beam id=lintel kind=pillar mat_slot=frame at=entry.top
   beam id=head   kind=pillar mat_slot=frame at=light.top
   beam id=west   kind=pillar mat_slot=frame at=left.top
@@ -31,8 +33,10 @@ struct workshop size=7x5
   trapdoor id=hatch at=inside.left offset=2 y=2 mat_slot=hatch open=true
   # Laid in the top half of its cell, a shelf.
   trapdoor id=shelf at=5,2,1 mat_slot=hatch half=top facing=south
-  # Twelve semitones up, played as a bell.
+  # Twelve semitones up, played as a bell: the game gives a note block the instrument of the
+  # block under it, and gold is a bell's.
   note_block id=bell at=1,1,1 instrument=bell note=12
+  raw_block mat=minecraft:gold_block at=1,0,1
   # Its head to the back wall, under the shelf.
   bed id=cot at=inside.back offset=1 y=1 mat_slot=cot
   # Hung on the front wall's outside face, beside the door.

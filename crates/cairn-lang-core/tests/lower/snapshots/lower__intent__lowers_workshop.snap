@@ -29,6 +29,9 @@ themes:
       cot:
         kind: Token
         value: bed.brown
+      glass:
+        kind: Token
+        value: glass_pane
       board:
         kind: Token
         value: sign.oak
@@ -56,6 +59,9 @@ structs:
           height:
             kind: Int
             value: 4
+          to_roof:
+            kind: Bool
+            value: true
         intent_state: {}
       - id: entry
         address: "door@front[0]"
@@ -73,6 +79,7 @@ structs:
         address: "window@back[0]"
         role:
           kind: Window
+        mat_slot: glass
         arguments:
           side:
             kind: Ident
@@ -219,6 +226,20 @@ structs:
           note:
             kind: Int
             value: 12
+      - address: "raw_block[0]"
+        role:
+          kind: RawBlock
+        arguments:
+          mat:
+            kind: BlockId
+            value: "minecraft:gold_block"
+          at:
+            kind: Coord
+            value:
+              x: 1
+              y: 0
+              z: 1
+        intent_state: {}
       - id: cot
         address: "bed@inside.back[0]"
         role:

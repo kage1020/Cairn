@@ -25,7 +25,9 @@ one part of the language to a file, and the [Tutorial](/tutorial/) walks through
 A build with a circuit keeps it in the layers under its floor, so its structure starts that many
 blocks under the floor. The comment at the top of each says how far down to place it.
 `farmstead.crn` is a `site`: it writes a structure for each building and each walkway, and its
-lockfile lists the origin of each.
+lockfile lists the origin of each. Place a site's buildings before its walkways: where a roof
+overhangs, a path ends under the eaves of the building it reaches, and that building's file writes
+air there.
 
 ## Start here
 
@@ -40,7 +42,7 @@ lockfile lists the origin of each.
 
 | File | Shows |
 |---|---|
-| [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`: a single slope rising toward the front wall. |
+| [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`: a single slope rising toward the front wall, with `to_roof=true` carrying the walls up under it. |
 | [`roof-hip.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-hip.crn) | `kind=hip` on a square footprint: four slopes onto one apex cap. |
 | [`roof-flat.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-flat.crn) | `kind=flat`: a single deck layer, with the overhang extending it past the walls. |
 
@@ -48,19 +50,19 @@ lockfile lists the origin of each.
 
 | File | Shows |
 |---|---|
-| [`l-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/l-walkway.crn) | A Manhattan L between two ports that differ on both axes. |
-| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right` door anchors pulling ports toward the facing corners. |
-| [`window-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/window-walkway.crn) | A window port, anchored at the rectangle's centre and pinned to the ground row. |
+| [`l-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/l-walkway.crn) | A path between two ports that differ on both axes, laid as an L of two straight legs. |
+| [`at-side-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/at-side-walkway.crn) | `at=left` / `at=right`: a door in the end of each of two walls, and the path between the two ports they anchor. |
+| [`window-walkway.crn`](https://github.com/kage1020/Cairn/blob/main/examples/window-walkway.crn) | A path to a window's port, which stands at the middle of the window's width on the ground row. |
 
 ## Blockstates
 
 | File | Shows |
 |---|---|
 | [`storeroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/storeroom.crn) | `chest` against the walls: each faces away from its wall, two side by side pair, and `size=single` keeps two apart. |
-| [`workshop.crn`](https://github.com/kage1020/Cairn/blob/main/examples/workshop.crn) | `beam`, `trapdoor`, `note_block`, `bed` and `sign`: logs laid over a door and a window and along the side walls' tops, a trapdoor hung open against a wall and one laid high at a coordinate triple, a note block with the note and instrument its line writes, a brown bed with its head to the back wall, and a sign hung beside the door with the text its line writes. |
-| [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | Every sensor and actuator against the walls: a lever and a button hung facing away from theirs, a daylight detector, an observer and a sticky piston turned upward, a lamp, a dispenser facing out, and the piston bound through a patch. |
+| [`workshop.crn`](https://github.com/kage1020/Cairn/blob/main/examples/workshop.crn) | `beam`, `trapdoor`, `note_block`, `bed` and `sign`: logs laid over a door and a window and along the side walls' tops, a trapdoor hung open against a wall and one laid high at a coordinate triple, a note block with the note and instrument its line writes, on the block that gives it that instrument in the game, a brown bed with its head to the back wall, and a sign hung beside the door with the text its line writes. |
+| [`control-room.crn`](https://github.com/kage1020/Cairn/blob/main/examples/control-room.crn) | Every sensor and actuator against the walls: a lever and a button hung facing away from theirs, a daylight detector, an observer and a sticky piston turned upward, a lamp, a dispenser facing out, and the piston bound through a patch. A step of stone around the walls and a shelf over each switch in the floor cover what the circuit leaves open. |
 | [`mailroom.crn`](https://github.com/kage1020/Cairn/blob/main/examples/mailroom.crn) | The Tier 0 parts, placed by hand: a `comparator` reading the letter chest behind it, a `repeater` lifting its signal, `redstone_dust` carrying it to a lamp, and a `redstone_torch` hung on a block to invert it for a second lamp. |
-| [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`: a sand bed painted with a material, then water poured around what stands in the tank, waterlogging a pane divider and a chest while `waterlogged=false` keeps another dry. |
+| [`aquarium.crn`](https://github.com/kage1020/Cairn/blob/main/examples/aquarium.crn) | `fill`: a tank's glass front and sand bed painted with a material, then water poured around what stands in the tank, waterlogging a pane divider and a chest while `waterlogged=false` keeps another dry. |
 | [`cloister.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cloister.crn) | `column`, `arch` and an arched `window`: three arches through the front wall, each sprung from upside-down stairs, birch pillars down the hall, an arched window across from each arch, and a `raw_repeat` hanging a lantern in each arch. |
 
 ## Entities
