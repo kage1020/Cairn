@@ -153,7 +153,7 @@ fn common(a: &[String], b: &[String]) -> usize {
     reason = "a count of nodes, cells, blocks, tokens or prompts is far below 2^52"
 )]
 pub(crate) fn ratio(part: u64, whole: u64) -> Option<f64> {
-    (whole > 0).then(|| part as f64 / whole as f64)
+    (whole > 0).then_some(part as f64 / whole as f64)
 }
 
 /// The AST diff from `before` to `after`.
@@ -208,7 +208,7 @@ pub(crate) fn mean(values: impl IntoIterator<Item = f64>) -> Option<f64> {
     let (sum, count) = values
         .into_iter()
         .fold((0.0, 0_u64), |(sum, count), value| (sum + value, count + 1));
-    (count > 0).then(|| sum / count as f64)
+    (count > 0).then_some(sum / count as f64)
 }
 
 /// The prompts of `prompts` that `counted` counts, over the ones `cut` does not leave out.
