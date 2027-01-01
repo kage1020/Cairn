@@ -4,19 +4,249 @@
 
 ## 2027.1.0 — 2027-01-01
 
+### Breaking changes
+
+- *(formats)* On Bedrock, `@stone_stairs` and `@snow` build other blocks than they did: Java's stone
+  stairs and snow layer, where they built Bedrock's blocks of those IDs, cobblestone stairs and a
+  full snow block. Bind `@cobblestone_stairs` or `@snow_block` to keep the block, or name it in a
+  raw member, which still writes the ID it is given.
+
+  Listed here rather than as a fix under `spec/compatibility` "What is not covered by tier":
+  `spec/materials-themes` "Canonical vocabulary" wrote a token under its own ID wherever the target
+  declares that ID, so the build did what the spec said, and the spec changed.
+
+- *(core)* `TargetRegistry::respelled` is asked of every block a token names, an ID the target
+  declares and an unpinned lowering included, where it was asked only of an ID the pinned target
+  does not declare. A registry of your own answers `None` for a block it writes under its own ID.
+
+- *(core)* `block_array::UnknownId` has a new field, `shared`, the blocks the Bedrock state map
+  writes the id as alongside others, with the material tokens that build it, so a struct literal
+  naming every field no longer compiles: add `shared: None`. `block_array::TargetRegistry` has the
+  new provided method `shared_spelling` that fills it, and `block_array::SharedSpelling`, built
+  with `SharedSpelling::new`, is the type it returns.
+- *(core)* `resolve::UnsupportedReason::AbsentFromEdition` has a new field, `shared`, the blocks
+  the Bedrock state map writes the entry as together with others, so a pattern or literal naming
+  every field no longer compiles. `cairn info --format json` carries it on each
+  `absent_from_edition` entry.
+
+- *(formats)* `registry::VersionStates::canonical_spelling` returns
+  `Result<CanonicalSpelling, NoCanonicalSpelling>` instead of an `Option`, so a caller matching on
+  `None` no longer compiles. The new `registry::NoCanonicalSpelling` says why there is no canonical
+  state: none is written as the entry, a block's states are not searched, the target declares none
+  of the ids that spell it, the state written as the entry is of a Java block the target does not
+  declare and the entry's own id spelling it is not written as the entry, or the map refuses the id
+  alone, with its `StateRefusal`.
+
+- *(core)* `block_array::UnknownId` has a new field, `token_writes`, which says whether the
+  target's state map writes the id's canonical token apart, so a struct literal naming every field
+  no longer compiles: add `token_writes: false`. Where it is set, `aliases` is empty and
+  `suggestion` is `None`. `block_array::TargetRegistry` has the new provided method
+  `native_state`, which returns the new `block_array::NativeState`, whose pairs are each a new
+  `block_array::NativePair`.
+
+- *(redstone)* `TilePort::Feedback` and `MIN_COUNTER_VOID` are gone, and `cairn synth`'s JSON lists
+  no `feedback` input on a `counter`'s tile: the tile holds its own feedback, so no net of the
+  circuit runs back to it and its reservation needs the layers any other does, `MIN_VOID`.
+- *(core)* `intent::MIN_COUNTER_VOID` is gone. A reservation needs `intent::MIN_VOID` layers,
+  whatever its logic holds.
+
+- *(formats)* `diff_blocks::Compared` gains `by_id_alone`, the blocks the source builds that the
+  comparison reads by its Bedrock id alone, as the new `bedrock_structure::ReadByIdAlone`, so a
+  struct literal of `Compared` no longer compiles without it.
+
+- *(core)* A `place id=` holding a format character (Unicode's category `Cf`, such as U+200B ZERO
+  WIDTH SPACE or U+202E RIGHT-TO-LEFT OVERRIDE) is `E_INVALID_PLACE_ID`, as one holding a control
+  character already was (`spec/lint` "Sites and placements"), and a lock recording such a place,
+  site or port id reads as recording an identifier this Cairn refuses. The category includes
+  U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER, which Persian and Indic spellings and
+  emoji sequences use, U+00AD SOFT HYPHEN and the tag characters of subdivision flags, so a place
+  id spelled with one of them needs a new spelling.
+
+- *(formats)* `BedrockStructureError::FrameOutsideGrid` gains `dims`, the grid's extents, so a literal
+  of it, or a pattern with no `..`, no longer compiles without it.
+
+- *(core)* `transliterate::TransliterateError` has a new variant, `Unplaced { unit, air, origin,
+  unplaced }`, so a `match` over every variant no longer compiles. It refuses a unit cut into
+  chunks whose chunks of air alone, left out, leave a chunk that no `place` row can stand where it
+  stands, and names the chunks left out, the chunk at `at=origin` and each chunk no row places.
+- *(formats)* `StoredStructure::void_cells`, a count, is replaced by `voids`, which marks each cell
+  a `.nbt`'s `blocks` lists nothing at, in `Dims::index` order, and is empty when it lists every
+  cell, so an import can tell the structure voids of a chunk it leaves out from those it writes as
+  air.
+
+- *(core)* `transliterate::Stamp` and `transliterate::TransliterateError::Refused` gain
+  `saved_there`, whether the file counts as saved at the stamped version, so a literal of either, or
+  a pattern of `Refused` with no `..`, no longer compiles without it.
+
+- *(formats)* `PackFiles` gains `defaults` and is now `#[non_exhaustive]`, so the next field
+  costs no second break; a struct literal of it no longer compiles outside the crate. The built-in
+  Java pack's hash moves with `defaults.json`, so a lock written for a Java target before records
+  another `registry_pack_hash`.
+- *(formats)* `DecodedStructure::bodies` is replaced by `DecodedStructure::compared_bodies`,
+  whose `ComparedBodies::as_bodies` gives the bodies `voxel_diff::compare` and `voxel_diff::diff`
+  take, on Java with the default states attached.
+- *(formats)* `cairn diff-blocks` and the language server's `cairn.diffBlocks` can score a Java
+  lift lower than before: a property the lift leaves out is read at its block's default state
+  rather than left uncompared, so a lift whose blocks turn another way than the file's can fall
+  below the `state_accuracy` threshold it met.
+
+- *(redstone)* On Java, a driven piston or dispenser takes no power from a block outside the circuit
+  through the cell above it, so a source that lets one no longer checks, whatever member lays that
+  block: a redstone block, a target, a redstone torch or a daylight detector over the cell above the
+  actuator or diagonally over the actuator, or dust that points into that cell. It is refused with
+  `E_NO_PORTABLE_IMPL`, as a sensor there already was, with a note at each member that lays such a
+  block. Move the block, or guard a hand-built circuit with `@edition java`.
+
+  Listed here rather than as a fix under `spec/compatibility` "What is not covered by tier":
+  `spec/redstone` "Edition differences" named sensors as the only blocks that power that cell, so
+  the build did what the spec said, and the spec changed.
+
+- *(redstone)* `verify_portable` takes the `ScopedEditionNetlistIr` of the circuit first and no
+  `Edition`, which it reads from that netlist. Pass what `compile_edition_netlist` returns.
+
+- *(lsp)* `commands::execute_command` is removed. `commands::Command::from_params` reads and checks
+  the request, and `commands::Command::run` runs it.
+
+- *(core)* Names one under Unicode case folding and normalization, such as `σx` and `ςx`,
+  `straße` and `strasse`, or `café` spelled with `é` and with `e` and a combining accent, are now
+  one name to `E_OUTPUT_NAME_COLLISION`, so a source that writes two of them as structs, place ids
+  or walkways no longer checks. Rename one of them.
+- *(core)* A struct, site, place id or walkway whose artifact name takes more than 239 bytes in
+  UTF-8 is refused as the new `E_OUTPUT_NAME_TOO_LONG`, so a name of 240 to 247 bytes that
+  compiled to `.nbt`, or a site name past 239 bytes a build never wrote as a file, no longer
+  checks.
+  - New variant `DiagnosticCode::OutputNameTooLong`.
+
+- *(core)* A `painting` its own line puts partly outside the struct as written, with a `variant=`
+  too large for where it hangs, is `E_INVALID_MEMBER`, where it was a `W_DEFERRED_MEMBER` the build
+  passed. Every cell of it is judged before the row its line's cell stands on, or the overhang it
+  hangs in, waits on another member, so such a painting is refused even then, and so is a
+  `variant=` the target has no painting of. An entity at a coordinate triple whose `facing=` is
+  missing or not one it takes is refused there too, where it was deferred.
+
+  Listed here rather than as a fix under `spec/compatibility` C.4: `spec/entities` gave such a
+  painting `W_DEFERRED_MEMBER`, so the build did what the spec said, and the spec changed.
+
+- *(redstone)* Nothing outside the circuit may power an actuator a riser drives, so a source with
+  a block that gives power beside or under such an actuator, or with one that powers a block
+  beside it through, no longer checks, whatever member lays that block: a redstone block, a lever,
+  a daylight detector or a target beside a lamp, a redstone block or a target as the floor block
+  under a lamp at `y=1`, dust that points into a lamp at `y=1`, a lever or button hung on the
+  block a lamp stands against, or a pressure plate at `y=1` on the floor block beside a lamp. A
+  sensor whose signal drives the actuator unchanged, by its binding or through `logic` that only
+  renames it, may still stand there. Move the actuator, or the block that gives it power.
+
+  Listed here rather than as a fix under `spec/compatibility` "What is not covered by tier":
+  `spec/redstone` "Place-and-route" let a sensor, and with it any block that gives power, stand
+  beside the cell a riser powers, and said nothing of power that reaches an actuator through a
+  block beside it, so the build did what the spec said, and the spec changed.
+
+- *(core)* `block_array::UnknownId` and `check::DiagnosticData::UnknownId` have a new field,
+  `refused`, each alias and the suggestion with the written pairs it does not take, so a struct
+  literal naming every field no longer compiles: add `refused: Vec::new()`.
+
+- *(core)* `block_array::UnknownId` has a new field, `retired`, set for an id only releases older
+  than any target used, so a struct literal naming every field no longer compiles: add
+  `retired: false`. `diagnostic::DiagnosticData::UnknownId` has it too. `block_array::TargetRegistry`
+  has the new provided method `retired_spellings` that fills it.
+
+- *(core)* `intent::SelectorRule` and `resolve::SelectorMatch` gain the public field
+  `written_attrs`, so a struct literal of either no longer compiles.
+
+- *(core)* `diagnose_parse_failure` takes a fourth argument, the `&dyn TokenVocabulary` a slot
+  row's block id is answered from, and `check::check_with_intended_targets` a sixth, the one a word
+  bound where a token belongs is answered from. `suggest::NoTokens` is the vocabulary that names
+  nothing.
+- *(core)* `block_array::EditionTables` has the new `suggest::TokenVocabulary` as a supertrait, so
+  an implementor also says which tokens its packs name (`names`, `abstract_tokens`) and what each
+  edition reads a block id as (`readings`, as `suggest::IdReading`).
+- *(core)* `ParseError` gains `BlockIdInSlotRow`, which a slot row binding a block id is now refused
+  with instead of `ParseError::Syntax`. Its `user_message()` and `Display` offer a canonical token
+  in general, no longer `@stone` for `minecraft:stone`.
+- *(core)* With no vocabulary, as through `resolve::resolve` and `check::check`,
+  `E_UNKNOWN_SLOT_TARGET` no longer offers a word as a token; `resolve::resolve_suggesting`
+  answers it from one.
+
+- *(formats)* `build::every_edition::refused_by_every_edition` takes a
+  `build::circuits::EveryEdition`, the circuit findings of a build that weighed every edition, in
+  place of a `CircuitStage`, and reads each edition's circuit errors from it. A call passing a
+  `CircuitStage` no longer compiles: pass what `every_edition()` returns on
+  `EditionCircuits::build(&ir, None, None, stage)`, which is `None` for a build pinned to one
+  edition.
+
+- *(core)* `resolve::UnsupportedEntry` has a new field, `states`, the palette entry's `key=value`
+  pairs, which `resolve::UnsupportedReason::StatesUnmapped` no longer has. `cairn info --format
+  json` carries `states` on every `unsupported_entries` element, and the note about an entry names
+  it as `id[states]`, since an entry's answer depends on its states.
+
+- *(core)* `check::weigh_target` takes `other_floors`, the floors a build of the other edition is
+  held to, after `floors`, so a call written with five arguments no longer compiles. Pass
+  `declared_version_floors(module, edition.other())`: `E_VERSION_CAP` offers the other edition
+  only when one of its targets meets them.
+
+- *(formats)* `world::worlds_in` returns `Vec<OsString>` instead of `Vec<String>`, so a name that is
+  not UTF-8 text still names its folder. A caller that shows one uses `to_string_lossy`.
+
+- *(core, formats)* `BlockArray` gains `at_origin`, the array cell `at=0,0,0` names, which a
+  hand-built array sets, and `BlockArray::at_cell` names a cell as the new `AtCell`. The errors
+  that name a cell carry it as `at: AtCell` in place of `at` or `pos: (u32, u32, u32)`:
+  `AttachError::{OutOfBounds, Overlap, PositionedField}`,
+  `JavaStructureError::{UnencodableSignText, UnencodableEntity, MalformedNbt}`,
+  `BedrockStructureError::{UnmappedBlockEntity, UnencodableSignText, UnmappedEntity,
+  UnspelledPainting, FrameCellTaken, UnmappedEnchantment, UnencodableEntity, MalformedNbt}` and
+  `SchemError::BlockEntityWithoutId`.
+
 ### Added
+
 - *(lsp)* report synthesis findings, from the build cairn check runs
 - *(core)* carry walls up to the roof with `to_roof=true`
 - *(formats)* [**breaking**] read a Java property a lift leaves out at its block's default state
 - *(core)* try the member nearest a region that builds its block in the suggested patch
 - *(lsp)* hover the keywords and keys of an edit line and a slot row's member form
 
-### Build
-- point the workspace homepage at the documentation site
-- *(deps)* bump @astrojs/astro2tsx to 0.1.6 in the website lockfile
-- *(deps)* bump @astrojs/astro2tsx to 0.1.6 in the website lockfile
+- *(formats)* The built-in Java pack carries `defaults.json`, each block's default state at each
+  targetable version, extracted from the same `--reports` as its block tables. `cairn diff-blocks`
+  and the language server's `cairn.diffBlocks` read a property a Java lift leaves out at that
+  default, as the game places it, so a lift whose stairs, doors or logs face the default way where
+  the structure turns them now counts against `state_accuracy`, with a region and an `edit` line
+  that writes the state, where it scored 1.000 and "no cell differs" before. A default can move
+  between versions: a bare standing sign or banner faces `rotation=0` up to 1.21.4 and
+  `rotation=8` at 26.3, and each structure is compared at its own stamp's.
+
+- *(lsp)* Hover answers on an `edit` line, for `edit`, `set`, each member keyword its target names and
+  each key it sets, and on the member form a theme's `slot` row binds, such as `sign glowing=true`,
+  with their entries in the keyword reference
+- *(spec)* The keyword reference has entries for `edit` and `set`, which
+  ``cairn docs spec/syntax "`edit`"`` prints
+
+- *(lsp)* The diagnostics synthesize each scope's `logic` lines and bindings under every pin, and
+  report what synthesis finds where the passes before it report no error. A misspelt signal
+  (`E_LOGIC_UNBOUND_SIGNAL`), a cycle of `logic` lines (`E_LOGIC_CYCLE`) and the other `E_LOGIC_`
+  codes, which `cairn check` and `cairn compile` refuse a source for, the `W_LOGIC_` warnings and
+  the `E_SIM_ASSERTION_FAILED` of an `assert latency` whose end does not depend on its start,
+  showed as a clean file in the editor. The server still lays no circuit, so the codes of the
+  passes after synthesis stay with the command line.
+- *(spec)* `spec/lint` "Materials and targets" and `spec/redstone` "Connection to the IR and
+  phases" say the language server reports the findings of synthesis, which takes no edition and
+  lays nothing, where they said it raised none of the Redstone codes.
+
+- *(formats)* `PackView::written_id` answers the id the pinned version writes a canonical token
+  under, or `None` where it refuses the block or its state.
+
+- *(core)* The suggested patch of `cairn diff-blocks` also tries a missing or replaced region with
+  the member nearest it, at any distance, that builds its block, read as a missing region. A row of
+  windows one short leaves cells the walls build, so its region names the walls; the patch now
+  tries the windows' `repeat=` there too, even once an earlier line has fixed the walls.
+
+- *(core)* `walls to_roof=true` carries each column of the wall ring up to the roof over it, with
+  the walls' material and a theme's `trim=` on the corners. A `gable` and a `shed` leave their end
+  walls open under the slope, and an `overhang=` past 1 leaves every wall open under its eave;
+  with the key the struct is closed. The wall top stays the last of the `height=` rows, so the
+  roof, a `beam` at `<side>.top`, the openings and the volume are where they are without it.
+  Written where no roof is over the walls, the key is reported as `W_IGNORED_ARGUMENT`.
 
 ### Changed
+
 - *(core)* drop a bound the roof generators already hold
 - *(core)* list the refused pairs as state literals
 - *(core)* decide which ids are air in one place
@@ -24,7 +254,26 @@
 - *(core)* gather a site's declared place rows in their own function
 - *(redstone)* walk an actuator's surroundings with vectors
 
+- *(core)* `BlockState::is_air` and `BlockState::is_air_id` say whether a block is air, cave air or
+  void air, the one definition the constraint checks, the block diff, the `.litematic` block count
+  and the evaluation harness now share. `W_NO_ATTACHMENT_FACE` on a painting or an item frame with
+  cave or void air behind it now says that the cell holds air, where it gave the block's id. The
+  `edition portability` row still counts cave and void air, which a palette holds only where the
+  source names them and an edition without them cannot write; the spec now says so.
+- *(core)* A redstone dust now joins diagonally through a cell of cave or void air, as through air,
+  where either cut the diagonal as a block does; `spec/blockstate` "Connections" now says so.
+
+- *(spec)* The specification leaves draft as `2027.1`, and with it M3 is reached: every example
+  compiles clean for Java and loads in Minecraft. `.crn` syntax (chapters 5 to 9 and §10.7), the
+  flags, JSON schemas and exit codes of `cairn compile`, `check` and `info`, the language server's
+  `cairn.info` and `cairn.diffBlocks`, the diagnostic codes and the tier-1 material vocabulary now
+  break only after a release that warns with `W_DEPRECATED`. Syntax a section flags subject to
+  change stays Evolving until the compiler builds it. From now on the specification carries the
+  version of the monthly minor that ships it, and a file written against it may declare
+  `@cairn 2027.1`; an existing `@cairn 2026.06` stays valid provenance.
+
 ### Fixed
+
 - *(formats,cli)* note a litematic too large to read back, and escape names in refusals
 - *(redstone)* [**breaking**] refuse a Java actuator any outside block powers through the cell above it
 - *(cli)* [**breaking**] offer a world whose name is not UTF-8 as its folder
@@ -293,7 +542,1228 @@
 - *(tree-sitter)* end a broken line's error at its break only inside a body
 - *(tree-sitter)* keep a refused body line's error on that line
 
+- *(redstone)* A `mux`, or another cell whose output two of its parts drive, is no longer refused
+  with `E_ATTENUATION_LIMIT` saying the signal leaves a buffer repeater at 0. Delay insertion took
+  a buffer repeater laid for one part's signal, which the other part's signal never reaches, as
+  where that other signal was last restored: a `mux` driving a lamp was refused this way in a
+  struct of 28x24 or more, and laid in a smaller one.
+
+- *(formats)* On Bedrock, a block spelled by its Bedrock id is read as the canonical states its
+  palette entry reads as, each state it leaves out filled in, by every constraint check (`spec/lint`
+  "Constraint checks"), by the connection rules and by a water `fill`. A floor bound to
+  `@oak_double_slab` holds a door and a lever as one bound to `@oak_slab[type=double]` does, with no
+  `W_UNSUPPORTED_BLOCK` or `W_NO_ATTACHMENT_FACE`, keeps water in and entities out as a full block
+  does, joins a fence beside it, and is not waterlogged by a water `fill`. Bedrock's
+  `flowing_water` and `flowing_lava` are read at each `level` they may hold, so they pass no
+  redstone power, as `water` and `lava` do.
+
+- *(formats)* `@stone_stairs` and `@snow` build Java's blocks of those names on Bedrock, which
+  gives their IDs to cobblestone stairs and a full snow block. Bedrock's stone stairs are
+  `normal_stone_stairs` and its snow layer `snow_layer`, so `@stone_stairs` built the same block as
+  `@cobblestone_stairs`, `@snow` the same as `@snow_block`, and `@snow[layers=3]` was
+  `E_STATE_DOMAIN`. `cairn info` names the ID each is written under, and a registry pack whose
+  state map gives such a block no one Bedrock ID of its own is refused
+- *(core)* The finding on a canonical token in a raw member's `mat=` offers the ID the target writes
+  the token's block under, `minecraft:normal_stone_stairs` for `@stone_stairs` on Bedrock, and none
+  where no one ID places it. It offered `minecraft:<token>` whatever the target.
+
+- *(core,formats)* An `E_UNKNOWN_ID` for a Java block that a Bedrock target writes, in every form,
+  only as a block it writes others as too, such as `@red_bed`, which every dyed bed shares as
+  `bed`, no longer names the nearest block by spelling (`red_sand`, `blue_ice`, `straw_bed`),
+  which the language server offered as a quick fix that built that block. It says which block the
+  target writes it as and names the material tokens a `bed` member builds it from, `@bed.default`
+  and `@bed.red` for `@red_bed`, or says that none does, as for a potted plant or a banner. A floor
+  head on Bedrock 1.21.0 is answered so too, rather than with its alias `skull`, which the language
+  server offered as the preferred quick fix and which built a head of no kind.
+- *(formats)* `cairn info` reports such a block as written as that block, rather than as declared
+  by no version with `did you mean` the nearest one.
+
+- *(core)* A `spawn` whose `type=` names an entity its edition's pack lists as lacking, as
+  `spawn type=text_display` in a Bedrock build, is `E_PARITY_UNSUPPORTED` at its line, as the
+  `text_display` keyword is, with a further note that asks for an `@edition java` guard, where
+  `cairn compile` wrote an entity the game drops. `cairn check` with no edition weighs such a spawn
+  by each edition apart.
+- *(formats)* The Bedrock writer refuses an entity whose id the Bedrock pack lists as lacking, such
+  as a display entity, whichever line placed it.
+
+- *(formats)* At a Bedrock target `E_STATE_DOMAIN` lists the values a property takes in the order
+  Java's block table does, in the message and in `valid`, and so does the `cairn info` report on a
+  state no Java block has. Where Bedrock writes one Java block as several, they were listed block by
+  block: `light`'s `level` as `0, 10, 11, …, 1, 2`, and a slab's `type` as `double, top, bottom`
+
+- *(formats)* The `W_SEMANTIC_LOSS` `cairn import` raises for a Bedrock block it writes by its id
+  alone says why the block has no canonical state. A block that stores states as tags no state map
+  reads, such as a short, names every such state. A block written as a state of a Java block the
+  target does not declare, such as a water or lava cauldron or a big dripleaf stem, names that
+  block and says what the state map does with the state spelled with the Bedrock block's own id:
+  writes another block, or refuses it, and why. Both were reported as a block the map has no state
+  for.
+
+- *(core,formats)* A Bedrock state literal naming the pinned version's own state for a block, such
+  as `stonebrick[stone_brick_type=mossy]` or `sand[sand_type=red]` at bedrock 1.21.0, was told the
+  block "takes no state", and the only fix it offered, removing the key, built plain stone bricks
+  or sand with no further finding. The `E_STATE_DOMAIN` now says the key is the target's own name
+  for a state of the block, while a state literal names the block's canonical states. Where the
+  pair says which block it is, the fix names the canonical token the target writes as that pair,
+  `@mossy_stone_bricks` or `@red_sand`, to bind through a theme slot on a raw block or to write in
+  place of a token; several such pairs name only the blocks that carry them all, and a byte state
+  reads `1` and `0` as `true` and `false`. A pair the block is written with anyway, or one that says
+  how it stands, such as a button's `facing_direction`, is still removed, and a value the target
+  does not give the key is answered with the nearest one it does. The `E_UNKNOWN_ID` of a raw
+  `minecraft:mossy_stone_bricks` there names the same token, and no longer offers the alias
+  `stonebrick` or the nearest ID, either of which builds another block.
+
+- *(formats)* A block entity outside its grid, refused by the volume constructors and every
+  structure writer, named the grid's size as Rust's `Dims { x: 1, y: 1, z: 1 }` or `(2, 2, 3)` and
+  said nothing of how to fix it. Each now writes the size as `XxYxZ`, as every other size message
+  does, names the cells the grid holds and says to move the block entity onto one of them or widen
+  the grid:
+
+  ```text
+  block entity `minecraft:comparator` at (2, 0, 0) lies outside the 2x2x3 grid, so no block holds it; the grid's cells run from (0, 0, 0) to (1, 1, 2). Fix: move it onto one of those cells, or widen the grid to hold it
+  ```
+
+- *(formats)* `cairn import`, `cairn diff-blocks` and the editor's diff-blocks command read a block
+  entity of a `.nbt`, `.litematic` or `.mcstructure` that stores no string `id`, such as the one
+  `raw_block … nbt={Items:[]}` writes, as named by the block at its cell, and the import counts it
+  under that block's id where it reports block entity data lost. They refused such a file before,
+  so none could read a file `cairn compile` had just written from a source the spec accepts.
+  `StoredBlockEntity::id` holds that block's id for such an entry, and a non-string `id` stays in
+  its `data`.
+
+- *(redstone)* On Java, a wire out of an `and` that is too weak for the input it feeds, with no spot
+  for a buffer repeater, is lifted by a buffer in the wire into the comparator's rear, instead of
+  being refused with `E_ATTENUATION_LIMIT`: `sig.a and sig.b` lighting a lamp in a 12x10 struct was
+  refused at `void=5` and laid at `void=4`.
+
+- *(formats)* Whether a path `cairn compile` or `cairn import` writes through, or `cairn info` notes
+  `cairn compile` refusing, reaches the source by its own name or through a link compared the two
+  file names in lower case only. Where a directory takes the two Unicode normalizations of a name,
+  or `σ` and `ς`, as one name, as APFS does, a path spelled the other way was refused with a note
+  saying a link makes them one file. A hard link beside the source whose name differs from it only
+  in case, which a case-sensitive directory keeps as an entry of its own, was refused with a note
+  to rename the source, which does not help. The names are now compared by Unicode's canonical
+  caseless match, as artifact names are, and two spellings that match are one name unless the
+  directory lists both as entries of their own.
+
+- *(formats)* At bedrock 1.21.0, `@floor.stone.smooth`, `@wall.stone.smooth` and `@column.default`
+  wrote a `minecraft:stonebrick` palette entry with no `stone_brick_type`, which that version's
+  block table gives the block. The built-in Bedrock pack now names `minecraft:stone_bricks` for
+  them at every version, and the state map writes it as `stonebrick[stone_brick_type=default]`, the
+  entry `@stone_bricks` writes there.
+- *(core)* An abstract token's block, or a member's default block, that the pinned version does
+  not declare resolves as a canonical token's block does, through the version's meaning, alias and
+  state-map tables, so a registry pack need not carry an `overrides` entry for a version that
+  writes the block under another ID.
+
+- *(cli)* `cairn check --help` names `W_ENTITY_CLIPPING` among the checks a `--target` adds, with the
+  three it already named.
+
+- *(core,redstone)* A `circuit` line whose `region=` or `void=` reserves nothing is
+  `E_INVALID_MEMBER` in every scope, a `def` no `place` reaches and a `struct` lowering skips for
+  having no `size=` or too large a footprint included. Such a line was accepted there without a
+  finding unless its scope had logic and the run laid its circuit, which `cairn lower` without
+  `--edition` never does, and placement then reported it as `E_NO_CIRCUIT_REGION`. A source with
+  one now fails `cairn check`, `cairn compile` and `cairn lower`. Its `region=` faults are worded
+  as its `void=` ones are, with the reason and a `Fix:` note.
+
+- *(redstone)* The circuit block now fills the reservation's top layer wherever the circuit leaves
+  it empty, and no longer only under a block of the floor row. A struct with a `circuit` under a
+  roof's `overhang=` was built with the ring open from the floor row down to the reservation's
+  bottom layer, a trench around the building, and so was any other column the floor row left
+  empty. Such a column is now closed one row under the floor row, except at a voxel the circuit
+  keeps empty: one where a block would take a torch's power from under it, cut a climb of dust past
+  it, or stand behind dust that joined nothing when a wire left it, which points back into that
+  voxel. The dust, torches and blocks the circuit lays are the ones it laid before.
+
+- *(core)* A `circuit` line whose `void=` is not a whole number from 1 to 4294967295 is refused
+  with a message that names that range and what `void=` reserves, as is a line with no `void=`,
+  and both carry a fix offering `void=3`, or `void=4` when the logic holds a `counter`. A decimal,
+  a word or an integer past u32 was told that `void=` must be a non-negative integer that fits in
+  u32, a range that admits the `0` another message refused, and no message offered a value that
+  builds. A `def` no `place` reaches gets the same reason and fix, where its fix asked for an
+  integer `>= 3` even for a `counter`.
+- *(redstone)* A scope with logic and no `circuit` line is offered `void=4` when its logic holds a
+  `counter` and `void=3` otherwise, where it was asked for an integer `void=` >= 3 and a `counter`
+  given `void=3` was then refused for too few layers.
+
+- *(tree-sitter)* The comment lines that end a file below a body line are nodes of the tree, so an
+  editor highlights them. A run of comment lines below a body line parses in time linear in its
+  length: 20,000 of them took about 4 seconds.
+
+- *(xtask)* `cargo xtask lint comment-length` counts a doc comment that a blank line, an attribute or
+  a `//` comment splits as the one doc rustdoc builds from it. Each part had its own budget.
+
+- *(lsp)* completion on an indented body line offers only what `cairn check` takes there: under a
+  `level` no `level` or `circuit`, under any other member no member keyword, and under a `logic`,
+  `assert`, `requires` or `theme` line nothing.
+
+- *(core)* A `connect` endpoint naming a `place` row further down its site is still
+  `E_UNRESOLVED_PLACE_REF`, but its note now points at that row and says to move the `connect` row
+  below it, as an `east_of=` / `north_of=` naming a later row already did. The nearest-match guess
+  it carried named a different, earlier row; it stays for an id no row declares.
+
+- *(formats)* `parse_constraints` refuses a constraint catalog of a newer schema that adds a table
+  or a key with `ConstraintsError::UnsupportedSchemaVersion`, as it does one that adds none, where
+  it answered that the catalog does not parse.
+
+- *(redstone)* A `counter` steps on every rise of an operand that holds each change for one stage,
+  on both editions. It missed the rise after an off of two ticks in some turns of its tile, and in a
+  built circuit after a longer one too, where the wire its output ran back by took a buffer
+  repeater. Its output now changes three ticks after the operand, one sooner than before, its tile
+  is smaller, and it holds up to five stages.
+- *(redstone)* A circuit that holds a `counter` fits `void=3`, as any other does.
+- *(redstone)* A `latch` or a `counter` whose operand pulses while the circuit comes to rest is
+  built off. `latch(set=edge_falling(sig.a and sig.b), reset=sig.c)` was built on, with every sensor
+  off, and `counter(edge_falling(sig.a and sig.b), 1)` could be one step ahead.
+
+- *(core)* A `W_DEFERRED_MEMBER` whose note was the list of the roles lowering builds carries a
+  note about its own case and how to repair it. A `place` row placed off a row that did not lower
+  names that row (`` `east_of=b` names a place that did not lower ``), and its note says that row's
+  own finding says why and that this row is placed once it lowers. A row whose origin or far edge
+  leaves the 32-bit range gives the repair in a note of its own. A `floor` or `roof` under a raised
+  `level`, and a `window` with `repeat=` above 1 and a `sym=` that is `true` or unreadable, say what
+  to write instead. A `mat_slot=` binding whose bracketed states are not applied asks for the
+  binding without them.
+- *(core)* A `beam`, `door`, `window` or fixture whose cells leave the struct's block array gives
+  the array's size in cells and asks for a move that keeps every cell inside.
+- *(core)* A `painting` its own line puts outside the struct gives its variant's size, how many of
+  its columns and rows leave, and the repair: a smaller `variant=`, or, where the variant fits the
+  struct, a move with `offset=` and `y=` by a wall or with `at=` at a coordinate triple.
+- *(core)* A member built from its default block after its slot's own finding, or under the scope's
+  `W_NO_THEME_BOUND`, draws no second finding. The `W_DEFERRED_MEMBER` that says it falls back is
+  kept, for a `pressure_plate` too, where nothing else reports it: in `cairn info`, and in
+  `cairn lower` with no `--edition`, on a slot only a sibling variant of the theme binds. Its note
+  says to bind the slot in that theme or to pin the edition (`spec/lint` "Lowering").
+- *(core)* With no `--edition`, `cairn check` and the language server report a `mat_slot=` that
+  every edition's theme variant refuses even when another error is reported (`spec/lint` "Error vs
+  warning").
+
+- *(formats)* `cairn diff-blocks` compares a block a Bedrock target writes under another id, such
+  as `@bricks` or a wall torch, as an import spells it, so a `.mcstructure` that `cairn compile`
+  wrote no longer fails against its own source. A built block whose Bedrock form no canonical state
+  at the stamp writes, such as `@lava_cauldron` at 1.21.60, compares by that form's id alone, as the
+  file's own cell does, keeping only the connection states it is built with, such as an
+  `@andesite_wall`'s at 1.21.0, and a note names it with the warning an import gives it.
+
+- *(core)* under `cairn diff-blocks` and `cairn.diffBlocks`, a finding another target would clear,
+  such as `E_UNKNOWN_ID` on a block a later version adds, offers another block or saving the
+  structure file again at a target that clears it and the source's floors admit, where it advised a
+  `--target` the command does not take and a `@requires` floor the file's stamp then failed. A
+  `TargetRegistry` names the file through the new `stamped_file`, which is `None` by default
+
+- *(cli)* When a source's floor rules out the stamp of the structure file `cairn diff-blocks` reads,
+  the `E_VERSION_CAP` refusal no longer offers `--target`, which the command does not take. Its fix
+  lowers the floor to the stamp or below or, when a shipped target clears every floor, saves the
+  structure file at the oldest one whose files read back with a stamp every floor admits. Its
+  closing note says the source's floors must admit the stamp, since a `def` or `theme` floor
+  refuses it as an `@requires` does. The language server's `cairn.diffBlocks` carries the same
+  lines.
+
+- *(cli)* `cairn diff-blocks` notes on stderr the Bedrock blocks of the structure file that the
+  stamp's state map has no canonical state for, with the warnings `cairn import` gives for them.
+  Such a block is compared by its id alone, as the import writes it, so a state region over it, and
+  a patch that "fixes" a correct source, now come with their cause.
+
+- *(formats)* A Java `block_display` or `item_display` stands what it draws on the middle of its
+  cell's floor. The block stood half its size off toward +x and +z, and the item sank halfway
+  into the floor, since the game draws a block out from the display's position and an item
+  centred on it.
+
+- *(core)* A coral, coral fan, coral wall fan, `conduit` or `sea_pickle` that no water `fill`
+  reaches is written `waterlogged=false`, a `connect` walkway's included, on Java and Bedrock alike.
+  Its palette entry left the state out, and the game places these blocks waterlogged by default, so
+  the structure loaded with water in each, though nothing in the source poured any there. A raw
+  member's block still keeps its state as written, waterlogged where it leaves `waterlogged` out.
+- *(core)* `W_WATER_SPILL` warns of a raw member's block that leaves `waterlogged` out where the
+  target places it waterlogged, as it does of one written `waterlogged=true`.
+
+- *(core)* A redstone dust joins dust a row up or down past a block that conducts no power, such as
+  glass, as the game joins it. Any block in the way cut that diagonal before, and still does where
+  it conducts or the target's `conductors` table does not settle whether it does.
+- *(redstone)* Where the target's `conductors` table does not settle whether a block in the way of
+  a dust's diagonal conducts, or no version is pinned and versions disagree, an actuator beside the
+  dust is refused only when the dust points at it either way.
+
+- *(redstone)* Place-and-route keeps dust out of the layer under the top one beneath a floor-row
+  block that powers the block under it whole: a pressure plate, a trapped chest, a lectern, a
+  detector rail, a sculk sensor or calibrated sculk sensor, an observer with `facing=up`, a lever
+  or button with `face=floor` or a lightning rod with `facing=up`. A plate that nothing reads,
+  stood over another signal's wire, a riser's dust or a cell's, powered the circuit block under it
+  and drove that signal, while `cairn check` passed and `assert truth` held. A pad's own dust still
+  runs under its sensor.
+
+- *(core)* A finding on a member's line notes only the `edit` lines that set one of the member's
+  keys, saying the edit sets a key of the member, and so does `W_EDIT_RIPPLE` among the edits of
+  its body. An edit whose every key is refused with `E_EDIT_UNKNOWN_KEY` sets nothing, and was
+  named as changing each member it selected.
+- *(core)* A body's `place use=` that names no def is `E_UNRESOLVED_PLACE_REF` at its value. One an
+  edit writes is reported once at the edit's value, as a `mat_slot=` or a block id an edit writes
+  is, rather than at the line of every `place` the edit selects.
+- *(core)* `E_EDIT_UNMATCHED` quotes every attribute the edit's selector writes, a repeated key
+  each time, where it showed only the last value of a key written twice.
+- *(core)* An edit that would select only lines refused under an `@edition` guard, were every
+  guard's lines written outside it, is not `E_EDIT_UNMATCHED`. The refused line's
+  `E_SEMANTIC_IN_EDITION_GUARD` carries a note at the edit instead.
+- *(core)* A guard indented under a line another guard does not refuse, such as a `raw_block` in
+  a guarded `raw_repeat`, refuses its own semantic lines with `E_SEMANTIC_IN_EDITION_GUARD`, as a
+  guard anywhere else does, where they drew no finding.
+
+- *(core)* `W_EDIT_RIPPLE` names the first cell it changed as a member's `at=` would write it,
+  counted from the low corner of the body's `size=` footprint, as the constraint checks do
+  (`spec/lint` "Naming a cell"). It counted from the corner of the block array, which a roof's
+  `overhang=` widens past the footprint, so under `overhang=2` the cell `at=6,1,1` was named
+  `(8, 1, 3)`.
+
+- *(core)* An edit of a `fill` in a `def` a body places drew `W_EDIT_RIPPLE` on the `place` line
+  at the very cells the edit changed. `W_EDIT_RIPPLE` now leaves out the cells a selected `fill` of
+  such a def built, as it did for a def a `site` places, and a finding in that body carries a note
+  at each edit that sets a key of a member of the def.
+
+- *(lsp)* Completion at the start of a body line offers, after the member keywords, the other
+  keywords whose lines stand there: `logic` and `assert` in a `struct` or `def` body, and
+  `requires` at a `def` or `theme` body's own level. They open lines of their own in those
+  bodies, yet only the member keywords were offered.
+- *(vscode)* The grammar highlights the `logic`, `assert` and `requires` lines: the logic
+  primitives on them (`and`, `not` and the other infix and prefix ones as operators, `mux`,
+  `delay` and the other called and applied ones as built-in functions), the words of an `assert`
+  (`truth`, `always`, `eventually`, `within`, `latency`), and a floor's edition, `version>=` and
+  version. It also highlights the braces and keys of the `nbt={...}` compound an `edit` line
+  sets. All of these were plain text, in VS Code and in the site's playground, which highlights
+  with the same grammar.
+
+- *(core)* A `level` inside another `level` with no member, `logic` or `assert` line under it is
+  `E_UNSUPPORTED_NESTING` at its own line, whatever its `y=`, when the outer `level` groups its
+  members, where it passed without a finding.
+
+- *(formats)* `parse_constraints` refuses an `entity_aabb` row with an entity id whose path is empty
+  or that holds a character no resource location does, a `depth` on an entity that hangs on no face,
+  and a painting or item frame with none. It also refuses a catalog whose `namespace` no id is in.
+  Each loaded, and gave an entity a box no build looks up or one of the wrong shape.
+
+- *(core)* A `W_ENTITY_CLIPPING` whose entity's box reaches into more than one place ends its
+  sentence, as in "its box reaches into 2 places it must stay clear of: the first is the full block
+  `minecraft:stone` at 4,1,4", where it stopped on a dangling comma.
+
+- *(core)* An entity, item or enchantment id the game cannot have is refused at its value: one of
+  the `minecraft` namespace with an upper-case letter, such as `type=Cat` or
+  `minecraft:Text_Display`, at any target, with the lower-cased id offered, and one of another
+  namespace, such as `mymod:Golem`, in a Java build, with the `@edition bedrock` guard that keeps
+  it. `check` passed them and the game dropped what they named when it placed the structure.
+  `TargetRegistry::inadmissible_id` and `EditionTables::inadmissible_id` answer the second, and
+  `PackView::standing_for` has a view refuse only what none of several editions can have.
+
+- *(core, cli)* Every finding that quotes a value the source wrote escapes each control, format and
+  whitespace character other than a space in it, as the ones that quote an `id=` do (`spec/lint`
+  "Quoting source text"): a `use=`, `theme=` or `mat_slot=` nothing declares, an argument of the
+  wrong kind, a version of `@intended_targets` and the members `W_SEMANTIC_SENSITIVITY` names. The
+  `intended targets` and `semantic-sensitive` rows of `cairn info` escape theirs too, and
+  `--format json` keeps them as written. An ANSI sequence or a bidirectional control in a string
+  literal reached the terminal before
+
+- *(core, redstone)* A message that quotes an `@cairn` or `@requires` value, a member's `id=` or a
+  value that names one (an `east_of=` or `north_of=`, a patch's `[id=]`, a suggested port, beam
+  anchor or villager), a selector's string value, or a lock's refused key, variant or identifier
+  writes each control, format and whitespace character other than a space as its escape, such as
+  `\u{7f}`, `\u{202e}` or `\n`, so a character that prints as nothing still shows, and a line break
+  or bidirectional control in a source or a received lock cannot add or reorder a line of `cairn
+  check`'s, `cairn info`'s or `cairn compile`'s output (`spec/lint` "Quoting source text"). `E_PARSE`
+  names a format character such as U+200B or U+202E by its code point alone, as it does a control
+  character.
+
+- *(eval)* An attempt's program is read as CommonMark reads a fenced code block: one fenced inside a
+  list item or a blockquote is found, a fence indented four spaces or by a tab is content rather
+  than one that opens or closes a block, so a reply's program is no longer missed or cut short.
+
+- *(cli)* A run whose stderr reader had gone, as in `cairn check x.crn 2>&1 | head -1`, panicked
+  on its next diagnostic and exited 101, or aborted in a release build. So did a stdout write that
+  failed for a reason other than a closed pipe, such as a full disk, even after `cairn compile` had
+  written its files. A diagnostic whose reader has gone is now dropped, as stdout's lines already
+  were. Any other failed write ends the writes to that stream, is reported on stderr while stderr
+  takes it, and turns an exit of 0 into 1, since the run could not say what it found. The one
+  exception is a stdout that fails once `compile`, `import` or `install` has put its files in
+  place: the command keeps its exit code and warns on stderr that the lines naming the files were
+  lost. `cairn --help` and `--version` whose stdout fails exit 1 too, where they exited 0.
+
+- *(formats)* The `.mcstructure` writer's refusal of an item frame outside the grid, which only a
+  hand-built `BlockArray` reaches, names the grid's size and cells and how to fix it, as its refusal
+  of a block entity there does
+
+- *(formats)* `bedrock_structure::frames_as_blocks` panicked on a hand-built block array holding an
+  item frame whose grid held fewer voxels than its dims. It now leaves an array whose grid is not
+  one voxel per cell as it is, since every writer refuses that array. The `.mcstructure` builders
+  check such a grid before the item frames in it, so one whose voxel count overflows is refused for
+  that where it panicked, and one holding voxels on an empty axis for its voxel count where its
+  frame was said to hang outside the grid. A compiled block array always matches its dims, so only
+  the library API could reach this.
+- *(core)* `Dims::index` returns `None` for a cell whose offset a `usize` cannot hold, where it
+  overflowed.
+
+- *(redstone)* A door a signal opens is driven from under the block it stands on when its theme
+  frames it with a `door[...] -> frame=` row. The circuit took the frame's cells for the door's own,
+  so the riser's upper torch hung under the frame's lowest cell, one cell beside the door: the
+  struct compiled clean, its `assert truth` passed, and in the game the door never opened. The same
+  reading made two false refusals, both gone:
+  - a sensor beside the frame and not beside the door was `E_ROUTE_UNREACHABLE_COMPONENT`, as a
+    block outside the circuit powering the door;
+  - an observer watching a cell of the frame was `E_NO_PORTABLE_IMPL`, as one watching the door.
+
+- *(formats)* What a block covers of a wall under it is read off the bottom of its collision shape,
+  as the game reads it, where it was read off the block's model. An upright chain, a cactus, an
+  ender chest, two to four sea pickles or a piston's head facing up covers the post alone, a
+  campfire the post and every side, and a torch, a floor button, a pressure plate or one layer of
+  snow nothing. So a wall under one of them stands its sides `tall` and raises its post where the
+  game does.
+- *(core)* A wall under a chest raises its post, and stands tall toward the other half of a pair, as
+  the game builds it. A chest covered nothing.
+- *(formats)* Which faces of a block are sturdy is the game's own answer too. Leaves, honey, cactus
+  and powder snow have none: a torch or redstone dust on one is `W_UNSUPPORTED_BLOCK` and a lever or
+  a ladder `W_NO_ATTACHMENT_FACE`, where neither drew a warning, and a pane, fence or wall no longer
+  joins honey, cactus or powder snow. The back of a ladder, the bottom of a campfire, and every face
+  of a barrier or a shulker box are sturdy.
+
+- *(core)* A member of a later phase that takes one of the two cells of a `door`, such as a `sign`
+  on its upper cell or a `bed` whose head lies in the doorway, is now `W_PHASE_CONFLICT` at its
+  line, with a note at the `door`. The game removes the half it leaves, so the structure held no
+  door and nothing said so. A member of the `raw` phase is still not reported, since its line asks
+  for the block it writes.
+
+- *(eval)* The evaluation harness reads `minecraft:cave_air` and `minecraft:void_air` as air, as
+  the compiler does. A reply that built nothing but either passed its attempt and counted toward the
+  zero-shot and convergence rates; it is now an empty build and draws the "builds no block" answer.
+
+- *(eval)* The AST diff sorts every list of `key=value` arguments by key, a theme slot's member
+  form included, and compares an `nbt={...}` compound without the spaces outside its quoted
+  strings. Reordering those arguments or respacing a compound no longer scores a node removed and
+  one added; another spelling of an NBT value, such as `true` for `1b`, is still a change.
+
+- *(eval)* A program a reply fences inside a Markdown list item reaches `cairn check` without the
+  item's indentation: each line loses up to the spaces before its opening fence, as in CommonMark.
+  It failed with `E_PARSE`, which cost the attempt and a correction.
+
+- *(core)* A finding on where a `hologram` stands names the `hologram`, not the `text_display` or
+  `sign` its slot binds, so a check with neither `--edition` nor `--target` reports one fault once.
+  Where the rule is the form's own, a note says which one the hologram is built as.
+
+- *(core)* `cairn import` no longer writes a chunk of a wide body that holds no block other than
+  `minecraft:air` as a `def` of air alone, which `cairn compile` then refused with
+  `E_PARTIAL_BUILD`. The chunk is left out and reported lost with `W_SEMANTIC_LOSS`, in place of
+  its structure voids and the water over them, and the `site` places each other chunk where it
+  stood, with the `gap=` of the cells between. The chunks of the westmost column and northmost row
+  written reach back over the air before them to the body's west and north faces, so the `site`
+  keeps the file's corner and `cairn diff-blocks` compares an untouched import with its file cell
+  for cell. When the chunks left out leave one that no `east_of=` or `north_of=` stands where it
+  stood, the import is refused, naming them, the chunk at `at=origin` and each such chunk, rather
+  than writing a source that does not build. The import's own check refuses a scope that lowers to
+  air alone, as `cairn compile` does.
+
+- *(formats)* `cairn import` no longer refuses a whole `.litematic` when one region holds no block
+  other than `minecraft:air`. Such a region is left out with a `W_SEMANTIC_LOSS` naming it, in place
+  of its structure voids, still takes its name so the other bodies keep theirs, and is no body
+  `cairn diff-blocks` compares or lays out, so its corner no longer shifts the regions laid as one.
+  A file whose every body is such a body is still refused, now naming each body, saying that a
+  scope of air alone does not build and how to fix it. In the library, `decode_structure` leaves
+  such a body out of `units` and records it as `LossKind::AirOnly`, `import_raw` refuses a file of
+  no other body with `ImportError::AirOnly` in place of `ImportError::Transliterate`, and
+  `BlockGrid::holds_block` is new. A `.mcstructure`'s `block_position_data` loss now follows its
+  other Bedrock losses, in the order the spec lists them.
+
+- *(formats)* `cairn import` raises one `W_SEMANTIC_LOSS` for the Bedrock states of one id that have
+  no canonical state for the same reason, naming one and counting the others with their cells, so a
+  few andesite walls saved at 1.21.0 give one warning rather than one for each connection state.
+  `cairn diff-blocks` groups the notes it gives for such blocks the same way
+
+- *(formats)* `cairn import` reads a Java file whose block leaves out a connection state, as one a
+  `raw_block` writes with no states does. A lone chest, a glass pane beside stone, a wall or a
+  redstone wire written that way was refused as a cell the compile builds otherwise. The state is
+  read at the block's default, which the game loads, and is written out where the connection rules
+  would derive another
+
+- *(formats)* `cairn import` of a file saved at the target it is stamped with, holding a block or a
+  state that target does not have, no longer offers opening and saving the file there, which rewrites
+  nothing in it. Nor does an import whose refused blocks are all outside the `minecraft` namespace,
+  such as modded ones, which the game never renames. The fix is to replace each such block or state.
+  A file an older release may have saved, or a `.mcstructure` with an older entry in its palette, is
+  still offered the resave
+
+- *(formats)* A `.mcstructure` saved at a block version several shipped targets share is stamped
+  with one that declares every block the file places, or, when none does, one that declares the
+  most. Before, a file whose only block the later release declares was in a state no state map
+  spells, such as `minecraft:lime_wool_double_slab` with `minecraft:vertical_half=top` at block
+  version 1.21.60.33, tied on the blocks each state map spells and was stamped bedrock 1.21.60, a
+  release that does not declare that block. `cairn import` and `cairn diff-blocks` then refused it
+  with an `E_UNKNOWN_ID` and told the user to save the file in that release. It is now stamped
+  bedrock 1.26.60, which builds it, and the block is written by its id alone with a
+  `W_SEMANTIC_LOSS`.
+
+- *(core)* The `E_PARSE` for a line indented under one that opens no body names the line above it,
+  such as a `slot` row, a directive or an `edit` line. Where no line stands above it, it says that
+  none opens a body. Both say to dedent the line and any lines under it by one level, where they
+  said only "expected identifier, got indent".
+
+- *(formats)* `cairn info --editions bedrock` refuses a `painting` whose `variant=` no version has
+  in Bedrock's name, with Bedrock's paintings, where it named Java. A report on both editions
+  refuses a painting only when neither edition has it.
+
+- *(cli)* `cairn install --dry-run` said "would install" and exited 0 for a world whose folders the
+  install may not write, which the install itself then refused as `E_WORLD_UNWRITABLE`. The checks,
+  dry or not, now make the first entry the install would on each path, the outermost missing
+  folder or the file it is written through, and remove it again, so such a folder is refused with
+  exit 1 before any structure is installed, naming the folder to make writable. A symbolic link to
+  nothing where a folder goes is refused by the checks as an entry in the way, so `--dry-run`
+  refuses it too, and the fix says to move it aside.
+
+- *(cli, formats)* `cairn install` names the format of a `.litematic` or `.schem` it refuses, and
+  its fix is to compile the source with `--structure-format nbt` at the world's target; it said to
+  name a file `cairn compile` wrote, which such a file is. A folder at a world's `level.dat` is
+  refused as one, in place of the advice to make it readable, and a `--world` that names the
+  `level.dat` is offered its folder.
+
+- *(cli)* `cairn install` writes the control and format characters in the release a world's
+  `level.dat` names, in a world folder's name and in a file's name as their escapes, and quotes that
+  release. A line break in one started a line that read as another finding. A `\` in a path is
+  doubled where it could read as the start of an escape. A folder whose name would break or reorder
+  the line is no longer offered as a `--world` argument, and the fix is to rename it.
+
+- *(redstone)* A sensor whose signal drives a Java piston or dispenser unchanged, by its binding or
+  through `logic` that only renames it, may power the cell above that actuator: the circuit gives
+  the actuator that power too, so it no longer gets `E_NO_PORTABLE_IMPL`.
+
+- *(core)* `E_UNRESOLVED_PLACE_REF` on a `site` row whose `use=` names a furniture library def, and
+  no def of the file, says that only a body's `place` builds the library's defs and asks for a
+  `def` of that name in the file, where it called the def unknown. The nearest-spelled def of the
+  file is still offered when one is near enough.
+- *(core)* A finding on a theme row that binds a slot a furniture library def reads, and that no
+  line of the file in the body reads, closes with a note that names the library def and offers
+  dropping the row, so that the library's own theme binds the slot. A finding on the library
+  theme's own binding, which stands on the `place` line, names the slot for the body's theme to
+  bind. A member form blamed a `fill` the source never wrote and asked to give that `fill` another
+  slot, a deferred abstract token said the `fill` paints none of its box, and
+  `E_PARITY_UNSUPPORTED` offered a `raw_block` under an `@edition` guard, which no line of the
+  library def can be put under.
+
+- *(xtask)* The `tier-1-tokens` and `readme-*` rules of `cargo xtask lint` report a table row that
+  names its entry outside a code span, or names none. They passed over it, so a token or a module
+  that does not exist could stand there.
+
+- *(formats)* `read_litematic` refuses a file whose regions together hold more than 67,108,864
+  voxels, four times what one region may, with `LitematicReadError::RegionsTooLarge`, by the path of
+  the region that passes the limit and before its voxels are decoded. A 68 KB file of sixteen empty
+  256-cubed regions made `cairn import` hold over 1 GiB.
+- *(cli)* `cairn compile --structure-format litematic` notes a file whose regions together hold more
+  voxels than that, which `cairn import` and `cairn diff-blocks` refuse.
+- *(formats)* The readers of `.nbt`, `.mcstructure`, `.litematic` and `.schem` escape the names they
+  quote from the file when they refuse it, so a name with a line break or an escape sequence in it
+  no longer reaches the terminal as one.
+
+- *(cli)* A `--lock` two or more levels below a file, such as `cottage.crn/sub/x.lock`, made
+  `cairn compile` warn on Linux and macOS that it could not check the lock against the build's
+  artifacts, and only then refuse it. Its directory is now taken as absent on every host, as a
+  missing one is, so every host refuses it at once for the file in its way, with no warning:
+
+  ```text
+  error: lockfile `cottage.crn/sub/x.lock` would be written in `cottage.crn/sub`, and `cottage.crn` is not a directory
+    note: give `--lock` a path in a directory, or leave it out to write `cottage.crn.lock`
+  ```
+
+- *(cli)* A path the file system does not take, as one whose name is too long, is refused as that by
+  `cairn compile`, `cairn info` and `cairn import`, with a note on how to give one it takes; they
+  said to check that the path could be read. When it is the lock of a source `cairn import` writes
+  that has such a path, the closing note now names the compile with a `--lock` no other source is
+  offered; the command it gave was refused. `cairn import` reports a fault of the path of the file
+  it imports before it looks at where the source goes, and `cairn compile` and `cairn info` offer
+  leaving out a `--lock` the file system does not take or cannot answer for.
+
+- *(core)* The lock reader checks a placement's `def` and `theme` by the rule a source spells them
+  by, so `true`, `false` and a name holding a format character, a line break or any character but an
+  ASCII letter, a digit or `_` draw the note a refused place id does. It read them without a note.
+  An empty `mc_version` and a `path_material` that is not a block id, which no compile writes
+  either, make the lock unreadable.
+
+- *(cli)* `cairn compile` refuses a lock path that is a directory, ends in a separator or names no
+  file before it writes anything, and offers a `.lock` path. It staged its artifacts, put them back
+  and printed a bare `Is a directory`. `cairn import` refuses such an `--out` the same way.
+- *(formats)* The lock notes of `cairn info` name `cairn compile` only for a path it writes. For a
+  taken `.tmp` or `.bak` path, a directory at the path or one ending in a separator they promised a
+  compile that refuses, and for a lock in a missing directory they said that the directory "is not
+  a directory". Each such path now has a note with the compile's reason and fix.
+
+- *(core)* A lock value the reader refuses is named by its field path and the line and column where
+  it starts, a `lock_schema_version` of `0`, a hash, a `cairn_version` and an `mc_version`
+  included. A value of the wrong kind is refused saying what the field holds rather than the
+  integer type it is read into: a whole `lock_schema_version` or `data_version` with the range it
+  is read in, an `origin` or `dims` of three whole numbers, and `java` or `bedrock` for an edition,
+  whether it is null, a number, a list, a map or a tag on a value. A number is read as its YAML
+  tag types it, as `spec/versioning-editions` "Provenance and lock" now says: `!!int "4189"` and
+  `[-0, 1, 1]` are read, while `!!str 1`, `!!float 1` or a tag of the document's own on a number
+  is refused, so `lock_schema_version: !!str 5` reads as malformed rather than as a newer schema.
+  No lock `cairn compile` writes is spelled either way. JSON no longer reads an edition written as
+  the map `{"java": null}`, which no registry pack or evaluation record holds.
+
+- *(core)* The lock reader refuses a text field, `verified`, an edition, a mapping or a list under a
+  tag of the document's own, as it already did a number: `verified: !foo true` read as verified, and
+  `edition: !bedrock` as a Bedrock lock. `!<foo>` and a tag under a `%TAG` prefix count too. A value
+  of another kind under one of YAML's own tags is refused as well, such as `verified: !!str false`
+  or `mc_version: !!int 5`, and so is an unquoted number where text belongs, such as
+  `mc_version: 26.3`, which every compile writes in quotes.
+
+- *(cli)* `W_PREVIOUSLY_VERIFIED_TARGET` compares the lock's `mc_version` with the target's as
+  versions, not as text, so a lock naming `1.21.0` no longer warns of a change under
+  `--target 1.21`.
+- *(cli)* `W_SEMANTIC_SENSITIVITY` places a pre-release a lock records, such as `1.21-rc1`, at its
+  release. It took the version for an unknown one and named every sensitive member.
+
+- *(core)* The lock reader refuses an upper-case hash and an `mc_version` outside printable
+  ASCII, values no compile writes. A `source_hash` in upper-case hex named the same digest as the
+  compiler's spelling yet read as `source changed`; every hash in a lock now has to be lower-case
+  hex. An `mc_version` holding a bidirectional control such as U+202E was printed raw in
+  `W_PREVIOUSLY_VERIFIED_TARGET` and the `verified target` row, reordering what a terminal shows;
+  an `mc_version` now has to be printable ASCII, as every version table spells its labels. A
+  `cairn_version` with whitespace after the release is refused too: the `verified target` row
+  prints it, where a line break added blank lines to the report.
+- *(cli)* `cairn compile` says the target of a lockfile it refuses as invalid is not compared with
+  this build's, as it already did for one it cannot read.
+
+- *(redstone)* `E_LOGIC_CYCLE` names the cycle it found, each signal reading the next, as
+  ``depends on itself through the signal graph: `sig.q` reads `sig.p`, which reads `sig.q` ``,
+  and notes each other `logic` line of it, naming four lines at most and counting the rest. It is
+  reported at the cycle's first line in source order, and once on a line several cycles run
+  through. It named only the signal the cycle closes on, at whichever of its lines lowering
+  entered it by.
+- *(redstone)* `E_LOGIC_UNBOUND_SIGNAL` on a `logic` line no longer offers as a rename the signal
+  the line defines or any signal that reads it, directly or through other lines.
+- *(core)* An operand missing after `=`, `not` or an infix primitive, or inside grouping
+  parentheses, is refused as ``expected a signal after `and`, got end of line``, naming what the
+  operand follows and what is there instead. Before anything but a name, it was
+  `expected identifier, got …`.
+
+- *(cli)* `cairn lower`'s ASCII view gives each palette entry a glyph of its own. The first 37
+  blocks keep `#`, the lower-case letters and the digits; the next 55, which were all drawn as `?`,
+  get the upper-case letters and the rest of the printable punctuation, and a larger palette widens
+  every cell to two characters or more, so no two blocks share one.
+
+- *(lsp)* Hover on a `place` in a `struct` or `def` body lists, on each edition, the cells of the
+  def it builds there, and hover on a line of that def names, under each structure it is built in
+  that way, the line of each `place` that builds it. The `place` showed no `resolved_state`, and
+  the def's lines left out every structure a `place` builds them in, showing "no cell" when no
+  `site` places the def, although `cairn lower` builds both.
+
+- *(lsp)* A hover over an entity's line, such as a `painting` or a `villager`, says it has no cell. It
+  listed each structure the entity stands in with nothing after the colon
+
+- *(lsp)* A hover on a member's line says `cairn lower` refuses the document when synthesizing its
+  `logic` lines finds an error, such as `E_LOGIC_UNBOUND_SIGNAL`, as it does for the errors of the
+  checks and the lowering. It showed a `resolved_state` that `cairn lower` does not print
+
+- *(core)* An `E_PARSE` under an `@cairn` header whose value is no language version, such as
+  `@cairn 2026.13` or `@cairn banana`, no longer carries a note that the build cannot judge the
+  version gap. Only a header naming a version later than the build adds a note to `E_PARSE`; a
+  malformed one is `W_INVALID_CAIRN_VERSION` once the source parses.
+
+- *(formats)* On Java, the blocks an `E_UNKNOWN_ID` for a Bedrock id names, and the quick-fixes and
+  `cairn info` entries built from them, follow a literal of Bedrock states: `stonebrick` with
+  `stone_brick_type=mossy` is answered with `mossy_stone_bricks` alone, and `unlit_redstone_torch`
+  with `torch_facing_direction=north` with `redstone_wall_torch[facing=south,lit=false]`. Every
+  block the state map pairs with the id was offered, without the states the literal says
+
+- *(core)* A member line's brackets read as one selector, as a `theme` selector row's and an
+  `edit` line's do, so `door[id=a][class=b] opened_by=sig.p` draws the `E_INVALID_MEMBER` naming
+  `class` that `door[id=a,class=b]` draws, where it was `E_PARSE` "unexpected `=` in value
+  position". A value list straight after the selector, `door[id=a] [1,2]`, which no member reads,
+  is `E_PARSE` at the `1`, where it was `E_UNEXPECTED_POSITIONAL`.
+- *(core)* A value that opens any bracket of a selector, as in `door[1]`, is an `E_PARSE` that says
+  the brackets hold `key=value` attributes only and to write one, as in `[id=a]`, or delete the
+  value, where it said only "expected identifier".
+- *(core)* An `edit` that opens a line of a `struct`, `def` or `site` body, at any depth, or a row
+  of a `theme`, is one `E_PARSE` at its `edit` that says the line is top-level and to remove its
+  indent. It was `E_UNKNOWN_KEYWORD`, or an `E_PARSE` that did not say why.
+- *(tree-sitter)* The grammar takes the same chained brackets on a member line and refuses an
+  `edit` that opens a body line or a theme row, so an editor marks the same lines the compiler
+  refuses.
+
+- *(core)* `E_MISSING_MATERIAL` on a `block_display` or a `hologram` says it "shows nothing" rather
+  than "paints nothing", and `spec/lint` "Materials and targets" names the two among the members it
+  is raised for.
+
+- *(formats)* A Bedrock raw block whose states mix the properties of two Java blocks written under
+  one Bedrock id, such as `raw_block mat=minecraft:oak_hanging_sign[rotation=0,facing=north]`, is
+  `E_STATE_UNMAPPED` at its line in `cairn check --target` and `cairn compile`. It used to pass the
+  check and fail only when the structure was written, with a run-level error and no position. The
+  reason names the blocks the property or value belongs to. Without a target, `cairn info` counts
+  such a raw block as unsupported with that reason, where it withheld the Bedrock figure and exited
+  1; a property or value no block written under the id holds still withholds it, whichever key
+  sorts first.
+
+- *(xtask)* `cargo xtask lint module-cycles` follows a path that reaches a sibling through a glob, as
+  `a::A` does in a module that writes `use super::*`. It read only the paths that open with
+  `crate`, `super` or `self`, so two modules could import each other that way.
+
+- *(core)* A standing sign, a ceiling hanging sign or a banner a slot or a `connect` binds is
+  written `rotation=0`, the way a `sign` member's faces, at every target. Its state left `rotation`
+  out, and the default turned from south to north at Java 26.3 and Bedrock 1.26.60, so one source
+  built the block turned around there. Lowering does the same for any property whose default differs
+  between an edition's targets, where every target that declares the block takes the value. On
+  Bedrock that covers `standing_banner`, which every banner is written as. A raw member's block
+  still keeps its state as written.
+
+- *(redstone)* `E_ROUTE_UNREACHABLE_COMPONENT` on an `observer` fixes only what its line gets
+  wrong. One already looking up is no longer told to write `facing=up`, and one at `y = 0`, or at
+  `y = 1` over a floor block that passes power, is no longer told to move. One at `y = 1` over a
+  floor block that passes no power is offered that floor block as the other way to reach the
+  circuit, beside `y=0`, and one at `y = 1` over air is told to stand on a floor block that passes
+  power rather than to set the `y=1` it already has.
+
+- *(core)* `E_UNKNOWN_ID` names another edition's spelling of a block from the Bedrock state map,
+  with the block's states: a raw `redstone_wall_torch[facing=north,lit=false]` on Bedrock is
+  answered with `unlit_redstone_torch[facing=north,lit=false]`, and Bedrock's `oak_double_slab` on
+  Java with `oak_slab[type=double]`, where the note used to find no candidate. The payload carries
+  it as `mapped`, and the language server offers it as a quick-fix, preferred only when it is the
+  one answer and keeps every state the line wrote.
+- *(formats)* The Java pack lists Bedrock's placeholder blocks and unused variants, such as
+  `info_update`, `unknown`, `invisible_bedrock` and `deprecated_anvil`, as blocks only Bedrock
+  has, so `E_UNKNOWN_ID` gives the reason. `cairn info`'s portability row answers an unsupported
+  entry from the state map too.
+
+- *(core)* `E_OUTPUT_NAME_COLLISION` compared artifact names by lower-casing them alone, so two
+  place ids spelled `café`, one with `é` and one with `e` and a combining accent, passed
+  `cairn check` and then wrote one file over the other on macOS, whose default file systems take
+  them for one name. Names are now compared by Unicode's canonical caseless match on every host,
+  and the note shows the code points of two spellings that print alike.
+- *(core)* A struct, site, place id or walkway whose name took more than 239 bytes in UTF-8 passed
+  `cairn check` and then failed to compile to `.mcstructure`, since its file name, with the
+  extension and the `.tmp` or `.bak` it is written through, passed the 255 bytes a file name holds.
+  It is now `E_OUTPUT_NAME_TOO_LONG` from `cairn check` and every build, with a note on what to
+  shorten.
+- *(core)* `cairn import` named a body after a file or region however long its name, so a source
+  it wrote could fail to compile. A body's name is now cut so that it and its chunks' names take at
+  most 239 bytes.
+- *(cli)* In an output directory that ignores case, `cairn compile` compares its artifacts with one
+  another, and its `--lock` with them, by the same caseless match.
+
+- *(core)* a sign's or display's text, an `nbt=` string, a `spawn type=`, or an item or enchantment
+  id longer than the 65,535 bytes an NBT string holds is `E_INVALID_MEMBER` on its line, a `trade`'s
+  on the `trade` line, where `cairn check`, the language server and `cairn info`'s `buildable
+  targets` passed it and `cairn compile` refused it with no code or line. With no target pinned, one
+  every target refuses is reported. A `TargetRegistry` measures the strings through the new
+  `overlong_strings` and an `EditionTables` through `overlong_string`, which find none by default
+
+- *(formats)* `registry::load_from_dir` refuses a key that `pack.json`, `data_versions`,
+  `materials`, `aliases` or `absent` does not declare, as the other tables already did, so a
+  misspelled `"blocks"` no longer loads a pack that checks no id. It also refuses a component file
+  outside the pack directory, by its path or through a link, and a table of a newer schema is
+  refused for its `schema_version` even when it adds keys
+
+- *(formats)* `registry::load_from_dir` refuses a `data_versions` label that is no version, such as
+  `latest`, `27,1` or `"1.22 "`, which no `--target` or `@requires` could name or tell apart, and a
+  `data_version` or `block_version` below 1. `resolve::validate_version_label` is the check
+  `@requires` runs on a label
+
+- *(core)* A `painting` that only a `walls` painting nothing, a `roof` drawing nothing or a `level`
+  that is not placed keeps out of the struct is deferred with a note naming that member, and with a
+  note for each when its rows wait on one and its columns on a `roof` whose `overhang=` draws
+  nothing. Its `E_INVALID_MEMBER`, when its own line is at fault, gives the struct's size as written
+  and the rows that wait on a member that is not built.
+
+- *(core)* `Palette::try_intern` answered a state found only past the last slot a `PaletteIndex`
+  names by panicking, and `bedrock_structure::frames_as_blocks` reached it for a hand-built palette
+  longer than `PALETTE_CAPACITY`. It now looks a state up only among the slots an index names, so
+  such a state is refused with `PaletteFull` as a new one on a full palette is, and
+  `frames_as_blocks` leaves that frame's cell as it is.
+
+- *(core)* A `beam` bound to `@quartz_block` or `@purpur_block` on Bedrock 1.21.0 is
+  `E_INCOMPATIBLE_MATERIAL` and built from `@beam.default`, as on every other target, rather than
+  written as a quartz or purpur pillar the source never named: the pillar test and the check on the
+  states lowering derives read a block a canonical token's binding names as the token's own block,
+  not as every block Bedrock writes under its id.
+
+- *(core)* An `east_of=` / `north_of=` naming a row further down its site carries a note at that
+  row saying to move it above the row that names it, and no nearest-match suggestion, since the
+  id is spelled as that row writes it. One naming no row of the site, or closing a cycle
+  (following each row's `east_of=` / `north_of=` on from the row it names comes back to it, as
+  naming its own row does at once), carries only the nearest-match suggestion, when one fits.
+  Every such reference was told to declare its target above the line, whether or not any row
+  declared it.
+- *(core)* The findings on a site `place` row's `use=` and `theme=` (`E_UNRESOLVED_PLACE_REF`,
+  `E_UNRESOLVED_THEME_REF`, `E_THEME_VARIANT_MISSING`, `W_THEME_VARIANT_REBOUND`) point at the
+  value, as the `east_of=` and `north_of=` finding does, rather than at the whole row.
+
+- *(core)* A `site`'s `place` row whose `use=` names no def, is not a name or is left out also
+  reports what is wrong with its `theme=`, such as `E_UNRESOLVED_THEME_REF`, which waited until the
+  `use=` was fixed
+- *(core)* A `connect` row is no longer warned of with `W_UNSUPPORTED_BLOCK` or `W_WATER_SPILL` for
+  the cells a refused `place` row of its site leaves empty, where the row's error is on another
+  site's: `E_THEME_VARIANT_MISSING` is reported once per theme
+
+- *(website)* Enter in the playground's editor indents after a line that opens a body, such as
+  `struct s size=5x5` or `level y=1`, and a truth table's `}` goes back to its opener's indent. The
+  VS Code extension's indentation rules decide both.
+
+- *(core)* A `connect` end naming a door or window that an `@edition` guard refuses is no longer
+  `E_UNRESOLVED_PORT`, whose note asked for the `id=` the line already carries. The guard's
+  `E_SEMANTIC_IN_EDITION_GUARD` notes the end, as it notes an edit that would select the line, and
+  says when the id would be on several ports, or on a door or window that is no port.
+
+- *(core)* A `connect` port names only a `door` or `window` of the `def`'s body or of a `level`
+  directly in it, as `spec/components-editing-sites` "Ports and `connect`" says. A `walls` carrying
+  the same `id=` as a door no longer makes the reference `E_AMBIGUOUS_PORT`, and a port whose `id=`
+  only another member carries is `E_UNRESOLVED_PORT` when the source is checked, naming what that
+  member is, rather than a `W_DEFERRED_MEMBER` once the site lowers. `E_AMBIGUOUS_PORT` counts
+  only the doors and windows that carry the `id=`, and the fix `E_UNRESOLVED_PORT` offers puts the
+  `id=` on a `door` or `window`.
+
+- *(lsp)* The quick-fixes for an `E_UNKNOWN_ID` leave out the pairs of the state literal written
+  after the id that the alias or the nearest block does not take, and name them in their title:
+  `@stonebrick[stone_brick_type=mossy]` on Bedrock 1.21.60 becomes `@stone_bricks`. They kept the
+  whole literal, so every fix traded the error for an `E_STATE_DOMAIN`, or for an
+  `E_STATE_UNMAPPED` on a block that takes no state. A fix that drops a pair is never preferred,
+  and none is offered once a pair it would drop is no longer written. The `unknown_id` payload
+  lists each such block and its pairs under `refused`.
+
+- *(core)* A comment after an NBT compound the lexer refuses, such as `a={` or `a={b:1,}`, in an
+  `@cairn`, `@requires` or `requires` value is a comment. The lexer took it into the value, so the
+  finding quoted it, and a tab in it made the line `E_PARSE`.
+
+- *(formats)* The `.nbt` and `.litematic` readers kept a palette id without a namespace as stored,
+  so `cairn import` refused a file whose palette spells `stone` as an id no `mat=` can spell, with
+  a fix that could not help. The game loads that block as `minecraft:stone`, and the `.schem`
+  reader already read it so. Every Java reader now reads such an id, and one with an empty
+  namespace such as `:stone`, in `minecraft`, and the spec states the rule once for all three.
+- *(formats)* The `.litematic` reader accepted two `TileEntities` entries at one voxel, so an import
+  counted a block entity the game would not load, and the `.mcstructure` reader silently kept only
+  the last of two `block_position_data` entries stored under one key, where the `.nbt` and `.schem`
+  readers refuse a second entry at a voxel. Both now refuse it by its path, with the new
+  `LitematicReadError::DuplicatePosition` and `McStructureReadError::StoredTwice`. NBT a
+  `block_position_data` entry holds past what a reader holds of one file is now refused by that
+  entry's path.
+
+- *(formats)* Several reader refusals said something false about the file they refused:
+  - A `.schem`, `.litematic` or `.mcstructure` whose version is newer than the reader reads was
+    refused with the reason for an older one, such as "version 1 has no `DataVersion`". It now
+    says the file is newer than the reader reads and that a newer `cairn` may read it, and a
+    `.schem` `Version` below 1 is no longer given version 1's reason.
+  - A `.nbt` block `state` below 0, or a `.mcstructure` palette index below the `-1` of a
+    structure void, was called "past the palette's" entries. The refusal now says which side of
+    the palette the index falls off and names the indices that are valid. A `.litematic` index
+    past its region's palette now names them too.
+  - A `.mcstructure` block state of a type no state map reads, such as a float, was spelled in the
+    import's `W_SEMANTIC_LOSS` as Rust debug output (`Float(1.5)`). It is now spelled in SNBT
+    (`1.5f`), a number in decimal with no exponent, and a float or double SNBT has no literal for
+    as `NaNf`, `Infinityf` or `-Infinityf`.
+
+- *(formats)* The `.litematic` and `.mcstructure` readers refuse, by its path, an entry stored
+  twice, as the `.nbt` and `.schem` readers do: a field read of a `.litematic`'s root, `Metadata`
+  or region, any name in its `Regions`, and a field read of a `.mcstructure`'s root, `structure`,
+  `structure.palette` or `structure.palette.default`. A region whose name `Regions` stores twice
+  imported as two structs, `home1` and `home1_2`, where Litematica loads one, and such a field was
+  read as one of its copies without a word.
+- *(formats)* The `.schem` reader refuses a block entity that stores its `Id` or `Pos`, or in
+  version 3 its `Data`, twice, where it read the last copy.
+
+- *(tree-sitter)* An incremental reparse no longer puts an `ERROR` on the blank or comment line after
+  a declaration without a body, such as `theme imported` at the head of an imported file, after an
+  edit below it.
+
+- *(core)* A repeated `@cairn` or `@intended_targets` header is now reported as
+  `E_DUPLICATE_HEADER` alone, and the first declaration is the one read: a repeated `@cairn` no
+  longer also draws `W_INVALID_CAIRN_VERSION` or `W_FUTURE_CAIRN_VERSION`, a repeated
+  `@intended_targets` no longer draws the cap or unsupported findings, and `cairn info`'s
+  `intended targets` row lists the first header's versions where it joined every header's.
+- *(core)* A version `@intended_targets` names twice, in any spelling of it such as `1.21` and
+  `1.21.0`, is weighed once and named once in the finding, where it was listed and noted twice.
+
+- *(core)* `E_INVALID_REQUIRES` names the character a version component may not hold, as the `+` of
+  `1.21.4+b1`. It said such a component does not begin with a digit, though it does
+
+- *(vscode)* The grammar highlights the expression after `@requires` as it does on a part's
+  `requires` line: the edition, `version`, `>=` and the whole label. It split a label such as
+  `1.21.4` into two numbers. A `#` inside quotes on a `requires` line is text, not a comment.
+
+- *(core)* `E_UNKNOWN_ID` on an id only releases older than any target used, such as `@grass`,
+  `@wood` or a raw `minecraft:stained_glass`, names what the target calls the blocks it named and
+  carries them as `aliases`: `grass_block` and `short_grass` for `grass`. It was answered with the
+  nearest id, another block's: `glass` for `grass` and `loom` for `wood`. The portability entries of
+  `cairn info` answer such an id the same way.
+
+- *(redstone)* An actuator at `y=1` over a floor block that power moves, such as a `@note_block`
+  or `@redstone_lamp` a `fill` lays, or over one a Tier 0 part or raw member lays, is refused with
+  `E_ROUTE_UNREACHABLE_COMPONENT`, as one beside such a block already was, instead of being placed
+  with a riser that also drove that block. When what stands beside that block is refused too, one
+  finding names both, and its fix covers both.
+
+- *(redstone)* `E_ROUTE_UNREACHABLE_COMPONENT` for a component under a `level` whose `y=` is above 0
+  names that `level` beside the row it stands at. Where the `level` lifts the component above every
+  row it reaches the circuit from, the fix moves it out of the `level` to the scope's top level: a
+  lever written with `y=0` under `level y=2` was told to set `y=0` on it, which its line already
+  said. Under `level y=1`, a plate, an observer or an actuator but a door standing at `y = 1` is
+  offered first what that row needs, a floor block that passes power or `facing=up`.
+- *(redstone)* `E_ROUTE_CONGESTION` for a cell whose tile has no room in the reservation names the
+  columns the tile needs. A tile the region holds in no turn is offered only a wider struct, without
+  a deeper `void` or a split of the logic. Any other is offered a deeper `void` only while `void` is
+  under 5, the most layers a circuit lies in, and a split of the logic only where the scope's logic
+  has more than one cell. A net that finds no way through the reservation, and an input that
+  `E_ATTENUATION_LIMIT` refuses, are likewise offered a deeper `void` only while `void` is under 5.
+
+- *(core)* `E_THEME_SELECTOR_UNMATCHED`, `E_DUPLICATE_SELECTOR` and `E_UNKNOWN_SLOT_TARGET` quote
+  every attribute a theme selector row writes, a repeated key each time: `walls[class=a,class=b]`
+  is no longer quoted as `walls[class=b]`.
+
+- *(core)* A `connect` that names one port at both ends, as `connect a.door to a.door`, is refused
+  with the new `E_SELF_CONNECT` and lays no walkway, where it passed every command and wrote a
+  walkway file of one path block. The note names up to three other ports of that placement, or asks
+  for a port of another placement when its def exposes no other.
+
+- *(xtask)* `cargo xtask lint session-refs` also refuses an issue or pull request written as
+  `PR#n`, `GH-n`, `owner/repo#n`, after `PRs`, `issues` or `pull request`, or as a bare number of
+  three to five digits. Each of these passed it.
+
+- *(core)* A size's height past 4294967295, as in `size=3x4294967296`, is refused at the height
+  rather than at the width. An extent past 4294967295, and a plain integer value or a coordinate's
+  component past 9223372036854775807, now name that ceiling, as a bound, a stage count and an
+  address step already did.
+- *(core)* `true` and `false` may be either half of a block id, as any other word may, so
+  `mat=minecraft:true` and `mat=true:stone` are block ids, and `cairn import` writes a block id
+  spelled with one as a block id rather than refusing it as one no `mat=` could spell.
+- *(tree-sitter)* Quotes in an `@cairn` or `@requires` value, or in a part's `requires` line, pair
+  left to right as they do to the parser: a tab or a `#` between a pair is part of the value, a `#`
+  after a last unpaired quote is too, and a quote inside a comment opens nothing. Whitespace other
+  than a space is refused in such a value, as the parser refuses it.
+
+- *(core)* Without an `--edition` pin, an `E_UNRESOLVED_SLOT` for a slot that no variant of the
+  theme declares is now reported against the logical theme (``not declared in any variant of theme
+  `shop` ``), and its fix names the variant each edition's build binds (``add `slot nowhere -> @...`
+  to themes `shop_java` and `shop_bedrock` ``), since adding the slot to the one variant it used to
+  name left the other edition's build failing. A pinned build and a theme with no sibling variant
+  still name the one theme bound. So does a `place` that names one variant, unless the same line is
+  also resolved under the softening, as a def's own scope is in a module with one logical theme;
+  the softened finding is then the one kept, whatever order the `place` rows come in.
+- *(core)* `E_UNKNOWN_SLOT_TARGET` on a bare word or dotted name now says what it most likely meant:
+  on a slot a `hologram` reads, `text_dispaly` or `sing` is answered with the member form
+  `text_display` or `sign`, and any other slot or selector binding value with the token it names, as
+  `oak_planks` with `@oak_planks`.
+
+- *(core)* `E_UNKNOWN_SLOT_TARGET` now answers a slot by the lines that read it in a scope bound to
+  its theme. The note names the member forms `text_display` and `sign` as valid only on a slot a
+  `hologram` reads. It named them on every slot, and on one only other members read, such as a
+  `fill` or a line of a furniture library def, taking one traded the finding for `E_INVALID_MEMBER`.
+  On a slot only a `hologram` reads, the note names the member forms alone, and a value no form is
+  near is offered no token, which a `hologram` refuses as well.
+
+- *(core)* With no `--edition` pin, `E_UNRESOLVED_SLOT` suggests only a slot the variant of some
+  edition declares, and of two equally near, one the variant of every edition declares. When the
+  slot it suggests is one only one of those variants declares, the note names that variant and the
+  one it still needs adding to, since taking it as written leaves the other edition's build refusing
+  the line. A slot only the logical theme declares beside its variants is no longer suggested.
+
+- *(core)* `E_UNKNOWN_SLOT_TARGET` offers a word as a token only when the built-in packs name it, as
+  written or in lower case, so `Oak_Planks` is answered with `@oak_planks` instead of
+  `@Oak_Planks`, which names no block. A Bedrock id is answered with the token of the block it
+  names, `acacia_standing_sign` with `@acacia_sign` and `lit_furnace` with `@furnace[lit=true]`, and
+  a Bedrock-only block with itself, `border_block` with `@border_block`. Past the member forms, only
+  an abstract token is offered by distance: a word such as `grass` is no longer answered with a
+  different block, `@glass`, that would build without a finding.
+- *(core)* A slot row binding a block id offers the token each edition reads it as: its path where
+  the Java pack has that block with the literal's states, else the block Bedrock writes as it, with
+  the states that block pins, so `minecraft:darkoak_standing_sign` is answered with `@dark_oak_sign`
+  and `minecraft:daylight_detector_inverted` with `@daylight_detector[inverted=true]`. An id the two
+  editions read as different blocks names both, as `minecraft:snow` names `@snow` and
+  `@snow_block`, and `minecraft:stone[stone_type=granite]` gets the general repair, not
+  `@stone[stone_type=granite]`.
+
+- *(core)* With no `--edition` pin, a `walls`, `floor`, `fill`, `window`, `block_display` or
+  `hologram` whose slot only a sibling variant of its theme binds builds nothing, and now says so
+  with `W_DEFERRED_MEMBER` at its line, as a `roof` built from its default block there already did.
+  A `hologram` there whose own line puts it nowhere is `E_INVALID_MEMBER`, as it is once its slot is
+  bound. The `W_ABSTRACT_TOKEN_DEFERRED` on a `floor`, raised when there is no registry pack, now
+  says the floor is not laid and its cells stay air.
+
+- *(formats)* On Bedrock, `raw_block mat=minecraft:redstone_torch[facing=north,lit=false]` is
+  refused with an `E_STATE_UNMAPPED` that names the id writing those states, ``its state map there
+  writes `minecraft:redstone_wall_torch` with these states as `minecraft:unlit_redstone_torch` ``,
+  instead of claiming that every other target's map holds `lit=false`: each of them refused the
+  line alike. A refusal names another version only where that version's map has a form for the
+  whole state.
+
+- *(core)* `W_STRUCTURE_TOO_LARGE` names what sets each axis of the extent it refuses: `size=` and
+  the roof with the largest `overhang=` for X and Z, and for Y the walls with the highest top, with
+  their `level y=` and the roof that rises most over them, the roof alone when no walls stand, or
+  the imported raw member that names the highest row. Its note blamed `size=`, `height=` and
+  `overhang=` even when a `level y=` or a raw member set the extent.
+- *(core)* The extent `W_STRUCTURE_TOO_LARGE` prints is exact: `size=3x3` with
+  `walls height=4294967295` reads `3x4294967296x3`, where a saturated axis printed as `4294967295`.
+  A footprint whose base row alone is past the maximum is given without a Y, as
+  `a footprint of 8589934593x8589934593 voxels` for `size=3x3` under `overhang=4294967295`.
+
+- *(lsp)* Hover on a `@` token names the versions that build it when not all do and the id each one
+  writes it under when that is another, instead of the versions that declare its own id, so
+  `@oak_sign` no longer reads as a block no Bedrock version has. The versions in a canonical id's
+  completion detail are those that build it too.
+
+- *(formats)* A wall under a torch, soul torch or redstone torch now leaves its joined sides `low`
+  and raises its post at Java 1.20.4 and 1.21 and at Bedrock 1.21.0 and 1.21.40, as the game builds
+  it and as the later targets already did. The connection tables had read the torch model's crossed
+  planes, which draw no top or bottom face, as covering every side. A box of a model now covers a
+  part of the wall under it only when it draws its top or bottom face, or faces across both
+  horizontal axes. For the same reason, a nether portal, which covered the post and the two sides
+  along its axis, now covers nothing.
+
+- *(tree-sitter)* A broken body line keeps its `ERROR` to itself: the lines after one holding an
+  address such as `window@front[0]` or an unterminated list, even one indented by an odd count or a
+  tab, parse as their own statements, so an editor keeps their highlighting and structural
+  selection.
+
+- *(tree-sitter)* A broken line keeps its `ERROR` to itself under the tree-sitter 0.27.3 runtime
+  as it does under 0.27.2: there a broken top-level line folded the body above it into the error,
+  and a word ending an unclosed truth table folded the whole body. Under either runtime, what
+  none of a truth table's rows holds stays an error inside the table, and a row on another line
+  stays a row. That covers each word the `assert truth(...)` header would take, such as
+  `x c.d )`, which turned the file into one `ERROR`; a quoted word, whatever it holds; a `{` and
+  the `}` that closes it; and a second arrow in a row. A row behind a broken one on the same line
+  can still be read as part of it.
+
+- *(tree-sitter, vscode)* Both sides of a truth row are highlighted as numbers, a don't-care `-` with
+  the bits. The tree-sitter query captured an output bit alone, and the VS Code grammar left every
+  `-` plain.
+
+- *(core)* The `E_PARSE` for a truth row whose input pattern is one bit wide says `1 bit wide`, where
+  it said `1 bits wide`.
+
+- *(tree-sitter)* A broken line in a truth table, such as a last line cut short at `{ 0 ->`, keeps
+  its error to itself, whether the table is closed or not. The member lines around the table folded
+  into one error, or the next one was read into the `assert`.
+
+- *(core)* `E_UNKNOWN_ID` for an id that no version of the edition declares and nothing in the
+  target resembles no longer tells the author to compile against a target that declares it, since
+  no other version of the edition does. It says no block is near enough to suggest and to pick one
+  the target has.
+- *(core)* The nearest block id is now found across namespaces, an edit to the namespace counting
+  against the cap the path's length sets and a tie going to the namespace the source wrote, and is
+  named as the target spells it: `Minecraft:oak_planks` and `minecraf:oak_plank` are answered with
+  `minecraft:oak_planks`, and a foreign namespace such as `foo:oak_planks` still gets no suggestion.
+  `cairn info`'s portability row names the same nearest id.
+
+- *(formats)* On Bedrock, `E_UNKNOWN_ID` names only targets that write the block: their palette
+  declares it and their state map has a form for it. `@skeleton_skull` at 1.21.0 is sent to 1.21.60
+  rather than to 1.21.40, which refuses it as `E_STATE_UNMAPPED`, and the `@requires` floor the note
+  offers is the first release that writes it. The payload's `since` and `until` count the same
+  targets, and so do the `inferred range` row of `cairn info` and `E_REQUIRES_CONFLICT`, which read
+  them; their messages say "writes" where they said "declares". An ID no target writes gets the
+  nearest-spelling answer of an ID no version declares.
+
+- *(core)* `E_REQUIRES_UNORDERABLE` on a `def`'s or `theme`'s `requires` line offers to scope that
+  line to the other edition, as in `requires java version>=1.21.4`. It offered an `@requires`
+  header, which left the part's own floor refusing the build. It offers no scope for a floor that
+  no build of the other edition inherits, such as one on a `NAME_bedrock` theme.
+
+- *(cli,formats)* A `--target` the edition does not ship is reported after the file's findings even
+  where the build also loses a scope: `cairn check --edition E --target V` and `cairn compile`
+  printed `E_PARTIAL_BUILD` instead, counting scopes at a target that pins no version.
+  `Lowered::verdict` weighs the target first, so `cairn compile` also reports it after an error
+  finding or an `E_REQUIRES_CONFLICT`, where it printed those alone.
+- *(wasm)* The playground's `compile` reports an unshipped target beside an error finding or an
+  `E_REQUIRES_CONFLICT` too.
+
+- *(formats)* `cairn import` of a Bedrock wall with no canonical state at the stamp, such as an
+  andesite wall saved at 1.21.0, which writes it as a cobblestone wall, writes the wall by its id
+  alone under a `W_SEMANTIC_LOSS`, as for any other such block. It used to refuse the whole file
+  because the wall's line builds connection states that the file's entry does not spell. The
+  import's check no longer compares those derived connection states for such a block, nor does
+  `cairn diff-blocks`, so the import agrees with its own file. The loss now says the line builds
+  its connection states as the rules derive them.
+
+- *(cli)* `W_PREVIOUSLY_VERIFIED_TARGET` said a lock was "verified for" its target when the lock
+  records `verified: false`, which names a target nothing verified. Such a lock is now worded as
+  the `cairn info` `verified target` row words it:
+  `recorded for 1.21.4/DataVersion 4189 (not verified), now 26.3/5023.`
+
+- *(core)* A lock holding a value where a mapping goes is refused naming the keys the mapping
+  takes, where the message named an internal type. `target: x` reads
+  ``expected a mapping with `edition`, `mc_version` and `data_version` ``, where it read
+  `expected struct LockTarget`, and a document that is not a mapping reads
+  `expected a lockfile document`, where it read `expected struct LockfileProbe`.
+- *(cli)* `--help` names no internal type, and shows the `cairn info --editions` default as it is
+  typed, `java,bedrock`; the exit-code sentence names an unknown edition among the usage errors.
+  `cairn docs PAGE TITLE` takes a title written without the backticks of its code spans, numbered
+  or not, as a reader types a citation: `"The verified target row"` prints
+  ``The `verified target` row``. A title that names nothing is answered with the nearest one
+  written that way, so the suggestion is safe to paste into a double-quoted argument. A
+  `cairn install` suggestion whose folder name holds a backtick is quoted with `"…"`, since a code
+  span would end at the backtick.
+
+- *(core)* Three shapes `spec/syntax` refuses where a value should start now say what to write
+  instead of only "unexpected X in value position", at the same position and still as `E_PARSE`:
+  - a `-` no name or number runs into is told no value starts with `-`, and to write the number
+    after it, as `1` for `offset=-1`, or else to delete it;
+  - a coordinate triple with no key, as `fill 1,1,1` or `lever -> 1,1,1`, is told a bare value or
+    a `->` binding reads one integer, and is shown as `at=1,1,1` or `from=1,1,1`;
+  - a block id in a value list, after `->` or as a bare value, on a raw member's line or in the
+    `minecraft` namespace, is told only a raw member's `mat=` reads one, and is shown as
+    `mat=minecraft:stone`, with its state literal if it writes one.
+
+  A hyphen inside a name, a run of integers other than three and a `:` that need not join a block
+  id keep the plain refusal.
+
+- *(core)* When no target of the edition meets every `@requires` floor, `E_VERSION_CAP` names the
+  first floor none of them meets, and its fix lowers that one. It named the first floor in source
+  order the target was below, though no target could build until the floor it now names was
+  lowered.
+
+- *(core)* `E_VERSION_CAP` for a floor no target of the edition meets ended its fix note with "or
+  build against another edition" even where a build of that edition was refused too. It now names
+  the other edition only when one of its targets meets every floor a build of it is held to, and
+  otherwise says only to lower the floor. The note before it read "no supported java target
+  satisfies it: …" over a list of the targets the floor refuses, and now reads "supported java
+  targets: …, latest; none meets every floor this build is held to".
+
+- *(formats)* The registry pack loader refuses a `data_versions` row whose label holds a character
+  outside printable ASCII, naming the row and the character's code point. The lock a compile writes
+  records the target's label, and the lock reader refuses one outside printable ASCII, so such a
+  pack built locks that `cairn info` then read as unreadable. A `latest` that names no row is now
+  quoted with its control and bidirectional characters escaped.
+
+- *(vscode)* Enter indents the line after one that opens a body by two spaces: a `theme`, `def`,
+  `site` or `struct` header with or without a trailing `:` or comment, a `level`, `raw_repeat` or
+  `@edition` line inside one, and an `assert truth(...) {` line with a comment after its `{`.
+  Enter outdented every line it opened, so the line after a body line started one level left of
+  it and the line after a header at column 0, and a new `.crn` file indented four spaces, VS
+  Code's default, where Cairn reads two per level.
+
+- *(core)* A walkway goes round the whole box of a placement it does not join, the ring under its
+  eaves with it. The router left that ring open and laid the detour through it, which
+  `E_PLACEMENT_OVERLAP` then refused although a clear route existed. Where none does, the strip
+  skips those cells under `W_WALKWAY_BLOCKED`, so `E_PLACEMENT_OVERLAP` is now on `place` rows
+  alone.
+
+- *(core)* At a pinned target, the constraint checks now judge the strip each `connect` row lays,
+  against the layout of its site, and report a failing block at the `connect` row with its world
+  cell. A bridge of a block that falls, such as `path=@gravel`, laid over air between upper floors
+  is `W_UNSUPPORTED_BLOCK`, where no check reported it and the block fell in the game. A strip on
+  the ground row stands on the world below it, which is not judged.
+
+- *(core)* A walkway's file leaves each cell of its box that its strip does not lay as a structure
+  void, so placing it no longer writes air over the buildings and strips its box covers, as round a
+  detour or where a `W_WALKWAY_BLOCKED` fallback skips a cell.
+- *(core)* A scope that lowers to air and structure voids alone does not build, as one of air alone
+  does not: a struct of `raw_block mat=minecraft:structure_void` alone is reported lost under
+  `E_PARTIAL_BUILD`, and `cairn import` leaves a region or chunk of those alone out of the source it
+  writes and reports it lost, so that source compiles.
+- *(formats)* A `.nbt` leaves a `minecraft:structure_void` cell out of `blocks` and out of its
+  palette, and a `.mcstructure` writes `-1` there, as the game's structure blocks save one. A `.nbt`
+  lists the cell, with the void in its palette, only where a `raw_block`'s `nbt=` gives it a block
+  entity, so the compound is written as given.
+
+- *(core)* The `E_INVALID_MEMBER` for a def placed by a wall where it does not fit names the
+  columns it takes in order at any `offset=`: at `offset=4294967295` it said "columns 4294967295 to
+  4294967294". One column and one row read "column 6" and "1 row in". On a struct with no interior,
+  where the note said "columns 1 to 0", it names the size under 3 and says to grow it, as the
+  refusal of a fixture there does.
+
+- *(core)* A `fill fluid=water` pours into a cell of `cave_air` or `void_air` as it does into one of
+  `air`. It left them dry, and `W_WATER_SPILL` then said its water flows into them.
+
+- *(cli)* `cairn install` offers a world whose folder name is not UTF-8 text as the folder alone,
+  where it offered a `--world` argument that spelled the name with U+FFFD and so named no folder.
+
+- *(cli)* `cairn install` writes the `--world` it offers for a folder with no `level.dat` as an
+  argument the shell reads back as that folder: in single quotes when the path holds anything but
+  letters, digits and `/._-`, or on Windows in double quotes. A name holding `$`, a backtick or `\`
+  was wrapped in double quotes, where a POSIX shell still expands or escapes them. On Windows, a
+  path holding `$`, a backtick, `%` or a curly double quote, which PowerShell or `cmd` still reads
+  inside double quotes, is offered as the folder alone rather than as an argument. One that starts
+  with `-`, which `cairn` took for a flag, is offered from the current folder, as `./-castle`.
+- *(cli, formats)* The command `cairn import` names in its closing note quotes the source's path the
+  same way, so one with a space, a quote or a leading `-` runs as pasted, and so do the `--lock` a
+  note of `cairn info` names and the `.lock` path offered for a `--lock` ending in `.crn`.
+  `cairn install` offers a name that starts with `-` as `--name=-x`.
+- *(cli, core)* A path or name an install refusal quotes no longer nests its quotes with the
+  message's: one holding a backtick is quoted in double quotes, as a suggestion holding one already
+  was, and a suggestion or path holding a double quote too is fenced by a longer run of backticks
+  in place of being printed bare.
+
+- *(formats, redstone)* The `.nbt`, `.mcstructure`, `.litematic` and `.schem` writers name the cell
+  of a sign, block entity, entity or `nbt=` compound they cannot write as an `at=` in its body
+  writes it, counted from the footprint's corner whatever a roof's `overhang=` or a circuit's
+  layers add to the array, as the constraint checks already do (`spec/lint` "Naming a cell"). A
+  sign written `at=2,1,3` in a body whose roof has `overhang=1` was named `(3, 1, 4)`, and is now
+  named `2,1,3`. Place-and-route's findings, a circuit the structure cannot take included, name a
+  cell of the circuit the same way, under the base plane, so the layer right under it is `y = -1`.
+
+### Performance
+
+- *(core)* drop repeated @intended_targets versions in linear time
+- *(core)* parse an edit address in time linear in its steps
+- *(core)* lay a detour's search states in tiles as the search reaches them
+- *(core)* derive connection states through one entry and pin its untested paths
+- *(core)* route a walkway's detour over arrays laid on its search rectangle
+- *(core)* settle connection states a layer at a time and derive each state once
+- *(formats)* [**breaking**] read every edition's circuits through a type only an unpinned build gives
+- *(formats)* [**breaking**] lay each edition's circuit once in an unpinned check
+- *(lsp)* run the commands on a thread of their own
+- *(redstone)* look up the member behind a base-plane block only where it powers
+- *(redstone)* make the circuit simulator event-driven
+- *(tree-sitter)* parse a long row in time linear in its length
+
+- *(core)* Setting the connection states of panes, fences, walls, fence gates, chests and redstone
+  dust holds the settled connection states of two layers at a time and works out each distinct
+  state once, instead of copying every connecting block's state and keeping its derived keys per
+  cell. The states set are unchanged. In a debug build, `cairn check` of a 64×65×64 body of glass
+  panes went from 389 MB peak memory and 6.2 seconds to 27 MB and 1.2 seconds, against 26 MB and
+  0.5 seconds for the same body of stone. `cairn check`, `cairn compile`, `cairn info`,
+  `cairn lower`, `cairn diff-blocks`, the language server and the playground all run this pass.
+
+- *(core)* Parsing an `edit` line takes time linear in the steps of its address. Each step used to
+  copy the ones before it.
+
+- *(redstone)* Running a circuit to check `assert truth` and `assert always` repowers only the dust
+  a change can reach and offers a tick only to the parts within two steps, face to face, of what
+  changed, dust included, instead of repowering every dust and rescanning every part after each
+  change. The tick order is unchanged, so every verdict is the same, and the ten-sensor
+  `assert always` in a 40×40 struct that added about a second and a half per edition to a check now
+  adds under a tenth of a second, in `cairn check`, `cairn compile` and the playground.
+
+- *(core)* `@intended_targets` drops a repeated version by looking its label up rather than comparing
+  it with every label before it, so a list of 8,000 distinct versions no longer takes seconds on
+  each check
+
+- *(lsp)* `cairn.info` and `cairn.diffBlocks` run on a thread of their own, so completion,
+  quick-fixes and new diagnostics no longer wait for the build a command makes. A command the client
+  cancels before it runs is answered `RequestCancelled`.
+
+- *(lsp)* Hover is answered on a thread of its own, which lowers a document on the first hover
+  that shows a member's state and keeps that lowering for the hovers after it while the document's
+  text stays the same. A request other than a hover sent behind it is no longer kept waiting while
+  it lowers a large build for both editions, and once the client sends `exit`, neither that thread
+  nor the diagnostics thread starts on what is still queued.
+
+- *(tree-sitter)* The grammar no longer measures each token's column from the start of its row, which
+  took time quadratic in the length of a line, or of a file whose lines end in a lone `\r`: a 76 KB
+  file of `\r` lines took over 2 seconds.
+
+- *(formats)* `cairn check` with no `--edition` builds each edition's circuits once, and the
+  language server with no `cairn.edition` synthesizes them once. The errors added when every
+  edition refuses the source are read from the circuits already built. A source with no error,
+  warnings or not, no longer builds Java's circuits twice, assertions included, and a source only
+  Java refuses no longer builds Bedrock's twice.
+
+- *(core)* A walkway that detours round a placement is searched over tiles of the search rectangle,
+  each laid when the search first reaches it, with a queue taken one step count at a time and
+  bucketed by turns, instead of hash maps and a heap holding every state it ever queued. It lays the
+  same strip. A release `cairn check` of a site whose detour reaches the router's 4,000,000-cell cap
+  went from 104 seconds and 2.1 GB to 2.0 seconds and 168 MB, and a short detour holds what it
+  explores however wide its walk plane is. `cairn compile`, `cairn info`, `cairn lower`, the language
+  server and the playground run the same search.
+
+### Build
+
+- point the workspace homepage at the documentation site
+- *(deps)* bump @astrojs/astro2tsx to 0.1.6 in the website lockfile
+- *(deps)* bump @astrojs/astro2tsx to 0.1.6 in the website lockfile
+
+- Every published crate's `homepage` is now the documentation site, <https://cairn.kage1020.com/>,
+  where it named the repository on two crates and nothing on the rest. Cargo had warned that it was
+  redundant with `repository` on every command.
+
 ### Other
+
 - Answer a slot value and a slot row's block id with what the packs read them as
 - Compare a built block an import writes by its id alone by that id, and name it
 - Pair an air-only structure, report air-only bodies in the spec's order, and spell minecraft:air
@@ -320,20 +1790,6 @@
 - Share one namespaced helper, read an empty namespace as Java does, and pin the refusal paths
 - Pin the void refusal through check_source
 - Keep resolve's error section to one line
-
-### Performance
-- *(core)* drop repeated @intended_targets versions in linear time
-- *(core)* parse an edit address in time linear in its steps
-- *(core)* lay a detour's search states in tiles as the search reaches them
-- *(core)* derive connection states through one entry and pin its untested paths
-- *(core)* route a walkway's detour over arrays laid on its search rectangle
-- *(core)* settle connection states a layer at a time and derive each state once
-- *(formats)* [**breaking**] read every edition's circuits through a type only an unpinned build gives
-- *(formats)* [**breaking**] lay each edition's circuit once in an unpinned check
-- *(lsp)* run the commands on a thread of their own
-- *(redstone)* look up the member behind a base-plane block only where it powers
-- *(redstone)* make the circuit simulator event-driven
-- *(tree-sitter)* parse a long row in time linear in its length
 
 ## 2026.12.0 — 2026-12-02
 
