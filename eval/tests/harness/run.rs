@@ -88,7 +88,7 @@ fn check_feedback(program: &str) -> String {
 /// A rate as a record writes it.
 fn rate(count: u64, of: u64, cut_short: u64) -> Value {
     #[expect(clippy::cast_precision_loss, reason = "a handful of prompts")]
-    let rate = (of > 0).then(|| count as f64 / of as f64);
+    let rate = (of > 0).then_some(count as f64 / of as f64);
     json!({"count": count, "of": of, "cut_short": cut_short, "rate": rate})
 }
 
