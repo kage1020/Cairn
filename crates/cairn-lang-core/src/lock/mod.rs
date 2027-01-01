@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 pub use hash::{HashError, HashHex, HashParseError, hash_resolved_ir, hash_source};
 pub use schema::{
     LOCK_SCHEMA_VERSION, LockInputs, LockPlacement, LockTarget, LockWalkway, Lockfile,
-    MemberSensitivity, RefusedIdentifierLock,
+    MemberSensitivity, RefusedIdentifierLock, unrecordable_label_char,
 };
 
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
-use crate::ids::IdError;
+use crate::ids::{IdError, shown_text};
+use crate::yaml_value::from_untagged_str;
 
 /// Errors raised while reading or writing a lockfile.
 #[derive(Debug, Error)]
@@ -24,8 +25,9 @@ pub enum LockError {
     /// Underlying filesystem I/O failure.
     #[error("lockfile I/O: {0}")]
     Io(#[from] std::io::Error),
-    /// YAML encoder/decoder rejected the contents.
-    #[error("lockfile YAML: {0}")]
+    /// YAML encoder/decoder rejected the contents; its message, which may quote the document's keys
+    /// and values, is escaped.
+    #[error("lockfile YAML: {}", shown_text(&.0.to_string()))]
     Yaml(#[from] serde_norway::Error),
     /// The document declares a schema revision newer than this build reads.
     #[error("lockfile declares schema version {found}; this build reads {supported}")]
@@ -98,7 +100,7 @@ impl Lockfile {
     /// [`LockError::Yaml`] when the shape does not match [`Lockfile`].
     pub fn from_yaml(body: &str) -> Result<Self, LockError> {
         gate_schema_version(body)?;
-        Ok(serde_norway::from_str(body)?)
+        Ok(from_untagged_str(body)?)
     }
 }
 

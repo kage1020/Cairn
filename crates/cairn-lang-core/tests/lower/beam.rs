@@ -4,7 +4,7 @@
 
 use cairn_lang_core::DiagnosticCode;
 
-use crate::common::{DRAWN_ROLES, Finding, blocks_where, findings, lowered, only_structure};
+use crate::common::{Finding, MIRRORED_SERIES, blocks_where, findings, lowered, only_structure};
 
 const THEME: &str = "theme t:\n  slot wall -> @cobblestone\n  slot frame -> @spruce_log\n\n";
 
@@ -468,7 +468,7 @@ fn a_beam_over_a_window_its_own_line_does_not_place_defers_and_lays_nothing() {
                 "window id=d side=front y=1 size=1x1 repeat=2 step=2 sym=true",
                 DiagnosticCode::DeferredMember,
                 "window with both `repeat=` and `sym=true` is not yet supported",
-                &[DRAWN_ROLES],
+                &[MIRRORED_SERIES],
             ),
         ],
     );

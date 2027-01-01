@@ -46,10 +46,12 @@ positional list yet, so a bare value after its `set` is `E_PARSE`, which ends th
 ### 5.1.1 Literals and separators
 
 No `key=` value starts with `-`, so a negative number does not parse: `offset=-1` and `scale=-1.5`
-are `E_PARSE`. An **integer** is a run of decimal digits, up to 2^63 − 1, or 2^32 − 1 for the
-`within` bound of an `assert always`, the `<=` bound of an `assert latency` and the stage count of
-a macro such as `pulse(sig.ring, 4)`, which is at least 1 ([Redstone
-§14.1](/spec/redstone/#141-two-tiers-and-the-v1-boundary)).
+are `E_PARSE`. An **integer** is a run of decimal digits, up to 2^63 − 1, or 2^32 − 1 for a size's
+extent, the `N` of an address step ([§5.5](#55-ids-classes-addresses)), the `within` bound of an
+`assert always`, the `<=` bound of an `assert latency` and the stage count of a macro such as
+`pulse(sig.ring, 4)`, which is at least 1 ([Redstone
+§14.1](/spec/redstone/#141-two-tiers-and-the-v1-boundary)). An integer past its ceiling is
+`E_PARSE` at that integer, and the finding names the ceiling.
 
 A **decimal** is two runs of decimal digits joined by `.`, as in `scale=1.5`. It has no exponent
 and no type suffix, so a run that continues past its digits, such as `1.5e3`, `1.5f` or `1.5.2`, is
@@ -73,6 +75,21 @@ The key that reads one is a display's `scale=`, which the writer stores as a flo
 treats a coordinate triple (below): a label or size key refuses it as a type mismatch, a member key
 such as `height=` or `offset=` refuses its member as `E_INVALID_MEMBER`, and a key that falls back
 to its default, such as `sym=` or `overhang=`, says so with `W_IGNORED_ARGUMENT`.
+
+An **identifier** is an ASCII letter or `_` followed by any run of ASCII letters, digits and `_`,
+such as `front_door` or `_2`. Every keyword and key is one, and so is the name a `struct`, `def`,
+`theme`, `site` or `slot` line gives and each part of a token or a dotted name, as in
+`@oak_planks`, `@floor.wood` or `sig.a`. `true` and `false` are booleans rather than identifiers,
+so `struct true size=3x3` is `E_PARSE`. Outside a string or a comment, a letter outside ASCII, such
+as the `é` of `struct café`, is a stray character, `E_PARSE` where it stands.
+
+A **string** is `"`, then any characters but `"` and a line break, then `"`, as in
+`text="Welcome home"`. It holds no escapes: a `\` is kept as written and a `#` starts no comment,
+and since nothing stands for `"`, no string holds one. `text="a\"b"` is the string `a\`, the
+identifier `b` and a string left open, so it is `E_PARSE`, as is any string whose line ends before
+its closing `"`. Only `"` quotes a string, so `text='ab'` is `E_PARSE` at its `'`. A string inside
+an NBT compound is the one that differs: it may be quoted with `'` too, and it escapes `\` and its
+own quote (below).
 
 An **NBT compound** is raw NBT written as SNBT in braces, as in `nbt={variant:"black"}`. It is what
 a key reads when a `{` follows its `=`, with a space between them or none. Anywhere else a `{` keeps
@@ -133,16 +150,23 @@ space on either side of a `,` inside the triple, two components alone, a fourth 
 A cell outside the footprint, or above the top row the scope as written reaches ([Compilation Model
 §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)), is outside the scope. The member
 that reads the triple refuses it as `E_INVALID_MEMBER`, as one refuses an `offset=` at or past its
-wall's length. The `from=` and `to=` of a `fill` ([Blockstate Model
-§6.3](/spec/blockstate/#63-waterlogged)) and a `raw_fill`, and the `at=` of a `raw_block`
-([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)), a Tier 0 part ([Redstone
-§14.1](/spec/redstone/#tier-0-parts)), a `trapdoor`, a `note_block`, a `sign` and a `bed`
-([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), and an entity
-([Entities §8.1](/spec/entities/#81-two-tiers)) read a triple, and no other key does. A key that
-reads another kind of value treats a triple as any value of the wrong kind. A label or size key
-refuses it as a type mismatch, a member key such as `side=` or `height=` refuses its member as
-`E_INVALID_MEMBER`, and a key that falls back to its default, such as `sym=` or `overhang=`, says so
-with `W_IGNORED_ARGUMENT`.
+wall's length. These keys read a triple, and no other key does:
+
+- the `from=` and `to=` of a `fill` ([Blockstate Model §6.3](/spec/blockstate/#63-waterlogged)), a
+  `raw_fill` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)) and an `arch`
+  ([Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override));
+- the `at=` of a `raw_block` ([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)),
+  a Tier 0 part ([Redstone §14.1](/spec/redstone/#tier-0-parts)), a `column`, a `trapdoor`, a
+  `note_block`, a `sign` and a `bed` ([Blockstate Model
+  §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override)), an entity and a `hologram`
+  ([Entities §8.1](/spec/entities/#81-two-tiers)), and a `place` in a body ([Components, Editing,
+  and Multi-building §9.1.1](/spec/components-editing-sites/#911-a-def-placed-in-a-body));
+- the `step=` of a `raw_repeat`, a `column` and an `arch`, read as a distance rather than a cell.
+
+A key that reads another kind of value treats a triple as any value of the wrong kind. A label or
+size key refuses it as a type mismatch, a member key such as `side=` or `height=` refuses its member
+as `E_INVALID_MEMBER`, and a key that falls back to its default, such as `sym=` or `overhang=`, says
+so with `W_IGNORED_ARGUMENT`.
 
 Outside a coordinate triple, commas are **optional separators**, not structure.
 `@intended_targets ["1.20.4", "1.21.4"]` and `@intended_targets ["1.20.4" "1.21.4"]` name the same
@@ -169,15 +193,29 @@ comes next, `mat_slot=@a[1]` would leave a bare value on a member line that read
 `E_TYPE_MISMATCH_LABEL`.
 
 A **block id** is a namespace and a path joined by `:` with nothing between them, `namespace:path`,
-as in `mat=minecraft:stone`, each half an identifier. It names a block as Minecraft spells it,
-rather than a meaning a theme binds, and only the `mat=` of a raw member reads one ([Materials and
-Themes §7.4](/spec/materials-themes/#74-raw-blocks)). It takes the block-state literal a canonical
-token takes, touching it, as in `minecraft:light[level=15]`. Like a triple, it is a `key=` value.
+as in `mat=minecraft:stone`, each half a run of letters, digits and `_` that does not start with a
+digit. `true` and `false` are booleans everywhere else, but a half like any other word here, so
+`minecraft:true` is a block id. It names a block as Minecraft spells it, rather than a meaning a
+theme binds, and only the `mat=` of a raw member reads one ([Materials and Themes
+§7.4](/spec/materials-themes/#74-raw-blocks)). It takes the block-state literal a canonical token
+takes, touching it, as in `minecraft:light[level=15]`. Like a triple, it is a `key=` value.
 Anywhere else the `:` keeps its own meaning, so the theme rule `slot wall -> minecraft:stone` is
 `E_PARSE`: a theme binds canonical tokens ([Materials and Themes
-§7.2](/spec/materials-themes/#72-canonical-vocabulary)). A space on either side of the `:` is
-`E_PARSE` too, and a key that reads a label, a token or an integer refuses a block id as it refuses
-any value of the wrong kind.
+§7.2](/spec/materials-themes/#72-canonical-vocabulary)). Its fix offers the canonical token each
+edition's built-in pack reads a `minecraft:` id as, whatever the target. Java reads the id as its
+path, with the state literal, where some version of the pack declares that block with each of the
+literal's states: `@stone` for `minecraft:stone`. Bedrock reads it through the newest state map that
+maps the id, as the one canonical block that map writes as the id with the literal's states, which a
+token spells as Java does, adding each state every such mapping holds at one value off the block's
+default: `@bricks` for `minecraft:brick_block` and `@furnace[lit=true]` for `minecraft:lit_furnace`.
+With no literal and no one such block, Bedrock reads the id as its path where some version of the
+pack declares it, as `@border_block`. The fix names one token where only one edition reads the id or
+both read it alike, and both where they differ: `minecraft:snow` is answered with `@snow` for Java's
+block of that id, the snow layer, or `@snow_block` for Bedrock's. Otherwise it offers a canonical
+token in general rather than one that would name another block or none, as for `my_mod:stone`, and
+for `minecraft:stone[stone_type=granite]`, a state `stone` takes in no carried version. A space on
+either side of the `:` is `E_PARSE` too, and a key that reads a label, a token or an integer refuses
+a block id as it refuses any value of the wrong kind.
 
 A build that pins a version checks the literal's properties and values against the states its
 block takes there, so `@oak_log[axis=q]` is `E_STATE_DOMAIN` ([Lint](/spec/lint/)), naming `x`, `y`
@@ -246,6 +284,14 @@ Spaces before a line break are not part of the line, so a row may end in them, a
 nothing but spaces is a blank line. A blank line's leading spaces are counted like any other line's
 and then discarded with the line, so their width is neither an indent nor a mistake.
 
+A space is the one whitespace character between tokens. Outside a string or a comment, a tab
+among a line's leading spaces is `E_PARSE` as indentation, a blank or comment line's included, and
+a tab anywhere else, or any other whitespace character anywhere, is `E_PARSE` as a stray character
+where it stands. That holds in the value of an `@cairn` or `@requires` header and of a part's
+`requires` line too, which take any other text up to a comment ([§5.3](#53-headers)). Inside a
+string, a quoted string of an NBT compound included, or a comment, it is text like any other
+character.
+
 A UTF-8 byte-order mark at the very start of a file is ignored; one anywhere else is an ordinary
 stray character.
 
@@ -256,22 +302,30 @@ reported there and never at the first column of the next one.
 
 The tree-sitter grammar is a known exception in three ways. Its runtime advances the row on `\n`
 alone, so a file terminated only by lone `\r` highlights as one long line even though it parses
-correctly. It also accepts fifteen forms the parser refuses, because tree-sitter cannot express
+correctly. It also accepts sixteen forms the parser refuses, because tree-sitter cannot express
 their rules: a size with a zero extent (`0x3`), a third extent (`2x2x9`) or a trailing word
-(`2x2y`), an integer past 2^63 − 1, alone or as a coordinate's component, an assertion's `within`
-or `<=` bound or a macro's stage count past 2^32 − 1, a stage count of 0, a coordinate whose last
-component runs into a size (`1,2,3x4`), a truth row whose width differs from the input count, a
-block-state literal naming one property twice, a decimal that runs into a word (`1.5e3`) or is past
-a double's range, and an NBT compound that names one key twice, holds a list of mixed types or a
-number past its type's range, or nests past 64. And it refuses a bare value after the name on a
-`site` or `theme` header, which the parser reads and reports as `E_UNEXPECTED_POSITIONAL`, because
-taking one there would let error recovery read an over-indented first body line into the header.
+(`2x2y`); an integer past 2^63 − 1, alone or as a coordinate's component; a size's extent, an
+address step's `N`, an assertion's `within` or `<=` bound or a macro's stage count past 2^32 − 1; a
+stage count of 0; a coordinate whose last component runs into a size (`1,2,3x4`), and a latency
+bound that runs into one (`<= 4x4`); a truth row whose width differs from the input count; a
+block-state literal naming one property twice; a decimal that runs into a word (`1.5e3`) or is past
+a double's range; and an NBT compound that names one key twice, holds a list of mixed types or a
+number past its type's range, or nests past 64. And it refuses two forms the parser accepts. One is
+a bare value after the name on a `site` or `theme` header, which the parser reads and reports as
+`E_UNEXPECTED_POSITIONAL`, because taking one there would let error recovery read an over-indented
+first body line into the header. The other is a tab on a line whose header value, or whose part's
+`requires` value, holds a single-quoted string of an NBT compound: a tab inside that string, as
+between the quotes of `@requires feature={a:''}`, or in a comment behind it when the string holds an
+unpaired `"`, as behind `@requires feature={a:'"'}`. The parser reads the compound as one token,
+while the grammar reads the value as text, where a `'` that opens a string and a stray `'` look
+alike.
 
 ## 5.2 Nesting
 
 Keep nesting shallow: `struct` / `def` / `level` / `theme` / `site`. Deep nesting increases LLM
-generation errors. (`room` is not on this list; it is still open, so writing one today is
-`E_UNKNOWN_KEYWORD`. See [Open Issues](/spec/open-issues/).)
+generation errors. (`room` is not on this list, so writing one is `E_UNKNOWN_KEYWORD`: a room is
+laid out with `inside.<side>` and the furniture library. See [Open Issues
+§15.1](/spec/open-issues/#151-choices-to-settle-at-implementation-time).)
 
 Inside a body, `level y=N` is the only member that groups other members, and only in a `struct` or a
 `def`. A `raw_repeat` holds lines too, but only the `raw_block` and `raw_fill` lines it writes
@@ -317,6 +371,11 @@ by redstone synthesis from either body. An `assert` is checked for its own shape
 redstone synthesis resolves the signals it names (`E_LOGIC_UNBOUND_SIGNAL`). A latency bound is
 counted along the laid circuit, and `truth` and `always` are checked by running it ([Redstone
 §14.7](/spec/redstone/#147-verification)).
+
+An `edit` line is not a member either, and no body reads one. It is a top-level line, so an `edit`
+that opens a line of a `struct`, `def` or `site` body, at any depth, or a row of a `theme`, is
+`E_PARSE` at its `edit` ([Components, Editing, and Multi-building
+§9.2](/spec/components-editing-sites/#92-editing-model)).
 
 **Top-level names are scoped per kind.** `theme` / `def` / `struct` / `site` are four namespaces, so
 one name may appear once in each. Declaring it twice within one kind is `E_DUPLICATE_ITEM`. For
@@ -375,9 +434,9 @@ that is `E_INTENDED_TARGET_CAP`. A list only partly below the floor is `W_INTEND
 a version the target edition cannot build at all is `W_INTENDED_TARGET_UNSUPPORTED`. See
 [Versioning and Editions §10.4](/spec/versioning-editions/#the-hint-is-weighed-against-the-floor).
 
-`@cairn` and `@intended_targets` appear at most once per module, and a repeat is
-`E_DUPLICATE_HEADER`. `@requires` is the exception: its floors compose, so repeating it adds a
-constraint rather than displacing one.
+`@cairn` and `@intended_targets` appear at most once per module. A repeat is `E_DUPLICATE_HEADER`,
+and the first line is the one read. `@requires` is the exception: its floors compose, so repeating
+it adds a constraint rather than displacing one.
 
 A `def` or a `theme` may carry the same expression as a body line, spelled `requires` without the
 `@`. It is a floor on that part rather than on the file, inherited by every build that instantiates
@@ -392,10 +451,29 @@ Wall selectors are `front` (+z), `back`, `left`, and `right`. `offset` runs alon
 is measured from the floor (`y = 0`). Inside faces are prefixed: `inside.front`. Blocks, block
 entities, and entities all use one selector grammar.
 
-**`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall. The
-`front` and `back` walls anchor at low `x`, `front` from the +z viewpoint and `back` mirrored along
-x so a `sym=true` opening looks symmetric from either side. The `left` and `right` walls anchor at
-low `z` and mirror the same way.
+**Brackets on a member line.** A member line's `[selector]` holds attributes in the grammar of a
+`theme`'s selector rows and an `edit` line's selector ([Materials and Themes
+§7.1](/spec/materials-themes/#71-slots-as-dependency-injection)), so brackets may follow one another
+and read as one: `door[id=a][class=b]` is `door[id=a,class=b]`, and an actuator patch refuses that
+`class=` either way, as `E_INVALID_MEMBER` ([Redstone §14.2](/spec/redstone/#142-signal-binding)).
+Every `[` right after the keyword or after one of the selector's `]`, with a space before it or
+none, opens a bracket of the selector. A bracket of a selector holds attributes only, so
+`door[id=a] [1,2]` is `E_PARSE` at the `1`. The fix writes an attribute in place of the value, as
+`door[id=a]` for `door[1]`, or deletes the value, as `door[id=a]` for `door[id=a] [1,2]`.
+
+**`offset` origin.** `offset=0` sits at the wall's left end viewed from outside that wall, for a
+member at `inside.<side>` as for an opening. `back` and `right` therefore count down from the high
+end. In a `size=WxH` body, the column `offset=N` names is:
+
+| Wall | `offset=N` |
+|---|---|
+| `front` | `x = N` |
+| `back` | `x = W - 1 - N` |
+| `left` | `z = N` |
+| `right` | `z = H - 1 - N` |
+
+In a `size=7x7` struct, `chest at=inside.back offset=1` stands at `x = 5`, and `offset=5` at
+`x = 1`.
 
 **`anchor=` window anchors.** `offset=` and `y=` place one cell of a window, and `anchor=` names
 which, seen from outside the wall:
@@ -566,10 +644,10 @@ would be a name the author never wrote and cannot point at.
 
 ## 5.6 Keyword reference
 
-Each item and member keyword, and each `key=` a member's line accepts, in one line with the
-section that specifies it. That section is normative, and this list is its index:
-``cairn docs spec/syntax "`door`"`` prints one entry with the keys nested under it, and the
-language server shows the entry's own line on hover.
+Each item and member keyword, those of an `edit` line, and each `key=` a member's line accepts, in
+one line with the section that specifies it. That section is normative, and this list is its index:
+``cairn docs spec/syntax "`door`"`` prints one entry with the keys nested under it, and the language
+server shows the entry's own line on hover.
 
 **Items.**
 
@@ -584,6 +662,14 @@ language server shows the entry's own line on hover.
 - **`site`.** Places `def`s beside one another and lays walkways between them. See
   [Components, Editing, and Multi-building
   §9.3](/spec/components-editing-sites/#93-multi-building-with-site).
+
+**Top-level lines.**
+
+- **`edit`.** Changes the members its target selects, wherever they are written. See [Components,
+  Editing, and Multi-building §9.2](/spec/components-editing-sites/#92-editing-model).
+  - **`set`.** Opens the `key=value` pairs those members take, each a key a line of their keyword
+    takes or a `theme` selector of it matches on, apart from `id=`. See [Components, Editing, and
+    Multi-building §9.2](/spec/components-editing-sites/#92-editing-model).
 
 **Keys every member accepts.**
 
@@ -601,6 +687,8 @@ language server shows the entry's own line on hover.
 - **`walls`.** The footprint's outer ring in its material, from the row above the floor. See
   [Compilation Model §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation).
   - **`height=`.** How many rows the walls rise.
+  - **`to_roof=`.** With `true`, each column of the ring goes on above those rows to the roof over
+    it. See [Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
 - **`fill`.** A box of its material, or of water poured once the blocks it may hold are placed.
   See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
   - **`from=`.** One corner of the box, a coordinate triple.
@@ -648,7 +736,7 @@ language server shows the entry's own line on hover.
   - **`facing=`.** Which way the stairs face: `out` from the wall or `in` toward it.
   - **`shape=`.** The stairs' shape: `straight`, `inner_left`, `inner_right`, `outer_left` or
     `outer_right`.
-  - **`y=`.** The row the band is on.
+  - **`y=`.** The row the band is on, counted from the base plane: `0`, the base plane, without one.
   - **`waterlogged=`.** `true` or `false` written into the stairs' state, or `auto` to let a water
     `fill` decide. See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
 - **`beam`.** A run of pillar blocks laid along a wall's top row or over an opening. See

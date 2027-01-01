@@ -2,6 +2,7 @@ use cairn_lang_core::block_array::Face;
 use cairn_lang_core::logic_library::StageCount;
 
 use super::*;
+use crate::fixtures;
 use crate::geometry::{Rotation, Voxel};
 use crate::sim::{Order, Sim};
 
@@ -18,35 +19,8 @@ struct Bench {
 
 impl Bench {
     fn new(template: Template, rotation: Rotation, order: Order, origin: Voxel) -> Self {
-        let place = |rel: Rel| rotation.place(origin, rel);
-        let mut parts: Vec<(Voxel, Part)> = template
-            .parts
-            .iter()
-            .map(|(rel, part)| (place(*rel), part.turned(rotation)))
-            .collect();
-        let taken: std::collections::HashSet<Voxel> = parts.iter().map(|(v, _)| *v).collect();
-        let mut supports: Vec<(Voxel, Part)> = parts
-            .iter()
-            .filter(|(v, part)| {
-                v.y >= 2
-                    && !matches!(part, Part::Block | Part::Torch { .. })
-                    && !taken.contains(&v.down())
-            })
-            .map(|(v, _)| (v.down(), Part::Block))
-            .collect();
-        parts.append(&mut supports);
-        for x in origin.x - 12..=origin.x + 12 {
-            for z in origin.z - 12..=origin.z + 12 {
-                parts.push((Voxel::new(x, 0, z), Part::Block));
-            }
-        }
-        let seeds: Vec<(Voxel, bool)> = template
-            .seeds
-            .iter()
-            .map(|(rel, on)| (place(*rel), *on))
-            .collect();
-        let mut sim = Sim::new(parts, seeds, order);
-        assert!(sim.settle(64), "the tile comes to rest");
+        let laid = fixtures::bench(&template, rotation, origin);
+        let sim = laid.rest(order).expect("the tile comes to rest");
         let mut bench = Self {
             sim,
             template,
@@ -568,90 +542,40 @@ fn latch_sets_resets_and_lets_reset_win() {
     }
 }
 
-/// A `counter` feeding its output back turns on at the `n`-th rise and off at the `2n`-th, four
-/// ticks after the rise.
+/// A `counter` steps on every rise of an operand that holds each change for a stage or longer, its
+/// output changing three ticks after every `n`-th.
 #[test]
-fn counter_toggles_every_n_rises_four_ticks_after_each() {
+fn a_counter_steps_on_every_rise_of_an_operand_held_a_stage_each_way() {
     for stages in 1..=MAX_COUNTER_STAGES {
-        let cell = EditionCell::JavaRepeaterCounter {
-            stages: stage_count(stages),
-        };
-        assert_eq!(cell.port_delay_ticks(PortName::A), 4);
-        for (rotation, order) in variants() {
-            let mut bench = Bench::cell(cell, rotation, order);
-            let fed = bench
-                .at(bench.template.port(TilePort::Feedback).expect("fb").at)
-                .up();
-            let mut outs = Vec::new();
-            for rise in 1..=(4 * stages) {
-                bench.set(a(), true);
-                let mut trace = Vec::new();
-                for _ in 0..8 {
-                    bench.sim.step();
-                    let out = bench.out();
-                    bench.sim.set_input(fed, if out { 15 } else { 0 });
-                    trace.push(out);
-                }
-                let before = outs.last().copied().unwrap_or(false);
-                let (tick, value) = last_change(&trace, before);
-                let expected = (rise / stages) % 2 == 1;
-                assert_eq!(
-                    value, expected,
-                    "{stages} stages, rise {rise}, {rotation:?} {order:?}"
-                );
-                if value != before {
+        let count = stage_count(stages);
+        let stages = u64::from(stages);
+        for cell in [
+            EditionCell::JavaRepeaterCounter { stages: count },
+            EditionCell::BedrockRepeaterCounter { stages: count },
+        ] {
+            let ticks = cell.port_delay_ticks(PortName::A);
+            assert_eq!(ticks, 3);
+            for (on, off) in [(2, 2), (2, 3), (3, 2), (2, 8), (8, 2), (8, 8)] {
+                let period = on + off;
+                let rises = 4 * stages;
+                let expected: Vec<bool> = (1..=period * rises)
+                    .map(|tick| (tick + period - ticks) / period / stages % 2 == 1)
+                    .collect();
+                for (rotation, order) in variants() {
+                    let mut bench = Bench::cell(cell, rotation, order);
+                    let mut trace = Vec::new();
+                    for _ in 0..rises {
+                        bench.set(a(), true);
+                        trace.extend(bench.run(on));
+                        bench.set(a(), false);
+                        trace.extend(bench.run(off));
+                    }
                     assert_eq!(
-                        tick,
-                        cell.port_delay_ticks(PortName::A),
-                        "{stages} stages, rise {rise}"
+                        trace, expected,
+                        "{cell:?} {on} on, {off} off, {rotation:?} {order:?}"
                     );
                 }
-                outs.push(value);
-                bench.set(a(), false);
-                for _ in 0..8 {
-                    bench.sim.step();
-                    let out = bench.out();
-                    bench.sim.set_input(fed, if out { 15 } else { 0 });
-                }
-                assert_eq!(bench.out(), value, "holds while a is off");
             }
-        }
-    }
-}
-
-/// A `counter` whose operand is on for one stage at a time steps on each rise, its output
-/// changing four ticks after every `n`-th.
-#[test]
-fn a_counter_steps_on_a_rise_held_for_one_stage() {
-    const PERIOD: u64 = 8;
-    for stages in 1..=MAX_COUNTER_STAGES {
-        let cell = EditionCell::JavaRepeaterCounter {
-            stages: stage_count(stages),
-        };
-        let ticks = cell.port_delay_ticks(PortName::A);
-        let rises = 4 * u64::from(stages);
-        let expected: Vec<bool> = (1..=PERIOD * rises)
-            .map(|tick| {
-                let stepped = (0..rises)
-                    .filter(|rise| PERIOD * rise + ticks <= tick)
-                    .count();
-                stepped / usize::try_from(stages).expect("a stage count fits usize") % 2 == 1
-            })
-            .collect();
-        for (rotation, order) in variants() {
-            let mut bench = Bench::cell(cell, rotation, order);
-            let fed = bench
-                .at(bench.template.port(TilePort::Feedback).expect("fb").at)
-                .up();
-            let mut trace = Vec::new();
-            for tick in 0..PERIOD * rises {
-                bench.set(a(), tick % PERIOD < 2);
-                bench.sim.step();
-                let out = bench.out();
-                bench.sim.set_input(fed, if out { 15 } else { 0 });
-                trace.push(out);
-            }
-            assert_eq!(trace, expected, "{stages} stages, {rotation:?} {order:?}");
         }
     }
 }

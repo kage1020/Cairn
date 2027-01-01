@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{Value, ValueKind};
+use crate::ast::{Arg, Value, ValueKind};
 use crate::error::Span;
 use crate::intent::ValueWithSpan;
 
@@ -88,9 +88,12 @@ pub struct ThemeBinding {
 pub struct SelectorMatch {
     /// Member keyword on the LHS (`window`, `walls`, ...).
     pub keyword: String,
-    /// `[attr=value]` selector attributes in source order.
+    /// `[attr=value]` selector attributes in source order; a repeated key keeps its last value.
     pub attrs: IndexMap<String, ValueWithSpan>,
-    /// `key=value` bindings on the RHS of the arrow.
+    /// Every `[attr=value]` the row writes, in source order, a repeated key each time.
+    #[serde(skip)]
+    pub written_attrs: Vec<Arg>,
+    /// `key=value` bindings on the RHS of the arrow; a repeated key keeps its last value.
     pub bindings: IndexMap<String, ValueWithSpan>,
     /// Byte ranges of every member this selector matched.
     #[serde(skip)]

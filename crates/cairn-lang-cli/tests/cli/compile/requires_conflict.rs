@@ -1,4 +1,4 @@
-//! `cairn compile` against a floor above the last target that declares a block the build paints:
+//! `cairn compile` against a floor above the last target that writes a block the build paints:
 //! `E_REQUIRES_CONFLICT`, per `spec/versioning-editions` "A floor is weighed against the registry".
 
 use crate::common::{Fixture, Run, STONEBRICK_UNDER_THREE_FLOORS, assert_stream, compile_as};
@@ -34,12 +34,35 @@ fn a_floor_above_the_last_target_declaring_a_painted_id_is_refused_whatever_the_
         below.stderr,
         format!(
             "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
-             but no bedrock target it admits declares `minecraft:stonebrick`, which this build \
-             paints.\n  note: {path}:3:16: `minecraft:stonebrick` is last declared at bedrock \
-             1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n",
+             but no bedrock target it admits writes `minecraft:stonebrick`, which this build \
+             paints.\n  note: {path}:3:16: the last bedrock target that writes \
+             `minecraft:stonebrick` is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or \
+             below, or replace `minecraft:stonebrick` with a block a bedrock target at or above \
+             1.21.40 writes\n",
         ),
         "the conflict stops the build ahead of `E_VERSION_CAP`, whose fix it would contradict",
+    );
+    assert_eq!(fixture.artifacts(), Vec::<String>::new());
+}
+
+#[test]
+fn an_unshipped_target_is_refused_after_the_conflict() {
+    let source = format!("@requires bedrock version>=1.21.40\n{STONEBRICK}");
+    let (fixture, run) = compiled(&source, "bedrock", "9.9");
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    let path = fixture.source().display().to_string();
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
+             but no bedrock target it admits writes `minecraft:stonebrick`, which this build \
+             paints.\n  note: {path}:3:16: the last bedrock target that writes \
+             `minecraft:stonebrick` is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or \
+             below, or replace `minecraft:stonebrick` with a block a bedrock target at or above \
+             1.21.40 writes\n\
+             error: unsupported bedrock target `9.9`. supported targets: 1.21.0, 1.21.40, \
+             1.21.60, 1.26.60, latest\n",
+        ),
     );
     assert_eq!(fixture.artifacts(), Vec::<String>::new());
 }
@@ -55,11 +78,11 @@ fn a_floor_a_part_declares_names_the_part_and_its_own_line() {
         run.stderr,
         format!(
             "error[E_REQUIRES_CONFLICT]: {path}:2:3: `theme t` requires version>=1.21.40, but no \
-             bedrock target it admits declares `minecraft:stonebrick`, which this build paints.\n  \
-             `theme t` declares it, and every scope that binds the theme inherits it\n  note: \
-             {path}:3:16: `minecraft:stonebrick` is last declared at bedrock 1.21.0\n  fix: lower \
-             the `requires` floor to 1.21.0 or below, or replace `minecraft:stonebrick` with a \
-             block a bedrock target at or above 1.21.40 declares\n",
+             bedrock target it admits writes `minecraft:stonebrick`, which this build \
+             paints.\n  `theme t` declares it, and every scope that binds the theme inherits \
+             it\n  note: {path}:3:16: the last bedrock target that writes `minecraft:stonebrick` \
+             is 1.21.0\n  fix: lower the `requires` floor to 1.21.0 or below, or replace \
+             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 writes\n",
         ),
     );
 }
@@ -76,11 +99,12 @@ fn a_part_placed_twice_conflicts_once_and_names_its_block_once() {
         run.stderr,
         format!(
             "error[E_REQUIRES_CONFLICT]: {path}:5:3: `def cottage` requires bedrock \
-             version>=1.21.40, but no bedrock target it admits declares `minecraft:stonebrick`, \
+             version>=1.21.40, but no bedrock target it admits writes `minecraft:stonebrick`, \
              which this build paints.\n  `def cottage` declares it, and every `place use=cottage` \
-             inherits it\n  note: {path}:2:17: `minecraft:stonebrick` is last declared at bedrock \
-             1.21.0\n  fix: lower the `requires` floor to 1.21.0 or below, or replace \
-             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n",
+             inherits it\n  note: {path}:2:17: the last bedrock target that writes \
+             `minecraft:stonebrick` is 1.21.0\n  fix: lower the `requires` floor to 1.21.0 or \
+             below, or replace `minecraft:stonebrick` with a block a bedrock target at or above \
+             1.21.40 writes\n",
         ),
         "one finding for the part, naming the id both placements paint once",
     );
@@ -95,16 +119,17 @@ fn each_floor_above_the_range_is_one_finding_in_source_order() {
         run.stderr,
         format!(
             "error[E_REQUIRES_CONFLICT]: {path}:2:1: this file requires bedrock version>=1.21.40, \
-             but no bedrock target it admits declares `minecraft:stonebrick`, which this build \
-             paints.\n  note: {path}:5:16: `minecraft:stonebrick` is last declared at bedrock \
-             1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n\
-             error[E_REQUIRES_CONFLICT]: {path}:8:3: `def cottage` requires bedrock \
-             version>=1.21.40, but no bedrock target it admits declares `minecraft:stonebrick`, \
-             which this build paints.\n  `def cottage` declares it, and every `place use=cottage` \
-             inherits it\n  note: {path}:5:16: `minecraft:stonebrick` is last declared at bedrock \
-             1.21.0\n  fix: lower the `requires` floor to 1.21.0 or below, or replace \
-             `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n",
+             but no bedrock target it admits writes `minecraft:stonebrick`, which this build \
+             paints.\n  note: {path}:5:16: the last bedrock target that writes \
+             `minecraft:stonebrick` is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or \
+             below, or replace `minecraft:stonebrick` with a block a bedrock target at or above \
+             1.21.40 writes\nerror[E_REQUIRES_CONFLICT]: {path}:8:3: `def cottage` requires \
+             bedrock version>=1.21.40, but no bedrock target it admits writes \
+             `minecraft:stonebrick`, which this build paints.\n  `def cottage` declares it, and \
+             every `place use=cottage` inherits it\n  note: {path}:5:16: the last bedrock target \
+             that writes `minecraft:stonebrick` is 1.21.0\n  fix: lower the `requires` floor to \
+             1.21.0 or below, or replace `minecraft:stonebrick` with a block a bedrock target at \
+             or above 1.21.40 writes\n",
         ),
         "the floor at 1.21.0 is no finding",
     );
@@ -122,12 +147,12 @@ fn ids_last_declared_at_one_target_are_named_in_source_order() {
         run.stderr,
         format!(
             "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
-             but no bedrock target it admits declares `minecraft:monster_egg`, which this build \
-             paints.\n  note: {path}:4:16: `minecraft:monster_egg` is last declared at bedrock \
-             1.21.0\n  note: {path}:5:17: `minecraft:stonebrick` is last declared at bedrock \
-             1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-             `minecraft:monster_egg`, `minecraft:stonebrick` with blocks a bedrock target at or \
-             above 1.21.40 declares\n",
+             but no bedrock target it admits writes `minecraft:monster_egg`, which this build \
+             paints.\n  note: {path}:4:16: the last bedrock target that writes \
+             `minecraft:monster_egg` is 1.21.0\n  note: {path}:5:17: the last bedrock target that \
+             writes `minecraft:stonebrick` is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 \
+             or below, or replace `minecraft:monster_egg`, `minecraft:stonebrick` with blocks a \
+             bedrock target at or above 1.21.40 writes\n",
         ),
     );
 }
@@ -157,9 +182,9 @@ fn a_floor_no_carried_version_meets_is_left_to_e_version_cap() {
         run.stderr,
         format!(
             "error[E_VERSION_CAP]: {path}:1:1: this file requires version>=26.3 (target \
-             1.21.0).\n  no supported bedrock target satisfies it: 1.21.0, 1.21.40, 1.21.60, \
-             1.26.60, latest\n  fix: lower the `@requires` floor, or build against another \
-             edition\n",
+             1.21.0).\n  supported bedrock targets: 1.21.0, 1.21.40, 1.21.60, 1.26.60, latest; \
+             none meets every floor this build is held to\n  fix: lower the `@requires` floor, or \
+             build against java\n",
         ),
         "no bedrock target meets the floor, whatever the build paints",
     );

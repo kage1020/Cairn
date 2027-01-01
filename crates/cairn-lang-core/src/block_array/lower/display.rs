@@ -3,19 +3,23 @@
 
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
-use crate::intent::{Member, MemberRole};
+use crate::intent::Member;
 
 use crate::block_array::args::{diag_invalid_member, read_or_ignore, strings_or_ignore};
+use crate::block_array::material::TargetRegistry;
 use crate::block_array::{Billboard, EntityData, Item, StackCount};
 
 use super::canvas::{MemberCanvas, ScopePalette};
+use super::cell_box::Cell;
 use super::entity::{
-    AN_ID, Hold, diag_absent_entity, facing_left, id_value, place, place_one, report_unread,
-    scale_of, standing_point,
+    AN_ID, Hold, NotAnId, diag_absent_entity, facing_left, id_value, place, place_one,
+    report_unread, scale_of, standing_point,
 };
-use super::fixture::{Fixture, Refusal};
+use super::fixture::{Fixture, HOLOGRAM, Refusal, fixture_cell};
 use super::members::{MemberState, StructCtx, resolve_member_state};
-use super::sign::fill_sign;
+use super::sign::{SIGN, fill_sign};
+use super::softened::softened_hologram;
+use super::stand::{Stand, stand_of, triple_cell};
 
 /// How a text display's findings name it.
 const TEXT_DISPLAY: Fixture = Fixture {
@@ -39,10 +43,11 @@ const ITEM_DISPLAY: Fixture = Fixture {
 const NOT_BUILT: &str = "this entity is not built either way — see the finding on the same line";
 
 /// What a display the target's edition lacks may be written as instead.
-const DISPLAY_INSTEAD: &str = "the semantic layer is edition-neutral: write floating text as a \
-                               `hologram` whose slot a `theme NAME_java` binds to `text_display` \
-                               and a `theme NAME_bedrock` to `sign`, or place a block or an \
-                               `item_frame`, which both editions have";
+pub(super) const DISPLAY_INSTEAD: &str = "the semantic layer is edition-neutral: write floating \
+                                          text as a `hologram` whose slot a `theme NAME_java` \
+                                          binds to `text_display` and a `theme NAME_bedrock` to \
+                                          `sign`, or place a block or an `item_frame`, which \
+                                          both editions have";
 
 /// What a hologram the target's edition builds no display for binds instead.
 const HOLOGRAM_INSTEAD: &str = "bind the hologram's slot to `sign` in this edition's theme, as \
@@ -158,44 +163,42 @@ pub(super) fn fill_block_display(
         return;
     }
     let mut unread = Vec::new();
-    let block = match resolve_member_state(
-        member,
-        ctx.scope,
-        ctx.registry,
-        diagnostics,
-        ctx.theme_missing,
-    ) {
-        MemberState::Bound(state) => Some(state),
-        MemberState::Unbound | MemberState::Refused => None,
-    };
     let scale = scale_of(member, &mut unread);
-    let placed = place(
+    // The cell is asked before the slot, so a line at fault draws its own finding alone.
+    let built = match place(
         BLOCK_DISPLAY,
         Hold::Stands,
         member,
         y_offset,
         ctx,
         &mut unread,
-    );
-    let built = match (placed, block) {
-        (Ok(placed), Some(block)) => {
-            place_one(
-                member,
-                canvas,
-                placed,
-                ID,
-                standing_point(placed.cell),
-                EntityData::BlockDisplay {
-                    facing: placed.compass(),
-                    block,
-                    scale,
-                },
-                &mut unread,
-            );
-            Some(placed)
-        }
-        (Ok(_), None) => None,
-        (Err(refusal), _) => {
+    ) {
+        Ok(placed) => match resolve_member_state(
+            member,
+            ctx.scope,
+            ctx.registry,
+            diagnostics,
+            ctx.theme_missing,
+        ) {
+            MemberState::Bound(block) => {
+                place_one(
+                    member,
+                    canvas,
+                    placed,
+                    ID,
+                    standing_point(placed.cell),
+                    EntityData::BlockDisplay {
+                        facing: placed.compass(),
+                        block,
+                        scale,
+                    },
+                    &mut unread,
+                );
+                Some(placed)
+            }
+            MemberState::Unbound | MemberState::Refused => None,
+        },
+        Err(refusal) => {
             diagnostics.push(*refusal);
             None
         }
@@ -228,7 +231,7 @@ pub(super) fn fill_item_display(
     }
     let mut unread = Vec::new();
     let scale = scale_of(member, &mut unread);
-    let built = match shown_item(member).and_then(|item| {
+    let built = match shown_item(member, ctx.registry).and_then(|item| {
         let placed = place(
             ITEM_DISPLAY,
             Hold::Stands,
@@ -269,25 +272,34 @@ pub(super) fn fill_item_display(
 }
 
 /// The item an item display's `item=` names, one of it, or the refusal of a line that names none.
-fn shown_item(member: &Member) -> Result<Item, Refusal> {
-    let written = member.written("item");
-    match written.and_then(|raw| id_value(&raw.value.kind)) {
-        Some(id) => Ok(Item {
+fn shown_item(member: &Member, registry: Option<&dyn TargetRegistry>) -> Result<Item, Refusal> {
+    let write = "write `item=` with the item's id, such as `item=diamond_sword`".to_owned();
+    let refused = |primary, notes| Err(Box::new(diag_invalid_member(member, primary, notes)));
+    let Some(raw) = member.written("item") else {
+        return refused(
+            "item_display has no `item=`, so nothing says what it shows".into(),
+            vec![write],
+        );
+    };
+    match id_value(&raw.value.kind, registry) {
+        Ok(id) => Ok(Item {
             id,
             count: StackCount::ONE,
             enchantment: None,
         }),
-        None => Err(Box::new(diag_invalid_member(
-            member,
-            match written {
-                None => "item_display has no `item=`, so nothing says what it shows".into(),
-                Some(raw) => format!(
-                    "item_display `item=` must be {AN_ID}, not {}",
-                    raw.value.describe()
-                ),
+        Err(not_an_id) => refused(
+            format!(
+                "item_display `item=` must be {}, not {}",
+                not_an_id.expected(AN_ID),
+                raw.value.describe()
+            ),
+            match not_an_id {
+                NotAnId::Unreadable => vec![write],
+                // Only Java has the display, so no other edition's guard keeps the line.
+                NotAnId::Inadmissible(refused) => vec![refused.reason, write],
+                NotAnId::UpperCase(_) => not_an_id.notes(member, "item"),
             },
-            vec!["write `item=` with the item's id, such as `item=diamond_sword`".into()],
-        ))),
+        ),
     }
 }
 
@@ -304,7 +316,8 @@ pub(super) fn fill_hologram(
     if ctx.theme_missing {
         return;
     }
-    // INVARIANT(upstream-diagnosed): a slot that binds nothing is reported where it is resolved.
+    // INVARIANT(upstream-diagnosed): a slot that binds nothing is reported where it is resolved,
+    // but one only a sibling variant binds.
     let Some(binding) = ctx
         .scope
         .and_then(|scope| scope.members.get(&member.span.start))
@@ -312,11 +325,16 @@ pub(super) fn fill_hologram(
         return;
     };
     let Some(value) = binding.slot_value.as_ref() else {
+        if let Some(softened) = softened_hologram(member, ctx.scope) {
+            // The cell is asked first, so a line at fault draws its own finding in its place.
+            diagnostics
+                .push(hologram_cell(member, y_offset, ctx).map_or_else(|r| *r, |_| softened));
+        }
         return;
     };
-    let role = match &value.value.kind {
-        ValueKind::Ident(form) if form == "text_display" => MemberRole::TextDisplay,
-        ValueKind::Ident(form) if form == "sign" => MemberRole::Sign,
+    let as_text_display = match &value.value.kind {
+        ValueKind::Ident(form) if form == TEXT_DISPLAY.keyword => true,
+        ValueKind::Ident(form) if form == SIGN.keyword => false,
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports any other member form.
         ValueKind::Ident(_) => return,
         _ => {
@@ -337,20 +355,29 @@ pub(super) fn fill_hologram(
         }
     };
     let mut realized = member.clone();
-    realized.role = role;
     realized.mat_slot = None;
     for (key, form_value) in &binding.slot_arguments {
         realized.arguments.insert(key.clone(), form_value.clone());
     }
-    match realized.role {
-        MemberRole::TextDisplay => show_text(
+    if as_text_display {
+        show_text(
             &realized,
             y_offset,
             ctx,
             canvas,
             diagnostics,
             HOLOGRAM_INSTEAD,
-        ),
-        _ => fill_sign(&realized, y_offset, ctx, palette, canvas, diagnostics),
+        );
+    } else {
+        fill_sign(&realized, y_offset, ctx, palette, canvas, diagnostics);
+    }
+}
+
+/// The cell a hologram's `at=` names, where either member form it is built as stands, or the
+/// refusal of its line.
+fn hologram_cell(member: &Member, y_offset: u32, ctx: &StructCtx<'_>) -> Result<Cell, Refusal> {
+    match stand_of(HOLOGRAM, HOLOGRAM.noun, member)? {
+        Stand::Triple => triple_cell(HOLOGRAM, HOLOGRAM.noun, member, y_offset, ctx),
+        Stand::ByWall => fixture_cell(HOLOGRAM, member, y_offset, ctx).map(|(_, cell)| cell),
     }
 }

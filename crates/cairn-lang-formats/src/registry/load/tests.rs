@@ -136,7 +136,12 @@ fn a_pack_without_a_blocks_component_loads_and_refutes_no_id() {
         );
     });
     assert!(pack.blocks().is_empty());
-    assert!(pack.view(Some("1.20.4")).block_ids().is_none());
+    let view = pack.view(Some("1.20.4"));
+    assert!(view.block_ids().is_none());
+    assert_eq!(
+        view.written_id(&BlockState::bare("minecraft:stone")),
+        Some("minecraft:stone".to_owned())
+    );
 }
 
 #[test]
@@ -460,6 +465,231 @@ fn load_from_dir_err(label: &str, write: impl FnOnce(&Path)) -> RegistryError {
         Ok(_) => panic!("load {label} was expected to be refused"),
         Err(err) => err,
     }
+}
+
+/// The files of a pack that loads, with a row of each kind its catalogs hold.
+const EVERY_CATALOG: [(&str, &str); 5] = [
+    (
+        "pack.json",
+        r#"{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "extracted": { "blocks": "a server jar" },
+            "files": {
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "aliases": "aliases.json",
+                "absent": "absent.json"
+            }
+        }"#,
+    ),
+    (
+        "data_versions.json",
+        r#"{
+            "schema_version": 1,
+            "latest": "1.21.4",
+            "versions": [{ "mc_version": "1.21.4", "data_version": 4189, "targetable": true }]
+        }"#,
+    ),
+    (
+        "materials.json",
+        r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "entries": [{
+                "token": "a.b",
+                "block": "oak_planks",
+                "overrides": [{ "mc_version": "1.21.4", "block": "stone" }]
+            }]
+        }"#,
+    ),
+    (
+        "aliases.json",
+        r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "groups": [{ "spellings": ["chain", "iron_chain"] }]
+        }"#,
+    ),
+    (
+        "absent.json",
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "entries": [{ "ids": ["frame"], "reason": "Java hangs an entity" }],
+            "entities": [{ "ids": ["npc"], "reason": "Java has none" }]
+        }"#,
+    ),
+];
+
+/// What loading [`EVERY_CATALOG`] answers with `from` written as `to` in `file`.
+fn every_catalog_with(file: &str, from: &str, to: &str) -> Result<RegistryPack, RegistryError> {
+    let dir = pack_dir();
+    for (name, body) in EVERY_CATALOG {
+        let body = if name == file {
+            assert!(body.contains(from), "{name} holds {from}");
+            body.replacen(from, to, 1)
+        } else {
+            body.to_owned()
+        };
+        std::fs::write(dir.path().join(name), body).expect("write a pack file");
+    }
+    load_from_dir(dir.path())
+}
+
+#[test]
+fn a_key_no_schema_declares_is_refused_in_every_file_of_a_pack() {
+    every_catalog_with("pack.json", "", "").expect("the pack loads as written");
+    for (file, component, key, typo) in [
+        ("pack.json", None, "extracted", "extractd"),
+        ("pack.json", None, "aliases", "alias"),
+        (
+            "data_versions.json",
+            Some("data_versions"),
+            "latest",
+            "newest",
+        ),
+        (
+            "data_versions.json",
+            Some("data_versions"),
+            "targetable",
+            "targetabel",
+        ),
+        (
+            "materials.json",
+            Some("materials"),
+            "namespace",
+            "namespcae",
+        ),
+        ("materials.json", Some("materials"), "overrides", "overides"),
+        ("materials.json", Some("materials"), "mc_version", "version"),
+        ("aliases.json", Some("aliases"), "groups", "group"),
+        ("aliases.json", Some("aliases"), "spellings", "spelling"),
+        ("absent.json", Some("absent"), "entities", "entites"),
+        ("absent.json", Some("absent"), "reason", "why"),
+    ] {
+        let from = format!("\"{key}\":");
+        let to = format!("\"{typo}\":");
+        let err = every_catalog_with(file, &from, &to).expect_err("the key is refused");
+        let source = match (err, component) {
+            (RegistryError::Manifest { source }, None) => source,
+            (RegistryError::File { file, source }, Some(component)) if file == component => source,
+            (other, _) => panic!("{file} {typo}: {other}"),
+        };
+        let refusal = source.to_string();
+        assert!(
+            refusal.starts_with(&format!("unknown field `{typo}`, expected ")),
+            "{file}: {refusal}",
+        );
+    }
+}
+
+#[test]
+fn a_file_of_a_newer_schema_is_refused_for_its_schema_ahead_of_a_key_it_adds() {
+    for (file, component, read, newer, supported) in [
+        ("pack.json", "manifest", 1, 2, SUPPORTED_MANIFEST_SCHEMA),
+        (
+            "data_versions.json",
+            "data_versions",
+            1,
+            4,
+            SUPPORTED_DATA_VERSIONS_SCHEMA,
+        ),
+        (
+            "materials.json",
+            "materials",
+            1,
+            2,
+            SUPPORTED_MATERIALS_SCHEMA,
+        ),
+        ("aliases.json", "aliases", 1, 2, SUPPORTED_ALIASES_SCHEMA),
+        ("absent.json", "absent", 2, 3, SUPPORTED_ABSENT_SCHEMA),
+    ] {
+        let err = every_catalog_with(
+            file,
+            &format!("\"schema_version\": {read}"),
+            &format!("\"schema_version\": {newer}, \"added\": []"),
+        )
+        .expect_err("the schema is refused");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "unsupported registry pack {component} schema_version {newer}; this Cairn \
+                 supports up to {supported}"
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_component_file_outside_the_pack_is_refused_by_the_key_that_names_it() {
+    let elsewhere = pack_dir();
+    let outside = elsewhere.path().join("aliases.json");
+    std::fs::write(
+        &outside,
+        r#"{ "schema_version": 1, "namespace": "a", "groups": [] }"#,
+    )
+    .expect("write a file outside the pack");
+    let absolute = outside
+        .to_str()
+        .expect("a UTF-8 temp dir")
+        .replace('\\', "/");
+    for path in [
+        absolute.as_str(),
+        "../aliases.json",
+        "sub/../../aliases.json",
+    ] {
+        let err = every_catalog_with("pack.json", "\"aliases.json\"", &format!("{path:?}"))
+            .expect_err("the path is refused");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "registry pack manifest: `files.aliases` = `{path}` is outside the pack \
+                 directory; name a file inside it, such as `aliases.json`"
+            ),
+        );
+    }
+    every_catalog_with("pack.json", "\"aliases.json\"", "\"./aliases.json\"")
+        .expect("a path inside the pack loads");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_component_file_linked_from_outside_the_pack_is_refused() {
+    use std::os::unix::fs::symlink;
+
+    let (pack, elsewhere) = (pack_dir(), pack_dir());
+    let outside = elsewhere.path().join("aliases.json");
+    std::fs::write(&outside, good_aliases()).expect("write a file outside the pack");
+    symlink(&outside, pack.path().join("linked.json")).expect("link the file");
+    symlink(elsewhere.path(), pack.path().join("sub")).expect("link its folder");
+    std::fs::write(pack.path().join("own.json"), good_aliases())
+        .expect("write a file inside the pack");
+    symlink("own.json", pack.path().join("own-link.json")).expect("link inside the pack");
+    write_pack_with_aliases(
+        pack.path(),
+        good_data_versions(),
+        good_blocks(),
+        good_aliases(),
+    );
+    let load = |path: &str| {
+        let manifest = manifest_with_aliases().replace("\"aliases.json\"", &format!("{path:?}"));
+        std::fs::write(pack.path().join("pack.json"), manifest).expect("write the manifest");
+        load_from_dir(pack.path())
+    };
+
+    for path in ["linked.json", "sub/aliases.json"] {
+        assert_eq!(
+            load(path).expect_err("the link is refused").to_string(),
+            format!(
+                "registry pack manifest: `files.aliases` = `{path}` is a link out of the pack \
+                 directory; put the file itself inside it"
+            ),
+        );
+    }
+    load("own-link.json").expect("a link inside the pack loads");
 }
 
 #[test]
@@ -968,17 +1198,146 @@ fn empty_version_table_is_error() {
 }
 
 #[test]
-fn latest_not_in_table_is_error() {
+fn a_version_label_outside_printable_ascii_is_refused_naming_its_row() {
+    for (escape, row, found) in [
+        (r"\u202e", r"1.21.4\u{202e}", "U+202E"),
+        (r"\t", r"1.21.4\t", "U+0009"),
+        (r"\u0000", r"1.21.4\0", "U+0000"),
+        (r"\u001b", r"1.21.4\u{1b}", "U+001B"),
+        (r"\u007f", r"1.21.4\u{7f}", "U+007F"),
+        (r"\u00a0", r"1.21.4\u{a0}", "U+00A0"),
+        ("\u{ff11}", "1.21.4\u{ff11}", "`\u{ff11}` (U+FF11)"),
+    ] {
+        let table = format!(
+            r#"{{
+                "schema_version": 1,
+                "latest": "1.20.4",
+                "versions": [
+                    {{ "mc_version": "1.20.4", "data_version": 3700 }},
+                    {{ "mc_version": "1.21.4{escape}", "data_version": 4189 }}
+                ]
+            }}"#
+        );
+        let err = load_from_dir_err("label", |dir| write_pack(dir, good_manifest(), &table));
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "registry pack `data_versions` row `{row}` holds {found}, which is not printable \
+                 ASCII; spell it as a version, as in `1.21.4`, which a lock can record"
+            ),
+            "{escape}",
+        );
+    }
+}
+
+/// Loading a Java pack whose table is `label`, at `data_version`, after 1.20.4.
+fn with_row(label: &str, data_version: i32) -> Result<RegistryPack, RegistryError> {
     let dir = pack_dir();
-    let tmp = dir.path();
-    let dangling = r#"{
-        "schema_version": 1,
-        "latest": "9.9.9",
-        "versions": [ { "mc_version": "1.21.4", "data_version": 4189 } ]
+    let table = format!(
+        r#"{{
+            "schema_version": 1,
+            "latest": "1.20.4",
+            "versions": [
+                {{ "mc_version": "1.20.4", "data_version": 1 }},
+                {{ "mc_version": "{label}", "data_version": {data_version} }}
+            ]
+        }}"#
+    );
+    write_pack(dir.path(), good_manifest(), &table);
+    load_from_dir(dir.path())
+}
+
+#[test]
+fn a_version_label_a_floor_cannot_name_is_refused_naming_its_row() {
+    let shape = "A version is dot-separated components of letters and digits, each beginning with \
+                 a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`";
+    for (label, found) in [
+        (
+            "latest",
+            format!("has the component `latest`, which does not begin with a digit. {shape}"),
+        ),
+        (
+            "27,1",
+            format!(
+                "has the component `27,1`, which holds `,`, not an ASCII letter or digit. {shape}"
+            ),
+        ),
+        (
+            "1.22 ",
+            format!(
+                "has the component `22 `, which holds ` `, not an ASCII letter or digit. {shape}"
+            ),
+        ),
+        (
+            "1..22",
+            "has an empty component; a version is dot-separated components that each begin with \
+             a digit, as in `1.21.4`"
+                .to_owned(),
+        ),
+        (
+            "1.22-",
+            "ends in `-` with no pre-release tag after it, as in `1.21.4-rc1`".to_owned(),
+        ),
+    ] {
+        let err = with_row(label, 4000).expect_err("the label is refused");
+        assert_eq!(
+            err.to_string(),
+            format!("registry pack `data_versions` row `{label}`: version `{label}` {found}"),
+        );
+    }
+    for label in ["26.3", "1.21.5-pre1", "26.3-rc-1", "24w14a"] {
+        let pack = with_row(label, 4000).expect("a version label loads");
+        assert_eq!(pack.targetable_versions(), ["1.20.4", label]);
+    }
+}
+
+#[test]
+fn a_version_number_below_one_is_refused_naming_its_row() {
+    for value in [0, -1] {
+        assert_eq!(
+            with_row("1.21.4", value)
+                .expect_err("the number is refused")
+                .to_string(),
+            format!(
+                "registry pack `data_versions` row `1.21.4` has data_version {value}; every \
+                 release's is above 0"
+            ),
+        );
+    }
+    let table = r#"{
+        "schema_version": 3,
+        "latest": "1.21.60",
+        "versions": [
+            { "mc_version": "1.21.60", "data_version": 18168832, "block_version": -1 }
+        ]
     }"#;
-    write_pack(tmp, good_manifest(), dangling);
-    let err = load_from_dir(tmp).expect_err("dangling latest");
-    assert!(matches!(err, RegistryError::LatestNotInTable { ref latest } if latest == "9.9.9"));
+    let bedrock = good_manifest().replace("\"java\"", "\"bedrock\"");
+    assert_eq!(
+        bedrock_dir(|dir| write_pack(dir, &bedrock, table))
+            .expect_err("the number is refused")
+            .to_string(),
+        "registry pack `data_versions` row `1.21.60` has block_version -1; every release's is \
+         above 0",
+    );
+}
+
+#[test]
+fn latest_not_in_table_is_error() {
+    for (latest, shown) in [("9.9.9", "9.9.9"), (r"1.21.4\u202e", r"1.21.4\u{202e}")] {
+        let table = format!(
+            r#"{{
+                "schema_version": 1,
+                "latest": "{latest}",
+                "versions": [ {{ "mc_version": "1.21.4", "data_version": 4189 }} ]
+            }}"#
+        );
+        let err = load_from_dir_err("latest", |dir| write_pack(dir, good_manifest(), &table));
+        assert_eq!(
+            err.to_string(),
+            format!("registry pack `data_versions.latest` = `{shown}` is not a targetable version"),
+            "{latest}",
+        );
+    }
 }
 
 #[test]
@@ -1038,6 +1397,7 @@ fn bedrock_pack(data_versions: &'static str) -> Result<RegistryPack, RegistryErr
         paintings: "",
         states: None,
         sensitivity: None,
+        defaults: None,
     };
     load_pack(&files, Edition::Bedrock)
 }
@@ -1149,23 +1509,28 @@ fn block_tables_resolved_newest_first_are_refused() {
     );
 }
 
+/// A Bedrock manifest naming the data versions, materials and blocks, then `files`.
+fn bedrock_manifest(files: &str) -> String {
+    format!(
+        r#"{{
+        "schema_version": 1,
+        "edition": "bedrock",
+        "name": "test",
+        "description": "test",
+        "files": {{
+            "data_versions": "data_versions.json",
+            "materials": "materials.json",
+            "blocks": "blocks.json"{files}
+        }}
+    }}"#
+    )
+}
+
 /// A pack whose `blocks` declares an `oak_log` with a pillar axis at both versions.
 fn write_pack_with_states(tmp: &Path, files: &str, states_json: &str, sensitivity_json: &str) {
     write_full_pack(
         tmp,
-        &format!(
-            r#"{{
-            "schema_version": 1,
-            "edition": "bedrock",
-            "name": "test",
-            "description": "test",
-            "files": {{
-                "data_versions": "data_versions.json",
-                "materials": "materials.json",
-                "blocks": "blocks.json"{files}
-            }}
-        }}"#
-        ),
+        &bedrock_manifest(files),
         r#"{
         "schema_version": 3,
         "latest": "1.21.60",
@@ -1390,6 +1755,78 @@ fn an_untargetable_version_is_never_offered_for_an_id_it_declares() {
 }
 
 #[test]
+fn a_bedrock_version_whose_map_refuses_an_id_its_palette_lists_does_not_write_it() {
+    let pack = bedrock_dir(|dir| {
+        write_full_pack(
+            dir,
+            &bedrock_manifest(BOTH_STATE_FILES),
+            r#"{
+            "schema_version": 3,
+            "latest": "1.21.60",
+            "versions": [
+                { "mc_version": "1.21.40", "data_version": 18163712, "block_version": 18163712 },
+                { "mc_version": "1.21.50", "data_version": 18166272, "block_version": 18166272 },
+                { "mc_version": "1.21.60", "data_version": 18168832, "block_version": 18168832 }
+            ]
+        }"#,
+            &one_material(r#"{ "token": "a.b", "block": "oak_planks" }"#),
+            r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.21.40", "blocks": { "oak_planks": {}, "x_block": {} } },
+            "diffs": [
+                {
+                    "mc_version": "1.21.50", "inherits": "1.21.40",
+                    "added": { "w_block": {}, "y_block": {}, "z_block": {} }
+                },
+                {
+                    "mc_version": "1.21.60", "inherits": "1.21.50",
+                    "removed": ["w_block", "x_block"]
+                }
+            ]
+        }"#,
+        );
+        let states = r#"{
+            "schema_version": 1,
+            "namespace": "minecraft",
+            "refused": { "1.21.50": ["w_block", "x_block", "y_block"] },
+            "families": [
+                {
+                    "mc_versions": ["1.21.40"], "ids": ["x_block"],
+                    "java": {}, "defaults": {}, "states": {}
+                },
+                {
+                    "mc_versions": ["1.21.60"], "ids": ["y_block"],
+                    "java": {}, "defaults": {}, "states": {}
+                }
+            ]
+        }"#;
+        std::fs::write(dir.join("states.json"), states).expect("write states");
+        std::fs::write(dir.join("sensitivity.json"), NO_SENSITIVITY).expect("write sensitivity");
+    })
+    .expect("pack");
+    let oldest = pack.view(Some("1.21.40"));
+    let newest = pack.view(Some("1.21.60"));
+    let bedrock = |before: &[&str], after: &[&str]| {
+        let owned = |versions: &[&str]| versions.iter().map(|v| (*v).to_owned()).collect();
+        DeclaredElsewhere::among(Edition::Bedrock, owned(before), owned(after))
+    };
+    assert_eq!(
+        newest.declared_elsewhere("minecraft:x_block"),
+        bedrock(&["1.21.40"], &[]),
+    );
+    assert_eq!(
+        oldest.declared_elsewhere("minecraft:y_block"),
+        bedrock(&[], &["1.21.60"]),
+    );
+    assert_eq!(
+        oldest.declared_elsewhere("minecraft:z_block"),
+        bedrock(&[], &["1.21.50", "1.21.60"]),
+    );
+    assert_eq!(oldest.declared_elsewhere("minecraft:w_block"), None);
+}
+
+#[test]
 fn a_pair_only_an_untargetable_version_takes_names_no_version() {
     let pack = load_from_dir_or_die("untargetable-pair", |dir| {
         write_full_pack(
@@ -1539,6 +1976,7 @@ fn a_state_map_the_binary_does_not_embed_is_refused() {
         paintings: "",
         states: None,
         sensitivity: Some(NO_SENSITIVITY),
+        defaults: None,
     };
     let err = load_pack(&files, Edition::Bedrock).expect_err("states not embedded");
     assert!(
@@ -1613,6 +2051,88 @@ fn a_block_table_without_states_leaves_a_declared_blocks_state_unrecorded() {
     assert_eq!(
         pinned.state_domain(&undeclared),
         StateDomain::AnsweredElsewhere
+    );
+}
+
+/// A Bedrock pack whose state map writes `stone_bricks` as `stonebrick[stone_brick_type=default]`
+/// and each of `mossy` as `stonebrick[stone_brick_type=mossy]`.
+fn stonebrick_pack(mossy: &[&str]) -> RegistryPack {
+    let family = |java: &str, kind: &str| {
+        format!(
+            r#"{{
+            "mc_versions": ["1.21.50", "1.21.60"], "ids": ["stonebrick={java}"],
+            "java": {{}}, "defaults": {{}},
+            "states": {{ "stone_brick_type": {{ "value": "{kind}" }} }}
+        }}"#
+        )
+    };
+    let families: Vec<String> = std::iter::once(family("stone_bricks", "default"))
+        .chain(mossy.iter().map(|java| family(java, "mossy")))
+        .collect();
+    bedrock_dir(|dir| {
+        write_full_pack(
+            dir,
+            &bedrock_manifest(BOTH_STATE_FILES),
+            r#"{
+            "schema_version": 3,
+            "latest": "1.21.60",
+            "versions": [
+                { "mc_version": "1.21.50", "data_version": 18166272, "block_version": 18166272 },
+                { "mc_version": "1.21.60", "data_version": 18168832, "block_version": 18168832 }
+            ]
+        }"#,
+            &one_material(r#"{ "token": "a.b", "block": "stone_bricks" }"#),
+            r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.21.50", "blocks": {
+                "stonebrick": { "stone_brick_type": ["default", "mossy"] }
+            } },
+            "diffs": [{ "mc_version": "1.21.60", "inherits": "1.21.50" }]
+        }"#,
+        );
+        let states = format!(
+            r#"{{ "schema_version": 1, "namespace": "minecraft", "families": [{}] }}"#,
+            families.join(",")
+        );
+        std::fs::write(dir.join("states.json"), states).expect("write states");
+        std::fs::write(dir.join("sensitivity.json"), NO_SENSITIVITY).expect("write sensitivity");
+    })
+    .expect("pack")
+}
+
+#[test]
+fn a_native_state_picks_only_the_blocks_whose_canonical_token_the_version_writes() {
+    let mossy = BlockState {
+        id: "minecraft:stonebrick".to_owned(),
+        properties: [("stone_brick_type".to_owned(), "mossy".to_owned())]
+            .into_iter()
+            .collect(),
+    };
+    let native_at = |pack: &RegistryPack, version: Option<&str>| {
+        let StateDomain::Checked(faults) = pack.view(Some("1.21.60")).state_domain(&mossy) else {
+            panic!("`stonebrick` is checked at 1.21.60");
+        };
+        pack.view(version).native_state(&mossy, &faults)
+    };
+    let native = |pack: &RegistryPack| native_at(pack, Some("1.21.60"));
+    let answer = |pair: NativePair, blocks: &[&str]| NativeState {
+        pairs: vec![("stone_brick_type".to_owned(), pair)],
+        blocks: blocks.iter().map(|block| (*block).to_owned()).collect(),
+    };
+    assert_eq!(
+        native(&stonebrick_pack(&["mossy_stone_bricks"])),
+        Some(answer(NativePair::Picks, &["minecraft:mossy_stone_bricks"])),
+    );
+    assert_eq!(
+        native(&stonebrick_pack(&["mossy_stone_bricks", "moss_bricks"])),
+        Some(answer(NativePair::Unpicked, &[])),
+        "two Java blocks written as one form are each written as the other",
+    );
+    assert_eq!(
+        native_at(&stonebrick_pack(&["mossy_stone_bricks"]), None),
+        None,
+        "with no version pinned no block table gives `stonebrick` a state",
     );
 }
 
@@ -1970,6 +2490,480 @@ fn a_java_pack_without_block_tables_says_only_what_a_conductors_row_says() {
                 .conducts(&BlockState::bare("minecraft:glass")),
         ],
         [Some(true), None, None],
+    );
+}
+
+/// A Java pack at `good_data_versions` whose `oak_slab` takes `type` and `waterlogged`, whose
+/// `stone` takes no property, and whose `lever` is declared from 1.21.4, with `defaults` as its
+/// default states.
+fn defaults_pack(defaults: &str) -> Result<RegistryPack, RegistryError> {
+    defaults_pack_with(good_data_versions(), defaults, &[])
+}
+
+/// The block tables of [`defaults_pack`].
+const SLAB_BLOCKS: &str = r#"{
+    "schema_version": 2,
+    "namespace": "minecraft",
+    "base": { "mc_version": "1.20.4", "blocks": {
+        "oak_slab": { "type": ["top", "bottom", "double"], "waterlogged": ["true", "false"] },
+        "stone": {}
+    } },
+    "diffs": [{
+        "mc_version": "1.21.4", "inherits": "1.20.4",
+        "added": { "lever": { "powered": ["true", "false"] } }
+    }]
+}"#;
+
+/// [`defaults_pack`] at `data_versions`, with each of `tables` a further component's name and
+/// text.
+fn defaults_pack_with(
+    data_versions: &str,
+    defaults: &str,
+    tables: &[(&str, &str)],
+) -> Result<RegistryPack, RegistryError> {
+    defaults_pack_of(data_versions, SLAB_BLOCKS, defaults, tables)
+}
+
+/// [`defaults_pack_with`] on `blocks` as the block tables.
+fn defaults_pack_of(
+    data_versions: &str,
+    blocks: &str,
+    defaults: &str,
+    tables: &[(&str, &str)],
+) -> Result<RegistryPack, RegistryError> {
+    let dir = pack_dir();
+    let names: String = tables
+        .iter()
+        .flat_map(|(name, _)| [", \"", name, "\": \"", name, ".json\""])
+        .collect();
+    write_full_pack(
+        dir.path(),
+        &format!(
+            r#"{{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "files": {{
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "blocks": "blocks.json",
+                "defaults": "defaults.json"{names}
+            }}
+        }}"#
+        ),
+        data_versions,
+        &one_material(r#"{ "token": "a.b", "block": "oak_slab" }"#),
+        blocks,
+    );
+    std::fs::write(dir.path().join("defaults.json"), defaults).expect("write defaults");
+    for (name, text) in tables {
+        std::fs::write(dir.path().join(format!("{name}.json")), text).expect("write a table");
+    }
+    load_from_dir(dir.path())
+}
+
+/// The slab row of a `defaults.json` at both versions, then `rows`.
+fn slab_defaults(rows: &str) -> String {
+    connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}{rows}"#
+    ))
+}
+
+/// The lever row of a `defaults.json` at 1.21.4.
+const LEVER_DEFAULT: &str =
+    r#", { "mc_versions": ["1.21.4"], "ids": ["lever"], "defaults": { "powered": "false" } }"#;
+
+#[test]
+fn a_pinned_view_reads_a_block_s_default_state_from_its_version_s_table() {
+    let pack = defaults_pack(&slab_defaults(LEVER_DEFAULT)).expect("loads");
+    let state = |pairs: &[(&str, &str)]| -> IndexMap<String, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+    let view = pack.view(Some("1.21.4"));
+    assert_eq!(
+        [
+            view.default_state("minecraft:oak_slab"),
+            view.default_state("minecraft:lever"),
+            view.default_state("minecraft:stone"),
+            pack.view(Some("1.20.4")).default_state("minecraft:lever"),
+            pack.view(None).default_state("minecraft:oak_slab"),
+        ],
+        [
+            Some(&state(&[("type", "bottom"), ("waterlogged", "false")])),
+            Some(&state(&[("powered", "false")])),
+            None,
+            None,
+            None,
+        ],
+    );
+}
+
+#[test]
+fn a_block_is_built_waterlogged_by_default_where_its_version_s_default_state_says_so() {
+    let pack = defaults_pack(&connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "true" }} }},
+           {{ "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}{LEVER_DEFAULT}"#
+    )))
+    .expect("loads");
+    let mut written_wet = slab(None);
+    written_wet
+        .properties
+        .insert("waterlogged".to_owned(), "true".to_owned());
+    let wet = |version, state: &BlockState| pack.view(version).waterlogged_by_default(state);
+    assert_eq!(
+        [
+            wet(Some("1.20.4"), &slab(None)),
+            wet(Some("1.21.4"), &slab(None)),
+            wet(None, &slab(None)),
+            wet(Some("1.20.4"), &written_wet),
+            wet(None, &BlockState::bare("minecraft:lever")),
+            wet(Some("1.21.4"), &BlockState::bare("minecraft:stone")),
+        ],
+        [
+            Some(true),
+            Some(false),
+            None,
+            Some(false),
+            Some(false),
+            None
+        ],
+    );
+}
+
+#[test]
+fn a_moved_default_is_the_oldest_target_s_and_never_waterlogged() {
+    let moved = |oldest: &str, newest: &str| {
+        let pack = defaults_pack(&connections(&format!(
+            r#"{{ "mc_versions": ["1.20.4"], "ids": ["oak_slab"],
+                  "defaults": {{ "type": "{oldest}", "waterlogged": "true" }} }},
+               {{ "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                  "defaults": {{ "type": "{newest}", "waterlogged": "false" }} }}{LEVER_DEFAULT}"#
+        )))
+        .expect("loads");
+        [Some("1.20.4"), Some("1.21.4"), None]
+            .map(|version| pack.view(version).moved_defaults(&slab(None)))
+    };
+    let top = vec![("type".to_owned(), "top".to_owned())];
+    assert_eq!(moved("top", "bottom"), [top.clone(), top.clone(), top]);
+    assert_eq!(moved("top", "top"), [vec![], vec![], vec![]]);
+}
+
+#[test]
+fn a_moved_default_a_later_target_does_not_take_is_not_written() {
+    let pack = defaults_pack_of(
+        good_data_versions(),
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.20.4", "blocks": {
+                "oak_slab": { "type": ["top", "double"], "lit": ["true", "false"] }
+            } },
+            "diffs": [{
+                "mc_version": "1.21.4", "inherits": "1.20.4",
+                "changed": { "oak_slab": { "type": ["bottom", "double"], "lit": ["true", "false"] } }
+            }]
+        }"#,
+        &connections(
+            r#"{ "mc_versions": ["1.20.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "top", "lit": "true" } },
+               { "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "bottom", "lit": "false" } }"#,
+        ),
+        &[],
+    )
+    .expect("loads");
+    assert_eq!(
+        pack.view(None).moved_defaults(&slab(None)),
+        [("lit".to_owned(), "true".to_owned())],
+    );
+}
+
+#[test]
+fn a_moved_default_of_a_property_an_older_target_s_block_lacks_is_not_written() {
+    let pack = defaults_pack_of(
+        r#"{
+            "schema_version": 1,
+            "latest": "1.21.4",
+            "versions": [
+                { "mc_version": "1.20.4", "data_version": 3700 },
+                { "mc_version": "1.21", "data_version": 3953 },
+                { "mc_version": "1.21.4", "data_version": 4189 }
+            ]
+        }"#,
+        r#"{
+            "schema_version": 2,
+            "namespace": "minecraft",
+            "base": { "mc_version": "1.20.4", "blocks": {
+                "oak_slab": {},
+                "lever": { "powered": ["true", "false"] }
+            } },
+            "diffs": [
+                { "mc_version": "1.21", "inherits": "1.20.4",
+                  "changed": { "oak_slab": { "type": ["top", "bottom"] } } },
+                { "mc_version": "1.21.4", "inherits": "1.21" }
+            ]
+        }"#,
+        &connections(
+            r#"{ "mc_versions": ["1.20.4", "1.21", "1.21.4"], "ids": ["lever"],
+                 "defaults": { "powered": "false" } },
+               { "mc_versions": ["1.21"], "ids": ["oak_slab"], "defaults": { "type": "top" } },
+               { "mc_versions": ["1.21.4"], "ids": ["oak_slab"],
+                 "defaults": { "type": "bottom" } }"#,
+        ),
+        &[],
+    )
+    .expect("loads");
+    for version in [Some("1.20.4"), Some("1.21"), Some("1.21.4"), None] {
+        assert_eq!(
+            pack.view(version).moved_defaults(&slab(None)),
+            [],
+            "{version:?}",
+        );
+    }
+}
+
+#[test]
+fn a_defaults_table_for_each_targetable_version_and_no_other_is_required() {
+    let err = defaults_pack(&connections(
+        r#"{ "mc_versions": ["1.20.4", "9.9"], "ids": ["oak_slab"],
+             "defaults": { "type": "bottom", "waterlogged": "false" } }"#,
+    ))
+    .expect_err("one table missing and one extra");
+    assert_eq!(
+        err.to_string(),
+        "registry pack `defaults` and `data_versions` disagree: no table for [1.21.4], and a table \
+         for unsupported [9.9]",
+    );
+}
+
+#[test]
+fn a_defaults_table_missing_a_version_or_describing_an_unsupported_one_alone_is_refused() {
+    let refusals: Vec<String> = [r#"["1.20.4"]"#, r#"["1.20.4", "1.21.4", "9.9"]"#]
+        .into_iter()
+        .map(|versions| {
+            defaults_pack(&connections(&format!(
+                r#"{{ "mc_versions": {versions}, "ids": ["oak_slab"],
+                      "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}"#
+            )))
+            .expect_err("the tables and `data_versions` disagree")
+            .to_string()
+        })
+        .collect();
+    assert_eq!(
+        refusals,
+        [
+            "registry pack `defaults` and `data_versions` disagree: no table for [1.21.4], and a \
+             table for unsupported []",
+            "registry pack `defaults` and `data_versions` disagree: no table for [], and a table \
+             for unsupported [9.9]",
+        ],
+    );
+}
+
+#[test]
+fn a_defaults_table_for_a_version_without_a_block_table_is_refused() {
+    let data_versions = r#"{
+        "schema_version": 2,
+        "latest": "1.21.4",
+        "versions": [
+            { "mc_version": "1.20.4", "data_version": 3700 },
+            { "mc_version": "1.21.1", "data_version": 3955, "targetable": false },
+            { "mc_version": "1.21.4", "data_version": 4189 }
+        ]
+    }"#;
+    let defaults = connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4", "1.21.1", "1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom", "waterlogged": "false" }} }}{LEVER_DEFAULT}"#
+    ));
+    let err = defaults_pack_with(data_versions, &defaults, &[])
+        .expect_err("`blocks` has no table at 1.21.1");
+    assert_eq!(
+        err.to_string(),
+        "registry pack `defaults` gives `minecraft:oak_slab` a default state, but `blocks` does \
+         not declare it at `1.21.1`",
+    );
+}
+
+#[test]
+fn a_java_pack_without_block_tables_loads_its_default_states_unchecked() {
+    let dir = pack_dir();
+    write_pack_with_materials(
+        dir.path(),
+        r#"{
+            "schema_version": 1,
+            "edition": "java",
+            "name": "test",
+            "description": "test",
+            "files": {
+                "data_versions": "data_versions.json",
+                "materials": "materials.json",
+                "defaults": "defaults.json"
+            }
+        }"#,
+        good_data_versions(),
+        &one_material(r#"{ "token": "a.b", "block": "stone" }"#),
+    );
+    std::fs::write(
+        dir.path().join("defaults.json"),
+        connections(
+            r#"{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["stone"],
+                 "defaults": { "axis": "y" } }"#,
+        ),
+    )
+    .expect("write defaults");
+    let pack = load_from_dir(dir.path()).expect("loads");
+    let axis: IndexMap<String, String> = [("axis".to_owned(), "y".to_owned())].into();
+    assert_eq!(
+        [
+            pack.view(Some("1.21.4")).default_state("minecraft:stone"),
+            pack.view(Some("1.21.4")).default_state("minecraft:glass"),
+        ],
+        [Some(&axis), None],
+    );
+}
+
+#[test]
+fn a_connection_or_conductor_row_default_unlike_the_block_s_default_state_is_refused() {
+    let defaults = slab_defaults(LEVER_DEFAULT);
+    let load = |component: &str, default: &str| {
+        let rule = if component == "connections" {
+            r#""sturdy": { "reads": ["type"],
+                           "map": { "bottom": ["down"], "top": ["up"], "double": [] } }"#
+        } else {
+            r#""conducts": { "reads": ["type"],
+                             "map": { "bottom": false, "double": true, "top": false } }"#
+        };
+        let table = connections(&format!(
+            r#"{{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["oak_slab"],
+                  "defaults": {{ "type": "{default}" }}, {rule} }}"#
+        ));
+        defaults_pack_with(good_data_versions(), &defaults, &[(component, &table)])
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    };
+    assert_eq!(
+        [
+            load("connections", "bottom"),
+            load("conductors", "bottom"),
+            load("connections", "top"),
+            load("conductors", "double"),
+        ],
+        [
+            Ok(()),
+            Ok(()),
+            Err(
+                "registry pack `connections` gives `minecraft:oak_slab` the default `type=top` at \
+                 `1.20.4`, but `defaults` gives it `type=bottom`"
+                    .to_owned()
+            ),
+            Err(
+                "registry pack `conductors` gives `minecraft:oak_slab` the default `type=double` \
+                 at `1.20.4`, but `defaults` gives it `type=bottom`"
+                    .to_owned()
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_default_state_naming_a_block_property_or_value_its_version_lacks_is_refused() {
+    let refusals: Vec<String> = [
+        r#", { "mc_versions": ["1.20.4", "1.21.4"], "ids": ["lever"], "defaults": { "powered": "false" } }"#,
+        r#", { "mc_versions": ["1.20.4", "1.21.4"], "ids": ["stone"], "defaults": { "axis": "y" } }"#,
+        r#", { "mc_versions": ["1.21.4"], "ids": ["lever"], "defaults": { "powered": "maybe" } }"#,
+        r#", { "mc_versions": ["1.21.4"], "ids": ["lever"], "defaults": { "powered": "false", "face": "wall" } }"#,
+    ]
+    .into_iter()
+    .map(|rows| {
+        defaults_pack(&slab_defaults(rows))
+            .expect_err("a default the block table does not give")
+            .to_string()
+    })
+    .collect();
+    assert_eq!(
+        refusals,
+        [
+            "registry pack `defaults` gives `minecraft:lever` a default state, but `blocks` does \
+             not declare it at `1.20.4`",
+            "registry pack `defaults` gives `minecraft:stone` the default `axis=y`, which `blocks` \
+             does not give it at `1.20.4`",
+            "registry pack `defaults` gives `minecraft:lever` the default `powered=maybe`, which \
+             `blocks` does not give it at `1.21.4`",
+            "registry pack `defaults` gives `minecraft:lever` the default `face=wall`, which \
+             `blocks` does not give it at `1.21.4`",
+        ],
+    );
+}
+
+#[test]
+fn a_default_state_that_leaves_out_a_property_or_a_block_that_takes_one_is_refused() {
+    let property = defaults_pack(&connections(&format!(
+        r#"{{ "mc_versions": ["1.20.4", "1.21.4"], "ids": ["oak_slab"],
+              "defaults": {{ "type": "bottom" }} }}{LEVER_DEFAULT}"#
+    )))
+    .expect_err("the slab's default leaves out `waterlogged`");
+    let block = defaults_pack(&slab_defaults("")).expect_err("the lever has no default state");
+    assert_eq!(
+        [property.to_string(), block.to_string()],
+        [
+            "registry pack `defaults` gives `minecraft:oak_slab` no default `waterlogged` at \
+             `1.20.4`, though `blocks` gives it that property there; a default state holds every \
+             property of its block",
+            "registry pack `defaults` gives `minecraft:lever` no default state at `1.21.4`, though \
+             `blocks` gives it properties there; every block that takes a property has one",
+        ],
+    );
+}
+
+#[test]
+fn the_defaults_bytes_reach_the_pack_hash() {
+    let hash = |rows: &str| {
+        defaults_pack(&slab_defaults(rows))
+            .expect("loads")
+            .bytes_hash()
+            .clone()
+    };
+    assert_ne!(
+        hash(LEVER_DEFAULT),
+        hash(&LEVER_DEFAULT.replace("\"lever\"", "\"minecraft:lever\""))
+    );
+}
+
+#[test]
+fn a_bedrock_pack_naming_default_states_is_refused() {
+    let err = bedrock_dir(|dir| {
+        write_pack_with_states(
+            dir,
+            &format!(r#"{BOTH_STATE_FILES}, "defaults": "defaults.json""#),
+            &log_states(r#"["1.21.50", "1.21.60"]"#),
+            NO_SENSITIVITY,
+        );
+    })
+    .expect_err("a Bedrock pack's defaults are its state maps'");
+    assert_eq!(
+        err.to_string(),
+        "registry pack names `defaults` for bedrock, whose state maps give each block's default \
+         state; only a java pack names one",
+    );
+}
+
+#[test]
+fn a_defaults_file_the_binary_does_not_embed_is_refused() {
+    let files = BuiltinFiles {
+        defaults: None,
+        ..BUILTIN_JAVA
+    };
+    let err = load_pack(&files, Edition::Java).expect_err("defaults not embedded");
+    assert!(
+        matches!(err, RegistryError::NotEmbedded { file: "defaults" }),
+        "{err}"
     );
 }
 

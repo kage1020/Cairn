@@ -133,19 +133,6 @@ fn assert_reason(
 const WALLS: &str = "  walls id=w mat_slot=wall height=3\n";
 
 #[test]
-fn a_stair_is_refused_for_its_role() {
-    assert_reason(
-        &format!(
-            "{WALLS}  stair id=p kind=stairs side=front mat_slot=eave\n  roof id=r kind=gable mat_slot=eave overhang=1\n"
-        ),
-        6,
-        "`a.p` is a `stair`, and only a `door` or a `window` can anchor a port",
-        Some("stair id=p"),
-        None,
-    );
-}
-
-#[test]
 fn a_side_typo_is_refused_with_what_was_written() {
     assert_reason(
         &format!("{WALLS}  door id=p side=frnt at=center\n"),

@@ -59,6 +59,26 @@ fn registry_compat_defaults_when_requires_absent() {
     assert_eq!(axes.registry_compat.min, "0.0");
 }
 
+/// `spec/lint` "Duplicates": the first `@intended_targets` is the one read.
+#[test]
+fn the_intended_targets_row_is_the_first_header_verbatim() {
+    let src = "@intended_targets [\"1.21\",\"1.21.0\"]\n@intended_targets [\"26.3\"]\n\n\
+               struct s size=4x4\n  walls mat_slot=wall height=3\n";
+    let m = parse(src).expect("parse");
+    let axes = compute_axes(&m, synthetic_portability(&[(Edition::Java, 0)]));
+    assert_eq!(axes.intended_targets, ["1.21", "1.21.0"]);
+}
+
+/// `spec/lint` "Duplicates": an empty first `@intended_targets` is still the one read.
+#[test]
+fn an_empty_first_header_leaves_the_intended_targets_row_empty() {
+    let src = "@intended_targets []\n@intended_targets [\"1.20.4\"]\n\n\
+               struct s size=4x4\n  walls mat_slot=wall height=3\n";
+    let m = parse(src).expect("parse");
+    let axes = compute_axes(&m, synthetic_portability(&[(Edition::Java, 0)]));
+    assert_eq!(axes.intended_targets, Vec::<String>::new());
+}
+
 #[test]
 fn edition_portability_is_forwarded_verbatim_from_caller() {
     let src = "struct s size=4x4\n  walls height=3\n  floor\n  roof kind=gable\n";
@@ -153,13 +173,17 @@ fn one_entry_per_reason() -> Vec<UnsupportedEntry> {
     vec![
         UnsupportedEntry {
             id: "minecraft:oak_sign".to_owned(),
+            states: "rotation=0".to_owned(),
             reason: UnsupportedReason::AbsentFromEdition {
                 suggestion: Some("minecraft:oak_log".to_owned()),
                 aliases: vec!["minecraft:standing_sign".to_owned()],
+                mapped: vec!["minecraft:standing_sign[rotation=0]".to_owned()],
+                shared: Vec::new(),
             },
         },
         UnsupportedEntry {
             id: "minecraft:border_block".to_owned(),
+            states: String::new(),
             reason: UnsupportedReason::NoCounterpart {
                 detail: "the border block, which Bedrock uses to wall players in; Java has no \
                          such block"
@@ -168,8 +192,8 @@ fn one_entry_per_reason() -> Vec<UnsupportedEntry> {
         },
         UnsupportedEntry {
             id: "minecraft:camera".to_owned(),
+            states: "facing_direction=1".to_owned(),
             reason: UnsupportedReason::StatesUnmapped {
-                states: "facing_direction=1".to_owned(),
                 detail: "no Java block maps onto `minecraft:camera` there".to_owned(),
             },
         },
@@ -185,29 +209,36 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
         serde_json::json!([
             {
                 "id": "minecraft:oak_sign",
+                "states": "rotation=0",
                 "reason": "absent_from_edition",
                 "suggestion": "minecraft:oak_log",
                 "aliases": ["minecraft:standing_sign"],
+                "mapped": ["minecraft:standing_sign[rotation=0]"],
+                "shared": [],
             },
             {
                 "id": "minecraft:border_block",
+                "states": "",
                 "reason": "no_counterpart",
                 "detail": "the border block, which Bedrock uses to wall players in; Java has no \
                            such block",
             },
             {
                 "id": "minecraft:camera",
-                "reason": "states_unmapped",
                 "states": "facing_direction=1",
+                "reason": "states_unmapped",
                 "detail": "no Java block maps onto `minecraft:camera` there",
             },
         ]),
     );
     let absent = serde_json::to_value(UnsupportedEntry {
         id: "minecraft:nothing_like_this".to_owned(),
+        states: String::new(),
         reason: UnsupportedReason::AbsentFromEdition {
             suggestion: None,
             aliases: Vec::new(),
+            mapped: Vec::new(),
+            shared: Vec::new(),
         },
     })
     .expect("the entry serializes");
@@ -215,9 +246,12 @@ fn every_unsupported_reason_carries_its_own_wire_shape() {
         absent,
         serde_json::json!({
             "id": "minecraft:nothing_like_this",
+            "states": "",
             "reason": "absent_from_edition",
             "suggestion": null,
             "aliases": [],
+            "mapped": [],
+            "shared": [],
         }),
     );
 }

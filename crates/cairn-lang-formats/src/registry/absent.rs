@@ -7,7 +7,7 @@
 use indexmap::IndexMap;
 use serde::Deserialize;
 
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `absent.schema_version` this build reads; version 2 adds `entities`.
 pub const SUPPORTED_ABSENT_SCHEMA: u32 = 2;
@@ -17,6 +17,7 @@ const ENTITIES_SCHEMA: u32 = 2;
 
 /// The body of `absent.json`.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AbsentCatalog {
     /// The catalog's schema version.
     pub schema_version: u32,
@@ -32,6 +33,7 @@ pub struct AbsentCatalog {
 
 /// One `entries` or `entities` row of an [`AbsentCatalog`].
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AbsentEntry {
     /// The other edition's ids for the blocks or entities this edition has no counterpart for.
     pub ids: Vec<String>,

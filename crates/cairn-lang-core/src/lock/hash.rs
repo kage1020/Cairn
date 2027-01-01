@@ -2,12 +2,13 @@
 
 use std::fmt;
 
-use serde::de::Error as _;
+use serde::de::{self, EnumAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::block_array::BlockArrayIr;
+use crate::yaml_value::tagged;
 
 const PREFIX: &str = "sha256:";
 const HEX_LEN: usize = 64;
@@ -29,11 +30,16 @@ pub enum HashParseError {
         /// Length actually seen.
         got: usize,
     },
-    /// Hex body contained a non-hex character.
-    #[error("hash hex body has non-hex character at index {index}")]
-    NonHexChar {
+    /// Hex body contained a character that is not a lower-case hex digit.
+    #[error(
+        "hash hex body has `{}` at index {index}, which is not a lower-case hex digit",
+        .found.escape_debug()
+    )]
+    NotLowerHexDigit {
         /// Byte index within the hex body.
         index: usize,
+        /// The character at that index.
+        found: char,
     },
 }
 
@@ -61,7 +67,8 @@ impl HashHex {
         Self(Self::ZERO_STR.to_owned())
     }
 
-    /// Parse a `sha256:<hex64>` literal.
+    /// Parse a `sha256:<hex64>` literal, its digits in lower case as [`Self::from_bytes`] writes
+    /// them.
     ///
     /// # Errors
     ///
@@ -73,8 +80,12 @@ impl HashHex {
         if body.len() != HEX_LEN {
             return Err(HashParseError::WrongLength { got: body.len() });
         }
-        if let Some(index) = body.bytes().position(|b| !b.is_ascii_hexdigit()) {
-            return Err(HashParseError::NonHexChar { index });
+        // A digest has one spelling, so comparing hashes as text compares digests.
+        if let Some((index, found)) = body
+            .char_indices()
+            .find(|&(_, c)| !matches!(c, '0'..='9' | 'a'..='f'))
+        {
+            return Err(HashParseError::NotLowerHexDigit { index, found });
         }
         Ok(Self(s.to_owned()))
     }
@@ -106,8 +117,30 @@ impl<'de> Deserialize<'de> for HashHex {
     where
         D: Deserializer<'de>,
     {
-        let raw = String::deserialize(deserializer)?;
-        Self::parse(&raw).map_err(D::Error::custom)
+        deserializer.deserialize_any(HashVisitor)
+    }
+}
+
+/// Reads a [`HashHex`] from a string.
+struct HashVisitor;
+
+impl<'de> Visitor<'de> for HashVisitor {
+    type Value = HashHex;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a hash, `{PREFIX}` and {HEX_LEN} lower-case hex digits")
+    }
+
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<HashHex, E> {
+        HashHex::parse(value).map_err(E::custom)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<HashHex, E> {
+        Err(E::invalid_type(Unexpected::Other("null"), &self))
+    }
+
+    fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<HashHex, A::Error> {
+        tagged(data, &self)
     }
 }
 

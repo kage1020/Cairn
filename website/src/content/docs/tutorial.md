@@ -25,9 +25,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -61,6 +61,10 @@ the CSS idea, applied to blocks.
 **Positions are semantic.** `side=front`, `offset=2`, `y=2`, `at=center` are positions along a wall.
 No absolute coordinates appear anywhere you write.
 
+**The walls meet the roof.** `height=4` counts the rows the walls have on every side. A gable climbs
+from there, which would leave the two end walls open under its slopes, and `to_roof=true` carries
+each wall on up to the roof over it.
+
 **Order does not matter.** Move the `window` line above `walls` and it is still cut as an opening
 in the wall. The compiler sorts commands into fixed phases before evaluating them, so you can write
 lines in whatever order reads best.
@@ -68,8 +72,7 @@ lines in whatever order reads best.
 **Blockstate is derived.** Nobody writes `facing`, `half`, or `shape` for the roof's stairs. The
 compiler works them out from where each stair sits on the roof. The door is set the same way: it
 faces into the cottage, and its hinge is read from the wall on either side of it. So are the
-panes' connections: each pane joins the wall and the pane beside it, and leaves open the side that
-meets the door, whose side toward it is not whole.
+panes' connections: each pane joins the wall on either side of it.
 
 ## 2. Abstract materials and levels
 
@@ -92,8 +95,8 @@ struct keep size=11x9
     ...
 
   level id=floor2 y=5
-    walls  id=upper class=outer mat_slot=wall height=4
-    window class=arrow_slit side=front repeat=3 step=2 y=2 size=1x2
+    walls  id=upper class=outer mat_slot=wall height=4 to_roof=true
+    window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
 
@@ -149,7 +152,8 @@ actuator's input. `logic` writes the dependency between them.
 
 **There is no tick arithmetic.** The logic expression carries no time at all. The `<= 3` and the
 `within 3` in the assertions are the only numbers that mean ticks, because delay is not known until
-the circuit has been placed and routed.
+the circuit has been placed and routed. A tick is a redstone tick, two game ticks or 0.1 s, so
+`within 3` allows 0.3 s.
 
 **`circuit region=floor void=3` reserves three layers under the floor.** `cairn compile` builds
 the circuit there at full size, dust, torches and repeaters, and the gatehouse rises three layers
@@ -166,11 +170,12 @@ path, and `truth` and `always` are checked by running it, from rest, with every 
 plates stepped on. The OR here is two repeaters, one tick, and the two torches that carry the
 signal up to the door take two more, so the door opens three ticks after a step.
 
-**The edition difference is in the cell library, not the language.** The same logic becomes a
-`ComparatorAND` cell on Java and a `TorchAND` on Bedrock. A circuit that depends on
-quasi-connectivity or block-update order is a compile error, `E_NO_PORTABLE_IMPL`, rather than a
-silent footgun: an observer that watches the door the circuit opens, say, or on Java a driven piston
-a lever powers through the cell above it.
+**The edition difference is in the cell library, not the language.** This OR is a `RepeaterOR` on
+both editions, but an `and` becomes a `ComparatorAND` cell on Java and a `TorchAND` on Bedrock, as
+in [`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn). A circuit
+that depends on quasi-connectivity or block-update order is a compile error, `E_NO_PORTABLE_IMPL`,
+rather than a silent footgun: an observer that watches the door the circuit opens, say, or on Java
+a driven piston a lever powers through the cell above it.
 
 Read on: [Redstone](/spec/redstone/).
 
@@ -182,9 +187,9 @@ Once one cottage works, reuse it.
 ```
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
-  walls  id=walls class=outer mat_slot=wall height=4
+  walls  id=walls class=outer mat_slot=wall height=4 to_roof=true
   door   id=entry class=entry side=front at=center
-  window id=front side=front y=2 offset=2 size=2x2 mat_slot=glass
+  window id=front side=front y=2 offset=2 size=1x2 sym=true mat_slot=glass
   roof   id=roof  kind=gable mat_slot=roof overhang=1
 
 site hamlet:
@@ -216,6 +221,6 @@ Read on: [Components, Editing, and Multi-building](/spec/components-editing-site
 |---|---|
 | Change part of a build without rewriting it | [Editing model §9.2](/spec/components-editing-sites#92-editing-model), as in `edit window[class=vent] set y=2` |
 | Know which Minecraft versions a file works on | [Versioning and Editions §10.5](/spec/versioning-editions#105-which-version-is-it-for-has-three-answers), the `cairn info` report |
-| Bring an existing schematic into Cairn (planned) | [Ecosystem Interop](/spec/ecosystem-interop/): transliterate, lift, voxel-diff |
+| Bring an existing schematic into Cairn | [Ecosystem Interop §12.2](/spec/ecosystem-interop/#122-reverse-direction-the-compiler-transliterates-an-llm-lifts): `cairn import` writes it as raw members, and `cairn diff-blocks` checks the walls, windows and themes an LLM lifts them into |
 | Try the other roof kinds | The `roof-shed`, `roof-hip`, and `roof-flat` [examples](/examples/) |
 | Look up a term | [Glossary](/spec/glossary/) |

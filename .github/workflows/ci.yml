@@ -9,10 +9,12 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Halves `target/`, which is the cache each job restores and saves; a backtrace keeps its lines.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   check:
-    name: ${{ matrix.os }} / fmt + clippy + test
+    name: ${{ matrix.os }} / clippy + test
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -21,6 +23,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      # Windows keeps TEMP on C:, which is slower than D:, the drive of the workspace and the
+      # runner's temporary folder. The tests and the linker write thousands of temporary files.
+      - name: Move temporary files to the workspace's drive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Install Rust toolchain
         run: rustup show
@@ -31,25 +42,21 @@ jobs:
           shared-key: ci-${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
 
-      - name: Format check
-        run: cargo fmt --all -- --check
-
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build
-        run: cargo build --workspace --locked
-
       - name: Test
-        # bash: pwsh, Windows' default, passes a step whose first command failed. `--workspace`
-        # leaves out the benches, whose fixture checks run only under `--bench`. `--ignored` runs
-        # the tests marked `#[ignore]` as too slow for a plain `cargo test`.
+        # bash: pwsh, Windows' default, passes a step whose first command failed. `--all-targets`
+        # runs each bench once as an untimed test, for its fixture checks, and leaves out the
+        # doctests, which the second command runs. `--include-ignored` adds the tests marked
+        # `#[ignore]` as too slow for a plain `cargo test`. The second command runs whatever the
+        # first reported, so one run shows every failing target.
         shell: bash
         run: |
-          cargo test --workspace --locked
-          cargo test --workspace --locked -- --ignored
-          cargo test -p cairn-lang-core --bench lowering
-          cargo test -p cairn-lang-redstone --bench place_and_route
+          status=0
+          cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored || status=1
+          cargo test --workspace --locked --no-fail-fast --doc || status=1
+          exit "$status"
 
   lint:
     # Meant to become a required check, which matches this name literally, so keep it stable.
@@ -67,6 +74,9 @@ jobs:
         with:
           shared-key: lint
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
+
+      - name: Format check
+        run: cargo fmt --all -- --check
 
       - name: Repository lint
         run: cargo xtask lint
@@ -114,8 +124,7 @@ jobs:
           shared-key: wasm
           save-if: ${{ github.ref == 'refs/heads/canary' || github.ref == 'refs/heads/main' }}
 
-      # Installs the wasm32 target and wasm-pack, and fails when the module outgrows the budget
-      # the script sets.
+      # Installs the wasm32 target and wasm-pack.
       - name: Build the module
         run: sh website/scripts/build-wasm.sh --install
 

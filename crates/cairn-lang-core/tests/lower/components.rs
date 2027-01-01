@@ -352,6 +352,14 @@ fn a_malformed_patch_is_refused_in_its_actuators_words() {
                 vec![],
             ),
             (
+                format!("{keyword}[id=it][class=a] {key}=sig.go"),
+                format!(
+                    "{keyword} actuator patch `[selector]` accepts only `id=<label>`; unknown \
+                     attribute(s): class"
+                ),
+                vec![],
+            ),
+            (
                 format!("{keyword}[id=it] {key}=sig.go at=center"),
                 format!(
                     "{keyword} actuator patch takes only `{key}=sig.<name>`; unknown \

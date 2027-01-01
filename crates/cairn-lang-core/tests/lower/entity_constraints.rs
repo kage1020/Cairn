@@ -108,7 +108,7 @@ fn one_report_counts_everything_a_box_reaches_into_and_names_the_first() {
             DiagnosticCode::EntityClipping,
             "villager at=2,1,2",
             "`villager` places `minecraft:villager` at 2,1,2, and its box reaches into 2 places \
-             it must stay clear of: the first, the full block `minecraft:cobblestone` at 2,1,2,",
+             it must stay clear of: the first is the full block `minecraft:cobblestone` at 2,1,2",
             vec![CLEAR, OUT_OF_BLOCKS],
         )],
     );
@@ -134,8 +134,8 @@ fn an_entity_in_a_door_s_cell_is_reported_with_the_door() {
             DiagnosticCode::EntityClipping,
             "armor_stand at=3,1,4",
             "`armor_stand` places `minecraft:armor_stand` at 3,1,4, and its box reaches into 2 \
-             places it must stay clear of: the first, the door at 3,1,4, whose swing passes \
-             through it,",
+             places it must stay clear of: the first is the door at 3,1,4, whose swing passes \
+             through it",
             vec![CLEAR, "move the member out of the door's cells"],
         )],
     );
@@ -223,6 +223,30 @@ fn water_or_lava_behind_a_hanging_entity_holds_it_no_more_than_air() {
                 "item_frame at=1,1,2 facing=north",
                 "`item_frame` places `minecraft:item_frame` at 1,1,2, where the game drops it: the \
                  cell behind it, 1,1,3, holds `minecraft:lava`",
+                vec![HUNG, HANG_FIX],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn cave_or_void_air_behind_a_hanging_entity_is_named_as_air() {
+    judged(
+        "raw_block mat=minecraft:cave_air at=3,1,3\n  painting at=3,1,2 facing=north variant=kebab\n  \
+         raw_block mat=minecraft:void_air at=1,1,3\n  item_frame at=1,1,2 facing=north",
+        &[
+            (
+                DiagnosticCode::NoAttachmentFace,
+                "painting at=3,1,2 facing=north variant=kebab",
+                "`painting` places `minecraft:painting` at 3,1,2, where the game drops it: the \
+                 cell behind it, 3,1,3, holds air",
+                vec![HUNG, HANG_FIX],
+            ),
+            (
+                DiagnosticCode::NoAttachmentFace,
+                "item_frame at=1,1,2 facing=north",
+                "`item_frame` places `minecraft:item_frame` at 1,1,2, where the game drops it: the \
+                 cell behind it, 1,1,3, holds air",
                 vec![HUNG, HANG_FIX],
             ),
         ],

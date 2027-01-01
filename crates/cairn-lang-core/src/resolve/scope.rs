@@ -1,6 +1,7 @@
 //! The per-scope walk behind [`resolve`](super::resolve()), one struct, def or place at a time.
 
 use std::collections::HashSet;
+use std::collections::hash_map::{Entry, HashMap};
 
 use indexmap::IndexMap;
 
@@ -9,9 +10,10 @@ use crate::furniture::{self, Placed};
 use crate::intent::{DefIr, Member, MemberBody, MemberRole, ValueWithSpan, levels_under};
 
 use super::binding::{ThemeBinding, TokenKind, classify_token, member_form};
-use super::resolution::{ResolvedMemberBinding, ScopeResolution};
+use super::resolution::{LibraryRow, ResolvedMemberBinding, ScopeResolution};
 use super::selector::selector_matches;
-use super::slots::unresolved_slot_diag;
+use super::slots::{SlotReaders, record_reader, unresolved_slot_diag};
+use super::theme_reference::Softening;
 
 /// The state every scope resolution reads from and adds to.
 pub(super) struct ResolveCtx<'a> {
@@ -25,16 +27,25 @@ pub(super) struct ResolveCtx<'a> {
     pub(super) diagnostics: &'a mut Vec<Diagnostic>,
     /// Logical themes already reported as unbindable under the pin, so each is said once.
     pub(super) reported_missing: &'a mut HashSet<String>,
-    /// `(member position, slot, theme)` triples already reported as `E_UNRESOLVED_SLOT`. Written
-    /// only where one is pushed: another walk of the same body may judge the slot differently.
-    pub(super) diagnosed: &'a mut HashSet<(usize, String, String)>,
+    /// `(member position, slot, theme)` triples already reported as `E_UNRESOLVED_SLOT`, each with
+    /// where its finding is; another walk of the same body may judge the slot differently.
+    pub(super) diagnosed: &'a mut HashMap<(usize, String, String), Said>,
+    /// The lines that read each slot, under the logical theme of the scope they stand in.
+    pub(super) readers: &'a mut SlotReaders,
+}
+
+/// Where in [`ResolveCtx::diagnostics`] an `E_UNRESOLVED_SLOT` is, and whether softening shaped it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Said {
+    at: usize,
+    softened: bool,
 }
 
 /// One struct, def or place scope resolved under `picked_theme_name`, a variant's own name.
 pub(super) fn resolve_struct_or_def(
     members: &[Member],
     picked_theme_name: Option<&str>,
-    sibling_slots: &HashSet<String>,
+    softening: Option<&Softening>,
     ctx: &mut ResolveCtx<'_>,
 ) -> ScopeResolution {
     // INVARIANT(structural): every name reaching here came from `themes.keys()`.
@@ -63,9 +74,61 @@ pub(super) fn resolve_struct_or_def(
         placed: IndexMap::new(),
     };
     let bound = bound.as_ref().map(|(name, slots)| (name.as_str(), slots));
-    resolve_members(members, &[], bound, sibling_slots, &mut resolution, ctx);
-    resolve_placed_defs(members, bound, sibling_slots, &mut resolution, ctx);
+    resolve_members(members, &[], bound, softening, &mut resolution, ctx);
+    let mut read = HashSet::new();
+    slots_the_file_reads(members, ctx.defs, true, &mut read);
+    resolve_placed_defs(members, bound, &read, softening, &mut resolution, ctx);
     resolution
+}
+
+/// Add each slot a line among `members` reads to `read`, with, when `placed` holds, the slots of
+/// each def of the file a `place` among them builds.
+fn slots_the_file_reads<'a>(
+    members: &'a [Member],
+    defs: &'a [DefIr],
+    placed: bool,
+    read: &mut HashSet<&'a str>,
+) {
+    for member in members {
+        read.extend(member.read_slot());
+        if placed
+            && matches!(member.role, MemberRole::Place)
+            && let Some(Placed::File(def)) = member
+                .used_def()
+                .and_then(|name| furniture::placed(name, defs))
+        {
+            slots_the_file_reads(&def.members, defs, false, read);
+        }
+        slots_the_file_reads(&member.children.members, defs, placed, read);
+    }
+}
+
+/// Record in `readers`, under the logical theme `logical`, each line among `members` that reads a
+/// slot, with, when `placed` holds, the lines of each def a `place` among them builds.
+pub(super) fn record_slot_readers(
+    members: &[Member],
+    defs: &[DefIr],
+    logical: &str,
+    placed: bool,
+    readers: &mut SlotReaders,
+) {
+    for member in members {
+        if let Some(slot) = member.read_slot() {
+            record_reader(readers, logical, slot, member);
+        }
+        if placed
+            && matches!(member.role, MemberRole::Place)
+            && let Some(def) = member
+                .used_def()
+                .and_then(|name| furniture::placed(name, defs))
+        {
+            let members = match def {
+                Placed::File(def) | Placed::Library(def) => &def.members,
+            };
+            record_slot_readers(members, defs, logical, false, readers);
+        }
+        record_slot_readers(&member.children.members, defs, logical, placed, readers);
+    }
 }
 
 /// The name a library def's members are resolved under, which no theme of a file can have.
@@ -77,12 +140,13 @@ const LIBRARY_THEME: &str = "the furniture library's theme";
 fn resolve_placed_defs(
     members: &[Member],
     bound: Option<(&str, &IndexMap<String, ValueWithSpan>)>,
-    sibling_slots: &HashSet<String>,
+    read: &HashSet<&str>,
+    softening: Option<&Softening>,
     out: &mut ScopeResolution,
     ctx: &mut ResolveCtx<'_>,
 ) {
     for member in members {
-        resolve_placed_defs(&member.children.members, bound, sibling_slots, out, ctx);
+        resolve_placed_defs(&member.children.members, bound, read, softening, out, ctx);
         if !matches!(member.role, MemberRole::Place) {
             continue;
         }
@@ -99,19 +163,33 @@ fn resolve_placed_defs(
         };
         match def {
             Placed::File(def) => {
-                resolve_members(&def.members, &[], bound, sibling_slots, &mut placed, ctx);
+                resolve_members(&def.members, &[], bound, softening, &mut placed, ctx);
             }
             Placed::Library(def) => {
-                let slots = library_slots(member, bound.map(|(_, slots)| slots));
-                let none = HashSet::new();
+                let theme = bound.map(|(_, slots)| slots);
+                let slots = library_slots(member, theme);
                 resolve_members(
                     &def.members,
                     &[],
                     Some((LIBRARY_THEME, &slots)),
-                    &none,
+                    None,
                     &mut placed,
                     ctx,
                 );
+                for line in &def.members {
+                    let (Some(slot), Some(binding)) =
+                        (line.read_slot(), placed.members.get_mut(&line.span.start))
+                    else {
+                        continue;
+                    };
+                    binding.library_row = Some(if !theme.is_some_and(|t| t.contains_key(slot)) {
+                        LibraryRow::Absent
+                    } else if read.contains(slot) {
+                        LibraryRow::Shared
+                    } else {
+                        LibraryRow::Own
+                    });
+                }
             }
         }
         out.placed.insert(member.span.start, placed);
@@ -145,7 +223,7 @@ fn resolve_members(
     members: &[Member],
     levels: &[&str],
     bound: Option<(&str, &IndexMap<String, ValueWithSpan>)>,
-    sibling_slots: &HashSet<String>,
+    softening: Option<&Softening>,
     out: &mut ScopeResolution,
     ctx: &mut ResolveCtx<'_>,
 ) {
@@ -169,19 +247,29 @@ fn resolve_members(
                         binding.slot_arguments.clone_from(arguments);
                     }
                 }
-                None if sibling_slots.contains(slot_name) => {}
-                // INVARIANT(already-reported): an identical triple is already in `ctx.diagnostics`.
+                None if softening.is_some_and(|softening| softening.slots.contains(slot_name)) => {}
                 None => {
                     binding.refused = true;
-                    let said = (member.span.start, slot_name.to_owned(), tname.to_owned());
-                    if ctx.diagnosed.insert(said) {
-                        ctx.diagnostics.push(unresolved_slot_diag(
-                            slot_name,
-                            tname,
-                            member,
-                            slots,
-                            sibling_slots,
-                        ));
+                    let triple = (member.span.start, slot_name.to_owned(), tname.to_owned());
+                    let finding =
+                        || unresolved_slot_diag(slot_name, tname, member, slots, softening);
+                    match ctx.diagnosed.entry(triple) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(Said {
+                                at: ctx.diagnostics.len(),
+                                softened: softening.is_some(),
+                            });
+                            ctx.diagnostics.push(finding());
+                        }
+                        // The softened fix names each edition's variant, the strict one's too.
+                        Entry::Occupied(mut entry)
+                            if softening.is_some() && !entry.get().softened =>
+                        {
+                            let said = entry.get_mut();
+                            ctx.diagnostics[said.at] = finding();
+                            said.softened = true;
+                        }
+                        Entry::Occupied(_) => {}
                     }
                 }
             }
@@ -207,7 +295,7 @@ fn resolve_members(
         } = &member.children;
         if !children.is_empty() {
             let under = levels_under(levels, member);
-            resolve_members(children, &under, bound, sibling_slots, out, ctx);
+            resolve_members(children, &under, bound, softening, out, ctx);
         }
     }
 }

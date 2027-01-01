@@ -2,18 +2,25 @@
 //! on either side (`spec/versioning-editions` "Which registry an unknown ID is unknown to").
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{DeclaredElsewhere, TargetRegistry};
+use cairn_lang_core::block_array::TargetRegistry;
 use cairn_lang_formats::registry::builtin_pack;
 
-fn around(edition: Edition, version: &str, id: &str) -> Option<DeclaredElsewhere> {
-    builtin_pack(edition)
+/// The edition of an answer, its last version before the target and its first after it.
+type Nearest = (Edition, Option<String>, Option<String>);
+
+fn around(edition: Edition, version: &str, id: &str) -> Option<Nearest> {
+    let elsewhere = builtin_pack(edition)
         .view(Some(version))
-        .declared_elsewhere(&format!("minecraft:{id}"))
+        .declared_elsewhere(&format!("minecraft:{id}"))?;
+    Some((
+        elsewhere.edition(),
+        elsewhere.until().map(str::to_owned),
+        elsewhere.since().map(str::to_owned),
+    ))
 }
 
-fn declared(edition: Edition, until: Option<&str>, since: Option<&str>) -> DeclaredElsewhere {
-    DeclaredElsewhere::new(edition, until.map(str::to_owned), since.map(str::to_owned))
-        .expect("a version on one side at least")
+fn declared(edition: Edition, until: Option<&str>, since: Option<&str>) -> Nearest {
+    (edition, until.map(str::to_owned), since.map(str::to_owned))
 }
 
 #[test]
@@ -29,6 +36,16 @@ fn a_block_a_later_version_adds_names_the_first_version_after_the_target() {
     assert_eq!(
         around(Edition::Bedrock, "1.21.0", "stone_bricks"),
         Some(declared(Edition::Bedrock, None, Some("1.21.40"))),
+    );
+}
+
+/// `spec/versioning-editions` "Which registry an unknown ID is unknown to": 1.21.40's palette
+/// lists `skeleton_skull`, and its state map has no form for it.
+#[test]
+fn a_bedrock_version_whose_state_map_has_no_form_for_the_block_is_passed_over() {
+    assert_eq!(
+        around(Edition::Bedrock, "1.21.0", "skeleton_skull"),
+        Some(declared(Edition::Bedrock, None, Some("1.21.60"))),
     );
 }
 

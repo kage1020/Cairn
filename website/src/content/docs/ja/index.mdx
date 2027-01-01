@@ -34,10 +34,10 @@ Minecraft の NBT/SNBT は、AI が直接扱うには効率がよくありませ
 
 <CardGrid stagger>
   <Card title="ブロックステートではなく意図を書く" icon="puzzle">
-    階段の向きや上下、形、ドアの向きと蝶番の側は、コンパイラが導出します。ガラス板のつながり、ベッドの頭側と足側も、同じように導出する予定です。自分で指定するのは、その値自体が意図であるときだけです。
+    階段の向きや上下、形、ドアの向きと蝶番の側、ガラス板・フェンス・壁のつながり、ベッドの頭側と足側は、コンパイラが導出します。自分で指定するのは、その値自体が意図であるときだけです。
   </Card>
   <Card title="フェーズ順の評価" icon="list-format">
-    コマンドは順番を気にせず並べて書けます。コンパイラが固定のフェーズ (massing → envelope → openings → fixtures → redstone → raw) に振り分けます。
+    コマンドは順番を気にせず並べて書けます。コンパイラが固定のフェーズ (massing → envelope → openings → fixtures → fluids → redstone → raw) に振り分けます。
   </Card>
   <Card title="CSS のようなテーマ" icon="seti:css">
     構造は `mat_slot` を持ち、`theme` が各スロットに素材を割り当てます。「どこに」と「何で」を分けて書けます。
@@ -65,9 +65,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true
+  window class=small side=front offset=2 y=2 size=1x2 sym=true
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -77,4 +77,4 @@ cairn compile cottage.crn --edition java --target 1.21.4
 
 ## ステータス
 
-現在の仕様はドラフト `2026.06` です。言語仕様はオープンに設計を進めていて、リファレンスコンパイラは 1 つのソースから Java 版と Bedrock 版の構造ファイルをすでに出力できます。まだ対応していない部分は、仕様に未実装と記しています。規範となるドキュメントは[仕様書](/ja/spec/)を、何がいつ入るかは[ロードマップ](/ja/roadmap/)を参照してください。
+仕様は `2027.1` でドラフトを抜け、仕様が [Stable](/ja/spec/compatibility/) とするものは、警告するリリースを経てからでないと変わりません。リファレンスコンパイラは 1 つのソースから Java 版と Bedrock 版の構造ファイルを出力できます。まだ対応していない部分は、仕様に未実装と記しています。規範となるドキュメントは[仕様書](/ja/spec/)を、何がいつ入るかは[ロードマップ](/ja/roadmap/)を参照してください。

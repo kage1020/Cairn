@@ -5,8 +5,10 @@ use indexmap::IndexMap;
 use crate::ast::{Arg, Item, Module, Statement, ThemeRule, ValueKind};
 
 use super::addressing::assign_addresses;
-use super::edit::apply_edits;
+use super::edit::{apply_edits, select_refused};
+use super::guard::{refused_member_lines, without_guards};
 use super::member::{Destination, LabelKey, args_to_map, destination};
+use super::refused_port::refused_ports;
 use super::{
     Arguments, AssertIr, DefIr, IntentModule, IntentState, LogicBinding, Member, MemberBody,
     SelectorRule, SemanticLevel, SiteIr, Size, StructIr, ThemeIr, ValueWithSpan,
@@ -17,6 +19,23 @@ use super::{
 /// its `edit` lines applied.
 #[must_use]
 pub fn lower(module: &Module) -> IntentModule {
+    let mut intent = lower_items(module);
+    apply_edits(&mut intent, &module.edits);
+    let refusals = refused_member_lines(&module.items);
+    if !refusals.is_empty() {
+        let unguarded = lower_items(&Module {
+            headers: Vec::new(),
+            items: without_guards(&module.items),
+            edits: Vec::new(),
+        });
+        select_refused(&mut intent, &unguarded, &refusals);
+        intent.refused_ports = refused_ports(&intent, &unguarded, &refusals);
+    }
+    intent
+}
+
+/// `module`'s items in their [`IntentModule`] form, with none of its `edit` lines applied.
+fn lower_items(module: &Module) -> IntentModule {
     let mut themes = Vec::new();
     let mut defs = Vec::new();
     let mut sites = Vec::new();
@@ -47,7 +66,7 @@ pub fn lower(module: &Module) -> IntentModule {
         }
     }
 
-    let mut intent = IntentModule {
+    IntentModule {
         semantic_level: SemanticLevel::Grouped,
         headers: module.headers.clone(),
         themes,
@@ -55,10 +74,9 @@ pub fn lower(module: &Module) -> IntentModule {
         sites,
         structs,
         edits: Vec::new(),
+        refused_ports: Vec::new(),
         as_written: None,
-    };
-    apply_edits(&mut intent, &module.edits);
-    intent
+    }
 }
 
 fn lower_theme(name: &str, body: &[ThemeRule], span: crate::error::Span) -> ThemeIr {
@@ -91,6 +109,7 @@ fn lower_theme(name: &str, body: &[ThemeRule], span: crate::error::Span) -> Them
                 selectors.push(SelectorRule {
                     keyword: keyword.clone(),
                     attrs: args_to_map(attrs),
+                    written_attrs: attrs.clone(),
                     bindings: args_to_map(bindings),
                     span: rule_span.clone(),
                 });
@@ -254,7 +273,7 @@ fn push_statement(stmt: &Statement, out: &mut MemberBody) {
             bound: *bound,
             span: span.clone(),
         }),
-        // The guard's lines join the body it stands in, but `check` alone reads a refused one.
+        // The guard's lines join the body it stands in, except a refused one, which no build reads.
         Statement::EditionGuard {
             edition, children, ..
         } => {

@@ -118,6 +118,11 @@ reported as `W_IGNORED_ARGUMENT`. The value is reported even when the stair is r
 reason, with a note saying the stair is not built either way
 ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
+An eave band lies on the row its `y=` names, counted from the base plane, or from the base plane of
+the `level` it stands under ([§4.7](#47-level-grouping-and-volume-derivation)), and on that base
+plane itself without one. It does not follow the roof: a band written directly in the body with no
+`y=` lies on the struct's base plane, below the walls, however high the eaves are.
+
 **Ridge axis.** The ridge runs along the long horizontal axis of the footprint. A square footprint
 (`size=WxW`) ties to `x`, giving an east-west ridge.
 
@@ -138,6 +143,29 @@ A `short_span` of 1 or 2 rises exactly one layer, which is layer `0`, and has no
 authored coordinates and shift inward by `+N`. The roof spans the full inflated box, so eaves and
 gable ends extend past the wall ring.
 
+**Walls to the roof.** A roof seats on the wall top and a sloped one climbs away from it, which
+leaves air between the top of a wall and the roof over it: under the triangle a gable's slopes
+make over its two end walls, under a shed's one slope, and under an eave that an `overhang=`
+carries past the wall. Past an overhang of 1 that air is open to the outside on every side, a
+hip's included. `walls to_roof=true` fills it. Each column of the ring goes on from the row above
+the wall top to the row below the lowest cell a roof draws over that column. The rows gained are
+built from what the walls below them are: their material, and a theme's `trim=` on the corner
+columns ([Materials and Themes](/spec/materials-themes/#selector-bindings)). A column a roof seats
+on gains no row, so the key adds nothing under a `flat` roof, or under a `hip` with no overhang.
+
+The rows gained are cells the walls fill and nothing else of theirs. The wall top stays the last of
+the `height=` rows: a roof seats on it, a `beam` at `<side>.top` lies on it, and the volume is the
+one [§4.7](#47-level-grouping-and-volume-derivation) derives without the key. A `door` or `window`
+is cut in the `height=` rows alone, so one that reaches into the rows gained is refused as it is
+without them ([Syntax §5.4](/spec/syntax/#54-selectors)).
+
+The key is read on the `walls` whose top row is the wall top, in a struct that writes a `roof`.
+On `walls` that end below the wall top, and in a struct that writes no `roof`, it gains no row and
+is reported as `W_IGNORED_ARGUMENT` ([Lint §11.3](/spec/lint/#113-error-vs-warning)). Under a roof
+that is written and draws nothing it gains no row either, and that roof's own finding is the only
+one. A value that is not `true` or `false` is unreadable: the walls are built as they are without
+the key, and the value is reported as `W_IGNORED_ARGUMENT`.
+
 **Stair orientation.** Slope rows are `half=bottom, shape=straight` with `facing` pointed at the
 ridge: `south` on the `-z` slope and `north` on the `+z` slope for an x-axis ridge, `east` / `west`
 mirrored for a z-axis ridge.
@@ -154,7 +182,8 @@ faces and a stair serves one, so the void is unavoidable and the rule fixes the 
 `roof kind=shed slope_to=front|back|left|right [overhang=N] mat_slot=...` lowers to a single stair
 slope rising toward the wall named in `slope_to=`. Rows are shaped like a gable's low slope
 (`half=bottom, shape=straight`), but only one slope is emitted, so the opposite wall keeps its
-authored height.
+authored height. `walls to_roof=true` carries all four walls up to the slope
+([§4.3](#43-gable-roof-voxel-rules)).
 
 - **Slope axis.** `slope_to=front|back` rises along `z`; `slope_to=left|right` rises along `x`. The
   high edge sits on the named wall, the low edge on the opposite one.
@@ -232,7 +261,8 @@ Each term counts only the members that will paint:
 - `overhang`: the largest `overhang=` on any roof that will draw (a `kind=` the compiler knows,
   plus a `slope_to=` if that kind is `shed`).
 - `wall_top`: the largest `N + height` over the walls whose `mat_slot=` resolves, `N` being the
-  enclosing level's offset and `0` in the body.
+  enclosing level's offset and `0` in the body. The rows `to_roof=true` gains are not counted: they
+  lie under a roof, whose rise already holds them.
 - `roof_extra`: the tallest per-kind contribution from [§4.3](#43-gable-roof-voxel-rules)–[§4.6](#46-flat-roof-voxel-rules).
 - `1`: the base plane, which every struct has.
 - `imported`: one more than the highest row an `origin=imported` raw member names, the last copy of
@@ -248,11 +278,11 @@ Members inside a `level` count in each, at their offset: `walls height=3` writte
 
 **Not every role lowers at a non-zero offset.** `walls`, `door`, `window`, `stair`, `beam`,
 `column`, `arch`, `chest`, `trapdoor`, `note_block`, `sign`, `bed`, every sensor and actuator, the
-Tier 0 parts, every entity, `hologram`, `fill`, `raw_block` and `raw_fill`, under a `raw_repeat` or
-not, read `N` as the base their geometry is measured from, except that a `beam` over an opening lies
-where its opening's `level` puts it. A `floor` and a `roof` are planes a struct has one of, and what
-one under a raised `level` builds is reserved for a later extension: under `level y=N` with `N > 0`
-each fires `W_DEFERRED_MEMBER` and lowers to nothing.
+Tier 0 parts, every entity, `hologram`, a `place` in a body, `fill`, `raw_block` and `raw_fill`,
+under a `raw_repeat` or not, read `N` as the base their geometry is measured from, except that a
+`beam` over an opening lies where its opening's `level` puts it. A `floor` and a `roof` are planes a
+struct has one of, and what one under a raised `level` builds is reserved for a later extension:
+under `level y=N` with `N > 0` each fires `W_DEFERRED_MEMBER` and lowers to nothing.
 
 **A member that does not paint does not size the volume.** The `overhang=` of a roof under
 `level y=N` with `N > 0` does not widen the footprint, and its height does not raise `Dims.y`; under
@@ -299,6 +329,14 @@ conflict when the blocks they would build differ, whichever line comes first. An
 takes one of a door's two cells, or a fixture that takes one of a bed's, leaves half a door or half
 a bed, which the game removes, and the finding says so.
 
+A member of a later phase that takes one of a door's two cells leaves the same half, though there
+the phase order rather than the line order decides it: a `sign` on a door's upper cell, or a `bed`
+whose head lies in a doorway. That is `W_PHASE_CONFLICT` too, naming both members, and its note
+says to move one of them, since reordering the lines changes nothing. A door an opening already
+split is reported for that opening alone. A member of the `raw` phase is the exception: a raw line
+names the block it writes, so the split is what the line asks for, and nothing warns
+([Materials and Themes §7.4](/spec/materials-themes/#74-raw-blocks)).
+
 **The palette** of an evaluated body (a `struct`, a `def`, and each `place` that instantiates one)
 is a *set with a canonical rendering*, not a log of the writes that filled it. It lists the blocks
 that body contains, and it lists them in one fixed order: air at slot `0`, then every other entry
@@ -341,3 +379,45 @@ several entries to one Bedrock block (stairs that differ only in `shape`, once `
 Those entries share the first one's slot, so air stays at `0` and no Bedrock block is listed twice.
 
 A walkway's array is laid by the `connect` pass rather than by the phases, and is not covered here.
+
+## 4.9 Exit codes
+
+`cairn compile`, `cairn check` and `cairn info` end with one of three exit codes. The code is the
+verdict a script reads, and stdout and stderr say what it rests on.
+
+| Code | Meaning |
+|---|---|
+| `0` | The command did what it was asked: `compile` wrote its structure files and its lockfile, `check` found no error and refused nothing, and `info` wrote its report. A warning never changes it. |
+| `1` | The source, or the build it describes, is refused, or the run fails: the source does not parse, a finding is an error ([Lint §11.3](/spec/lint/#113-error-vs-warning)), a refusal names no place in the source ([Lint §11.2](/spec/lint/#112-machine-readable-payload)), the source file is found but cannot be read, or a file cannot be written. |
+| `2` | A usage error: the command line cannot be acted on, so nothing in the source is checked. A flag or value the command does not take, one it requires left out, `--target` without `--edition` ([§4.2](#42-target-axes)), or a path that locates no source file. |
+
+A run that ends with any other code has crashed, as on a panic, and gives no verdict on the source.
+Nor does a reader of stdout that stops early change the code: what is written after the reader has
+gone is dropped, and the command exits as it would have.
+
+Each command draws the line between `0`, `1` and `2` as follows.
+
+- **`check`** exits `1` when a finding it reports is an error, `E_PARSE` included, and on the two
+  refusals at the run level, a `--target` the edition does not ship and a lowering that lost a scope
+  (`E_PARTIAL_BUILD`), which it reports on stderr in either format ([Lint
+  §11.2](/spec/lint/#112-machine-readable-payload)).
+- **`info`** exits `0` whatever its rows report, a source no supported version builds, a floor
+  above its inferred range (`E_REQUIRES_CONFLICT`) and a lock it cannot read among them
+  ([Versioning and Editions
+  §10.5](/spec/versioning-editions/#105-which-version-is-it-for-has-three-answers)). It exits `1`
+  when a finding refuses the run before any row is computed: a parse failure, an error from the
+  check passes or from a requested edition's lowering or circuit, or a palette carrying a
+  blockstate a registry pack was expected to refuse. An `--editions` list with an empty entry, or
+  one naming anything but `java` and `bedrock`, is a usage error.
+- **`compile`** exits `1` on every refusal of the build: an error from the lowering or from a
+  circuit, an `@requires` floor that refuses `--target` or that the blocks the build paints
+  contradict ([Versioning and Editions
+  §10.4](/spec/versioning-editions/#104-fail-loud-and-minimum-version-inference)), a lost scope, a
+  `--target` the edition does not ship, a file it would write over the source and a scratch path
+  that already holds an entry ([Versioning and Editions
+  §10.6](/spec/versioning-editions/#106-provenance-and-lock)), and on a file it cannot write. Two
+  command lines are usage errors as well: `--structure-format` with `--edition bedrock`, and a
+  `--lock` whose file name ends in `.crn` or that reaches the source.
+
+The other subcommands give the three codes the same meanings, at the tier [Compatibility
+Tiers](/spec/compatibility/#c1-tier-definitions) gives each.

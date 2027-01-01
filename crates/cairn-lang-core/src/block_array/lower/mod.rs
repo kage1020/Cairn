@@ -19,6 +19,7 @@ mod component;
 mod connect;
 mod connections;
 mod constraints;
+mod defaults;
 mod diag;
 mod display;
 mod door;
@@ -28,10 +29,12 @@ mod fixture;
 mod frame;
 mod geometry_material;
 mod hanging;
+mod id_path;
 mod members;
 mod note_block;
 mod opening;
 mod overlap;
+mod overlong;
 mod paint;
 mod part;
 mod phase;
@@ -45,12 +48,15 @@ mod roof_kind;
 mod sign;
 mod site_floor;
 mod sizing;
+mod softened;
 mod stair;
 mod stand;
 mod standing;
+mod strip;
 mod token_diag;
 mod trapdoor;
 mod turn;
+mod walls;
 mod waterlogged;
 mod window;
 mod without_target;
@@ -65,7 +71,7 @@ use crate::ids::{PlaceId, SiteName, WalkwayScopeKey};
 use crate::intent::{DefIr, IntentModule, MemberRole, SiteIr, StructIr};
 use crate::resolve::{Resolution, ScopeResolution, place_scope_key, resolve};
 
-use super::args::diag_deferred_member_reason;
+use super::args::diag_deferred_member_noted;
 use super::material::TargetRegistry;
 use super::roof::{FLAT_BASE_ID, STAIR_BASE_ID};
 use super::{
@@ -73,19 +79,26 @@ use super::{
     Walkway,
 };
 
-use anchor::{GapOutcome, report_unread_gap, resolve_place_anchor};
+use anchor::{GapOutcome, prior_not_lowered, report_unread_gap, resolve_place_anchor};
 use body::{BodyDescriptor, BodyInputs, LoweredBody, lower_body_to_block_array};
+use canvas::PlacedLines;
 use connect::{ConnectInputs, lower_connects};
 use diag::{VoxelSource, diag_def_no_size, diag_struct_no_size};
 use overlap::report_placement_overlaps;
 use site_floor::PlacedBody;
+use strip::{sites_in_error, strip_findings};
 
 pub use without_target::{findings_under_guards, findings_without_target};
 
 /// Block ids lowering can put in a palette that no pack can redirect.
 ///
 /// Each must exist on every supported target; a pack-side test holds them to that.
-pub const BUILTIN_BLOCK_IDS: &[&str] = &[BlockState::AIR_ID, STAIR_BASE_ID, FLAT_BASE_ID];
+pub const BUILTIN_BLOCK_IDS: &[&str] = &[
+    BlockState::AIR_ID,
+    BlockState::STRUCTURE_VOID_ID,
+    STAIR_BASE_ID,
+    FLAT_BASE_ID,
+];
 
 /// Lower `intent`'s structs, placements and walkways into block arrays, keeping the members of the
 /// `@edition` guards for `resolution`'s edition and none without one.
@@ -108,6 +121,23 @@ fn lower_to_block_array_within(
     registry: Option<&dyn TargetRegistry>,
     palette_capacity: usize,
 ) -> BlockArrayIr {
+    lower_with_placed_lines(intent, resolution, registry, palette_capacity).ir
+}
+
+/// A module lowered to block arrays.
+struct Lowered {
+    ir: BlockArrayIr,
+    /// Each body's [`PlacedLines`], under its structure key.
+    placed_lines: IndexMap<String, PlacedLines>,
+}
+
+/// [`lower_to_block_array_within`], with each body's [`PlacedLines`].
+fn lower_with_placed_lines(
+    intent: &IntentModule,
+    resolution: &Resolution,
+    registry: Option<&dyn TargetRegistry>,
+    palette_capacity: usize,
+) -> Lowered {
     let branch = intent.branch_for(resolution.edition);
     let intent = branch.as_ref();
     let mut built = BuiltBodies::default();
@@ -124,7 +154,7 @@ fn lower_to_block_array_within(
         // A `None` is diagnosed, unless its palette is one only a target's pack can size.
         if let Some(lowered) = lower_struct(s, scope, bodies, &mut diagnostics) {
             // First write wins on a duplicate name, as `resolution.scopes` bound the first body.
-            built.keep_first(lowered.array, lowered.members);
+            built.keep_first(lowered.array, lowered.members, lowered.placed_lines);
         }
     }
 
@@ -141,10 +171,22 @@ fn lower_to_block_array_within(
             &mut diagnostics,
         );
     }
-    let BuiltBodies {
-        mut structures,
-        members,
-    } = built;
+    // Placement leaves these faults to lowering, so a body lowering skips is read here too; a
+    // lowered one repeats its own finding, which the dedup below drops.
+    let in_structs = intent.structs.iter().flat_map(|s| &s.members);
+    let in_defs = intent.defs.iter().flat_map(|d| &d.members);
+    for line in in_structs.chain(in_defs) {
+        if line.role == MemberRole::Circuit {
+            circuit::recognize_circuit_region(line, &mut diagnostics);
+        }
+    }
+    let (mut structures, mut members) = (IndexMap::new(), IndexMap::new());
+    let mut placed_lines = IndexMap::new();
+    for (key, body) in built.0 {
+        structures.insert(key.clone(), body.array);
+        members.insert(key.clone(), body.members);
+        placed_lines.insert(key, body.placed_lines);
+    }
     report_placement_overlaps(&placed, &mut diagnostics);
     lower_connects(
         &ConnectInputs {
@@ -157,6 +199,12 @@ fn lower_to_block_array_within(
         &mut walkways,
         &mut diagnostics,
     );
+    if let Some(registry) = registry {
+        let raised = resolution.diagnostics.iter().chain(&diagnostics);
+        let in_error = sites_in_error(&intent.sites, &resolution.scopes, raised);
+        let strips = strip_findings(&walkways, &placed, &structures, &in_error, registry);
+        diagnostics.extend(strips);
+    }
 
     // Report in source order; the sort is stable, so findings on one span keep pass order.
     sort_by_position(&mut diagnostics);
@@ -166,28 +214,31 @@ fn lower_to_block_array_within(
     diagnostics.retain(|d| said.insert(d.clone()));
     note_edits(&mut diagnostics, &intent.edited_members());
 
-    let mut lowered = BlockArrayIr {
-        structures,
-        placements: placed
-            .into_iter()
-            .map(|(key, body)| (key, body.placement))
-            .collect(),
-        walkways,
-        members,
-        diagnostics,
+    let mut lowered = Lowered {
+        ir: BlockArrayIr {
+            structures,
+            placements: placed
+                .into_iter()
+                .map(|(key, body)| (key, body.placement))
+                .collect(),
+            walkways,
+            members,
+            diagnostics,
+        },
+        placed_lines,
     };
     if let Some(as_written) = intent.as_written.as_deref()
         && intent.edits.iter().any(|edit| !edit.selected.is_empty())
     {
-        let written = lower_to_block_array_within(
+        let written = lower_with_placed_lines(
             as_written,
             &resolve(as_written, resolution.edition),
             registry,
             palette_capacity,
         );
         let ripples = ripple::edit_ripples(&intent.edits, as_written, &lowered, &written);
-        lowered.diagnostics.extend(ripples);
-        sort_by_position(&mut lowered.diagnostics);
+        lowered.ir.diagnostics.extend(ripples);
+        sort_by_position(&mut lowered.ir.diagnostics);
     }
     lowered
 }
@@ -289,10 +340,7 @@ fn lower_site<'a>(
             diagnostics,
         );
         let Some(anchor) = anchor else {
-            diagnostics.push(diag_deferred_member_reason(
-                member,
-                "the prior place referenced by `east_of=`/`north_of=` did not lower, so this placement's origin cannot be resolved",
-            ));
+            diagnostics.push(prior_not_lowered(member, site));
             report_unread_gap(gap_unread, GapOutcome::NotPlaced, diagnostics);
             continue;
         };
@@ -306,7 +354,8 @@ fn lower_site<'a>(
         let origin = match anchor.origin(dims) {
             Ok(origin) => origin,
             Err(refusal) => {
-                diagnostics.push(diag_deferred_member_reason(member, &refusal.deferral()));
+                let (primary, repair) = refusal.deferral();
+                diagnostics.push(diag_deferred_member_noted(member, &primary, repair));
                 report_unread_gap(gap_unread, GapOutcome::NotPlaced, diagnostics);
                 continue;
             }
@@ -321,6 +370,7 @@ fn lower_site<'a>(
                 walls: lowered.walls,
                 cut: lowered.cut,
                 footprint: Footprint::of_size(def_size),
+                judged: lowered.judged,
                 placement: Placement {
                     site: placement_site,
                     place_id: placement_id,
@@ -334,25 +384,36 @@ fn lower_site<'a>(
                     dims,
                 },
             });
-        built.keep_first(lowered.array, lowered.members);
+        built.keep_first(lowered.array, lowered.members, lowered.placed_lines);
     }
 }
 
-/// The arrays the struct and place bodies lowered to, and the members that built each.
-#[derive(Default)]
-struct BuiltBodies {
-    structures: IndexMap<String, BlockArray>,
-    members: IndexMap<String, Vec<ResolvedMember>>,
+/// A struct or place body as lowering keeps it: its array and the members that built it.
+struct BuiltBody {
+    array: BlockArray,
+    members: Vec<ResolvedMember>,
+    placed_lines: PlacedLines,
 }
+
+/// The struct and place bodies lowered, each under its scope key.
+#[derive(Default)]
+struct BuiltBodies(IndexMap<String, BuiltBody>);
 
 impl BuiltBodies {
     /// Keep `array` under its scope key, unless an earlier body holds the key.
-    fn keep_first(&mut self, array: BlockArray, members: Vec<ResolvedMember>) {
-        if self.structures.contains_key(&array.source_scope) {
-            return;
-        }
-        self.members.insert(array.source_scope.clone(), members);
-        self.structures.insert(array.source_scope.clone(), array);
+    fn keep_first(
+        &mut self,
+        array: BlockArray,
+        members: Vec<ResolvedMember>,
+        placed_lines: PlacedLines,
+    ) {
+        self.0
+            .entry(array.source_scope.clone())
+            .or_insert(BuiltBody {
+                array,
+                members,
+                placed_lines,
+            });
     }
 }
 

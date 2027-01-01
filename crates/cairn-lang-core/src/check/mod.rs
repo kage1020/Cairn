@@ -34,9 +34,10 @@ pub use sink::DiagnosticSink;
 pub use target_floors::weigh_target;
 
 use crate::ast::Module;
-use crate::diagnostic::{EditionFindings, agreed, drop_repeats_within, note_edits};
+use crate::diagnostic::{drop_repeats_within, note_edits};
 use crate::edition::Edition;
 use crate::intent::IntentModule;
+use crate::suggest::{NoTokens, TokenVocabulary};
 use crate::version::VersionOrder;
 
 /// Each edition's version table and the versions its pack builds, as a front end's packs give
@@ -54,6 +55,16 @@ pub struct VersionTables<'a> {
 /// (`spec/versioning-editions` "Java / Bedrock portability").
 #[must_use]
 pub fn check(module: &Module, ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
+    run_passes(module, ir, edition, &NoTokens)
+}
+
+/// [`check`], a word bound where a material token belongs answered from `vocabulary`.
+fn run_passes(
+    module: &Module,
+    ir: &IntentModule,
+    edition: Option<Edition>,
+    vocabulary: &dyn TokenVocabulary,
+) -> Vec<Diagnostic> {
     let mut sink = DiagnosticSink::new();
     cairn_version::run(module, &mut sink);
     duplicate::run(module, ir, &mut sink);
@@ -71,32 +82,13 @@ pub fn check(module: &Module, ir: &IntentModule, edition: Option<Edition>) -> Ve
     device_name::run(module, &mut sink);
     truth::run(ir, &mut sink);
     type_mismatch::run(module, &mut sink);
-    for d in resolver_findings(ir, edition) {
+    for d in crate::resolve::resolver_findings(ir, edition, vocabulary) {
         sink.push(d);
     }
     let mut found = sink.into_sorted();
     drop_repeats_within(&mut found, &ir.edit_lines());
     note_edits(&mut found, &ir.edited_members());
     found
-}
-
-/// The resolver's findings on `ir` under `edition`, or with none pinned and some line under an
-/// `@edition` guard, those [`agreed`] keeps of each edition's branch resolved with no variant pinned
-/// (`spec/lint` "Error vs warning").
-fn resolver_findings(ir: &IntentModule, edition: Option<Edition>) -> Vec<Diagnostic> {
-    if edition.is_some() || !ir.has_edition_guards() {
-        return crate::resolve::resolve(ir, edition).diagnostics;
-    }
-    agreed(
-        [Edition::Java, Edition::Bedrock]
-            .into_iter()
-            .map(|edition| EditionFindings {
-                found: crate::resolve::findings_on_branch(ir, edition),
-                own_lines: ir.lines_read_only_by(edition),
-                themes: Vec::new(),
-            })
-            .collect(),
-    )
 }
 
 #[cfg(test)]
@@ -117,7 +109,8 @@ mod tests {
         NeedsTarget,
     }
 
-    /// No wildcard arm, so a new code must say which pass raises it.
+    /// No wildcard arm, so a new code must say which pass raises it. `cargo xtask lint
+    /// parity-fixtures` reads this match to hold each pass's codes to its CLI parity table.
     fn raised_by(code: DiagnosticCode) -> RaisedBy {
         match code {
             C::Parse => RaisedBy::Parser,
@@ -159,10 +152,12 @@ mod tests {
             | C::UnresolvedThemeRef
             | C::DuplicatePlaceId
             | C::OutputNameCollision
+            | C::OutputNameTooLong
             | C::InvalidPlaceOrigin
             | C::UnusedDef
             | C::UnresolvedPort
             | C::AmbiguousPort
+            | C::SelfConnect
             | C::MissingPathMaterial
             | C::InvalidPlaceId
             | C::IncompletePlace
@@ -233,44 +228,6 @@ mod tests {
             codes_where(|c| raised_by(c) == RaisedBy::NeedsTarget),
             ["E_REQUIRES_UNORDERABLE", "E_VERSION_CAP"],
             "`weigh_target` raises these, for a front end that pins a target",
-        );
-    }
-
-    #[test]
-    fn the_syntactic_error_codes_are_the_ones_the_cli_parity_table_lists() {
-        assert_eq!(
-            codes_where(|c| raised_by(c) == RaisedBy::Syntactic && c.severity() == Severity::Error),
-            [
-                "E_CONNECT_ARITY",
-                "E_DUPLICATE_ARG",
-                "E_DUPLICATE_CIRCUIT",
-                "E_DUPLICATE_HEADER",
-                "E_DUPLICATE_ID",
-                "E_DUPLICATE_ITEM",
-                "E_DUPLICATE_SELECTOR",
-                "E_DUPLICATE_SIZE",
-                "E_DUPLICATE_SLOT",
-                "E_EDIT_UNKNOWN_KEY",
-                "E_EDIT_UNMATCHED",
-                "E_INVALID_REQUIRES",
-                "E_INVALID_SITE_NAME",
-                "E_INVALID_STRUCT_NAME",
-                "E_MISPLACED_BINDING",
-                "E_MISPLACED_MEMBER",
-                "E_MISSING_MATERIAL",
-                "E_NBT_OUTSIDE_EDITION_GUARD",
-                "E_SEMANTIC_IN_EDITION_GUARD",
-                "E_TRUTH_TABLE_CONFLICT",
-                "E_TRUTH_TABLE_DUPLICATE_INPUT",
-                "E_TRUTH_TABLE_EMPTY",
-                "E_TYPE_MISMATCH_LABEL",
-                "E_TYPE_MISMATCH_SIZE",
-                "E_UNEXPECTED_POSITIONAL",
-                "E_UNKNOWN_ARGUMENT",
-                "E_UNKNOWN_KEYWORD",
-                "E_UNSUPPORTED_NESTING",
-            ],
-            "change `SYNTACTIC_FIXTURES` in cairn-lang-cli's tests/cli/check/parity.rs to match",
         );
     }
 

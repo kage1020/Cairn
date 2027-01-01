@@ -1,7 +1,9 @@
 /// <reference types="tree-sitter-cli/dsl" />
 
 function body($, lineItem, selfTerminating) {
-  const alternatives = [seq($._line_start, lineItem, repeat1($._newline))];
+  // A line that ends scores a point: of a member's two readings stopped at one broken token below
+  // it, the runtime keeps the one that ended the member's line, as a member with no body.
+  const alternatives = [prec.dynamic(1, seq($._line_start, lineItem, repeat1($._newline)))];
   if (selfTerminating) alternatives.push(seq($._line_start, selfTerminating));
   return seq($._indent, repeat(choice(...alternatives)), $._dedent);
 }
@@ -33,6 +35,13 @@ function namedOperands(primitive, operands) {
   )]));
 }
 
+// A run of a raw value, where quotes pair left to right as core's strings do, so a tab or `#`
+// inside a pair is text, and any other whitespace but a space ends the run.
+const RAW_RUN = String.raw`([^#"\p{White_Space}]|"[^"\r\n]*")+`;
+
+// A last unpaired quote, which takes the rest of the line, a `#` included, as core's open string does.
+const RAW_OPEN_QUOTE = String.raw`"[^"\p{White_Space}]*( +[^"\p{White_Space}]+)*`;
+
 // An `[X; ...]` array, whose every element is the one number `element` matches.
 function nbtArray(open, element, $) {
   const number = alias(token(element), $.nbt_number);
@@ -57,7 +66,8 @@ module.exports = grammar({
 
   externals: $ => [
     $._indent, $._dedent, $._newline, $._file_start, $._size_x, $._line_start,
-    $._file_end, $.bit_pattern, $.bit, $._error_sentinel,
+    $._file_end, $.bit_pattern, $.bit, $._table_start, $._table_end, $._row_break,
+    $._table_cut, $._no_brace, $._error_sentinel,
   ],
 
   word: $ => $.identifier,
@@ -68,6 +78,8 @@ module.exports = grammar({
   reserved: {
     global: _ => ['true', 'false'],
     operand: _ => ['true', 'false', 'and', 'or', 'xor', 'nand', 'nor'],
+    // An `edit` line is a top-level line, so the word opens no line of a body or row of a theme.
+    member: _ => ['true', 'false', 'edit'],
   },
 
   conflicts: $ => [
@@ -166,17 +178,26 @@ module.exports = grammar({
       optional(field('positional', $.positional_list)),
     ),
 
-    // A line break may stand between rows; the scanner measures no indent inside the braces.
+    // A line break may stand between rows; the scanner measures no indent inside the braces. It is
+    // a token of its own, so error recovery at the end of a body line never lands in a table.
     truth_form: $ => seq(
       'truth', '(',
       field('inputs', $.signal_list),
       '->',
       field('output', $._dotted_ref),
       ')',
-      '{',
-      repeat(choice($._newline, seq($.truth_row, optional(';')))),
-      '}',
+      '{', $._table_start,
+      repeat(choice($._row_break, seq($.truth_row, optional(';')))),
+      choice(
+        // Two tokens, so recovery, which puts in one, cannot close the table at a word it refuses.
+        seq('}', $._table_end),
+        // `_table_cut` stands at the line break an unclosed table ends at. The scanner never gives
+        // the `_no_brace` behind it: recovery puts that one token in, so the error ends with the line.
+        seq(optional(alias($._unfinished_row, $.truth_row)), $._table_cut, alias($._no_brace, '}')),
+      ),
     ),
+
+    _unfinished_row: $ => seq(field('inputs', $.bit_pattern), optional('->')),
 
     signal_list: $ => seq($._dotted_ref, repeat(seq(',', $._dotted_ref))),
 
@@ -277,11 +298,13 @@ module.exports = grammar({
     ),
 
     _member_stmt_head: $ => seq(
-      field('keyword', alias($.identifier, $.member_keyword)),
+      field('keyword', alias(reserved('member', $.identifier), $.member_keyword)),
       choice(
+        // A `[` after the keyword or a selector's `]` opens a selector bracket, so no argument
+        // opens with one.
         seq(
-          field('selector', alias($.selector_filter, $.selector)),
-          optional(field('args', $.command_arg_list)),
+          repeat1(field('selector', alias($.selector_filter, $.selector))),
+          optional(field('args', alias($._command_arg_list_no_leading_list, $.command_arg_list))),
         ),
         field('args', alias($._command_arg_list_no_leading_list, $.command_arg_list)),
         blank(),
@@ -346,9 +369,14 @@ module.exports = grammar({
     ),
 
     selector_rule: $ => seq(
-      field('selector', $.selector),
+      field('selector', alias($._row_selector, $.selector)),
       '->',
       optional(field('bindings', $.attribute_list)),
+    ),
+
+    _row_selector: $ => seq(
+      field('keyword', reserved('member', $.identifier)),
+      repeat1(field('filter', $.selector_filter)),
     ),
 
     // Several brackets read as one holding all their attributes.
@@ -470,7 +498,9 @@ module.exports = grammar({
     _requires_name: _ => seq('@', 'requires'),
     _intended_targets_name: _ => seq('@', 'intended_targets'),
 
-    directive_literal: $ => token(/[^#\r\n \t]+( +[^#\r\n \t]+)*/),
+    directive_literal: _ => token(new RegExp(
+      `${RAW_RUN}( +${RAW_RUN})*( *${RAW_OPEN_QUOTE})?|${RAW_OPEN_QUOTE}`,
+    )),
 
     string_list: $ => seq('[', repeat(seq($.string, optional(','))), ']'),
 

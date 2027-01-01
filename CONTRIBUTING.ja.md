@@ -31,16 +31,12 @@ PR を出す前に、CI と同じコマンドを実行してください。CI �
 
 ```sh
 export RUSTFLAGS="-D warnings"
-cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace --locked
-cargo test --workspace --locked
-cargo test --workspace --locked -- --ignored
-cargo test -p cairn-lang-core --bench lowering
-cargo test -p cairn-lang-redstone --bench place_and_route
+cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
+cargo test --workspace --locked --no-fail-fast --doc
 ```
 
-`-- --ignored` は、組み込みの Bedrock パックのすべてのエントリーをたどるテストのように、通常の `cargo test` には遅すぎるので `#[ignore]` を付けたテストを実行します。`--workspace` ではベンチターゲットが選ばれないので、最後の 2 つで各ベンチを時間計測なしのテストとして 1 回ずつ実行します。何を確かめているかは「[リリースプロファイルの変更](#リリースプロファイルの変更)」で説明します。
+`--all-targets` は `--workspace` だけでは選ばれないベンチターゲットを加え、各ベンチを時間計測なしのテストとして 1 回ずつ実行します。何を確かめているかは「[リリースプロファイルの変更](#リリースプロファイルの変更)」で説明します。一方で doctest は外れるので、最後のコマンドで実行します。`-- --include-ignored` は、組み込みの Bedrock パックのすべてのエントリーをたどるテストのように、通常の `cargo test` には遅すぎるので `#[ignore]` を付けたテストも実行します。
 
 CI はこのほかに、Linux 上で rustdoc の警告をエラー扱いにして API ドキュメントを 2 回ビルドします。非公開の項目へのドキュメントリンクや、解決できなくなったパスへのリンクは clippy では検出できないためです。1 回目は公開 API が対象で、公開ドキュメントから非公開項目へのリンクを検出できるのはこちらだけです。2 回目は、コントリビューター向けのドキュメントも対象にします。
 
@@ -49,7 +45,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-featur
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features --document-private-items
 ```
 
-CI の `Lint` ジョブは、挙動のテストではなく、ファイル同士の整合性を検査します。README の一覧とコード、仕様への参照と仕様本体、診断コード表と `DiagnosticCode`、各所に書かれたバージョンとワークスペースのマニフェストを突き合わせます。指摘にはファイル名と行番号が出ます。各検査がなぜ必要かは、`xtask/src/rules/` にある各ルールのモジュールに書いてあります。
+CI の `Lint` ジョブは、`cargo fmt --all -- --check` を 1 回だけ実行します。フォーマットはプラットフォームに依存しないためです。あわせて、挙動のテストではなく、ファイル同士の整合性を検査します。README の一覧とコード、仕様への参照と仕様本体、診断コード表と `DiagnosticCode`、各所に書かれたバージョンとワークスペースのマニフェストを突き合わせます。指摘にはファイル名と行番号が出ます。各検査がなぜ必要かは、`xtask/src/rules/` にある各ルールのモジュールに書いてあります。
 
 ```sh
 cargo xtask lint            # すべてのルール
@@ -71,8 +67,8 @@ cargo eval compare baseline.json proposal.json
 |---|---|
 | `crates/cairn-lang-core` | 字句解析、構文解析、Intent IR、check パス、解決、block-array lowering |
 | `crates/cairn-lang-nbt` | NBT のエンコードとデコード。Java はビッグエンディアン、Bedrock はリトルエンディアン |
-| `crates/cairn-lang-formats` | 構造ファイルの書き出し (`.nbt` / `.mcstructure`)、レジストリパック、エディション間の可搬性、フロントエンドが共有するビルドと `cairn info` のレポート |
-| `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、交差の合法化 |
+| `crates/cairn-lang-formats` | `.nbt` / `.litematic` / `.schem` / `.mcstructure` の書き出しと読み込み、`cairn import` の取り込み、レジストリパック、エディション間の可搬性、すべてのフロントエンドが実行するビルドと、その上に作る `cairn info` のレポートと `cairn diff-blocks` の実行、構造物を設置する Java のワールド |
+| `crates/cairn-lang-redstone` | Logic IR、ネットリスト、配置、配線、遅延、struct の下での合法化、シミュレーションによるアサーションの検証 |
 | `crates/cairn-lang-cli` | `cairn` バイナリ |
 | `crates/cairn-lang-lsp` | 言語サーバー `cairn-lsp` |
 | `crates/cairn-lang-tree-sitter` | tree-sitter 文法。npm には `tree-sitter-cairn` として公開 |
@@ -81,6 +77,7 @@ cargo eval compare baseline.json proposal.json
 | `website` | Astro + Starlight のドキュメントサイト。仕様・チュートリアル・ガイドを英語と日本語で、開発者ガイドを英語で公開し、プレイグラウンドも置いています。サイトの Markdown ページを `cairn docs` 用に埋め込む `cairn-lang-docs` クレートもここにあります |
 | `examples` | `.crn` ソース (ロックファイルは生成物なので追跡しません) |
 | `eval` | `cargo eval` で実行する評価ハーネス。仕様の評価フレームワークのプロンプト集、モデルのバックエンド、指標 |
+| `xtask` | `cargo xtask lint` が走らせる規則。README の表、仕様の引用、マニフェストなどのファイルをコードと突き合わせる |
 
 クレート間の依存関係のルールは[開発者ガイド](https://cairn.kage1020.com/development/) (英語のみ) で詳しく説明しています。
 
@@ -243,9 +240,15 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=s cargo bench -p cairn-lang-core -p cairn-lang-r
 
 サイズの変化は gzip 圧縮後のバイナリで比べます。リリースアーカイブが `.tar.gz` と `.zip` だからです。計測した数値は、プロファイルのコメントではなくコミットメッセージに書きます。コメントに書くと、次に依存クレートを更新したときに、誰にも気付かれないまま古くなります。
 
-CI はどちらのベンチも時間を計測しません。共有ランナーでの時間計測をゲートにしても、ノイズにしかならないからです。プロファイルの変更は一度決めれば済む判断で、回帰を監視し続ける対象ではありません。CI が実行するのは、各ベンチを時間計測なしのテストとして 1 回ずつ走らせる `cargo test -p cairn-lang-core --bench lowering` と `cargo test -p cairn-lang-redstone --bench place_and_route` です。
+CI はどちらのベンチも時間を計測しません。共有ランナーでの時間計測をゲートにしても、ノイズにしかならないからです。プロファイルの変更は一度決めれば済む判断で、回帰を監視し続ける対象ではありません。CI が実行するのは、`--all-targets` を付けた `cargo test` が各ベンチを時間計測なしのテストとして 1 回ずつ走らせることだけです。1 つだけをそのように走らせるには、`cargo test -p cairn-lang-core --bench lowering` または `cargo test -p cairn-lang-redstone --bench place_and_route` を実行します。
 
 各ベンチは計測を始める前に、生成したソースが想定どおりの処理を通ることを確かめます。`lowering` は、すべての配置と通路が block-array lowering から出力されることを確かめます。`place_and_route` は、すべてのスコープがすべてのパスを通り、ゲート 1 つにつき配置済みのセルが 1 つあることを確かめます。生成器がパスまで届かなくなった場合は、黙って少ない処理を計測するのではなく、CI で失敗します。
+
+## リリースの Publish を再実行する
+
+リリースのワークフローは、新しいタグごとに `publish.yml`・`tree-sitter.yml`・`npm-publish.yml` を dispatch してその完了を待ち、どれかが成功しなければ、その実行を示して失敗します。Publish の実行が失敗したリリースには、アーカイブの一部や SBOM、拡張が欠けています。そのリリースを仕上げるには、原因を直してから、`canary` で `publish.yml` をリリースのタグを指定して実行します (`gh workflow run publish.yml -f tag=v<version>`)。ワークフローを直した場合は、古い実行の失敗したジョブを再実行しても足りません。再実行は、その実行が始まったときのワークフローのファイルを使うからです。
+
+実行は、リリースにすでに添付されているアーカイブ、SBOM、`.vsix` をそのまま残し、欠けているものだけをビルドします。そのため、誰かがダウンロードしたファイルのバイト列とチェックサムは変わりません。ビルドを差し替えるには、先にそのアセットをリリースから削除してください。アーカイブなら `.sha256` と `.sigstore` も含めたもの、SBOM なら `cairn-sbom.cdx.json*` の 2 つ、拡張なら `cairn-lang-<version>.vsix*` の 3 つです。1 つのビルドのアセットが一部だけ見つかった実行は、そこで止まり、削除するアセットを示します。
 
 ## VS Code 拡張の公開
 

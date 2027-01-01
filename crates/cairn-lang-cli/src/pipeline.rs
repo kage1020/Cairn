@@ -5,7 +5,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::LineStarts;
-use cairn_lang_core::{Edition, diagnose_parse_failure, parse};
+use cairn_lang_core::{Edition, parse};
+use cairn_lang_formats::build::gate::parse_failure;
 use cairn_lang_formats::build::lowering::{Lowered, lower_for_target};
 use cairn_lang_formats::data_version::{ResolvedTarget, UnsupportedTarget};
 use cairn_lang_formats::file_identity::is_absent;
@@ -15,7 +16,7 @@ use crate::report::{FailureReport, report_failure_document};
 /// Read a source, or report why not: exit 2 for one that cannot be located, 1 for anything else.
 pub(crate) fn read_source(file: &Path) -> Result<String, ExitCode> {
     std::fs::read_to_string(file).map_err(|err| {
-        eprintln!("error: cannot read `{}`: {err}", file.display());
+        errln!("error: cannot read `{}`: {err}", file.display());
         ExitCode::from(if is_absent(&err) { 2 } else { 1 })
     })
 }
@@ -28,8 +29,8 @@ pub(crate) fn load_module(
     let source = read_source(file)?;
     let module = parse(&source).map_err(|err| {
         let lines = LineStarts::new(&source);
-        let parse_failure = [diagnose_parse_failure(&source, &lines, &err)];
-        report_failure_document(file, &source, report, &parse_failure)
+        let refused = [parse_failure(&source, &lines, &err)];
+        report_failure_document(file, &source, report, &refused)
     })?;
     Ok((source, module))
 }

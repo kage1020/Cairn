@@ -1,4 +1,5 @@
-//! `E_OUTPUT_NAME_COLLISION`: the names a build would write its artifacts under.
+//! `E_OUTPUT_NAME_COLLISION` and `E_OUTPUT_NAME_TOO_LONG`: the names a build would write its
+//! artifacts under.
 
 use std::collections::HashSet;
 
@@ -6,19 +7,33 @@ use indexmap::IndexMap;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
-use crate::ids::{WalkwayEndpoint, WalkwayScopeKey, artifact_stem, walkway_artifact_stem};
+use crate::ids::{
+    MAX_ARTIFACT_STEM_BYTES, WalkwayEndpoint, WalkwayScopeKey, artifact_stem, caseless_name_key,
+    decomposed, walkway_artifact_stem,
+};
 use crate::intent::{IntentModule, MemberRole};
 
 use super::resolution::{PortRef, ScopeResolution, ValidatedConnect, place_scope_key, struct_key};
 
-/// Two scopes a build would write to one file, compared by their artifact stems folded to lower
-/// case so `Hut` and `hut` collide on every host. A scope key seen twice is another code's finding.
+/// Each name a build would write too long for a file name, and two scopes it would write to one
+/// file, compared by their artifact stems' caseless keys so `Hut` and `hut` collide on every host.
+/// A scope key seen twice is another code's finding.
 pub(super) fn check_output_names(
     ir: &IntentModule,
     scopes: &IndexMap<String, ScopeResolution>,
     connects: &[ValidatedConnect],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let mut seen_sites: HashSet<&str> = HashSet::new();
+    for site in &ir.sites {
+        if !seen_sites.insert(&site.name) {
+            continue;
+        }
+        let label = format!("`site {}` under `--structure-format litematic`", site.name);
+        if let Some(found) = too_long(&label, &site.name, &site.span, "the site's name") {
+            diagnostics.push(found);
+        }
+    }
     let mut seen_keys: HashSet<String> = HashSet::new();
     let mut seen: IndexMap<String, (String, OutputArtifact)> = IndexMap::new();
     for artifact in output_artifacts(ir, scopes, connects) {
@@ -26,7 +41,13 @@ pub(super) fn check_output_names(
             continue;
         }
         let stem = artifact.stem.clone();
-        let folded = stem.to_lowercase();
+        diagnostics.extend(too_long(
+            &artifact.label,
+            &stem,
+            &artifact.span,
+            artifact.shorten,
+        ));
+        let folded = caseless_name_key(&stem);
         let Some((first_stem, first)) = seen.get(&folded) else {
             seen.insert(folded, (stem, artifact));
             continue;
@@ -36,11 +57,27 @@ pub(super) fn check_output_names(
                 "both would be written to `{stem}` in the output directory, with the edition's \
                  extension, and if both are built, a build can keep only one; rename one of them"
             )
-        } else {
+        } else if decomposed(first_stem) == decomposed(&stem) {
+            format!(
+                "`{first_stem}` and `{stem}` are one name in two Unicode spellings, `{}` and `{}`, \
+                 which makes them one file on the file systems macOS uses by default; rename one, \
+                 or spell both alike",
+                code_points(first_stem),
+                code_points(&stem),
+            )
+        } else if first_stem.eq_ignore_ascii_case(&stem) {
             format!(
                 "`{first_stem}` and `{stem}` differ only in case, which makes them one file on \
                  the case-insensitive file systems macOS and Windows use by default; rename one \
                  so the names differ by more than case"
+            )
+        } else {
+            format!(
+                "`{first_stem}` and `{stem}`, `{}` and `{}`, are one name once Unicode case \
+                 folding and normalization are applied, which a file system that ignores case \
+                 may take for one file; rename one so they differ by more",
+                code_points(first_stem),
+                code_points(&stem),
             )
         };
         diagnostics.push(Diagnostic {
@@ -65,11 +102,51 @@ pub(super) fn check_output_names(
     }
 }
 
+/// `label`'s finding when its file name would be `stem`, and `stem` leaves no room for the
+/// extension and scratch suffix a build adds; `shorten` names what to shorten.
+fn too_long(label: &str, stem: &str, span: &Span, shorten: &str) -> Option<Diagnostic> {
+    let len = stem.len();
+    (len > MAX_ARTIFACT_STEM_BYTES).then(|| Diagnostic {
+        code: DiagnosticCode::OutputNameTooLong,
+        span: span.clone(),
+        primary: format!(
+            "{label} would be written under a name {len} bytes long in UTF-8, past the \
+             {MAX_ARTIFACT_STEM_BYTES} a build can write"
+        ),
+        notes: vec![DiagnosticNote {
+            span: None,
+            message: format!(
+                "a file name holds at most 255 bytes, and a build writes the name with an \
+                 extension and then the `.tmp` or `.bak` of the scratch file it goes through, up \
+                 to 16 bytes in `.mcstructure.tmp`; shorten {shorten} to \
+                 {MAX_ARTIFACT_STEM_BYTES} bytes or fewer"
+            ),
+        }],
+        data: None,
+    })
+}
+
+/// `name` with each character past ASCII as its code point, so two spellings that print alike
+/// read apart.
+fn code_points(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii() {
+                c.to_string()
+            } else {
+                c.escape_unicode().to_string()
+            }
+        })
+        .collect()
+}
+
 struct OutputArtifact {
     key: String,
     stem: String,
     span: Span,
     label: String,
+    /// What to shorten when `stem` is too long, as a note names it.
+    shorten: &'static str,
 }
 
 fn output_artifacts(
@@ -84,6 +161,7 @@ fn output_artifacts(
             key,
             span: s.span.clone(),
             label: format!("`struct {}`", s.name),
+            shorten: "the struct's name",
         }
     });
     let places: Vec<OutputArtifact> = ir
@@ -106,6 +184,7 @@ fn output_artifacts(
                         key,
                         span: m.span.clone(),
                         label: format!("`place id={id}` in site `{}`", site.name),
+                        shorten: "the `id=`",
                     })
                 })
         })
@@ -134,6 +213,7 @@ fn output_artifacts(
             stem: walkway_artifact_stem(&c.site, &from, &to),
             span: c.span.clone(),
             label: format!("the walkway `{} ↔ {}` in site `{}`", c.from, c.to, c.site),
+            shorten: "the site's name, the place ids or the port ids the walkway's name joins",
         })
     });
 

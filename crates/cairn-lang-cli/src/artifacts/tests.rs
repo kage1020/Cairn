@@ -200,6 +200,28 @@ fn a_lock_differing_from_an_artifact_only_in_case_is_refused_only_where_out_fold
     }
 }
 
+// The source check refuses such a lock first; this pins the guard on its own.
+#[cfg(unix)]
+#[test]
+fn a_lock_whose_directory_the_file_system_cannot_answer_for_is_refused() {
+    let target = resolve_target(Edition::Java, "latest").expect("the latest target resolves");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let looped = dir.path().join("loop");
+    std::os::unix::fs::symlink(&looped, &looped).expect("symlink to itself");
+    let out_dir = dir.path().join("out");
+    std::fs::create_dir(&out_dir).expect("make out");
+    let block_ir = rekeyed_probe(&["struct::hut"]);
+    for case in [NameCase::Insensitive, NameCase::Sensitive] {
+        let prepared = prepare_artifacts(&block_ir, Backend::PerArray(&target), &out_dir, case)
+            .unwrap_or_else(|_| panic!("one struct prepares"));
+        assert_eq!(
+            check_lock_path_is_free(&prepared, &looped.join("hut.crn.lock"), case),
+            Err(ExitCode::from(1)),
+            "{case:?}",
+        );
+    }
+}
+
 #[test]
 fn a_lower_case_lock_beside_an_upper_case_artifact_is_refused_where_out_folds_case() {
     let target = resolve_target(Edition::Java, "latest").expect("the latest target resolves");
@@ -449,6 +471,23 @@ fn a_litematic_refusal_another_format_avoids_says_so() {
                  which writes a file per placement and walkway"
             ),
             None,
+        ]
+    );
+}
+
+#[test]
+fn a_litematic_past_the_voxels_cairn_reads_of_one_file_is_noted() {
+    assert_eq!(
+        [67_108_864, 67_108_865].map(|voxels| unread_litematic("town.litematic", voxels)),
+        [
+            None,
+            Some(
+                "note: the regions of `town.litematic` hold 67108865 voxels together, past the \
+                 67108864 `cairn import` and `cairn diff-blocks` read of one file; split the site \
+                 into smaller ones, or compile with `--structure-format nbt`, to write files they \
+                 read"
+                    .to_owned()
+            ),
         ]
     );
 }

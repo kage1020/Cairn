@@ -1,0 +1,894 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Theme
+    name: strongroom
+    body:
+      - kind: Slot
+        slot: floor
+        value:
+          kind: Token
+          value: polished_andesite
+      - kind: Slot
+        slot: wall
+        value:
+          kind: Token
+          value: stone_bricks
+      - kind: Slot
+        slot: cap
+        value:
+          kind: Token
+          value: smooth_stone
+      - kind: Slot
+        slot: door
+        value:
+          kind: Token
+          value: iron_door
+      - kind: Slot
+        slot: bars
+        value:
+          kind: Token
+          value: iron_bars
+      - kind: Slot
+        slot: step
+        value:
+          kind: Token
+          value: stone_brick_stairs
+      - kind: Slot
+        slot: course
+        value:
+          kind: Token
+          value: polished_basalt
+      - kind: Slot
+        slot: cornice
+        value:
+          kind: Token
+          value: deepslate_brick_stairs
+      - kind: Selector
+        keyword: walls
+        attrs:
+          - key: class
+            value:
+              kind: Ident
+              value: shell
+        bindings:
+          - key: trim
+            value:
+              kind: Token
+              value: polished_deepslate
+      - kind: Selector
+        keyword: door
+        attrs:
+          - key: id
+            value:
+              kind: Ident
+              value: gate
+        bindings:
+          - key: frame
+            value:
+              kind: Token
+              value: chiseled_stone_bricks
+  - kind: Struct
+    name: vault
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 21
+            h: 13
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: floor
+      - kind: Generic
+        keyword: walls
+        args:
+          - key: class
+            value:
+              kind: Ident
+              value: shell
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: wall
+          - key: height
+            value:
+              kind: Int
+              value: 4
+      - kind: Generic
+        keyword: roof
+        args:
+          - key: kind
+            value:
+              kind: Ident
+              value: flat
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: cap
+          - key: overhang
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: door
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: gate
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: at
+            value:
+              kind: Ident
+              value: center
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: door
+      - kind: Generic
+        keyword: window
+        args:
+          - key: class
+            value:
+              kind: Ident
+              value: grille
+          - key: side
+            value:
+              kind: Ident
+              value: left
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 3
+          - key: size
+            value:
+              kind: Size
+              value:
+                w: 1
+                h: 1
+          - key: repeat
+            value:
+              kind: Int
+              value: 3
+          - key: step
+            value:
+              kind: Int
+              value: 3
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: bars
+      - kind: Generic
+        keyword: window
+        args:
+          - key: class
+            value:
+              kind: Ident
+              value: grille
+          - key: side
+            value:
+              kind: Ident
+              value: right
+          - key: offset
+            value:
+              kind: Int
+              value: 3
+          - key: y
+            value:
+              kind: Int
+              value: 3
+          - key: size
+            value:
+              kind: Size
+              value:
+                w: 1
+                h: 1
+          - key: repeat
+            value:
+              kind: Int
+              value: 3
+          - key: step
+            value:
+              kind: Int
+              value: 3
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: bars
+      - kind: Generic
+        keyword: beam
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: course_front
+          - key: kind
+            value:
+              kind: Ident
+              value: pillar
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - front
+                - top
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: course
+      - kind: Generic
+        keyword: beam
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: course_back
+          - key: kind
+            value:
+              kind: Ident
+              value: pillar
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - back
+                - top
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: course
+      - kind: Generic
+        keyword: beam
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: course_left
+          - key: kind
+            value:
+              kind: Ident
+              value: pillar
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - left
+                - top
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: course
+      - kind: Generic
+        keyword: beam
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: course_right
+          - key: kind
+            value:
+              kind: Ident
+              value: pillar
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - right
+                - top
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: course
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: cornice_front
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: cornice
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: y
+            value:
+              kind: Int
+              value: 4
+          - key: half
+            value:
+              kind: Ident
+              value: top
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: cornice_back
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: cornice
+          - key: side
+            value:
+              kind: Ident
+              value: back
+          - key: y
+            value:
+              kind: Int
+              value: 4
+          - key: half
+            value:
+              kind: Ident
+              value: top
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: cornice_left
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: cornice
+          - key: side
+            value:
+              kind: Ident
+              value: left
+          - key: y
+            value:
+              kind: Int
+              value: 4
+          - key: half
+            value:
+              kind: Ident
+              value: top
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: cornice_right
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: cornice
+          - key: side
+            value:
+              kind: Ident
+              value: right
+          - key: y
+            value:
+              kind: Int
+              value: 4
+          - key: half
+            value:
+              kind: Ident
+              value: top
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_front
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: front
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_back
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: back
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_left
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: left
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: stair
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: step_right
+          - key: kind
+            value:
+              kind: Ident
+              value: stairs
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: step
+          - key: side
+            value:
+              kind: Ident
+              value: right
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: half
+            value:
+              kind: Ident
+              value: bottom
+          - key: facing
+            value:
+              kind: Ident
+              value: in
+      - kind: Generic
+        keyword: item_frame
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: jewel
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 10
+          - key: y
+            value:
+              kind: Int
+              value: 2
+          - key: item
+            value:
+              kind: Ident
+              value: diamond
+      - kind: Generic
+        keyword: pressure_plate
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: trip
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 10
+          - key: y
+            value:
+              kind: Int
+              value: 1
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - trip
+      - kind: Generic
+        keyword: chest
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: gold
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 5
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: chest
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: silver
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 6
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: chest
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: deeds
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 5
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: chest
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: seals
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 6
+          - key: y
+            value:
+              kind: Int
+              value: 1
+      - kind: Generic
+        keyword: lever
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: first
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - front
+                - outside
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 0
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - a
+      - kind: Generic
+        keyword: lever
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: second
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - front
+                - outside
+          - key: offset
+            value:
+              kind: Int
+              value: 4
+          - key: y
+            value:
+              kind: Int
+              value: 0
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - b
+      - kind: Generic
+        keyword: lever
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: third
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - front
+                - outside
+          - key: offset
+            value:
+              kind: Int
+              value: 6
+          - key: y
+            value:
+              kind: Int
+              value: 0
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - c
+      - kind: Logic
+        lhs:
+          - sig
+          - code
+        rhs:
+          kind: Infix
+          value:
+            primitive: and
+            lhs:
+              kind: Infix
+              value:
+                primitive: and
+                lhs:
+                  kind: Ref
+                  value:
+                    - sig
+                    - a
+                rhs:
+                  kind: Prefix
+                  value:
+                    primitive: not
+                    operand:
+                      kind: Ref
+                      value:
+                        - sig
+                        - b
+            rhs:
+              kind: Ref
+              value:
+                - sig
+                - c
+      - kind: Generic
+        keyword: door
+        selector:
+          - key: id
+            value:
+              kind: Ident
+              value: gate
+        args:
+          - key: opened_by
+            value:
+              kind: DotRef
+              value:
+                - sig
+                - code
+      - kind: Logic
+        lhs:
+          - sig
+          - alarm
+        rhs:
+          kind: Call
+          value:
+            primitive: latch
+            operands:
+              - name: set
+                value:
+                  kind: Ref
+                  value:
+                    - sig
+                    - trip
+              - name: reset
+                value:
+                  kind: Ref
+                  value:
+                    - sig
+                    - code
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: beacon
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - front
+                - outside
+          - key: offset
+            value:
+              kind: Int
+              value: 16
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: lit_by
+            value:
+              kind: DotRef
+              value:
+                - sig
+                - alarm
+      - kind: Generic
+        keyword: circuit
+        args:
+          - key: region
+            value:
+              kind: Ident
+              value: floor
+          - key: void
+            value:
+              kind: Int
+              value: 4
+      - kind: AssertTruth
+        inputs:
+          - - sig
+            - a
+          - - sig
+            - b
+          - - sig
+            - c
+        output:
+          - sig
+          - code
+        rows:
+          - inputs: "000"
+            output: false
+          - inputs: "001"
+            output: false
+          - inputs: "010"
+            output: false
+          - inputs: "011"
+            output: false
+          - inputs: "100"
+            output: false
+          - inputs: "101"
+            output: true
+          - inputs: "110"
+            output: false
+          - inputs: "111"
+            output: false

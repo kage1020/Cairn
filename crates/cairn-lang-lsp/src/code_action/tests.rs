@@ -123,10 +123,71 @@ fn edit(title: &str, preferred: bool, text: String) -> (String, bool, Does) {
 
 #[test]
 fn an_ids_only_alias_replaces_it_and_is_the_preferred_fix() {
+    let source = SIGN.replace("@standing_sign", "@colored_torch_blue");
+    assert_eq!(
+        offered(&source, &bedrock("1.21.0"), false),
+        [edit(
+            "Replace `colored_torch_blue` with its alias `colored_torch_bp`",
+            true,
+            SIGN.replace("@standing_sign", "@colored_torch_bp"),
+        )],
+    );
+}
+
+#[test]
+fn a_retired_ids_only_block_replaces_it_and_is_not_the_preferred_fix() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:stickyPistonArmCollision at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:stickyPistonArmCollision` with `minecraft:piston_head`, a block \
+             it named",
+            false,
+            source.replace("stickyPistonArmCollision", "piston_head"),
+        )],
+    );
+}
+
+#[test]
+fn a_retired_ids_block_that_does_not_take_a_written_pair_replaces_it_without_the_pair() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:grass[snowy=true] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [
+            edit(
+                "Replace `minecraft:grass` with `minecraft:grass_block`, a block it named",
+                false,
+                source.replace("minecraft:grass", "minecraft:grass_block"),
+            ),
+            edit(
+                "Replace `minecraft:grass[snowy=true]` with `minecraft:short_grass`, a block it \
+                 named, dropping `snowy=true`",
+                false,
+                source.replace("minecraft:grass[snowy=true]", "minecraft:short_grass"),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_id_written_with_its_namespace_is_replaced_with_one_and_keeps_its_state_literal() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:chain` with its alias `minecraft:iron_chain`",
+            true,
+            source.replace("minecraft:chain", "minecraft:iron_chain"),
+        )],
+    );
+}
+
+#[test]
+fn the_one_block_the_state_map_pairs_with_an_id_replaces_it_in_place_of_its_alias() {
     assert_eq!(
         offered(SIGN, &java("1.21.4"), false),
         [edit(
-            "Replace `standing_sign` with its alias `oak_sign`",
+            "Replace `standing_sign` with `oak_sign`",
             true,
             SIGN.replace("@standing_sign", "@oak_sign"),
         )],
@@ -134,16 +195,81 @@ fn an_ids_only_alias_replaces_it_and_is_the_preferred_fix() {
 }
 
 #[test]
-fn an_id_written_with_its_namespace_is_replaced_with_one_and_keeps_its_state_literal() {
-    let source =
-        "struct s size=3x3\n  raw_block mat=minecraft:standing_sign[rotation=4] at=1,0,1\n";
+fn the_one_block_the_state_map_pairs_with_a_canonical_token_keeps_its_state_literal() {
+    let source = SIGN.replace("@standing_sign", "@standing_sign[rotation=4]");
+    assert_eq!(
+        offered(&source, &java("1.21.4"), false),
+        [edit(
+            "Replace `standing_sign[rotation=4]` with `oak_sign[rotation=4]`",
+            true,
+            SIGN.replace("@standing_sign", "@oak_sign[rotation=4]"),
+        )],
+    );
+}
+
+#[test]
+fn the_one_block_the_state_map_pairs_with_an_id_is_not_preferred_when_it_lacks_a_written_pair() {
+    for (written, block) in [
+        (
+            "minecraft:standing_sign[ground_sign_direction=4]",
+            "minecraft:oak_sign[rotation=4]",
+        ),
+        (
+            "minecraft:stonebrick[stone_brick_type=mossy]",
+            "minecraft:mossy_stone_bricks",
+        ),
+        (
+            "minecraft:unlit_redstone_torch[torch_facing_direction=north]",
+            "minecraft:redstone_wall_torch[facing=south,lit=false]",
+        ),
+        (
+            "minecraft:standing_sign[rotation=4,waterlogged=maybe]",
+            "minecraft:oak_sign[rotation=4]",
+        ),
+    ] {
+        let source = format!("struct s size=3x3\n  raw_block mat={written} at=1,0,1\n");
+        assert_eq!(
+            offered(&source, &java("1.21.4"), false),
+            [edit(
+                &format!("Replace `{written}` with `{block}`"),
+                false,
+                source.replace(written, block),
+            )],
+        );
+    }
+}
+
+#[test]
+fn a_block_the_state_map_pairs_with_an_id_replaces_the_id_and_its_state_literal() {
+    let source = "struct s size=3x3\n  \
+                  raw_block mat=minecraft:redstone_wall_torch[facing=north,lit=false] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &bedrock("1.21.60"), false),
+        [edit(
+            "Replace `minecraft:redstone_wall_torch[facing=north,lit=false]` with \
+             `minecraft:unlit_redstone_torch[facing=north,lit=false]`",
+            true,
+            source.replace("redstone_wall_torch", "unlit_redstone_torch"),
+        )],
+    );
+}
+
+#[test]
+fn each_block_the_state_map_pairs_with_an_id_is_offered_and_none_is_preferred() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:unlit_redstone_torch at=1,0,1\n";
+    let replaced = |block: &str| {
+        edit(
+            &format!("Replace `minecraft:unlit_redstone_torch` with `{block}`"),
+            false,
+            source.replace("minecraft:unlit_redstone_torch", block),
+        )
+    };
     assert_eq!(
         offered(source, &java("1.21.4"), false),
-        [edit(
-            "Replace `minecraft:standing_sign` with its alias `minecraft:oak_sign`",
-            true,
-            source.replace("standing_sign", "oak_sign"),
-        )],
+        [
+            replaced("minecraft:redstone_torch[lit=false]"),
+            replaced("minecraft:redstone_wall_torch[lit=false]"),
+        ],
     );
 }
 
@@ -179,6 +305,126 @@ fn the_nearest_spelling_of_an_id_is_offered_but_not_preferred() {
             SIGN.replace("@standing_sign", "@oak_planks"),
         )],
     );
+}
+
+#[test]
+fn a_pair_an_alias_does_not_take_is_dropped_from_the_literal_and_named_in_the_title() {
+    let written = "@stonebrick[stone_brick_type=mossy]";
+    let source = SIGN.replace("@standing_sign", written);
+    let replaced = |alias: &str| {
+        edit(
+            &format!(
+                "Replace `stonebrick[stone_brick_type=mossy]` with its alias `{alias}`, dropping \
+                 `stone_brick_type=mossy`"
+            ),
+            false,
+            SIGN.replace("@standing_sign", &format!("@{alias}")),
+        )
+    };
+    assert_eq!(
+        offered(&source, &bedrock("1.21.60"), false),
+        [
+            replaced("stone_bricks"),
+            replaced("chiseled_stone_bricks"),
+            replaced("cracked_stone_bricks"),
+            replaced("mossy_stone_bricks"),
+        ],
+    );
+}
+
+#[test]
+fn an_ids_only_alias_that_drops_a_pair_keeps_the_others_and_is_not_preferred() {
+    let source = "struct s size=3x3\n  raw_block mat=minecraft:chain[axis=x, lit=true] at=1,0,1\n";
+    assert_eq!(
+        offered(source, &java("26.3"), false),
+        [edit(
+            "Replace `minecraft:chain[axis=x, lit=true]` with its alias \
+             `minecraft:iron_chain[axis=x]`, dropping `lit=true`",
+            false,
+            source.replace(
+                "minecraft:chain[axis=x, lit=true]",
+                "minecraft:iron_chain[axis=x]"
+            ),
+        )],
+    );
+}
+
+#[test]
+fn a_pair_the_nearest_spelling_does_not_take_is_dropped_from_the_literal() {
+    let source = SIGN.replace("@standing_sign", "@oak_plank[axis=x]");
+    assert_eq!(
+        offered(&source, &java("1.21.4"), false),
+        [edit(
+            "Replace `oak_plank[axis=x]` with `oak_planks`, dropping `axis=x`",
+            false,
+            SIGN.replace("@standing_sign", "@oak_planks"),
+        )],
+    );
+}
+
+#[test]
+fn a_pair_of_the_block_a_meaning_picks_stays_in_the_literal() {
+    for (written, title, fixed) in [
+        (
+            "@cauldren[fluid=water,level=3]",
+            "Replace `cauldren` with `cauldron`",
+            "@cauldron[fluid=water,level=3]",
+        ),
+        (
+            "@cauldren[fluid=water,level=9]",
+            "Replace `cauldren[fluid=water,level=9]` with `cauldron[fluid=water]`, dropping \
+             `level=9`",
+            "@cauldron[fluid=water]",
+        ),
+        (
+            "@cauldren[level=3]",
+            "Replace `cauldren[level=3]` with `cauldron`, dropping `level=3`",
+            "@cauldron",
+        ),
+    ] {
+        let source = SIGN.replace("@standing_sign", written);
+        for pin in [java("1.20.4"), java("26.3"), bedrock("1.26.60")] {
+            assert_eq!(
+                offered(&source, &pin, false),
+                [edit(title, false, SIGN.replace("@standing_sign", fixed))],
+                "{written}",
+            );
+        }
+    }
+}
+
+#[test]
+fn an_only_alias_that_takes_no_state_drops_the_literal_and_is_not_preferred() {
+    let source = SIGN.replace("@standing_sign", "@colored_torch_blue[facing=east]");
+    assert_eq!(
+        offered(&source, &bedrock("1.21.0"), false),
+        [edit(
+            "Replace `colored_torch_blue[facing=east]` with its alias `colored_torch_bp`, \
+             dropping `facing=east`",
+            false,
+            SIGN.replace("@standing_sign", "@colored_torch_bp"),
+        )],
+    );
+}
+
+#[test]
+fn a_literal_that_no_longer_writes_a_refused_pair_is_offered_nothing() {
+    let written = "@stonebrick[stone_brick_type=mossy,axis=x]";
+    let source = SIGN.replace("@standing_sign", written);
+    let diagnostics = compute_diagnostics(&uri(), &source, &bedrock("1.21.60"));
+    assert_eq!(fixed(&source, &diagnostics, false).len(), 4);
+    for edited in [
+        "@stonebrick[stone_brick_type=mossx,axis=x]",
+        "@stonebrick[stone_brick_typx=mossy,axis=x]",
+        "@stonebrick[stone_brick_type=mossy,axis=z]",
+        "@stonebrick                               ",
+    ] {
+        assert_eq!(
+            fixed(&source.replace(written, edited), &diagnostics, false),
+            [],
+            "{edited}",
+        );
+    }
 }
 
 #[test]
@@ -358,6 +604,12 @@ fn a_diagnostic_whose_range_no_longer_holds_what_its_payload_names_is_offered_no
         ),
         (PALE_OAK, java("1.21"), "1.21.4", "1.21.5"),
         (SIGN, java("1.21.4"), "@standing_sign", "@standing_signs"),
+        (
+            &SIGN.replace("@standing_sign", "@standing_sign[rotation=4]"),
+            java("1.21.4"),
+            "rotation=4]",
+            "rotation=42]",
+        ),
         (
             "struct s size=3x3\n  raw_block mat= minecraft:standing_sign at=1,0,1\n",
             java("1.21.4"),

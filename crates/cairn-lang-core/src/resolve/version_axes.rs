@@ -33,7 +33,7 @@ pub struct VersionAxes {
     pub semantic_sensitive: Vec<SemanticSensitiveFinding>,
     /// Per edition, in `edition_portability` order, the supported versions that build the source.
     pub buildable_targets: Vec<BuildableTargets>,
-    /// The versions `@intended_targets` names, verbatim and in source order.
+    /// The versions the first `@intended_targets` names, verbatim and in source order.
     pub intended_targets: Vec<String>,
     /// Per edition in `edition_portability` order, the buildable versions worth testing a build in.
     pub recommended_test_targets: Vec<RecommendedTestTargets>,
@@ -208,16 +208,16 @@ pub struct PaintedId {
 pub struct RequiresConflict {
     /// The floor.
     pub floor: DeclaredFloor,
-    /// The ids last declared below it, the earliest `last_declared` first; never empty.
+    /// The ids last written below it, the earliest `last_declared` first; never empty.
     pub ids: Vec<LastDeclaredId>,
 }
 
-/// A painted id with the last version of its edition that declares it.
+/// A painted id with the last version of its edition that writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LastDeclaredId {
     /// The fully namespaced id.
     pub id: String,
-    /// The last version that declares it.
+    /// The last version that writes it.
     pub last_declared: String,
     /// Where the source first names it.
     #[serde(flatten)]
@@ -318,6 +318,8 @@ pub struct DroppedIntent {
 pub struct UnsupportedEntry {
     /// The palette entry's block id, verbatim as the lowering interned it.
     pub id: String,
+    /// The entry's `key=value` pairs, comma-joined; an id appears once per state combination.
+    pub states: String,
     /// Why this entry has no form on the edition.
     #[serde(flatten)]
     pub reason: UnsupportedReason,
@@ -331,8 +333,16 @@ pub enum UnsupportedReason {
     AbsentFromEdition {
         /// The nearest id the edition declares, when close enough to be a plausible typo.
         suggestion: Option<String>,
-        /// The ids this edition declares for the same block, from the registry pack's alias table.
+        /// The ids this edition declares for the same block, from the registry pack's alias table,
+        /// or for the blocks a retired spelling named, less any in `shared`, which stand for
+        /// other blocks too.
         aliases: Vec<String>,
+        /// The blocks the Bedrock state map pairs with the entry, each as a state literal this
+        /// edition declares the id of.
+        mapped: Vec<String>,
+        /// The ids the Bedrock state map writes the block as when they stand for other blocks in
+        /// every form of it, as every dyed bed is `bed`; empty when it writes a form apart, or none.
+        shared: Vec<String>,
     },
     /// The block is the other edition's, and this edition has no counterpart for it under any id.
     NoCounterpart {
@@ -341,8 +351,6 @@ pub enum UnsupportedReason {
     },
     /// The edition has the block, but no version's state map has a form for these states.
     StatesUnmapped {
-        /// The entry's `key=value` pairs, comma-joined.
-        states: String,
         /// Why, as the newest version's state map says it.
         detail: String,
     },
@@ -455,17 +463,16 @@ fn named_count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
-/// The versions every `@intended_targets` header names, in source order.
+/// The versions the first `@intended_targets` header names, in source order.
 fn declared_intended_targets(module: &Module) -> Vec<String> {
     module
         .headers
         .iter()
-        .filter_map(|header| match header {
-            Header::IntendedTargets { targets, .. } => Some(targets.iter().cloned()),
+        .find_map(|header| match header {
+            Header::IntendedTargets { targets, .. } => Some(targets.clone()),
             Header::Cairn { .. } | Header::Requires { .. } => None,
         })
-        .flatten()
-        .collect()
+        .unwrap_or_default()
 }
 
 /// The `registry compatibility` row's lower edge: the strictest floor that names no edition.

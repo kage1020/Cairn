@@ -5,19 +5,11 @@
     { "token": "floor.wood.broadleaf", "block": "oak_planks" },
     { "token": "floor.wood.conifer", "block": "spruce_planks" },
     { "token": "floor.stone.cobble", "block": "cobblestone" },
-    {
-      "token": "floor.stone.smooth",
-      "block": "stone_bricks",
-      "overrides": [{ "mc_version": "1.21.0", "block": "stonebrick" }]
-    },
+    { "token": "floor.stone.smooth", "block": "stone_bricks" },
     { "token": "wall.wood.broadleaf", "block": "oak_planks" },
     { "token": "wall.wood.conifer", "block": "spruce_planks" },
     { "token": "wall.stone.cobble", "block": "cobblestone" },
-    {
-      "token": "wall.stone.smooth",
-      "block": "stone_bricks",
-      "overrides": [{ "mc_version": "1.21.0", "block": "stonebrick" }]
-    },
+    { "token": "wall.stone.smooth", "block": "stone_bricks" },
     { "token": "wood.dark", "block": "dark_oak_planks" },
     { "token": "wood.light", "block": "birch_planks" },
     { "token": "wood.warm", "block": "oak_planks" },
@@ -27,11 +19,7 @@
     { "token": "roof.warm_wood", "block": "oak_stairs" },
     { "token": "roof.cool_wood", "block": "spruce_stairs" },
     { "token": "beam.default", "block": "oak_log" },
-    {
-      "token": "column.default",
-      "block": "stone_bricks",
-      "overrides": [{ "mc_version": "1.21.0", "block": "stonebrick" }]
-    },
+    { "token": "column.default", "block": "stone_bricks" },
     { "token": "arch.default", "block": "stone_brick_stairs" },
     { "token": "sign.oak", "block": "standing_sign" },
     { "token": "sign.oak_wall", "block": "wall_sign" },

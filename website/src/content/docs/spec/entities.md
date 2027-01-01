@@ -51,11 +51,14 @@ holds a raw member ([Versioning and Editions
 `painting`, `item_frame`, `armor_stand`, `villager`, the three displays and `spawn`, and
 `raw_block`; on any other line `nbt=` is `E_UNKNOWN_ARGUMENT`. The build that keeps the line puts
 the compound over what it writes for the entity, key by key at the top level: a key the compound
-names replaces the writer's own, and every other key is added. A `raw_block`'s compound is the
-block entity of its block, written as given. The compiler checks the compound's syntax and nothing
-in it. A string keeps every character it is written with, in the Modified UTF-8 of Java's NBT or
-the UTF-8 of Bedrock's, and a writer refuses one longer than an NBT string holds, 65,535 bytes in
-that encoding, and names the entity's cell.
+names replaces the writer's own, and every other key is added. A `raw_block`'s compound is the block
+entity of its block, written as given. The compiler checks the compound's syntax and nothing in it.
+A string keeps every character it is written with, in the Modified UTF-8 of Java's NBT or the UTF-8
+of Bedrock's. One longer than an NBT string holds, 65,535 bytes in that encoding, is
+`E_INVALID_MEMBER` on the line that writes it, naming the cell it is kept at. So is a display's
+text, an entity's `type=`, or an item or enchantment id of that length; one a `trade` writes is
+refused on the `trade` line, naming its villager's cell. With no target pinned, one every target
+refuses is reported ([Lint §11.3](/spec/lint/#113-error-vs-warning)).
 
 A villager trading hall is a staple build and display entities are core to modern decoration.
 Sending them to `nbt={}` would cost generation quality and edit stability, so they are structured.
@@ -72,9 +75,18 @@ and cell is in the structure's coordinates, counted from its low corner, so the 
 the structure as it places it. The list runs in the order of the entities' cells, x fastest, then z,
 then y, and two in one cell in the order their lines are written.
 
-No registry pack holds items, enchantments or entity types. An item's id, an enchantment's and a
-`spawn`'s `type=` are written as given, each a word the build namespaces as `minecraft:` or a
-namespaced id, and the game drops what it does not have when it places the structure.
+No registry pack holds items or enchantments, and the only entity types a pack holds are the other
+edition's that its own edition lacks ([Versioning and
+Editions](/spec/versioning-editions/#a-block-only-the-other-edition-has)). An item's id, an
+enchantment's and a `spawn`'s `type=` are written as given, each a word the build namespaces as
+`minecraft:` or a namespaced id, and the game drops what it does not have when it places the
+structure. Neither edition has an id of its own with an upper-case letter in it, so `Diamond`,
+`minecraft:Cat` and `Minecraft:cat` are no ids, whichever key writes them. In a Java build an id of
+any other namespace with one, such as `mymod:Golem`, is none either, since a Java identifier holds
+no upper-case letter, while a Bedrock build writes it as given, so a source built for both holds
+such a line under `@edition bedrock`. A `spawn` whose `type=` names an entity its edition's pack
+lists as lacking is the exception: it is `E_PARITY_UNSUPPORTED`, as `spawn type=text_display` is in
+a Bedrock build, and is not written.
 
 ### Hanging entities
 
@@ -105,13 +117,17 @@ bottom-left one, seen from in front of it, and it runs right and up from there. 
 painting by one of those cells, `(width - 1) / 2` right of the bottom-left and `(height - 1) / 2`
 above it, rounded down, so that cell is its cell. Its point is the middle of the face it covers,
 where the game saves it: that cell's point, moved half a block right for an even width and half a
-block up for an even height. A painting whose cells leave the body's block array is not hung,
-`W_DEFERRED_MEMBER`. A `variant=` the pinned target has no painting of is `E_INVALID_MEMBER`, with
-the paintings it has, or, where other versions have it, those versions. With an edition and no
-version pinned, a variant some version has hangs at the size every version that has it agrees on,
-and covers its one cell where they disagree, and a variant no version has is `E_INVALID_MEMBER` with
-the paintings the versions have; with no pack, the variant is not checked and the painting covers
-its one cell. A missing `variant=` and one that is no identifier are `E_INVALID_MEMBER`.
+block up for an even height. A painting with a cell outside the body's block array is not hung. When
+the struct as written would not hold every cell of it either, its own line is at fault and it is
+`E_INVALID_MEMBER`, even where its line's cell waits on another member too; when only a `walls` that
+paints nothing, a `roof` that draws nothing or a `level` that is not placed keeps it out, the repair
+is on that member and it is `W_DEFERRED_MEMBER` ([Lint](/spec/lint/#lowering)). A `variant=` the
+pinned target has no painting of is `E_INVALID_MEMBER`, with the paintings it has, or, where other
+versions have it, those versions. With an edition and no version pinned, a variant some version has
+hangs at the size every version that has it agrees on, and covers its one cell where they disagree,
+and a variant no version has is `E_INVALID_MEMBER` with the paintings the versions have; with no
+pack, the variant is not checked and the painting covers its one cell. A missing `variant=` and one
+that is no identifier are `E_INVALID_MEMBER`.
 
 An `item_frame` holds the item its `item=` names, one of it, and with none it hangs empty.
 `glowing=true` makes it a glow item frame. An `item=` that is no id and a `glowing=` that is no
@@ -176,7 +192,9 @@ armor_stand id=stand at=4,1,2 facing=west
 A `spawn` places the entity its `type=` names, which it MUST write, with what its `nbt=` gives.
 `spawn` is the escape hatch for the entities no keyword structures, so an `@edition` guard holds it
 whatever its line writes ([Versioning and Editions
-§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)).
+§10.7](/spec/versioning-editions/#an-edition-guard-holds-the-escape-hatch)). In a build of an
+edition that lacks the entity it names, the line is refused ([§8.1](#81-two-tiers)), and a note
+asks for the guard of the edition that has it.
 
 Java writes a villager's `VillagerData`, its `type`, its namespaced `profession` and its `level`
 from 1, its `Xp`, and its trades under `Offers` as `Recipes`, each with its `buy`, its `sell`, a
@@ -213,15 +231,21 @@ one too large for a float or too near 0 among them.
   one that is no id are `E_INVALID_MEMBER`, and no display is placed.
 
 Java writes each display's `Rotation`, its `billboard`, and a `transformation` that turns nothing,
-moves nothing and scales by `scale=`. A text display's `text` is its lines joined by line breaks,
-a JSON string before 1.21.5 and a plain string from it, as each release reads one; a block
-display's `block_state` is its block, as the structure's palette writes it; and an item display's
-`item` is its item stack.
+scales by `scale=` and moves what the display draws onto the middle of its cell's floor. The game
+draws a block from the display's position out toward its own +x, +y and +z, so a block display moves
+its block by half its scaled size toward its own -x and -z. The game draws an item centred on that
+position, in the display's default `none` item context, so an item display lifts its item by half
+its scaled size, which stands an item whose model fills a block, such as a full block's item, on the
+floor at any scale. A text display moves nothing. A text display's `text` is its lines joined by
+line breaks, a JSON string before 1.21.5 and a plain string from it, as each release reads one; a
+block display's `block_state` is its block, as the structure's palette writes it; and an item
+display's `item` is its item stack.
 
 Bedrock has no display entity. At a Bedrock target each display is `E_PARITY_UNSUPPORTED`, with the
 notes [Versioning and Editions](/spec/versioning-editions/#writing-an-alternative) gives for an
-alternative, and the Bedrock writer refuses one that reaches it. Floating text that both editions
-build is a `hologram`.
+alternative, and the Bedrock writer refuses one that reaches it, whichever line placed it. A
+`spawn` whose `type=` names a display is refused the same way ([§8.1](#81-two-tiers)). Floating text
+that both editions build is a `hologram`.
 
 ### Block entities
 
@@ -257,10 +281,10 @@ item of a list included, is `W_IGNORED_ARGUMENT`, which leaves that face blank o
 Text is black. Java saves each face as four messages with `has_glowing_text`, each message a JSON
 string before 1.21.5 and a plain string from it, as each release reads one. Bedrock saves each face
 as one `Text`, its lines joined by line breaks, with `IgnoreLighting` for glowing. Text keeps every
-character it is written with. A writer refuses a sign whose text is longer than the 65,535 bytes an
-NBT string holds, and names the sign's cell. Java counts each message as it saves it, in Modified
-UTF-8, so before 1.21.5 the count takes in the JSON string's quotes and escapes; Bedrock counts the
-joined `Text`, in UTF-8.
+character it is written with. A sign whose text is longer than the 65,535 bytes an NBT string holds
+is `E_INVALID_MEMBER` on its line, naming the sign's cell. Java counts each message as it saves it,
+in Modified UTF-8, so before 1.21.5 the count takes in the JSON string's quotes and escapes; Bedrock
+counts the joined `Text`, in UTF-8.
 
 Java names a bed's colour in its block, as `blue_bed`, and keeps nothing for it in a block entity.
 Bedrock has one bed block, `bed`, and keeps the colour in the block entity of each half, as the
@@ -308,7 +332,7 @@ under the base plane raises them with the struct ([Redstone
 | Member | Anchor | Declared bbox | Host face |
 |---|---|---|---|
 | `floor` | the low corner of its box | the `size=` footprint on row 0 | none |
-| `walls` | the low corner of its box | the footprint over every row the walls fill | none |
+| `walls` | the low corner of its box | the footprint over every row the walls fill, the rows `to_roof=true` gains included | none |
 | `roof` | the low corner of its box | its `footprint=` from the row above the walls to its apex | `up` |
 | `door` | its lower half | both halves | the outer face of its wall |
 | `window` | the cell `offset=` and `y=` place | every rectangle its line places | the outer face of its wall |
@@ -362,12 +386,13 @@ its box reaches into, a block, a door or another entity, is the constraint check
 body is its own structure, written with air in every cell it does not fill, so placing one over the
 other erases what was there and there is nothing to merge. Once the coordinate solver has placed
 every row of a site, two rows whose boxes share a cell are `E_PLACEMENT_OVERLAP` on the later row
-([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and a cell its
-strip lays inside the box of a placement other than the two it joins is the same error. Its two ends
-are left out: the strip starts one block outside each port's wall, which an `overhang=` puts inside
-that placement's box. So a strip that runs on under the eaves of a placement it joins is not
-reported, though that placement's file writes air there too. Nor are the cells of the walkway's box
-that its strip does not lay, which its own file writes as air
+([Lint](/spec/lint/#sites-and-placements)). A walkway is a structure of its own too, and its strip
+lays no cell inside the box of a placement other than the two it joins ([Components, Editing and
+Sites §9.3.5](/spec/components-editing-sites/#935-ports-and-connect)). Its two ends are left out:
+the strip starts one block outside each port's wall, which an `overhang=` puts inside that
+placement's box. So a strip that runs on under the eaves of a placement it joins is not reported,
+though that placement's file writes air there too. The cells of the walkway's box that
+its strip does not lay are structure voids, which placing its file leaves as the world has them
 ([Lint](/spec/lint/#sites-and-placements)).
 
 Neighbour-dependent blockstate (stairs, fences) breaks when overwritten without interference

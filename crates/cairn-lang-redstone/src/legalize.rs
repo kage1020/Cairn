@@ -51,13 +51,35 @@ pub fn compile_legalize(
     out
 }
 
-/// A circuit's parts as built, and the state each part starts from.
+/// A circuit's parts as built, and the parts each tile keeps its state in, as they are while it is
+/// off, no tile before one that drives it.
+#[derive(Clone)]
 pub(crate) struct Built {
     pub(crate) parts: Vec<(Voxel, Part)>,
-    pub(crate) seeds: Vec<(Voxel, bool)>,
+    pub(crate) states: Vec<Vec<(Voxel, bool)>>,
 }
 
-/// Every part of `layout` as it is built, the blocks under base-plane cells included.
+impl Built {
+    /// The circuit as it rests with nothing driving it, or `None` when it does not come to rest.
+    pub(crate) fn rest(self, order: Order) -> Option<Sim> {
+        let mut sim = Sim::new(self.parts, order);
+        // Settling can pulse a cell's operand, which must neither set a latch nor step a counter.
+        for (at, on) in self.states.iter().flatten() {
+            sim.hold(*at, *on);
+        }
+        let limit = sim.rest_ticks();
+        let mut settled = sim.settle(limit);
+        for state in &self.states {
+            for (at, _) in state {
+                sim.release(*at);
+            }
+            settled &= sim.settle(limit);
+        }
+        settled.then_some(sim)
+    }
+}
+
+/// Every part of `layout` as it is built, the blocks filling its top layer included.
 pub(crate) fn built(layout: &CircuitLayout) -> Option<Built> {
     let grid = Grid::of(layout).ok()?;
     let top = layout.region.top();
@@ -70,11 +92,7 @@ pub(crate) fn built(layout: &CircuitLayout) -> Option<Built> {
                     Slot::Support => Some(Part::Block),
                     Slot::Part(part) => Some(part),
                     Slot::Dust(_) => Some(Part::Dust),
-                    Slot::Open | Slot::NoDust
-                        if y == top && layout.surface.column(x, z).is_some_and(|c| c.filled) =>
-                    {
-                        Some(Part::Block)
-                    }
+                    Slot::Open | Slot::NoDust if y == top => Some(Part::Block),
                     Slot::Open | Slot::NoDust | Slot::Air => None,
                 };
                 if let Some(part) = part {
@@ -83,26 +101,20 @@ pub(crate) fn built(layout: &CircuitLayout) -> Option<Built> {
             }
         }
     }
-    let seeds = layout
+    let states = layout
         .tiles
         .iter()
-        .flat_map(|tile| {
-            let template = tile.kind.template();
-            template
-                .seeds
-                .iter()
-                .map(|(rel, on)| (tile.at(*rel), *on))
-                .collect::<Vec<_>>()
+        .map(|tile| {
+            let state = &tile.kind.template().state;
+            state.iter().map(|(rel, on)| (tile.at(*rel), *on)).collect()
         })
         .collect();
-    Some(Built { parts, seeds })
+    Some(Built { parts, states })
 }
 
 /// The circuit as it rests with nothing driving it.
 pub(crate) fn rest(layout: &CircuitLayout) -> Option<Sim> {
-    let Built { parts, seeds } = built(layout)?;
-    let mut sim = Sim::new(parts, seeds, Order::Forward);
-    sim.settle(sim.rest_ticks()).then_some(sim)
+    built(layout)?.rest(Order::Forward)
 }
 
 fn legalize(
@@ -112,7 +124,7 @@ fn legalize(
 ) -> Result<CircuitLayout, Diagnostic> {
     let span = || layout.region.span.clone();
     if let Err(Collision { at }) = Grid::of(layout) {
-        return Err(overlapping(scope, span(), at));
+        return Err(overlapping(scope, span(), layout.region.at_cell(at)));
     }
     let (Some(Built { parts, .. }), Some(sim)) = (built(layout), rest(layout)) else {
         return Err(compiler_bug(
@@ -248,3 +260,6 @@ fn resting(part: Part, at: Voxel, sim: &Sim) -> Resting {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -134,7 +134,7 @@ fn a_mcstructure_holding_more_nbt_than_a_reader_holds_is_refused_by_the_field() 
         (entities, "structure.entities"),
         (
             block_entity,
-            "structure.palette.default.block_position_data",
+            "structure.palette.default.block_position_data.0",
         ),
     ] {
         let err = read_mcstructure(bytes.as_slice()).expect_err("the file is refused");
@@ -168,6 +168,23 @@ fn a_litematic_holding_more_nbt_than_a_reader_holds_is_refused_by_the_field() {
         );
         assert_eq!(err.to_string(), held_too_much(path));
     }
+}
+
+/// The names `Regions` stores are kept to refuse one stored twice, whatever each entry holds.
+#[test]
+fn a_litematic_whose_region_names_take_more_than_a_reader_holds_is_refused_at_regions() {
+    let names = MAX_HELD_NBT / (2 * (size_of::<String>() + 1)) + 1;
+    let bytes = java(|root| {
+        root.compound("Regions", |regions| {
+            (0..names).try_for_each(|name| regions.tag(&name.to_string(), &Tag::Byte(0)))
+        })
+    });
+    let err = read_litematic(bytes.as_slice()).expect_err("the file is refused");
+    assert!(
+        matches!(&err, LitematicReadError::HeldTooMuch { path, limit: MAX_HELD_NBT } if path == "Regions"),
+        "{err:?}"
+    );
+    assert_eq!(err.to_string(), held_too_much("Regions"));
 }
 
 #[test]
@@ -341,6 +358,27 @@ fn a_mcstructure_is_refused_at_the_field_that_takes_what_it_holds_past_the_limit
                 palettes.compound("default", |default| {
                     default.compound("block_position_data", |data| {
                         data.compound("0", |entry| entry.compound("block_entity_data", half))
+                    })
+                })
+            })
+        })
+    });
+    let err = read_mcstructure(bytes.as_slice()).expect_err("the file is refused");
+    assert_eq!(
+        err.to_string(),
+        held_too_much("structure.palette.default.block_position_data.0")
+    );
+}
+
+#[test]
+fn a_mcstructure_is_refused_at_block_position_data_whose_entries_take_it_past_the_limit() {
+    let entries = MAX_HELD_NBT / size_of::<(String, Tag)>() + 1;
+    let bytes = bedrock(|root| {
+        root.compound("structure", |structure| {
+            structure.compound("palette", |palettes| {
+                palettes.compound("default", |default| {
+                    default.compound("block_position_data", |data| {
+                        (0..entries).try_for_each(|key| data.tag(&key.to_string(), &Tag::Byte(0)))
                     })
                 })
             })

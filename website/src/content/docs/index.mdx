@@ -39,13 +39,13 @@ Cairn source; emitted NBT/schematics are per-target build outputs.
 
 <CardGrid stagger>
   <Card title="Declare intent, not blockstate" icon="puzzle">
-    The compiler derives stair facing, half, and shape, and a door's facing and hinge, and is to
-    derive pane connections and bed head/foot the same way. You override only when the value *is*
+    The compiler derives stair facing, half, and shape, a door's facing and hinge, the connections
+    of panes, fences, and walls, and a bed's head and foot. You override only when the value *is*
     the intent.
   </Card>
   <Card title="Phase-ordered evaluation" icon="list-format">
     Write commands flat and order-free; the compiler sorts them into fixed phases: massing,
-    envelope, openings, fixtures, redstone, raw.
+    envelope, openings, fixtures, fluids, redstone, raw.
   </Card>
   <Card title="CSS-like themes" icon="seti:css">
     Structure carries material slots; a theme binds each slot to a material,
@@ -78,9 +78,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true
+  window class=small side=front offset=2 y=2 size=1x2 sym=true
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -90,8 +90,8 @@ cairn compile cottage.crn --edition java --target 1.21.4
 
 ## Status
 
-The specification is draft `2026.06`. The language is being designed in the open, and the reference
-compiler already builds Java and Bedrock structure files from one source; what it does not cover
-yet, the spec marks as not implemented. See the
+The specification left draft with `2027.1`, and what it marks [Stable](/spec/compatibility/) now
+changes only after a release that warns. The reference compiler builds Java and Bedrock structure
+files from one source; what it does not cover yet, the spec marks as not implemented. See the
 [specification](/spec/) for the normative document and the [roadmap](/roadmap/) for what lands
 when.

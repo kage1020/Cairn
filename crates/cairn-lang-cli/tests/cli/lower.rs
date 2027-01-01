@@ -208,6 +208,29 @@ fn a_guarded_line_check_refuses_fails_the_lowering_that_leaves_it_out() {
 }
 
 #[test]
+fn an_id_only_bedrock_can_have_is_lowered_with_no_edition_and_refused_for_java() {
+    let tmp = TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "golem.crn",
+        "struct s size=5x5\n  raw_block mat=minecraft:dirt at=2,0,2\n  \
+         spawn at=1,0,1 type=mymod:Golem\n",
+    );
+    let file = src.to_str().unwrap();
+    let unpinned = Run::from(cairn("lower", &[file, "--format", "json"]));
+    assert_eq!(unpinned.code, Some(0), "stderr={}", unpinned.stderr);
+    assert_stream(&unpinned.stderr, &[]);
+    let ir: serde_json::Value = serde_json::from_str(&unpinned.stdout).expect("valid JSON");
+    assert_eq!(
+        ir["structures"]["struct::s"]["entities"][0]["id"],
+        "mymod:Golem"
+    );
+    let java = Run::from(cairn("lower", &[file, "--edition", "java"]));
+    assert_eq!(java.code, Some(1), "stderr={}", java.stderr);
+    assert_stream(&java.stderr, &[(3, 3, "error", "E_INVALID_MEMBER")]);
+}
+
+#[test]
 fn the_ascii_dump_lists_each_member_that_built_a_cell_by_its_address() {
     let source = concat!(
         "theme t:\n",
@@ -236,6 +259,122 @@ fn the_ascii_dump_lists_each_member_that_built_a_cell_by_its_address() {
             "    level[0].walls[0]"
         ],
     );
+}
+
+/// `count` distinct block ids, each a colour of a dyed block.
+fn dyed_blocks(count: usize) -> Vec<String> {
+    const COLOURS: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    const KINDS: [&str; 7] = [
+        "wool",
+        "concrete",
+        "terracotta",
+        "glazed_terracotta",
+        "concrete_powder",
+        "stained_glass",
+        "carpet",
+    ];
+    let ids: Vec<String> = KINDS
+        .iter()
+        .flat_map(|kind| {
+            COLOURS
+                .iter()
+                .map(move |colour| format!("minecraft:{colour}_{kind}"))
+        })
+        .take(count)
+        .collect();
+    assert_eq!(
+        ids.len(),
+        count,
+        "only {} dyed blocks",
+        COLOURS.len() * KINDS.len()
+    );
+    ids
+}
+
+/// How many characters a cell takes in the one-row `y=0` slice `cairn lower` draws for a struct
+/// of a row of `blocks` and one cell of air past them, and each cell's block, read back through
+/// the palette listing.
+fn slice_read_back(blocks: &[String]) -> (usize, Vec<String>) {
+    use std::fmt::Write as _;
+    let mut source = format!("@cairn 2026.06\nstruct s size={}x1\n", blocks.len() + 1);
+    for (x, id) in blocks.iter().enumerate() {
+        let _ = writeln!(source, "  raw_block mat={id} at={x},0,0 origin=imported");
+    }
+    let tmp = TempDir::new().expect("tempdir");
+    let path = write_source(tmp.path(), "row.crn", &source);
+    let run = Run::from(cairn("lower", &[path.to_str().unwrap()]));
+    assert_eq!(run.code, Some(0), "stderr={}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    let glyphs: Vec<(&str, &str)> = lines
+        .iter()
+        .skip_while(|line| **line != "  palette:")
+        .skip(1)
+        .take_while(|line| line.starts_with("    ["))
+        .map(|line| {
+            let (_, entry) = line.split_once("] ").expect("an index column");
+            entry.split_once("  ").expect("glyph and id")
+        })
+        .collect();
+    assert_eq!(glyphs.len(), blocks.len() + 1, "{}", run.stdout);
+    let width = glyphs[0].0.len();
+    assert!(
+        glyphs.iter().all(|(glyph, _)| glyph.len() == width),
+        "{glyphs:?}"
+    );
+    let distinct: BTreeSet<&str> = glyphs.iter().map(|(glyph, _)| *glyph).collect();
+    assert_eq!(distinct.len(), glyphs.len(), "{glyphs:?}");
+    let row = lines
+        .iter()
+        .skip_while(|line| **line != "  y=0")
+        .nth(1)
+        .expect("the slice's one row")
+        .strip_prefix("    ")
+        .expect("indented");
+    assert_eq!(row.len(), (blocks.len() + 1) * width, "{row}");
+    let cells = (0..=blocks.len())
+        .map(|x| {
+            let cell = &row[x * width..(x + 1) * width];
+            let (_, id) = glyphs
+                .iter()
+                .find(|(glyph, _)| *glyph == cell)
+                .unwrap_or_else(|| panic!("`{cell}` is no palette entry's glyph"));
+            (*id).to_owned()
+        })
+        .collect();
+    (width, cells)
+}
+
+#[test]
+fn the_ascii_slice_draws_each_of_92_blocks_with_a_character_of_its_own() {
+    let blocks = dyed_blocks(92);
+    let mut expected = blocks.clone();
+    expected.push("minecraft:air".to_owned());
+    assert_eq!(slice_read_back(&blocks), (1, expected));
+}
+
+#[test]
+fn past_92_blocks_the_ascii_slice_widens_every_cell_to_keep_each_glyph_its_own() {
+    let blocks = dyed_blocks(93);
+    let mut expected = blocks.clone();
+    expected.push("minecraft:air".to_owned());
+    assert_eq!(slice_read_back(&blocks), (2, expected));
 }
 
 #[test]

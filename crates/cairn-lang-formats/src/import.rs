@@ -6,15 +6,17 @@
 mod grid;
 mod stamp;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::PALETTE_CAPACITY;
+use cairn_lang_core::block_array::{Dims, PALETTE_CAPACITY, TargetRegistry};
 use cairn_lang_core::transliterate::{
-    GridUnit, Stamp, TransliterateError, Transliteration, transliterate, unit_names,
+    AirChunk, BlockGrid, GridEntry, GridUnit, Stamp, TransliterateError, Transliteration,
+    transliterate, unit_names,
 };
 use cairn_lang_core::voxel_diff::StructureBodies;
 use thiserror::Error;
@@ -22,10 +24,13 @@ use thiserror::Error;
 use crate::bedrock_structure::{BedrockVolume, McStructureReadError, read_mcstructure};
 use crate::java_structure::{StructureReadError, read_structure};
 use crate::litematic::{LitematicReadError, read_litematic};
+use crate::registry::states::and_list;
 use crate::registry::{PackView, builtin_pack};
 use crate::schem::{SchemReadError, read_schem};
+use crate::unspelled::{
+    builds_by_id_alone, cells_word, grouped, no_spelling_loss, same_for_others,
+};
 use crate::volume::StoredBlockEntity;
-use cairn_lang_core::block_array::TargetRegistry as _;
 
 pub use stamp::{ImportStamp, SavedVersion, StampFit, UnshippedVersion};
 
@@ -129,10 +134,13 @@ pub enum LossKind {
     BlockEntities,
     /// Entities.
     Entities,
-    /// Structure voids, written as air.
+    /// Structure voids, written as air in a body that is written.
     StructureVoids,
     /// The palettes of a `.nbt` past the first.
     ExtraPalettes,
+    /// A body, or chunks of one, that hold no block other than `minecraft:air` and
+    /// `minecraft:structure_void`, which are not written.
+    AirOnly,
     /// A Bedrock block with no canonical state at the stamped target, written by its id alone.
     Unspelled,
     /// Water on Bedrock's second layer that the written block does not stand in.
@@ -165,26 +173,68 @@ pub struct DecodedStructure {
     pub file_name: String,
     /// The target its grids are written for.
     pub stamp: ImportStamp,
-    /// One grid per structure the file holds: a Litematica region each, else the one.
+    /// One grid per body an import writes: a Litematica region each, else the one, but none that
+    /// holds no block other than `minecraft:air` and `minecraft:structure_void`.
     pub units: Vec<GridUnit>,
-    /// What a raw transliteration of the grids leaves behind, the loss of intent first.
+    /// What of the file a raw transliteration does not carry, the loss of intent first, then each
+    /// body's in the file's order, the bodies left out of `units` among them.
     pub losses: Vec<SemanticLoss>,
 }
 
-impl DecodedStructure {
-    /// The grids as the voxel diff compares them, under the file's stem.
+/// A decoded structure's bodies as the voxel diff compares them, which
+/// [`DecodedStructure::compared_bodies`] gives.
+#[derive(Debug, Clone)]
+pub struct ComparedBodies<'a> {
+    stem: &'a str,
+    units: Cow<'a, [GridUnit]>,
+}
+
+impl ComparedBodies<'_> {
+    /// The bodies, as [`compare`](cairn_lang_core::voxel_diff::compare) and
+    /// [`diff`](cairn_lang_core::voxel_diff::diff) take them.
     #[must_use]
-    pub fn bodies(&self) -> StructureBodies<'_> {
+    pub fn as_bodies(&self) -> StructureBodies<'_> {
         StructureBodies {
-            stem: stem(&self.file_name),
+            stem: self.stem,
             units: &self.units,
+        }
+    }
+}
+
+impl DecodedStructure {
+    /// The grids as the voxel diff compares them, under the file's stem: on Java, each entry with
+    /// the default state the stamped target gives its block, at which the game builds a property
+    /// the file leaves out (`spec/ecosystem-interop` "Diffing a lift").
+    #[must_use]
+    pub fn compared_bodies(&self) -> ComparedBodies<'_> {
+        let stem = stem(&self.file_name);
+        if self.stamp.edition() == Edition::Bedrock {
+            return ComparedBodies {
+                stem,
+                units: Cow::Borrowed(&self.units),
+            };
+        }
+        let view = self.registry();
+        let units = self
+            .units
+            .iter()
+            .map(|unit| GridUnit {
+                name: unit.name.clone(),
+                grid: defaulted(&unit.grid, &view),
+                corner: unit.corner,
+                comment: unit.comment.clone(),
+            })
+            .collect();
+        ComparedBodies {
+            stem,
+            units: Cow::Owned(units),
         }
     }
 
     /// The registry view of the stamped target, which checks the written blocks.
     #[must_use]
     pub fn registry(&self) -> PackView<'_> {
-        builtin_pack(self.stamp.edition()).view(Some(self.stamp.mc_version()))
+        self.stamp.registry()
     }
 
     /// The comment lines the written source opens with: where it came from and why it is
@@ -237,8 +287,18 @@ pub enum ImportError {
     #[error("{0}")]
     McStructure(#[from] McStructureReadError),
     /// A `.litematic` with no region, so nothing to write.
-    #[error("the schematic holds no region, so there is nothing to write")]
+    #[error(
+        "the schematic holds no region, so there is nothing to write. Fix: save it again with a \
+         region around the blocks it should hold"
+    )]
     NoRegions,
+    /// A file whose every body holds no block other than `minecraft:air` and
+    /// `minecraft:structure_void`, so nothing to write.
+    #[error("{}", air_only(.bodies))]
+    AirOnly {
+        /// The bodies, in the file's order.
+        bodies: Vec<String>,
+    },
     /// A `.mcstructure` whose blocks take more palette entries than a block array holds once air
     /// and each block standing in water are told apart.
     #[error(
@@ -366,6 +426,94 @@ pub fn decode_structure<R: Read>(
     })
 }
 
+/// The refusal of a file whose every body, `bodies`, holds no block other than `minecraft:air` and
+/// `minecraft:structure_void`.
+fn air_only(bodies: &[String]) -> String {
+    let named: Vec<String> = bodies.iter().map(|body| format!("`{body}`")).collect();
+    let (subject, verb) = match named.as_slice() {
+        [] => ("the file".to_owned(), "holds"),
+        [one] => (one.clone(), "holds"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "hold"),
+    };
+    format!(
+        "{subject} {verb} no block other than `minecraft:air` and `minecraft:structure_void`, and \
+         a scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so there is \
+         nothing to write. Fix: save the file again around the blocks it should hold"
+    )
+}
+
+/// The loss of the body `name`, which holds no block other than `minecraft:air` and
+/// `minecraft:structure_void` and so is not written.
+fn air_only_loss(name: &str) -> SemanticLoss {
+    SemanticLoss {
+        unit: Some(name.to_owned()),
+        kind: LossKind::AirOnly,
+        what: "the body holds no block other than `minecraft:air` and \
+               `minecraft:structure_void`, and a scope that lowers to those alone does not build \
+               (`E_PARTIAL_BUILD`), so it is not written"
+            .to_owned(),
+    }
+}
+
+/// `unit`, unless its grid holds no block other than `minecraft:air` and
+/// `minecraft:structure_void`, which `losses` then records, as it records `air`, the chunks of
+/// `unit` left out.
+fn written_unit(
+    unit: GridUnit,
+    air: &[AirChunk],
+    losses: &mut Vec<SemanticLoss>,
+) -> Option<GridUnit> {
+    if unit.grid.holds_block() {
+        lose_air_chunks(losses, &unit.name, air);
+        return Some(unit);
+    }
+    losses.push(air_only_loss(&unit.name));
+    None
+}
+
+/// Record in `losses` that `air`, the chunks of the unit `name` that hold no block other than
+/// `minecraft:air` and `minecraft:structure_void`, are not written, when there are any.
+fn lose_air_chunks(losses: &mut Vec<SemanticLoss>, name: &str, air: &[AirChunk]) {
+    let named: Vec<String> = air
+        .iter()
+        .map(|chunk| format!("`{}`", chunk.name))
+        .collect();
+    let (subject, object) = match named.as_slice() {
+        [] => return,
+        [one] => (format!("its chunk {one} holds"), "it is"),
+        [rest @ .., last] => (
+            format!("its chunks {} and {last} hold", rest.join(", ")),
+            "they are",
+        ),
+    };
+    losses.push(SemanticLoss {
+        unit: Some(name.to_owned()),
+        kind: LossKind::AirOnly,
+        what: format!(
+            "{subject} no block other than `minecraft:air` and `minecraft:structure_void`, and a \
+             scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so {object} not \
+             written; the `site` places each other chunk where it stands"
+        ),
+    });
+}
+
+/// `grid` with each entry given the default state `view` gives its block, where it gives one.
+fn defaulted(grid: &BlockGrid, view: &PackView<'_>) -> BlockGrid {
+    let palette = grid
+        .palette()
+        .iter()
+        .map(|entry| GridEntry {
+            defaults: view
+                .default_state(&entry.state.id)
+                .cloned()
+                .unwrap_or_default(),
+            ..entry.clone()
+        })
+        .collect();
+    BlockGrid::new(grid.dims(), palette, grid.voxels().to_vec())
+        .expect("the grid's voxels fill its extents and index its palette")
+}
+
 /// `file_name` without its extension.
 fn stem(file_name: &str) -> &str {
     Path::new(file_name)
@@ -382,30 +530,35 @@ fn decode_nbt<R: Read>(
 ) -> Result<(ImportStamp, Vec<GridUnit>), ImportError> {
     let read = read_structure(reader)?;
     let stamp = java_stamp(read.data_version)?;
-    let name = unit_names([(stem, read.volume.dims())]).remove(0);
-    lose_block_entities(losses, &name, read.volume.block_entities());
-    lose_entities(losses, &name, &read.entities);
-    if read.void_cells > 0 {
-        losses.push(void_loss(&name, read.void_cells));
+    let unit = GridUnit {
+        name: unit_names([(stem, read.volume.dims())]).remove(0),
+        grid: grid::java_grid(&read.volume, &stamp.registry()),
+        corner: (0, 0, 0),
+        comment: Vec::new(),
+    };
+    let air = unit.air_chunks();
+    let name = &unit.name;
+    lose_block_entities(losses, name, read.volume.block_entities());
+    lose_entities(losses, name, &read.entities);
+    let voids = cells_outside(&read.voids, unit.grid.dims(), &air);
+    if voids > 0 && unit.grid.holds_block() {
+        losses.push(void_loss(name, voids));
     }
     if read.palettes > 1 {
         losses.push(SemanticLoss {
             unit: Some(name.clone()),
             kind: LossKind::ExtraPalettes,
             what: format!(
-                "the file holds {} palettes, of which a placement picks one at random; only the \
-                 first is written",
+                "the file holds {} palettes, of which a placement picks one at random; the \
+                 import reads only the first",
                 read.palettes
             ),
         });
     }
-    let unit = GridUnit {
-        name,
-        grid: grid::java_grid(&read.volume),
-        corner: (0, 0, 0),
-        comment: Vec::new(),
-    };
-    Ok((stamp, vec![unit]))
+    Ok((
+        stamp,
+        written_unit(unit, &air, losses).into_iter().collect(),
+    ))
 }
 
 /// The stamp and grids of a `.litematic`, a grid per region.
@@ -418,6 +571,7 @@ fn decode_litematic<R: Read>(
         return Err(ImportError::NoRegions);
     }
     let stamp = java_stamp(read.data_version)?;
+    let registry = stamp.registry();
     let names = unit_names(
         read.regions
             .iter()
@@ -427,19 +581,21 @@ fn decode_litematic<R: Read>(
         .regions
         .iter()
         .zip(names)
-        .map(|(region, name)| {
+        .filter_map(|(region, name)| {
             lose_block_entities(losses, &name, region.volume.block_entities());
             lose_entities(losses, &name, &region.entities);
             let (x, y, z) = region.min_corner;
-            GridUnit {
+            let unit = GridUnit {
                 name,
-                grid: grid::java_grid(&region.volume),
+                grid: grid::java_grid(&region.volume, &registry),
                 corner: region.min_corner,
                 comment: vec![format!(
                     "region `{}`, its minimum corner at {x},{y},{z} of the schematic",
                     region.name
                 )],
-            }
+            };
+            let air = unit.air_chunks();
+            written_unit(unit, &air, losses)
         })
         .collect();
     Ok((stamp, units))
@@ -467,11 +623,15 @@ fn decode_schem<R: Read>(
     };
     let unit = GridUnit {
         name,
-        grid: grid::java_grid(&read.volume),
+        grid: grid::java_grid(&read.volume, &stamp.registry()),
         corner: (0, 0, 0),
         comment,
     };
-    Ok((stamp, vec![unit]))
+    let air = unit.air_chunks();
+    Ok((
+        stamp,
+        written_unit(unit, &air, losses).into_iter().collect(),
+    ))
 }
 
 /// The stamp and grid of a `.mcstructure`.
@@ -481,9 +641,23 @@ fn decode_mcstructure<R: Read>(
     losses: &mut Vec<SemanticLoss>,
 ) -> Result<(ImportStamp, Vec<GridUnit>), ImportError> {
     let read = read_mcstructure(reader)?;
-    let name = unit_names([(stem, read.volume.dims())]).remove(0);
-    lose_block_entities(losses, &name, read.volume.block_entities());
-    lose_entities(losses, &name, &read.entities);
+    let (stamp, grid::BedrockGrid { grid, lost }) = bedrock_stamp(&read.volume)?;
+    let (x, y, z) = read.world_origin;
+    let unit = GridUnit {
+        name: unit_names([(stem, read.volume.dims())]).remove(0),
+        grid,
+        corner: (0, 0, 0),
+        comment: if read.world_origin == (0, 0, 0) {
+            Vec::new()
+        } else {
+            vec![format!("saved from {x},{y},{z} of its world")]
+        },
+    };
+    let air = unit.air_chunks();
+    let name = &unit.name;
+    lose_block_entities(losses, name, read.volume.block_entities());
+    lose_entities(losses, name, &read.entities);
+    bedrock_losses(losses, &unit, &stamp, &lost, &air);
     for (key, cells) in &read.other_position_data {
         losses.push(SemanticLoss {
             unit: Some(name.clone()),
@@ -495,29 +669,19 @@ fn decode_mcstructure<R: Read>(
             ),
         });
     }
-    let (stamp, grid) = bedrock_stamp(&read.volume)?;
-    bedrock_losses(losses, &name, &stamp, &grid);
-    let (x, y, z) = read.world_origin;
-    let comment = if read.world_origin == (0, 0, 0) {
-        Vec::new()
-    } else {
-        vec![format!("saved from {x},{y},{z} of its world")]
-    };
-    let unit = GridUnit {
-        name,
-        grid: grid.grid,
-        corner: (0, 0, 0),
-        comment,
-    };
-    Ok((stamp, vec![unit]))
+    let held = unit.grid.holds_block();
+    if held {
+        lose_air_chunks(losses, &unit.name, &air);
+    }
+    Ok((stamp, held.then_some(unit).into_iter().collect()))
 }
 
 /// Decodes `reader`, a file `file_name` of `format`, and writes it as raw members.
 ///
 /// # Errors
 ///
-/// Those of [`decode_structure`], and [`ImportError::Transliterate`] when the grids have no
-/// transliteration at the stamped target.
+/// Those of [`decode_structure`], [`ImportError::AirOnly`] for a file that holds no block, and
+/// [`ImportError::Transliterate`] when the grids have no transliteration at the stamped target.
 ///
 /// # Panics
 ///
@@ -528,9 +692,19 @@ pub fn import_raw<R: Read>(
     file_name: &str,
 ) -> Result<RawImport, ImportError> {
     let decoded = decode_structure(reader, format, file_name)?;
+    if decoded.units.is_empty() {
+        let bodies = decoded
+            .losses
+            .iter()
+            .filter(|loss| loss.kind == LossKind::AirOnly)
+            .filter_map(|loss| loss.unit.clone())
+            .collect();
+        return Err(ImportError::AirOnly { bodies });
+    }
     let stamp = Stamp {
         edition: decoded.stamp.edition(),
         mc_version: decoded.stamp.mc_version().to_owned(),
+        saved_there: decoded.stamp.saved_there(),
         comment: decoded.header(),
     };
     let transliteration = transliterate(&decoded.units, &stamp, &decoded.registry())?;
@@ -553,12 +727,12 @@ fn java_stamp(data_version: i32) -> Result<ImportStamp, ImportError> {
         version: data_version,
         fit,
     };
-    Ok(ImportStamp::new(Edition::Java, version, Some(saved)))
+    Ok(ImportStamp::java(version, saved))
 }
 
 /// The Bedrock target `volume` is stamped with, and its grid there: of the shipped targets its
-/// newest block version names, the oldest whose state map spells every block, else the oldest that
-/// spells the most.
+/// newest block version names, those that declare the most of its block ids, and of them the
+/// oldest whose state map spells every block, else the oldest that spells the most.
 fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGrid), ImportError> {
     let pack = builtin_pack(Edition::Bedrock);
     let saved = volume
@@ -575,37 +749,72 @@ fn bedrock_stamp(volume: &BedrockVolume) -> Result<(ImportStamp, grid::BedrockGr
         }
         None => (vec![pack.data_versions().latest.clone()], None),
     };
-    let mut fewest_unspelled: Option<(ImportStamp, grid::BedrockGrid)> = None;
+    let uniform = volume
+        .palette()
+        .iter()
+        .all(|entry| entry.version == saved.map(|saved| saved.version));
+    let held = held_ids(volume);
+    let mut best: Option<((usize, usize), ImportStamp, grid::BedrockGrid)> = None;
     for version in versions {
         let states = pack
             .states_at(&version)
             .expect("the loader refuses a pack without a state map for a targetable version");
         let view = pack.view(Some(&version));
-        let ids = view.block_ids();
-        let declares = |id: &str| ids.is_none_or(|ids| ids.contains(id));
-        let grid = grid::bedrock_grid(volume, &states, &declares)
+        let grid = grid::bedrock_grid(volume, &states, &view)
             .map_err(|grid::GridPaletteTooLarge| ImportError::GridPaletteTooLarge)?;
-        let stamp = ImportStamp::new(Edition::Bedrock, version.clone(), saved);
-        if grid.unspelled.is_empty() {
+        let stamp = ImportStamp::bedrock(version.clone(), saved, uniform);
+        let undeclared = view
+            .block_ids()
+            .map_or(0, |ids| held.iter().filter(|id| !ids.contains(id)).count());
+        let rank = (undeclared, grid.lost.unspelled.len());
+        if rank == (0, 0) {
             return Ok((stamp, grid));
         }
-        if fewest_unspelled
-            .as_ref()
-            .is_none_or(|(_, kept)| grid.unspelled.len() < kept.unspelled.len())
-        {
-            fewest_unspelled = Some((stamp, grid));
+        if best.as_ref().is_none_or(|(kept, ..)| rank < *kept) {
+            best = Some((rank, stamp, grid));
         }
     }
-    Ok(fewest_unspelled.expect("a candidate list is never empty"))
+    let (_, stamp, grid) = best.expect("a candidate list is never empty");
+    Ok((stamp, grid))
 }
 
-/// The losses a Bedrock grid records.
+/// The distinct block ids `volume`'s first layer holds.
+fn held_ids(volume: &BedrockVolume) -> Vec<&str> {
+    let palette = volume.palette();
+    let mut held = vec![false; palette.len()];
+    for block in volume.blocks().iter().flatten() {
+        held[usize::from(block.0)] = true;
+    }
+    let mut ids: Vec<&str> = palette
+        .iter()
+        .zip(held)
+        .filter(|(_, held)| *held)
+        .map(|(entry, _)| entry.name.as_str())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Record in `losses` what `unit`'s grid does not hold of its Bedrock volume outside `air`, the
+/// chunks left out, and the body's own loss when it holds no block other than `minecraft:air` and
+/// `minecraft:structure_void`.
 fn bedrock_losses(
     losses: &mut Vec<SemanticLoss>,
-    name: &str,
+    unit: &GridUnit,
     stamp: &ImportStamp,
-    grid: &grid::BedrockGrid,
+    volume_losses: &grid::BedrockLosses,
+    air: &[AirChunk],
 ) {
+    let name = unit.name.as_str();
+    let held = unit.grid.holds_block();
+    let voids = cells_outside(&volume_losses.voids, unit.grid.dims(), air);
+    if voids > 0 && held {
+        losses.push(void_loss(name, voids));
+    }
+    if !held {
+        losses.push(air_only_loss(name));
+    }
     let mut lose = |kind: LossKind, what: String| {
         losses.push(SemanticLoss {
             unit: Some(name.to_owned()),
@@ -613,54 +822,44 @@ fn bedrock_losses(
             what,
         });
     };
-    if grid.void_cells > 0 {
-        lose(
-            LossKind::StructureVoids,
-            void_loss(name, grid.void_cells).what,
-        );
-    }
-    for (block, cells) in &grid.unspelled {
+    for alike in grouped(&volume_losses.unspelled, grid::Unspelled::is_lost_as) {
         lose(
             LossKind::Unspelled,
-            format!(
-                "`{block}` ({}) has no canonical state at bedrock {}, so it is written by its id \
-             alone and builds that block's default states",
-                cells_word(*cells),
-                stamp.mc_version()
-            ),
+            unspelled_loss(&alike, stamp.mc_version()),
         );
     }
-    if grid.dried > 0 {
+    if volume_losses.dried > 0 {
         lose(
             LossKind::Dried,
             format!(
                 "water stands at {} whose block cannot hold it as `waterlogged`; the water is not \
              written",
-                cells_word(grid.dried)
+                cells_word(volume_losses.dried)
             ),
         );
     }
-    if grid.void_water > 0 {
+    let void_water = cells_outside(&volume_losses.void_water, unit.grid.dims(), air);
+    if void_water > 0 && held {
         lose(
             LossKind::VoidWater,
             format!(
                 "water stands over a structure void at {}, which the import writes as air; the \
                  water is not written",
-                cells_word(grid.void_water)
+                cells_word(void_water)
             ),
         );
     }
-    if grid.flooded > 0 {
+    if volume_losses.flooded > 0 {
         lose(
             LossKind::Flooded,
             format!(
                 "the written block stands in water at {} where the file's second layer holds none, \
              since that block always does",
-                cells_word(grid.flooded)
+                cells_word(volume_losses.flooded)
             ),
         );
     }
-    for (block, cells) in &grid.layered {
+    for (block, cells) in &volume_losses.layered {
         lose(
             LossKind::Layered,
             format!(
@@ -672,13 +871,48 @@ fn bedrock_losses(
     }
 }
 
-/// `1 cell` or `n cells`.
-fn cells_word(cells: usize) -> String {
-    if cells == 1 {
-        "1 cell".to_owned()
-    } else {
-        format!("{cells} cells")
-    }
+/// What the loss of `alike`, states of one id no canonical state at bedrock `version` writes for
+/// one reason, says: why, of the first, that it is written by its id alone, and how many are.
+fn unspelled_loss(alike: &[&grid::Unspelled], version: &str) -> String {
+    let grid::Unspelled {
+        id,
+        block,
+        why,
+        cells,
+        derives_connections,
+    } = alike[0];
+    let loss = match why {
+        grid::Unwritten::Untyped { keys } => {
+            let quoted: Vec<String> = keys.iter().map(|key| format!("`{key}`")).collect();
+            let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
+            let tags = if keys.len() == 1 { "a tag" } else { "tags" };
+            format!(
+                "`{block}` ({}) stores {} as {tags} other than a byte, an int or a string, which \
+                 no state map reads, {}",
+                cells_word(*cells),
+                and_list(&quoted),
+                builds_by_id_alone(*derives_connections)
+            )
+        }
+        grid::Unwritten::NoSpelling(why) => {
+            no_spelling_loss(block, why, *cells, *derives_connections, version)
+        }
+    };
+    loss + &same_for_others(id, alike[1..].iter().map(|other| other.cells))
+}
+
+/// How many of the cells `marked` sets, in [`Dims::index`] order over `dims`, lie in no chunk of
+/// `left_out`.
+fn cells_outside(marked: &[bool], dims: Dims, left_out: &[AirChunk]) -> usize {
+    marked
+        .iter()
+        .enumerate()
+        .filter(|&(cell, &set)| {
+            set && dims
+                .position(cell)
+                .is_some_and(|cell| !left_out.iter().any(|chunk| chunk.contains(cell)))
+        })
+        .count()
 }
 
 /// The loss of `cells` structure voids, written as air.
@@ -756,3 +990,6 @@ fn listed(ids: &[(String, usize)]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
+
+#[cfg(test)]
+mod tests;

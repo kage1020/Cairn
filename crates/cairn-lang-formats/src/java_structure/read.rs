@@ -7,14 +7,15 @@ use std::io::Read;
 use cairn_lang_core::block_array::{
     BlockState, Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex,
 };
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use thiserror::Error;
 
 use crate::dims::{read_extents, saturating_volume};
-use crate::read_stream::{Held, HeldError, next_inside};
+use crate::read_stream::{Held, HeldError, next_inside, stored_name};
 use crate::volume::MAX_HELD_NBT;
-use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt};
+use crate::volume::{BlockVolume, StoredBlockEntity, block_state_from_nbt, take_block_entity_id};
 
 /// A Java structure file as read.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,8 +26,9 @@ pub struct StoredStructure {
     /// entity. A cell `blocks` lists nothing at indexes `minecraft:air`, which is added to the
     /// palette when the file's has none.
     pub volume: BlockVolume,
-    /// The cells `blocks` lists nothing at, which a placement leaves as the world has them.
-    pub void_cells: usize,
+    /// Per cell in [`Dims::index`] order, whether `blocks` lists nothing at it, which a placement
+    /// leaves as the world has it; empty when `blocks` lists every cell.
+    pub voids: Vec<bool>,
     /// How many palettes the file holds: `palettes`' length, or 1 for a file with `palette`.
     pub palettes: usize,
     /// `entities`, each as stored.
@@ -41,7 +43,7 @@ pub enum StructureReadError {
     #[error("{0}")]
     Nbt(#[from] NbtReadError),
     /// A field is absent, or not the shape the game saves.
-    #[error("`{path}` is missing or is not {expected}")]
+    #[error("`{}` is missing or is not {expected}", shown_text(path))]
     Malformed {
         /// The field, as `blocks[3].pos`.
         path: String,
@@ -66,8 +68,9 @@ pub enum StructureReadError {
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
     #[error(
-        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
-         file's entities, block entity data, palettes and metadata must fit together"
+        "reading `{}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together",
+        shown_text(path)
     )]
     HeldTooMuch {
         /// The field, as `entities`.
@@ -76,7 +79,7 @@ pub enum StructureReadError {
         limit: usize,
     },
     /// A `blocks` entry whose `state` no palette entry has.
-    #[error("`blocks[{block}]` has state {index}, past the palette's {len} entries")]
+    #[error("`blocks[{block}]` has state {index}, {}", off_palette(*index, *len))]
     PaletteIndexOutOfRange {
         /// The entry's place in `blocks`.
         block: usize,
@@ -100,7 +103,10 @@ pub enum StructureReadError {
         size: String,
     },
     /// A field of the root stored a second time.
-    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    #[error(
+        "`{}` is stored twice, where a compound holds each name once",
+        shown_text(path)
+    )]
     StoredTwice {
         /// The field.
         path: String,
@@ -117,6 +123,23 @@ pub enum StructureReadError {
         /// Its z.
         z: i32,
     },
+}
+
+/// Which side of a palette of `len` entries `index` falls off, and the states that name an entry.
+fn off_palette(index: i32, len: usize) -> String {
+    let side = if index < 0 {
+        "below 0"
+    } else {
+        "past the palette's end"
+    };
+    match len {
+        0 => format!("{side}; the palette has no entries for a state to name"),
+        1 => format!("{side}; a state is 0, the palette's one entry"),
+        len => format!(
+            "{side}; a state is 0 to {}, one of the palette's {len} entries",
+            len - 1
+        ),
+    }
 }
 
 fn malformed(path: impl Into<String>, expected: &'static str) -> StructureReadError {
@@ -171,13 +194,7 @@ pub fn read_structure<R: Read>(reader: R) -> Result<StoredStructure, StructureRe
     let mut held = Held::new();
     let mut stored: HashSet<String> = HashSet::new();
     while let Some(event) = nbt.next_event()? {
-        let name = match &event {
-            Event::Compound { name } | Event::List { name, .. } | Event::Value { name, .. } => {
-                name.as_deref()
-            }
-            Event::End => None,
-        };
-        if let Some(name) = name
+        if let Some(name) = stored_name(&event)
             && !stored.insert(name.to_owned())
         {
             return Err(StructureReadError::StoredTwice {
@@ -404,30 +421,32 @@ fn decode(fields: Fields) -> Result<StoredStructure, StructureReadError> {
         .ok_or_else(|| malformed("blocks", "a list of compounds"))?;
     let Placed { slots, cells } = place(blocks, size, volume, palette.len())?;
     let void_cells = slots.iter().filter(|slot| slot.is_none()).count();
+    let voids = if void_cells == 0 {
+        Vec::new()
+    } else {
+        slots.iter().map(Option::is_none).collect()
+    };
     let air = void_air(&mut palette, void_cells)?;
-    let voxels = slots.into_iter().map(|slot| slot.unwrap_or(air)).collect();
+    let voxels: Vec<PaletteIndex> = slots.into_iter().map(|slot| slot.unwrap_or(air)).collect();
     let block_entities = fields
         .block_entities
         .into_iter()
         .map(|(block, mut data)| {
-            let Some(Tag::String(id)) = data.entries.shift_remove("id") else {
-                return Err(malformed(
-                    format!("blocks[{block}].nbt.id"),
-                    "the block entity's id",
-                ));
-            };
-            Ok(StoredBlockEntity {
-                pos: cells[block],
-                id,
-                data,
-            })
+            let pos = cells[block];
+            let id = take_block_entity_id(&mut data).unwrap_or_else(|| {
+                let at = size
+                    .index(pos.0, pos.1, pos.2)
+                    .expect("a `blocks` entry is placed inside the structure");
+                palette[usize::from(voxels[at].0)].id.clone()
+            });
+            StoredBlockEntity { pos, id, data }
         })
-        .collect::<Result<_, _>>()?;
+        .collect();
     Ok(StoredStructure {
         data_version,
         volume: BlockVolume::new(size, palette, voxels, block_entities)
             .expect("each part of the structure is checked as it is decoded"),
-        void_cells,
+        voids,
         palettes,
         entities: fields.entities,
     })

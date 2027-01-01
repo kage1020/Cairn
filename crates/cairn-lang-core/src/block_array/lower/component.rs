@@ -271,8 +271,7 @@ fn place(
             };
             geometry_material_id(
                 member,
-                ctx.scope,
-                ctx.registry,
+                ctx,
                 resolved.as_ref(),
                 fallback,
                 &GeometryMemberDescription {
@@ -304,6 +303,6 @@ fn place(
     if canvas.try_paint(cell, || palette.intern(state)) {
         Ok(true)
     } else {
-        Err(Box::new(outside_the_array(fixture, member)))
+        Err(Box::new(outside_the_array(fixture, member, ctx)))
     }
 }

@@ -55,7 +55,8 @@ pub enum DiagnosticCode {
     DuplicateHeader,
     /// A `struct` or `def` body holds more than one `circuit` line.
     DuplicateCircuit,
-    /// A member carries an indented body that nothing reads.
+    /// A member carries an indented body that nothing reads, or a `level` with nothing under it
+    /// stands inside another `level`.
     UnsupportedNesting,
     /// A known statement keyword whose enclosing body has no reader for it, or a `circuit` line
     /// under a `level`.
@@ -83,7 +84,7 @@ pub enum DiagnosticCode {
     TypeMismatchLabel,
     /// `size=` whose value is not a `WxH` literal.
     TypeMismatchSize,
-    /// A member whose only route to a block is `mat_slot=` was written without one.
+    /// A member whose only route to what it builds is `mat_slot=` was written without one.
     MissingMaterial,
     /// `mat_slot=NAME` references a slot the applied theme does not declare.
     UnresolvedSlot,
@@ -98,7 +99,8 @@ pub enum DiagnosticCode {
     /// A member no `edit` selected whose resolved state the edits change.
     EditRipple,
     /// A member, or part of one, the block-array pass leaves out because another member did not
-    /// build or because the pass does not lower what its line writes yet.
+    /// build, because the pass does not lower what its line writes yet, or, with no edition
+    /// pinned, because only a sibling variant of its theme binds its slot.
     DeferredMember,
     /// A member its own line keeps the block-array pass from building, whatever else builds.
     InvalidMember,
@@ -155,8 +157,11 @@ pub enum DiagnosticCode {
     InvalidSiteName,
     /// Two `place` rows in the same site share an `id=`; the first wins.
     DuplicatePlaceId,
-    /// Two scopes a build writes share a file name, ignoring case.
+    /// Two scopes a build writes share a file name, ignoring case and Unicode normalization.
     OutputNameCollision,
+    /// An artifact a build writes, or a site, named longer than a file name leaves once the
+    /// longest extension and scratch suffix a build adds follow.
+    OutputNameTooLong,
     /// A `site`'s `place` with no origin selector or more than one, an `at=` other than `origin`,
     /// or an `east_of=` / `north_of=` that is not a label.
     InvalidPlaceOrigin,
@@ -165,9 +170,11 @@ pub enum DiagnosticCode {
     PlacementOverlap,
     /// A `def NAME` that no `place use=NAME` references.
     UnusedDef,
-    /// A `connect` row names a port no member of the referenced def's own body carries.
+    /// A `connect` row names a port no door or window of the referenced def's body, or of a
+    /// `level` directly in it, carries.
     UnresolvedPort,
-    /// A `connect` port id matches more than one member of the referenced def; the first wins.
+    /// A `connect` port id matches more than one door or window of the referenced def, and the row
+    /// is dropped.
     AmbiguousPort,
     /// A `connect` row carries no `path=`, or a `path=` that is not a material token.
     MissingPathMaterial,
@@ -185,7 +192,11 @@ pub enum DiagnosticCode {
     InvalidWalkwayIdent,
     /// A `connect` row whose positional shape is not `FROM.PORT to TO.PORT`.
     ConnectArity,
-    /// Two members in one phase wrote one voxel to different blocks; the later line wins.
+    /// A `connect` row whose two ends name one port, which joins nothing.
+    SelfConnect,
+    /// Two members in one phase wrote one voxel to different blocks, or to one block with
+    /// different block entities, or a member of a later phase other than `raw` took one of the two
+    /// cells of a `door`.
     PhaseConflict,
     /// A member built a block that hangs on a face the cell it hangs on does not give whole, so
     /// the game drops it.
@@ -279,6 +290,7 @@ impl DiagnosticCode {
             Self::InvalidSiteName => "E_INVALID_SITE_NAME",
             Self::DuplicatePlaceId => "E_DUPLICATE_PLACE_ID",
             Self::OutputNameCollision => "E_OUTPUT_NAME_COLLISION",
+            Self::OutputNameTooLong => "E_OUTPUT_NAME_TOO_LONG",
             Self::InvalidPlaceOrigin => "E_INVALID_PLACE_ORIGIN",
             Self::PlacementOverlap => "E_PLACEMENT_OVERLAP",
             Self::UnusedDef => "W_UNUSED_DEF",
@@ -291,6 +303,7 @@ impl DiagnosticCode {
             Self::DeferredPlace => "W_DEFERRED_PLACE",
             Self::InvalidWalkwayIdent => "W_INVALID_WALKWAY_IDENT",
             Self::ConnectArity => "E_CONNECT_ARITY",
+            Self::SelfConnect => "E_SELF_CONNECT",
             Self::PhaseConflict => "W_PHASE_CONFLICT",
             Self::NoAttachmentFace => "W_NO_ATTACHMENT_FACE",
             Self::UnsupportedBlock => "W_UNSUPPORTED_BLOCK",
@@ -346,6 +359,7 @@ impl DiagnosticCode {
             | Self::ThemeVariantMissing
             | Self::DuplicatePlaceId
             | Self::OutputNameCollision
+            | Self::OutputNameTooLong
             | Self::IncompletePlace
             | Self::InvalidPlaceId
             | Self::InvalidStructName
@@ -356,6 +370,7 @@ impl DiagnosticCode {
             | Self::AmbiguousPort
             | Self::MissingPathMaterial
             | Self::ConnectArity
+            | Self::SelfConnect
             | Self::DuplicateItem
             | Self::DuplicateHeader
             | Self::UnsupportedNesting
@@ -476,17 +491,32 @@ pub enum DiagnosticData {
         #[serde(skip_serializing_if = "Option::is_none")]
         token: Option<String>,
         /// Nearest id the target does declare, when one is within the suggestion cap, no other
-        /// version of the edition declares the id, and the id is not a block only the other
-        /// edition has.
+        /// version of the edition or older release writes the id, the id is not a block only the
+        /// other edition has, `mapped` is empty, and the state map does not write it alongside
+        /// other blocks.
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion: Option<String>,
-        /// Ids the pack's alias table declares for the same block: facts, unlike `suggestion`.
+        /// Ids the pack's alias table declares for the same block, or the retired spellings for
+        /// the blocks the id named in older releases, less any the state map writes other blocks
+        /// as too: facts, unlike `suggestion`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         aliases: Vec<String>,
-        /// The first version of the edition after the target that declares the id.
+        /// Whether only releases older than any target used the id, so each of `aliases` is a block
+        /// it named that may need a state to be the one meant.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        retired: bool,
+        /// Each of `aliases` and `suggestion` that does not take every pair of the literal written
+        /// after the id, as a state literal of the pairs it does not take.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refused: Vec<String>,
+        /// The blocks the Bedrock state map pairs with the id, each as a state literal the target
+        /// declares the id of.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mapped: Vec<String>,
+        /// The first version of the edition after the target that writes the id.
         #[serde(skip_serializing_if = "Option::is_none")]
         since: Option<String>,
-        /// The last version of the edition before the target that declares the id.
+        /// The last version of the edition before the target that writes the id.
         #[serde(skip_serializing_if = "Option::is_none")]
         until: Option<String>,
         /// The other edition, when the id is a block only it has, as
@@ -528,7 +558,8 @@ pub enum DiagnosticData {
         reason: String,
         /// The block's properties, or the property's values, at the target.
         valid: Vec<String>,
-        /// `literal` for a state literal, `derived` for a state lowering wrote.
+        /// `literal` for a state literal, `argument` for a state a member's own `key=` wrote, such
+        /// as a `note_block`'s `instrument=`, or `derived` for a state lowering wrote.
         origin: String,
         /// The nearest of `valid`, when one is within the suggestion cap.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -673,16 +704,16 @@ pub(crate) fn drop_repeats_within(diagnostics: &mut Vec<Diagnostic>, lines: &[Sp
     });
 }
 
-/// Point each finding on a member line an `edit` selected at the edits that changed the member,
-/// since what the finding quotes may be an edit's and not the line's; `edited` pairs each such
-/// line with its edit's.
+/// Point each finding on a member line an `edit` set a key on at the edits that set one, since
+/// what the finding quotes may be an edit's and not the line's; `edited` pairs each such line with
+/// its edit's.
 pub(crate) fn note_edits(diagnostics: &mut [Diagnostic], edited: &[(Span, Span)]) {
     for d in diagnostics {
         for (line, edit) in edited {
             if *line == d.span {
                 d.notes.push(DiagnosticNote {
                     span: Some(edit.clone()),
-                    message: "this edit changes this member".to_owned(),
+                    message: "this edit sets a key of this member".to_owned(),
                 });
             }
         }

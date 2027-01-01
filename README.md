@@ -38,7 +38,7 @@ struct cottage size=9x7
   floor  mat_slot=floor
   walls  class=outer mat_slot=wall height=4
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -88,13 +88,13 @@ Diagnostics name what is wrong and what a valid value looks like, so a failed bu
 $ cairn info cottage.crn
 registry compatibility:    1.20 .. latest
 inferred range:            Java: 0.0 .. latest   Bedrock: 0.0 .. latest
-edition portability:       Java: portable: 12  degraded: 0  unsupported: 0   Bedrock: portable: 12  degraded: 0  unsupported: 0
+edition portability:       Java: portable: 10  degraded: 0  unsupported: 0   Bedrock: portable: 10  degraded: 0  unsupported: 0
 respelled:                 Java: none   Bedrock: none
 buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60
 intended targets:          (none declared)
 semantic-sensitive:        Java: (none)   Bedrock: (none)
 recommended test targets:  Java: 1.20.4, 26.3   Bedrock: 1.21.0, 1.26.60
-verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.11.0
+verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.12.0
 ```
 
 ## What works today
@@ -136,7 +136,7 @@ verified target:           bedrock 1.21.60/block version 18168865, source unchan
 The project's prose lives at <https://cairn.kage1020.com/>. A Japanese translation lives under `/ja/<path>/`.
 
 - [Tutorial](https://cairn.kage1020.com/tutorial/) — the shortest path from install to a structure file in your world.
-- [Examples](examples/) — `cottage`, `themed-tower`, `village`, `redstone-door`, and the smaller files that cover one member each.
+- [Examples](examples/) — whole builds such as `farmhouse`, `vault` and `farmstead`, the tutorial's `cottage`, `themed-tower`, `village` and `redstone-door`, and the smaller files that cover one member each.
 - [Specification](https://cairn.kage1020.com/spec/) — the normative reference, with a [glossary](https://cairn.kage1020.com/spec/glossary/) that cuts across all of it.
 - [Developer Guide](https://cairn.kage1020.com/development/) — workspace layout, dependency rules, build/test/lint commands.
 - [Roadmap](https://cairn.kage1020.com/roadmap/) — what each month is aiming at.

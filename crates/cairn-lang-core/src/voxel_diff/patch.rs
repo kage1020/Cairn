@@ -10,7 +10,7 @@ use crate::intent::{Member, MemberRole};
 use crate::transliterate::spelled;
 
 use super::bodies::{Detail, Owned};
-use super::regions::{Fix, Region, edit_target};
+use super::regions::{Fix, Region, edit_target, nearest_building};
 use super::{Comparison, Counts, DiffInput, Metrics, RegionKind, compare_keeping};
 
 /// The most lines a patch holds.
@@ -37,9 +37,8 @@ struct Candidate {
     fix: Fix,
 }
 
-/// The patch for `regions` of `comparison`: for each region in turn whose cause names a member
-/// no earlier region named, the candidate line that most lowers the cells that differ, kept when
-/// it lowers them; each kept line is written into its region.
+/// The patch for `regions` of `comparison` that `spec/ecosystem-interop` "The suggested patch"
+/// finds, each kept line written into its region.
 #[must_use]
 pub(super) fn suggest_patch(
     input: &DiffInput<'_>,
@@ -54,25 +53,41 @@ pub(super) fn suggest_patch(
         .collect();
     let mut kept: Vec<String> = Vec::new();
     let mut reached = comparison.counts;
-    let mut edited: HashSet<usize> = HashSet::new();
+    let (mut named, mut nearest): (HashSet<usize>, HashSet<usize>) = Default::default();
     let mut builds = 0;
     for region in regions.iter_mut() {
         if kept.len() == MAX_EDITS || builds == BUILD_BUDGET || reached.differing() == 0 {
             break;
         }
-        let Some((b, m)) = region.culprit else {
-            continue;
+        let laid = &comparison.bodies[region.pair].built.members;
+        let suspect = |m: usize| {
+            let owned = &laid[m];
+            Some((*members.get(&owned.span.start)?, owned))
         };
-        let owned = &comparison.bodies[b].built.members[m];
-        let Some(member) = members.get(&owned.span.start) else {
-            continue;
-        };
-        if !edited.insert(owned.span.start) {
+        let culprit = region.culprit.and_then(suspect);
+        let builder = nearest_untried(region, laid, |owned| {
+            members.contains_key(&owned.span.start)
+                && !nearest.contains(&owned.span.start)
+                && culprit.is_none_or(|(_, by)| by.span != owned.span)
+        })
+        .and_then(suspect);
+        let named_culprit = culprit.filter(|(_, owned)| named.insert(owned.span.start));
+        if let Some((_, owned)) = builder {
+            nearest.insert(owned.span.start);
+        } else if named_culprit.is_none() {
             continue;
         }
-        let slots = slots_building(comparison, b, &members, &region.mat);
+        let slots = slots_building(comparison, region.pair, &members, &region.mat);
+        let tried: Vec<Candidate> = named_culprit
+            .map(|(member, owned)| (member, owned, region.kind))
+            .into_iter()
+            .chain(builder.map(|(member, owned)| (member, owned, RegionKind::Missing)))
+            .flat_map(|(member, owned, kind)| {
+                candidates(member, owned, region, kind, input.source, &slots)
+            })
+            .collect();
         let mut best: Option<(Candidate, Counts)> = None;
-        for candidate in candidates(member, owned, region, input.source, &slots) {
+        for candidate in tried {
             if builds == BUILD_BUDGET {
                 break;
             }
@@ -99,6 +114,25 @@ pub(super) fn suggest_patch(
         metrics: reached.metrics(),
         counts: reached,
     })
+}
+
+/// The index in `laid` of the member nearest a missing or replaced `region` of those that build its
+/// block, when `untried` holds for it.
+fn nearest_untried(
+    region: &Region,
+    laid: &[Owned],
+    untried: impl Fn(&Owned) -> bool,
+) -> Option<usize> {
+    let builds = |owned: &Owned| owned.blocks.iter().any(|(id, _)| *id == region.mat);
+    // Finding the nearest walks every cell of each member that builds the block, so it is skipped
+    // where no member it could find would be tried.
+    if !matches!(region.kind, RegionKind::Missing | RegionKind::Replaced)
+        || !laid.iter().any(|owned| builds(owned) && untried(owned))
+    {
+        return None;
+    }
+    let (_, m) = nearest_building(laid, &region.mat, region.from, region.to)?;
+    untried(&laid[m]).then_some(m)
 }
 
 /// `source` with each of `lines` appended on a line of its own.
@@ -138,14 +172,15 @@ fn slots_building(
     out
 }
 
-/// The candidate lines for `member`, the member `region`'s cause names and `owned` lays, in the
-/// order they are tried: its block or states set to the structure's, its `mat_slot=` swapped for
-/// each of `slots`, each whole number its line writes one and two either way, a `repeat=` its line
-/// leaves out, then a `from=`/`to=` box grown over a missing region or cut back from an extra one.
+/// The candidate lines for `member`, which `owned` lays, for `region` read as a region of `kind`,
+/// in order: its block or states set to the structure's, its `mat_slot=` swapped for each of
+/// `slots`, each whole number its line writes one and two either way, a `repeat=` its line leaves
+/// out, then a `from=`/`to=` box grown to cover a missing region or cut back from an extra one.
 fn candidates(
     member: &Member,
     owned: &Owned,
     region: &Region,
+    kind: RegionKind,
     source: &str,
     slots: &[String],
 ) -> Vec<Candidate> {
@@ -183,7 +218,7 @@ fn candidates(
     };
     let raw = matches!(member.role, MemberRole::RawBlock | MemberRole::RawFill);
     let spells = region.sample.as_ref().map(spelled);
-    match region.kind {
+    match kind {
         RegionKind::State | RegionKind::Replaced if raw => {
             if let Some(mat) = spells {
                 push(vec![("mat".to_owned(), mat)]);
@@ -229,15 +264,21 @@ fn candidates(
             push(vec![("repeat".to_owned(), to.to_string())]);
         }
     }
-    if let Some(changes) = moved_box(member, owned, region) {
+    if let Some(changes) = moved_box(member, owned, region, kind) {
         push(changes);
     }
     out
 }
 
-/// The `from=`/`to=` of `member`'s box grown over a missing `region` beside it, or cut back from
-/// an extra one at one end of it, as its line measures them; `None` when neither applies.
-fn moved_box(member: &Member, owned: &Owned, region: &Region) -> Option<Vec<(String, String)>> {
+/// The `from=`/`to=` of `member`'s box grown to cover `region` when `kind` is missing, or cut
+/// back from it at one end when `kind` is extra, as its line measures them; `None` when neither
+/// applies.
+fn moved_box(
+    member: &Member,
+    owned: &Owned,
+    region: &Region,
+    kind: RegionKind,
+) -> Option<Vec<(String, String)>> {
     let corner = |key: &str| match member.written(key)?.value.kind {
         ValueKind::Coord { x, y, z } => {
             let [x, y, z] = [x, y, z].map(|v| u32::try_from(v).ok());
@@ -258,7 +299,7 @@ fn moved_box(member: &Member, owned: &Owned, region: &Region) -> Option<Vec<(Str
         Some([at[0]?, at[1]?, at[2]?])
     };
     let (from, to) = (measured(region.from)?, measured(region.to)?);
-    let (new_low, new_high) = match region.kind {
+    let (new_low, new_high) = match kind {
         RegionKind::Missing => (
             std::array::from_fn(|i| low[i].min(from[i])),
             std::array::from_fn(|i| high[i].max(to[i])),

@@ -11,7 +11,9 @@ use cairn_lang_formats::data_version::resolve_bedrock_target;
 use cairn_lang_formats::registry::builtin_pack;
 use cairn_lang_nbt::tag::Compound;
 
-use crate::common::{lower_source, note_fields, position_data, states_for, written_palette};
+use crate::common::{
+    lower_source, note_fields, position_data, states_for, supported_versions, written_palette,
+};
 
 /// `minecraft:{id}` with `properties`.
 fn state(id: &str, properties: &[(&str, &str)]) -> BlockState {
@@ -80,7 +82,7 @@ fn the_tuff_walls_behind_1_20_4s_experiment_are_walls_there_too() {
 }
 
 #[test]
-fn a_face_is_sturdy_where_the_states_model_covers_it_whole() {
+fn a_face_is_sturdy_where_the_game_holds_other_blocks_on_it() {
     let faces = |id, properties: &[(&str, &str)]| {
         joins(Edition::Java, Some("1.21"), &state(id, properties)).map(|joins| joins.sturdy)
     };
@@ -97,11 +99,20 @@ fn a_face_is_sturdy_where_the_states_model_covers_it_whole() {
         Some(Faces::NONE.with(Face::Down).with(Face::East)),
     );
     assert_eq!(faces("glass_pane", &[]), Some(Faces::NONE));
+    // Drawn whole, honey and cactus collide inset; soul sand lies lower and still holds blocks up.
+    assert_eq!(faces("honey_block", &[]), Some(Faces::NONE));
+    assert_eq!(faces("cactus", &[]), Some(Faces::NONE));
+    assert_eq!(faces("soul_sand", &[]), Some(Faces::ALL));
+    assert_eq!(faces("barrier", &[]), Some(Faces::ALL));
+    assert_eq!(
+        faces("ladder", &[("facing", "north")]),
+        Some(Faces::NONE.with(Face::South))
+    );
     let leaves = joins(Edition::Java, Some("1.21"), &state("oak_leaves", &[]));
     assert_eq!(
         leaves,
         Some(Joins {
-            sturdy: Faces::ALL,
+            sturdy: Faces::NONE,
             covers: every_part(),
             never_joined_by_face: true,
             ..Joins::default()
@@ -118,7 +129,7 @@ fn every_part() -> Covers {
 }
 
 #[test]
-fn what_a_bottom_covers_of_a_wall_is_read_off_the_parts_of_the_model_resting_on_it() {
+fn a_block_covers_the_parts_of_a_wall_its_collision_shape_rests_on() {
     let covers = |id, properties: &[(&str, &str)]| {
         joins(Edition::Java, Some("1.21"), &state(id, properties)).map(|joins| joins.covers)
     };
@@ -138,8 +149,72 @@ fn what_a_bottom_covers_of_a_wall_is_read_off_the_parts_of_the_model_resting_on_
         Some(Covers::default())
     );
     assert_eq!(covers("flower_pot", &[]), Some(post));
+    assert_eq!(covers("cactus", &[]), Some(post));
+    assert_eq!(covers("ender_chest", &[]), Some(post));
+    assert_eq!(covers("chain", &[]), Some(post));
+    assert_eq!(covers("chain", &[("axis", "x")]), Some(Covers::default()));
+    // One pickle or many collide in one box around the middle.
+    for pickles in ["1", "2", "3", "4"] {
+        assert_eq!(covers("sea_pickle", &[("pickles", pickles)]), Some(post));
+    }
+    for facing in ["north", "east"] {
+        assert_eq!(
+            covers("campfire", &[("facing", facing)]),
+            Some(every_part())
+        );
+    }
+    // Nothing collides with a torch, a floor button or one layer of snow.
+    assert_eq!(covers("soul_torch", &[]), Some(Covers::default()));
+    assert_eq!(
+        covers("oak_button", &[("face", "floor")]),
+        Some(Covers::default())
+    );
+    assert_eq!(covers("snow", &[]), Some(Covers::default()));
+    assert_eq!(covers("snow", &[("layers", "2")]), Some(every_part()));
+    // The arm of a head facing up reaches into the base below, long or short.
+    for short in ["false", "true"] {
+        assert_eq!(
+            covers("piston_head", &[("facing", "up"), ("short", short)]),
+            Some(post)
+        );
+    }
+    // A plant that stands off the middle covers only what it covers wherever it stands.
+    assert_eq!(covers("bamboo", &[]), Some(Covers::default()));
+    assert_eq!(covers("pointed_dripstone", &[]), Some(post));
     // A connecting block is read by its connection states instead.
     assert_eq!(covers("cobblestone_wall", &[]), Some(Covers::default()));
+}
+
+#[test]
+fn a_wall_under_a_torch_keeps_its_sides_low_and_raises_its_post_on_every_target() {
+    let source = "theme t:\n  slot floor -> @stone\n  slot wall -> @cobblestone\n  \
+                  slot cw -> @cobblestone_wall\n  slot torch -> @torch\n\n\
+                  struct s size=7x5\n  floor mat_slot=floor\n  walls mat_slot=wall height=3\n  \
+                  fill mat_slot=cw from=1,1,2 to=3,1,2\n  \
+                  fill mat_slot=torch from=2,2,2 to=2,2,2\n";
+    let wall = state(
+        "cobblestone_wall",
+        &[
+            ("east", "low"),
+            ("north", "none"),
+            ("south", "none"),
+            ("up", "true"),
+            ("west", "low"),
+        ],
+    );
+    for edition in [Edition::Java, Edition::Bedrock] {
+        for version in supported_versions(builtin_pack(edition)) {
+            let out = lower_source(source, edition, Some(version));
+            assert_eq!(out.diagnostics, [], "{edition} {version}");
+            let array = &out.structures["struct::s"];
+            let at = array.dims.index(2, 1, 2).expect("inside the struct");
+            assert_eq!(
+                array.palette.entries[usize::from(array.voxels[at].0)],
+                wall,
+                "{edition} {version}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -156,7 +231,6 @@ fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on()
         joins(Edition::Java, None, &state("no_such_block", &[])),
         None
     );
-    // Its bottom covers the post alone from 1.21.4 on; the dust it joins never changes.
     assert_eq!(
         joins(Edition::Java, None, &state("redstone_torch", &[])),
         Some(Joins {
@@ -164,6 +238,23 @@ fn an_unpinned_lowering_reads_what_every_version_declaring_the_block_agrees_on()
             dust: SIDES,
             ..Joins::default()
         }),
+    );
+    // The upper half of a seedling covers the post before 26.3 alone.
+    let seedling = state("pitcher_crop", &[("half", "upper")]);
+    let post = Joins {
+        covers: Covers {
+            post: true,
+            sides: Faces::NONE,
+        },
+        ..Joins::default()
+    };
+    assert_eq!(
+        (
+            joins(Edition::Java, Some("1.21.4"), &seedling),
+            joins(Edition::Java, Some("26.3"), &seedling),
+            joins(Edition::Java, None, &seedling),
+        ),
+        (Some(post), Some(Joins::default()), Some(Joins::default())),
     );
 }
 
@@ -220,8 +311,8 @@ fn a_chest_is_read_with_the_way_it_faces_and_an_ender_chest_pairs_with_none() {
     );
     assert_eq!(at(Edition::Java, "1.21", "copper_chest", &[]), None);
     assert_eq!(
-        at(Edition::Java, "1.21", "ender_chest", &[]),
-        Some(Joins::default())
+        at(Edition::Java, "1.21", "ender_chest", &[]).map(|joins| joins.kind),
+        Some(None)
     );
     assert_eq!(
         at(Edition::Bedrock, "1.21.0", "chest", &[]),
@@ -338,6 +429,51 @@ fn a_bedrock_target_writes_the_connections_a_wall_and_its_gate_derive() {
             "minecraft:fence_gate[direction=2,in_wall_bit=1,open_bit=0]".to_owned(),
         ],
     );
+}
+
+#[test]
+fn a_bedrock_fence_joins_a_double_slab_however_it_is_spelled() {
+    let written = |slab: &str| {
+        let source = format!(
+            "theme t:\n  slot fence -> @oak_fence\n\n\
+             struct s size=5x3\n  walls mat_slot=fence height=1\n  \
+             raw_fill mat=minecraft:{slab} from=2,0,1 to=2,1,1\n"
+        );
+        let (root, notes) = bedrock_root(&source, "1.26.60");
+        assert_eq!(notes, [], "{slab}");
+        written_palette(&root)
+    };
+    let fence = |east, north, south, west| {
+        format!(
+            "minecraft:oak_fence[minecraft:connection_east={east},\
+             minecraft:connection_north={north},minecraft:connection_south={south},\
+             minecraft:connection_west={west}]"
+        )
+    };
+    let palette = |slab: &str, joined: bool| {
+        let mut palette = vec![
+            "minecraft:air[]".to_owned(),
+            format!("minecraft:{slab}[minecraft:vertical_half=bottom]"),
+            fence(0, 0, 1, 1),
+            fence(0, 1, 0, 1),
+            fence(0, 1, 1, 0),
+            fence(1, 0, 0, 1),
+            fence(1, 0, 1, 0),
+            fence(1, 1, 0, 0),
+        ];
+        // The fences either side of the slab, mid-way along the front and back runs.
+        if joined {
+            palette.extend([fence(1, 0, 1, 1), fence(1, 1, 0, 1)]);
+        }
+        palette.sort();
+        palette
+    };
+    assert_eq!(written("oak_double_slab"), palette("oak_double_slab", true));
+    assert_eq!(
+        written("oak_slab[type=double]"),
+        palette("oak_double_slab", true)
+    );
+    assert_eq!(written("oak_slab"), palette("oak_slab", false));
 }
 
 /// `source`'s `struct::s` written at Bedrock `version`, with the notes the writer raised.

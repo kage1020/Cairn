@@ -4,9 +4,10 @@
 use cairn_lang_core::ast::Header;
 use cairn_lang_core::calver::{LanguageVersion, parse_language_version};
 use cairn_lang_core::check::{DiagnosticCode, LineStarts, Severity};
+use cairn_lang_core::suggest::NoTokens;
 use cairn_lang_core::{CAIRN_VERSION, Diagnostic, diagnose_parse_failure, parse};
 
-use crate::common::{codes, diagnose, with_header};
+use crate::common::{codes, diagnose, positioned, with_header};
 
 /// The one finding of `code` this header earns.
 fn only(header: &str, code: DiagnosticCode) -> Diagnostic {
@@ -88,6 +89,39 @@ fn a_second_word_on_the_line_is_reported_as_one() {
 }
 
 #[test]
+fn a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    for (header, shown) in [
+        ("@cairn 2026.6 \u{7f}\n", "\\u{7f}"),
+        ("@cairn 2026.6 a\u{202e}b\n", "a\\u{202e}b"),
+        ("@cairn 2026.6 \u{200b}\n", "\\u{200b}"),
+    ] {
+        let found = only(header, DiagnosticCode::InvalidCairnVersion);
+        assert_eq!(
+            found.primary,
+            format!(
+                "`@cairn 2026.6 {shown}` does not name a Cairn language version: `{shown}` \
+                 follows the version; the directive names one version"
+            ),
+        );
+        let json = serde_json::to_value(found.data.expect("a payload")).expect("serialises");
+        assert_eq!(json["found"], header["@cairn 2026.6 ".len()..].trim_end());
+    }
+}
+
+#[test]
+fn a_component_holding_a_character_that_shows_no_glyph_is_quoted_as_its_escape() {
+    let found = only(
+        "@cairn 2026.\u{202e}6\n",
+        DiagnosticCode::InvalidCairnVersion,
+    );
+    assert_eq!(
+        found.primary,
+        "`@cairn 2026.\\u{202e}6` does not name a Cairn language version: `\\u{202e}6` is not a \
+         run of decimal digits",
+    );
+}
+
+#[test]
 fn the_finding_lands_on_the_directive_that_carries_it() {
     let header = "@cairn banana\n";
     let found = only(header, DiagnosticCode::InvalidCairnVersion);
@@ -160,16 +194,37 @@ fn a_value_that_is_not_a_version_has_no_version_to_compare() {
     assert!(!found.contains(&"W_FUTURE_CAIRN_VERSION"), "{found:?}");
 }
 
+// -- a repeated header ---------------------------------------------------
+
+/// `spec/lint` "Duplicates": the first `@cairn` is the one read.
 #[test]
-fn each_repeated_header_is_judged_on_its_own_line() {
-    let header = "@cairn banana\n@cairn 9999.12\n";
-    let found = codes(&with_header(header));
-    assert!(found.contains(&"E_DUPLICATE_HEADER"), "{found:?}");
-    let invalid = only(header, DiagnosticCode::InvalidCairnVersion);
-    let future = only(header, DiagnosticCode::FutureCairnVersion);
-    let source = with_header(header);
-    assert_eq!(&source[invalid.span.clone()], "@cairn banana");
-    assert_eq!(&source[future.span.clone()], "@cairn 9999.12");
+fn a_repeated_header_earns_the_duplicate_finding_alone() {
+    let source = with_header("@cairn 2026.6\n@cairn banana\n@cairn 9999.12\n");
+    assert_eq!(
+        positioned(&source, &diagnose(&source)),
+        [
+            ("E_DUPLICATE_HEADER", "2:1".to_owned()),
+            ("E_DUPLICATE_HEADER", "3:1".to_owned()),
+        ],
+    );
+}
+
+#[test]
+fn the_first_header_is_weighed_whatever_follows_it() {
+    for (headers, code) in [
+        ("@cairn banana\n@cairn 2026.6\n", "W_INVALID_CAIRN_VERSION"),
+        ("@cairn 9999.12\n@cairn 2026.6\n", "W_FUTURE_CAIRN_VERSION"),
+    ] {
+        let source = with_header(headers);
+        assert_eq!(
+            positioned(&source, &diagnose(&source)),
+            [
+                (code, "1:1".to_owned()),
+                ("E_DUPLICATE_HEADER", "2:1".to_owned())
+            ],
+            "{headers:?}",
+        );
+    }
 }
 
 // -- what the finding carries --------------------------------------------
@@ -203,7 +258,7 @@ fn a_module_with_no_cairn_header_is_silent() {
 /// The diagnostic a source that does not parse renders as.
 fn parse_failure(source: &str) -> Diagnostic {
     let err = parse(source).expect_err("the fixture is supposed to be refused");
-    diagnose_parse_failure(source, &LineStarts::new(source), &err)
+    diagnose_parse_failure(source, &LineStarts::new(source), &err, &NoTokens)
 }
 
 /// Whether the parse failure for `source` carries the version note.
@@ -259,21 +314,15 @@ fn a_header_this_build_can_read_adds_nothing() {
     }
 }
 
-/// `W_INVALID_CAIRN_VERSION` is a check pass's, which does not run on a source that fails to parse.
 #[test]
-fn a_header_that_names_no_version_says_it_cannot_judge_the_gap() {
-    let source = "@cairn banana\n@materials \"x\"\n";
-    let diagnostic = parse_failure(source);
-    assert!(!notes_the_version_gap(source), "no gap is being claimed");
-    let note = diagnostic.notes.first().expect("the note");
-    assert!(
-        note.message
-            .contains("`@cairn banana` does not name a language version"),
-        "{}",
-        note.message,
-    );
-    let span = note.span.clone().expect("a span");
-    assert_eq!(&source[span], "@cairn banana");
+fn a_header_that_names_no_version_adds_nothing() {
+    for source in [
+        "@cairn banana\n@materials \"x\"\n",
+        "@cairn 2026.13\nstruct s size=3x3\n  floor mat_slot=f\n  ]]]\n",
+        "@cairn 2026.x\nstruct s size=3x3\n  floor a=%\n",
+    ] {
+        assert_eq!(parse_failure(source).notes, [], "{source:?}");
+    }
 }
 
 /// A lone `\r` is a line break Cairn accepts.

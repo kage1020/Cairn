@@ -29,9 +29,8 @@ const PHASE_NOTES: [&str; 2] = [
     "If the override is deliberate this is the local-override rule of spec/compilation \
      \"Phase evaluation\" and the later line wins as written. If it is not, move one of the two \
      so their footprints do not meet.",
-    "Members in different phases may overlap freely — a `door` cut through a `walls` is the \
-     evaluation model working — so this is only reported for two members the same phase \
-     evaluates.",
+    "Members in different phases may overlap — a `door` cut through a `walls` is the evaluation \
+     model working — so this overwrite is reported because the same phase evaluates both members.",
 ];
 
 /// A block as `id[properties]`, with its cell.
@@ -370,6 +369,20 @@ fn a_fixture_over_one_half_of_a_bed_leaves_the_other_half_split_off() {
                 },
             },
         ],
+    );
+}
+
+#[test]
+fn a_raw_block_over_one_half_of_a_bed_is_built_as_asked_without_a_finding() {
+    let src = room("bed at=3,1,2 facing=east\n  raw_block mat=minecraft:stone at=3,1,2");
+    let out = lowered(&src);
+    assert_eq!(findings(&src, &out), Vec::<Finding<'_>>::new());
+    assert_eq!(
+        beds(&out),
+        [(
+            (2, 1, 2),
+            "minecraft:red_bed[facing=east,part=foot]".to_owned()
+        )],
     );
 }
 

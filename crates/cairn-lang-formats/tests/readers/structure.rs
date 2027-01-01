@@ -11,7 +11,9 @@ use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{NbtReadError, write_java_gzip, write_java_uncompressed};
 
-use crate::common::{comparator_array, examples, gzip, latest, lower_example, volume_of};
+use crate::common::{
+    comparator_array, examples, gzip, latest, lower_example, nbt_volume_of, structure_voids,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -74,8 +76,8 @@ fn a_struct_reads_back_as_its_block_array_with_its_block_entity() {
         read,
         StoredStructure {
             data_version: 3700,
-            volume: volume_of(&array, &target("1.20.4")),
-            void_cells: 0,
+            volume: nbt_volume_of(&array, &target("1.20.4")),
+            voids: Vec::new(),
             palettes: 1,
             entities: vec![],
         }
@@ -96,9 +98,10 @@ fn every_shipped_example_reads_back_as_its_block_arrays_under_either_palette_key
                 let read = read_structure(bytes.as_slice()).expect("the file reads back");
                 assert_eq!(
                     read.volume,
-                    volume_of(array, &target(version)),
+                    nbt_volume_of(array, &target(version)),
                     "{name} at {version}"
                 );
+                assert_eq!(read.voids, structure_voids(array), "{name} at {version}");
             }
         }
     }
@@ -131,7 +134,7 @@ fn a_cell_blocks_lists_nothing_at_reads_as_air_added_to_a_palette_without_it() {
                 }],
             )
             .expect("a volume"),
-            void_cells: 1,
+            voids: vec![false, true, false],
             palettes: 1,
             entities: vec![],
         }
@@ -162,10 +165,41 @@ fn of_several_palettes_the_first_is_read_and_the_rest_counted() {
 }
 
 #[test]
+fn a_palette_name_without_a_namespace_is_read_in_minecraft() {
+    let log = compound([
+        ("id", Tag::String("oak_log".to_owned())),
+        (
+            "properties",
+            Tag::Compound(compound([("axis", Tag::String("y".to_owned()))])),
+        ),
+    ]);
+    let root = structure(
+        [3, 1, 1],
+        vec![named("stone"), named("air"), log],
+        vec![block(0, [0, 0, 0]), block(2, [2, 0, 0])],
+    );
+    let read = read(&root);
+    let mut log = BlockState::bare("minecraft:oak_log");
+    log.properties.insert("axis".to_owned(), "y".to_owned());
+    assert_eq!(
+        (read.volume.palette(), read.volume.voxels(), read.voids),
+        (
+            [BlockState::bare("minecraft:stone"), BlockState::air(), log].as_slice(),
+            [PaletteIndex(0), PaletteIndex(1), PaletteIndex(2)].as_slice(),
+            vec![false, true, false],
+        )
+    );
+}
+
+#[test]
 fn a_block_entry_the_palette_or_size_cannot_place_is_refused() {
     let stone = || vec![named("minecraft:stone")];
+    let two = || vec![named("minecraft:stone"), named("minecraft:dirt")];
     let refused: Vec<String> = [
         structure([2, 1, 1], stone(), vec![block(1, [0, 0, 0])]),
+        structure([2, 1, 1], two(), vec![block(2, [0, 0, 0])]),
+        structure([2, 1, 1], two(), vec![block(-1, [0, 0, 0])]),
+        structure([2, 1, 1], vec![], vec![block(0, [0, 0, 0])]),
         structure([2, 1, 1], stone(), vec![block(0, [2, 0, 0])]),
         structure([2, 1, 1], stone(), vec![block(0, [-1, 0, 0])]),
         structure(
@@ -181,7 +215,13 @@ fn a_block_entry_the_palette_or_size_cannot_place_is_refused() {
     assert_eq!(
         refused,
         [
-            "`blocks[0]` has state 1, past the palette's 1 entries",
+            "`blocks[0]` has state 1, past the palette's end; a state is 0, the palette's one \
+             entry",
+            "`blocks[0]` has state 2, past the palette's end; a state is 0 to 1, one of the \
+             palette's 2 entries",
+            "`blocks[0]` has state -1, below 0; a state is 0 to 1, one of the palette's 2 entries",
+            "`blocks[0]` has state 0, past the palette's end; the palette has no entries for a \
+             state to name",
             "`blocks[0]` is at 2,0,0, outside the structure's 2x1x1",
             "`blocks[0]` is at -1,0,0, outside the structure's 2x1x1",
             "`blocks[1]` is at 1,0,0, where an earlier entry already is",
@@ -214,9 +254,6 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
     let mut short_pos = block(0, [0, 0, 0]);
     short_pos.insert("pos", Tag::List(List::of_ints([0, 0])));
     let short_pos = structure([1, 1, 1], vec![named("minecraft:stone")], vec![short_pos]);
-    let mut anonymous = block(0, [0, 0, 0]);
-    anonymous.insert("nbt", Tag::Compound(Compound::new()));
-    let anonymous = structure([1, 1, 1], vec![named("minecraft:stone")], vec![anonymous]);
     let refused: Vec<(String, &str)> = [
         no_data_version,
         short_size,
@@ -225,7 +262,6 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         no_blocks,
         stateless,
         short_pos,
-        anonymous,
     ]
     .iter()
     .map(|root| match read_error(root) {
@@ -243,7 +279,38 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
             ("blocks".to_owned(), "a list of compounds"),
             ("blocks[0].state".to_owned(), "an int"),
             ("blocks[0].pos".to_owned(), "a list of three ints"),
-            ("blocks[0].nbt.id".to_owned(), "the block entity's id"),
+        ]
+    );
+}
+
+#[test]
+fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
+    let items = || ("Items", Tag::List(List::of_compounds(Vec::new())));
+    let mut barrel = block(1, [0, 0, 0]);
+    barrel.insert(
+        "nbt",
+        Tag::Compound(compound([("id", Tag::Int(5)), items()])),
+    );
+    let mut chest = block(0, [1, 0, 0]);
+    chest.insert("nbt", Tag::Compound(compound([items()])));
+    let root = structure(
+        [2, 1, 1],
+        vec![named("minecraft:chest"), named("minecraft:barrel")],
+        vec![chest, barrel],
+    );
+    assert_eq!(
+        read(&root).volume.block_entities(),
+        [
+            StoredBlockEntity {
+                pos: (1, 0, 0),
+                id: "minecraft:chest".to_owned(),
+                data: compound([items()]),
+            },
+            StoredBlockEntity {
+                pos: (0, 0, 0),
+                id: "minecraft:barrel".to_owned(),
+                data: compound([("id", Tag::Int(5)), items()]),
+            },
         ]
     );
 }
@@ -409,4 +476,16 @@ fn palettes_is_read_over_palette_in_either_order_as_the_game_reads_it() {
             ([BlockState::bare("minecraft:white_wool")].as_slice(), 2)
         );
     }
+}
+
+#[test]
+fn a_property_name_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let mut properties = Compound::new();
+    properties.insert("a\nb\u{1b}[31m", Tag::Int(2));
+    let mut stairs = named("minecraft:oak_stairs");
+    stairs.insert("Properties", Tag::Compound(properties));
+    assert_eq!(
+        read_error(&structure([1, 1, 1], vec![stairs], vec![])).to_string(),
+        r"`palette[0].Properties.a\nb\u{1b}[31m` is missing or is not a string"
+    );
 }

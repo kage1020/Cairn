@@ -8,25 +8,28 @@ use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
-use crate::ids::{FORBIDDEN_IDENT_PUNCTUATION, IdError, PlaceId, shown_char};
-use crate::intent::{DefIr, Member, MemberRole, SiteIr};
+use crate::furniture;
+use crate::ids::{FORBIDDEN_IDENT_PUNCTUATION, IdError, PlaceId, shown_char, shown_text};
+use crate::intent::{DefIr, IntentModule, Member, MemberRole, SiteIr};
 use crate::prose::{and_list, windows_device_name_note};
 
 use super::connect::{PlaceIds, resolve_connect_row};
 use super::resolution::{ScopeResolution, ValidatedConnect, place_scope_key};
-use super::scope::{ResolveCtx, resolve_struct_or_def};
+use super::scope::{ResolveCtx, record_slot_readers, resolve_struct_or_def};
 use super::theme_reference::bind_place_theme;
+use super::theme_variant::strip_edition_suffix;
 use super::unresolved_ref::unresolved_ref_diag;
 
 pub(super) fn resolve_site_placements(
     site: &SiteIr,
-    defs: &[DefIr],
+    ir: &IntentModule,
     edition: Option<Edition>,
     scopes: &mut IndexMap<String, ScopeResolution>,
     used_defs: &mut HashSet<String>,
     connects: &mut Vec<ValidatedConnect>,
     ctx: &mut ResolveCtx<'_>,
 ) {
+    let defs = ir.defs.as_slice();
     // Filled in source order, so `east_of=` and `north_of=` can name only a prior place.
     let mut seen_place_ids: IndexMap<String, Span> = IndexMap::new();
     // Ids refused with `E_INVALID_PLACE_ID`, each with its first row.
@@ -36,16 +39,18 @@ pub(super) fn resolve_site_placements(
 
     let def_names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
     let theme_names: Vec<String> = ctx.themes.keys().cloned().collect();
+    let declared = declared_rows(site);
 
     for member in &site.placements {
         if matches!(member.role, MemberRole::Connect) {
             resolve_connect_row(
                 member,
                 &site.name,
-                defs,
+                ir,
                 PlaceIds {
                     seen: &seen_place_ids,
                     refused: &refused_place_ids,
+                    declared: &declared,
                 },
                 &place_def,
                 connects,
@@ -59,8 +64,11 @@ pub(super) fn resolve_site_placements(
         }
 
         // Recorded before any refusal of the row, so its `def` does not also earn `W_UNUSED_DEF`.
-        let use_target = member.used_def();
-        let use_def = use_target.and_then(|name| defs.iter().find(|d| d.name == name));
+        let use_target = member
+            .arguments
+            .get("use")
+            .and_then(|written| Some((written.value.as_label_str()?, &written.span)));
+        let use_def = use_target.and_then(|(name, _)| defs.iter().find(|d| d.name == name));
         if let Some(def) = use_def {
             used_defs.insert(def.name.clone());
         }
@@ -68,6 +76,7 @@ pub(super) fn resolve_site_placements(
         let Some(place_id) = usable_place_id(
             member,
             &site.name,
+            &declared,
             &seen_place_ids,
             &mut refused_place_ids,
             ctx.diagnostics,
@@ -81,6 +90,7 @@ pub(super) fn resolve_site_placements(
             member,
             &site.name,
             Some(place_id),
+            &declared,
             &seen_place_ids,
             &refused_place_ids,
             ctx.diagnostics,
@@ -89,48 +99,128 @@ pub(super) fn resolve_site_placements(
         }
 
         let theme_target = member
-            .arguments
-            .get("theme")
-            .and_then(|v| v.value.as_label_str());
+            .written("theme")
+            .and_then(|written| Some((written.value.as_label_str()?, &written.span)));
 
-        // Already reported, by `incomplete_place_diag` or `check::type_mismatch`.
-        let Some(use_name) = use_target else {
-            continue;
-        };
-        let Some(def) = use_def else {
-            ctx.diagnostics.push(unresolved_ref_diag(
-                DiagnosticCode::UnresolvedPlaceRef,
-                &format!("`use={use_name}` references an unknown def"),
-                member.span.clone(),
-                use_name,
-                def_names.iter().copied(),
-            ));
-            continue;
-        };
+        // A missing or mistyped `use=` is `incomplete_place_diag`'s or `check::type_mismatch`'s to
+        // report.
+        if let (Some((use_name, use_span)), None) = (use_target, use_def) {
+            ctx.diagnostics
+                .push(unknown_def_diag(use_span.clone(), use_name, &def_names));
+        }
 
         // No default: the module's single theme stands in only for struct and def scopes.
-        let Some(theme_name) = theme_target else {
+        let Some((theme_name, theme_span)) = theme_target else {
             continue;
         };
-        let Some((bound_theme, siblings)) = bind_place_theme(
+        let bound = bind_place_theme(
             theme_name,
-            &member.span,
+            theme_span,
             edition,
             ctx.themes,
             &theme_names,
             ctx.reported_missing,
             ctx.diagnostics,
-        ) else {
+        );
+        let Some(def) = use_def else {
             continue;
         };
+        // Whether or not a variant binds, so the theme's rows are judged by what the def reads.
+        let logical = strip_edition_suffix(theme_name).0;
+        record_slot_readers(&def.members, defs, logical, true, ctx.readers);
+        let Some(bound) = bound else {
+            continue;
+        };
+        ctx.diagnostics.extend(bound.rebound);
 
-        let resolution =
-            resolve_struct_or_def(&def.members, Some(bound_theme.as_str()), &siblings, ctx);
+        let resolution = resolve_struct_or_def(
+            &def.members,
+            Some(bound.name.as_str()),
+            bound.softened.as_ref(),
+            ctx,
+        );
         scopes
             .entry(place_scope_key(&site.name, place_id))
             .or_insert(resolution);
-        place_def.insert(place_id.to_owned(), use_name.to_owned());
+        place_def.insert(place_id.to_owned(), def.name.clone());
     }
+}
+
+/// The `E_UNRESOLVED_PLACE_REF` at `span`, the `use=` value of a `site`'s `place` row, which names
+/// none of `def_names`, the file's defs.
+fn unknown_def_diag(span: Span, use_name: &str, def_names: &[&str]) -> Diagnostic {
+    let library = furniture::def(use_name).is_some();
+    let primary = if library {
+        format!("`use={use_name}` names no def of this file")
+    } else {
+        format!("`use={}` references an unknown def", shown_text(use_name))
+    };
+    let mut diagnostic = unresolved_ref_diag(
+        DiagnosticCode::UnresolvedPlaceRef,
+        &primary,
+        span,
+        use_name,
+        def_names.iter().copied(),
+    );
+    if library {
+        diagnostic.notes.insert(
+            0,
+            DiagnosticNote {
+                span: None,
+                message: format!(
+                    "`{use_name}` is a def of the furniture library, which only a body's `place` \
+                     builds: a `site`'s `use=` names the file's defs alone, so declare a \
+                     `def {use_name}` in this file to place one here"
+                ),
+            },
+        );
+    }
+    diagnostic
+}
+
+/// Each `id=` the `place` rows of a site write, with the first row to write it.
+type DeclaredRows<'a> = IndexMap<&'a str, &'a Member>;
+
+/// The [`DeclaredRows`] of `site`.
+fn declared_rows(site: &SiteIr) -> DeclaredRows<'_> {
+    let mut declared = DeclaredRows::new();
+    for member in &site.placements {
+        if let (MemberRole::Place, Some(id)) = (&member.role, member.id.as_deref()) {
+            declared.entry(id).or_insert(member);
+        }
+    }
+    declared
+}
+
+/// The row further down the site that declares the `target` `member` names, unless following each
+/// row's `east_of=` / `north_of=` from it comes back to `member`, a cycle no order of rows places.
+fn declared_below<'a>(
+    declared: &DeclaredRows<'a>,
+    member: &Member,
+    target: &str,
+) -> Option<&'a Member> {
+    let row = *declared.get(target)?;
+    let mut step = row;
+    // A chain that has not come back within as many steps as there are rows loops elsewhere.
+    for _ in 0..declared.len() {
+        if step.span == member.span {
+            return None;
+        }
+        let Some(&next) = placed_beside(step).and_then(|id| declared.get(id)) else {
+            break;
+        };
+        step = next;
+    }
+    Some(row)
+}
+
+/// The id a row's `east_of=` or `north_of=` names.
+fn placed_beside(member: &Member) -> Option<&str> {
+    member
+        .arguments
+        .get("east_of")
+        .or_else(|| member.arguments.get("north_of"))
+        .and_then(|written| written.value.as_label_str())
 }
 
 /// Whether the row's origin selector is usable; on `false` at least one finding was pushed.
@@ -138,6 +228,7 @@ fn validate_place_origin(
     member: &Member,
     site_name: &str,
     place_id: Option<&str>,
+    declared: &DeclaredRows<'_>,
     seen_place_ids: &IndexMap<String, Span>,
     refused_place_ids: &IndexMap<String, Span>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -208,12 +299,22 @@ fn validate_place_origin(
                 .filter(|id| Some(id.as_str()) != place_id)
                 .map(String::as_str)
                 .collect();
-            diagnostics.push(unresolved_place_ref_diag_with_ordering_note(
-                &format!("`{key}={target}` in site `{site_name}` does not name a prior place id"),
+            let mut diag = unresolved_ref_diag(
+                DiagnosticCode::UnresolvedPlaceRef,
+                &format!(
+                    "`{key}={}` in site `{site_name}` does not name a prior place id",
+                    shown_text(target),
+                ),
                 value.span.clone(),
                 target,
                 prior.iter().copied(),
-            ));
+            );
+            // Replaces the nearest-match note: the id is spelled as that row writes it, so no
+            // prior id is meant.
+            if let Some(row) = declared_below(declared, member, target) {
+                diag.notes = vec![declared_below_note(key, target, &row.span)];
+            }
+            diagnostics.push(diag);
             origin_is_usable = false;
         }
     }
@@ -247,26 +348,16 @@ pub(super) fn check_unused_defs(
     }
 }
 
-fn unresolved_place_ref_diag_with_ordering_note<'a>(
-    primary: &str,
-    span: Span,
-    typo: &str,
-    candidates: impl IntoIterator<Item = &'a str>,
-) -> Diagnostic {
-    let mut diag = unresolved_ref_diag(
-        DiagnosticCode::UnresolvedPlaceRef,
-        primary,
-        span,
-        typo,
-        candidates,
-    );
-    diag.notes.push(DiagnosticNote {
-        span: None,
-        message:
-            "later places in the same site cannot be referenced; declare the target above this line"
-                .to_owned(),
-    });
-    diag
+/// The note at `row`, the row further down the site that declares the `target` a `key=` names.
+fn declared_below_note(key: &str, target: &str, row: &Span) -> DiagnosticNote {
+    let target = shown_text(target);
+    DiagnosticNote {
+        span: Some(row.clone()),
+        message: format!(
+            "`{target}` is declared here, below the row with `{key}={target}`: a row is placed \
+             only beside one above it, so move this row above that one"
+        ),
+    }
 }
 
 /// The id the rest of the loop keys on, or `None` once the row's faults are all reported.
@@ -275,6 +366,7 @@ fn unresolved_place_ref_diag_with_ordering_note<'a>(
 fn usable_place_id<'a>(
     member: &'a Member,
     site_name: &str,
+    declared: &DeclaredRows<'_>,
     seen_place_ids: &IndexMap<String, Span>,
     refused_place_ids: &mut IndexMap<String, Span>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -288,6 +380,7 @@ fn usable_place_id<'a>(
             member,
             site_name,
             None,
+            declared,
             seen_place_ids,
             refused_place_ids,
             diagnostics,
@@ -359,10 +452,10 @@ fn incomplete_place_diag(member: &Member, site_name: &str) -> Option<Diagnostic>
     let quoted: Vec<String> = missing.iter().map(|(key, _)| format!("`{key}=`")).collect();
     // `and_list`'s `None` is the "nothing missing" exit.
     let listed = and_list(&quoted)?;
-    let subject = member
-        .id
-        .as_deref()
-        .map_or_else(|| "`place`".to_owned(), |id| format!("`place id={id}`"));
+    let subject = member.id.as_deref().map_or_else(
+        || "`place`".to_owned(),
+        |id| format!("`place id={}`", shown_text(id)),
+    );
     Some(Diagnostic {
         code: DiagnosticCode::IncompletePlace,
         span: member.span.clone(),
@@ -392,7 +485,10 @@ fn duplicate_place_id_diag(
     Diagnostic {
         code: DiagnosticCode::DuplicatePlaceId,
         span: second.clone(),
-        primary: format!("duplicate `id={place_id}` in site `{site_name}`"),
+        primary: format!(
+            "duplicate `id={}` in site `{site_name}`",
+            shown_text(place_id)
+        ),
         notes: vec![DiagnosticNote {
             span: Some(first.clone()),
             message: "first declared here".to_owned(),
@@ -412,12 +508,14 @@ fn invalid_place_id_diag(place_id: &str, site_name: &str, span: Span, err: &IdEr
             "it is a device name Windows reserves".to_owned(),
             windows_device_name_note("a place id", "id", place_id),
         ),
+        IdError::Boolean { .. } => ("it is a boolean".to_owned(), forbidden_char_advice()),
     };
     Diagnostic {
         code: DiagnosticCode::InvalidPlaceId,
         span,
         primary: format!(
-            "`place id={place_id}` in site `{site_name}` is not a usable id: {reason}"
+            "`place id={}` in site `{site_name}` is not a usable id: {reason}",
+            shown_text(place_id),
         ),
         notes: vec![DiagnosticNote {
             span: None,
@@ -435,8 +533,8 @@ fn forbidden_char_advice() -> String {
     format!(
         "a place id becomes part of the `site::<site>::<place>` scope key and the stem of the \
          artifact file written into `--out`, so it must be non-empty and free of {marks}, \
-         whitespace, and control characters; rename it with letters, digits, and `_` \
-         (`home1`, `north_tower`)",
+         whitespace, control characters, and format characters; rename it with letters, digits, \
+         and `_` (`home1`, `north_tower`)",
         marks = marks.join(", "),
     )
 }
@@ -453,8 +551,9 @@ fn deferred_place_diag(
         code: DiagnosticCode::DeferredPlace,
         span,
         primary: format!(
-            "`{key}={target}` in site `{site_name}` names a `place` row refused for its id, \
-             so this row is not placed"
+            "`{key}={}` in site `{site_name}` names a `place` row refused for its id, so this \
+             row is not placed",
+            shown_text(target),
         ),
         notes: vec![DiagnosticNote {
             span: Some(refused.clone()),
@@ -469,7 +568,7 @@ fn deferred_place_diag(
 fn invalid_place_origin_diag(place_id: Option<&str>, span: Span, message: &str) -> Diagnostic {
     let subject = place_id.map_or_else(
         || "`place`".to_owned(),
-        |place_id| format!("`place id={place_id}`"),
+        |place_id| format!("`place id={}`", shown_text(place_id)),
     );
     Diagnostic {
         code: DiagnosticCode::InvalidPlaceOrigin,

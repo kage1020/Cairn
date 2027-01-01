@@ -1,0 +1,542 @@
+---
+source: crates/cairn-lang-core/tests/lower/intent.rs
+expression: lower_source(&source)
+---
+semantic_level: grouped
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+themes:
+  - name: cloistered
+    slots:
+      lawn:
+        kind: Token
+        value: moss_block
+      wall:
+        kind: Token
+        value: stone_bricks
+      rim:
+        kind: Token
+        value: stone_brick_slab
+      seat:
+        kind: Token
+        value: "stone_brick_slab[type=top]"
+      hedge:
+        kind: Token
+        value: "oak_leaves[persistent=true]"
+      trunk:
+        kind: Token
+        value: oak_log
+      bloom:
+        kind: Token
+        value: poppy
+    selectors:
+      - keyword: walls
+        attrs:
+          class:
+            kind: Ident
+            value: bound
+        bindings:
+          trim:
+            kind: Token
+            value: mossy_stone_bricks
+defs:
+  - name: basin
+    size:
+      w: 3
+      h: 3
+    args: {}
+    members:
+      - address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: rim
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 0
+              y: 0
+              z: 0
+          to:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 0
+        intent_state: {}
+      - address: "fill[3]"
+        role:
+          kind: Fill
+        mat_slot: rim
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 0
+              y: 0
+              z: 2
+          to:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 2
+        intent_state: {}
+      - address: "fill[1]"
+        role:
+          kind: Fill
+        mat_slot: rim
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 0
+              y: 0
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 0
+              y: 0
+              z: 1
+        intent_state: {}
+      - address: "fill[2]"
+        role:
+          kind: Fill
+        mat_slot: rim
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 2
+              y: 0
+              z: 1
+        intent_state: {}
+sites: []
+structs:
+  - name: garden
+    size:
+      w: 15
+      h: 11
+    args: {}
+    members:
+      - address: "floor[0]"
+        role:
+          kind: Floor
+        mat_slot: lawn
+        arguments: {}
+        intent_state: {}
+      - class: bound
+        address: "walls[0]"
+        role:
+          kind: Walls
+        mat_slot: wall
+        arguments:
+          height:
+            kind: Int
+            value: 4
+        intent_state: {}
+      - id: gateway
+        address: "arch[0]"
+        role:
+          kind: Arch
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 10
+          to:
+            kind: Coord
+            value:
+              x: 8
+              y: 3
+              z: 10
+        intent_state: {}
+      - address: "place[0]"
+        role:
+          kind: Place
+        arguments:
+          use:
+            kind: Ident
+            value: basin
+          at:
+            kind: Coord
+            value:
+              x: 6
+              y: 1
+              z: 4
+        intent_state: {}
+      - id: pool
+        address: "fill[2]"
+        role:
+          kind: Fill
+        arguments:
+          fluid:
+            kind: Ident
+            value: water
+          from:
+            kind: Coord
+            value:
+              x: 7
+              y: 1
+              z: 5
+          to:
+            kind: Coord
+            value:
+              x: 7
+              y: 1
+              z: 5
+        intent_state: {}
+      - id: trunks
+        address: "column[0]"
+        role:
+          kind: Column
+        mat_slot: trunk
+        arguments:
+          at:
+            kind: Coord
+            value:
+              x: 3
+              y: 1
+              z: 5
+          height:
+            kind: Int
+            value: 2
+          repeat:
+            kind: Int
+            value: 2
+          step:
+            kind: Coord
+            value:
+              x: 8
+              y: 0
+              z: 0
+        intent_state: {}
+      - id: crown_west
+        address: "fill[6]"
+        role:
+          kind: Fill
+        mat_slot: hedge
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 2
+              y: 3
+              z: 4
+          to:
+            kind: Coord
+            value:
+              x: 4
+              y: 4
+              z: 6
+        intent_state: {}
+      - id: crown_east
+        address: "fill[7]"
+        role:
+          kind: Fill
+        mat_slot: hedge
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 10
+              y: 3
+              z: 4
+          to:
+            kind: Coord
+            value:
+              x: 12
+              y: 4
+              z: 6
+        intent_state: {}
+      - id: hedge_west
+        address: "fill[0]"
+        role:
+          kind: Fill
+        mat_slot: hedge
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 5
+              y: 1
+              z: 1
+        intent_state: {}
+      - id: hedge_east
+        address: "fill[1]"
+        role:
+          kind: Fill
+        mat_slot: hedge
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 9
+              y: 1
+              z: 1
+          to:
+            kind: Coord
+            value:
+              x: 12
+              y: 1
+              z: 1
+        intent_state: {}
+      - id: bed_west
+        address: "fill[3]"
+        role:
+          kind: Fill
+        mat_slot: bloom
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 2
+              y: 1
+              z: 9
+          to:
+            kind: Coord
+            value:
+              x: 3
+              y: 1
+              z: 9
+        intent_state: {}
+      - id: bed_east
+        address: "fill[5]"
+        role:
+          kind: Fill
+        mat_slot: bloom
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 11
+              y: 1
+              z: 9
+          to:
+            kind: Coord
+            value:
+              x: 12
+              y: 1
+              z: 9
+        intent_state: {}
+      - id: sun
+        address: "daylight@inside.back[0]"
+        role:
+          kind: Daylight
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - day
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - back
+          offset:
+            kind: Int
+            value: 7
+          y:
+            kind: Int
+            value: 0
+        intent_state: {}
+      - id: switch
+        address: "lever@inside.front[0]"
+        role:
+          kind: Lever
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - switch
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - front
+          offset:
+            kind: Int
+            value: 4
+          y:
+            kind: Int
+            value: 0
+        intent_state: {}
+      - id: seat
+        address: "fill[4]"
+        role:
+          kind: Fill
+        mat_slot: seat
+        arguments:
+          from:
+            kind: Coord
+            value:
+              x: 4
+              y: 1
+              z: 9
+          to:
+            kind: Coord
+            value:
+              x: 4
+              y: 1
+              z: 9
+        intent_state: {}
+      - id: west_a
+        address: "lamp@inside.left[0]"
+        role:
+          kind: Lamp
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - left
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 0
+          lit_by:
+            kind: DotRef
+            value:
+              - sig
+              - lit
+        intent_state: {}
+      - id: west_b
+        address: "lamp@inside.left[1]"
+        role:
+          kind: Lamp
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - left
+          offset:
+            kind: Int
+            value: 8
+          y:
+            kind: Int
+            value: 0
+          lit_by:
+            kind: DotRef
+            value:
+              - sig
+              - lit
+        intent_state: {}
+      - id: east_a
+        address: "lamp@inside.right[0]"
+        role:
+          kind: Lamp
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 2
+          y:
+            kind: Int
+            value: 0
+          lit_by:
+            kind: DotRef
+            value:
+              - sig
+              - lit
+        intent_state: {}
+      - id: east_b
+        address: "lamp@inside.right[1]"
+        role:
+          kind: Lamp
+        arguments:
+          at:
+            kind: DotRef
+            value:
+              - inside
+              - right
+          offset:
+            kind: Int
+            value: 8
+          y:
+            kind: Int
+            value: 0
+          lit_by:
+            kind: DotRef
+            value:
+              - sig
+              - lit
+        intent_state: {}
+      - address: "circuit[0]"
+        role:
+          kind: Circuit
+        arguments:
+          region:
+            kind: Ident
+            value: floor
+          void:
+            kind: Int
+            value: 4
+        intent_state: {}
+    logic:
+      - lhs:
+          - sig
+          - lit
+        rhs:
+          kind: Infix
+          value:
+            primitive: or
+            lhs:
+              kind: Prefix
+              value:
+                primitive: not
+                operand:
+                  kind: Ref
+                  value:
+                    - sig
+                    - day
+            rhs:
+              kind: Ref
+              value:
+                - sig
+                - switch
+    asserts:
+      - kind: Truth
+        inputs:
+          - - sig
+            - day
+          - - sig
+            - switch
+        output:
+          - sig
+          - lit
+        rows:
+          - inputs: "00"
+            output: true
+          - inputs: "01"
+            output: true
+          - inputs: "10"
+            output: false
+          - inputs: "11"
+            output: true

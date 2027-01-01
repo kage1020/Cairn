@@ -99,3 +99,21 @@ fn a_refused_line_in_a_def_a_site_places_is_only_refused() {
         );
     }
 }
+
+#[test]
+fn a_level_with_no_readable_y_is_refused_once_at_its_members_or_else_at_its_own_line() {
+    for y in ["", " y=abc"] {
+        let holding = format!("{FLOORED}  level{y}\n    walls mat_slot=a height=1\n");
+        assert_eq!(
+            reported(&holding, None),
+            [("E_UNSUPPORTED_NESTING", "6:5".to_owned())],
+            "level{y} holding a member",
+        );
+        let empty = format!("{FLOORED}  level{y}\n");
+        assert_eq!(
+            reported(&empty, None),
+            [("E_INVALID_MEMBER", "5:3".to_owned())],
+            "level{y} holding nothing",
+        );
+    }
+}

@@ -20,9 +20,9 @@ by side. The [developer guide](/development/#the-evaluation-harness) covers runn
 
 The lint step is `cairn check` and `cairn compile` at the run's target, so the loop sees what an
 author sees and the harness runs no geometry of its own. Of the two geometry faults above, a window
-outside its wall is `E_INVALID_MEMBER`. A door hanging in mid-air is the part of the geometry
-category no command checks yet ([Lint](/spec/lint/#semantic-categories)), so a program holding one
-can pass. Once `cairn check` reports it, the loop sees it with no change to the harness.
+outside its wall is `E_INVALID_MEMBER`, and a door hanging in mid-air is `W_UNSUPPORTED_BLOCK` at
+the run's target ([Lint](/spec/lint/#constraint-checks)). That is a warning, which does not fail an
+attempt ([§13.1](#131-primary-metrics)), so a program holding one can still pass the lint step.
 
 Of the reverse-conversion metrics of [§13.2](#132-reverse-conversion-auxiliary-metrics),
 `cairn diff-blocks` computes `block_iou`, `state_accuracy` and `residual_ratio`, and nothing computes
@@ -48,20 +48,23 @@ The metrics rest on these terms:
   names the target through the `cairn compile` command line and carries the prompt; an edit
   prompt's first message also quotes its base's program. An edit prompt whose base did not
   converge is skipped.
-- **Attempt.** One reply. Its program is the last fenced code block marked `cairn` or `crn`. An
-  attempt **passes** when it holds a program, `cairn check` reports no error on it, `cairn compile`
-  builds it, and the build holds at least one block. A warning does not fail an attempt. A failed
-  attempt is answered with a fixed message that names the command and quotes what `cairn check` or
-  `cairn compile` printed, or with a line saying the reply held no program or built no block.
+- **Attempt.** One reply. Its program is the last fenced code block marked `cairn` or `crn` that its
+  closing fence ends, read as CommonMark reads one, in a list item or a blockquote too: a block the
+  reply stops inside holds no program, and a closed one before it still does. An attempt **passes**
+  when it holds a program, `cairn check` reports no error on it, `cairn compile` builds it, and the
+  build holds at least one block. A warning does not fail an attempt. A failed attempt is answered
+  with a fixed message that names the command and quotes what `cairn check` or `cairn compile`
+  printed, or with a line saying the reply held no program or built no block.
 - **Cut short.** An attempt whose reply stopped at `max_tokens` is **truncated**, and one the model
   declined to give, with a `stop_reason` of `refusal`, is **refused**. Either cuts its conversation
   short: the conversation ends there with no correction, since what stopped the reply is not in its
   program.
 - **Convergence.** A conversation **converges** when one of its first four attempts passes: the
   first, and up to 3 corrections. It ends at the attempt that passes.
-- **Block.** A cell other than air in a structure `cairn compile` writes at the target, as
-  `cairn lower --target` prints it: its structure, its position, and its block id, block states and
-  block entity. An entity is not a block.
+- **Block.** A cell other than air or a structure void in a structure `cairn compile` writes at the
+  target, as `cairn lower --target` prints it: its structure, its position, and its block id, block
+  states and block entity. Air is `air`, `cave_air` or `void_air`, read alike as the
+  [constraint checks](/spec/lint/#constraint-checks) read them. An entity is not a block.
 - **DSL token.** A token of [Lexical](/spec/syntax/#51-lexical), save the end of a line and the
   indents and dedents that nesting makes. A comment is not a token. `slot wall -> @cobblestone` is
   five tokens.

@@ -118,13 +118,23 @@ fn an_item_frame_on_bedrock_compares_as_the_block_it_is_saved_as() {
         src.display(),
         metric_lines("1.000", "1.000", "0%"),
     );
-    let note = format!(
-        "note: only blocks are compared, not the block entity data `{}` holds\n",
-        artifact.display()
+    let structure = artifact.display();
+    let by_id = |frame: &str| {
+        format!(
+            "note: `{structure}` is compared as `cairn import` writes it: \
+             `minecraft:{frame}[facing_direction=1,item_frame_map_bit=0,item_frame_photo_bit=0]` \
+             (1 cell) has no canonical state at bedrock 1.21.60, so it is written by its id alone \
+             and builds that block's default states\n"
+        )
+    };
+    let notes = format!(
+        "note: only blocks are compared, not the block entity data `{structure}` holds\n{}{}",
+        by_id("glow_frame"),
+        by_id("frame"),
     );
     assert_eq!(
         (run.code, run.stdout.as_str(), run.stderr.as_str()),
-        (Some(0), expected.as_str(), note.as_str())
+        (Some(0), expected.as_str(), notes.as_str())
     );
 }
 
@@ -384,7 +394,10 @@ fn a_source_that_does_not_build_at_the_stamp_is_refused_before_comparing() {
         &source.replace("roof   kind=gable", "rooof  kind=gable"),
     );
     let run = diff_blocks(&[&artifact, &broken]);
-    let found = [(18, 3, "error", "E_UNKNOWN_KEYWORD")];
+    let found = [
+        (18, 3, "error", "E_UNKNOWN_KEYWORD"),
+        (15, 53, "warning", "W_IGNORED_ARGUMENT"),
+    ];
     assert_eq!((run.code, run.stdout.as_str()), (Some(1), ""));
     assert_stream(&run.stderr, &found);
     let json = diff_blocks(&[&artifact, &broken, Path::new("--format"), Path::new("json")]);
@@ -404,9 +417,9 @@ fn a_source_that_does_not_build_at_the_stamp_is_refused_before_comparing() {
     let stderr = format!(
         "error[E_VERSION_CAP]: {}:2:1: this file requires version>=26.3 (target 1.21.4).\n  \
          valid java targets: 26.3\n  \
-         fix: --target 26.3, or lower the `@requires` floor\n  \
+         fix: lower this floor to 1.21.4 or below, or save `cottage.nbt` at java 26.3\n  \
          note: `cairn diff-blocks` builds the source at the stamp of `cottage.nbt`, java 1.21.4, \
-         so its `@requires` must admit that target\n",
+         so its floors must admit that target\n",
         later.display(),
     );
     assert_eq!(
@@ -432,11 +445,11 @@ fn a_floor_no_target_meets_is_refused_ahead_of_the_stamp() {
     );
     let path = conflicted.display();
     let stderr = format!(
-        "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, \
-         but no bedrock target it admits declares `minecraft:stonebrick`, which this build \
-         paints.\n  note: {path}:3:16: `minecraft:stonebrick` is last declared at bedrock \
-         1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
-         `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 declares\n",
+        "error[E_REQUIRES_CONFLICT]: {path}:1:1: this file requires bedrock version>=1.21.40, but \
+         no bedrock target it admits writes `minecraft:stonebrick`, which this build \
+         paints.\n  note: {path}:3:16: the last bedrock target that writes `minecraft:stonebrick` \
+         is 1.21.0\n  fix: lower the `@requires` floor to 1.21.0 or below, or replace \
+         `minecraft:stonebrick` with a block a bedrock target at or above 1.21.40 writes\n",
     );
     let run = diff_blocks(&[&artifact, &conflicted]);
     assert_eq!(
@@ -592,33 +605,40 @@ fn a_partial_build_is_refused_in_either_format() {
 
 #[test]
 fn a_structure_the_backend_cannot_write_is_refused_in_either_format() {
-    let (tmp, _src, artifact) = built_hut();
-    // The target saves the line as a JSON string, so its quotes take it past 65,535 bytes.
-    let long = "a".repeat(usize::from(u16::MAX));
-    let sign = write_source(
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let hut = write_source(tmp.path(), "hut.crn", WALLED_HUT);
+    let artifact = compiled(tmp.path(), &hut, "bedrock", "1.21.60", "hut.mcstructure");
+    let trade = write_source(
         tmp.path(),
-        "sign.crn",
-        &format!(
-            "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
-             walls mat_slot=wall height=3\n  sign at=inside.front offset=2 y=1 back=\"{long}\"\n"
-        ),
+        "trade.crn",
+        "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  walls mat_slot=wall \
+         height=3\n  villager id=lib at=2,1,2 profession=librarian\n  trade villager=lib buy=emerald \
+         sell=enchanted_book enchant=mymod:glow\n",
     );
-    let stderr = format!(
-        "error: checking `struct::s`: the sign at (2, 1, 3) has the line `{}…`, saved as a JSON \
-         string with its quotes and escapes, which cannot be written as NBT: nbt: the string \
-         takes 65537 bytes of Modified UTF-8, past the 65535 an NBT string holds. Fix: shorten \
-         the sign's text\n",
-        "a".repeat(32)
-    );
-    let run = diff_blocks(&[&artifact, &sign]);
+    let run = diff_blocks(&[&artifact, &trade]);
+    let (refused, rest) = run
+        .stderr
+        .split_once("; it writes ")
+        .expect("the known ids");
+    let (_, fix) = rest.split_once(". Fix: ").expect("a fix");
     assert_eq!(
-        (run.code, run.stdout.as_str(), run.stderr.as_str()),
-        (Some(1), "", stderr.as_str())
+        (run.code, run.stdout.as_str(), refused, fix),
+        (
+            Some(1),
+            "",
+            "error: checking `struct::s`: the `minecraft:villager` at 2,1,2 holds or trades an \
+             item enchanted with `mymod:glow`, which has no Bedrock number this writer knows",
+            "compile with `--edition java`, or write another enchantment\n",
+        )
     );
-    let json = diff_blocks(&[&artifact, &sign, Path::new("--format"), Path::new("json")]);
+    let json = diff_blocks(&[&artifact, &trade, Path::new("--format"), Path::new("json")]);
     assert_eq!(
         (json.code, json.stdout.as_str(), json.stderr.as_str()),
-        (Some(1), "{\n  \"diagnostics\": []\n}\n", stderr.as_str())
+        (
+            Some(1),
+            "{\n  \"diagnostics\": []\n}\n",
+            run.stderr.as_str()
+        )
     );
 }
 
@@ -648,4 +668,65 @@ fn a_structure_holding_block_entity_data_says_only_blocks_are_compared() {
         artifact.display()
     );
     assert_eq!((run.code, run.stderr.as_str()), (Some(0), stderr.as_str()));
+}
+
+#[test]
+fn a_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = write_source(
+        tmp.path(),
+        "log.crn",
+        "struct log size=1x1\n  raw_block mat=minecraft:oak_log[axis=x] at=0,0,0\n",
+    );
+    let artifact = compiled(tmp.path(), &src, "bedrock", "1.21.60", "log.mcstructure");
+    let mut bytes = fs::read(&artifact).expect("the structure reads");
+    // The little-endian string tag `pillar_axis` holding `x`, set to a value no state map reads.
+    let axis = b"\x08\x0b\x00pillar_axis\x01\x00x";
+    let at = bytes
+        .windows(axis.len())
+        .position(|window| window == axis)
+        .expect("the log's axis is written");
+    bytes[at + axis.len() - 1] = b'w';
+    fs::write(&artifact, bytes).expect("the structure writes");
+    let note = format!(
+        "note: `{}` is compared as `cairn import` writes it: `minecraft:oak_log[pillar_axis=w]` \
+         (1 cell) has no canonical state at bedrock 1.21.60, so it is written by its id alone and \
+         builds that block's default states\n",
+        artifact.display()
+    );
+    let run = diff_blocks(&[&artifact, &src]);
+    assert_eq!(
+        (run.code, run.stderr.split("error[").next()),
+        (Some(1), Some(note.as_str()))
+    );
+    let json = diff_blocks(&[&artifact, &src, Path::new("--format"), Path::new("json")]);
+    assert_eq!((json.code, json.stderr.as_str()), (Some(1), note.as_str()));
+}
+
+#[test]
+fn a_built_block_the_stamp_cannot_spell_is_noted_as_compared_by_its_id_alone() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let painted = |name: &str, token: &str| {
+        let source =
+            format!("theme t:\n  slot b -> @{token}\n\nstruct pot size=1x1\n  floor mat_slot=b\n");
+        write_source(tmp.path(), name, &source)
+    };
+    let (lava, empty) = (
+        painted("lava.crn", "lava_cauldron"),
+        painted("empty.crn", "cauldron"),
+    );
+    let artifact = compiled(tmp.path(), &empty, "bedrock", "1.21.60", "pot.mcstructure");
+    let note = format!(
+        "note: `{}` builds `minecraft:lava_cauldron`, which is compared as `cairn import` writes \
+         the block it is saved as: `minecraft:cauldron[cauldron_liquid=lava,fill_level=6]` (1 \
+         cell) is a state of `minecraft:lava_cauldron`, which bedrock 1.21.60 does not declare, \
+         and the state map writes `minecraft:cauldron` as \
+         `minecraft:cauldron[cauldron_liquid=water,fill_level=0]`; so it is written by its id \
+         alone and builds that block's default states\n",
+        lava.display()
+    );
+    let run = diff_blocks(&[&artifact, &lava]);
+    assert_eq!((run.code, run.stderr.as_str()), (Some(0), note.as_str()));
+    let json = diff_blocks(&[&artifact, &lava, Path::new("--format"), Path::new("json")]);
+    assert_eq!((json.code, json.stderr.as_str()), (Some(0), note.as_str()));
 }

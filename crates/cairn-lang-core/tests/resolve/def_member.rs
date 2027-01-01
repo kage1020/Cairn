@@ -549,7 +549,7 @@ place id=b use=shed theme=plain east_of=a gap=8\n"
         );
     }
 
-    /// `a` does not lower, so `b` (off `a`) and `c` (off `b`) earn byte-identical messages.
+    /// `a` does not lower, so `b` and `c`, both off `a`, earn byte-identical messages.
     #[test]
     fn two_place_rows_earning_one_message_both_survive() {
         let found = of_code(
@@ -562,7 +562,7 @@ walls mat_slot=wall height=3\n\n\
 site s:\n  \
 place id=a use=nosize theme=plain at=origin\n  \
 place id=b use=hut theme=plain east_of=a gap=5\n  \
-place id=c use=hut theme=plain east_of=b gap=5\n"
+place id=c use=hut theme=plain east_of=a gap=5\n"
             ),
             DiagnosticCode::DeferredMember,
         );
@@ -584,6 +584,59 @@ place id=c use=hut theme=plain east_of=b gap=5\n"
         assert_ne!(
             cascaded[0].span, cascaded[1].span,
             "and the spans are what keeps them apart",
+        );
+    }
+
+    /// `c` is placed off `b`, which waits on `a`, so each note names the row its own line names.
+    #[test]
+    fn a_row_off_a_row_that_waits_names_the_row_it_is_placed_off() {
+        type Shown<'a> = (&'a str, &'a str, Vec<(Option<&'a str>, &'a str)>);
+        let source = format!(
+            "{PLAIN}\
+def nosize:\n  \
+walls mat_slot=wall height=3\n\n\
+def hut size=4x4:\n  \
+walls mat_slot=wall height=3\n\n\
+site s:\n  \
+place id=a use=nosize theme=plain at=origin\n  \
+place id=b use=hut theme=plain east_of=a gap=5\n  \
+place id=c use=hut theme=plain east_of=b gap=5\n"
+        );
+        let found = of_code(&source, DiagnosticCode::DeferredMember);
+        let shown: Vec<Shown<'_>> = found
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| {
+                    let row = note.span.clone().map(|span| &source[span]);
+                    (row, note.message.as_str())
+                });
+                (&source[d.span.clone()], d.primary.as_str(), notes.collect())
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (
+                    "place id=b use=hut theme=plain east_of=a gap=5",
+                    "`east_of=a` names a place that did not lower, so this placement's origin \
+                     cannot be resolved",
+                    vec![(
+                        Some("place id=a use=nosize theme=plain at=origin"),
+                        "`a` did not lower, and its own finding says why; this row is placed \
+                         once `a` lowers",
+                    )],
+                ),
+                (
+                    "place id=c use=hut theme=plain east_of=b gap=5",
+                    "`east_of=b` names a place that did not lower, so this placement's origin \
+                     cannot be resolved",
+                    vec![(
+                        Some("place id=b use=hut theme=plain east_of=a gap=5"),
+                        "`b` did not lower, and its own finding says why; this row is placed \
+                         once `b` lowers",
+                    )],
+                ),
+            ],
         );
     }
 
@@ -727,6 +780,58 @@ place id=b use=hut theme=beta east_of=a gap=4\n";
             after[0].primary.contains("`beta_java`"),
             "and the one left is the one still broken; got {:?}",
             primaries(&after),
+        );
+    }
+
+    #[test]
+    fn two_sibling_variant_themes_leaving_one_walls_unbuilt_report_both() {
+        const VARIANTS: &str = "theme alpha_java:\n  \
+slot floor -> @cobblestone\n\n\
+theme alpha_bedrock:\n  \
+slot floor -> @cobblestone\n  \
+slot wall -> @cobblestone\n\n\
+theme beta_java:\n  \
+slot floor -> @cobblestone\n\n\
+theme beta_bedrock:\n  \
+slot floor -> @cobblestone\n  \
+slot wall -> @cobblestone\n\n\
+def hut size=9x7:\n  \
+floor mat_slot=floor\n  \
+walls mat_slot=wall height=3\n\n\
+site s:\n  \
+place id=a use=hut theme=alpha at=origin\n  \
+place id=b use=hut theme=beta east_of=a gap=4\n";
+
+        let walls = VARIANTS
+            .find("walls mat_slot=wall height=3")
+            .expect("the def's walls line");
+        let unbuilt = |theme: &str| {
+            format!(
+                "`mat_slot=wall` did not resolve to a block id under theme `{theme}`; the walls \
+                 are not built and take up no rows, so a door or window cut into them, or a beam \
+                 laid on them, is deferred"
+            )
+        };
+        let out = lowered(VARIANTS);
+        let found: Vec<(DiagnosticCode, usize, &str)> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.span.start, d.primary.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    DiagnosticCode::DeferredMember,
+                    walls,
+                    unbuilt("alpha_java").as_str()
+                ),
+                (
+                    DiagnosticCode::DeferredMember,
+                    walls,
+                    unbuilt("beta_java").as_str()
+                ),
+            ],
         );
     }
 

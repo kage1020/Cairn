@@ -1,4 +1,7 @@
+use std::collections::HashSet;
+
 use super::*;
+use crate::block_array::PaletteIndex;
 
 fn manhattan(a: (i32, i32, i32), b: (i32, i32, i32)) -> usize {
     usize::try_from((a.0 - b.0).abs() + (a.2 - b.2).abs()).expect("non-negative")
@@ -36,7 +39,8 @@ fn route(
     to: (i32, i32, i32),
     blocked: &HashSet<(i32, i32, i32)>,
 ) -> Result<Vec<(i32, i32, i32)>, RoutePathError> {
-    route_path(from, to, &BlockedIndex::new(blocked))
+    let taken = TakenIndex::new(blocked.iter().map(|&cell| (cell, false)));
+    route_path(from, to, &taken, |cell| !blocked.contains(&cell))
 }
 
 fn turn_count(path: &[(i32, i32, i32)]) -> usize {
@@ -50,12 +54,55 @@ fn turn_count(path: &[(i32, i32, i32)]) -> usize {
 }
 
 #[test]
-fn route_path_unobstructed_is_shortest() {
-    let blocked: HashSet<(i32, i32, i32)> = HashSet::new();
-    let (from, to) = ((0, 0, 0), (3, 0, 2));
-    let path = route(from, to, &blocked).expect("open plane routes");
-    assert_route_shape(&path, from, to, &blocked);
-    assert_eq!(path.len(), manhattan(from, to) + 1);
+fn route_path_unobstructed_walks_the_x_first_l() {
+    assert_eq!(
+        route((0, 0, 0), (3, 0, 2), &HashSet::new()),
+        Ok(walked(&[(0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2)])),
+    );
+}
+
+/// `cells` on plane 0, as `route` takes them.
+fn on_plane(cells: &[(i32, i32)]) -> HashSet<(i32, i32, i32)> {
+    cells.iter().map(|&(x, z)| (x, 0, z)).collect()
+}
+
+/// `cells` on plane 0, as `route` returns them.
+fn walked(cells: &[(i32, i32)]) -> Vec<(i32, i32, i32)> {
+    cells.iter().map(|&(x, z)| (x, 0, z)).collect()
+}
+
+#[test]
+fn route_path_takes_the_first_step_direction_of_two_equal_ls() {
+    assert_eq!(
+        route((0, 0, 1), (2, 0, 0), &HashSet::new()),
+        Ok(walked(&[(0, 1), (1, 1), (2, 1), (2, 0)])),
+    );
+}
+
+#[test]
+fn route_path_settles_a_state_by_the_first_of_two_equal_costs_queued() {
+    assert_eq!(
+        route((3, 0, 1), (0, 0, 0), &on_plane(&[(0, 1), (3, 0)])),
+        Ok(walked(&[(3, 1), (2, 1), (1, 1), (1, 0), (0, 0)])),
+    );
+}
+
+#[test]
+fn route_path_expands_a_cell_in_step_order_round_a_hook() {
+    assert_eq!(
+        route((2, 0, 1), (0, 0, 1), &on_plane(&[(1, 1), (2, 0), (2, 2)])),
+        Ok(walked(&[
+            (2, 1),
+            (3, 1),
+            (3, 2),
+            (3, 3),
+            (2, 3),
+            (1, 3),
+            (0, 3),
+            (0, 2),
+            (0, 1),
+        ])),
+    );
 }
 
 #[test]
@@ -368,13 +415,12 @@ fn sample_key() -> WalkwayScopeKey {
 }
 
 #[test]
-fn build_walkway_array_fills_unblocked_cells() {
+fn a_walkway_array_lays_its_path_and_leaves_every_other_cell_of_its_box_a_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (1, 0, 1)];
-    let blocked: HashSet<(i32, i32, i32)> = HashSet::new();
     let layout = build_walkway_array(
         &path,
         BlockState::bare("minecraft:gravel"),
-        &blocked,
+        |_| true,
         &sample_key(),
     );
     assert_eq!(layout.blocked_count, 0);
@@ -388,21 +434,81 @@ fn build_walkway_array_fills_unblocked_cells() {
     assert_eq!(palette_id_at(0, 0), "minecraft:gravel");
     assert_eq!(palette_id_at(1, 0), "minecraft:gravel");
     assert_eq!(palette_id_at(1, 1), "minecraft:gravel");
-    assert_eq!(palette_id_at(0, 1), "minecraft:air");
+    assert_eq!(palette_id_at(0, 1), "minecraft:structure_void");
+    assert_eq!(
+        layout.array.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:gravel"),
+            BlockState::bare("minecraft:structure_void"),
+        ],
+    );
 }
 
 #[test]
-fn build_walkway_array_skips_blocked_cells() {
+fn a_walkway_array_of_a_material_sorting_after_the_structure_void_puts_the_void_first() {
+    let path = vec![(0, 0, 0), (1, 0, 0), (1, 0, 1)];
+    let layout = build_walkway_array(
+        &path,
+        BlockState::bare(BlockState::WATER_ID),
+        |_| true,
+        &sample_key(),
+    );
+    assert_eq!(
+        layout.array.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare(BlockState::STRUCTURE_VOID_ID),
+            BlockState::bare(BlockState::WATER_ID),
+        ],
+    );
+    assert_eq!(
+        layout.array.voxels,
+        [
+            PaletteIndex(2),
+            PaletteIndex(2),
+            PaletteIndex(1),
+            PaletteIndex(2)
+        ],
+    );
+}
+
+#[test]
+fn a_walkway_array_that_lays_its_whole_box_holds_no_structure_void() {
     let path = vec![(0, 0, 0), (1, 0, 0), (2, 0, 0)];
-    let mut blocked: HashSet<(i32, i32, i32)> = HashSet::new();
-    blocked.insert((1, 0, 0));
     let layout = build_walkway_array(
         &path,
         BlockState::bare("minecraft:gravel"),
-        &blocked,
+        |_| true,
+        &sample_key(),
+    );
+    assert_eq!(
+        layout.array.palette.entries,
+        [BlockState::air(), BlockState::bare("minecraft:gravel")],
+    );
+    assert_eq!(layout.array.voxels, [PaletteIndex(1); 3]);
+}
+
+#[test]
+fn a_walkway_array_leaves_a_blocked_cell_a_structure_void() {
+    let path = vec![(0, 0, 0), (1, 0, 0), (2, 0, 0)];
+    let layout = build_walkway_array(
+        &path,
+        BlockState::bare("minecraft:gravel"),
+        |cell| cell != (1, 0, 0),
         &sample_key(),
     );
     assert_eq!(layout.blocked_count, 1);
-    let mid = layout.array.dims.index(1, 0, 0).unwrap();
-    assert_eq!(layout.array.voxels[mid], PaletteIndex::AIR);
+    assert_eq!(
+        layout.array.palette.entries,
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:gravel"),
+            BlockState::bare("minecraft:structure_void"),
+        ],
+    );
+    assert_eq!(
+        layout.array.voxels,
+        [PaletteIndex(1), PaletteIndex(2), PaletteIndex(1)],
+    );
 }

@@ -10,9 +10,12 @@ use cairn_lang_formats::build::run_level::{
     RunLevelMessage, RunLevelNote, artifact_collision, backend_refusal,
 };
 use cairn_lang_formats::data_version::{JavaTarget, ResolvedTarget};
-use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified};
+use cairn_lang_formats::file_identity::{FileIdentity, NamedFile, Reach, Unidentified, is_absent};
 use cairn_lang_formats::java_structure::{OutputExt, output_filename};
-use cairn_lang_formats::litematic::{LitematicError, litematic_files, prepare_litematic};
+use cairn_lang_formats::litematic::{
+    LitematicError, MAX_LITEMATIC_VOLUME, litematic_files, prepare_litematic,
+};
+use cairn_lang_formats::lock_path::{default_lock_is_writable, default_lock_path};
 use cairn_lang_formats::schem::{SchemError, prepare_schem, schem_files};
 use cairn_lang_formats::target::PreparedStructure;
 use cairn_lang_formats::write_path::{self, WritePath};
@@ -21,7 +24,7 @@ use crate::cli::StructureFormat;
 use crate::folders::{make_folders, remove_folders};
 use crate::lockfile::build_lockfile;
 use crate::name_case::NameCase;
-use crate::report::report_structure_message;
+use crate::report::{path_span, report_structure_message};
 use crate::staging;
 
 /// The directory `file`'s artifacts go in, made if missing, with each directory made for it, the
@@ -36,7 +39,7 @@ pub(crate) fn prepare_out_dir(
     requested: Option<&Path>,
 ) -> Result<(PathBuf, Vec<PathBuf>), ExitCode> {
     let Some(out_dir) = resolve_out_dir(file, requested) else {
-        eprintln!(
+        errln!(
             "error: source `{}` has no parent directory and --out was not given",
             file.display(),
         );
@@ -45,11 +48,11 @@ pub(crate) fn prepare_out_dir(
     let mut made = Vec::new();
     if let Err(failure) = make_folders(&out_dir, &mut made) {
         remove_folders(&made);
-        eprintln!(
+        errln!(
             "error: cannot create output directory `{}`: {failure}",
             out_dir.display(),
         );
-        eprintln!("  note: give `--out` a directory, or a path where one can be created");
+        errln!("  note: give `--out` a directory, or a path where one can be created");
         return Err(ExitCode::from(1));
     }
     Ok((out_dir, made))
@@ -122,7 +125,11 @@ pub(crate) fn prepare_artifacts<'a>(
                     report_structure_message(&refusal);
                     ExitCode::from(1)
                 })?;
-                let path = claims.claim(&scope, &output_filename(&stem, OutputExt::Litematic))?;
+                let file_name = output_filename(&stem, OutputExt::Litematic);
+                let path = claims.claim(&scope, &file_name)?;
+                if let Some(note) = unread_litematic(&file_name, schematic.total_volume()) {
+                    errln!("{note}");
+                }
                 prepared.push((path, PreparedStructure::Litematic(schematic)));
             }
             note_entities_left_out(block_ir, ".litematic");
@@ -179,10 +186,25 @@ fn note_entities_left_out(block_ir: &BlockArrayIr, format: &str) {
         1 => ("entity", "is"),
         _ => ("entities", "are"),
     };
-    eprintln!(
+    errln!(
         "note: a `{format}` file writes no entities, so the {left_out} {entities} the build places \
          {are} left out; `--structure-format nbt` writes them"
     );
+}
+
+/// The note that `cairn` does not read back the `.litematic` `file_name`, whose regions hold
+/// `voxels` together, or `None` when it does (`spec/ecosystem-interop` "Litematica").
+fn unread_litematic(file_name: &str, voxels: i32) -> Option<String> {
+    usize::try_from(voxels)
+        .is_ok_and(|voxels| voxels > MAX_LITEMATIC_VOLUME)
+        .then(|| {
+            format!(
+                "note: the regions of `{file_name}` hold {voxels} voxels together, past the \
+                 {MAX_LITEMATIC_VOLUME} `cairn import` and `cairn diff-blocks` read of one file; \
+                 split the site into smaller ones, or compile with `--structure-format nbt`, to \
+                 write files they read"
+            )
+        })
 }
 
 /// How to build a site `refusal` keeps from being one `.litematic`, when another format can.
@@ -255,11 +277,11 @@ impl Claims<'_> {
         // Distinct scope keys can name one file, and the resolver's `E_OUTPUT_NAME_COLLISION`
         // sees only resolved scopes.
         let location = entry_location(&path, self.case).map_err(|err| {
-            eprintln!(
+            errln!(
                 "error: cannot resolve where artifact `{}` would be written: {err}",
                 path.display(),
             );
-            eprintln!("  note: check that `--out` is readable, then run the build again");
+            errln!("  note: check that `--out` is readable, then run the build again");
             ExitCode::from(1)
         })?;
         if let Some((first_path, first)) =
@@ -382,12 +404,12 @@ fn artifact_path(out_dir: &Path, scope: &str, file_name: &str) -> Result<PathBuf
     match artifact_name_refusal(file_name) {
         None => Ok(out_dir.join(file_name)),
         Some(ArtifactNameRefusal::Separator(ch)) => {
-            eprintln!(
+            errln!(
                 "error: scope `{scope}` names its artifact `{file_name}`, which contains `{ch}`, \
                  so it would not be written directly into `{}`",
                 out_dir.display(),
             );
-            eprintln!(
+            errln!(
                 "  note: every artifact is written directly into --out, named after its \
                  `place id=`, its struct name, or its walkway's site and endpoints; an id may \
                  not carry `/`, `\\` or `:`, so rename it (`home1`) and compile again",
@@ -395,12 +417,12 @@ fn artifact_path(out_dir: &Path, scope: &str, file_name: &str) -> Result<PathBuf
             Err(ExitCode::from(1))
         }
         Some(ArtifactNameRefusal::NotAFile) => {
-            eprintln!(
+            errln!(
                 "error: scope `{scope}` names its artifact `{file_name}`, which is not a file \
                  name inside `{}`",
                 out_dir.display(),
             );
-            eprintln!(
+            errln!(
                 "  note: every name the checker accepts gives a file name with an extension, so \
                  this is a bug in Cairn rather than in the source; please report it with the \
                  source that produced it",
@@ -436,25 +458,21 @@ pub(crate) fn check_source_is_left_alone(
         .map(|(path, _)| (staging::Kind::Artifact, path.as_path()));
     for (kind, output) in artifacts.chain([(staging::Kind::Lockfile, lock_path)]) {
         let shown = output.display();
-        let elsewhere = match kind {
-            staging::Kind::Lockfile => "give `--lock` a `.lock` path elsewhere",
-            _ => "compile with `--out` naming another directory",
-        };
+        let elsewhere = elsewhere(kind);
         let reached = match WritePath::reaching(&source, output) {
             Ok(None) => continue,
             Ok(Some(reached)) => reached,
             Err(unidentified) => {
-                let what = format!("{kind} `{shown}`");
-                report_unidentified(&what, file, &unidentified, &format!(", or {elsewhere}"));
+                report_unidentified_output(kind, output, file, &unidentified);
                 return Err(ExitCode::from(1));
             }
         };
         let file = file.display();
         match reached.path {
             WritePath::Final => {
-                eprintln!("error: {kind} `{shown}` names `{file}`, the source being compiled");
+                errln!("error: {kind} `{shown}` names `{file}`, the source being compiled");
             }
-            WritePath::Scratch(scratch) => eprintln!(
+            WritePath::Scratch(scratch) => errln!(
                 "error: {kind} `{shown}` would put its scratch file `{}` over `{file}`, the \
                  source being compiled",
                 scratch.of(output).display(),
@@ -464,10 +482,10 @@ pub(crate) fn check_source_is_left_alone(
         // apart from it, so a lockfile gets here only through a link.
         match (kind, reached.by) {
             (staging::Kind::Lockfile, _) | (_, Reach::Link) => {
-                eprintln!("  note: a link makes them one file; {elsewhere}");
+                errln!("  note: a link makes them one file; {elsewhere}");
             }
             (_, Reach::Name) => {
-                eprintln!("  note: {elsewhere}, or give the source a name ending in `.crn`");
+                errln!("  note: {elsewhere}, or give the source a name ending in `.crn`");
             }
         }
         return Err(ExitCode::from(1));
@@ -499,16 +517,69 @@ pub(crate) fn check_scratch_is_free(
 
 /// Say that the file system cannot tell `unidentified`'s path, one `what` is written through, from
 /// the source `file`, and that the path should be readable, with `fix` after.
-pub(crate) fn report_unidentified(what: &str, file: &Path, unidentified: &Unidentified, fix: &str) {
-    eprintln!(
+fn report_unidentified(what: &str, file: &Path, unidentified: &Unidentified, fix: &str) {
+    errln!(
         "error: cannot tell whether {what} would be written over `{}`, the source being \
          compiled: {unidentified}",
         file.display(),
     );
-    eprintln!(
+    errln!(
         "  note: check that `{}` can be read{fix}",
         unidentified.path.display()
     );
+}
+
+/// Where to have a compile write a file of `kind` in place of the path it has.
+fn elsewhere(kind: staging::Kind) -> &'static str {
+    match kind {
+        staging::Kind::Lockfile => "give `--lock` a `.lock` path elsewhere",
+        _ => "compile with `--out` naming another directory",
+    }
+}
+
+/// Where to have a compile write a file of `kind` whose path the file system does not take.
+fn takable(kind: staging::Kind) -> &'static str {
+    match kind {
+        staging::Kind::Lockfile => "give `--lock` a `.lock` path it takes, such as a shorter one",
+        _ => {
+            "shorten the name of the struct, site or place it holds, or compile with `--out` \
+             naming a directory it fits in, such as one with a shorter path or on another file \
+             system"
+        }
+    }
+}
+
+/// ", or leave it out to write `<source>.lock`", when a compile of `file` would write that path.
+pub(crate) fn leave_out(file: &Path) -> String {
+    if default_lock_is_writable(file) {
+        format!(
+            ", or leave it out to write {}",
+            path_span(&default_lock_path(file))
+        )
+    } else {
+        String::new()
+    }
+}
+
+/// Say that the `kind` at `output` cannot be written, since the file system cannot tell one of its
+/// paths from the source `file`, or does not take it as a path.
+pub(crate) fn report_unidentified_output(
+    kind: staging::Kind,
+    output: &Path,
+    file: &Path,
+    unidentified: &Unidentified,
+) {
+    let what = format!("{kind} `{}`", output.display());
+    let leave_out = match kind {
+        staging::Kind::Lockfile => leave_out(file),
+        _ => String::new(),
+    };
+    if !unidentified.is_untakable() {
+        let fix = format!(", or {}{leave_out}", elsewhere(kind));
+        return report_unidentified(&what, file, unidentified, &fix);
+    }
+    errln!("error: {what} cannot be written: the file system does not take {unidentified}");
+    errln!("  note: {}{leave_out}", takable(kind));
 }
 
 /// Refuse a `--lock` that would land on a path the artifacts already own, scratch names included.
@@ -522,35 +593,35 @@ pub(crate) fn check_lock_path_is_free(
     for (artifact, _) in prepared {
         for reserved in write_path::reserved_paths(artifact) {
             let location = entry_location(&reserved, case).map_err(|err| {
-                eprintln!(
+                errln!(
                     "error: cannot resolve where artifact `{}` would be written: {err}",
                     reserved.display(),
                 );
-                eprintln!("  note: check that `--out` is readable, then run the build again");
+                errln!("  note: check that `--out` is readable, then run the build again");
                 ExitCode::from(1)
             })?;
             reserved_paths.insert(location, artifact);
         }
     }
     for reserved in write_path::reserved_paths(lock_path) {
-        let location = match entry_location(&reserved, case) {
-            Ok(location) => location,
-            Err(err) => {
-                eprintln!(
-                    "warning: cannot resolve where lockfile path `{}` would be written ({err}); \
-                     could not check that it is not one of this build's artifacts",
-                    reserved.display(),
-                );
-                return Ok(());
-            }
-        };
+        let location = entry_location(&reserved, case).map_err(|err| {
+            errln!(
+                "error: cannot resolve where lockfile path `{}` would be written: {err}",
+                reserved.display(),
+            );
+            errln!(
+                "  note: check that `{}` can be read, or give `--lock` a path elsewhere",
+                reserved.display(),
+            );
+            ExitCode::from(1)
+        })?;
         if let Some(artifact) = reserved_paths.get(&location) {
-            eprintln!(
+            errln!(
                 "error: lockfile path `{}` collides with an artifact this build writes (`{}`)",
                 lock_path.display(),
                 artifact.display(),
             );
-            eprintln!(
+            errln!(
                 "  note: pass a `--lock` outside `--out`, or rename the struct whose artifact \
                  shares the name"
             );
@@ -583,7 +654,8 @@ fn entry_location(path: &Path, case: NameCase) -> std::io::Result<EntryLocation>
 
 /// How `dir`, or the current directory when it is empty, is told apart from every other.
 ///
-/// Only `NotFound` falls back; an identity computed another way would read as "no collision".
+/// Only a `dir` that [`is_absent`] says is not there falls back; an identity computed another
+/// way would read as "no collision".
 fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     let dir = if dir.as_os_str().is_empty() {
         Path::new(".")
@@ -592,9 +664,7 @@ fn dir_identity(dir: &Path) -> std::io::Result<DirIdentity> {
     };
     match FileIdentity::of(dir) {
         Ok(identity) => Ok(DirIdentity::Existing(identity)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            std::path::absolute(dir).map(DirIdentity::Absent)
-        }
+        Err(err) if is_absent(&err) => std::path::absolute(dir).map(DirIdentity::Absent),
         Err(err) => Err(err),
     }
 }
@@ -615,7 +685,7 @@ pub(crate) fn write_artifacts_and_lock(
             staged.stage(path, staging::Kind::Artifact, |file| structure.write(file))
         {
             staged.discard();
-            eprintln!("error: {failure}");
+            errln!("error: {failure}");
             return ExitCode::from(1);
         }
     }
@@ -627,7 +697,7 @@ pub(crate) fn write_artifacts_and_lock(
         Ok(body) => body,
         Err(err) => {
             staged.discard();
-            eprintln!("error: {err}");
+            errln!("error: {err}");
             return ExitCode::from(1);
         }
     };
@@ -635,19 +705,20 @@ pub(crate) fn write_artifacts_and_lock(
         std::io::Write::write_all(file, lock_body.as_bytes())
     }) {
         staged.discard();
-        eprintln!("error: {failure}");
+        errln!("error: {failure}");
         return ExitCode::from(1);
     }
 
     match staged.commit() {
         Ok(written) => {
+            crate::output::committed();
             for path in written {
                 outln!("wrote {}", path.display());
             }
             ExitCode::SUCCESS
         }
         Err(failure) => {
-            eprintln!("error: {failure}");
+            errln!("error: {failure}");
             ExitCode::from(1)
         }
     }

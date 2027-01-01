@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::edition::Edition;
 use crate::error::Span;
+use crate::ids::shown_text;
 use crate::intent::{IntentModule, Member};
 
 use super::binding::ThemeBinding;
@@ -89,7 +90,17 @@ fn resolve_theme_reference<'a>(
     }
 }
 
-/// The theme `theme=NAME` binds and the sibling slots that soften it, or `None` once reported.
+/// The theme a `place`'s `theme=` binds.
+pub(super) struct BoundPlaceTheme {
+    pub(super) name: String,
+    /// The softening of its slot findings.
+    pub(super) softened: Option<Softening>,
+    /// The `W_THEME_VARIANT_REBOUND` for a row a build places, where the pin bound another variant
+    /// than the one written.
+    pub(super) rebound: Option<Diagnostic>,
+}
+
+/// The theme `theme=NAME` binds, or `None` once reported.
 pub(super) fn bind_place_theme(
     written: &str,
     span: &Span,
@@ -98,13 +109,13 @@ pub(super) fn bind_place_theme(
     declared_names: &[String],
     reported_missing: &mut HashSet<String>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<(String, HashSet<String>)> {
+) -> Option<BoundPlaceTheme> {
     let (logical, _) = strip_edition_suffix(written);
     match resolve_theme_reference(themes, written, edition) {
         ThemeReference::Unknown => {
             diagnostics.push(unresolved_ref_diag(
                 DiagnosticCode::UnresolvedThemeRef,
-                &format!("`theme={written}` is not a declared theme"),
+                &format!("`theme={}` is not a declared theme", shown_text(written)),
                 span.clone(),
                 written,
                 declared_names.iter().map(String::as_str),
@@ -124,27 +135,29 @@ pub(super) fn bind_place_theme(
             None
         }
         ThemeReference::Bound { name, spelling } => {
-            let name = name.to_owned();
-            if let Spelling::Variant {
-                rebound_under: Some(pinned),
-            } = spelling
-            {
-                diagnostics.push(theme_variant_rebound_diag(
+            let rebound_under = match spelling {
+                Spelling::Logical => None,
+                Spelling::Variant { rebound_under } => rebound_under,
+            };
+            let rebound = rebound_under.map(|pinned| {
+                theme_variant_rebound_diag(
                     written,
-                    &name,
+                    name,
                     logical,
                     pinned,
                     themes.contains_key(written),
                     span.clone(),
-                ));
-            }
+                )
+            });
             // Unpinned and logical only: an author who named one variant asked about its slots.
-            let siblings = if edition.is_none() && spelling == Spelling::Logical {
-                sibling_slot_names(themes, logical, &name)
-            } else {
-                HashSet::new()
-            };
-            Some((name, siblings))
+            let softened = (edition.is_none() && spelling == Spelling::Logical)
+                .then(|| softening(themes, logical, name))
+                .flatten();
+            Some(BoundPlaceTheme {
+                name: name.to_owned(),
+                softened,
+                rebound,
+            })
         }
     }
 }
@@ -246,26 +259,51 @@ fn theme_variant_rebound_diag(
     }
 }
 
-/// Slot names declared by the variants of `logical` other than `picked`.
-pub(super) fn sibling_slot_names(
+/// The edition-variant softening of an unpinned build's slot findings on one bound variant
+/// (`spec/lint` "Materials and targets").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Softening {
+    /// The logical theme the bound variant is one of.
+    pub(super) logical: String,
+    /// The variant each edition's pinned build binds, Java's first, with the slots it declares.
+    pub(super) variants: IndexMap<String, HashSet<String>>,
+    /// The slots the variants other than the bound one declare, which count as known.
+    pub(super) slots: HashSet<String>,
+}
+
+/// The softening an unpinned build gives `picked`, a variant of `logical`, or `None` when the
+/// module declares no other variant of it.
+pub(super) fn softening(
     themes: &IndexMap<String, ThemeBinding>,
     logical: &str,
     picked: &str,
-) -> HashSet<String> {
-    let mut out = HashSet::new();
-    for (name, binding) in themes {
-        if name == picked {
-            continue;
-        }
-        let (l, _) = strip_edition_suffix(name);
-        if l != logical {
-            continue;
-        }
-        for slot in binding.slots.keys() {
-            out.insert(slot.clone());
-        }
+) -> Option<Softening> {
+    let declared = declared_variants(themes, logical);
+    if declared.len() < 2 {
+        return None;
     }
-    out
+    let slots = declared
+        .iter()
+        .filter(|name| **name != picked)
+        .filter_map(|name| themes.get(*name))
+        .flat_map(|binding| binding.slots.keys().cloned())
+        .collect();
+    let variants = Edition::weighed(None)
+        .into_iter()
+        .filter_map(|edition| pick_variant(themes, logical, Some(edition)))
+        .map(|name| {
+            let slots = themes
+                .get(name)
+                .map(|binding| binding.slots.keys().cloned().collect())
+                .unwrap_or_default();
+            (name.to_owned(), slots)
+        })
+        .collect();
+    Some(Softening {
+        logical: logical.to_owned(),
+        variants,
+        slots,
+    })
 }
 
 #[cfg(test)]

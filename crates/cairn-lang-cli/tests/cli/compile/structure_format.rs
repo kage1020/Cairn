@@ -332,7 +332,7 @@ fn a_raw_block_compound_without_a_string_id_is_refused_as_a_schem_and_written_as
     assert_eq!(result.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&result.stderr),
-        "error: checking `struct::store`: the block entity at (1, 0, 1) has no string `id`, which \
+        "error: checking `struct::store`: the block entity at 1,0,1 has no string `id`, which \
          a `.schem` file names it by\n  note: name the block entity in its `raw_block`'s `nbt=` \
          with a string `id`, such as `id:\"minecraft:chest\"`\n",
     );

@@ -62,6 +62,8 @@ pub(super) struct Written {
     pub(super) unplaced_walls: bool,
     /// Whether a `floor` is written on row 0.
     pub(super) floor: bool,
+    /// How many `roof` members are written, drawn or not.
+    pub(super) roofs: usize,
 }
 
 impl Written {
@@ -114,6 +116,7 @@ impl Written {
             floor: members
                 .iter()
                 .any(|(y_offset, m)| *y_offset == Some(0) && matches!(m.role, MemberRole::Floor)),
+            roofs: roofs().count(),
         }
     }
 }

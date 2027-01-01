@@ -10,32 +10,43 @@ use cairn_lang_core::error::Span;
 use cairn_lang_core::intent::{self, IntentModule, Member};
 use indexmap::IndexMap;
 
-use crate::coupling::{self, Coupled};
+use crate::coupling::{self, Coupled, PoweringBlock};
 use crate::diagnostic::{Diagnostic, DiagnosticCode, error_with_footer};
 use crate::edition_netlist_ir::{EditionCell, EditionNetlistIr, ScopedEditionNetlistIr};
 use crate::geometry::{Rel, Rotation, SIDES, Voxel};
 use crate::grid::{Grid, Label, Slot, labels};
 use crate::logic_ir::ScopeKind;
 use crate::netlist_ir::NetRef;
+use crate::part::Part;
 use crate::placement_ir::{
-    CircuitLayout, CircuitNet, LayoutStage, NetSink, PlacedTile, Reservation, ScopedCircuitLayout,
-    TileInput, TileKind,
+    CircuitLayout, CircuitNet, LayoutStage, MAX_CIRCUIT_LAYERS, NetSink, PlacedTile, Reservation,
+    ScopedCircuitLayout, TileInput, TileKind,
 };
 use crate::saturating_index;
 use crate::tile::{self, MAX_COUNTER_STAGES, MAX_PULSE_STAGES, Template, TilePort};
 
-/// The fewest layers a reservation needs: the bottom one, the cells' and the one under the floor.
-pub const MIN_VOID: u32 = 3;
-
-/// The fewest layers a reservation holding a `counter` needs, its feedback crossing a layer up.
-pub const MIN_COUNTER_VOID: u32 = 4;
+/// The fewest layers a reservation needs, re-exported from core.
+pub use cairn_lang_core::intent::MIN_VOID;
 
 /// The clear columns between the parts of a cell's tile and another tile's, widest first, that
 /// placement tries.
 pub(crate) const MARGINS: [i32; 3] = [2, 1, 0];
 
-/// The `Fix:` footer of a reservation too small for its circuit.
-pub(crate) const CONGESTION_FIX: &str = "Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line";
+/// The `Fix:` footer of a circuit a reservation `void` deep has no room for: `wider`, a deeper
+/// `void` while the circuit can take another layer, then a split of the logic if `split`.
+pub(crate) fn room_fix(void: u32, wider: &str, split: bool) -> String {
+    let mut fixes = vec![wider];
+    if void < MAX_CIRCUIT_LAYERS {
+        fixes.push("increase `void`");
+    }
+    if split {
+        fixes.push("split the logic across several scopes, each with its own `circuit` line");
+    }
+    match fixes.split_last() {
+        Some((last, init)) if !init.is_empty() => format!("Fix: {}, or {last}", init.join(", ")),
+        _ => format!("Fix: {wider}"),
+    }
+}
 
 /// Output of a [`compile_placement`] run: the placed circuits and the findings.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -48,7 +59,8 @@ pub struct PlacementOutput {
 }
 
 /// Lays each scope of `scoped` under every struct `built` holds for it, `registry` saying which
-/// blocks pass power, leaving out a scope that fails to place.
+/// blocks pass power, leaving out a scope that fails to place, with no finding when the fault is
+/// its `circuit` line's own `region=` or `void=`, which lowering reports in `built.diagnostics`.
 #[must_use]
 pub fn compile_placement(
     scoped: &ScopedEditionNetlistIr,
@@ -87,10 +99,14 @@ pub fn compile_placement(
                 }
                 _ => None,
             });
-            out.diagnostics.push(match rejected {
-                Some(rejected) => rejected_region_diagnostic(rejected),
-                None => missing_region_diagnostic(entry.kind, ir),
-            });
+            match rejected {
+                // Block-array lowering refuses the line as `E_INVALID_MEMBER`, in every scope.
+                Some(rejected) if rejected.defect.is_in_its_arguments() => {}
+                Some(rejected) => out.diagnostics.push(rejected_region_diagnostic(rejected)),
+                None => out
+                    .diagnostics
+                    .push(missing_region_diagnostic(entry.kind, ir)),
+            }
             continue;
         };
         if let Some(diagnostic) = refusal(&scope, ir, region) {
@@ -114,7 +130,7 @@ pub fn compile_placement(
                 extend_unique(&mut out.diagnostics, vec![too_large(&scope, region)]);
                 continue;
             }
-            let region = Reservation::new(region, array.dims.x, array.dims.z);
+            let region = Reservation::new(region, array);
             let (coupled, findings) = coupling::couple(
                 ir,
                 members,
@@ -261,7 +277,7 @@ fn refusal(
             | EditionCell::BedrockRepeaterCounter { stages } => (
                 stages,
                 MAX_COUNTER_STAGES,
-                "a `counter`'s inverted operand runs past every stage on one strand of dust",
+                "a `counter`'s lock runs past every stage on one strand of dust",
                 "",
             ),
             _ => continue,
@@ -278,32 +294,15 @@ fn refusal(
             ));
         }
     }
-    let counter = ir.cells.iter().any(|cell| {
-        matches!(
-            cell.cell,
-            EditionCell::JavaRepeaterCounter { .. } | EditionCell::BedrockRepeaterCounter { .. }
-        )
-    });
-    let (needed, why) = if counter {
-        (
-            MIN_COUNTER_VOID,
-            "a `counter` crosses its feedback over its own wire a layer up, so its circuit needs the bottom layer, two layers of cells and the layer under the floor",
-        )
-    } else {
-        (
-            MIN_VOID,
-            "a circuit needs the bottom layer, a layer of cells and the layer under the floor that reaches its sensors and actuators",
-        )
-    };
-    (region.void < needed).then(|| {
+    (region.void < MIN_VOID).then(|| {
         error_with_footer(
             DiagnosticCode::RouteCongestion,
             region.span.clone(),
             format!(
-                "{scope} `void={void}` reserves too few layers: {why}, {needed} in all",
+                "{scope} `void={void}` reserves too few layers: a circuit needs the bottom layer, a layer of cells and the layer under the floor that reaches its sensors and actuators, {MIN_VOID} in all",
                 void = region.void,
             ),
-            format!("Fix: set `void={needed}` or more"),
+            format!("Fix: set `void={MIN_VOID}` or more"),
         )
     })
 }
@@ -347,18 +346,6 @@ fn tiles_and_nets(
                 NetSink {
                     tile: index,
                     port: TilePort::Cell(driver.port),
-                },
-            ));
-        }
-        if matches!(
-            cell.cell,
-            EditionCell::JavaRepeaterCounter { .. } | EditionCell::BedrockRepeaterCounter { .. }
-        ) {
-            sinks.push((
-                NetRef::Cell(saturating_index(index)),
-                NetSink {
-                    tile: index,
-                    port: TilePort::Feedback,
                 },
             ));
         }
@@ -509,16 +496,60 @@ fn lay_fixed(
                 TileKind::Riser => "the torches that carry its signal up to it",
                 _ => "the pad its signal enters the circuit by",
             };
-            Err(error_with_footer(
+            let in_the_way = powering_in_the_way(layout, tile);
+            if in_the_way.is_empty() {
+                return Err(error_with_footer(
+                    DiagnosticCode::RouteCongestion,
+                    tile.span.clone(),
+                    format!(
+                        "{scope} the layers under this component have no room for {what}: each way of laying them leaves the reservation or meets another component's"
+                    ),
+                    "Fix: move the component away from the struct's edge and from the other components beside it",
+                ));
+            }
+            let diagnostic = Diagnostic::new(
                 DiagnosticCode::RouteCongestion,
                 tile.span.clone(),
                 format!(
-                    "{scope} the layers under this component have no room for {what}: each way of laying them leaves the reservation or meets another component's"
+                    "{scope} the layers under this component have no room for {what}: each way of laying them leaves the reservation, meets another component's or runs dust under the circuit block that a floor-row block powers whole"
                 ),
-                "Fix: move the component away from the struct's edge and from the other components beside it",
-            ))
+            );
+            Err(in_the_way
+                .into_iter()
+                .fold(diagnostic, |diagnostic, block| {
+                    diagnostic.with_note(
+                        block.span.clone(),
+                        format!(
+                            "the {} this lays on the floor row powers the circuit block under it whole, and dust under that block would read it",
+                            block.named
+                        ),
+                    )
+                })
+                .with_footer(
+                    "Fix: move the component away from the struct's edge, from the other components beside it and from the floor-row blocks noted, or move those blocks",
+                ))
         }
     }
+}
+
+/// The floor-row blocks that a turn of `tile` keeping room for its parts would run dust under in
+/// the layer under the top one, in the order of their lines.
+fn powering_in_the_way<'a>(layout: &'a CircuitLayout, tile: &PlacedTile) -> Vec<&'a PoweringBlock> {
+    let template = tile.kind.template();
+    let mut blocks: Vec<&PoweringBlock> = Vec::new();
+    for rotation in Rotation::ALL {
+        let mut turned = tile.clone();
+        turned.rotation = rotation;
+        if keeps_room(layout, &turned, &template) {
+            blocks.extend(
+                powered_dust_columns(layout, &turned, &template)
+                    .filter_map(|(x, z)| layout.surface.powering(x, z)),
+            );
+        }
+    }
+    blocks.sort_by_key(|block| (block.span.start, block.span.end));
+    blocks.dedup();
+    blocks
 }
 
 /// `grid` with the tiles of `fixed` laid on it in order, or the tile no turn of which fits.
@@ -585,10 +616,17 @@ fn lead(tile: &PlacedTile, template: &Template) -> Rel {
     }
 }
 
+/// Whether a pad or riser turned as `tile` is [keeps room](keeps_room) for its parts, and its dust
+/// in the layer under the top one from under a block of the base plane that powers the top layer's
+/// block whole, but for a pad's own sensor.
+fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+    keeps_room(layout, tile, template) && !dust_under_powered(layout, tile, template)
+}
+
 /// Whether a pad or riser turned as `tile` is keeps its parts inside the reservation, any part
 /// beside its origin in the top layer under columns quiet but for its own sensor, and a riser's
 /// upper block under a plain one.
-fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+fn keeps_room(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
     let top = layout.region.top();
     template.parts.iter().all(|(rel, _)| {
         let at = tile.at(*rel);
@@ -605,6 +643,31 @@ fn fixed_fits(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) ->
             TileKind::Riser => column.plain,
             _ => column.quiet_but_for((tile.origin.x, tile.origin.z)),
         }
+    })
+}
+
+/// Whether `tile` lays dust in the layer under the top one under a block of the base plane that
+/// powers the top layer's block between them whole, a pad's own dust under its sensor excepted.
+fn dust_under_powered(layout: &CircuitLayout, tile: &PlacedTile, template: &Template) -> bool {
+    powered_dust_columns(layout, tile, template)
+        .next()
+        .is_some()
+}
+
+/// The columns where `tile` lays the dust [`dust_under_powered`] finds.
+fn powered_dust_columns<'a>(
+    layout: &'a CircuitLayout,
+    tile: &'a PlacedTile,
+    template: &'a Template,
+) -> impl Iterator<Item = (i32, i32)> + 'a {
+    let under_top = layout.region.top() - 1;
+    let own = matches!(tile.kind, TileKind::Pad { .. }).then_some((tile.origin.x, tile.origin.z));
+    template.parts.iter().filter_map(move |(rel, part)| {
+        let at = tile.at(*rel);
+        (*part == Part::Dust
+            && at.y == under_top
+            && layout.surface.powers_dust_under(at.x, at.z, own))
+        .then_some((at.x, at.z))
     })
 }
 
@@ -671,6 +734,7 @@ pub(crate) fn lay_cells(
         .map(|&i| footprint(&layout.tiles[i], &layout.tiles[i].kind.template()))
         .collect();
     let top = layout.region.top();
+    let split = cells.len() > 1;
     for index in cells {
         let template = layout.tiles[index].kind.template();
         let ends = labels(layout, index);
@@ -700,6 +764,9 @@ pub(crate) fn lay_cells(
                         continue;
                     }
                     tile.origin = Voxel::new(x, 1, z);
+                    if dust_under_powered(layout, &tile, &template) {
+                        continue;
+                    }
                     candidates.push(Reverse((ties.cost(&tile), z, x, turn)));
                 }
             }
@@ -719,19 +786,34 @@ pub(crate) fn lay_cells(
             let TileKind::Cell { cell } = layout.tiles[index].kind else {
                 unreachable!("only cells are laid here")
             };
+            let (w, d) = bounds_of(&template);
+            let (width, depth) = (coord(layout.region.width), coord(layout.region.depth));
+            // A tile the region holds in some turn can be crowded out by the pads and risers in
+            // the layers over it, which a deeper `void` moves away.
+            let fix = if (w <= width && d <= depth) || (d <= width && w <= depth) {
+                room_fix(
+                    layout.region.void,
+                    &format!(
+                        "widen the struct's `size=WxH` so the region has room for the tile's {w}x{d} columns clear of the other tiles'"
+                    ),
+                    split,
+                )
+            } else {
+                format!(
+                    "Fix: widen the struct's `size=WxH` so the region holds the tile's {w}x{d} columns"
+                )
+            };
             return Err(error_with_footer(
                 DiagnosticCode::RouteCongestion,
                 layout.tiles[index].span.clone(),
                 format!(
                     "{scope} the reservation has no room left for this `{name}` cell: its tile needs {w}x{d} columns clear of the other tiles' (region {width}x{depth}, void={void})",
                     name = cell.name(),
-                    w = bounds_of(&template).0,
-                    d = bounds_of(&template).1,
                     width = layout.region.width,
                     depth = layout.region.depth,
                     void = layout.region.void,
                 ),
-                CONGESTION_FIX,
+                fix,
             ));
         }
         grid.lay_tile(index, &tile, &template, &ends)
@@ -864,7 +946,11 @@ fn congestion(scope: &str, layout: &CircuitLayout) -> Diagnostic {
             depth = layout.region.depth,
             void = layout.region.void,
         ),
-        CONGESTION_FIX,
+        room_fix(
+            layout.region.void,
+            "widen the struct's `size=WxH`",
+            layout.cell_tiles().nth(1).is_some(),
+        ),
     )
 }
 
@@ -879,11 +965,13 @@ fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diag
     let (primary, fix) = match kind {
         ScopeKind::Struct | ScopeKind::Def => (
             "this scope has redstone cells or actuators to build but no `circuit` line at its top level to reserve room for them",
-            "Fix: add a `circuit region=<label> void=<N>` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`) and an integer `void=` >= 3. It reserves the layers under the scope's base plane",
+            format!(
+                "Fix: add a `circuit region=<label> void={MIN_VOID}` line at the top level of the scope, with a non-empty label naming the reservation (`region=floor`, `region=basement`). `void=` reserves the layers under the scope's base plane, and a circuit needs {MIN_VOID}"
+            ),
         ),
         ScopeKind::Site => (
             "this `site` has redstone cells or actuators to build, and a `site` has no base plane of its own to reserve room under",
-            "Fix: move the redstone into a `struct` or `def` with a `size=WxH` header and a `circuit region=<label> void=<N>` line at its top level",
+            "Fix: move the redstone into a `struct` or `def` with a `size=WxH` header and a `circuit region=<label> void=<N>` line at its top level".to_owned(),
         ),
     };
     error_with_footer(
@@ -894,34 +982,9 @@ fn missing_region_diagnostic(kind: ScopeKind, source: &EditionNetlistIr) -> Diag
     )
 }
 
-/// `E_NO_CIRCUIT_REGION` on the `circuit` line that reserves nothing, with core's reason clause.
+/// `E_NO_CIRCUIT_REGION` on the `circuit` line that reserves nothing where it stands, with core's
+/// reason clause and fix.
 fn rejected_region_diagnostic(rejected: &intent::RejectedCircuitRegion) -> Diagnostic {
-    use intent::CircuitRegionDefect as Defect;
-    let fix = match &rejected.defect {
-        Defect::NestedUnderLevel { .. } => "Fix: move the `circuit` line out of the `level` to the scope's top level. That changes nothing else about it: a reservation lies under the scope's base plane, and no pass reads a `level`'s `y=` for a `circuit` line".to_owned(),
-        Defect::NoSize { .. } => "Fix: give the enclosing scope a `size=WxH` header".to_owned(),
-        Defect::RegionMissing { .. } => {
-            "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)"
-                .to_owned()
-        }
-        Defect::RegionNotLabel { .. } => {
-            "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)"
-                .to_owned()
-        }
-        Defect::RegionEmpty { .. } => {
-            "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)".to_owned()
-        }
-        Defect::VoidMissing { .. } => {
-            "Fix: add `void=<N>`, the layers under the base plane, an integer >= 3".to_owned()
-        }
-        Defect::VoidNotInteger { .. } => "Fix: write `void=` as an integer >= 3".to_owned(),
-        Defect::VoidBelowOne { .. } => "Fix: set `void=` to an integer >= 3".to_owned(),
-        Defect::VoidTooLarge { .. } => format!(
-            "Fix: set `void=` to an integer from 3 to {limit}",
-            limit = u32::MAX,
-        ),
-        _ => "Fix: write the line as `circuit region=<label> void=<N>` at the top level of a `struct` or `def` with a `size=WxH` header, with a non-empty label and an integer `void=` >= 3".to_owned(),
-    };
     error_with_footer(
         DiagnosticCode::NoCircuitRegion,
         rejected.span.clone(),
@@ -929,7 +992,7 @@ fn rejected_region_diagnostic(rejected: &intent::RejectedCircuitRegion) -> Diagn
             "this `circuit` line reserves no room for the scope's redstone cells or actuators: {reason}",
             reason = rejected.defect,
         ),
-        fix,
+        rejected.defect.fix(),
     )
 }
 

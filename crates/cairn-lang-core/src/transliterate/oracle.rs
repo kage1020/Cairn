@@ -17,8 +17,8 @@ pub(super) struct Built {
 ///
 /// # Errors
 ///
-/// [`TransliterateError::Miswritten`] when `source` does not parse, and
-/// [`TransliterateError::Refused`] when any pass raises an error.
+/// [`TransliterateError::Miswritten`] when `source` does not parse or a scope it asks for holds no
+/// block, and [`TransliterateError::Refused`] when any pass raises an error.
 pub(super) fn compile(
     source: &str,
     stamp: &Stamp,
@@ -39,8 +39,17 @@ pub(super) fn compile(
     if !errors.is_empty() {
         return Err(TransliterateError::Refused {
             target: format!("{edition} {}", stamp.mc_version),
+            saved_there: stamp.saved_there,
             source: source.to_owned(),
             errors,
+        });
+    }
+    if let Some(scope) = built.dropped_scopes(&resolution).first() {
+        return Err(TransliterateError::Miswritten {
+            reason: format!(
+                "lowers `{scope}` to air and structure voids alone, which does not build \
+                 (`E_PARTIAL_BUILD`)"
+            ),
         });
     }
     Ok(Built {

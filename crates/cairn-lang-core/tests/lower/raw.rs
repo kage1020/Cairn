@@ -2,10 +2,14 @@
 //! name, as given, after every other member (`spec/materials-themes` "Raw blocks").
 
 use cairn_lang_core::DiagnosticCode;
-use cairn_lang_core::block_array::{BlockArrayIr, BlockEntity, BlockEntityData};
+use cairn_lang_core::block_array::{
+    BlockArrayIr, BlockEntity, BlockEntityData, BlockIdSet, BlockState, TargetRegistry,
+    lower_to_block_array,
+};
+use cairn_lang_core::resolve::resolve;
 
 use crate::common::{
-    BIN_THEME, Finding, Wet, bin, findings, layer, lowered, lowered_with, only_structure,
+    BIN_THEME, Finding, Wet, bin, findings, ir, layer, lowered, lowered_with, only_structure,
 };
 
 /// A block a member resolved to, as `id[properties]`, and its cells.
@@ -161,9 +165,9 @@ fn two_raw_members_writing_one_cell_contest_it_and_the_later_line_wins() {
                 "If the override is deliberate this is the local-override rule of \
                  spec/compilation \"Phase evaluation\" and the later line wins as written. If it \
                  is not, move one of the two so their footprints do not meet.",
-                "Members in different phases may overlap freely — a `door` cut through a `walls` \
-                 is the evaluation model working — so this is only reported for two members the \
-                 same phase evaluates.",
+                "Members in different phases may overlap — a `door` cut through a `walls` is the \
+                 evaluation model working — so this overwrite is reported because the same phase \
+                 evaluates both members.",
             ],
         )],
     );
@@ -189,9 +193,9 @@ fn two_raw_blocks_of_one_block_with_different_compounds_contest_its_block_entity
                 "If the override is deliberate this is the local-override rule of \
                  spec/compilation \"Phase evaluation\" and the later line wins as written. If it \
                  is not, move one of the two so their footprints do not meet.",
-                "Members in different phases may overlap freely — a `door` cut through a `walls` \
-                 is the evaluation model working — so this is only reported for two members the \
-                 same phase evaluates.",
+                "Members in different phases may overlap — a `door` cut through a `walls` is the \
+                 evaluation model working — so this overwrite is reported because the same phase \
+                 evaluates both members.",
             ],
         )],
     );
@@ -302,6 +306,76 @@ fn a_raw_member_whose_line_names_no_block_or_no_cell_is_refused() {
             layer(only_structure(&out), 1),
             EMPTY_ROW,
             "{line} builds nothing"
+        );
+    }
+}
+
+/// A target that writes `stone_stairs` under another id, though it declares that one for another
+/// block, and `mossy_stone_bricks` under no id of its own.
+struct Respelling(Vec<String>);
+
+impl TargetRegistry for Respelling {
+    fn lookup(&self, _token: &str) -> Option<BlockState> {
+        None
+    }
+
+    fn known_tokens(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn block_ids(&self) -> Option<BlockIdSet<'_>> {
+        Some(BlockIdSet::new("test 2.0", &self.0))
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        match state.id.as_str() {
+            "minecraft:stone_stairs" => Some(BlockState {
+                id: "minecraft:normal_stone_stairs".to_owned(),
+                properties: state.properties.clone(),
+            }),
+            "minecraft:mossy_stone_bricks" => Some(state.clone()),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn a_canonical_token_on_a_raw_member_is_answered_with_the_id_the_target_writes_its_block_under() {
+    const BLOCK_ID: &str = "write `mat=` as the block id itself, `namespace:path`, as in \
+                            `mat=minecraft:stone`";
+    let mut ids: Vec<String> = ["cobblestone", "normal_stone_stairs", "stone_stairs"]
+        .map(|id| format!("minecraft:{id}"))
+        .to_vec();
+    ids.sort();
+    let target = Respelling(ids);
+    for (token, note) in [
+        (
+            "@stone_stairs[facing=east]",
+            "`@stone_stairs[facing=east]` is a canonical token, which a theme binds to a \
+             `mat_slot=`; write `mat=minecraft:normal_stone_stairs[facing=east]` to place the \
+             block it names",
+        ),
+        (
+            "@cobblestone",
+            "`@cobblestone` is a canonical token, which a theme binds to a `mat_slot=`; write \
+             `mat=minecraft:cobblestone` to place the block it names",
+        ),
+        (
+            "@mossy_stone_bricks",
+            "`@mossy_stone_bricks` is a canonical token, which a theme binds to a `mat_slot=`",
+        ),
+    ] {
+        let line = format!("raw_block mat={token} at=1,0,1");
+        let src = format!("struct s size=3x3\n  {line}\n");
+        let out = lowered_with(&src, &target);
+        assert_eq!(
+            findings(&src, &out),
+            [(
+                DiagnosticCode::InvalidMember,
+                line.as_str(),
+                format!("raw_block `mat=` must be a block id, not token `{token}`").as_str(),
+                vec![BLOCK_ID, note],
+            )],
         );
     }
 }
@@ -490,4 +564,29 @@ fn a_raw_member_whose_cells_wait_or_are_refused_is_still_refused_for_its_mat() {
             "{line}",
         );
     }
+}
+
+#[test]
+fn a_scope_of_minecraft_air_and_structure_voids_alone_is_dropped_and_one_of_cave_air_is_not() {
+    let source = "theme bare\n\
+                  struct solid size=1x1\n  \
+                    raw_block mat=minecraft:stone at=0,0,0\n\
+                  struct hollow size=1x1\n  \
+                    raw_block mat=minecraft:air at=0,0,0\n\
+                  struct voided size=1x1\n  \
+                    raw_block mat=minecraft:structure_void at=0,0,0\n\
+                  struct cave size=1x1\n  \
+                    raw_block mat=minecraft:cave_air at=0,0,0\n\
+                  def empty size=1x1\n  \
+                    raw_block mat=minecraft:air at=0,0,0\n\
+                  site yard\n  \
+                    place id=lot use=empty theme=bare at=origin\n";
+    let ir = ir(source);
+    let resolution = resolve(&ir, None);
+    let out = lower_to_block_array(&ir, &resolution, None);
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(
+        out.dropped_scopes(&resolution),
+        ["struct::hollow", "struct::voided", "site::yard::lot"]
+    );
 }

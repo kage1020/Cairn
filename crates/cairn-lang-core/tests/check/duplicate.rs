@@ -84,6 +84,23 @@ fn duplicate_id_in_same_body_scope() {
 }
 
 #[test]
+fn a_duplicate_id_holding_a_format_character_is_quoted_as_its_escape() {
+    let src = "struct s size=3x3\n  door id=\"ev\u{202e}il\"\n  door id=\"ev\u{202e}il\"\n";
+    let diags = diagnose(src);
+    assert_eq!(
+        diags
+            .iter()
+            .map(|d| (d.code, slice(src, d), d.primary.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            DiagnosticCode::DuplicateId,
+            "id=\"ev\u{202e}il\"",
+            "`id=ev\\u{202e}il` is declared more than once in this scope",
+        )],
+    );
+}
+
+#[test]
 fn id_in_nested_scope_does_not_clash_with_outer() {
     let src = "struct s size=3x3\n  door id=front\n  level y=0\n    door id=front\n";
     let diags = diagnose(src);
@@ -600,44 +617,40 @@ site x:\n  place id=a use=x theme=x at=origin\n";
 
     #[test]
     fn each_repeated_single_valued_header_is_reported() {
-        let cases = [
-            (
-                "@cairn",
-                "@cairn 2026.06
-@cairn 2026.07
-",
-            ),
+        for (directive, first, repeat) in [
+            ("@cairn", "@cairn 2026.06", "@cairn 2026.07"),
             (
                 "@intended_targets",
-                "@intended_targets [\"1.20.4\"]
-@intended_targets [\"1.21.4\"]
-",
+                "@intended_targets [\"1.20.4\"]",
+                "@intended_targets [\"1.21.4\"]",
             ),
-        ];
-        for (directive, headers) in cases {
-            let src = format!(
-                "{headers}
-{THEME}struct s size=3x3
-  floor
-"
-            );
+        ] {
+            let src = format!("{first}\n{repeat}\n\n{THEME}struct s size=3x3\n  floor\n");
             let found = of_code(&src, DiagnosticCode::DuplicateHeader);
-            assert_eq!(found.len(), 1, "{directive}: got {found:#?}");
-            let d = &found[0];
+            let [d] = found.as_slice() else {
+                panic!("{directive}: got {found:#?}");
+            };
             assert_eq!(d.severity(), Severity::Error);
+            assert_eq!(slice(&src, d), repeat);
             assert_eq!(
-                d.span.start,
-                nth(&src, directive, 1),
-                "{directive}: span should start at the repeat",
-            );
-            assert!(
-                d.primary.contains(directive),
-                "{directive}: message should name the directive, got: {}",
                 d.primary,
+                format!("`{directive}` is declared more than once")
             );
-            assert!(
-                d.notes.iter().any(|n| n.span.is_some()),
-                "{directive}: a note should point at the first declaration",
+            assert_eq!(
+                d.notes
+                    .iter()
+                    .map(|n| (n.span.clone().map(|span| &src[span]), n.message.clone()))
+                    .collect::<Vec<_>>(),
+                [
+                    (Some(first), "first declaration here".to_owned()),
+                    (
+                        None,
+                        format!(
+                            "`{directive}` is single-valued and only its first line is read: \
+                             keep the line that states what you mean first and delete the others"
+                        ),
+                    ),
+                ],
             );
         }
     }
@@ -1248,7 +1261,9 @@ mod selector {
             "  window[class=small] -> frame=@spruce_wood\n  \
          window[class=small] -> frame=@dark_oak_wood\n  \
          window[side=front,y=2] -> frame=@birch_wood\n  \
-         window[side=front,y=2] -> frame=@oak_wood\n",
+         window[side=front,y=2] -> frame=@oak_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@acacia_wood\n  \
+         window[class=large,side=front,class=small] -> frame=@jungle_wood\n",
         );
         let rendered: Vec<String> = of_code(&src, DiagnosticCode::DuplicateSelector)
             .iter()
@@ -1261,7 +1276,14 @@ mod selector {
                     .to_owned()
             })
             .collect();
-        assert_eq!(rendered, ["window[class=small]", "window[side=front,y=2]"]);
+        assert_eq!(
+            rendered,
+            [
+                "window[class=small]",
+                "window[side=front,y=2]",
+                "window[class=large,side=front,class=small]",
+            ]
+        );
     }
 
     /// Not even a byte-identical row: such a value matches no member.

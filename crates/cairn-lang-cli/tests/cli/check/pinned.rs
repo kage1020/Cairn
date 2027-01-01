@@ -9,7 +9,7 @@ use crate::common::{assert_stream, cairn, compile, crn_examples, examples_dir};
 const UNKNOWN_ID: &str =
     "theme t:\n  slot floor -> @totally_not_a_block\nstruct s size=2x2\n  floor mat_slot=floor\n";
 
-/// A slot bound to an id Bedrock spells only from 1.21.40: 1.21.0 writes every head as `skull`.
+/// A slot bound to an id Bedrock writes only from 1.21.60: 1.21.0 writes every head as `skull`.
 const RENAMED_ID: &str =
     "theme t:\n  slot floor -> @skeleton_skull\nstruct s size=2x2\n  floor mat_slot=floor\n";
 
@@ -46,6 +46,10 @@ const ONE_SCOPE_WITHOUT_A_SIZE: &str = concat!(
     "struct bad\n",
     "  floor mat_slot=floor\n",
 );
+
+/// The only scope's floor naming a slot its theme does not declare, an error that empties it.
+const ONLY_SCOPE_UNRESOLVED: &str =
+    "theme t:\n  slot floor -> @oak_planks\nstruct s size=2x2\n  floor mat_slot=nope\n";
 
 /// A source with nothing to report, so its array is `[]`.
 const NOTHING_TO_REPORT: &str = concat!(
@@ -251,6 +255,43 @@ fn the_json_report_carries_the_unknown_id_payload() {
     );
     assert_eq!(first["data"]["registry"], "java 1.21.4", "got: {stdout}");
     assert_eq!(first["data"]["origin"], "authored", "got: {stdout}");
+}
+
+#[test]
+fn a_string_longer_than_an_nbt_string_holds_is_refused_by_check_and_compile_alike() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let src = fixture(
+        tmp.path(),
+        &format!(
+            "theme t:\n  slot m -> @cobblestone\n\nstruct s size=4x4\n  walls mat_slot=m height=3\n  \
+         sign at=1,1,1 text=\"{}\"\n",
+            "é".repeat(32_768)
+        ),
+    );
+    let path = src.to_str().unwrap();
+    let refusal = |encoding: &str| {
+        format!(
+            "{path}:6:3: error[E_INVALID_MEMBER]: `sign` at 1,1,1 keeps the string `{}…`, which \
+             takes 65536 bytes of {encoding}, past the 65535 an NBT string holds\n  \
+             note: shorten the string\n",
+            "é".repeat(32),
+        )
+    };
+    for (edition, target, encoding) in [
+        ("java", "26.3", "Modified UTF-8"),
+        ("bedrock", "1.21.60", "UTF-8"),
+    ] {
+        let pin = [path, "--edition", edition, "--target", target];
+        for command in ["check", "compile"] {
+            let run = cairn(command, &pin);
+            let stderr = String::from_utf8(run.stderr).expect("utf-8");
+            assert_eq!(
+                (run.status.code(), stderr),
+                (Some(1), refusal(encoding)),
+                "{command} {edition}",
+            );
+        }
+    }
 }
 
 /// `cairn check` and `cairn compile` pinned to one Bedrock `target`, as their exit codes.
@@ -598,6 +639,51 @@ fn a_lost_scope_refuses_the_pinned_check_as_it_refuses_the_compile() {
     let stderr = String::from_utf8(out.stderr).expect("utf-8");
     assert_eq!(out.status.code(), Some(0), "stderr={stderr}");
     assert!(!stderr.contains("E_PARTIAL_BUILD"), "got: {stderr}");
+}
+
+#[test]
+fn an_unshipped_target_is_reported_where_the_build_also_loses_a_scope() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let rows = [
+        (
+            ONE_SCOPE_WITHOUT_A_SIZE,
+            "{src}:9:1: warning[W_STRUCT_NO_SIZE]: struct `bad` has no `size=WxH`; block-array \
+             lowering skipped it\n  \
+             note: add a `size=WxH` header to give the struct a voxel footprint\n",
+        ),
+        (
+            ONLY_SCOPE_UNRESOLVED,
+            "{src}:4:3: error[E_UNRESOLVED_SLOT]: `mat_slot=nope` is not declared in theme `t`\n  \
+             note: expected one of: floor\n  \
+             note: add `slot nope -> @...` to theme `t` or correct the slot name\n",
+        ),
+    ];
+    for (source, findings) in rows {
+        let src = fixture(tmp.path(), source);
+        let expected = format!(
+            "{}error: unsupported java target `1.21.5`. did you mean `1.21.4`? supported \
+             targets: 1.20.4, 1.21, 1.21.4, 26.3, latest\n",
+            findings.replace("{src}", &src.display().to_string()),
+        );
+        let checked = cairn(
+            "check",
+            &[
+                src.to_str().unwrap(),
+                "--edition",
+                "java",
+                "--target",
+                "1.21.5",
+            ],
+        );
+        let out_dir = tmp.path().join("out");
+        let compiled = compile(&src, "java", "1.21.5", &out_dir, None);
+        for (command, out) in [("check", checked), ("compile", compiled)] {
+            let stderr = String::from_utf8(out.stderr).expect("utf-8");
+            assert_eq!(stderr, expected, "{command}");
+            assert_eq!(out.status.code(), Some(1), "{command}: stderr={stderr}");
+        }
+        assert!(!out_dir.exists(), "nothing is written");
+    }
 }
 
 #[test]

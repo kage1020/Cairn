@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -385,7 +386,9 @@ class RunTool(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    def main(self, *argv: str, versions: list[dict] | None = None, found=()) -> tuple[int, str]:
+    def main(
+        self, *argv: str, versions: list[dict] | None = None, found=(), check=None
+    ) -> tuple[int, str]:
         table = Path(tempfile.mkdtemp()) / "data_versions.json"
         self.addCleanup(shutil.rmtree, table.parent)
         if versions is None:
@@ -394,7 +397,7 @@ class Main(unittest.TestCase):
         stderr = io.StringIO()
         with (
             mock.patch.object(load, "DATA_VERSIONS", table),
-            mock.patch.object(load, "check_target", lambda *args: list(found)),
+            mock.patch.object(load, "check_target", check or (lambda *args: list(found))),
             contextlib.redirect_stderr(stderr),
         ):
             code = load.main(["--cairn", "cairn", "--work", str(table.parent), *argv])
@@ -404,6 +407,41 @@ class Main(unittest.TestCase):
         line = "Java 1.21.4 a/a.nbt: x"
         self.assertEqual(self.main(found=[line]), (1, f"{line}\n"))
         self.assertEqual(self.main(), (0, ""))
+
+    def test_targets_run_side_by_side_and_report_in_table_order(self) -> None:
+        rows = [
+            {"mc_version": "1.21", "data_version": 3953},
+            {"mc_version": "1.21.4", "data_version": 4189},
+        ]
+        later_done = threading.Event()
+
+        def check(cairn, java, target, cache, work) -> list[str]:
+            if target.mc_version == "1.21.4":
+                later_done.set()
+            elif not later_done.wait(10):
+                raise AssertionError("1.21.4 did not run while 1.21 was running")
+            return [f"Java {target.mc_version} a/a.nbt: x"]
+
+        self.assertEqual(
+            self.main(versions=rows, check=check),
+            (1, "Java 1.21 a/a.nbt: x\nJava 1.21.4 a/a.nbt: x\n"),
+        )
+
+    def test_a_refused_target_fails_the_run_after_the_ones_before_it_report(self) -> None:
+        rows = [
+            {"mc_version": "1.21", "data_version": 3953},
+            {"mc_version": "1.21.4", "data_version": 4189},
+        ]
+
+        def check(cairn, java, target, cache, work) -> list[str]:
+            if target.mc_version == "1.21.4":
+                raise load.Refused("no 1.21.4 jar")
+            return ["Java 1.21 a/a.nbt: x"]
+
+        self.assertEqual(
+            self.main(versions=rows, check=check),
+            (1, "Java 1.21 a/a.nbt: x\nerror: no 1.21.4 jar\n"),
+        )
 
     def test_an_unknown_target_is_a_usage_error(self) -> None:
         self.assertEqual(self.main("--target", "1.8"), (2, "not a shipped Java target: 1.8\n"))

@@ -92,12 +92,13 @@ fn themed_tower_eave_band_paints_outside_the_front_wall() {
 }
 
 #[test]
-fn themed_tower_arrow_slit_repeat_step_carves_three_openings() {
-    // Three 1x2 slits at x=1, 3, 5 and y=7..=8, through the front wall at z=9.
+fn themed_tower_arrow_slits_are_cut_over_the_door_and_clear_of_the_corner() {
+    // Three 1x2 slits at x=4, 6, 8 and y=7..=8, through the front wall at z=9, the middle one
+    // over the door.
     let out = lower_themed_tower();
     let ba = out.structures.get("struct::keep").unwrap();
     let mut carved = 0;
-    for stamp_x in [1u32, 3, 5] {
+    for stamp_x in [4u32, 6, 8] {
         for y in 7..=8 {
             let i = ba
                 .dims
@@ -120,15 +121,19 @@ fn themed_tower_arrow_slit_repeat_step_carves_three_openings() {
             .expect("cobblestone palette entry present"),
     )
     .expect("palette index fits in u16");
-    let control_x = 7u32;
-    let ci = ba
-        .dims
-        .index(control_x, 7, 9)
-        .expect("control voxel within bounds");
-    assert_eq!(
-        ba.voxels[ci].0, cobble_idx,
-        "control column (outside slit pattern) should remain cobblestone",
-    );
+    // The corner column x=1, and the columns between the slits, stay wall.
+    for control_x in [1u32, 5, 7] {
+        for y in 7..=8 {
+            let ci = ba
+                .dims
+                .index(control_x, y, 9)
+                .expect("control voxel within bounds");
+            assert_eq!(
+                ba.voxels[ci].0, cobble_idx,
+                "front wall at x={control_x}, y={y} is outside the slits and should remain cobblestone",
+            );
+        }
+    }
 }
 
 #[test]

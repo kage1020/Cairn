@@ -1,8 +1,8 @@
 //! Where a `place` row lands relative to the rows placed before it.
 
 use crate::ast::ValueKind;
-use crate::diagnostic::Diagnostic;
-use crate::intent::Member;
+use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
+use crate::intent::{Member, MemberRole, SiteIr};
 use crate::resolve::place_scope_key;
 
 use crate::block_array::args::{UnreadArgument, read_or_ignore};
@@ -54,8 +54,8 @@ impl PlacementOutOfRange {
         })
     }
 
-    /// The `W_DEFERRED_MEMBER` reason for the row this refuses.
-    pub(super) fn deferral(self) -> String {
+    /// The primary and the note of the `W_DEFERRED_MEMBER` on the row this refuses.
+    pub(super) fn deferral(self) -> (String, &'static str) {
         let Self {
             corner,
             axis,
@@ -74,10 +74,13 @@ impl PlacementOutOfRange {
                  the `gap=` on this row or on a row it is placed relative to",
             ),
         };
-        format!(
-            "this placement's {what} {axis}={coord}, past the {} to {} range {recorded}; {repair}",
-            i32::MIN,
-            i32::MAX,
+        (
+            format!(
+                "this placement's {what} {axis}={coord}, past the {} to {} range {recorded}",
+                i32::MIN,
+                i32::MAX,
+            ),
+            repair,
         )
     }
 }
@@ -166,6 +169,48 @@ pub(super) fn resolve_place_anchor<'p>(
         prior("north_of").map(|(prior_origin, _)| PlaceAnchor::NorthOf { prior_origin, gap })
     };
     (anchor, gap_unread)
+}
+
+/// The `W_DEFERRED_MEMBER` on a row of `site` whose `east_of=` or `north_of=` names a row that did
+/// not lower, with a note on that row.
+pub(super) fn prior_not_lowered(member: &Member, site: &SiteIr) -> Diagnostic {
+    let written = ["east_of", "north_of"].into_iter().find_map(|key| {
+        let target = member.arguments.get(key)?.value.as_label_str()?;
+        Some((key, target))
+    });
+    let prior = written.and_then(|(_, target)| {
+        site.placements
+            .iter()
+            .find(|row| matches!(row.role, MemberRole::Place) && row.id.as_deref() == Some(target))
+    });
+    Diagnostic {
+        code: DiagnosticCode::DeferredMember,
+        span: member.span.clone(),
+        primary: format!(
+            "{} names a place that did not lower, so this placement's origin cannot be resolved",
+            written.map_or_else(
+                || "`east_of=` / `north_of=`".to_owned(),
+                |(key, target)| format!("`{key}={target}`"),
+            ),
+        ),
+        notes: vec![DiagnosticNote {
+            span: prior.map(|row| row.span.clone()),
+            message: written.map_or_else(
+                || {
+                    "the row it names did not lower, and that row's own finding says why; this \
+                     row is placed once that row lowers"
+                        .to_owned()
+                },
+                |(_, target)| {
+                    format!(
+                        "`{target}` did not lower, and its own finding says why; this row is \
+                         placed once `{target}` lowers"
+                    )
+                },
+            ),
+        }],
+        data: None,
+    }
 }
 
 /// Where a `place` row with an unreadable `gap=` ended up, which picks its finding's note.

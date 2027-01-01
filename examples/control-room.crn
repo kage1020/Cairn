@@ -5,16 +5,22 @@
 # Demonstrates: lever, button, daylight and observer driving signals; lamp, piston and
 # dispenser driven by them, the piston through a patch; facing= turning an observer, a
 # piston and a dispenser; sticky= on the piston; and a button built from its own slot.
+#
+# The circuit lies in the four layers under the floor: placed four blocks down, as
+# `/place template minecraft:control_room ~ ~-4 ~` does, the floor is one step above
+# the ground.
 
 theme works:
   slot floor -> @floor.stone.smooth
   slot wall  -> @cobblestone
   slot roof  -> @spruce_stairs
   slot knob  -> @stone_button
+  slot step  -> @stone_brick_stairs
+  slot shelf -> @stone_brick_slab[type=top]
 
 struct control_room size=17x13
   floor mat_slot=floor
-  walls mat_slot=wall height=4
+  walls mat_slot=wall height=4 to_roof=true
   door  id=entry side=front at=center
   roof  kind=gable mat_slot=roof overhang=1
 
@@ -23,12 +29,22 @@ struct control_room size=17x13
   daylight id=sun   at=back.outside offset=4 y=0 -> sig.day
   button   id=bell  at=inside.front offset=6 y=0 mat_slot=knob -> sig.ring
   observer id=watch at=inside.left offset=3 y=1 facing=up -> sig.tick
+  # The lever and the button stand in the floor row with the circuit under them, so a shelf
+  # over each keeps feet out.
+  fill id=power_shelf mat_slot=shelf from=2,1,11 to=2,1,11
+  fill id=bell_shelf  mat_slot=shelf from=6,1,11 to=6,1,11
 
   # the lamp lights while the power is on after dark
   logic sig.light = sig.power and not sig.day
   lamp      id=light at=inside.back offset=4 y=1 lit_by=sig.light
-  dispenser id=chute at=front.outside offset=1 y=0 facing=out fired_by=sig.ring
+  dispenser id=chute at=front.outside offset=4 y=0 facing=out fired_by=sig.ring
   piston    id=ram   at=inside.right offset=3 y=1 facing=up sticky=true
   piston[id=ram] powered_by=sig.tick
+
+  # A step of stone along each wall, up to the floor and over the dust the circuit runs there.
+  stair id=step_front kind=stairs mat_slot=step side=front y=0 half=bottom facing=in
+  stair id=step_back  kind=stairs mat_slot=step side=back  y=0 half=bottom facing=in
+  stair id=step_left  kind=stairs mat_slot=step side=left  y=0 half=bottom facing=in
+  stair id=step_right kind=stairs mat_slot=step side=right y=0 half=bottom facing=in
 
   circuit region=floor void=4

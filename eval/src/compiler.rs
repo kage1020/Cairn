@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use cairn_lang_core::BlockState;
 use serde::Deserialize;
 use serde_json::Value;
 use thiserror::Error;
@@ -126,7 +127,8 @@ struct Structure {
 }
 
 impl Cells {
-    /// The non-air cells of the block-array IR `cairn lower --format json` printed as `json`.
+    /// The cells holding a block other than air or a structure void of the block-array IR
+    /// `cairn lower --format json` printed as `json`.
     ///
     /// # Errors
     ///
@@ -167,7 +169,9 @@ impl Cells {
                 .palette
                 .iter()
                 .map(|entry| {
-                    (entry.id != "minecraft:air").then(|| {
+                    let holds_block = !BlockState::is_air_id(&entry.id)
+                        && entry.id != BlockState::STRUCTURE_VOID_ID;
+                    holds_block.then(|| {
                         let properties: Vec<String> = entry
                             .properties
                             .iter()

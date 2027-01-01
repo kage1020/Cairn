@@ -3,11 +3,11 @@ use std::collections::HashMap;
 use super::anchor::{PlaceAnchor, PlacementCorner, PlacementOutOfRange};
 use super::canvas::{Canvas, Overflow, ScopePalette, prune_unreferenced};
 use super::connect::edge_pushers;
-use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
+use super::geometry_material::{Family, GeometryMemberDescription, material_id};
 use super::opening::{DOOR_BASE_ID, DOOR_TOKEN};
 use super::phase::Phase;
 use super::plate::{PRESSURE_PLATE_BASE_ID, PRESSURE_PLATE_TOKEN};
-use super::site_floor::{FloorExtent, FloorOwner, collect_floor_cells};
+use super::site_floor::{FloorExtent, FloorOwner, Holding, collect_floor_cells};
 use super::*;
 use crate::Edition;
 use crate::ast::ValueKind;
@@ -23,6 +23,7 @@ use crate::block_array::{
 };
 use crate::diagnostic::{DiagnosticCode, DiagnosticData, Severity};
 use crate::intent::ValueWithSpan;
+use crate::suggest::{IdReading, NoTokens, TokenVocabulary};
 
 // `size=` is a `NonZeroU32`, so only a hand-built zero extent reaches the assertion.
 #[test]
@@ -60,13 +61,13 @@ fn a_placement_whose_far_edge_leaves_i32_is_refused_on_either_axis() {
     );
     assert_eq!(
         z_past.map_err(PlacementOutOfRange::deferral),
-        Err(
-            "this placement's body reaches z=2147483648, past the -2147483648 to \
-             2147483647 range a placement's cells are addressed in; shrink the body with \
-             its `def`'s `size=` or a roof's `overhang=`, or shorten the `gap=` on this row \
-             or on a row it is placed relative to"
-                .to_owned()
-        ),
+        Err((
+            "this placement's body reaches z=2147483648, past the -2147483648 to 2147483647 \
+             range a placement's cells are addressed in"
+                .to_owned(),
+            "shrink the body with its `def`'s `size=` or a roof's `overhang=`, or shorten the \
+             `gap=` on this row or on a row it is placed relative to",
+        )),
     );
 }
 
@@ -93,6 +94,7 @@ fn one_placed_row(
             block_entities: Vec::new(),
             entities: Vec::new(),
             source_scope: key.clone(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
     );
@@ -113,6 +115,7 @@ fn one_placed_row(
             walls: WallColumn::default(),
             cut: HashSet::new(),
             footprint: Footprint { x: width, z: 1 },
+            judged: false,
         },
     );
     (structures, placed)
@@ -128,7 +131,7 @@ fn a_body_ending_on_the_i32_edge_lays_every_cell_once() {
         0,
     );
     assert_eq!(
-        plan.cells,
+        plan.owners.keys().copied().collect::<HashSet<_>>(),
         HashSet::from([(i32::MAX - 2, 0, 0), (i32::MAX - 1, 0, 0), (i32::MAX, 0, 0)]),
     );
     assert!(
@@ -140,7 +143,7 @@ fn a_body_ending_on_the_i32_edge_lays_every_cell_once() {
 }
 
 #[test]
-fn a_body_takes_up_its_footprint_and_its_blocks_on_its_rows_alone() {
+fn a_body_takes_up_its_box_on_its_rows_alone_and_leaves_its_eaves_open_to_its_own_walkways() {
     // A 3x3 body standing on row 3: air but for one block in the ring round its 1x1 footprint.
     let (mut structures, mut placed) = one_placed_row((0, 3, 0), 9);
     let dims = Dims { x: 3, y: 1, z: 3 };
@@ -154,29 +157,42 @@ fn a_body_takes_up_its_footprint_and_its_blocks_on_its_rows_alone() {
     body.footprint = Footprint { x: 1, z: 1 };
     let site = SiteName::new("s").expect("a site name");
     let plan = collect_floor_cells(&structures, &placed, &site, 3);
-    assert_eq!(plan.cells, HashSet::from([(0, 3, 0), (1, 3, 1)]));
+    let cells = || (0..3).flat_map(|z| (0..3).map(move |x| (x, 3, z)));
+    let holds = |cell| match cell {
+        (0, 3, 0) => Holding::Block(stone),
+        (1, 3, 1) => Holding::Room,
+        _ => Holding::Eaves,
+    };
     assert_eq!(
         plan.owners,
-        HashMap::from([
-            (
-                (0, 3, 0),
-                vec![FloorOwner {
+        cells()
+            .map(|cell| {
+                let owner = FloorOwner {
                     placement: 0,
-                    voxel: Some(stone),
-                }],
-            ),
-            (
-                (1, 3, 1),
-                vec![FloorOwner {
-                    placement: 0,
-                    voxel: None,
-                }],
-            ),
-        ]),
+                    holds: holds(cell),
+                };
+                (cell, vec![owner])
+            })
+            .collect::<HashMap<_, _>>(),
     );
+    assert_eq!(
+        plan.taken().collect::<HashMap<_, _>>(),
+        cells()
+            .map(|cell| (cell, holds(cell) != Holding::Eaves))
+            .collect::<HashMap<_, _>>(),
+    );
+    for cell in cells() {
+        assert_eq!(
+            plan.is_open(cell, [0, 1]),
+            holds(cell) == Holding::Eaves,
+            "{cell:?}",
+        );
+        assert!(!plan.is_open(cell, [1, 2]), "{cell:?}");
+    }
+    assert!(plan.is_open((3, 3, 0), [1, 2]));
     for plane in [0, 2, 4] {
         let plan = collect_floor_cells(&structures, &placed, &site, plane);
-        assert_eq!(plan.cells, HashSet::new(), "plane {plane}");
+        assert_eq!(plan.owners, HashMap::new(), "plane {plane}");
     }
 }
 
@@ -192,7 +208,7 @@ fn a_body_past_the_i32_edge_folds_nothing_onto_it() {
         0,
     );
     assert_eq!(
-        plan.cells,
+        plan.owners.keys().copied().collect::<HashSet<_>>(),
         HashSet::from([(i32::MAX - 1, 0, 0), (i32::MAX, 0, 0)]),
     );
     assert!(
@@ -522,11 +538,25 @@ fn a_place_whose_def_paints_more_states_than_its_palette_holds_is_refused() {
     );
 }
 
-/// Tables that declare every id and record no painting and no absent entity.
-struct Declared;
-impl EditionTables for Declared {
+/// Tables that give every id this standing, record no painting and no absent entity, and name no
+/// token.
+struct Standing(IdStanding);
+impl TokenVocabulary for Standing {
+    fn names(&self, token: &str) -> bool {
+        NoTokens.names(token)
+    }
+
+    fn abstract_tokens(&self) -> &[String] {
+        NoTokens.abstract_tokens()
+    }
+
+    fn readings(&self, id: &str, states: &IndexMap<String, String>) -> Vec<IdReading> {
+        NoTokens.readings(id, states)
+    }
+}
+impl EditionTables for Standing {
     fn id_standing(&self, _: Edition, _: &str) -> IdStanding {
-        IdStanding::Declared
+        self.0
     }
     fn painting(&self, _: Edition, _: &str) -> PaintingLookup {
         PaintingLookup::Unrecorded
@@ -543,7 +573,7 @@ fn without_a_target_the_palette_counts_no_stand_in() {
         let ir = lower(&parse(source).expect("parse"));
         let registry = NoTarget {
             editions: &[Edition::Java],
-            tables: &Declared,
+            tables: &Standing(IdStanding::Declared),
         };
         let out = lower_to_block_array_within(&ir, &resolve(&ir, None), Some(&registry), 4);
         out.diagnostics
@@ -568,6 +598,22 @@ fn without_a_target_the_palette_counts_no_stand_in() {
     );
     let four_others = overwriting_walls(5).replacen("@b0", "@wall.stone.cobble", 1);
     assert_eq!(without_target(&four_others), refused);
+}
+
+#[test]
+fn without_a_target_an_abstract_token_no_version_declares_stands_in_as_itself() {
+    let registry = NoTarget {
+        editions: &[Edition::Java],
+        tables: &Standing(IdStanding::Unknown),
+    };
+    let token = ValueWithSpan::from_value(crate::ast::Value::new(
+        ValueKind::Token("floor.stone.smooth".to_owned()),
+        0..19,
+    ));
+    assert_eq!(
+        resolve_block_state(&token, Some(&registry)),
+        Ok(stand_in("floor.stone.smooth")),
+    );
 }
 
 #[test]
@@ -650,34 +696,6 @@ impl TargetRegistry for FakeResolver {
     }
 }
 
-/// A registry whose tokens carry blockstates, unlike [`FakeResolver`]'s bare ones.
-struct StatefulResolver {
-    token: &'static str,
-    id: &'static str,
-    properties: Vec<(&'static str, &'static str)>,
-}
-
-impl TargetRegistry for StatefulResolver {
-    fn lookup(&self, token: &str) -> Option<BlockState> {
-        (token == self.token).then(|| BlockState {
-            id: format!("minecraft:{}", self.id),
-            properties: self
-                .properties
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
-        })
-    }
-
-    fn known_tokens(&self) -> Vec<String> {
-        vec![self.token.to_owned()]
-    }
-
-    fn block_ids(&self) -> Option<crate::block_array::BlockIdSet<'_>> {
-        None
-    }
-}
-
 /// A registry with a pinned target, for the `E_UNKNOWN_ID` path.
 struct PinnedRegistry {
     entries: Vec<(&'static str, &'static str)>,
@@ -685,6 +703,8 @@ struct PinnedRegistry {
     ids: Vec<String>,
     /// One alias group, in the order a pack wrote it; empty for no `aliases` component.
     group: Vec<String>,
+    /// Each undeclared id the target writes under another, with that other.
+    respellings: Vec<(&'static str, &'static str)>,
 }
 
 impl PinnedRegistry {
@@ -695,7 +715,14 @@ impl PinnedRegistry {
             entries,
             ids,
             group: Vec::new(),
+            respellings: Vec::new(),
         }
+    }
+
+    /// Write the undeclared `id` under `spelling`.
+    fn respelling(mut self, id: &'static str, spelling: &'static str) -> Self {
+        self.respellings.push((id, spelling));
+        self
     }
 
     /// Declare one alias group over the same ids.
@@ -719,6 +746,14 @@ impl TargetRegistry for PinnedRegistry {
 
     fn block_ids(&self) -> Option<crate::block_array::BlockIdSet<'_>> {
         Some(crate::block_array::BlockIdSet::new("test 1.0", &self.ids))
+    }
+
+    fn respelled(&self, state: &BlockState) -> Option<BlockState> {
+        let (_, spelling) = self.respellings.iter().find(|(id, _)| *id == state.id)?;
+        Some(BlockState {
+            id: (*spelling).to_owned(),
+            properties: state.properties.clone(),
+        })
     }
 
     fn aliases_for(&self, id: &str) -> Vec<String> {
@@ -844,6 +879,29 @@ fn a_member_default_from_the_pack_is_checked_like_any_other_id() {
             .map(|d| d.primary.as_str())
             .collect::<Vec<_>>(),
     );
+}
+
+#[test]
+fn a_member_default_the_target_writes_under_another_id_is_built_from_that_spelling() {
+    let column = "struct s size=1x1\n  column at=0,0,0 height=1\n";
+    let from_catalog = PinnedRegistry::new(
+        vec![("column.default", "stone_bricks")],
+        &["minecraft:stonebrick"],
+    )
+    .respelling("minecraft:stone_bricks", "minecraft:stonebrick");
+    let from_builtin = PinnedRegistry::new(vec![], &["minecraft:stonebrick"])
+        .respelling("minecraft:stone_bricks", "minecraft:stonebrick");
+    for registry in [&from_catalog, &from_builtin] {
+        let out = lowered_with_resolver(column, registry);
+        assert_eq!(out.diagnostics, []);
+        let palette: Vec<&str> = out
+            .structures
+            .values()
+            .flat_map(|array| &array.palette.entries)
+            .map(|entry| entry.id.as_str())
+            .collect();
+        assert_eq!(palette, ["minecraft:air", "minecraft:stonebrick"]);
+    }
 }
 
 #[test]
@@ -1151,21 +1209,54 @@ fn assert_each_refused_once(head: &str, rows: &[OneRefusal]) {
 
 #[test]
 fn a_malformed_circuit_is_refused_once_and_names_its_fault() {
-    assert_each_refused_once(
-        theme_t!("f", "\nstruct s size=3x3\n  floor mat_slot=f\n"),
-        &[
-            OneRefusal::says("  circuit void=2\n", &["region="]),
-            OneRefusal::says("  circuit region=floor\n", &["void="]),
-            OneRefusal::says("  circuit region=floor void=0\n", &["void=0"]),
-            // Past `u32`: reported once, by `nonneg_int_or_refuse`.
-            OneRefusal::says("  circuit region=floor void=99999999999\n", &["void="]),
-            OneRefusal::says("  circuit region=\"\" void=2\n", &["non-empty"]),
-            OneRefusal::says(
-                "  circuit region=42 void=2\n",
-                &["identifier or string label", "integer"],
-            ),
-        ],
-    );
+    for (line, reason, fix) in [
+        (
+            "circuit void=2",
+            "it has no `region=`",
+            "Fix: add `region=<label>` naming the reservation (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=\"\" void=2",
+            "its `region=` is an empty label",
+            "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=42 void=2",
+            "its `region=` must be an identifier or string label, got integer",
+            "Fix: write `region=` as an identifier or a string (`region=floor`, `region=basement`)",
+        ),
+        (
+            "circuit region=floor void=0",
+            "its `void=` must be a whole number from 1 to 4294967295, the layers it reserves \
+             under the base plane, not integer `0`",
+            "Fix: set `void=3`",
+        ),
+    ] {
+        let primary = format!("this `circuit` line reserves nothing: {reason}");
+        for scope in ["struct s size=3x3", "def d size=3x3"] {
+            let src =
+                format!("theme t:\n  slot f -> @stone\n\n{scope}\n  floor mat_slot=f\n  {line}\n");
+            let out = lowered(&src);
+            let found: Vec<_> = out
+                .diagnostics
+                .iter()
+                .map(|d| {
+                    let notes: Vec<&str> = d.notes.iter().map(|n| n.message.as_str()).collect();
+                    (d.code, &src[d.span.clone()], d.primary.clone(), notes)
+                })
+                .collect();
+            assert_eq!(
+                found,
+                [(
+                    DiagnosticCode::InvalidMember,
+                    line,
+                    primary.clone(),
+                    vec![fix]
+                )],
+                "{scope}: {line}",
+            );
+        }
+    }
 }
 
 #[test]
@@ -1772,7 +1863,7 @@ fn abstract_token_deferral_says_what_each_member_does_instead() {
         },
         DeferralArm {
             members: "walls mat_slot=wall height=3\n  floor mat_slot=trim",
-            consequence: Some("the cell falls back to air"),
+            consequence: Some("the floor is not laid, and its cells stay air"),
             voxels: |out| assert_eq!(block_id(struct_s(out), 1, 0, 1), BlockState::AIR_ID),
         },
         DeferralArm {
@@ -2053,25 +2144,245 @@ fn a_roof_with_no_material_binding_keeps_the_fallback_silently() {
 }
 
 #[test]
-fn a_roof_whose_binding_resolves_to_nothing_still_says_so() {
+fn a_roof_whose_binding_resolves_to_nothing_falls_back_under_the_slots_finding_alone() {
     let src = theme_t!(
         "w",
         "\n\
          struct s size=9x7\n  walls mat_slot=w height=4\n  \
          roof kind=gable mat_slot=nosuchslot overhang=1\n"
     );
-    let out = lowered(src);
+    let ir = lower(&parse(src).expect("parse"));
+    let resolution = resolve(&ir, None);
+    let resolved: Vec<DiagnosticCode> = resolution.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(resolved, [DiagnosticCode::UnresolvedSlot]);
+    let out = lower_to_block_array(&ir, &resolution, None);
+    assert!(out.diagnostics.is_empty(), "got {:?}", out.diagnostics);
+    let stated = ids_carrying_properties(&out);
     assert!(
-        deferrals(&out)
-            .iter()
-            .any(|d| d.primary.contains("did not resolve")),
-        "got {:?}",
-        deferrals(&out),
+        !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
+        "the roof wears the fallback, got {stated:?}",
     );
 }
 
 #[test]
-fn a_roof_reading_a_slot_from_a_theme_that_never_bound_says_so_once() {
+fn a_roof_whose_binding_paints_nothing_falls_back_under_the_bindings_finding_alone() {
+    let roofed = |binding: &str| {
+        format!(
+            "theme t:\n  slot w -> @cobblestone\n  slot r -> {binding}\n\n\
+             struct s size=9x7\n  walls mat_slot=w height=4\n  \
+             roof kind=gable mat_slot=r overhang=1\n"
+        )
+    };
+    let pack = FakeResolver {
+        entries: vec![("roof.stair.oak", "oak_stairs")],
+    };
+    let pinned = PinnedRegistry::new(
+        Vec::new(),
+        &[
+            "minecraft:cobblestone",
+            "minecraft:oak_stairs",
+            STAIR_BASE_ID,
+        ],
+    );
+    let cases: [(&str, Option<&dyn TargetRegistry>, DiagnosticCode); 3] = [
+        ("@roof.fancy", None, DiagnosticCode::AbstractTokenDeferred),
+        (
+            "@roof.fancy",
+            Some(&pack),
+            DiagnosticCode::UnknownAbstractToken,
+        ),
+        ("@oak_stair", Some(&pinned), DiagnosticCode::UnknownId),
+    ];
+    for (binding, registry, code) in cases {
+        let src = roofed(binding);
+        let ir = lower(&parse(&src).expect("parse"));
+        let out = lower_to_block_array(&ir, &resolve(&ir, None), registry);
+        let found: Vec<(DiagnosticCode, &str)> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, &src[d.span.clone()]))
+            .collect();
+        assert_eq!(found, [(code, binding)], "{binding} under {code:?}");
+        let stated = ids_carrying_properties(&out);
+        assert!(
+            !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
+            "{binding} under {code:?}: the roof wears the fallback, got {stated:?}",
+        );
+    }
+}
+
+#[test]
+fn a_roof_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
+    let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
+               theme t_bedrock:\n  slot w -> @cobblestone\n  slot r -> @birch_stairs\n\n\
+               struct s size=9x7\n  walls mat_slot=w height=4\n  \
+               roof kind=gable mat_slot=r overhang=1\n";
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "`gable` roof's `mat_slot=` did not resolve to a block id under theme `t_java`; it \
+             falls back to `minecraft:spruce_stairs`",
+            vec![
+                "only a sibling variant of theme `t_java` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `t_java` too, or pin the edition of \
+                 the variant that binds it",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_plate_whose_slot_only_a_sibling_variant_binds_falls_back_and_says_where_to_bind_it() {
+    let src = "theme t_java:\n  slot w -> @cobblestone\n\n\
+               theme t_bedrock:\n  slot w -> @cobblestone\n  slot p -> @birch_pressure_plate\n\n\
+               struct s size=7x7\n  walls mat_slot=w height=4\n  \
+               pressure_plate at=inside.front offset=2 mat_slot=p\n";
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "pressure_plate at=inside.front offset=2 mat_slot=p",
+            "pressure_plate's `mat_slot=` did not resolve to a block id under theme `t_java`; it \
+             falls back to `minecraft:oak_pressure_plate`",
+            vec![
+                "only a sibling variant of theme `t_java` binds this slot, and with no \
+                 `--edition` pin it is not judged; bind it in `t_java` too, or pin the edition of \
+                 the variant that binds it",
+            ],
+        )],
+    );
+    assert!(
+        palette_of(&out)
+            .iter()
+            .any(|e| e.id == "minecraft:oak_pressure_plate"),
+        "the plate wears the fallback",
+    );
+}
+
+#[test]
+fn a_member_its_sibling_only_slot_leaves_unbuilt_says_what_it_does_instead() {
+    let note = "only a sibling variant of theme `t_java` binds this slot, and with no `--edition` \
+                pin it is not judged; bind it in `t_java` too, or pin the edition of the variant \
+                that binds it";
+    for (line, primary) in [
+        (
+            "walls mat_slot=g height=6",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the walls are not \
+             built and take up no rows, so a door or window cut into them, or a beam laid on \
+             them, is deferred",
+        ),
+        (
+            "floor mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the floor is not \
+             laid, and its cells stay air",
+        ),
+        (
+            "fill from=1,1,1 to=2,1,2 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the fill paints \
+             none of its box",
+        ),
+        (
+            "window side=front offset=2 y=1 size=1x1 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; the window is not \
+             cut, and the wall stays",
+        ),
+        (
+            "block_display at=2,1,2 mat_slot=g",
+            "`mat_slot=g` did not resolve to a block id under theme `t_java`; no block display is \
+             placed",
+        ),
+        (
+            "hologram at=2,1,2 text=\"Inn\" mat_slot=h",
+            "`mat_slot=h` did not resolve to a member form under theme `t_java`; no hologram is \
+             built",
+        ),
+    ] {
+        let src = format!(
+            "theme t_java:\n  slot w -> @cobblestone\n\n\
+             theme t_bedrock:\n  slot w -> @cobblestone\n  slot g -> @glass\n  \
+             slot h -> text_display\n\n\
+             struct s size=7x7\n  walls mat_slot=w height=4\n  {line}\n"
+        );
+        let out = lowered(&src);
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+                (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(DiagnosticCode::DeferredMember, line, primary, vec![note])],
+            "{line}",
+        );
+        let without = lowered(&src.replace(&format!("  {line}\n"), ""));
+        assert_eq!(out.structures, without.structures, "{line} builds nothing");
+    }
+}
+
+#[test]
+fn a_member_whose_own_line_is_at_fault_draws_no_finding_for_its_sibling_only_slot() {
+    for line in [
+        "block_display at=20,1,2 mat_slot=g",
+        "hologram at=20,1,2 text=\"Inn\" mat_slot=h",
+    ] {
+        let src = format!(
+            "theme t_java:\n  slot w -> @cobblestone\n\n\
+             theme t_bedrock:\n  slot w -> @cobblestone\n  slot g -> @glass\n  \
+             slot h -> text_display\n\n\
+             struct s size=7x7\n  walls mat_slot=w height=4\n  {line}\n"
+        );
+        let out = lowered(&src);
+        let found: Vec<(DiagnosticCode, &str, &str, Vec<&str>)> = out
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+                (d.code, &src[d.span.clone()], d.primary.as_str(), notes)
+            })
+            .collect();
+        let keyword = line
+            .split(' ')
+            .next()
+            .expect("a line opens with its keyword");
+        let primary =
+            format!("{keyword} `at=20,1,2` lies outside the struct's `size=7x7` footprint");
+        assert_eq!(
+            found,
+            [(
+                DiagnosticCode::InvalidMember,
+                line,
+                primary.as_str(),
+                vec!["the cell's `x` runs from 0 to 6 and its `z` from 0 to 6"],
+            )],
+            "{line}",
+        );
+    }
+}
+
+#[test]
+fn a_roof_reading_a_slot_from_a_theme_that_never_bound_is_reported_by_the_scope_alone() {
     // Two themes and no `place theme=`: the module binds none.
     let src = "theme a:
   slot r -> @dark_oak_stairs
@@ -2083,14 +2394,8 @@ struct s size=9x7
   roof kind=gable mat_slot=r overhang=1
 ";
     let out = lowered(src);
-    assert!(
-        deferrals(&out)
-            .iter()
-            .any(|d| d.primary.contains("did not resolve")),
-        "got {:?}",
-        out.diagnostics,
-    );
-    assert!(refusals(&out).is_empty(), "got {:?}", out.diagnostics);
+    let codes: Vec<DiagnosticCode> = out.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [DiagnosticCode::NoThemeBound]);
     let stated = ids_carrying_properties(&out);
     assert!(
         !stated.is_empty() && stated.iter().all(|id| id == STAIR_BASE_ID),
@@ -2190,26 +2495,31 @@ fn an_eave_stair_takes_any_stair_species_without_comment() {
 fn a_binding_inside_the_family_keeps_its_id_and_loses_its_states() {
     let src = theme_t!(
         "w",
-        "  slot r -> @roof.fancy\n\n\
+        "  slot r -> @birch_stairs[facing=north]\n\n\
          struct s size=9x7\n  walls mat_slot=w height=4\n  \
          roof kind=gable mat_slot=r overhang=1\n"
     );
-    let out = lowered_with_resolver(
-        src,
-        &StatefulResolver {
-            token: "roof.fancy",
-            id: "birch_stairs",
-            properties: vec![("facing", "north")],
-        },
+    let out = lowered(src);
+    let found: Vec<(DiagnosticCode, &str, Vec<&str>)> = out
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|note| note.message.as_str()).collect();
+            (d.code, d.primary.as_str(), notes)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            DiagnosticCode::DeferredMember,
+            "`gable` roof derives its blockstates from the geometry; the `mat_slot=` binding to \
+             `minecraft:birch_stairs[...]` also carried properties and was not applied verbatim",
+            vec![
+                "drop the bracketed states from the slot's binding, so that it binds \
+                 `minecraft:birch_stairs` alone",
+            ],
+        )],
     );
-    assert!(
-        deferrals(&out)
-            .iter()
-            .any(|d| d.primary.contains("also carried properties")),
-        "got {:?}",
-        out.diagnostics,
-    );
-    assert!(refusals(&out).is_empty(), "got {:?}", out.diagnostics);
     let stated = ids_carrying_properties(&out);
     assert!(
         stated.iter().all(|id| id == "minecraft:birch_stairs"),
@@ -2245,7 +2555,7 @@ fn the_family_is_reported_before_the_properties_it_makes_moot() {
     let resolution = resolve(&ir, None);
     let scope = resolution.scopes.get("struct::s").expect("scope");
     let mut diagnostics = Vec::new();
-    let Ok(id) = geometry_material_id(
+    let Ok(id) = material_id(
         member,
         Some(scope),
         None,
@@ -2861,8 +3171,8 @@ fn a_slot_no_write_ever_named_is_kept_rather_than_swept_out() {
     palette.intern(BlockState::bare("minecraft:cobblestone"));
     let canvas = Canvas::new(Dims { x: 1, y: 1, z: 1 }, vec![None]);
 
-    let (voxels, never_painted) = prune_unreferenced(&mut palette, &canvas);
-    assert_eq!(never_painted, [1]);
+    let pruned = prune_unreferenced(&mut palette, &canvas);
+    assert_eq!(pruned.never_painted, [1]);
     assert_eq!(
         palette
             .entries
@@ -2871,7 +3181,7 @@ fn a_slot_no_write_ever_named_is_kept_rather_than_swept_out() {
             .collect::<Vec<_>>(),
         ["minecraft:air", "minecraft:cobblestone"],
     );
-    assert_eq!(voxels, [PaletteIndex::AIR]);
+    assert_eq!(pruned.voxels, [PaletteIndex::AIR]);
 }
 
 #[test]
@@ -2883,8 +3193,8 @@ fn a_slot_a_later_write_covered_is_pruned_and_the_rest_renumber() {
     canvas.for_member(0).paint((0, 0, 0), || covered);
     canvas.for_member(0).paint((0, 0, 0), || winner);
 
-    let (voxels, never_painted) = prune_unreferenced(&mut palette, &canvas);
-    assert_eq!(never_painted, Vec::<usize>::new());
+    let pruned = prune_unreferenced(&mut palette, &canvas);
+    assert_eq!(pruned.never_painted, Vec::<usize>::new());
     assert_eq!(
         palette
             .entries
@@ -2893,7 +3203,11 @@ fn a_slot_a_later_write_covered_is_pruned_and_the_rest_renumber() {
             .collect::<Vec<_>>(),
         ["minecraft:air", "minecraft:cobblestone"],
     );
-    assert_eq!(voxels, [PaletteIndex(1)]);
+    assert_eq!(pruned.voxels, [PaletteIndex(1)]);
+    assert_eq!(
+        pruned.kept,
+        [Some(PaletteIndex::AIR), None, Some(PaletteIndex(1))]
+    );
 }
 
 /// Source sets at most one block entity in a cell, so the canvas is written directly.
@@ -2916,12 +3230,12 @@ fn block_entities_in_one_cell_keep_the_order_they_were_set() {
         canvas
             .block_entities()
             .into_iter()
-            .map(|entity| (entity.pos, entity.data))
+            .map(|(member, entity)| (member, entity.pos, entity.data))
             .collect::<Vec<_>>(),
         [
-            ((0, 0, 0), nbt("{b:1}")),
-            ((1, 0, 0), nbt("{a:1}")),
-            ((1, 0, 0), nbt("{c:1}")),
+            (0, (0, 0, 0), nbt("{b:1}")),
+            (0, (1, 0, 0), nbt("{a:1}")),
+            (0, (1, 0, 0), nbt("{c:1}")),
         ],
     );
 }
@@ -3392,7 +3706,7 @@ fn walkway_routes_around_obstructed_l_path_without_warning() {
     for dz in 1..=3 {
         assert_eq!(
             block_id(ba, 5, 0, dz),
-            BlockState::AIR_ID,
+            BlockState::STRUCTURE_VOID_ID,
             "floor cell at local (5, 0, {dz}) must stay untouched",
         );
     }
@@ -3494,15 +3808,15 @@ fn walkway_blocked_cells_skip_with_w_walkway_blocked_count() {
     for dx in 0..=1 {
         assert_eq!(
             block_id(ba, dx, 0, 0),
-            BlockState::AIR_ID,
-            "blocked cell at local ({dx}, 0, 0) should stay air",
+            BlockState::STRUCTURE_VOID_ID,
+            "blocked cell at local ({dx}, 0, 0) should be left as the world has it",
         );
     }
     for dz in 1..=3 {
         assert_eq!(
             block_id(ba, 5, 0, dz),
-            BlockState::AIR_ID,
-            "blocked cell at local (5, 0, {dz}) should stay air",
+            BlockState::STRUCTURE_VOID_ID,
+            "blocked cell at local (5, 0, {dz}) should be left as the world has it",
         );
     }
     assert_eq!(block_id(ba, 5, 0, 4), "minecraft:gravel");
@@ -3592,8 +3906,8 @@ fn a_router_past_the_area_cap_names_the_placements_that_stretch_its_box() {
     assert_eq!(
         note,
         format!(
-            "the router searches the box spanning both ports and every cell the placements of \
-             site `s` take up on the walk plane, here 4238888 cells, past its cap of \
+            "the router searches the box spanning both ports and every placement of site `s` \
+             that reaches the walk plane, here 4238888 cells, past its cap of \
              {ROUTE_AREA_CAP} cells; the two ports span only 42 of those cells, and what \
              placements `a`, `b`, `c`, `d`, `e1`, and `e3` take up stretches the box past them, \
              so bring those placements closer to the two ports",
@@ -3629,8 +3943,8 @@ fn a_router_past_the_area_cap_on_a_raised_row_names_only_the_placements_on_that_
     assert_eq!(
         note,
         format!(
-            "the router searches the box spanning both ports and every cell the placements of \
-             site `s` take up on the walk plane, here 4048128 cells, past its cap of \
+            "the router searches the box spanning both ports and every placement of site `s` \
+             that reaches the walk plane, here 4048128 cells, past its cap of \
              {ROUTE_AREA_CAP} cells; the two ports span only 42 of those cells, and what \
              placements `a`, `b`, `c`, and `d` take up stretches the box past them, so bring \
              those placements closer to the two ports",
@@ -3710,8 +4024,8 @@ fn a_router_past_the_area_cap_on_distant_ports_blames_the_ports() {
     assert_eq!(
         note,
         format!(
-            "the router searches the box spanning both ports and every cell the placements of \
-             site `s` take up on the walk plane, here 4012008 cells, past its cap of \
+            "the router searches the box spanning both ports and every placement of site `s` \
+             that reaches the walk plane, here 4012008 cells, past its cap of \
              {ROUTE_AREA_CAP} cells; the two ports alone span 4008004 of those cells, so place \
              the two structures closer together",
         ),

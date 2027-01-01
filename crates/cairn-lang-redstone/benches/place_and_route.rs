@@ -13,7 +13,14 @@ use cairn_lang_redstone::{
 use criterion::{Criterion, criterion_group, criterion_main};
 
 /// The examples whose circuits build on both editions.
-const EXAMPLES: [&str; 3] = ["redstone-door", "control-room", "crossbar"];
+const EXAMPLES: [&str; 6] = [
+    "redstone-door",
+    "control-room",
+    "crossbar",
+    "longhouse",
+    "garden",
+    "vault",
+];
 
 /// A target that spells every token as the block of its name, so the floor under a component
 /// stands as written.

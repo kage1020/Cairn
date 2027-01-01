@@ -10,7 +10,8 @@ use super::VersionTables;
 
 /// The finding that refuses `target` for `floors`, or `None` when every floor admits it.
 ///
-/// `pin_target` words how the front end's user pins a version, as `--target 1.21.4`.
+/// `floors` and `other_floors` are the floors builds of `edition` and of the other edition are
+/// held to, and `pin_target` words how the front end's user pins a version, as `--target 1.21.4`.
 ///
 /// # Panics
 ///
@@ -18,6 +19,7 @@ use super::VersionTables;
 #[must_use]
 pub fn weigh_target(
     floors: &[VersionFloor],
+    other_floors: &[VersionFloor],
     edition: Edition,
     target: &str,
     tables: &VersionTables<'_>,
@@ -34,6 +36,7 @@ pub fn weigh_target(
     {
         return Some(requires_unorderable(
             floor,
+            other_floors,
             edition,
             &order,
             tables.order_of,
@@ -42,27 +45,72 @@ pub fn weigh_target(
     let key = order
         .key_of(target)
         .unwrap_or_else(|| panic!("`{target}` is not a row of {edition}'s version table"));
-    let floor = floors
+    let below = floors
         .iter()
         .find(|floor| order.verdict(&floor.version, key) == FloorVerdict::Below)?;
     let targetable = (tables.targetable_of)(edition);
+    let valid = versions_satisfying(&order, floors, &targetable);
+    let (floor, offer) = if valid.is_empty() {
+        // Lowering a floor some target meets would leave the build refused all the same.
+        // INVARIANT(structural): the floors are lower bounds on one order, so the highest is above
+        // `target` and every target, or the newest target would meet them all.
+        let blocking = floors
+            .iter()
+            .find(|floor| {
+                order.verdict(&floor.version, key) == FloorVerdict::Below
+                    && versions_satisfying(&order, std::slice::from_ref(*floor), &targetable)
+                        .is_empty()
+            })
+            .expect("with no valid target, the highest floor is above the target and every target");
+        (
+            blocking,
+            edition_meeting(other_floors, edition.other(), tables),
+        )
+    } else {
+        (below, None)
+    };
     Some(version_cap(
         floor,
         edition,
         target,
-        versions_satisfying(&order, floors, &targetable),
+        valid,
         &targetable,
+        offer,
         pin_target,
     ))
 }
 
-/// `E_VERSION_CAP`: `target` is below `floor`, and `valid` holds the targets every floor admits.
+/// `edition`, when one of its targets meets every floor of `floors`, the floors its build is held
+/// to.
+fn edition_meeting(
+    floors: &[VersionFloor],
+    edition: Edition,
+    tables: &VersionTables<'_>,
+) -> Option<Edition> {
+    let order = (tables.order_of)(edition);
+    let meets = |label: &String| {
+        order.key_of(label).is_some_and(|key| {
+            floors
+                .iter()
+                .all(|floor| order.verdict(&floor.version, key) == FloorVerdict::Satisfied)
+        })
+    };
+    (tables.targetable_of)(edition)
+        .iter()
+        .any(meets)
+        .then_some(edition)
+}
+
+/// `E_VERSION_CAP`: `target` is below `floor`, `valid` holds the targets every floor admits, and
+/// `offer` is the other edition when `valid` is empty and a target of it meets every floor its
+/// build is held to.
 fn version_cap(
     floor: &VersionFloor,
     edition: Edition,
     target: &str,
     valid: Vec<&str>,
     targetable: &[String],
+    offer: Option<Edition>,
     pin_target: &dyn Fn(&str) -> String,
 ) -> Diagnostic {
     let mut notes = spanless(floor.inheritance().into_iter().collect());
@@ -88,12 +136,13 @@ fn version_cap(
     } else {
         // `latest` is a `--target` value too, so it is listed with the versions.
         notes.push(spanless_note(format!(
-            "no supported {edition} target satisfies it: {}, latest",
+            "supported {edition} targets: {}, latest; none meets every floor this build is held to",
             targetable.join(", "),
         )));
-        notes.push(spanless_note(format!(
-            "fix: lower the {keyword} floor, or build against another edition"
-        )));
+        notes.push(spanless_note(match offer {
+            Some(other) => format!("fix: lower the {keyword} floor, or build against {other}"),
+            None => format!("fix: lower the {keyword} floor"),
+        }));
     }
     Diagnostic {
         code: DiagnosticCode::VersionCap,
@@ -113,9 +162,11 @@ fn version_cap(
     }
 }
 
-/// `E_REQUIRES_UNORDERABLE`: `floor` names no release `order` holds.
+/// `E_REQUIRES_UNORDERABLE`: `floor` names no release `order` holds, `other_floors` being the
+/// floors a build of the other edition is held to.
 fn requires_unorderable(
     floor: &VersionFloor,
+    other_floors: &[VersionFloor],
     edition: Edition,
     order: &VersionOrder,
     order_of: &dyn Fn(Edition) -> VersionOrder,
@@ -135,16 +186,19 @@ fn requires_unorderable(
                 .join(", "),
         ),
     });
-    // An edition scope is offered only where the other edition names the label; elsewhere the
-    // floor would go inert.
+    // An edition scope is offered only where a build of the other edition is held to the floor and
+    // that edition names the label; elsewhere the floor would go inert.
     let other = edition.other();
-    if floor.edition.is_none() && order_of(other).place(&floor.version).names_release() {
+    if other_floors.iter().any(|held| held.span == floor.span)
+        && order_of(other).place(&floor.version).names_release()
+    {
         notes.push(format!(
             "`{}` is a {other} release; if that is the numbering this floor is written in, say so",
             floor.version,
         ));
         notes.push(format!(
-            "fix: `@requires {other} version>={}`, or name a {edition} release",
+            "fix: `{} {other} version>={}`, or name a {edition} release",
+            floor.keyword().trim_matches('`'),
             floor.version,
         ));
     } else {

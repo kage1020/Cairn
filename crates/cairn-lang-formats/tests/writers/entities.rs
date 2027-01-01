@@ -3,7 +3,7 @@
 //! (`spec/entities` "Two tiers").
 
 use cairn_lang_core::Edition;
-use cairn_lang_core::block_array::{BlockArray, Entity, EntityData};
+use cairn_lang_core::block_array::{AtCell, BlockArray, BlockState, Dims, Entity, EntityData};
 use cairn_lang_formats::bedrock_structure::{BedrockStructureError, build_mcstructure_tag};
 use cairn_lang_formats::data_version::{resolve_bedrock_target, resolve_java_target};
 use cairn_lang_formats::java_structure::{
@@ -13,7 +13,8 @@ use cairn_lang_nbt::read_java_gzip;
 use cairn_lang_nbt::tag::{Compound, Tag};
 
 use crate::common::{
-    lower_source, position_data, snbt, states_for, structure_compound, written_palette,
+    array_of, item_frame_at, lower_source, lowered_with_an_overlong_string, position_data, snbt,
+    states_for, structure_compound, written_palette,
 };
 
 /// A 7x5 room, its front wall `z=4`: a librarian who sells a book of mending, an armor stand, a
@@ -39,6 +40,11 @@ fn lowered(source: &str, edition: Edition, mc_version: &str) -> BlockArray {
     let mut ir = lower_source(source, edition, Some(mc_version));
     assert_eq!(ir.diagnostics, []);
     ir.structures.swap_remove("struct::s").expect("struct s")
+}
+
+/// [`lowered`] for a `source` with one string longer than NBT holds, which lowering refuses.
+fn overlong(source: &str, edition: Edition, mc_version: &str) -> BlockArray {
+    lowered_with_an_overlong_string(source, "s", edition, mc_version)
 }
 
 /// The `entities` of `array`'s Java structure at `mc_version`, each in SNBT.
@@ -93,7 +99,7 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
                 .to_owned(),
             "{pos:[5.5d,1d,3.5d],blockPos:[5,1,3],nbt:{id:\"minecraft:block_display\",\
              Rotation:[0f,0f],billboard:\"fixed\",transformation:{left_rotation:[0f,0f,0f,1f],\
-             right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f]},\
+             right_rotation:[0f,0f,0f,1f],translation:[-0.25f,0f,-0.25f],scale:[0.5f,0.5f,0.5f]},\
              block_state:{id:\"minecraft:cobblestone\"}}}"
                 .to_owned(),
             "{pos:[3.5d,2.5d,1.03125d],blockPos:[3,2,1],nbt:{id:\"minecraft:item_frame\",\
@@ -105,6 +111,53 @@ fn a_java_structure_lists_each_entity_with_its_point_its_cell_and_its_nbt() {
                  text:\"Inn\\nrooms\"}}}}"
             ),
         ],
+    );
+}
+
+#[test]
+fn a_java_display_stands_what_it_draws_on_the_middle_of_its_cell_floor() {
+    let source = format!(
+        "{ROOM}  block_display at=1,1,3 mat_slot=wall facing=east\n  \
+         block_display at=5,1,3 mat_slot=wall scale=0.5\n  \
+         item_display at=5,2,1 item=diamond_sword scale=0.75\n  \
+         text_display at=3,2,2 text=\"Inn\" scale=2\n"
+    );
+    let array = lowered(&source, Edition::Java, "26.3");
+    let displays: Vec<String> = java_entities(&array, "26.3")
+        .into_iter()
+        .filter(|entity| entity.contains("_display\""))
+        .collect();
+    let fixed = |rotation: &str, translation: &str, scale: &str| {
+        format!(
+            "Rotation:[{rotation},0f],billboard:\"fixed\",transformation:{{left_rotation:\
+             [0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[{translation}],\
+             scale:[{scale},{scale},{scale}]}}"
+        )
+    };
+    assert_eq!(
+        displays,
+        [
+            format!(
+                "{{pos:[1.5d,1d,3.5d],blockPos:[1,1,3],nbt:{{id:\"minecraft:block_display\",{},\
+                 block_state:{{id:\"minecraft:cobblestone\"}}}}}}",
+                fixed("270f", "-0.5f,0f,-0.5f", "1f"),
+            ),
+            format!(
+                "{{pos:[5.5d,1d,3.5d],blockPos:[5,1,3],nbt:{{id:\"minecraft:block_display\",{},\
+                 block_state:{{id:\"minecraft:cobblestone\"}}}}}}",
+                fixed("0f", "-0.25f,0f,-0.25f", "0.5f"),
+            ),
+            format!(
+                "{{pos:[5.5d,2d,1.5d],blockPos:[5,2,1],nbt:{{id:\"minecraft:item_display\",{},\
+                 item:{{id:\"minecraft:diamond_sword\",count:1}}}}}}",
+                fixed("0f", "0f,0.375f,0f", "0.75f"),
+            ),
+            format!(
+                "{{pos:[3.5d,2d,2.5d],blockPos:[3,2,2],nbt:{{id:\"minecraft:text_display\",{},\
+                 text:\"Inn\"}}}}",
+                fixed("0f", "0f,0f,0f", "2f"),
+            ),
+        ]
     );
 }
 
@@ -126,7 +179,7 @@ fn a_java_item_and_text_take_the_shape_each_data_version_reads() {
         format!(
             "{{id:\"minecraft:block_display\",Rotation:[0f,0f],billboard:\"fixed\",\
              transformation:{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],\
-             translation:[0f,0f,0f],scale:[0.5f,0.5f,0.5f]}},block_state:{state}}}"
+             translation:[-0.25f,0f,-0.25f],scale:[0.5f,0.5f,0.5f]}},block_state:{state}}}"
         )
     };
     let frame = |stack: &str| format!("{{id:\"minecraft:item_frame\",Facing:3b,Item:{stack}}}");
@@ -237,13 +290,13 @@ fn an_entity_string_outside_ascii_reads_back_as_it_was_built() {
 fn an_entity_string_longer_than_an_nbt_string_holds_is_refused() {
     let long = "a".repeat(usize::from(u16::MAX) + 1);
     let source = java_room().replace("text=[\"Inn\", \"rooms\"]", &format!("text={long:?}"));
-    let array = lowered(&source, Edition::Java, "26.3");
+    let array = overlong(&source, Edition::Java, "26.3");
     let target = resolve_java_target("26.3").expect("a shipped target");
     match build_structure_tag(&array, &target) {
         Err(err @ JavaStructureError::UnencodableEntity { .. }) => assert_eq!(
             err.to_string(),
             format!(
-                "the `minecraft:text_display` at (3, 2, 2) holds the string `{}…`, which cannot \
+                "the `minecraft:text_display` at 3,2,2 holds the string `{}…`, which cannot \
                  be written as NBT: nbt: the string takes 65536 bytes of Modified UTF-8, past the \
                  65535 an NBT string holds. Fix: shorten that string",
                 "a".repeat(32)
@@ -251,6 +304,16 @@ fn an_entity_string_longer_than_an_nbt_string_holds_is_refused() {
         ),
         other => panic!("expected UnencodableEntity, got {other:?}"),
     }
+}
+
+/// `source` under a gable roof whose `overhang=1` widens its array a cell past each side, so a
+/// cell its array counts differs from the cell an `at=` names.
+fn roofed(source: &str) -> String {
+    format!("{source}  roof kind=gable mat_slot=roof overhang=1\n").replacen(
+        "theme t:\n",
+        "theme t:\n  slot roof -> @roof.dark_wood\n",
+        1,
+    )
 }
 
 /// A 7x5 room holding `line` under `edition`'s guard.
@@ -285,21 +348,25 @@ fn each_writer_measures_an_nbt_string_in_its_own_encoding() {
     assert_eq!(read, build_structure_tag(&java, &target).expect("build"));
 
     let shown = "\u{1f600}".repeat(32);
-    for (line, id, pos) in [
-        (stand(&refused), "minecraft:armor_stand", (2, 1, 2)),
-        (chest(&refused), "raw_block", (3, 1, 3)),
+    for (line, id, at) in [
+        (stand(&refused), "minecraft:armor_stand", "2,1,2"),
+        (chest(&refused), "raw_block", "3,1,3"),
     ] {
-        let java = lowered(&guarded("java", &line), Edition::Java, "26.3");
-        match build_structure_tag(&java, &target) {
-            Err(err @ JavaStructureError::UnencodableEntity { .. }) => assert_eq!(
-                err.to_string(),
-                format!(
-                    "the `{id}` at {pos:?} holds the string `{shown}…`, which cannot be written \
-                     as NBT: nbt: the string takes 65538 bytes of Modified UTF-8, past the 65535 \
-                     an NBT string holds. Fix: shorten that string"
+        let room = guarded("java", &line);
+        for (label, source) in [("flat", room.clone()), ("roofed", roofed(&room))] {
+            let java = overlong(&source, Edition::Java, "26.3");
+            match build_structure_tag(&java, &target) {
+                Err(err @ JavaStructureError::UnencodableEntity { .. }) => assert_eq!(
+                    err.to_string(),
+                    format!(
+                        "the `{id}` at {at} holds the string `{shown}…`, which cannot be \
+                         written as NBT: nbt: the string takes 65538 bytes of Modified UTF-8, \
+                         past the 65535 an NBT string holds. Fix: shorten that string"
+                    ),
+                    "{label}",
                 ),
-            ),
-            other => panic!("expected UnencodableEntity, got {other:?}"),
+                other => panic!("expected UnencodableEntity, got {other:?}"),
+            }
         }
     }
 
@@ -335,19 +402,23 @@ fn a_bedrock_entity_string_longer_than_an_nbt_string_holds_is_refused() {
     // Each `é` takes two bytes of UTF-8.
     let name = "\u{e9}".repeat(32_768);
     let line = format!("armor_stand at=2,1,2 nbt={{CustomName:{name:?}}}");
-    let bedrock = lowered(&guarded("bedrock", &line), Edition::Bedrock, "1.21.60");
+    let room = guarded("bedrock", &line);
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
-    match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
-        Err(err @ BedrockStructureError::UnencodableEntity { .. }) => assert_eq!(
-            err.to_string(),
-            format!(
-                "the `minecraft:armor_stand` at (2, 1, 2) holds the string `{}…`, which cannot \
-                 be written as NBT: nbt: the string takes 65536 bytes of UTF-8, past the 65535 \
-                 an NBT string holds. Fix: shorten that string",
-                "\u{e9}".repeat(32)
+    for (label, source) in [("flat", room.clone()), ("roofed", roofed(&room))] {
+        let bedrock = overlong(&source, Edition::Bedrock, "1.21.60");
+        match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
+            Err(err @ BedrockStructureError::UnencodableEntity { .. }) => assert_eq!(
+                err.to_string(),
+                format!(
+                    "the `minecraft:armor_stand` at 2,1,2 holds the string `{}…`, which \
+                     cannot be written as NBT: nbt: the string takes 65536 bytes of UTF-8, past \
+                     the 65535 an NBT string holds. Fix: shorten that string",
+                    "\u{e9}".repeat(32)
+                ),
+                "{label}",
             ),
-        ),
-        other => panic!("expected UnencodableEntity, got {other:?}"),
+            other => panic!("expected UnencodableEntity, got {other:?}"),
+        }
     }
 }
 
@@ -480,17 +551,56 @@ fn each_writer_numbers_a_painting_s_facing_south_west_north_east() {
 
 #[test]
 fn a_bedrock_frame_in_a_cell_a_block_holds_is_refused() {
-    let mut array = lowered(ROOM, Edition::Bedrock, "1.21.60");
-    for entity in &mut array.entities {
-        if matches!(entity.data, EntityData::ItemFrame { .. }) {
-            entity.block_pos = (3, 2, 0);
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    for (label, source) in [("flat", ROOM.to_owned()), ("roofed", roofed(ROOM))] {
+        let mut array = lowered(&source, Edition::Bedrock, "1.21.60");
+        let (x, _, z) = array.at_origin;
+        for entity in &mut array.entities {
+            if matches!(entity.data, EntityData::ItemFrame { .. }) {
+                entity.block_pos = (x + 3, 2, z);
+            }
+        }
+        match build_mcstructure_tag(&array, &target, &states_for(&target)) {
+            Err(BedrockStructureError::FrameCellTaken { id, at, block }) => assert_eq!(
+                (id.as_str(), at, block.as_str()),
+                (
+                    "minecraft:item_frame",
+                    AtCell { x: 3, y: 2, z: 0 },
+                    "minecraft:cobblestone"
+                ),
+                "{label}",
+            ),
+            other => panic!("expected FrameCellTaken in the {label} room, got {other:?}"),
         }
     }
+}
+
+#[test]
+fn a_bedrock_frame_in_a_structure_void_s_cell_is_refused() {
+    let mut array = lowered(ROOM, Edition::Bedrock, "1.21.60");
+    let (x, y, z) = array
+        .entities
+        .iter()
+        .find(|entity| matches!(entity.data, EntityData::ItemFrame { .. }))
+        .expect("the room hangs a frame")
+        .block_pos;
+    let void = array
+        .palette
+        .intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID));
+    let cell = array
+        .dims
+        .index(x, y, z)
+        .expect("the frame hangs in the grid");
+    array.voxels[cell] = void;
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
     match build_mcstructure_tag(&array, &target, &states_for(&target)) {
-        Err(BedrockStructureError::FrameCellTaken { id, pos, block }) => assert_eq!(
-            (id.as_str(), pos, block.as_str()),
-            ("minecraft:item_frame", (3, 2, 0), "minecraft:cobblestone"),
+        Err(BedrockStructureError::FrameCellTaken { id, at, block }) => assert_eq!(
+            (id.as_str(), at, block.as_str()),
+            (
+                "minecraft:item_frame",
+                AtCell { x: 3, y: 2, z: 1 },
+                BlockState::STRUCTURE_VOID_ID
+            ),
         ),
         other => panic!("expected FrameCellTaken, got {other:?}"),
     }
@@ -511,11 +621,11 @@ fn a_bedrock_frame_in_a_cell_another_frame_hangs_in_is_refused_naming_that_frame
     });
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
     match build_mcstructure_tag(&array, &target, &states_for(&target)) {
-        Err(BedrockStructureError::FrameCellTaken { id, pos, block }) => assert_eq!(
-            (id.as_str(), pos, block.as_str()),
+        Err(BedrockStructureError::FrameCellTaken { id, at, block }) => assert_eq!(
+            (id.as_str(), at, block.as_str()),
             (
                 "minecraft:glow_item_frame",
-                (3, 2, 1),
+                AtCell { x: 3, y: 2, z: 1 },
                 "minecraft:item_frame"
             ),
         ),
@@ -524,16 +634,41 @@ fn a_bedrock_frame_in_a_cell_another_frame_hangs_in_is_refused_naming_that_frame
 }
 
 #[test]
+fn a_bedrock_frame_outside_the_grid_is_refused_naming_the_grid_and_a_fix() {
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    let refusal = |dims: Dims, slots: &[u16]| {
+        let mut array = array_of("wall", dims, &["minecraft:stone"], slots);
+        array.entities.push(item_frame_at((3, 0, 0)));
+        build_mcstructure_tag(&array, &target, &states_for(&target))
+            .expect_err("no cell holds the frame")
+            .to_string()
+    };
+    assert_eq!(
+        refusal(Dims { x: 2, y: 1, z: 3 }, &[1; 6]),
+        "the `minecraft:item_frame` at (3, 0, 0) hangs outside the 2x1x3 grid; the grid's cells \
+         run from (0, 0, 0) to (1, 0, 2). Fix: move it onto one of those cells, or widen the grid \
+         to hold it"
+    );
+    assert_eq!(
+        refusal(Dims { x: 2, y: 0, z: 3 }, &[]),
+        "the `minecraft:item_frame` at (3, 0, 0) hangs outside the 2x0x3 grid; the grid holds no \
+         cell. Fix: widen the grid to hold it"
+    );
+}
+
+#[test]
 fn a_bedrock_trade_enchanted_with_one_the_writer_has_no_number_for_is_refused_at_its_villager() {
     let source = ROOM.replace("enchant=mending", "enchant=sweeping_edge");
     let array = lowered(&source, Edition::Bedrock, "1.21.60");
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
     match build_mcstructure_tag(&array, &target, &states_for(&target)) {
-        Err(BedrockStructureError::UnmappedEnchantment {
-            holder, pos, id, ..
-        }) => assert_eq!(
-            (holder.as_str(), pos, id.as_str()),
-            ("minecraft:villager", (2, 1, 2), "minecraft:sweeping_edge"),
+        Err(BedrockStructureError::UnmappedEnchantment { holder, at, id, .. }) => assert_eq!(
+            (holder.as_str(), at, id.as_str()),
+            (
+                "minecraft:villager",
+                AtCell { x: 2, y: 1, z: 2 },
+                "minecraft:sweeping_edge"
+            ),
         ),
         other => panic!("expected UnmappedEnchantment, got {other:?}"),
     }
@@ -550,10 +685,40 @@ fn a_bedrock_writer_refuses_a_display_it_has_no_entity_for() {
     );
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
     match build_mcstructure_tag(&array, &target, &states_for(&target)) {
-        Err(BedrockStructureError::UnmappedEntity { id, pos }) => {
-            assert_eq!((id.as_str(), pos), ("minecraft:text_display", (3, 2, 2)));
+        Err(BedrockStructureError::UnmappedEntity { id, at }) => {
+            assert_eq!(
+                (id.as_str(), at),
+                ("minecraft:text_display", AtCell { x: 3, y: 2, z: 2 })
+            );
         }
         other => panic!("expected UnmappedEntity, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_bedrock_writer_refuses_a_spawned_entity_whose_id_is_a_display() {
+    let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
+    for display in [
+        "minecraft:text_display",
+        "minecraft:block_display",
+        "minecraft:item_display",
+    ] {
+        let mut array = lowered(
+            &format!("{ROOM}  spawn type=cat at=3,2,2\n"),
+            Edition::Bedrock,
+            "1.21.60",
+        );
+        for entity in &mut array.entities {
+            if entity.id == "minecraft:cat" {
+                display.clone_into(&mut entity.id);
+            }
+        }
+        match build_mcstructure_tag(&array, &target, &states_for(&target)) {
+            Err(BedrockStructureError::UnmappedEntity { id, at }) => {
+                assert_eq!((id.as_str(), at), (display, AtCell { x: 3, y: 2, z: 2 }));
+            }
+            other => panic!("expected UnmappedEntity for {display}, got {other:?}"),
+        }
     }
 }
 
@@ -577,12 +742,18 @@ fn a_painting_no_table_spells_is_namespaced_by_java_and_refused_by_bedrock() {
         "{pos:[2.5d,1.5d,3.96875d],blockPos:[2,1,3],nbt:{id:\"minecraft:painting\",\
          variant:\"minecraft:kebab\",facing:2b}}",
     );
-    let bedrock = unspell(lowered(ROOM, Edition::Bedrock, "1.21.60"));
     let target = resolve_bedrock_target("1.21.60").expect("a shipped target");
-    match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
-        Err(BedrockStructureError::UnspelledPainting { pos, variant }) => {
-            assert_eq!((pos, variant.as_str()), ((2, 1, 3), "kebab"));
+    for (label, source) in [("flat", ROOM.to_owned()), ("roofed", roofed(ROOM))] {
+        let bedrock = unspell(lowered(&source, Edition::Bedrock, "1.21.60"));
+        match build_mcstructure_tag(&bedrock, &target, &states_for(&target)) {
+            Err(BedrockStructureError::UnspelledPainting { at, variant }) => {
+                assert_eq!(
+                    (at, variant.as_str()),
+                    (AtCell { x: 2, y: 1, z: 3 }, "kebab"),
+                    "{label}",
+                );
+            }
+            other => panic!("expected UnspelledPainting in the {label} room, got {other:?}"),
         }
-        other => panic!("expected UnspelledPainting, got {other:?}"),
     }
 }

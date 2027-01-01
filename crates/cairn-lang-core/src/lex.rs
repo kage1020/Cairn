@@ -186,6 +186,7 @@ pub fn scan_line(line: &str) -> LineScan {
         // Any other failure leaves the lexer past the token it refused, to read on from there.
         if let Err(LexError::UnterminatedString { .. } | LexError::InvalidNbt { .. }) =
             lexer.scan_token(b)
+            && lexer.peek().is_none_or(|b| b == b'\n' || b == b'\r')
         {
             return LineScan {
                 comment: None,
@@ -518,6 +519,7 @@ impl<'src> Lexer<'src> {
         if self.peek() == Some(b'x') && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
             self.advance();
             let h_start = self.pos;
+            let h_position = self.position();
             self.skip_digits();
             let w_str = &self.src[start..lexeme_end];
             let h_str = &self.src[h_start..self.pos];
@@ -540,7 +542,7 @@ impl<'src> Lexer<'src> {
                 kind: *err.kind(),
             })?;
             let h = h_str.parse::<u32>().map_err(|err| LexError::InvalidInt {
-                position,
+                position: h_position,
                 context: IntContext::SizeHeight,
                 lexeme: h_str.to_owned(),
                 kind: *err.kind(),
@@ -597,7 +599,7 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    /// Read the compound whose `{` is at `start`, or refuse it with the rest of its line.
+    /// Read the compound whose `{` is at `start`, or refuse it up to its [`snbt::refused_end`].
     fn scan_nbt(&mut self, start: usize, position: Position) -> Result<(), LexError> {
         match snbt::scan(self.src, start) {
             Ok(end) => {
@@ -607,13 +609,14 @@ impl<'src> Lexer<'src> {
                 Ok(())
             }
             Err(refusal) => {
+                // A refusal at the `#` of a comment stands past the spaces the end leaves out.
+                let (pos, col) = (self.pos, self.col);
                 self.advance_to(refusal.at);
-                let at = self.position();
-                while self.peek().is_some_and(|b| b != b'\n' && b != b'\r') {
-                    self.advance_char();
-                }
+                let position = self.position();
+                (self.pos, self.col) = (pos, col);
+                self.advance_to(snbt::refused_end(self.src, start));
                 Err(LexError::InvalidNbt {
-                    position: at,
+                    position,
                     reason: refusal.reason,
                 })
             }
@@ -764,10 +767,13 @@ fn is_ident_start(b: u8) -> bool {
 
 /// Whether `text` lexes as one [`TokenKind::Ident`].
 pub(crate) fn is_ident(text: &str) -> bool {
+    is_word(text) && !matches!(text, "true" | "false")
+}
+
+/// Whether `text` lexes as one [`TokenKind::Ident`] or [`TokenKind::Bool`].
+pub(crate) fn is_word(text: &str) -> bool {
     let mut bytes = text.bytes();
-    bytes.next().is_some_and(is_ident_start)
-        && bytes.all(is_ident_continue)
-        && !matches!(text, "true" | "false")
+    bytes.next().is_some_and(is_ident_start) && bytes.all(is_ident_continue)
 }
 
 fn is_ident_continue(b: u8) -> bool {

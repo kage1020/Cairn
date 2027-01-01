@@ -128,6 +128,9 @@ structs:
                 height:
                   kind: Int
                   value: 4
+                to_roof:
+                  kind: Bool
+                  value: true
               intent_state: {}
             - class: arrow_slit
               address: "level[1].window@front[0]"
@@ -137,6 +140,9 @@ structs:
                 side:
                   kind: Ident
                   value: front
+                offset:
+                  kind: Int
+                  value: 3
                 repeat:
                   kind: Int
                   value: 3

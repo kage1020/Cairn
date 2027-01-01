@@ -1,14 +1,18 @@
 //! Identifier newtypes and the walkway scope key built from them.
 //!
 //! An identifier is non-empty and carries no `.`, `:`, `/`, `\`, `*`, `|`, `?`, `<`, `>`, `"`,
-//! whitespace or control character. A [`PlaceId`] is also the stem of an artifact's file name, so
-//! it is not a device name Windows reserves either (`spec/lint` "Sites and placements").
+//! whitespace, control or format character. A [`PlaceId`] is also the stem of an artifact's file
+//! name, so it is not a device name Windows reserves either (`spec/lint` "Sites and placements").
 
 use std::borrow::Borrow;
 use std::fmt;
 
+use caseless::Caseless as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
+use unicode_normalization::UnicodeNormalization as _;
+
+use crate::yaml_value::{IDENTIFIER, Text};
 
 /// Failure modes for [`PlaceId`] / [`PortId`] / [`SiteName`] construction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -19,7 +23,8 @@ pub enum IdError {
     Empty,
     /// A character no identifier may carry, as the [module docs](crate::ids) list.
     #[error(
-        "identifier `{ident}` contains forbidden character `{}`",
+        "identifier `{}` contains forbidden character `{}`",
+        shown_text(ident),
         shown_char(*ch)
     )]
     ForbiddenChar {
@@ -29,8 +34,14 @@ pub enum IdError {
         ch: char,
     },
     /// A [`PlaceId`] that is a device name Windows reserves.
-    #[error("identifier `{ident}` is a device name Windows reserves")]
+    #[error("identifier `{}` is a device name Windows reserves", shown_text(ident))]
     ReservedDeviceName {
+        /// The full offending string.
+        ident: String,
+    },
+    /// A `def` or theme name a source reads as a boolean.
+    #[error("identifier `{ident}` is a boolean, not a name")]
+    Boolean {
         /// The full offending string.
         ident: String,
     },
@@ -41,16 +52,84 @@ pub(crate) const FORBIDDEN_IDENT_PUNCTUATION: [char; 10] =
     ['.', ':', '/', '\\', '*', '|', '?', '<', '>', '"'];
 
 fn is_forbidden_ident_char(c: char) -> bool {
-    FORBIDDEN_IDENT_PUNCTUATION.contains(&c) || c.is_whitespace() || c.is_control()
+    FORBIDDEN_IDENT_PUNCTUATION.contains(&c)
+        || c.is_whitespace()
+        || c.is_control()
+        || is_format_char(c)
+}
+
+/// Unicode 18.0's format characters, general category `Cf`, as inclusive ranges.
+const FORMAT_CHARS: [(char, char); 21] = [
+    ('\u{ad}', '\u{ad}'),
+    ('\u{600}', '\u{605}'),
+    ('\u{61c}', '\u{61c}'),
+    ('\u{6dd}', '\u{6dd}'),
+    ('\u{70f}', '\u{70f}'),
+    ('\u{890}', '\u{891}'),
+    ('\u{8e2}', '\u{8e2}'),
+    ('\u{180e}', '\u{180e}'),
+    ('\u{200b}', '\u{200f}'),
+    ('\u{202a}', '\u{202e}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206f}'),
+    ('\u{feff}', '\u{feff}'),
+    ('\u{fff9}', '\u{fffb}'),
+    ('\u{110bd}', '\u{110bd}'),
+    ('\u{110cd}', '\u{110cd}'),
+    ('\u{13430}', '\u{1343f}'),
+    ('\u{1bca0}', '\u{1bca3}'),
+    ('\u{1d173}', '\u{1d17a}'),
+    ('\u{e0001}', '\u{e0001}'),
+    ('\u{e0020}', '\u{e007f}'),
+];
+
+/// Whether `c` is a format character, Unicode's general category `Cf`, such as U+200B ZERO WIDTH
+/// SPACE or U+202E RIGHT-TO-LEFT OVERRIDE.
+#[must_use]
+pub(crate) fn is_format_char(c: char) -> bool {
+    FORMAT_CHARS
+        .iter()
+        .any(|&(first, last)| (first..=last).contains(&c))
+}
+
+/// Whether `c` would not read as itself in a message.
+#[must_use]
+pub(crate) fn is_unshown(c: char) -> bool {
+    c.is_control() || is_format_char(c) || (c.is_whitespace() && c != ' ')
 }
 
 /// `c` as a message quotes it, escaped when it would not read as itself.
 #[must_use]
 pub(crate) fn shown_char(c: char) -> String {
-    if c.is_control() || (c.is_whitespace() && c != ' ') {
+    if is_unshown(c) {
         c.escape_debug().to_string()
     } else {
         c.to_string()
+    }
+}
+
+/// `text` as a message quotes it, each character that would not read as itself escaped, so no
+/// line break, control or format character in it changes the line the message prints.
+#[must_use]
+pub fn shown_text(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_unshown(c) {
+            shown.extend(c.escape_debug());
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
+}
+
+/// [`shown_text`] of the start of `text`, with an ellipsis where it leaves the rest out.
+#[must_use]
+pub fn excerpt(text: &str) -> String {
+    const SHOWN: usize = 32;
+    match text.char_indices().nth(SHOWN) {
+        Some((end, _)) => format!("{}…", shown_text(&text[..end])),
+        None => shown_text(text),
     }
 }
 
@@ -281,7 +360,7 @@ macro_rules! ident_newtype {
 
         impl<'de> Deserialize<'de> for $Name {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let s = String::deserialize(deserializer)?;
+                let s = deserializer.deserialize_any(Text::any(IDENTIFIER))?;
                 Self::new(s).map_err(serde::de::Error::custom)
             }
         }
@@ -567,7 +646,7 @@ pub struct WalkwayScopeKeyParts<'a> {
 ///
 /// Denies unknown fields itself: serde does not cascade the attribute from [`crate::lock`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a mapping with `place` and `port`")]
 pub struct WalkwayEndpoint {
     /// `place id=` value.
     pub place: PlaceId,
@@ -579,6 +658,24 @@ impl fmt::Display for WalkwayEndpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}", self.place, self.port)
     }
+}
+
+/// The most bytes an artifact's file name takes before its extension: the 255 a file name holds,
+/// less the longest a build adds after it, `.mcstructure.tmp`.
+pub const MAX_ARTIFACT_STEM_BYTES: usize = 255 - ".mcstructure.tmp".len();
+
+/// `name` keyed by Unicode's canonical caseless match, so `Hut` and `hut`, `σx` and `ςx`, and `é`
+/// and `e` with a combining accent share a key.
+#[must_use]
+pub fn caseless_name_key(name: &str) -> String {
+    // Joins names NTFS keeps apart: joining too many refuses a build, too few loses a file.
+    name.nfd().default_case_fold().nfd().collect()
+}
+
+/// `name` decomposed, so its two Unicode spellings, as `é` or as `e` and an accent, are one.
+#[must_use]
+pub(crate) fn decomposed(name: &str) -> String {
+    name.nfd().collect()
 }
 
 /// The file name, without extension, a `struct::` or `site::` scope key is written to

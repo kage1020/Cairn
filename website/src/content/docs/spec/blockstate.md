@@ -12,8 +12,11 @@ and redstone components, pane, fence, wall and redstone dust connections, and ch
 derived today. A `roof` gets its stairs' `facing`, `half` and `shape` from where they sit. An eave
 `stair` gets only its cardinal `facing`, from the side it sits on, and its `half` and `shape` are
 what its line writes, or `top` and `straight`. Connections and pairs are set once every member is
-painted ([Connections](#connections)), and `waterlogged` where a water `fill` overlaps a block
-([§6.3](#63-waterlogged)). Both substitutions below, a torch's and a sign's, are derived.
+painted ([Connections](#connections)), and `waterlogged`, `true` where a water `fill` overlaps a
+block and `false` on a block the target would otherwise place waterlogged ([§6.3](#63-waterlogged)).
+A property whose default differs between targets is written too
+([§6.4](#64-defaults-that-move-between-targets)). Both substitutions below, a torch's and a sign's,
+are derived.
 
 A `door` sets a door block two rows tall into the opening it cuts ([Syntax
 §5.4](/spec/syntax/#54-selectors)): `half=lower` on the row it opens at and `half=upper` on the row
@@ -103,11 +106,14 @@ an opening only `walls` under a `level` that is not placed could reach, and an o
 refuses or defers are `W_DEFERRED_MEMBER`, and an `axis=` that is no identifier is
 `W_IGNORED_ARGUMENT`. The beam's `mat_slot=` names its block, and a beam without one is built from
 the registry pack's `@beam.default`. The block MUST be a pillar, one whose `axis` takes `x`, `y` and
-`z` at the pinned target. A lowering with no version pinned takes any block as one, as does a pinned
-target whose tables record no states for the block, or whose id or state map another code reports
-(`E_UNKNOWN_ID`, `E_STATE_UNMAPPED`). At a pinned target any other block is
-`E_INCOMPATIBLE_MATERIAL`, and the beam is built from `@beam.default` beside the error. A beam does
-not size the volume.
+`z` at the pinned target. A block a canonical token's binding names is read as the token's own
+block, even where Bedrock writes a pillar under the token's id: `@quartz_block` is no pillar on
+Bedrock 1.21.0, which writes `quartz_pillar` under `quartz_block` ([Versioning and
+Editions](/spec/versioning-editions/#a-state-is-checked-against-its-blocks-states-at-the-target)).
+A lowering with no version pinned takes any block as one, as does a pinned target whose tables
+record no states for the block, or whose id or state map another code reports (`E_UNKNOWN_ID`,
+`E_STATE_UNMAPPED`). At a pinned target any other block is `E_INCOMPATIBLE_MATERIAL`, and the beam
+is built from `@beam.default` beside the error. A beam does not size the volume.
 
 A `column` stands a run of its material upright: `height=` blocks, from the cell its `at=` names,
 `at=x,y,z` ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)), up. It is laid in `massing`
@@ -251,9 +257,10 @@ Once every member of a body is painted, each glass pane, run of bars, fence, wal
 redstone dust in it takes its connection states from the blocks beside it, as the game sets them
 when a block is placed. Each chest in it pairs by the rule below, which is Cairn's own: the game
 pairs chests in the order they are placed, which a build does not have. A face of a block is
-**sturdy** when the block's model covers it whole: a full block's every face, a bottom slab's
-bottom, an upright stair's bottom and back. Leaves, shulker boxes, barriers, melons, pumpkins,
-carved pumpkins and jack o'lanterns are never joined by a face.
+**sturdy** when the shape by which the block supports others covers it whole: a full block's every
+face, a bottom slab's bottom, an upright stair's bottom and back. Leaves support nothing, so no face
+of theirs is sturdy. Shulker boxes, barriers, melons, pumpkins, carved pumpkins and jack o'lanterns
+are sturdy on every face and never joined by one.
 
 - A pane's `north`, `east`, `south` and `west` are `true` toward a sturdy face, a pane or a wall.
 - A fence's are `true` toward a sturdy face, a fence of its own group, or a fence gate facing
@@ -262,14 +269,16 @@ carved pumpkins and jack o'lanterns are never joined by a face.
 - A wall's sides join a sturdy face, a wall, a pane, or a fence gate facing across them. A side
   that joins nothing is `none`. One that joins is `tall` where the block above covers it, and
   `low` otherwise.
-- A block covers a part of the wall under it, the post or a side, when the boxes of its model that
-  rest on its bottom cover that part seen from above, as the game's `WallBlock` tests them: the
-  post is the two-by-two square in the middle of the cell, and a side the strip as wide from the
-  middle to that edge. A full block or a bottom slab covers the post and every side, and a lantern
-  or a flower pot only the post. A connecting block above is read by its connection states
-  instead: a pane or a fence covers the post and each side it joins, a wall each side it joins and
-  the post when its own post is up or a side joins, and a closed fence gate the post and the sides
-  it spans. An open one covers nothing.
+- A block covers a part of the wall under it, the post or a side, when the bottom of its collision
+  shape covers that part, as the game's `WallBlock` tests it: the post is the square two sixteenths
+  of a block across in the middle of the cell, and a side the strip as wide from the middle to that
+  edge. A full block or a bottom slab covers the post and every side, and a lantern, a flower pot or
+  an upright chain only the post. A block nothing collides with, such as a torch, a button or one
+  layer of snow, covers nothing. A connecting block above is read by its connection states instead:
+  a pane or a fence covers the post and each side it joins, a wall each side it joins and the post
+  when its own post is up or a side joins, a closed fence gate the post and the sides it spans, and
+  a chest the post and, for half of a pair, the side its other half stands on. An open fence gate
+  and redstone dust cover nothing.
 - A wall's `up`, its post, rises under a wall whose post is up, where no side joins, and where a
   side joins without the one opposite it, as at an end, a corner or a branch. Otherwise it stays
   down where two opposite sides stand tall, and anywhere else rises only under a block the game's
@@ -287,10 +296,12 @@ carved pumpkins and jack o'lanterns are never joined by a face.
   row up in the cell beside it, standing on a block whose top is sturdy, a side is `up` when that
   block's face toward this dust is sturdy too and `side` when it is not; toward dust a row down in
   the cell beside it, a side is `side`. The game also lets dust climb onto a hopper or a trapdoor,
-  whose tops are not sturdy, and that climb is not derived. A diagonal joins only through a cell
-  that holds nothing: the cell above this dust for the one up, the cell beside it for the one down.
-  A block standing there lets the dust past or cuts it off as the game decides by whether the block
-  conducts, which no table records, so the diagonal is derived as if it were cut. A dust joined on
+  whose tops are not sturdy, and that climb is not derived. A diagonal passes through one cell: the
+  cell above this dust for the one up, the cell beside it for the one down. It joins when that cell
+  holds nothing, as a cell of `air`, `cave_air` or `void_air` does, or a block that conducts no
+  redstone power, such as glass. A block that conducts cuts it, and so does one whose conduction the
+  target's `conductors` table ([Versioning and Editions
+  §10.3](/spec/versioning-editions/#103-backend--data-tables)) does not settle. A dust joined on
   neither side of one axis is then joined on both sides of the other, so a lone dust is a cross and
   one joined once runs straight through. `connect=none` writes all four `none`, a dot, and
   `connect=all` all four `side`, a cross, whatever stands beside it.
@@ -298,8 +309,9 @@ carved pumpkins and jack o'lanterns are never joined by a face.
 A state the block's material or line writes is kept, and only the others are derived:
 `@glass_pane[north=true]` keeps `north=true` and joins its other sides as above. A raw block keeps
 every state, written or not: its neighbours read it as they read any block, and none of its own is
-derived. One its line marks `origin=imported` is joined as a material's block is instead, keeping
-the states its `mat=` writes and deriving the rest ([Materials and Themes
+derived. A connection state it leaves out is left out of a Java file too, so the game builds it at
+the block's default. One its line marks `origin=imported` is joined as a material's block is
+instead, keeping the states its `mat=` writes and deriving the rest ([Materials and Themes
 §7.4](/spec/materials-themes/#74-raw-blocks)). The states are resolved state, never intent
 ([§6.2](#62-intent_state-and-resolved_state)).
 
@@ -309,28 +321,22 @@ Editions §10.3](/spec/versioning-editions/#103-backend--data-tables)). A loweri
 pinned reads each thing the rules ask of a block, its kind, its sturdy faces, what its bottom covers
 and the faces dust joins among them, as every version of the edition that declares it agrees, and as
 nothing where they disagree, so a block they read as two kinds is nothing to the rules; without a
-pack nothing is derived. A Bedrock target reads its block as the canonical blocks its state map
-names that take the block's states, and its writer maps the derived states as it maps every other. A
-block the pack cannot answer for is nothing to the rules: one no canonical block becomes, such as
-Bedrock's `border_block`, or one the canonical blocks it may be disagree on. Bedrock keeps a chest's
-pairing in its block entity rather than its states, and its writer pairs the two halves there
-([Entities §8.1](/spec/entities/#81-two-tiers)). A version whose state map keeps
-none of a block's sides, such as Bedrock's panes, fences and dust before 1.26.60, has the game work
-them out from the blocks beside it: a side the lowering derived loses nothing there, and one a
-material or line writes, `@glass_pane[north=true]` or a dust's `connect=`, is not kept, which the
-build says with `W_INTENT_DEGRADED` too. The block array records, per palette entry, the states the
-lowering derived at every cell that holds it, which is how the writer tells the two apart. No line
-writes the blocks of a circuit laid under the struct ([Redstone
+pack nothing is derived. A Bedrock target reads each block as the canonical states its palette entry
+reads as ([Versioning and Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)):
+`oak_double_slab` is `oak_slab[type=double]`, sturdy on every face, and `oak_slab` with no `type` a
+bottom slab. Its writer maps the derived states as it maps every other. A block the pack cannot
+answer for is nothing to the rules: one no canonical block becomes, such as Bedrock's
+`border_block`, or one whose canonical states disagree. Bedrock keeps a chest's pairing in its block
+entity rather than its states, and its writer pairs the two halves there ([Entities
+§8.1](/spec/entities/#81-two-tiers)). A version whose state map keeps none of a block's sides, such
+as Bedrock's panes, fences and dust before 1.26.60, has the game work them out from the blocks
+beside it: a side the lowering derived loses nothing there, and one a material or line writes,
+`@glass_pane[north=true]` or a dust's `connect=`, is not kept, which the build says with
+`W_INTENT_DEGRADED` too. The block array records, per palette entry, the states the lowering derived
+at every cell that holds it, which is how the writer tells the two apart. No line writes the blocks
+of a circuit laid under the struct ([Redstone
 §14.5](/spec/redstone/#145-place-and-route)), so every state of an entry only the circuit holds is
 derived.
-
-A face, and what a block covers, are read off the block's model as the release's client draws it,
-while the game reads its collision shape. The two disagree for a few blocks. Honey, cactus and
-powder snow are drawn whole and collide inset. A block the game draws in code, such as a chest or
-a head, and a barrier, which has no model, cover nothing here. A block whose shape is one box
-around the parts its model draws, such as a campfire or two candles, covers here only what those
-parts do. One that rests on its bottom without colliding, such as a floor button or one layer of
-snow, covers here what its model does.
 
 ## 6.2 `intent_state` and `resolved_state`
 
@@ -417,6 +423,19 @@ waterloggable. The derived `waterlogged` is resolved state, never intent. A Bedr
 the water of a waterlogged block in the structure's second layer ([Versioning and Editions
 §10.7](/spec/versioning-editions/#107-java--bedrock-portability)).
 
+A block no water fill overlaps stays dry unless its state writes `waterlogged=true`. The game places
+a coral, a coral fan or wall fan, a `conduit` and a `sea_pickle` waterlogged when its palette entry
+leaves the state out, so lowering writes `waterlogged=false` on each block, a `connect` walkway's
+included, whose state does not write `waterlogged` and which the target would otherwise place
+waterlogged. On Java that is a block whose default state at the target, in the registry pack's
+`defaults` ([Versioning and Editions](/spec/versioning-editions/#103-backend--data-tables)), is
+waterlogged, and on Bedrock one that the target's state map
+([Versioning and Editions](/spec/versioning-editions/#folding-the-edition-version-matrix)) writes
+waterlogged with the state left out and dry with `waterlogged=false`. Unpinned, it does so where
+every version that answers for the block agrees. A raw member's block keeps its state as written, so
+one that leaves `waterlogged` out is placed as the game places a palette entry that leaves the state
+out.
+
 `water` is the one fluid and `kind=source` the one kind, which a fill with no `kind=` pours too. A
 `fill` that writes both `mat_slot=` and `fluid=`, another fluid or kind, a `from=` or `to=` that is
 missing or not a triple, or a corner outside the struct is `E_INVALID_MEMBER`; a `kind=` on a fill
@@ -442,5 +461,29 @@ it lays and takes no override, so `waterlogged=` on any of the four is `E_UNKNOW
 ```
 fill fluid=water kind=source from=1,1,1 to=5,3,5    # overlapping fences/stairs/signs auto-waterlogged
 trapdoor id=shutter at=inside.front offset=2 y=2 waterlogged=false  # an air window in a tank
-water id=stream from=.. flow=east level=4
+water id=stream from=1,1,1 flow=east level=4
 ```
+
+## 6.4 Defaults that move between targets
+
+A block whose state leaves a property out is built at the target's default for it, and that default
+may differ between targets. Without `rotation`, a standing sign, a ceiling hanging sign and a banner
+would face south up to Java 1.21.4 and Bedrock 1.21.60, and north at Java 26.3 and Bedrock 1.26.60.
+So that one source builds one block at every target, lowering writes such a property. Where a
+block's state leaves out a property whose default differs between two targets of the edition that
+declare the block, it takes the value the oldest of them gives, when every one of them takes that
+value. The three above are written `rotation=0`, the way a `sign` member's standing sign faces
+([§6.1](#61-derive-by-default-promote-on-override)).
+
+The answer is the same whichever target is pinned, and with none. It holds for a `connect` walkway's
+block too. A value the state writes is kept, and a raw member's block keeps its state as written, so
+one that leaves the property out follows the target's default. `waterlogged` is
+[§6.3](#63-waterlogged)'s to write.
+
+A default is Java's from the registry pack's `defaults`, and Bedrock's from the state map
+([Versioning and Editions](/spec/versioning-editions/#103-backend--data-tables)): that of the block
+the ID names there, or of the blocks written under it where one family maps them all, as it does the
+banners of every colour under `standing_banner`. A target that declares the block and gives it no
+default, because its block takes no property or several families are written under its ID, takes no
+value either, so nothing is written. A block that only one target declares has no default that
+differs and keeps the game's: `poplar_sign`, which only the newest targets declare, faces north.

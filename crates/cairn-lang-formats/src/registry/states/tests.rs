@@ -28,7 +28,10 @@ fn blocks() -> BlocksIndex {
             "bed": { "head_piece_bit": [false, true] },
             "birch_slab": { "minecraft:vertical_half": ["bottom", "top"] },
             "birch_double_slab": { "minecraft:vertical_half": ["bottom", "top"] },
-            "torch": { "torch_facing_direction": ["top", "east"] }
+            "torch": { "torch_facing_direction": ["top", "east"] },
+            "redstone_torch": { "torch_facing_direction": ["top", "north"] },
+            "unlit_redstone_torch": { "torch_facing_direction": ["top", "north"] },
+            "lamp": { "lit_bit": [false, true], "facing_direction": [0, 2] }
         } },
         "diffs": [{
             "mc_version": "1.1",
@@ -195,7 +198,43 @@ fn edge_families() -> Vec<Value> {
             "states": { "torch_facing_direction":
                 { "reads": ["facing"], "map": { "east": "east" } } }
         }),
+        redstone_torch("redstone_torch", true),
+        redstone_torch("unlit_redstone_torch=redstone_torch", false),
+        redstone_wall_torch("redstone_torch=redstone_wall_torch", true),
+        redstone_wall_torch("unlit_redstone_torch=redstone_wall_torch", false),
+        json!({
+            "mc_versions": both(), "ids": ["lamp"],
+            "java": { "lit": ["false"], "powered": ["false"] },
+            "defaults": { "lit": "false", "powered": "false" },
+            "states": { "lit_bit": { "value": false }, "facing_direction": { "value": 0 } }
+        }),
+        json!({
+            "mc_versions": both(), "ids": ["lamp=wall_lamp"],
+            "java": { "facing": ["north"], "lit": ["true"] },
+            "defaults": { "facing": "north", "lit": "true" },
+            "states": { "lit_bit": { "value": true }, "facing_direction": { "value": 2 } }
+        }),
     ]
+}
+
+/// The standing redstone torch's family at `lit`, written as the Bedrock block `ids` names.
+fn redstone_torch(ids: &str, lit: bool) -> Value {
+    json!({
+        "mc_versions": both(), "ids": [ids],
+        "java": { "lit": [lit.to_string()] }, "defaults": { "lit": "true" },
+        "states": { "torch_facing_direction": { "value": "top" } }
+    })
+}
+
+/// The redstone wall torch's family at `lit`, written as the Bedrock block `ids` names.
+fn redstone_wall_torch(ids: &str, lit: bool) -> Value {
+    json!({
+        "mc_versions": both(), "ids": [ids],
+        "java": { "facing": ["north"], "lit": [lit.to_string()] },
+        "defaults": { "facing": "north", "lit": "true" },
+        "states": { "torch_facing_direction":
+            { "reads": ["facing"], "map": { "north": "north" } } }
+    })
 }
 
 fn sensitivity() -> Value {
@@ -590,6 +629,45 @@ fn two_families_of_one_java_block_holding_one_state_overlap() {
 }
 
 #[test]
+fn a_java_block_whose_id_spells_another_needs_one_bedrock_id_of_its_own() {
+    // `log` spells `oak_log` and `birch_log`, so Java's `log` is written as each id of `written`,
+    // one per value of its `lit`.
+    let mapped = |written: &[(&str, Value)]| {
+        let mut catalog = states();
+        let families = catalog["families"].as_array_mut().expect("the families");
+        for ((id, bedrock_states), lit) in written.iter().zip(["true", "false"]) {
+            families.push(json!({
+                "mc_versions": ["1.0"], "ids": [format!("{id}=log")],
+                "java": { "lit": [lit] }, "defaults": { "lit": "true" }, "states": bedrock_states
+            }));
+        }
+        load(catalog, sensitivity())
+    };
+    let facing = json!({ "facing_direction": { "value": 0 } });
+    let index = mapped(&[("frame", facing.clone())]).expect("one id of its own");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    assert_eq!(at.displaced("minecraft:log"), Some("minecraft:frame"));
+    assert_eq!(
+        at.displaced("minecraft:oak_log"),
+        None,
+        "it spells no block"
+    );
+    assert_eq!(
+        at.displaced("minecraft:oak_stairs"),
+        None,
+        "it spells its own"
+    );
+    let displaced = StatesError::Displaced {
+        mc_version: "1.0".to_owned(),
+        java: "minecraft:log".to_owned(),
+    };
+    let shared = mapped(&[("oak_fence", json!({}))]);
+    assert_eq!(shared.unwrap_err(), displaced);
+    let several = mapped(&[("frame", facing.clone()), ("creeper_head", facing)]);
+    assert_eq!(several.unwrap_err(), displaced);
+}
+
+#[test]
 fn a_dropped_property_needs_one_classification_per_block() {
     assert_eq!(
         load(states(), without(sensitivity(), "/dropped_states/shape")).unwrap_err(),
@@ -677,6 +755,29 @@ fn a_state_picks_the_family_and_so_the_bedrock_id() {
             &[("minecraft:vertical_half", s("top"))],
         )),
     );
+}
+
+#[test]
+fn a_default_state_is_that_of_the_one_family_an_id_is_read_through() {
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let at = index.at("1.0").expect("a mapped version");
+    let default = |id: &str| {
+        at.default_state(id, &IndexMap::new()).map(|state| {
+            let pairs: Vec<String> = state.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            pairs.join(",")
+        })
+    };
+    let some = |state: &str| Some(state.to_owned());
+    assert_eq!(
+        default("minecraft:oak_slab"),
+        some("type=bottom,waterlogged=false"),
+    );
+    // Both signs are written under it through one family, and the logs through one each.
+    assert_eq!(default("minecraft:standing_sign"), some("rotation=0"));
+    assert_eq!(default("minecraft:log"), None);
+    // Its family holds no banner facing the default way.
+    assert_eq!(default("minecraft:wall_banner"), None);
+    assert_eq!(default("minecraft:jigsaw"), None);
 }
 
 #[test]
@@ -1078,14 +1179,9 @@ fn a_version_writes_a_java_block_spelled_as_no_bedrock_id_only_where_it_writes_i
     );
 }
 
-#[test]
-fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
-    let apart = |catalog: Value, java: &str| {
-        let index = load(catalog, sensitivity()).expect("the variant loads");
-        let at = index.at("1.0").expect("the fixture maps 1.0");
-        at.writes_apart(java)
-    };
-    assert!(apart(states(), "minecraft:white_bed"));
+/// The fixture with `red_bed` written as a head as well as a foot, so it takes the one form
+/// `white_bed` is written as, and keeps a form of its own.
+fn red_bed_takes_the_white_beds_form() -> Value {
     let mut shared = states();
     let red_bed = shared["families"]
         .as_array_mut()
@@ -1098,6 +1194,18 @@ fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
     red_bed["java"] = json!({ "occupied": ["true"], "part": ["head", "foot"] });
     red_bed["states"] =
         json!({ "head_piece_bit": { "reads": ["part"], "map": { "head": true, "foot": false } } });
+    shared
+}
+
+#[test]
+fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
+    let apart = |catalog: Value, java: &str| {
+        let index = load(catalog, sensitivity()).expect("the variant loads");
+        let at = index.at("1.0").expect("the fixture maps 1.0");
+        at.writes_apart(java)
+    };
+    assert!(apart(states(), "minecraft:white_bed"));
+    let shared = red_bed_takes_the_white_beds_form();
     assert!(!apart(shared.clone(), "minecraft:red_bed"));
     assert!(!apart(shared, "minecraft:white_bed"));
     let refused = with(
@@ -1109,6 +1217,137 @@ fn a_java_block_sharing_one_form_or_refused_one_pair_is_not_written_apart() {
 }
 
 #[test]
+fn a_java_block_is_written_with_others_only_where_another_takes_every_form_of_it() {
+    let with_others = |catalog: Value, java: &str| {
+        let index = load(catalog, sensitivity()).expect("the variant loads");
+        let at = index.at("1.0").expect("the fixture maps 1.0");
+        at.written_with_others(java)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let shared = red_bed_takes_the_white_beds_form();
+    assert_eq!(
+        with_others(shared.clone(), "minecraft:white_bed"),
+        ["minecraft:bed"]
+    );
+    let none: [&str; 0] = [];
+    assert_eq!(
+        with_others(shared, "minecraft:red_bed"),
+        none,
+        "its foot is written apart"
+    );
+    assert_eq!(
+        with_others(states(), "minecraft:oak_sign"),
+        ["minecraft:standing_sign"],
+        "`spruce_sign` writes the same forms"
+    );
+    for (java, why) in [
+        ("minecraft:white_bed", "written apart"),
+        ("minecraft:stone_bricks", "written apart"),
+        (
+            "minecraft:oak_slab",
+            "a Bedrock spelling is written as itself",
+        ),
+        ("minecraft:creeper_head", "refused here"),
+        ("minecraft:no_such_block", "no such Java block"),
+    ] {
+        assert_eq!(with_others(states(), java), none, "{java}: {why}");
+    }
+}
+
+/// The Java blocks `catalog` writes at 1.0 as the Bedrock `id` carrying `key` at `value`.
+fn written_with(catalog: Value, id: &str, key: &str, value: &StateValue) -> Vec<String> {
+    let index = load(catalog, sensitivity()).expect("the variant loads");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    at.written_with(id, key, value)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_state_each_java_block_holds_at_one_value_names_the_blocks_written_with_that_value() {
+    let bricks = |kind: &str| {
+        written_with(
+            states(),
+            "minecraft:stonebrick",
+            "stone_brick_type",
+            &s(kind),
+        )
+    };
+    assert_eq!(bricks("mossy"), ["minecraft:mossy_stone_bricks"]);
+    assert_eq!(bricks("default"), ["minecraft:stone_bricks"]);
+    assert_eq!(
+        written_with(states(), "minecraft:log", "old_log_type", &s("birch")),
+        ["minecraft:birch_log"],
+        "`pillar_axis` varies within each log, `old_log_type` does not",
+    );
+    let bed = |head: bool| {
+        written_with(
+            states(),
+            "minecraft:bed",
+            "head_piece_bit",
+            &StateValue::Bool(head),
+        )
+    };
+    assert_eq!(bed(true), ["minecraft:white_bed"]);
+    assert_eq!(bed(false), ["minecraft:red_bed"]);
+}
+
+#[test]
+fn a_state_some_java_block_holds_at_several_values_names_no_block() {
+    let none: [&str; 0] = [];
+    assert_eq!(
+        written_with(states(), "minecraft:log", "pillar_axis", &s("x")),
+        none
+    );
+    assert_eq!(
+        written_with(states(), "minecraft:kelp", "kelp_age", &StateValue::Int(1)),
+        none
+    );
+    assert_eq!(
+        written_with(
+            red_bed_takes_the_white_beds_form(),
+            "minecraft:bed",
+            "head_piece_bit",
+            &StateValue::Bool(true)
+        ),
+        none,
+        "`red_bed` is written as a head and as a foot",
+    );
+}
+
+#[test]
+fn a_state_names_no_java_block_written_as_another_id_too_or_refused_a_pair() {
+    let none: [&str; 0] = [];
+    assert_eq!(
+        written_with(
+            states(),
+            "minecraft:oak_double_slab",
+            "minecraft:vertical_half",
+            &s("bottom")
+        ),
+        none,
+        "`oak_slab` is written as `oak_slab` too",
+    );
+    let refused = with(
+        states(),
+        "/refused",
+        json!({ "1.0": ["jigsaw", "skull=creeper_head", "frame=white_bed"] }),
+    );
+    assert_eq!(
+        written_with(
+            refused,
+            "minecraft:bed",
+            "head_piece_bit",
+            &StateValue::Bool(true)
+        ),
+        none
+    );
+}
+
+#[test]
 fn a_token_takes_its_own_java_blocks_states_where_other_blocks_share_its_bedrock_id() {
     let index = load(states(), sensitivity()).expect("the fixture loads");
     let at = index.at("1.0").expect("the fixture maps 1.0");
@@ -1117,4 +1356,373 @@ fn a_token_takes_its_own_java_blocks_states_where_other_blocks_share_its_bedrock
     assert_eq!(at.canonical_domain("minecraft:torch"), facing);
     assert_eq!(at.token_domain("minecraft:wall_torch"), facing);
     assert_eq!(at.canonical_domain("minecraft:wall_torch"), facing);
+}
+
+#[test]
+fn states_the_map_writes_under_another_bedrock_id_are_unmapped_naming_that_id() {
+    let unlit_wall = [("facing", "north"), ("lit", "false")];
+    for version in ["1.0", "1.1"] {
+        assert_eq!(
+            resolve(version, "minecraft:redstone_torch", &unlit_wall),
+            Err(unmapped(
+                "its state map there writes `minecraft:redstone_wall_torch` with these states as \
+                 `minecraft:unlit_redstone_torch`"
+            )),
+            "no version is named, since each refuses the line alike",
+        );
+    }
+    assert_eq!(
+        resolve("1.0", "minecraft:unlit_redstone_torch", &unlit_wall),
+        Ok(form(
+            "minecraft:unlit_redstone_torch",
+            &[("torch_facing_direction", s("north"))],
+        )),
+    );
+    assert_eq!(
+        resolve("1.0", "minecraft:redstone_torch", &[("lit", "false")]),
+        Ok(form(
+            "minecraft:unlit_redstone_torch",
+            &[("torch_facing_direction", s("top"))],
+        )),
+    );
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let state = BlockState {
+        id: "minecraft:redstone_torch".to_owned(),
+        properties: unlit_wall
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect(),
+    };
+    assert_eq!(
+        index.at("1.0").and_then(|at| at.spelling(&state)),
+        Some("minecraft:unlit_redstone_torch"),
+    );
+    assert_eq!(
+        index.versions_writing(&state).collect::<Vec<_>>(),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn another_versions_map_is_named_only_where_it_has_a_form_for_the_whole_state() {
+    assert_eq!(
+        resolve(
+            "1.0",
+            "minecraft:cherry_wood",
+            &[("axis", "x"), ("waterlogged", "maybe")]
+        ),
+        Err(StateRefusal::UnknownProperty {
+            key: "waterlogged".to_owned(),
+            valid: names(&["axis"]),
+        }),
+        "1.1 holds `waterlogged` but not `waterlogged=maybe`",
+    );
+}
+
+#[test]
+fn a_value_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
+    assert_eq!(
+        resolve("1.0", "minecraft:lamp", &[("lit", "true")]),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `lit=true`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has it"
+        )),
+    );
+}
+
+#[test]
+fn a_property_only_another_block_written_under_the_id_holds_is_unmapped_naming_that_block() {
+    for pairs in [
+        [("powered", "false"), ("facing", "north")],
+        [("facing", "north"), ("powered", "false")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(unmapped(
+                "its state map there reads these states as the Java block `minecraft:lamp`, which \
+                 has no `facing`: only `minecraft:wall_lamp`, written as `minecraft:lamp` too, has \
+                 it"
+            )),
+            "{pairs:?}",
+        );
+    }
+    assert_eq!(
+        resolve(
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "south")]
+        ),
+        Err(StateRefusal::UnknownProperty {
+            key: "facing".to_owned(),
+            valid: names(&["lit", "powered"]),
+        }),
+        "no Java block written as `minecraft:lamp` holds `facing=south`",
+    );
+}
+
+#[test]
+fn a_value_outside_the_blocks_states_is_refused_as_one_wherever_it_stands() {
+    for pairs in [
+        [("lit", "true"), ("powered", "true")],
+        [("powered", "true"), ("lit", "true")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "powered".to_owned(),
+                value: "true".to_owned(),
+                valid: names(&["false"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+    for pairs in [
+        [("lit", "false"), ("facing", "south")],
+        [("facing", "south"), ("lit", "false")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:redstone_torch", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "facing".to_owned(),
+                value: "south".to_owned(),
+                valid: names(&["north"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+}
+
+#[test]
+fn a_pair_no_block_written_under_the_id_holds_is_refused_before_one_another_block_holds() {
+    for pairs in [
+        [("facing", "north"), ("bogus", "1")],
+        [("bogus", "1"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownProperty {
+                key: "bogus".to_owned(),
+                valid: names(&["lit", "powered"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+    for pairs in [
+        [("facing", "north"), ("powered", "true")],
+        [("powered", "true"), ("facing", "north")],
+    ] {
+        assert_eq!(
+            resolve("1.0", "minecraft:lamp", &pairs),
+            Err(StateRefusal::UnknownValue {
+                key: "powered".to_owned(),
+                value: "true".to_owned(),
+                valid: names(&["false"]),
+            }),
+            "{pairs:?}",
+        );
+    }
+}
+
+#[test]
+fn every_other_block_holding_the_property_is_named_whatever_value_it_holds_it_at() {
+    let mut catalog = states();
+    catalog["families"]
+        .as_array_mut()
+        .expect("the fixture lists families")
+        .push(json!({
+            "mc_versions": both(), "ids": ["lamp=ceiling_lamp"],
+            "java": { "facing": ["south"], "lit": ["true"] },
+            "defaults": { "facing": "south", "lit": "true" },
+            "states": { "lit_bit": { "value": true }, "facing_direction": { "value": 0 } }
+        }));
+    let index = load(catalog, sensitivity()).expect("the catalog loads");
+    assert_eq!(
+        resolve_in(
+            &index,
+            "1.0",
+            "minecraft:lamp",
+            &[("powered", "false"), ("facing", "north")]
+        ),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `facing`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
+    assert_eq!(
+        resolve_in(&index, "1.0", "minecraft:lamp", &[("lit", "true")]),
+        Err(unmapped(
+            "its state map there reads these states as the Java block `minecraft:lamp`, which has \
+             no `lit=true`: only `minecraft:wall_lamp` and `minecraft:ceiling_lamp`, written as \
+             `minecraft:lamp` too, have it"
+        )),
+    );
+}
+
+#[test]
+fn a_version_writing_the_state_is_not_named_where_this_one_holds_the_pair_under_another_id() {
+    let mut catalog = states();
+    let families = catalog["families"]
+        .as_array_mut()
+        .expect("the fixture lists families");
+    for family in families.iter_mut().filter(|family| {
+        family["ids"][0]
+            .as_str()
+            .is_some_and(|ids| ids.ends_with("=redstone_wall_torch"))
+    }) {
+        family["mc_versions"] = json!(["1.0"]);
+    }
+    families.push(json!({
+        "mc_versions": ["1.1"], "ids": ["redstone_torch=redstone_wall_torch"],
+        "java": { "facing": ["north"], "lit": ["false"] },
+        "defaults": { "facing": "north", "lit": "false" },
+        "states": { "torch_facing_direction":
+            { "reads": ["facing"], "map": { "north": "north" } } }
+    }));
+    let index = load(catalog, sensitivity()).expect("the catalog loads");
+    let unlit_wall = [("facing", "north"), ("lit", "false")];
+    assert_eq!(
+        resolve_in(&index, "1.1", "minecraft:redstone_torch", &unlit_wall),
+        Ok(form(
+            "minecraft:redstone_torch",
+            &[("torch_facing_direction", s("north"))],
+        )),
+    );
+    assert_eq!(
+        resolve_in(&index, "1.0", "minecraft:redstone_torch", &unlit_wall),
+        Err(unmapped(
+            "its state map there writes `minecraft:redstone_wall_torch` with these states as \
+             `minecraft:unlit_redstone_torch`"
+        )),
+        "1.0 holds `lit=false` on both blocks, so 1.1 is not named",
+    );
+}
+
+/// `pairs` as a state.
+fn state_of(pairs: &[(&str, &str)]) -> IndexMap<String, String> {
+    pairs
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+/// The canonical states the fixture reads `id` with the states `pairs` as at 1.0.
+fn canonical(id: &str, pairs: &[(&str, &str)]) -> Vec<(String, IndexMap<String, String>)> {
+    let index = load(states(), sensitivity()).expect("the fixture loads");
+    let at = index.at("1.0").expect("the fixture maps 1.0");
+    at.canonical_states(id, &state_of(pairs))
+        .into_iter()
+        .map(|(java, state)| (java.to_owned(), state))
+        .collect()
+}
+
+#[test]
+fn an_id_read_as_its_own_java_block_is_read_in_the_states_given() {
+    for pairs in [&[][..], &[("type", "top")]] {
+        assert_eq!(
+            canonical("minecraft:oak_slab", pairs),
+            [("minecraft:oak_slab".to_owned(), state_of(pairs))],
+        );
+    }
+}
+
+#[test]
+fn a_bedrock_spelling_reads_a_state_it_leaves_out_at_the_java_default_or_the_one_value_held() {
+    assert_eq!(
+        canonical("minecraft:oak_double_slab", &[]),
+        [(
+            "minecraft:oak_slab".to_owned(),
+            state_of(&[("type", "double"), ("waterlogged", "false")])
+        )],
+    );
+    assert_eq!(
+        canonical("minecraft:birch_double_slab", &[]),
+        [(
+            "minecraft:birch_slab".to_owned(),
+            state_of(&[("type", "double"), ("waterlogged", "true")])
+        )],
+    );
+}
+
+#[test]
+fn a_bedrock_spelling_reads_a_state_its_family_leaves_open_at_each_value_held() {
+    let banner = |facing| {
+        (
+            "minecraft:white_wall_banner".to_owned(),
+            state_of(&[("facing", facing)]),
+        )
+    };
+    assert_eq!(
+        canonical("minecraft:wall_banner", &[]),
+        [banner("south"), banner("west")]
+    );
+    assert_eq!(
+        canonical("minecraft:wall_banner", &[("facing", "west")]),
+        [banner("west")]
+    );
+}
+
+#[test]
+fn a_bedrock_spelling_of_several_java_blocks_is_read_as_each() {
+    let sign = |java: &str| (format!("minecraft:{java}"), state_of(&[("rotation", "0")]));
+    assert_eq!(
+        canonical("minecraft:standing_sign", &[]),
+        [sign("oak_sign"), sign("spruce_sign")]
+    );
+}
+
+/// The fixture with the unlit redstone wall torch mapped at 1.1 alone.
+fn wall_torch_unlit_from_1_1() -> StateMapIndex {
+    let unlit_wall = "/families/23";
+    let catalog = states();
+    assert_eq!(
+        catalog.pointer(&format!("{unlit_wall}/ids")),
+        Some(&json!(["unlit_redstone_torch=redstone_wall_torch"])),
+    );
+    load(
+        with(
+            catalog,
+            &format!("{unlit_wall}/mc_versions"),
+            json!(["1.1"]),
+        ),
+        sensitivity(),
+    )
+    .expect("the fixture loads")
+}
+
+#[test]
+fn a_bedrock_id_is_written_as_only_the_java_blocks_some_version_has_take_the_states() {
+    let block = |id: &str, pairs: &[(&str, &str)]| BlockState {
+        id: id.to_owned(),
+        properties: state_of(pairs),
+    };
+    let index = wall_torch_unlit_from_1_1();
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("facing", "north")])
+        ),
+        [block(
+            "minecraft:redstone_wall_torch",
+            &[("facing", "north"), ("lit", "false")],
+        )],
+    );
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("torch_facing_direction", "north")]),
+        ),
+        [block("minecraft:redstone_wall_torch", &[("lit", "false")])],
+    );
+    assert_eq!(
+        index.written_as(
+            "minecraft:unlit_redstone_torch",
+            &state_of(&[("torch_facing_direction", "east")]),
+        ),
+        [
+            block("minecraft:redstone_torch", &[("lit", "false")]),
+            block("minecraft:redstone_wall_torch", &[("lit", "false")]),
+        ],
+        "no form of the id takes the value",
+    );
 }

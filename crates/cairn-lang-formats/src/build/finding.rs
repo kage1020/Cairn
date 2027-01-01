@@ -3,11 +3,16 @@
 use cairn_lang_core::Diagnostic;
 use cairn_lang_core::Severity;
 use cairn_lang_core::check::{DiagnosticNote, LineStarts, RenderedDiagnostic};
+use cairn_lang_core::error::Span;
 
 /// A core or redstone diagnostic, as a front end reports it.
 pub trait Finding {
+    /// The primary span.
+    fn span(&self) -> &Span;
     /// The byte offset the primary span starts at.
-    fn span_start(&self) -> usize;
+    fn span_start(&self) -> usize {
+        self.span().start
+    }
     /// The finding's severity.
     fn severity(&self) -> Severity;
     /// The finding's `E_*` / `W_*` code.
@@ -21,8 +26,8 @@ pub trait Finding {
 }
 
 impl Finding for Diagnostic {
-    fn span_start(&self) -> usize {
-        self.span.start
+    fn span(&self) -> &Span {
+        &self.span
     }
     fn severity(&self) -> Severity {
         Diagnostic::severity(self)
@@ -42,8 +47,8 @@ impl Finding for Diagnostic {
 }
 
 impl Finding for cairn_lang_redstone::Diagnostic {
-    fn span_start(&self) -> usize {
-        self.span.start
+    fn span(&self) -> &Span {
+        &self.span
     }
     fn severity(&self) -> Severity {
         cairn_lang_redstone::Diagnostic::severity(self)
@@ -89,8 +94,8 @@ impl Found {
 }
 
 impl Finding for Found {
-    fn span_start(&self) -> usize {
-        self.finding().span_start()
+    fn span(&self) -> &Span {
+        self.finding().span()
     }
     fn severity(&self) -> Severity {
         self.finding().severity()

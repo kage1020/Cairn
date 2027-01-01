@@ -102,9 +102,35 @@ struct keep size=11x9
 }
 
 #[test]
-fn tabs_are_rejected() {
-    let err = lex("\tstruct\n").unwrap_err();
-    assert!(matches!(err, LexError::TabIndent { .. }));
+fn a_tab_in_a_lines_leading_spaces_is_indentation_even_on_a_blank_or_comment_line() {
+    for (source, at) in [
+        ("\tstruct\n", (1, 1)),
+        ("struct s size=3x3\n\t# c\n", (2, 1)),
+        ("struct s size=3x3\n  \t\n", (2, 3)),
+    ] {
+        let err = lex(source).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                LexError::TabIndent { position }
+                    if (position.line.get(), position.col.get()) == at,
+            ),
+            "{source:?}: {err:?}",
+        );
+    }
+}
+
+#[test]
+fn other_whitespace_at_the_start_of_a_line_is_a_stray_character() {
+    let err = lex("struct s size=3x3\n\u{c}# c\n").unwrap_err();
+    assert!(
+        matches!(
+            err,
+            LexError::UnexpectedChar { ch: '\u{c}', position }
+                if (position.line.get(), position.col.get()) == (2, 1),
+        ),
+        "{err:?}",
+    );
 }
 
 #[test]
@@ -193,6 +219,57 @@ fn non_ascii_outside_string_is_reported_as_character() {
 fn unterminated_string_is_reported() {
     let err = lex("@intended_targets [\"open\n").unwrap_err();
     assert!(matches!(err, LexError::UnterminatedString { .. }));
+}
+
+#[test]
+fn an_identifier_is_ascii_letters_digits_and_underscores_and_never_a_boolean() {
+    assert_eq!(
+        kinds("_ _2 front_door Z9 true false\n"),
+        vec![
+            TokenKind::Ident("_".into()),
+            TokenKind::Ident("_2".into()),
+            TokenKind::Ident("front_door".into()),
+            TokenKind::Ident("Z9".into()),
+            TokenKind::Bool(true),
+            TokenKind::Bool(false),
+            TokenKind::Newline,
+        ],
+    );
+}
+
+#[test]
+fn a_string_keeps_a_backslash_a_hash_and_any_other_character_as_written() {
+    assert_eq!(
+        kinds("text=\"C:\\ #1\tcafé\"\n"),
+        vec![
+            TokenKind::Ident("text".into()),
+            TokenKind::Eq,
+            TokenKind::Str("C:\\ #1\tcafé".into()),
+            TokenKind::Newline,
+        ],
+    );
+}
+
+/// The `\"` closes the string, so the last `"` opens one the line ends inside.
+#[test]
+fn a_backslash_escapes_no_quote() {
+    assert_eq!(
+        lex("text=\"a\\\"b\"\n").unwrap_err(),
+        LexError::UnterminatedString {
+            position: pos(1, 11)
+        },
+    );
+}
+
+#[test]
+fn a_single_quote_opens_no_string() {
+    assert_eq!(
+        lex("text='ab'\n").unwrap_err(),
+        LexError::UnexpectedChar {
+            position: pos(1, 6),
+            ch: '\'',
+        },
+    );
 }
 
 #[test]
@@ -457,6 +534,14 @@ mod refusals {
         );
     }
 
+    #[test]
+    fn an_extent_up_to_u32_lexes() {
+        assert_eq!(
+            kinds("4294967295x4294967295\n")[0],
+            TokenKind::Size(u32::MAX, u32::MAX),
+        );
+    }
+
     /// `WxH` is a size wherever it appears, so the lexer refuses an extent it cannot hold.
     #[test]
     fn an_extent_past_u32_is_still_the_lexers_to_refuse() {
@@ -571,6 +656,21 @@ mod refusals {
     }
 
     #[test]
+    fn a_format_character_is_named_by_codepoint_alone() {
+        for (source, codepoint) in [
+            ("struct ab\u{202e}dc size=3x3\n", "202E"),
+            ("struct ab\u{200b}dc size=3x3\n", "200B"),
+            ("struct ab\u{2066}dc size=3x3\n", "2066"),
+            ("struct ab\u{ad}dc size=3x3\n", "00AD"),
+        ] {
+            assert_eq!(
+                message(source),
+                format!("unexpected character U+{codepoint}"),
+            );
+        }
+    }
+
+    #[test]
     fn a_visible_unexpected_character_keeps_its_glyph() {
         for (source, glyph, codepoint) in [
             ("struct s size=3x3\n  floor ?=1\n", '?', "003F"),
@@ -637,7 +737,11 @@ fn a_line_scan_finds_the_comment_and_an_open_literal_as_the_lexer_reads_them() {
         ("floor nbt={a:'\"'}", scan(None, false)),
         ("floor nbt={a:\"x\\\"y\"}", scan(None, false)),
         ("floor nbt={a:'it", scan(None, true)),
-        ("floor nbt={a:1,} # note", scan(None, true)),
+        ("floor nbt={a:1,} # note", scan(Some(17), false)),
+        ("floor nbt={a:01} \"b\\\" # note", scan(Some(22), false)),
+        ("floor nbt={a:01} y", scan(None, false)),
+        ("floor nbt={a:1, ", scan(None, true)),
+        ("floor nbt={a:'it # note", scan(None, true)),
         ("logic sig.a = {sig.b} # note", scan(Some(22), false)),
         ("floor height=1. # note", scan(Some(16), false)),
     ] {

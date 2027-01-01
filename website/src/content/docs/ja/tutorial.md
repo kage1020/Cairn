@@ -23,9 +23,9 @@ theme medieval:
 
 struct cottage size=9x7
   floor  mat_slot=floor
-  walls  class=outer mat_slot=wall height=4
+  walls  class=outer mat_slot=wall height=4 to_roof=true
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -50,9 +50,11 @@ cairn install examples/cottage.nbt --world ~/.minecraft/saves/MyWorld
 
 **位置は意味で指定します。** `side=front`、`offset=2`、`y=2`、`at=center` は、どれも壁を基準にした位置です。絶対座標を書く場面はどこにもありません。
 
+**壁は屋根まで届きます。** `height=4` は、どの面の壁にも共通の段数です。切妻屋根はそこから上がっていくので、そのままでは 2 つの妻壁が斜面の下で開いたままになります。`to_roof=true` と書くと、壁はそれぞれ真上の屋根まで続きます。
+
 **書く順番は問いません。** `window` の行を `walls` より前に移しても、壁の開口としてきちんと切り抜かれます。コンパイラは評価の前にコマンドを固定のフェーズに振り分けるので、読みやすい順に書いて構いません。
 
-**ブロックステートは導出されます。** 屋根の階段の `facing`、`half`、`shape` は、どれも書いていません。コンパイラが、それぞれの階段が屋根のどこにあるかから求めます。ドアも同じように置かれます。小屋の内側を向き、蝶番の側は左右の壁から決まります。ガラス板のつながりも同じように導出します。どのガラス板も隣の壁とガラス板につながり、ドアに接する側は開いたままです。ドアのその側の面は完全ではないからです。
+**ブロックステートは導出されます。** 屋根の階段の `facing`、`half`、`shape` は、どれも書いていません。コンパイラが、それぞれの階段が屋根のどこにあるかから求めます。ドアも同じように置かれます。小屋の内側を向き、蝶番の側は左右の壁から決まります。ガラス板のつながりも同じように導出します。どのガラス板も左右の壁につながります。
 
 ## 2. 抽象マテリアルと階
 
@@ -74,8 +76,8 @@ struct keep size=11x9
     ...
 
   level id=floor2 y=5
-    walls  id=upper class=outer mat_slot=wall height=4
-    window class=arrow_slit side=front repeat=3 step=2 y=2 size=1x2
+    walls  id=upper class=outer mat_slot=wall height=4 to_roof=true
+    window class=arrow_slit side=front offset=3 repeat=3 step=2 y=2 size=1x2
     stair  id=eave kind=stairs mat_slot=roof side=front half=top facing=out shape=outer_left
 ```
 
@@ -115,13 +117,13 @@ struct gatehouse size=7x5
 
 **センサーが信号を出し、アクチュエーターが受け取ります。** `-> sig.step` はセンサーの出力、`opened_by=sig.open` はアクチュエーターの入力です。その間の依存関係を書くのが `logic` です。
 
-**tick の計算は書きません。** 論理式は時間をいっさい持ちません。数値が tick を表すのは、アサーションの `<= 3` と `within 3` だけです。遅延は、回路を配置して配線するまで分からないからです。
+**tick の計算は書きません。** 論理式は時間をいっさい持ちません。数値が tick を表すのは、アサーションの `<= 3` と `within 3` だけです。遅延は、回路を配置して配線するまで分からないからです。tick はレッドストーン tick で、ゲーム tick 2 つ分、つまり 0.1 秒なので、`within 3` は 0.3 秒です。
 
 **`circuit region=floor void=3` は床下に 3 層を確保します。** `cairn compile` はそこにダスト、トーチ、リピーターを実寸で組み上げ、門番小屋はその上へ 3 層持ち上がります。回路が収まらなければ、修正案付きの `E_ROUTE_CONGESTION` が出ます。黙って領域からはみ出すことはありません。壁の高い位置のレバーのように、床下の回路が届かないセンサーやアクチュエーターは `E_ROUTE_UNREACHABLE_COMPONENT` になります。
 
 **アサーションは 3 種類です。** 組み合わせ論理を検証する `truth(…)`、遅延の上限を検証する `latency(in -> out) <= N`、時間の範囲を区切った時相論理を検証する `always(in -> eventually out within N)` です。完全な LTL は意図的に持たず、tick 単位のシミュレータで安く判定できるものだけに絞っています。回路を組み上げるどのコマンドも、ビルドするエディションについて敷いた回路で 3 つすべてを検査し、守れないものを `E_SIM_ASSERTION_FAILED` で拒否します。レイテンシの上限は回路の最も遅い経路に沿って数え、`truth` と `always` は、落ち着いた状態から感圧板の踏み方のすべての組み合わせで回路を動かして検査します。ここの OR はリピーター 2 つで 1 tick で、信号をドアまで持ち上げる 2 本のトーチがさらに 2 tick かかるので、踏んでから 3 tick でドアが開きます。
 
-**エディションの違いは、言語ではなくセルライブラリが吸収します。** 同じ論理が、Java では `ComparatorAND` セルに、Bedrock では `TorchAND` セルになります。疑似接続 (quasi-connectivity) やブロック更新の順序に依存する回路は、気付かないうちに壊れる仕掛けを残すのではなく、コンパイルエラー `E_NO_PORTABLE_IMPL` になります。たとえば、回路が開けるドアを見張るオブザーバーや、Java でレバーが真上のセルを通して動力を与える、回路が駆動するピストンです。
+**エディションの違いは、言語ではなくセルライブラリが吸収します。** この OR はどちらのエディションでも `RepeaterOR` ですが、`and` は、[`crossbar.crn`](https://github.com/kage1020/Cairn/blob/main/examples/crossbar.crn) のように、Java では `ComparatorAND` セルに、Bedrock では `TorchAND` セルになります。疑似接続 (quasi-connectivity) やブロック更新の順序に依存する回路は、気付かないうちに壊れる仕掛けを残すのではなく、コンパイルエラー `E_NO_PORTABLE_IMPL` になります。たとえば、回路が開けるドアを見張るオブザーバーや、Java でレバーが真上のセルを通して動力を与える、回路が駆動するピストンです。
 
 続きは[レッドストーン](/ja/spec/redstone/)で。
 
@@ -132,9 +134,9 @@ struct gatehouse size=7x5
 ```
 def cottage size=9x7:
   floor  id=floor mat_slot=floor
-  walls  id=walls class=outer mat_slot=wall height=4
+  walls  id=walls class=outer mat_slot=wall height=4 to_roof=true
   door   id=entry class=entry side=front at=center
-  window id=front side=front y=2 offset=2 size=2x2 mat_slot=glass
+  window id=front side=front y=2 offset=2 size=1x2 sym=true mat_slot=glass
   roof   id=roof  kind=gable mat_slot=roof overhang=1
 
 site hamlet:
@@ -162,6 +164,6 @@ site hamlet:
 |---|---|
 | 全体を書き直さずに一部だけ変える | [編集モデル §9.2](/ja/spec/components-editing-sites#92-編集モデル)。例: `edit window[class=vent] set y=2` |
 | ファイルがどの Minecraft バージョンで動くかを知る | [バージョンとエディション §10.5](/ja/spec/versioning-editions#105-どのバージョン向けかの答えは-3-つある)。`cairn info` が報告する内容 |
-| 既存の schematic を Cairn に取り込む (予定) | [エコシステム連携](/ja/spec/ecosystem-interop/)。写し取り、引き上げ、voxel-diff |
+| 既存の schematic を Cairn に取り込む | [エコシステム連携 §12.2](/ja/spec/ecosystem-interop/#122-逆方向の変換-コンパイラは写し取りllm-がリフトする)。`cairn import` が生のメンバーとして書き出し、LLM がそれを壁や窓やテーマへリフトしたものを `cairn diff-blocks` が確かめる |
 | 他の種類の屋根を試す | [サンプル](/ja/examples/)の `roof-shed` / `roof-hip` / `roof-flat` |
 | 用語を調べる | [用語集](/ja/spec/glossary/) |

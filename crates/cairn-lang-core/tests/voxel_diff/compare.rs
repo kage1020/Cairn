@@ -188,6 +188,7 @@ fn air_of_any_spelling_holds_no_block() {
     );
     let lift = format!("{THEME}struct s size=3x3\n  raw_block mat=minecraft:stone at=1,0,1\n");
     assert_eq!(report(&units(&structure), &lift).counts, agreeing(1, 1));
+    assert_eq!(report(&units(&lift), &structure).counts, agreeing(1, 1));
 }
 
 #[test]
@@ -352,7 +353,7 @@ fn a_site_written_as_a_region_per_array_compares_with_the_site_cell_for_cell() {
             );
             for (i, slot) in array.voxels.iter().enumerate() {
                 let (x, y, z) = array.dims.position(i).expect("a cell of the array");
-                if slot.0 != 0 {
+                if !array.palette.entries[usize::from(slot.0)].is_structure_void() && slot.0 != 0 {
                     cells.insert((
                         i64::from(corner.0) + i64::from(x),
                         i64::from(corner.1) + i64::from(y),

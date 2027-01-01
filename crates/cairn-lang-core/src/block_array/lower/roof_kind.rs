@@ -174,7 +174,8 @@ pub(super) fn tallest_rise(roof_w: u32, roof_h: u32) -> u32 {
         .unwrap_or(0)
 }
 
-fn slope_to_of(member: &Member) -> Option<WallSide> {
+/// The side a shed's `slope_to=` names, or `None` when it names none.
+pub(super) fn slope_to_of(member: &Member) -> Option<WallSide> {
     member
         .ident_value("slope_to")
         .and_then(WallSide::from_ident)

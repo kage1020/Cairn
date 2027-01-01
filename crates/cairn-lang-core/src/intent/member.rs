@@ -152,6 +152,58 @@ impl BodyKind {
 }
 
 impl MemberRole {
+    /// Whether a member of this role is an opening, the only member a port names.
+    #[must_use]
+    pub(crate) const fn is_opening(&self) -> bool {
+        match self {
+            Self::Door | Self::Window => true,
+            // No `_` arm, so a new `MemberRole` has to be classified here.
+            Self::Floor
+            | Self::Walls
+            | Self::Fill
+            | Self::Roof
+            | Self::Stair
+            | Self::Beam
+            | Self::Column
+            | Self::Arch
+            | Self::Level
+            | Self::PressurePlate
+            | Self::Lever
+            | Self::Button
+            | Self::Daylight
+            | Self::Observer
+            | Self::Lamp
+            | Self::Piston
+            | Self::Dispenser
+            | Self::Chest
+            | Self::Trapdoor
+            | Self::NoteBlock
+            | Self::Sign
+            | Self::Bed
+            | Self::Painting
+            | Self::ItemFrame
+            | Self::ArmorStand
+            | Self::Villager
+            | Self::Trade
+            | Self::TextDisplay
+            | Self::BlockDisplay
+            | Self::ItemDisplay
+            | Self::Hologram
+            | Self::Spawn
+            | Self::Repeater
+            | Self::Comparator
+            | Self::RedstoneTorch
+            | Self::RedstoneDust
+            | Self::Circuit
+            | Self::RawBlock
+            | Self::RawFill
+            | Self::RawRepeat
+            | Self::Place
+            | Self::Connect
+            | Self::Other(_) => false,
+        }
+    }
+
     /// Whether a body of this kind has anything that reads this role; `false` for
     /// [`MemberRole::Other`], which `check::keyword_allowlist` reports instead.
     #[must_use]

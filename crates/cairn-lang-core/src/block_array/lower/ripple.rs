@@ -7,23 +7,28 @@ use indexmap::IndexMap;
 
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
-use crate::intent::{EditIr, IntentModule, Member};
+use crate::furniture::{self, Placed};
+use crate::intent::{DefIr, EditIr, IntentModule, Member, MemberRole};
 
 use super::super::material::is_stand_in;
-use super::super::{BlockArrayIr, BlockState, ResolvedMember};
+use super::super::{AtCell, BlockState, ResolvedMember};
+use super::Lowered;
+use super::canvas::PlacedLines;
 
 /// A cell, `(x, y, z)`, in the edited build's coordinates.
 type Cell = (i64, i64, i64);
 
 /// One finding per structure for each member no edit selected whose cells resolve differently in
 /// `edited` than in `written`, `as_written` built without its edits, naming the first such cell
-/// in block-array order.
+/// in block-array order as an `at=` writes it.
 pub(super) fn edit_ripples(
     edits: &[EditIr],
     as_written: &IntentModule,
-    edited: &BlockArrayIr,
-    written: &BlockArrayIr,
+    edited: &Lowered,
+    written: &Lowered,
 ) -> Vec<Diagnostic> {
+    let (edited_lines, written_lines) = (&edited.placed_lines, &written.placed_lines);
+    let (edited, written) = (&edited.ir, &written.ir);
     let bodies = body_lines(as_written);
     let selected = selected_lines(edits, as_written);
     let mut out = Vec::new();
@@ -42,24 +47,41 @@ pub(super) fn edit_ripples(
         );
         let after_cells = cells_by_member(after, (0, 0));
         let before_cells = cells_by_member(before, shift);
-        // A cell an edited member holds in either build is the edit's own doing.
+        // A cell an edited member holds in either build is the edit's own doing, and so is one an
+        // edited line of a placed def painted last.
+        let placed_cells = |lines: Option<&PlacedLines>, (dx, dz): (i64, i64)| {
+            lines
+                .into_iter()
+                .flatten()
+                .filter(|(_, line)| selected.contains(*line))
+                .map(move |(&(x, y, z), _)| (i64::from(x) + dx, i64::from(y), i64::from(z) + dz))
+                .collect::<Vec<Cell>>()
+        };
         let edited_cells: HashSet<Cell> = after_cells
             .iter()
             .chain(&before_cells)
             .filter(|(line, _)| selected.contains(&line.start))
             .flat_map(|(_, held)| held.keys().copied())
+            .chain(placed_cells(edited_lines.get(key), (0, 0)))
+            .chain(placed_cells(written_lines.get(key), shift))
             .collect();
         let body = after.iter().chain(before).find_map(|record| {
             bodies
                 .iter()
-                .find(|lines| lines.contains(&record.span.start))
+                .find(|body| body.own.contains(&record.span.start))
         });
-        let touching: Vec<&EditIr> = edits
+        let touching: Vec<Touching<'_>> = edits
             .iter()
-            .filter(|edit| {
-                body.is_some_and(|lines| {
-                    edit.selected.iter().any(|span| lines.contains(&span.start))
-                })
+            .filter_map(|edit| {
+                let body = body?;
+                let sets = |lines: &HashSet<usize>| {
+                    edit.set_on.iter().any(|span| lines.contains(&span.start))
+                };
+                if sets(&body.own) {
+                    Some(Touching::Body(edit))
+                } else {
+                    sets(&body.reached).then_some(Touching::PlacedDef(edit))
+                }
             })
             .collect();
         let empty = BTreeMap::new();
@@ -80,27 +102,59 @@ pub(super) fn edit_ripples(
                 .filter(|(_, was, is)| differs(*was, *is))
                 .collect();
             if let Some(first) = changed.first() {
-                out.push(ripple(record, key, changed.len(), *first, &touching));
+                let first = Changed {
+                    at: AtCell::from_origin(first.0, after_array.at_origin),
+                    was: first.1,
+                    is: first.2,
+                };
+                out.push(ripple(record, key, changed.len(), &first, &touching));
             }
         }
     }
     out
 }
 
-/// The line starts of the members of each `struct` and `def` body of `module`, at any depth, one
-/// set per body.
-fn body_lines(module: &IntentModule) -> Vec<HashSet<usize>> {
+/// The lines of one `struct` or `def` body, by their starts.
+struct BodyLines {
+    /// The body's own members, at any depth.
+    own: HashSet<usize>,
+    /// [`Self::own`] and the members of each def of the file placed in the body.
+    reached: HashSet<usize>,
+}
+
+/// The lines of each `struct` and `def` body of `module`.
+fn body_lines(module: &IntentModule) -> Vec<BodyLines> {
     module
         .structs
         .iter()
         .map(|s| &s.members)
         .chain(module.defs.iter().map(|d| &d.members))
         .map(|members| {
-            let mut lines = HashSet::new();
-            mark(members, &|_| true, false, &mut lines);
-            lines
+            let mut own = HashSet::new();
+            mark(members, &|_| true, false, &mut own);
+            let mut reached = own.clone();
+            for def in placed_defs(members, &module.defs) {
+                mark(&def.members, &|_| true, false, &mut reached);
+            }
+            BodyLines { own, reached }
         })
         .collect()
+}
+
+/// Each def of `defs` a `place` among `members`, at any depth, names.
+fn placed_defs<'a>(members: &'a [Member], defs: &'a [DefIr]) -> Vec<&'a DefIr> {
+    let mut out = Vec::new();
+    for member in members {
+        if member.role == MemberRole::Place
+            && let Some(Placed::File(def)) = member
+                .used_def()
+                .and_then(|name| furniture::placed(name, defs))
+        {
+            out.push(def);
+        }
+        out.extend(placed_defs(&member.children.members, defs));
+    }
+    out
 }
 
 /// The line starts of the members an edit selected and of every member under one, which moves
@@ -172,30 +226,51 @@ fn state_text(state: Option<&BlockState>) -> String {
     }
 }
 
+/// An edit that sets a key of a member a structure's body builds.
+enum Touching<'a> {
+    /// A member of the body itself.
+    Body(&'a EditIr),
+    /// A member of a def placed in the body.
+    PlacedDef(&'a EditIr),
+}
+
+/// The first cell a ripple changed, as an `at=` names it, and what it holds in either build.
+struct Changed<'a> {
+    at: AtCell,
+    was: Option<&'a BlockState>,
+    is: Option<&'a BlockState>,
+}
+
 fn ripple(
     record: &ResolvedMember,
     key: &str,
     count: usize,
-    (cell, was, is): (Cell, Option<&BlockState>, Option<&BlockState>),
-    touching: &[&EditIr],
+    first: &Changed<'_>,
+    touching: &[Touching<'_>],
 ) -> Diagnostic {
     let name = record
         .address
         .as_ref()
         .map_or_else(|| record.role.clone(), ToString::to_string);
     let cells = if count == 1 { "cell" } else { "cells" };
-    let (x, y, z) = cell;
     let mut notes = vec![DiagnosticNote {
         span: None,
         message: format!(
-            "first at ({x}, {y}, {z}) of `{key}`, which holds {} as written and {} with the edits",
-            state_text(was),
-            state_text(is),
+            "first at {} of `{key}`, which holds {} as written and {} with the edits",
+            first.at,
+            state_text(first.was),
+            state_text(first.is),
         ),
     }];
-    notes.extend(touching.iter().map(|edit| DiagnosticNote {
-        span: Some(edit.span.clone()),
-        message: "this edit changes a member of the same body".to_owned(),
+    notes.extend(touching.iter().map(|touching| match touching {
+        Touching::Body(edit) => DiagnosticNote {
+            span: Some(edit.span.clone()),
+            message: "this edit sets a key of a member of the same body".to_owned(),
+        },
+        Touching::PlacedDef(edit) => DiagnosticNote {
+            span: Some(edit.span.clone()),
+            message: "this edit sets a key of a member of a def placed in the same body".to_owned(),
+        },
     }));
     notes.push(DiagnosticNote {
         span: None,

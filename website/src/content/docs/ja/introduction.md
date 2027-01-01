@@ -38,4 +38,4 @@ Minecraft の NBT/SNBT は、AI が読み書きするには効率がよくあり
 
 ## ステータス
 
-Cairn は設計段階で、現在の仕様はドラフト `2026.06` です。言語仕様はオープンに設計を進めていて、リファレンスコンパイラは 1 つのソースから Java 版と Bedrock 版の構造ファイルをすでに出力できます。いま特に役立つコントリビュートは、設計への批判、具体的な提案、実際の作例です。詳しくは [`CONTRIBUTING.md`](https://github.com/kage1020/Cairn/blob/main/CONTRIBUTING.md) を参照してください。
+Cairn の仕様は `2027.1` でドラフトを抜け、仕様が [Stable](/ja/spec/compatibility/) とするものは、警告するリリースを経てからでないと変わりません。言語仕様はオープンに設計を進めていて、リファレンスコンパイラは 1 つのソースから Java 版と Bedrock 版の構造ファイルを出力できます。いま特に役立つコントリビュートは、設計への批判、具体的な提案、実際の作例です。詳しくは [`CONTRIBUTING.md`](https://github.com/kage1020/Cairn/blob/main/CONTRIBUTING.md) を参照してください。

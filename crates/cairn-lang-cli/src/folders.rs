@@ -6,6 +6,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cairn_lang_formats::write_path::nearest_entry;
+
+use crate::report::path_span;
+
 /// Why a folder could not be made.
 #[derive(Debug)]
 pub(crate) enum FolderFailure {
@@ -15,22 +19,40 @@ pub(crate) enum FolderFailure {
     Unmade(PathBuf, io::Error),
 }
 
-impl fmt::Display for FolderFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl FolderFailure {
+    /// The kind of error the system gave, `NotADirectory` for an entry in the way.
+    pub(crate) fn error_kind(&self) -> io::ErrorKind {
         match self {
-            Self::NotADirectory(entry) => write!(f, "`{}` is not a directory", entry.display()),
-            Self::Unmade(folder, err) => write!(f, "creating `{}`: {err}", folder.display()),
+            Self::NotADirectory(_) => io::ErrorKind::NotADirectory,
+            Self::Unmade(_, err) => err.kind(),
         }
     }
 }
 
-/// The nearest of `path` and the entries above it that exists, a symbolic link included, or
-/// `None` when only the current directory does.
-pub(crate) fn nearest_entry(path: &Path) -> Option<&Path> {
-    // A relative path's last ancestor is empty, which names the current directory.
-    path.ancestors()
-        .take_while(|ancestor| !ancestor.as_os_str().is_empty())
-        .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
+impl fmt::Display for FolderFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotADirectory(entry) => write!(f, "{} is not a directory", path_span(entry)),
+            Self::Unmade(folder, err) => write!(f, "creating {}: {err}", path_span(folder)),
+        }
+    }
+}
+
+/// The nearest entry at or above `folder` that exists, when it is no directory, so that `folder`
+/// cannot be made; a symbolic link to nothing is one.
+pub(crate) fn entry_in_the_way(folder: &Path) -> Option<&Path> {
+    nearest_entry(folder).filter(|entry| !entry.is_dir())
+}
+
+/// `folder` and the folders above it that are missing, the outermost first.
+pub(crate) fn missing_folders(folder: &Path) -> Vec<&Path> {
+    let nearest = nearest_entry(folder);
+    let mut missing: Vec<&Path> = folder
+        .ancestors()
+        .take_while(|ancestor| Some(*ancestor) != nearest && !ancestor.as_os_str().is_empty())
+        .collect();
+    missing.reverse();
+    missing
 }
 
 /// Makes `folder` and the folders above it that are missing, adding each made to `made`, the
@@ -40,17 +62,10 @@ pub(crate) fn nearest_entry(path: &Path) -> Option<&Path> {
 ///
 /// The entry in the way that is not a directory, or the folder that could not be made, with why.
 pub(crate) fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> Result<(), FolderFailure> {
-    let nearest = nearest_entry(folder);
-    if let Some(entry) = nearest
-        && !entry.is_dir()
-    {
+    if let Some(entry) = entry_in_the_way(folder) {
         return Err(FolderFailure::NotADirectory(entry.to_path_buf()));
     }
-    let missing: Vec<&Path> = folder
-        .ancestors()
-        .take_while(|ancestor| Some(*ancestor) != nearest && !ancestor.as_os_str().is_empty())
-        .collect();
-    for folder in missing.into_iter().rev() {
+    for folder in missing_folders(folder) {
         match fs::create_dir(folder) {
             Ok(()) => made.push(folder.to_path_buf()),
             // Made by another run since it was looked at, or a spelling such as `x/..` of one
@@ -73,9 +88,9 @@ pub(crate) fn remove_folders(made: &[PathBuf]) {
                     err.kind(),
                     io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
                 ) => {}
-            Err(err) => eprintln!(
-                "warning: `{}`, made for this run, was left behind: {err}",
-                folder.display(),
+            Err(err) => errln!(
+                "warning: {}, made for this run, was left behind: {err}",
+                path_span(folder),
             ),
         }
     }

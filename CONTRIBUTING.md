@@ -31,16 +31,12 @@ Before opening a PR, run what CI runs. CI runs these commands on Linux, macOS, a
 
 ```sh
 export RUSTFLAGS="-D warnings"
-cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace --locked
-cargo test --workspace --locked
-cargo test --workspace --locked -- --ignored
-cargo test -p cairn-lang-core --bench lowering
-cargo test -p cairn-lang-redstone --bench place_and_route
+cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
+cargo test --workspace --locked --no-fail-fast --doc
 ```
 
-`-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the walk over every entry of the built-in Bedrock pack. `--workspace` does not select bench targets, so the last two run each bench once, as an untimed test. [Changing the release profile](#changing-the-release-profile) explains what they check.
+`--all-targets` adds the bench targets, which `--workspace` alone does not select, and runs each bench once, as an untimed test; [Changing the release profile](#changing-the-release-profile) explains what they check. It also leaves out the doctests, which the last command runs. `-- --include-ignored` adds the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the walk over every entry of the built-in Bedrock pack.
 
 CI also builds the API docs twice on Linux, with rustdoc's warnings fatal, because clippy does not see a doc link to a private item or to a path that no longer resolves. The first run covers the public surface, and it is the only one that flags a public doc linking to a private item. The second also covers the docs only a contributor reads:
 
@@ -49,7 +45,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-featur
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --all-features --document-private-items
 ```
 
-CI's `Lint` job checks files against each other rather than testing behaviour: README inventories against the code, spec citations against the spec, the diagnostic catalog against `DiagnosticCode`, and every copy of the version against the workspace manifest. A finding names the file and line. Each rule's module in `xtask/src/rules/` explains why the rule exists:
+CI's `Lint` job runs `cargo fmt --all -- --check`, once, since formatting does not depend on the platform. It also checks files against each other rather than testing behaviour: README inventories against the code, spec citations against the spec, the diagnostic catalog against `DiagnosticCode`, and every copy of the version against the workspace manifest. A finding names the file and line. Each rule's module in `xtask/src/rules/` explains why the rule exists:
 
 ```sh
 cargo xtask lint            # every rule
@@ -71,7 +67,7 @@ cargo eval compare baseline.json proposal.json
 |---|---|
 | `crates/cairn-lang-core` | Lexer, parser, Intent IR, check passes, resolution, block-array lowering |
 | `crates/cairn-lang-nbt` | NBT codec — Java big-endian, Bedrock little-endian |
-| `crates/cairn-lang-formats` | Structure writers (`.nbt`, `.mcstructure`), registry packs, portability, and the build and `cairn info` report the front ends share |
+| `crates/cairn-lang-formats` | `.nbt` / `.litematic` / `.schem` / `.mcstructure` writers and readers, the importer, registry packs, portability, the build every front end runs, the `cairn info` report and the `cairn diff-blocks` run built on it, and the Java world a structure is installed into |
 | `crates/cairn-lang-redstone` | Logic IR, netlist, placement, routing, delay, legalization under the struct, simulated assertions |
 | `crates/cairn-lang-cli` | The `cairn` binary |
 | `crates/cairn-lang-lsp` | The `cairn-lsp` language server |
@@ -81,6 +77,7 @@ cargo eval compare baseline.json proposal.json
 | `website` | Astro + Starlight docs site: spec, tutorial and guides in English and 日本語, the developer guide in English, and the playground. Also the `cairn-lang-docs` crate, which embeds the site's Markdown pages for `cairn docs` |
 | `examples` | `.crn` sources (lockfiles are generated output and stay untracked) |
 | `eval` | The evaluation harness, run as `cargo eval`: the prompt set, the model backends and the metrics of the spec's Evaluation Framework |
+| `xtask` | The rules `cargo xtask lint` runs, which hold files such as README tables, spec citations and manifests to the code |
 
 The [Developer Guide](https://cairn.kage1020.com/development/) covers the dependency rules between crates in more detail.
 
@@ -243,9 +240,15 @@ Name the two benches: without `--bench`, `cargo bench` also runs each library's 
 
 Weigh a size change on the gzipped binaries, since the release archives are `.tar.gz` and `.zip`. Put the numbers in the commit message, not the profile comment, where they would go stale on the next dependency bump.
 
-CI times neither bench. A timing gate on shared runners would be noise, and a profile change is a decision made once, not a surface to watch for regressions. What CI does run is each bench once as an untimed test: `cargo test -p cairn-lang-core --bench lowering` and `cargo test -p cairn-lang-redstone --bench place_and_route`.
+CI times neither bench. A timing gate on shared runners would be noise, and a profile change is a decision made once, not a surface to watch for regressions. What CI does run is each bench once as an untimed test, which `--all-targets` has `cargo test` do. To run one that way alone: `cargo test -p cairn-lang-core --bench lowering` or `cargo test -p cairn-lang-redstone --bench place_and_route`.
 
 Before it times anything, each bench checks that its generated source does the work it was built for. `lowering` checks that every placement and walkway comes out of block-array lowering; `place_and_route` checks that every scope comes through every pass with one placed cell per gate. A generator that stopped reaching the passes therefore fails in CI instead of quietly timing less work.
+
+## Re-running Publish for a release
+
+The release workflow dispatches `publish.yml`, `tree-sitter.yml` and `npm-publish.yml` for each new tag, then waits for them and fails, naming the run, when one does not succeed. A failed Publish run leaves the release without some of its archives, the SBOM or the extension. To finish that release, fix the cause and run `publish.yml` from `canary` with the release's tag: `gh workflow run publish.yml -f tag=v<version>`. Re-running the failed jobs of the old run is not enough when the fix is to the workflow, because a re-run uses the workflow file its run started with.
+
+A run keeps every archive, the SBOM and the `.vsix` the release already carries, and builds only what is missing, so a file someone has downloaded keeps its bytes and its checksum. To replace a build, delete its assets from the release first: an archive with its `.sha256` and `.sigstore`, both `cairn-sbom.cdx.json*` files, or the three `cairn-lang-<version>.vsix*` files. A run that finds only some of one build's assets stops and names the ones to delete.
 
 ## Publishing the VS Code extension
 

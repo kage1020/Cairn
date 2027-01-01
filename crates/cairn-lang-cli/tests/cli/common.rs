@@ -15,7 +15,7 @@ pub fn cargo_bin() -> PathBuf {
 }
 
 /// The number of `.crn` files `examples/` ships; bump it with the next example.
-pub const SHIPPED_EXAMPLES: usize = 17;
+pub const SHIPPED_EXAMPLES: usize = 28;
 
 /// One `struct hut` of walls, which builds cleanly on either edition and writes `hut.nbt` on Java.
 pub const HUT: &str = concat!(
@@ -74,6 +74,21 @@ pub const STONEBRICK_UNDER_THREE_FLOORS: &str = concat!(
     "\n",
     "site hamlet:\n",
     "  place id=a use=cottage theme=t at=origin\n",
+);
+
+/// A `place` naming `shop_bedrock`, a theme for Bedrock alone that line 3 declares and no Java pin
+/// binds.
+pub const BEDROCK_ONLY_THEME: &str = concat!(
+    "@cairn 2026.06\n",
+    "\n",
+    "theme shop_bedrock:\n",
+    "  slot floor -> @dark_oak_planks\n",
+    "\n",
+    "def hut size=4x4:\n",
+    "  floor mat_slot=floor\n",
+    "\n",
+    "site s:\n",
+    "  place id=home use=hut theme=shop_bedrock at=origin\n",
 );
 
 /// The repository's `examples/` directory.

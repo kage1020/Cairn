@@ -1,8 +1,10 @@
 //! A top-level `edit` line parses to its target and the keys it sets, and a malformed one is
 //! refused where it goes wrong (`spec/components-editing-sites` "Editing model").
 
-use cairn_lang_core::ast::{EditTarget, ThemeRule, ValueKind};
+use cairn_lang_core::ast::{EditTarget, Item, Statement, ThemeRule, ValueKind};
 use cairn_lang_core::parse;
+
+use crate::parsed_in_time;
 
 /// The text of `span` in `source`.
 fn text<'a>(source: &'a str, span: &std::ops::Range<usize>) -> &'a str {
@@ -95,6 +97,27 @@ fn an_address_edit_reads_each_step_and_a_dotted_side() {
     );
 }
 
+/// Steps enough that a debug build's parse taking time quadratic in them runs past
+/// [`crate::DEADLINE`] several times over.
+const STEPS: u32 = 100_000;
+
+#[test]
+fn a_long_address_keeps_its_steps_in_order_and_parses_in_less_than_quadratic_time() {
+    let steps: Vec<String> = (0..STEPS).map(|index| format!("level[{index}]")).collect();
+    let module = parsed_in_time("steps", format!("edit {} set y=1\n", steps.join(".")))
+        .expect("each step is an address step");
+    let EditTarget::Address { address, .. } = &module.edits[0].target else {
+        panic!("expected an address, got {:?}", module.edits[0].target);
+    };
+    assert!(
+        address
+            .segments()
+            .iter()
+            .map(|step| (step.role(), step.side(), step.index()))
+            .eq((0..STEPS).map(|index| ("level", None, index))),
+    );
+}
+
 #[test]
 fn edits_stand_anywhere_among_the_items() {
     let source = "edit window@front[0] set y=2\n\n\
@@ -164,6 +187,75 @@ fn a_malformed_edit_is_refused_where_it_goes_wrong() {
     ] {
         assert_eq!(refusal(source), expected, "{source:?}");
     }
+}
+
+#[test]
+fn an_edit_line_in_a_body_is_refused_at_its_edit_whatever_its_target() {
+    let refused = "an `edit` line is a top-level line, not a line of a body: it selects among \
+                   the members of every `struct` and `def` body, so remove its indent and write it \
+                   among the items, before or after the bodies it changes";
+    for (source, at) in [
+        ("struct s size=5x5\n  edit floor set mat_slot=g\n", "2:3"),
+        (
+            "struct s size=5x5\n  edit floor[class=a] set mat_slot=g\n",
+            "2:3",
+        ),
+        ("struct s size=5x5\n  edit window@front[0] set y=2\n", "2:3"),
+        ("struct s size=5x5\n  edit roof[0] set overhang=1\n", "2:3"),
+        ("def d size=5x5\n  edit floor[] set y=1\n", "2:3"),
+        ("site s\n  edit place[id=a] set gap=1\n", "2:3"),
+        (
+            "struct s size=5x5\n  level y=2\n    edit floor[class=a] set y=1\n",
+            "3:5",
+        ),
+        (
+            "struct s size=5x5\n  @edition java\n    edit raw_block[0] set at=1,1,1\n",
+            "3:5",
+        ),
+        ("struct s size=5x5\n  edit\n", "2:3"),
+        ("struct s size=5x5\n  edit[class=a] mat_slot=g\n", "2:3"),
+        ("theme t:\n  edit window[class=a] set y=1\n", "2:3"),
+        ("theme t:\n  edit[class=a] -> mat_slot=g\n", "2:3"),
+    ] {
+        assert_eq!(refusal(source), format!("{at}: {refused}"), "{source:?}");
+    }
+}
+
+/// A member line as its keyword, each argument's key and value text, and its binding's text.
+type MemberLine<'a> = (&'a str, Vec<(&'a str, &'a str)>, Option<&'a str>);
+
+#[test]
+fn edit_is_a_name_inside_a_body() {
+    let source = "struct s size=5x5\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n";
+    let module = parse(source).expect("parses");
+    let Item::Struct { body, .. } = &module.items[0] else {
+        panic!("expected a struct, got {:?}", module.items[0]);
+    };
+    let lines: Vec<MemberLine<'_>> = body
+        .iter()
+        .map(|line| match line {
+            Statement::Generic {
+                keyword,
+                args,
+                binding,
+                ..
+            } => (
+                keyword.as_str(),
+                args.iter()
+                    .map(|arg| (arg.key.as_str(), text(source, &arg.value.span)))
+                    .collect(),
+                binding.as_ref().map(|binding| text(source, &binding.span)),
+            ),
+            other => panic!("expected a member line, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("floor", vec![("mat_slot", "edit"), ("class", "edit")], None),
+            ("lever", vec![("id", "l")], Some("sig.edit")),
+        ]
+    );
 }
 
 #[test]

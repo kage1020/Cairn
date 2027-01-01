@@ -8,3 +8,4 @@ mod litematic;
 mod mcstructure;
 mod schem;
 mod structure;
+mod volume;

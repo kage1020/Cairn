@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
   OpenDialogOptions,
+  Selection,
   Uri,
   commands,
   extensions,
@@ -10,7 +11,12 @@ import {
   workspace,
 } from "vscode";
 import type { ReportShown } from "../extension";
-import type { DiffBlocks, ServerEvent, ShowInfo } from "./server-event";
+import type {
+  DiffBlocks,
+  ServerEvent,
+  ShowInfo,
+  Typing,
+} from "./server-event";
 
 const EXTENSION_ID = "kage1020.cairn-lang";
 const ACTIVATION_TIMEOUT_MS = 30_000;
@@ -21,8 +27,9 @@ const PIN_TIMEOUT_MS = 30_000;
  * extension, runs `cairn.setTarget` with the edition and version
  * `CAIRN_TEST_SET_TARGET` holds as JSON, runs `Cairn: Show Info` as the
  * `ShowInfo` `CAIRN_TEST_SHOW_INFO` holds as JSON says, and `Cairn: Diff
- * Blocks` as the `DiffBlocks` `CAIRN_TEST_DIFF_BLOCKS` holds says, then stops
- * its language client through `deactivate`.
+ * Blocks` as the `DiffBlocks` `CAIRN_TEST_DIFF_BLOCKS` holds says, types as
+ * the `Typing` `CAIRN_TEST_TYPING` holds says, then stops its language client
+ * through `deactivate`.
  */
 export async function run(): Promise<void> {
   const extension = extensions.getExtension(EXTENSION_ID);
@@ -77,6 +84,11 @@ export async function run(): Promise<void> {
       );
     }
   }
+  const typing = process.env.CAIRN_TEST_TYPING;
+  if (typing) {
+    const { to, documents } = JSON.parse(typing) as Typing;
+    writeFileSync(to, JSON.stringify(await lastLinesTyped(documents)));
+  }
   const main = join(extension.extensionPath, extension.packageJSON.main);
   const loaded = require.cache[require.resolve(main)];
   if (!loaded) {
@@ -86,6 +98,33 @@ export async function run(): Promise<void> {
   // kill the stand-in before it records shutdown and exit.
   const { deactivate } = loaded.exports as typeof import("../extension");
   await deactivate();
+}
+
+/**
+ * Each document's last line once its typed text is typed at its end, each in
+ * a new `cairn` document that is closed again.
+ */
+async function lastLinesTyped(
+  documents: Typing["documents"],
+): Promise<string[]> {
+  const lines = [];
+  for (const [content, typed] of documents) {
+    const editor = await window.showTextDocument(
+      await workspace.openTextDocument({ language: "cairn", content }),
+    );
+    const { document } = editor;
+    const end = document.lineAt(document.lineCount - 1).range.end;
+    editor.selection = new Selection(end, end);
+    for (const character of typed) {
+      // VS Code re-indents a typed character only on a line it has tokenized,
+      // which it does in the idle time between a person's keystrokes.
+      await commands.executeCommand("editor.action.forceRetokenize");
+      await commands.executeCommand("type", { text: character });
+    }
+    lines.push(document.lineAt(document.lineCount - 1).text);
+    await commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  }
+  return lines;
 }
 
 /**

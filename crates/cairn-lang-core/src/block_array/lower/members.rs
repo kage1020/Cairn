@@ -1,16 +1,17 @@
 //! The paint set of a body: its members, the phase that paints each, and the material each reads.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, DiagnosticNote};
 use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
-use crate::resolve::{ScopeResolution, form_word, member_form};
+use crate::resolve::{LibraryRow, ScopeResolution, form_word, member_form};
 
 use crate::block_array::args::{
-    diag_deferred_member_reason, diag_invalid_member, member_or_slot_span,
+    diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
 };
 use crate::block_array::material::{
-    IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_id,
+    IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_spelling,
 };
 use crate::block_array::openings::WallSide;
 pub(super) use crate::block_array::openings::side_name;
@@ -21,6 +22,7 @@ use super::canvas::ScopePalette;
 use super::phase::Phase;
 use super::repeat::{Repeat, Repeats, diag_empty_repeat, read_repeat};
 use super::roof_kind::roof_line_refused;
+use super::softened::softened_unbuilt;
 use super::token_diag::{
     IdSite, MemberFallback, NamedBy, TokenSite, check_state_literal, diag_abstract_token,
     diag_state_unmapped, diag_undeclared_id, diag_unknown_abstract_token,
@@ -59,15 +61,31 @@ pub(super) struct StructCtx<'a> {
     pub(super) villagers: Vec<&'a Member>,
     /// The flattened paint list, in the order a canvas numbers its members.
     pub(super) paint_set: Vec<&'a Member>,
+    /// The span start of each member built from its default, its binding missing or refused.
+    pub(super) defaulted: RefCell<HashSet<usize>>,
 }
 
 impl StructCtx<'_> {
+    /// Record that `member` is built from its default.
+    pub(super) fn built_from_default(&self, member: &Member) {
+        self.defaulted.borrow_mut().insert(member.span.start);
+    }
+
     /// The copies `member` is written as: its `raw_repeat`'s, or the one line.
     pub(super) fn repeat_of(&self, member: &Member) -> Repeat {
         self.repeats
             .get(&member.span.start)
             .copied()
             .unwrap_or(Repeat::ONCE)
+    }
+
+    /// The note on a `noun` some cell of which lies outside the block array, giving its size.
+    pub(super) fn array_note(&self, noun: &str) -> String {
+        format!(
+            "the struct's block array is {}x{}x{} cells, its `size=` footprint with any overhang \
+             around it; move the {noun} so that every cell of it lies inside",
+            self.dims.x, self.dims.y, self.dims.z,
+        )
     }
 
     /// The cells over the body's `size=` footprint from row `low` to row `high`.
@@ -302,12 +320,12 @@ pub(super) fn flatten_members<'a>(
                 if matches!(child.role, MemberRole::Level) {
                     continue;
                 }
-                if let Some(reason) = level_offset_role_defer(&child.role, y_offset) {
+                if let Some((reason, note)) = level_offset_role_defer(&child.role, y_offset) {
                     // A roof's own line is read first, so the deferral hides none of its faults.
                     let refused = matches!(child.role, MemberRole::Roof)
                         && roof_line_refused(child, diagnostics);
                     if !refused {
-                        diagnostics.push(diag_deferred_member_reason(child, reason));
+                        diagnostics.push(diag_deferred_member_noted(child, reason, note));
                     }
                     continue;
                 }
@@ -361,16 +379,28 @@ fn push_painted<'a>(
     }
 }
 
-/// Why a role has no lowering at a non-zero `level y=`, or `None` when it lowers at any offset.
+/// Why a role has no lowering at a non-zero `level y=` and how to build it instead, or `None` when
+/// it lowers at any offset.
 ///
 /// Every role is spelled out, as in [`member_disposition`].
-fn level_offset_role_defer(role: &MemberRole, y_offset: u32) -> Option<&'static str> {
+fn level_offset_role_defer(
+    role: &MemberRole,
+    y_offset: u32,
+) -> Option<(&'static str, &'static str)> {
     if y_offset == 0 {
         return None;
     }
     match role {
-        MemberRole::Floor => Some("level-scoped `floor` is not yet supported"),
-        MemberRole::Roof => Some("level-scoped `roof` is not yet supported"),
+        MemberRole::Floor => Some((
+            "level-scoped `floor` is not yet supported",
+            "a `floor` under a raised `level` is reserved for a later extension; lay it with a \
+             `fill` across the `level`'s base row",
+        )),
+        MemberRole::Roof => Some((
+            "level-scoped `roof` is not yet supported",
+            "a `roof` under a raised `level` is reserved for a later extension; write the `roof` \
+             in the body, where it seats on the tallest walls, those under a `level` included",
+        )),
         // A level-scoped `circuit` region is not shifted: its recogniser takes no `y_offset`.
         MemberRole::Walls
         | MemberRole::Fill
@@ -441,9 +471,71 @@ impl MemberState {
     }
 }
 
+/// What reads a slot, which the findings on its binding are worded for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SlotReader<'a> {
+    /// The member's own line.
+    Line,
+    /// A `fill` of the furniture library's def of this name, which is no line of the file.
+    Library(&'a str),
+}
+
+impl SlotReader<'_> {
+    /// Where the slot's `@token` was read from, for a member of `role`.
+    fn token_site(self, role: &MemberRole) -> TokenSite {
+        match self {
+            Self::Line => TokenSite::MemberSlot(MemberFallback::for_role(role)),
+            Self::Library(_) => TokenSite::LibrarySlot,
+        }
+    }
+
+    /// The note, if any, that closes each finding on the binding of `slot`, which `row` binds,
+    /// when the reader cannot build from it.
+    fn note(self, slot: &str, row: Option<LibraryRow>) -> Option<DiagnosticNote> {
+        let Self::Library(def) = self else {
+            return None;
+        };
+        let message = match row? {
+            LibraryRow::Own => format!(
+                "the furniture library's `{def}` reads this slot; drop the row so the library's \
+                 own theme binds it"
+            ),
+            // A line of the file reads the row too, which dropping it would leave unbound.
+            LibraryRow::Shared => return None,
+            LibraryRow::Absent => format!(
+                "the furniture library's `{def}` reads slot `{slot}`, which the library's own theme \
+                 binds; bind `{slot}` in the body's theme to build that part from another block"
+            ),
+        };
+        Some(DiagnosticNote {
+            span: None,
+            message,
+        })
+    }
+}
+
 /// Resolve a member's `mat_slot=` binding into a [`MemberState`], with each finding it raises.
 pub(super) fn resolve_member_state(
     member: &Member,
+    scope: Option<&ScopeResolution>,
+    registry: Option<&dyn TargetRegistry>,
+    diagnostics: &mut Vec<Diagnostic>,
+    theme_missing: bool,
+) -> MemberState {
+    resolve_slot_state(
+        member,
+        SlotReader::Line,
+        scope,
+        registry,
+        diagnostics,
+        theme_missing,
+    )
+}
+
+/// [`resolve_member_state`] for the slot `reader` reads, its findings worded for that reader.
+pub(super) fn resolve_slot_state(
+    member: &Member,
+    reader: SlotReader<'_>,
     scope: Option<&ScopeResolution>,
     registry: Option<&dyn TargetRegistry>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -455,17 +547,48 @@ pub(super) fn resolve_member_state(
     let Some(binding) = scope.and_then(|scope| scope.members.get(&member.span.start)) else {
         return MemberState::Unbound;
     };
-    // INVARIANT(upstream-diagnosed): every reason `slot_value` is `None` is reported on the same
-    // diagnostic stream; `ResolvedMemberBinding::slot_value` names who reports each.
+    // INVARIANT(upstream-diagnosed): the resolver reports every reason `slot_value` is `None` but
+    // a slot only a sibling variant binds, which `softened_unbuilt` reports, or `softened_fallback`
+    // for a member built from its default block.
     let Some(slot_value) = binding.slot_value.as_ref() else {
+        diagnostics.extend(softened_unbuilt(member, scope));
         return MemberState::Unbound;
     };
+    let raised = diagnostics.len();
+    let state = bound_slot(member, reader, slot_value, registry, diagnostics);
+    let note = || reader.note(member.read_slot()?, binding.library_row);
+    if let (MemberState::Unbound | MemberState::Refused, Some(note)) = (&state, note()) {
+        for finding in &mut diagnostics[raised..] {
+            finding.notes.push(note.clone());
+        }
+    }
+    state
+}
+
+/// What `slot_value`, the binding of the slot `member` reads, resolves to, with each finding
+/// pushed to `diagnostics`.
+fn bound_slot(
+    member: &Member,
+    reader: SlotReader<'_>,
+    slot_value: &ValueWithSpan,
+    registry: Option<&dyn TargetRegistry>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> MemberState {
     if member_form(&slot_value.value).is_some() {
-        diagnostics.push(diag_member_form_bound(member, slot_value));
+        diagnostics.push(diag_member_form_bound(member, reader, slot_value));
         return MemberState::Unbound;
     }
+    let site = reader.token_site(&member.role);
     let unbound = match resolve_block_state(slot_value, registry) {
-        Ok(state) if check_state_literal(slot_value, &state, registry, diagnostics) => {
+        Ok(state)
+            if check_state_literal(
+                slot_value,
+                &state,
+                IdSite::Semantic(site),
+                registry,
+                diagnostics,
+            ) =>
+        {
             return MemberState::Bound(state);
         }
         Ok(_) => return MemberState::Refused,
@@ -476,7 +599,7 @@ pub(super) fn resolve_member_state(
             diagnostics.push(diag_abstract_token(
                 member_or_slot_span(member, slot_value),
                 &token,
-                TokenSite::MemberSlot(MemberFallback::for_role(&member.role)),
+                site,
             ));
         }
         MaterialDeferred::UnknownAbstract { token, suggestion } => {
@@ -484,16 +607,15 @@ pub(super) fn resolve_member_state(
                 member_or_slot_span(member, slot_value),
                 &token,
                 suggestion.as_deref(),
-                TokenSite::MemberSlot(MemberFallback::for_role(&member.role)),
+                site,
             ));
         }
         MaterialDeferred::UnknownId(unknown) => {
             diagnostics.push(diag_undeclared_id(
                 slot_value.span.clone(),
                 &unknown,
-                IdSite::Semantic(TokenSite::MemberSlot(MemberFallback::for_role(
-                    &member.role,
-                ))),
+                IdSite::Semantic(site),
+                registry,
             ));
         }
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
@@ -503,20 +625,26 @@ pub(super) fn resolve_member_state(
 }
 
 /// The `E_INVALID_MEMBER` on a member other than a `hologram` whose slot binds a member form.
-fn diag_member_form_bound(member: &Member, slot_value: &ValueWithSpan) -> Diagnostic {
+fn diag_member_form_bound(
+    member: &Member,
+    reader: SlotReader<'_>,
+    slot_value: &ValueWithSpan,
+) -> Diagnostic {
     let keyword = member.role.keyword();
     let slot = member.read_slot().unwrap_or_default();
+    let form = form_word(&slot_value.value);
+    let bind = format!("bind `{slot}` to a block, as `slot {slot} -> @oak_planks`");
+    let (subject, note) = match reader {
+        SlotReader::Line => (
+            format!("{keyword} `mat_slot={slot}`"),
+            format!("{bind}, or give the {keyword} a slot that binds one"),
+        ),
+        SlotReader::Library(_) => (format!("slot `{slot}`"), bind),
+    };
     let mut diagnostic = diag_invalid_member(
         member,
-        format!(
-            "{keyword} `mat_slot={slot}` binds the member form `{}`, which only a `hologram` is \
-             built as",
-            form_word(&slot_value.value),
-        ),
-        vec![format!(
-            "bind `{slot}` to a block, as `slot {slot} -> @oak_planks`, or give the {keyword} a \
-             slot that binds one"
-        )],
+        format!("{subject} binds the member form `{form}`, which only a `hologram` is built as"),
+        vec![note],
     );
     diagnostic.span = member_or_slot_span(member, slot_value);
     diagnostic
@@ -539,7 +667,13 @@ pub(super) fn bound_block(
     let site = TokenSite::Binding(key);
     let unbound = match resolve_block_state(value, ctx.registry) {
         Ok(state) => {
-            if !check_state_literal(value, &state, ctx.registry, diagnostics) {
+            if !check_state_literal(
+                value,
+                &state,
+                IdSite::Semantic(site),
+                ctx.registry,
+                diagnostics,
+            ) {
                 return None;
             }
             let unmapped = ctx.registry.and_then(|registry| {
@@ -572,6 +706,7 @@ pub(super) fn bound_block(
                 value.span.clone(),
                 &unknown,
                 IdSite::Semantic(site),
+                ctx.registry,
             ));
         }
         // INVARIANT(upstream-diagnosed): `check_slot_targets` reports `E_UNKNOWN_SLOT_TARGET`.
@@ -585,7 +720,7 @@ pub(super) fn bound_block(
 ///
 /// # Errors
 ///
-/// The `E_UNKNOWN_ID` for an id the target does not declare.
+/// The `E_UNKNOWN_ID` for an id the target neither declares nor writes under another id.
 pub(super) fn default_block_id(
     member: &Member,
     registry: Option<&dyn TargetRegistry>,
@@ -601,7 +736,7 @@ pub(super) fn default_block_id(
         ),
         None => (BlockState::bare(base_id), IdOrigin::Builtin { token }),
     };
-    validated_id(state, registry, &origin)
+    validated_spelling(state, registry, &origin)
         .map(|state| state.id)
         .map_err(|unknown| {
             let site = TokenSite::MemberSlot(MemberFallback::for_role(&member.role));
@@ -609,6 +744,7 @@ pub(super) fn default_block_id(
                 member.span.clone(),
                 &unknown,
                 IdSite::Semantic(site),
+                registry,
             ))
         })
 }

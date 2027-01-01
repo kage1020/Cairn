@@ -13,6 +13,11 @@ fn refusal(source: &str) -> String {
 
 // -- values ---------------------------------------------------------------
 
+/// The refusal of a `-` before `number`, which no value starts with.
+fn negative(number: &str) -> String {
+    format!("no value starts with `-`; write `{number}`")
+}
+
 #[test]
 fn a_negative_gap_is_refused_at_its_sign() {
     for (selector, column) in [("east_of", 44), ("north_of", 45)] {
@@ -20,9 +25,58 @@ fn a_negative_gap_is_refused_at_its_sign() {
             "site s:\n  place id=a use=box theme=t at=origin\n  \
              place id=b use=box theme=t {selector}=a gap=-3\n"
         );
+        assert_eq!(refusal(&source), format!("3:{column}: {}", negative("3")));
+    }
+}
+
+#[test]
+fn a_negative_number_is_refused_at_its_sign_wherever_a_value_starts() {
+    for (member, expected) in [
+        (
+            "door side=front offset=-1",
+            format!("2:26: {}", negative("1")),
+        ),
+        ("window scale=-1.5", format!("2:16: {}", negative("1.5"))),
+        ("floor mat_slot=f -2", format!("2:20: {}", negative("2"))),
+        ("floor tags=[1, -2]", format!("2:18: {}", negative("2"))),
+        ("lever -> -1", format!("2:12: {}", negative("1"))),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(refusal(&source), expected, "{member:?}");
+    }
+    assert_eq!(
+        refusal("@intended_targets [-1]\n"),
+        format!("1:20: {}", negative("1"))
+    );
+}
+
+#[test]
+fn a_sign_before_no_number_is_told_to_delete_it() {
+    for (member, column) in [
+        ("door side=front offset=- 1", 26),
+        ("floor mat_slot=-f", 18),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
         assert_eq!(
             refusal(&source),
-            format!("3:{column}: unexpected `-` in value position"),
+            format!("2:{column}: no value starts with `-`; delete it"),
+            "{member:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hyphen_a_name_or_number_runs_into_is_no_sign() {
+    for (member, column) in [
+        ("door side=front id=door-2", 26),
+        ("window side=front id=north-door", 29),
+        ("lever -> sig-a", 15),
+    ] {
+        let source = format!("struct s size=5x5\n  {member}\n");
+        assert_eq!(
+            refusal(&source),
+            format!("2:{column}: unexpected `-` in value position"),
+            "{member:?}"
         );
     }
 }
@@ -58,7 +112,7 @@ fn a_bad_truth_output_is_reported_at_the_output() {
 fn a_misspelled_assert_form_is_reported_at_the_form() {
     assert_eq!(
         refusal("struct s size=3x3\n  assert truht(a -> b) { 0 -> 1 }\n"),
-        "2:10: expected `truth`, `always` or `latency` after `assert`, got `truht`",
+        "2:10: expected `truth`, `always`, or `latency` after `assert`, got `truht`",
     );
 }
 
@@ -358,6 +412,72 @@ fn a_requires_member_with_a_body_still_parses_where_no_floor_may_stand() {
     parse("struct s size=3x3\n  requires a=1\n    floor b=1\n").expect("a member line");
 }
 
+// -- lines indented under no body -------------------------------------------
+
+#[test]
+fn a_line_indented_under_one_that_opens_no_body_names_the_line_and_the_fix() {
+    for (source, line, above) in [
+        ("@cairn 2026.6\n  struct s size=3x3\n", 2, "a directive"),
+        (
+            "theme t\n  slot wall -> @stone\n    floor\n",
+            3,
+            "a `slot` row",
+        ),
+        (
+            "theme t\n  window[id=a] -> frame=@stone\n    floor\n",
+            3,
+            "a `theme` selector row",
+        ),
+        (
+            "struct s size=3x3\n  logic a.b = c\n    floor\n",
+            3,
+            "a `logic` line",
+        ),
+        (
+            "struct s size=3x3\n  assert truth(a.b -> c.d) {\n    0 -> 1\n  }\n    floor\n",
+            5,
+            "an `assert` line",
+        ),
+        (
+            "struct s size=3x3\n  assert always(a -> eventually b within 4)\n    floor\n",
+            3,
+            "an `assert` line",
+        ),
+        (
+            "struct s size=3x3\n  assert latency(a -> b) <= 4\n    floor\n",
+            3,
+            "an `assert` line",
+        ),
+        (
+            "edit window[0] set y=1\n  edit door[0] set y=2\n",
+            2,
+            "an `edit` line",
+        ),
+    ] {
+        assert_eq!(
+            refusal(source),
+            format!(
+                "{line}:1: this line is indented under {above}, which opens no body: dedent it and \
+                 any lines under it by one level"
+            ),
+            "{source:?}"
+        );
+    }
+    for (source, line) in [
+        ("  struct s size=3x3\n    floor\n", 1),
+        ("# a house\n\n  struct s size=3x3\n    floor\n", 3),
+    ] {
+        assert_eq!(
+            refusal(source),
+            format!(
+                "{line}:1: this line is indented, but no line above it opens a body: dedent it and \
+                 any lines under it by one level"
+            ),
+            "{source:?}"
+        );
+    }
+}
+
 // -- size literals ----------------------------------------------------------
 
 /// A selector is the one list whose arguments all need their `=`, so both kinds are listed.
@@ -373,6 +493,59 @@ fn a_size_with_no_height_is_named_as_one() {
             format!("{at}: size literal `9x` has no height; a size is two extents, as in `9x7`"),
             "{source:?}",
         );
+    }
+}
+
+/// Each extent is refused where its own digits start, and the finding names the ceiling.
+#[test]
+fn a_size_extent_past_its_ceiling_is_refused_at_that_extent() {
+    let refused = |at: &str, extent: &str| {
+        format!(
+            "{at}: invalid integer literal `{extent}`: value out of range; a size's extent is a \
+             whole number from 1 to 4294967295"
+        )
+    };
+    for (source, expected) in [
+        (
+            "struct s size=4294967296x3\n",
+            refused("1:15", "4294967296"),
+        ),
+        (
+            "struct s size=3x4294967296\n",
+            refused("1:17", "4294967296"),
+        ),
+        (
+            "struct s size=4294967296x4294967296\n",
+            refused("1:15", "4294967296"),
+        ),
+        (
+            "struct s size=3x3\n  window size=2x99999999999\n",
+            refused("2:17", "99999999999"),
+        ),
+    ] {
+        assert_eq!(refusal(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn an_integer_past_its_ceiling_is_refused_naming_the_ceiling() {
+    let refused = |at: &str| {
+        format!(
+            "{at}: invalid integer literal `9223372036854775808`: value out of range; an integer \
+             is a whole number up to 9223372036854775807"
+        )
+    };
+    for (source, expected) in [
+        (
+            "struct s size=3x3\n  walls height=9223372036854775808\n",
+            refused("2:16"),
+        ),
+        (
+            "struct s size=3x3\n  raw_block mat=minecraft:stone at=0,0,9223372036854775808\n",
+            refused("2:40"),
+        ),
+    ] {
+        assert_eq!(refusal(source), expected, "{source:?}");
     }
 }
 
@@ -465,6 +638,16 @@ fn a_block_id_on_a_header_is_refused_at_its_colon() {
             "1:18: this `:` makes `minecraft:stone` a block id, which a `theme` header never \
              reads: delete the block id",
         ),
+        (
+            "struct s size=3x3 true:stone\n",
+            "1:23: this `:` makes `true:stone` a block id, which a `struct` header never reads: \
+             delete the block id",
+        ),
+        (
+            "struct s size=3x3 minecraft:false\n",
+            "1:28: this `:` makes `minecraft:false` a block id, which a `struct` header never \
+             reads: delete the block id",
+        ),
     ] {
         assert_eq!(refusal(source), expected, "{source:?}");
     }
@@ -543,6 +726,33 @@ fn an_infix_primitive_is_not_read_as_a_signal() {
         (
             "sig.a and or.x",
             "2:27: expected a signal after `and`, got the infix primitive `or`",
+        ),
+    ] {
+        let source = format!("struct s size=3x3\n  logic sig.x = {expression}\n");
+        assert_eq!(refusal(&source), expected, "{expression:?}");
+    }
+}
+
+#[test]
+fn a_missing_operand_is_refused_after_what_it_follows_wherever_the_line_goes_on() {
+    for (expression, expected) in [
+        (
+            "sig.a and",
+            "2:26: expected a signal after `and`, got end of line",
+        ),
+        (
+            "not",
+            "2:20: expected a signal after `not`, got end of line",
+        ),
+        ("", "2:17: expected a signal after `=`, got end of line"),
+        ("(sig.a or)", "2:26: expected a signal after `or`, got `)`"),
+        (
+            "sig.a and 3",
+            "2:27: expected a signal after `and`, got integer `3`",
+        ),
+        (
+            "delay(sig.a and, 2)",
+            "2:32: expected a signal after `and`, got `,`",
         ),
     ] {
         let source = format!("struct s size=3x3\n  logic sig.x = {expression}\n");

@@ -8,7 +8,9 @@ use cairn_lang_formats::schem::{SchemError, SchemFile, prepare_schem, read_schem
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 use cairn_lang_nbt::{NbtIoError, read_java_gzip};
 
-use crate::common::{array_of, comparator_array, ir_of, lower_example, wide_array};
+use crate::common::{
+    array_of, comparator_array, ir_of, lower_example, row_with_a_structure_void, wide_array,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -69,6 +71,20 @@ fn palette_keys(file: SchemFile<'_>) -> Vec<(String, Tag)> {
         .iter()
         .map(|(key, index)| (key.clone(), index.clone()))
         .collect()
+}
+
+#[test]
+fn a_structure_void_is_written_as_its_block() {
+    let array = row_with_a_structure_void();
+    assert_eq!(
+        palette_keys(struct_file(&array)),
+        [
+            ("minecraft:air".to_owned(), Tag::Int(0)),
+            ("minecraft:stone".to_owned(), Tag::Int(1)),
+            ("minecraft:structure_void".to_owned(), Tag::Int(2)),
+            ("minecraft:tnt".to_owned(), Tag::Int(3)),
+        ]
+    );
 }
 
 #[test]
@@ -308,18 +324,21 @@ fn a_raw_block_compound_s_id_is_the_block_entity_s_id_and_the_rest_its_data() {
 }
 
 #[test]
-fn a_raw_block_compound_without_a_string_id_is_refused() {
+fn a_raw_block_compound_without_a_string_id_is_refused_at_the_cell_at_names() {
     for compound in ["{Items:[]}", "{id:1b,Items:[]}"] {
-        let array = raw_block_entity(compound);
-        let err = prepare_schem(struct_file(&array), &target("1.21.4")).expect_err(compound);
-        assert!(
-            matches!(err, SchemError::BlockEntityWithoutId { pos: (1, 1, 1) }),
-            "{compound}: got {err:?}"
-        );
-        assert_eq!(
-            err.to_string(),
-            "the block entity at (1, 1, 1) has no string `id`, which a `.schem` file names it by"
-        );
+        for (origin, at) in [((0, 0, 0), "1,1,1"), ((1, 2, 1), "0,-1,0")] {
+            let mut array = raw_block_entity(compound);
+            array.at_origin = origin;
+            let err = prepare_schem(struct_file(&array), &target("1.21.4")).expect_err(compound);
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "the block entity at {at} has no string `id`, which a `.schem` file names it \
+                     by"
+                ),
+                "{compound} from {origin:?}",
+            );
+        }
     }
 }
 

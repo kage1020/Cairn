@@ -12,7 +12,7 @@ pub(crate) fn run_docs(page: Option<&str>, title: Option<&str>, toc: bool) -> Ex
     };
     let (path, fragment) = split_link(written);
     if path.is_empty() {
-        eprintln!(
+        errln!(
             "error: `{written}` is the site's home page, which this build does not carry; \
              `cairn docs` lists every page it does"
         );
@@ -20,7 +20,7 @@ pub(crate) fn run_docs(page: Option<&str>, title: Option<&str>, toc: bool) -> Ex
     }
     let Some(page) = cairn_lang_docs::page(&path) else {
         let near = nearest_match(&path, pages().iter().map(Page::path));
-        eprintln!(
+        errln!(
             "error: this build carries no page `{path}`{}; `cairn docs` lists every page",
             hint(near)
         );
@@ -28,14 +28,14 @@ pub(crate) fn run_docs(page: Option<&str>, title: Option<&str>, toc: bool) -> Ex
     };
     match (fragment, title) {
         (Some(_), Some(_)) => {
-            eprintln!(
+            errln!(
                 "error: both `#fragment` and TITLE name a part of `{}`; give one of the two",
                 page.path()
             );
             ExitCode::from(2)
         }
         (Some(_), None) if toc => {
-            eprintln!("error: `--toc` lists a whole page's headings; drop the `#fragment`");
+            errln!("error: `--toc` lists a whole page's headings; drop the `#fragment`");
             ExitCode::from(2)
         }
         (Some(fragment), None) => print_anchored(page, &fragment),
@@ -74,7 +74,7 @@ fn print_anchored(page: &Page, fragment: &str) -> ExitCode {
         .collect();
     let written = format!("#{fragment}");
     let near = nearest_match(&written, anchors.iter().map(String::as_str));
-    eprintln!(
+    errln!(
         "error: `{}` has no heading whose anchor is `{written}`{}; `cairn docs {} --toc` lists \
          each heading's anchor",
         page.path(),
@@ -85,19 +85,15 @@ fn print_anchored(page: &Page, fragment: &str) -> ExitCode {
 }
 
 fn print_cited(page: &Page, title: &str) -> ExitCode {
-    let mut parts = page.cited(title);
-    if parts.is_empty() {
-        parts = numbered(page, title);
-    }
-    match parts.as_slice() {
+    match named(page, title).as_slice() {
         [part] => {
             print_part(page, part);
             ExitCode::SUCCESS
         }
         [] => {
-            let titles = page.titles();
-            let near = nearest_match(title, titles.iter().copied());
-            eprintln!(
+            let titles: Vec<String> = page.titles().into_iter().map(unquoted).collect();
+            let near = nearest_match(title, titles.iter().map(String::as_str));
+            errln!(
                 "error: `{}` has no heading, term or title \"{title}\"{}; `cairn docs {} --toc` \
                  lists its headings",
                 page.path(),
@@ -107,21 +103,47 @@ fn print_cited(page: &Page, title: &str) -> ExitCode {
             ExitCode::from(2)
         }
         parts => {
-            eprintln!("{}", ambiguous(page, title, parts));
+            errln!("{}", ambiguous(page, title, parts));
             ExitCode::from(2)
         }
     }
 }
 
-/// The parts `title` names when it is written with the number a citation leaves out.
-fn numbered(page: &Page, title: &str) -> Vec<Part> {
-    let own = (page.title() == title).then_some(Part::Page);
+/// The parts `title` names as a citation quotes them, then with the number a citation leaves out,
+/// then each again without the backticks of the code spans in the title it names.
+fn named(page: &Page, title: &str) -> Vec<Part> {
+    let mut parts = page.cited(title);
+    if parts.is_empty() {
+        parts = numbered(page, |text| text == title);
+    }
+    if parts.is_empty() {
+        parts = page
+            .titles()
+            .into_iter()
+            .filter(|named| unquoted(named) == title)
+            .flat_map(|named| page.cited(named))
+            .collect();
+    }
+    if parts.is_empty() {
+        parts = numbered(page, |text| unquoted(text) == title);
+    }
+    parts
+}
+
+/// The page and the sections whose title, written with its number, `matches`.
+fn numbered(page: &Page, matches: impl Fn(&str) -> bool) -> Vec<Part> {
+    let own = matches(page.title()).then_some(Part::Page);
     let sections = page
         .headings()
         .into_iter()
-        .filter(|heading| heading.text == title)
+        .filter(|heading| matches(heading.text))
         .map(Part::Section);
     own.into_iter().chain(sections).collect()
+}
+
+/// `title` without the backticks of its code spans, as a reader types it.
+fn unquoted(title: &str) -> String {
+    title.replace('`', "")
 }
 
 fn ambiguous(page: &Page, title: &str, parts: &[Part]) -> String {
@@ -158,7 +180,7 @@ fn print_part(page: &Page, part: &Part) {
 fn print_toc(page: &Page) {
     let headings = page.headings();
     if headings.is_empty() {
-        eprintln!(
+        errln!(
             "note: `{}` has no headings; `cairn docs {}` prints it whole",
             page.path(),
             page.path()

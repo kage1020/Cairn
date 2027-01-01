@@ -17,8 +17,9 @@ use std::fmt;
 use indexmap::IndexMap;
 
 use crate::block_array::{BlockState, Dims, PaletteIndex, TargetRegistry};
-use crate::diagnostic::{Diagnostic, DiagnosticCode};
+use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticData};
 use crate::edition::Edition;
+use crate::prose::and_list;
 
 pub(crate) use emit::spelled;
 pub use names::unit_names;
@@ -85,6 +86,14 @@ impl BlockGrid {
     pub fn voxels(&self) -> &[PaletteIndex] {
         &self.voxels
     }
+
+    /// Whether a voxel holds a block other than `minecraft:air` and `minecraft:structure_void`.
+    #[must_use]
+    pub fn holds_block(&self) -> bool {
+        self.voxels
+            .iter()
+            .any(|slot| self.palette[usize::from(slot.0)].state.builds())
+    }
 }
 
 /// Why parts make no [`BlockGrid`].
@@ -131,7 +140,8 @@ pub struct GridEntry {
     /// The value the target builds for a property a line leaves out, which a needed one left out
     /// does not get; a property with none is built only as the line writes it.
     pub defaults: IndexMap<String, String>,
-    /// The properties the target builds the same whatever their value.
+    /// The properties no line need match: those the target builds the same whatever their value,
+    /// and the connection states lowering derives for a block written by its id alone.
     pub unread: Vec<String>,
     /// The properties a line writes even at their default, since a line that leaves one out is not
     /// built as this block; one also unread is compared only by whether a line writes it.
@@ -139,7 +149,8 @@ pub struct GridEntry {
 }
 
 impl GridEntry {
-    /// An entry whose target builds exactly the properties a line writes, as Java's does.
+    /// An entry with no default, unread or needed property, which a line builds only by writing
+    /// every property it holds.
     #[must_use]
     pub fn exact(state: BlockState) -> Self {
         Self {
@@ -172,8 +183,8 @@ impl GridEntry {
         out
     }
 
-    /// Every property either side writes or the target gives a default for, but those the target
-    /// does not read and does not need; a key both sides name comes up more than once.
+    /// Every property either side writes or the target gives a default for, but those unread and
+    /// not needed; a key both sides name comes up more than once.
     fn compared_keys<'a>(&'a self, built: &'a BlockState) -> impl Iterator<Item = &'a String> {
         built
             .properties
@@ -184,7 +195,7 @@ impl GridEntry {
     }
 
     /// Whether `built` builds `key` as this entry does: at the same value, or for a needed property
-    /// the target does not read, written by both or by neither.
+    /// also unread, written by both or by neither.
     fn agrees(&self, built: &BlockState, key: &str) -> bool {
         let (expected, got) = (self.read(&self.state, key), self.read(built, key));
         if self.unread.iter().any(|unread| unread == key) {
@@ -219,6 +230,39 @@ pub struct GridUnit {
     pub comment: Vec<String>,
 }
 
+impl GridUnit {
+    /// The chunks of the grid a transliteration leaves out, as they hold no block other than
+    /// `minecraft:air` and `minecraft:structure_void` and no chunk written reaches over them; none
+    /// for a grid written whole.
+    #[must_use]
+    pub fn air_chunks(&self) -> Vec<AirChunk> {
+        emit::air_chunks(self)
+    }
+}
+
+/// A chunk of a unit's grid that a transliteration leaves out, holding no block other than
+/// `minecraft:air` and `minecraft:structure_void`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AirChunk {
+    /// The name its `def` would take.
+    pub name: String,
+    /// Its lowest cell in the unit's grid.
+    pub origin: (u32, u32, u32),
+    /// Its extents.
+    pub dims: Dims,
+}
+
+impl AirChunk {
+    /// Whether the cell `(x, y, z)` of the unit's grid lies in the chunk.
+    #[must_use]
+    pub fn contains(&self, (x, y, z): (u32, u32, u32)) -> bool {
+        let (ox, oy, oz) = self.origin;
+        (ox..ox + self.dims.x).contains(&x)
+            && (oy..oy + self.dims.y).contains(&y)
+            && (oz..oz + self.dims.z).contains(&z)
+    }
+}
+
 /// The target a transliteration is written for, which its header stamps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stamp {
@@ -227,6 +271,9 @@ pub struct Stamp {
     /// The version its blocks are checked against, which `@requires` and `@intended_targets`
     /// name.
     pub mc_version: String,
+    /// Whether the file counts as saved at that version, whose game then rewrites nothing in it on
+    /// load.
+    pub saved_there: bool,
     /// Comment lines written at the top of the file, each without its `#`.
     pub comment: Vec<String>,
 }
@@ -247,7 +294,8 @@ pub struct Transliteration {
 pub struct WrittenBody {
     /// The unit's name.
     pub name: String,
-    /// The `def` of each chunk the `site` places, empty for a unit written as one `struct`.
+    /// The `def` of each chunk the `site` places, none of [`GridUnit::air_chunks`] among them;
+    /// empty for a unit written as one `struct`.
     pub chunks: Vec<String>,
     /// The member lines written, `raw_repeat` lines and the lines under them included.
     pub lines: usize,
@@ -256,7 +304,8 @@ pub struct WrittenBody {
 /// Why a set of grids has no transliteration.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TransliterateError {
-    /// A unit holds no block but air, so nothing would size its body.
+    /// A unit holds no block other than `minecraft:air` and `minecraft:structure_void`, and a scope
+    /// of those alone does not build.
     Empty {
         /// The unit's name.
         unit: String,
@@ -270,6 +319,19 @@ pub enum TransliterateError {
         /// The part no `mat=` value can spell.
         part: UnspellablePart,
     },
+    /// A unit cut into chunks whose chunks of air and structure voids alone, left out, leave a
+    /// chunk no `place` row can stand where it stands beside the chunk at `at=origin`.
+    Unplaced {
+        /// The unit's name.
+        unit: String,
+        /// The chunks left out.
+        air: Box<[String]>,
+        /// The chunk at `at=origin`.
+        origin: String,
+        /// Each other chunk with no chunk written west of it in its row or south of it in its
+        /// column.
+        unplaced: Box<[String]>,
+    },
     /// The written source does not build the bodies it writes, a fault of the writer.
     Miswritten {
         /// What it builds otherwise.
@@ -280,6 +342,8 @@ pub enum TransliterateError {
     Refused {
         /// The stamped target, as `java 1.21.4`.
         target: String,
+        /// [`Stamp::saved_there`] of it.
+        saved_there: bool,
         /// The written source.
         source: String,
         /// The errors, with spans into [`Self::Refused::source`].
@@ -303,7 +367,9 @@ impl fmt::Display for TransliterateError {
         match self {
             Self::Empty { unit } => write!(
                 f,
-                "`{unit}` holds no block but air, so there is nothing to write"
+                "`{unit}` holds no block other than `minecraft:air` and \
+                 `minecraft:structure_void`, and a scope that lowers to those alone does not \
+                 build (`E_PARTIAL_BUILD`), so there is nothing to write"
             ),
             Self::Unspellable { unit, block, part } => write!(
                 f,
@@ -313,6 +379,47 @@ impl fmt::Display for TransliterateError {
                  replace the block in the structure with one the target declares, and save the \
                  file again"
             ),
+            Self::Unplaced {
+                unit,
+                air,
+                origin,
+                unplaced,
+            } => {
+                let quoted = |names: &[String]| -> String {
+                    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+                    and_list(&names).unwrap_or_default()
+                };
+                let (air_hold, air_are) = if air.len() == 1 {
+                    (
+                        "its chunk",
+                        "holds no block other than `minecraft:air` and \
+                         `minecraft:structure_void`, so it is",
+                    )
+                } else {
+                    (
+                        "its chunks",
+                        "hold no block other than `minecraft:air` and \
+                         `minecraft:structure_void`, so they are",
+                    )
+                };
+                let (each, all) = if unplaced.len() == 1 {
+                    ("", "both")
+                } else {
+                    (" each", "them all")
+                };
+                write!(
+                    f,
+                    "`{unit}` is wider or deeper than {CHUNK_FOOTPRINT} blocks, so it is written as a \
+                     `site` of chunks, and {air_hold} {} {air_are} not written, since a scope that \
+                     lowers to those alone does not build (`E_PARTIAL_BUILD`). That leaves {}{each} \
+                     with no chunk west of it in its row or south of it in its column for an \
+                     `east_of=` or `north_of=` to place it from, and `{origin}` takes `at=origin`, \
+                     so no `site` stands {all} where they stand. Fix: save the structure as parts \
+                     no wider or deeper than {CHUNK_FOOTPRINT} blocks, a file each, and import each",
+                    quoted(air),
+                    quoted(unplaced),
+                )
+            }
             Self::Miswritten { reason } => write!(
                 f,
                 "the written source {reason}; the transliteration is refused rather than \
@@ -320,6 +427,7 @@ impl fmt::Display for TransliterateError {
             ),
             Self::Refused {
                 target,
+                saved_there,
                 source,
                 errors,
             } => {
@@ -338,7 +446,7 @@ impl fmt::Display for TransliterateError {
                         error.primary
                     )?;
                 }
-                refusal_fixes(f, target, errors)
+                refusal_fixes(f, target, *saved_there, errors)
             }
             Self::Unmatched {
                 unit,
@@ -379,23 +487,44 @@ impl fmt::Display for UnspellablePart {
     }
 }
 
-/// One `Fix:` line per kind of error among `errors` the stamped `target` raises.
-fn refusal_fixes(f: &mut fmt::Formatter<'_>, target: &str, errors: &[Diagnostic]) -> fmt::Result {
+/// One `Fix:` line per kind of error among `errors` the stamped `target` raises, with the resave
+/// there when the file was not `saved_there` and the game can rewrite what the errors refuse.
+fn refusal_fixes(
+    f: &mut fmt::Formatter<'_>,
+    target: &str,
+    saved_there: bool,
+    errors: &[Diagnostic],
+) -> fmt::Result {
+    let or_resave = |rewritable: bool, rewrites: &str| {
+        if saved_there || !rewritable {
+            String::new()
+        } else {
+            format!("open and save the file in {target}, which {rewrites}, or ")
+        }
+    };
     let raised = |codes: &[DiagnosticCode]| errors.iter().any(|error| codes.contains(&error.code));
     let blocks = [DiagnosticCode::UnknownId];
     let states = [DiagnosticCode::StateDomain, DiagnosticCode::StateUnmapped];
     if raised(&blocks) {
+        // The game renames no block outside its own namespace.
+        let vanilla = errors.iter().any(|error| {
+            matches!(&error.data, Some(DiagnosticData::UnknownId { id, .. })
+                if id.starts_with("minecraft:"))
+        });
         write!(
             f,
-            "\nFix: open and save the file in {target}, which renames a block an older release \
-             spelled otherwise, or replace each block no {target} declares"
+            "\nFix: {}replace each block {target} does not declare",
+            or_resave(
+                vanilla,
+                "renames a block an older release spelled otherwise"
+            )
         )?;
     }
     if raised(&states) {
         write!(
             f,
-            "\nFix: open and save the file in {target}, which rewrites a state an older release \
-             stored otherwise, or replace each state {target} does not build"
+            "\nFix: {}replace each state {target} does not build",
+            or_resave(true, "rewrites a state an older release stored otherwise")
         )?;
     }
     if errors
@@ -419,8 +548,8 @@ const ROUNDS: usize = 8;
 ///
 /// # Errors
 ///
-/// [`TransliterateError`] when a unit holds nothing or a block no `mat=` spells, the target
-/// refuses its blocks, or the written source does not build every cell as the grid holds it.
+/// [`TransliterateError`] when a unit holds nothing, a block no `mat=` spells or a chunk no `place`
+/// row places, the target refuses its blocks, or the written source builds a cell otherwise.
 pub fn transliterate(
     units: &[GridUnit],
     stamp: &Stamp,

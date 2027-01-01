@@ -118,9 +118,10 @@ impl ScopeResolution {
 /// Resolved data attached to a single [`Member`](crate::intent::Member).
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct ResolvedMemberBinding {
-    /// The value the applied theme binds to this member's `mat_slot=`.
+    /// The value the applied theme binds to this member's `mat_slot=`, `None` when it binds none.
     ///
-    /// `None` covers several cases, each already reported elsewhere.
+    /// The resolver reports an unbound slot the member reads, unless only a sibling variant of the
+    /// theme binds it and no `--edition` pin picks a variant.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot_value: Option<ValueWithSpan>,
     /// The arguments of the member form [`Self::slot_value`] names, if it names one.
@@ -133,6 +134,22 @@ pub struct ResolvedMemberBinding {
     /// (`E_UNRESOLVED_SLOT`) or binds it to no material token (`E_UNKNOWN_SLOT_TARGET`).
     #[serde(skip)]
     pub refused: bool,
+    /// The row that binds the slot of a furniture library def's line, `None` on a line of the
+    /// file.
+    #[serde(skip)]
+    pub(crate) library_row: Option<LibraryRow>,
+}
+
+/// The row that binds a slot a furniture library def reads, which decides what a finding on the
+/// binding can offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LibraryRow {
+    /// A row of the body's theme that no line of the file in the body reads.
+    Own,
+    /// A row of the body's theme that a line of the file in the body reads too.
+    Shared,
+    /// None: the library's own theme binds the slot.
+    Absent,
 }
 
 pub(super) fn struct_key(s: &StructIr) -> String {

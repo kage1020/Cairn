@@ -6,6 +6,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::edition::Edition;
+use crate::ids::{shown_char, shown_text};
 
 /// A version floor an `@requires` line declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,48 +81,70 @@ impl fmt::Display for RequirementError {
             }
             Self::UnknownEditionScope(scope) => write!(
                 f,
-                "`{scope}` is not an edition; a floor may name `java` or `bedrock` before its \
+                "`{}` is not an edition; a floor may name `java` or `bedrock` before its \
                  subject, as in `java version>=1.21.4`",
+                shown_text(scope),
             ),
             Self::UnsupportedOperator(operator) => write!(
                 f,
-                "`{operator}` is not a requirement operator; `>=` is the only one defined, \
+                "`{}` is not a requirement operator; `>=` is the only one defined, \
                  as in `version>=1.21`",
+                shown_text(operator),
             ),
             Self::EmptyVersion => write!(f, "`version>=` names no version, as in `version>=1.21`"),
             Self::Component { version, component } if component.is_empty() => {
                 write!(
                     f,
-                    "version `{version}` has an empty component; a version is dot-separated \
+                    "version `{}` has an empty component; a version is dot-separated \
                      components that each begin with a digit, as in `1.21.4`",
+                    shown_text(version),
                 )
             }
-            Self::Component { version, component } => write!(
-                f,
-                "version `{version}` has the component `{component}`, which does not begin with \
-                 a digit. A version is dot-separated components of letters and digits, each \
-                 beginning with one, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`",
-            ),
+            Self::Component { version, component } => {
+                write!(
+                    f,
+                    "version `{}` has the component `{}`, which ",
+                    shown_text(version),
+                    shown_text(component),
+                )?;
+                match component.chars().find(|c| !c.is_ascii_alphanumeric()) {
+                    Some(c) if component.starts_with(|c: char| c.is_ascii_digit()) => {
+                        write!(f, "holds `{}`, not an ASCII letter or digit", shown_char(c))
+                    }
+                    _ => write!(f, "does not begin with a digit"),
+                }?;
+                write!(
+                    f,
+                    ". A version is dot-separated components of letters and digits, each beginning \
+                     with a digit, as in `1.21.4`, `1.21.4-rc1`, or `24w14a`",
+                )
+            }
             Self::ComponentTooLarge { version, component } => write!(
                 f,
-                "version `{version}` has the component `{component}`, which is larger than {}",
+                "version `{}` has the component `{}`, which is larger than {}",
+                shown_text(version),
+                shown_text(component),
                 u32::MAX,
             ),
             Self::PreRelease { version, tag } if tag.is_empty() => write!(
                 f,
-                "version `{version}` ends in `-` with no pre-release tag after it, \
+                "version `{}` ends in `-` with no pre-release tag after it, \
                  as in `1.21.4-rc1`",
+                shown_text(version),
             ),
             Self::PreRelease { version, tag } => write!(
                 f,
-                "version `{version}` has the pre-release tag `{tag}`, which is not \
+                "version `{}` has the pre-release tag `{}`, which is not \
                  letters and digits separated by `.` or `-`, as in `1.21.4-rc1` or \
                  `26.3-rc-1`",
+                shown_text(version),
+                shown_text(tag),
             ),
             Self::TrailingTokens(rest) => {
                 write!(
                     f,
-                    "`{rest}` follows the version; a requirement is one floor"
+                    "`{}` follows the version; a requirement is one floor",
+                    shown_text(rest),
                 )
             }
         }
@@ -151,7 +174,7 @@ pub fn parse_requirement(raw: &str) -> Result<Requirement<'_>, RequirementError>
     if !trailing.is_empty() {
         return Err(RequirementError::TrailingTokens(trailing.to_owned()));
     }
-    validate_label(version)?;
+    validate_version_label(version)?;
     Ok(Requirement { edition, version })
 }
 
@@ -188,8 +211,12 @@ fn strip_operator(rest: &str) -> Result<&str, RequirementError> {
 }
 
 /// Check that a label is shaped like a Minecraft version: `1.21.4`, `1.21.4-rc1`, `26.3-rc-1`,
-/// `24w14a`.
-fn validate_label(version: &str) -> Result<(), RequirementError> {
+/// `24w14a` (`spec/versioning-editions` "Which labels a floor may use").
+///
+/// # Errors
+///
+/// The part of the label no version has.
+pub fn validate_version_label(version: &str) -> Result<(), RequirementError> {
     let (core, tag) = split_prerelease(version);
     for component in core.split('.') {
         if !is_component(component) {
@@ -280,6 +307,30 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
     let (a_core, a_tag) = split_prerelease(a);
     let (b_core, b_tag) = split_prerelease(b);
     compare_cores(a_core, b_core).then_with(|| compare_tags(a_tag, b_tag))
+}
+
+/// A spelling two labels share exactly when [`compare_versions`] finds them equal.
+#[must_use]
+pub(crate) fn normalized_label(label: &str) -> String {
+    let (core, tag) = split_prerelease(label);
+    let mut normalized = String::with_capacity(label.len() + 2);
+    let mut kept = 0;
+    for component in core.split('.') {
+        normalized.push_str(numeric_key(component).unwrap_or(component));
+        normalized.push('.');
+        if !is_zero(component) {
+            kept = normalized.len();
+        }
+    }
+    normalized.truncate(kept);
+    if let Some(tag) = tag {
+        normalized.push('-');
+        for run in tag_runs(tag) {
+            normalized.push_str(numeric_key(run).unwrap_or(run));
+            normalized.push('-');
+        }
+    }
+    normalized
 }
 
 /// Order two release cores component-wise.

@@ -10,7 +10,7 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, error_with_footer, overlappi
 use crate::geometry::{SIDES, Voxel};
 use crate::grid::{Collision, Grid, Label, Slot};
 use crate::part::Part;
-use crate::placement::{CONGESTION_FIX, MARGINS, relay};
+use crate::placement::{MARGINS, relay, room_fix};
 use crate::placement_ir::{CircuitLayout, LayoutStage, ScopedCircuitLayout, TileKind, Wire};
 
 /// How many times one wire is searched again around a voxel its last try could not take.
@@ -62,7 +62,11 @@ fn route_layout(scope: &str, placed: &CircuitLayout) -> Result<CircuitLayout, Di
         Ok(routed) => return Ok(routed),
         Err(Unrouted::Net(net)) => net,
         Err(Unrouted::Overlap(Collision { at })) => {
-            return Err(overlapping(scope, placed.region.span.clone(), at));
+            return Err(overlapping(
+                scope,
+                placed.region.span.clone(),
+                placed.region.at_cell(at),
+            ));
         }
     };
     for margin in MARGINS
@@ -77,7 +81,11 @@ fn route_layout(scope: &str, placed: &CircuitLayout) -> Result<CircuitLayout, Di
             Ok(routed) => return Ok(routed),
             Err(Unrouted::Net(net)) => failed = net,
             Err(Unrouted::Overlap(Collision { at })) => {
-                return Err(overlapping(scope, placed.region.span.clone(), at));
+                return Err(overlapping(
+                    scope,
+                    placed.region.span.clone(),
+                    placed.region.at_cell(at),
+                ));
             }
         }
     }
@@ -337,6 +345,9 @@ fn dust_fits(
     if at.y == top && !layout.surface.column(at.x, at.z).is_some_and(quiet) {
         return false;
     }
+    if at.y == top - 1 && layout.surface.powers_dust_under(at.x, at.z, own) {
+        return false;
+    }
     let under = at.down();
     let held = grid.conducts(under)
         || (under.y >= 1
@@ -414,7 +425,7 @@ fn unroutable(scope: &str, layout: &CircuitLayout, net: usize) -> Diagnostic {
             depth = layout.region.depth,
             void = layout.region.void,
         ),
-        CONGESTION_FIX,
+        room_fix(layout.region.void, "widen the struct's `size=WxH`", true),
     )
 }
 

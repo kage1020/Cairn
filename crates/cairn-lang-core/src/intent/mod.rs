@@ -9,6 +9,7 @@ mod keyword_table;
 mod lower;
 mod member;
 mod patch;
+mod refused_port;
 mod select;
 mod semantic_level;
 
@@ -18,24 +19,24 @@ use std::num::NonZeroU32;
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ast::{DottedRef, Expr, Header, TruthRow, ValueKind};
+use crate::ast::{Arg, DottedRef, Expr, Header, TruthRow, ValueKind};
 use crate::error::Span;
 
 pub use self::edit::EditIr;
 pub(crate) use self::edit::{edit_may_set, names_an_unknown_keyword};
-pub(crate) use self::guard::{guarded_lines, is_escape_hatch_line, refused_under_guard};
+pub(crate) use self::guard::{RefusedLine, guarded_lines, refused_lines, refused_under_guard};
 pub use self::keyword_table::{
     Actuator, BindingKey, MemberRole, SENSOR_HOSTS, SelectorArm, SelectorAxis, SelectorValue,
     UNIVERSAL_ARGUMENTS, Unread, UnreadArgument, known_keywords, role_of,
 };
 pub use self::lower::lower;
 pub(crate) use self::member::ConnectEnd;
-pub(crate) use self::member::args_to_map;
 pub use self::member::{
     Arguments, BodyKind, IntentState, Label, Member, MemberBody, ValueWithSpan,
 };
 pub(crate) use self::patch::patched_actuator;
 pub use self::patch::{PatchTargetError, actuator_patch_target};
+pub(crate) use self::refused_port::{RefusedPort, UnguardedPort};
 pub(crate) use self::select::{
     SelectorKeys, compares_as_label, levels_under, selector_keys, selects,
 };
@@ -61,6 +62,9 @@ pub struct IntentModule {
     /// [`Self::structs`] and [`Self::defs`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<EditIr>,
+    /// The `connect` ends that name a door or window an `@edition` guard refuses.
+    #[serde(skip)]
+    pub(crate) refused_ports: Vec<RefusedPort>,
     /// The module as its lines write it, before any edit; `None` when there is no edit.
     #[serde(skip)]
     pub(crate) as_written: Option<Box<IntentModule>>,
@@ -104,12 +108,12 @@ impl IntentModule {
         self.edits.iter().map(|edit| edit.span.clone()).collect()
     }
 
-    /// Each member line an `edit` selected, paired with that edit's line, the edits in turn.
+    /// Each member line an `edit` set a key on, paired with that edit's line, the edits in turn.
     pub(crate) fn edited_members(&self) -> Vec<(Span, Span)> {
         self.edits
             .iter()
             .flat_map(|edit| {
-                edit.selected
+                edit.set_on
                     .iter()
                     .map(|line| (line.clone(), edit.span.clone()))
             })
@@ -172,6 +176,9 @@ pub struct SelectorRule {
     pub keyword: String,
     /// `[attr=...]` selector attributes in source order; a repeated key keeps its last value.
     pub attrs: IndexMap<String, ValueWithSpan>,
+    /// Every `[attr=...]` the row writes, in source order, a repeated key each time.
+    #[serde(skip)]
+    pub written_attrs: Vec<Arg>,
     /// `key=value` bindings on the RHS of the arrow; a repeated key keeps its last value.
     pub bindings: IndexMap<String, ValueWithSpan>,
     /// Byte range of the originating selector rule line.
@@ -200,6 +207,28 @@ pub struct DefIr {
     /// Byte range of the originating `def NAME ...` block.
     #[serde(skip)]
     pub span: Span,
+}
+
+impl DefIr {
+    /// The members of the body and those directly under its `level`s, each with that `level`: the
+    /// places a port's member stands (`spec/components-editing-sites` "Ports and `connect`").
+    fn port_places(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.members.iter().flat_map(|member| {
+            let under: &[Member] = if matches!(member.role, MemberRole::Level) {
+                &member.children.members
+            } else {
+                &[]
+            };
+            std::iter::once((None, member))
+                .chain(under.iter().map(move |child| (Some(member), child)))
+        })
+    }
+
+    /// The members a port can name: the doors and windows of [`Self::port_places`].
+    pub(crate) fn port_candidates(&self) -> impl Iterator<Item = (Option<&Member>, &Member)> {
+        self.port_places()
+            .filter(|(_, member)| member.role.is_opening())
+    }
 }
 
 /// Lifted form of `struct NAME[ ARGS]` (single-building structural composition).
@@ -388,6 +417,10 @@ pub struct CircuitRegion {
     pub address: Option<MemberAddress>,
 }
 
+/// The fewest layers a reservation needs: the bottom one, the cells' and the one under the floor
+/// (`spec/redstone` "Place-and-route").
+pub const MIN_VOID: u32 = 3;
+
 /// The usable reservations among [`circuit_lines`], in the same order.
 #[must_use]
 pub fn circuit_regions(module: &IntentModule) -> Vec<CircuitRegion> {
@@ -461,27 +494,113 @@ pub enum CircuitRegionDefect {
     /// `region=` is an empty string.
     #[non_exhaustive]
     RegionEmpty,
+    /// `void=` reserves no layer.
+    #[non_exhaustive]
+    Void {
+        /// Why it reserves none.
+        defect: VoidDefect,
+    },
+}
+
+/// Why a `circuit` line's `void=` reserves no layer under the base plane. Its `Display` is the
+/// reason clause, and [`VoidDefect::fix`] the repair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VoidDefect {
     /// No `void=` key.
     #[non_exhaustive]
-    VoidMissing,
-    /// `void=` holds a value that is not an integer.
+    Missing,
+    /// `void=` holds a value that is not a whole number from 1 to [`u32::MAX`].
     #[non_exhaustive]
-    VoidNotInteger {
-        /// The value kind, as [`crate::ast::Value::kind_name`] names it.
-        found: &'static str,
+    NotReserving {
+        /// The value, as [`crate::ast::Value::describe`] words it.
+        found: String,
     },
-    /// `void=` is an integer below 1, which reserves no layer.
-    #[non_exhaustive]
-    VoidBelowOne {
-        /// The integer written.
-        value: i64,
-    },
-    /// `void=` is an integer above [`u32::MAX`].
-    #[non_exhaustive]
-    VoidTooLarge {
-        /// The integer written.
-        value: i64,
-    },
+}
+
+impl VoidDefect {
+    /// The `Fix:` footer, offering the fewest layers a reservation needs.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        let verb = match self {
+            Self::Missing => "add",
+            Self::NotReserving { .. } => "set",
+        };
+        format!("Fix: {verb} `void={MIN_VOID}`")
+    }
+}
+
+impl fmt::Display for VoidDefect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const RESERVES: &str = "the layers it reserves under the base plane";
+        match self {
+            Self::Missing => write!(
+                f,
+                "it has no `void=<N>`, {RESERVES}, a whole number from 1 to {}",
+                u32::MAX,
+            ),
+            Self::NotReserving { found } => write!(
+                f,
+                "its `void=` must be a whole number from 1 to {}, {RESERVES}, not {found}",
+                u32::MAX,
+            ),
+        }
+    }
+}
+
+/// The layers a `circuit` line's `void=` reserves under the base plane (`spec/redstone`
+/// "Place-and-route").
+///
+/// # Errors
+/// [`VoidDefect`] when the line has no `void=`, or one that is not a whole number from 1 to
+/// [`u32::MAX`].
+pub fn reserved_layers(circuit: &Member) -> Result<u32, VoidDefect> {
+    let raw = circuit.arguments.get("void").ok_or(VoidDefect::Missing)?;
+    match raw.value.kind {
+        ValueKind::Int(layers) if layers >= 1 => u32::try_from(layers).ok(),
+        _ => None,
+    }
+    .ok_or_else(|| VoidDefect::NotReserving {
+        found: raw.value.describe(),
+    })
+}
+
+impl CircuitRegionDefect {
+    /// The `Fix:` footer that repairs this defect.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        match self {
+            Self::NestedUnderLevel => "Fix: move the `circuit` line out of the `level` to the \
+                scope's top level. That changes nothing else about it: a reservation lies under \
+                the scope's base plane, and no pass reads a `level`'s `y=` for a `circuit` line"
+                .to_owned(),
+            Self::NoSize => "Fix: give the enclosing scope a `size=WxH` header".to_owned(),
+            Self::RegionMissing => "Fix: add `region=<label>` naming the reservation \
+                (`region=floor`, `region=basement`)"
+                .to_owned(),
+            Self::RegionNotLabel { .. } => "Fix: write `region=` as an identifier or a string \
+                (`region=floor`, `region=basement`)"
+                .to_owned(),
+            Self::RegionEmpty => {
+                "Fix: give `region=` a non-empty label (`region=floor`, `region=basement`)"
+                    .to_owned()
+            }
+            Self::Void { defect } => defect.fix(),
+        }
+    }
+
+    /// Whether the line's own `region=` or `void=` is at fault, which block-array lowering
+    /// reports as `E_INVALID_MEMBER`, rather than where the line stands.
+    #[must_use]
+    pub fn is_in_its_arguments(&self) -> bool {
+        match self {
+            Self::NestedUnderLevel | Self::NoSize => false,
+            Self::RegionMissing
+            | Self::RegionNotLabel { .. }
+            | Self::RegionEmpty
+            | Self::Void { .. } => true,
+        }
+    }
 }
 
 impl fmt::Display for CircuitRegionDefect {
@@ -500,21 +619,7 @@ impl fmt::Display for CircuitRegionDefect {
                 "its `region=` must be an identifier or string label, got {found}",
             ),
             Self::RegionEmpty => f.write_str("its `region=` is an empty label"),
-            Self::VoidMissing => f.write_str("it has no `void=`"),
-            Self::VoidNotInteger { found } => {
-                write!(f, "its `void=` must be an integer, got {found}")
-            }
-            Self::VoidBelowOne { value } => {
-                write!(
-                    f,
-                    "its `void={value}` reserves no layer under the base plane"
-                )
-            }
-            Self::VoidTooLarge { value } => write!(
-                f,
-                "its `void={value}` is over the limit of {limit}",
-                limit = u32::MAX,
-            ),
+            Self::Void { defect } => defect.fmt(f),
         }
     }
 }
@@ -586,7 +691,9 @@ fn push_circuit_lines_under_level<'a>(level: &'a Member, out: &mut Vec<&'a Membe
 }
 
 /// The `(label, void)` a `circuit` member declares, or its first defect.
-fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), CircuitRegionDefect> {
+pub(crate) fn parse_circuit_region_fixture(
+    member: &Member,
+) -> Result<(String, u32), CircuitRegionDefect> {
     let raw_region = member
         .arguments
         .get("region")
@@ -600,21 +707,6 @@ fn parse_circuit_region_fixture(member: &Member) -> Result<(String, u32), Circui
     if label.is_empty() {
         return Err(CircuitRegionDefect::RegionEmpty);
     }
-    let raw_void = member
-        .arguments
-        .get("void")
-        .ok_or(CircuitRegionDefect::VoidMissing)?;
-    let void = match &raw_void.value.kind {
-        ValueKind::Int(value) if *value < 1 => {
-            return Err(CircuitRegionDefect::VoidBelowOne { value: *value });
-        }
-        ValueKind::Int(value) => u32::try_from(*value)
-            .map_err(|_| CircuitRegionDefect::VoidTooLarge { value: *value })?,
-        _ => {
-            return Err(CircuitRegionDefect::VoidNotInteger {
-                found: raw_void.value.kind_name(),
-            });
-        }
-    };
+    let void = reserved_layers(member).map_err(|defect| CircuitRegionDefect::Void { defect })?;
     Ok((label.to_owned(), void))
 }

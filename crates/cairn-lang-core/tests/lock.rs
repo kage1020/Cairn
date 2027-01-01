@@ -28,6 +28,7 @@ fn unit_ir(palette: Palette) -> BlockArrayIr {
             block_entities: vec![],
             entities: vec![],
             source_scope: "struct::unit".to_owned(),
+            at_origin: (0, 0, 0),
             derived: Vec::new(),
         },
     );
@@ -193,8 +194,8 @@ fn lockfile_yaml_rejects_a_dotted_string_walkway_endpoint() {
     let msg = err.to_string();
     assert!(
         msg.starts_with(
-            "walkways[0].from: invalid type: string \"home1.entry\", expected struct \
-             WalkwayEndpoint"
+            "walkways[0].from: invalid type: string \"home1.entry\", expected a mapping with \
+             `place` and `port`"
         ),
         "expected the field, the string and the shape it should have been, got: {msg}",
     );
@@ -217,14 +218,41 @@ fn hash_parse_rejects_non_hex_char() {
     let mut body = "0".repeat(64);
     body.replace_range(3..4, "z");
     let err = HashHex::parse(&format!("sha256:{body}")).expect_err("non hex");
-    assert!(matches!(err, HashParseError::NonHexChar { index: 3 }));
+    assert_eq!(
+        err,
+        HashParseError::NotLowerHexDigit {
+            index: 3,
+            found: 'z'
+        },
+    );
 }
 
 #[test]
-fn hash_parse_accepts_uppercase_hex() {
-    let body = "A".repeat(64);
-    let parsed = HashHex::parse(&format!("sha256:{body}")).expect("uppercase ok");
-    assert_eq!(parsed.as_str(), format!("sha256:{body}"));
+fn hash_parse_rejects_upper_case_hex() {
+    let mut body = "a".repeat(64);
+    body.replace_range(5..6, "A");
+    let err = HashHex::parse(&format!("sha256:{body}")).expect_err("upper case");
+    assert_eq!(
+        err,
+        HashParseError::NotLowerHexDigit {
+            index: 5,
+            found: 'A'
+        },
+    );
+    assert_eq!(
+        err.to_string(),
+        "hash hex body has `A` at index 5, which is not a lower-case hex digit",
+    );
+}
+
+#[test]
+fn a_hash_character_outside_ascii_is_quoted_escaped() {
+    let body = format!("000\u{202e}{}", "0".repeat(58));
+    let err = HashHex::parse(&format!("sha256:{body}")).expect_err("bidirectional control");
+    assert_eq!(
+        err.to_string(),
+        r"hash hex body has `\u{202e}` at index 3, which is not a lower-case hex digit",
+    );
 }
 
 #[test]
@@ -234,10 +262,9 @@ fn lockfile_yaml_with_bad_edition_is_rejected() {
         zero = HashHex::ZERO_STR,
     );
     let err = serde_norway::from_str::<Lockfile>(&body).expect_err("typo edition");
-    assert!(
-        err.to_string()
-            .starts_with("target.edition: unknown variant `jav`, expected `java` or `bedrock`"),
-        "expected the field, the typo and the editions there are, got {err}",
+    assert_eq!(
+        err.to_string(),
+        "target.edition: unknown variant `jav`, expected `java` or `bedrock` at line 4 column 12",
     );
 }
 
@@ -248,10 +275,9 @@ fn lockfile_yaml_with_bad_hash_is_rejected() {
         zero = HashHex::ZERO_STR,
     );
     let err = serde_norway::from_str::<Lockfile>(&body).expect_err("bad hash");
-    assert!(
-        err.to_string()
-            .starts_with("hash is missing the `sha256:` prefix"),
-        "expected hash prefix error, got {err}",
+    assert_eq!(
+        err.to_string(),
+        "source_hash: hash is missing the `sha256:` prefix at line 1 column 14",
     );
 }
 
@@ -605,15 +631,118 @@ fn a_document_the_schema_refuses_reads_as_unreadable_with_the_cause() {
     );
 }
 
+/// `body` with the node at `path` replaced by the string `x`, and the line and column of that `x`
+/// when it is not the whole document; a numeric step indexes a sequence.
+fn string_at(body: &str, path: &[&str]) -> (String, Option<(usize, usize)>) {
+    let mut doc: serde_norway::Value = serde_norway::from_str(body).expect("fixture parses");
+    let mut cursor = &mut doc;
+    for step in path {
+        cursor = match step.parse::<usize>() {
+            Ok(index) => cursor
+                .as_sequence_mut()
+                .and_then(|seq| seq.get_mut(index))
+                .unwrap_or_else(|| panic!("no sequence entry at {step}")),
+            Err(_) => cursor
+                .as_mapping_mut()
+                .and_then(|map| map.get_mut(step))
+                .unwrap_or_else(|| panic!("no mapping key {step}")),
+        };
+    }
+    *cursor = serde_norway::Value::String("x".to_owned());
+    let text = serde_norway::to_string(&doc).expect("re-encode");
+    let at: Vec<(usize, usize)> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.ends_with(": x") || line.trim_start() == "- x")
+        .map(|(row, line)| (row + 1, line.len()))
+        .collect();
+    let at = match (path, at.as_slice()) {
+        ([], []) => None,
+        ([_, ..], [at]) => Some(*at),
+        _ => panic!("premise: the fixture holds no other `x`, found {at:?} in {text}"),
+    };
+    (text, at)
+}
+
+#[test]
+fn a_string_where_a_mapping_goes_is_refused_naming_the_keys_it_should_have() {
+    let body = body(&lock_for_source());
+    for (path, field, expected) in [
+        (&[][..], "", "a lockfile document"),
+        (
+            &["target"],
+            "target: ",
+            "a mapping with `edition`, `mc_version` and `data_version`",
+        ),
+        (
+            &["inputs"],
+            "inputs: ",
+            "a mapping with `registry_pack_hash` and `constraint_catalog_hash`",
+        ),
+        (
+            &["member_version_sensitivity", "0"],
+            "member_version_sensitivity[0]: ",
+            "a mapping with `id` and `reason`",
+        ),
+        (
+            &["placements", "0"],
+            "placements[0]: ",
+            "a mapping with `site`, `id`, `def`, `theme`, `origin` and `dims`",
+        ),
+        (
+            &["walkways", "0"],
+            "walkways[0]: ",
+            "a mapping with `site`, `from`, `to`, `path_material`, `origin` and `dims`",
+        ),
+        (
+            &["walkways", "0", "from"],
+            "walkways[0].from: ",
+            "a mapping with `place` and `port`",
+        ),
+    ] {
+        let (doc, at) = string_at(&body, path);
+        let at = at
+            .map(|(line, column)| format!(" at line {line} column {column}"))
+            .unwrap_or_default();
+        let refusal = format!("{field}invalid type: string \"x\", expected {expected}{at}");
+        // Each reader keeps its own copy of the words: `from_body` reports the probe's,
+        // `from_yaml` the version probe's for a document that is no mapping, and `from_str` the
+        // strict schema's.
+        assert_eq!(
+            LockReading::from_body(&doc, SOURCE),
+            invalid(&format!("lockfile YAML: {refusal}")),
+            "{path:?}",
+        );
+        assert_eq!(
+            Lockfile::from_yaml(&doc).expect_err("refused").to_string(),
+            format!("lockfile YAML: {refusal}"),
+            "{path:?}",
+        );
+        assert_eq!(
+            serde_norway::from_str::<Lockfile>(&doc)
+                .expect_err("refused")
+                .to_string(),
+            refusal,
+            "{path:?}",
+        );
+    }
+}
+
 #[test]
 fn a_schema_version_of_0_names_no_revision_and_is_refused() {
     let body = with_field(&body(&lock_for_source()), "lock_schema_version", "0");
+    assert_refused_at(
+        &body,
+        "lock_schema_version",
+        (1, 22),
+        "invalid value: integer `0`, expected a whole `lock_schema_version` from 1 to 4294967295",
+    );
     assert_eq!(
-        LockReading::from_body(&body, SOURCE),
-        invalid(
-            "lockfile YAML: invalid value: integer `0`, expected a `lock_schema_version` from 1, \
-             the first revision"
-        ),
+        serde_norway::from_str::<Lockfile>(&body)
+            .expect_err("the schema refuses 0 without the gate")
+            .to_string(),
+        "lock_schema_version: invalid value: integer `0`, expected a whole `lock_schema_version` \
+         from 1 to 4294967295 at line 1 column 22",
     );
 }
 
@@ -627,51 +756,741 @@ fn a_cairn_version_that_is_no_release_is_refused() {
     assert_eq!(
         LockReading::from_body(&body, SOURCE),
         invalid(
-            "lockfile YAML: invalid value: string \"x\\nsemantic-sensitive:      fake\", \
-             expected a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`"
+            "lockfile YAML: cairn_version: invalid value: string \"x\\nsemantic-sensitive:      \
+             fake\", expected a `cairn_version` naming a Cairn release, `YYYY.M` or \
+             `YYYY.M.PATCH` at line 3 column 16"
         ),
     );
-    for refused in ["2026.11.0-dev", "2026.13.0", "v2026.11.0", ""] {
-        let body = with_field(&body, "cairn_version", &format!("'{refused}'"));
-        assert!(
-            matches!(
-                LockReading::from_body(&body, SOURCE),
-                LockReading::Unreadable { kind: UnreadableKind::Invalid, ref error }
-                    if error.starts_with("lockfile YAML: invalid value: ")
-                        && error.ends_with("naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`")
-            ),
-            "{refused:?}",
+    for (escape, quoted) in [
+        ("2026.11.0-dev", "2026.11.0-dev"),
+        ("2026.13.0", "2026.13.0"),
+        ("v2026.11.0", "v2026.11.0"),
+        ("", ""),
+        (r"2026.1 ", "2026.1 "),
+        (r"2026.1\n", r"2026.1\n"),
+        (r"2026.1\n\n", r"2026.1\n\n"),
+        (r"2026.1\r", r"2026.1\r"),
+        (r"2026.1\N", r"2026.1\u{85}"),
+        (r"2026.1\L", r"2026.1\u{2028}"),
+    ] {
+        let body = with_field(&body, "cairn_version", &format!("\"{escape}\""));
+        assert_eq!(
+            LockReading::from_body(&body, SOURCE),
+            invalid(&format!(
+                "lockfile YAML: cairn_version: invalid value: string \"{quoted}\", expected a \
+                 `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH` at line 3 \
+                 column 16"
+            )),
+            "{escape}",
+        );
+    }
+}
+
+/// The lock for [`SOURCE`] with its `mc_version` written as the YAML double-quoted `label`.
+fn with_mc_version(label: &str) -> String {
+    let lock = body(&lock_for_source());
+    let body = lock.replace("mc_version: 1.21.4", &format!("mc_version: \"{label}\""));
+    assert_ne!(body, lock, "premise: the lock records `mc_version: 1.21.4`");
+    body
+}
+
+/// The reading of a lock whose `mc_version`, quoted as the message quotes it, is refused.
+fn refused_mc_version(quoted: &str) -> LockReading {
+    invalid(&format!(
+        "lockfile YAML: target.mc_version: invalid value: string \"{quoted}\", expected an \
+         `mc_version` of printable ASCII characters, such as `1.21.4` at line 6 column 15"
+    ))
+}
+
+#[test]
+fn an_mc_version_that_breaks_or_controls_its_line_is_refused() {
+    assert_eq!(
+        LockReading::from_body(&with_mc_version(r"1.21.4\nfake: row"), SOURCE),
+        refused_mc_version(r"1.21.4\nfake: row"),
+    );
+    for (escape, quoted) in [
+        (r"\r", r"\r"),
+        (r"\t", r"\t"),
+        (r"\e", r"\u{1b}"),
+        (r"\x7f", r"\u{7f}"),
+        (r"\N", r"\u{85}"),
+        (r"\L", r"\u{2028}"),
+        (r"\P", r"\u{2029}"),
+    ] {
+        assert_eq!(
+            LockReading::from_body(&with_mc_version(&format!("1.21.4{escape}")), SOURCE),
+            refused_mc_version(&format!("1.21.4{quoted}")),
+            "{escape}",
         );
     }
 }
 
 #[test]
-fn an_mc_version_that_breaks_or_controls_its_line_is_refused() {
-    let lock = body(&lock_for_source());
-    let with_label = |label: &str| {
-        let body = lock.replace("mc_version: 1.21.4", &format!("mc_version: \"{label}\""));
-        assert_ne!(body, lock, "premise: the lock records `mc_version: 1.21.4`");
-        body
-    };
+fn an_empty_mc_version_is_refused() {
     assert_eq!(
-        LockReading::from_body(&with_label(r"1.21.4\nfake: row"), SOURCE),
-        invalid(
-            "lockfile YAML: target: invalid value: string \"1.21.4\\nfake: row\", expected an \
-             `mc_version` without control characters or line breaks at line 5 column 3"
-        ),
+        LockReading::from_body(&with_mc_version(""), SOURCE),
+        refused_mc_version(""),
     );
-    for escape in [r"\r", r"\t", r"\e", r"\x7f", r"\N", r"\L", r"\P"] {
-        let body = with_label(&format!("1.21.4{escape}"));
-        assert!(
-            matches!(
-                LockReading::from_body(&body, SOURCE),
-                LockReading::Unreadable { kind: UnreadableKind::Invalid, ref error }
-                    if error.starts_with("lockfile YAML: target: invalid value: ")
-                        && error.contains("expected an `mc_version` without control characters")
-            ),
+}
+
+#[test]
+fn an_mc_version_of_printable_ascii_from_the_space_to_the_tilde_is_read() {
+    assert_eq!(
+        LockReading::from_body(&with_mc_version(" 1.21.5-pre1~"), SOURCE),
+        LockReading::Read {
+            target: LockTarget {
+                mc_version: " 1.21.5-pre1~".to_owned(),
+                ..sample_lockfile().target
+            },
+            verified: true,
+            source_unchanged: true,
+            cairn_version: "2026.09".to_owned(),
+            refused_identifier: None,
+        },
+    );
+}
+
+#[test]
+fn an_mc_version_outside_printable_ascii_is_refused() {
+    // A bidirectional control reorders the row a terminal shows, and the others hide what the
+    // label really spells.
+    for (escape, quoted) in [
+        (
+            r"\u202E)deifirev ton(\u202C",
+            r"\u{202e})deifirev ton(\u{202c}",
+        ),
+        (r"\u2066", r"\u{2066}"),
+        (r"\u200B", r"\u{200b}"),
+        (r"\uFEFF", r"\u{feff}"),
+        (r"\u00A0", r"\u{a0}"),
+        ("\u{ff11}", "\u{ff11}"),
+    ] {
+        assert_eq!(
+            LockReading::from_body(&with_mc_version(&format!("1.21.4{escape}")), SOURCE),
+            refused_mc_version(&format!("1.21.4{quoted}")),
             "{escape}",
         );
     }
+}
+
+#[test]
+fn a_hash_in_upper_case_is_refused_though_it_names_the_same_digest() {
+    let lock = body(&lock_for_source());
+    let digest = hash_source(SOURCE);
+    let upper = format!(
+        "sha256:{}",
+        digest.as_str().trim_start_matches("sha256:").to_uppercase()
+    );
+    let (index, found) = upper
+        .trim_start_matches("sha256:")
+        .char_indices()
+        .find(|(_, c)| c.is_ascii_alphabetic())
+        .expect("premise: the digest has a letter");
+    assert_eq!(
+        LockReading::from_body(&lock.replace(digest.as_str(), &upper), SOURCE),
+        invalid(&format!(
+            "lockfile YAML: source_hash: hash hex body has `{found}` at index {index}, which is \
+             not a lower-case hex digit at line 2 column 14"
+        )),
+    );
+}
+
+/// `body` with the one place it holds `from` written as `to`.
+fn with_text(body: &str, from: &str, to: &str) -> String {
+    assert_eq!(
+        body.matches(from).count(),
+        1,
+        "premise: the lock holds {from:?} once"
+    );
+    body.replace(from, to)
+}
+
+/// Asserts that the reading `cairn info` reports and the strict schema both refuse `body` for
+/// `refusal` of its value at `field`, which starts at `line` and `column`.
+fn assert_refused_at(body: &str, field: &str, (line, column): (usize, usize), refusal: &str) {
+    let error = format!("lockfile YAML: {field}: {refusal} at line {line} column {column}");
+    assert_eq!(
+        LockReading::from_body(body, SOURCE),
+        invalid(&error),
+        "reading"
+    );
+    assert_eq!(
+        Lockfile::from_yaml(body).expect_err("refused").to_string(),
+        error,
+        "schema",
+    );
+}
+
+#[test]
+fn a_refused_hash_is_named_by_its_field_and_position() {
+    let lock = body(&lock_for_source());
+    let digits = format!("5z{}", "0".repeat(62));
+    for (key, field, at) in [
+        ("source_hash", "source_hash", (2, 14)),
+        ("  registry_pack_hash", "inputs.registry_pack_hash", (9, 23)),
+        (
+            "  constraint_catalog_hash",
+            "inputs.constraint_catalog_hash",
+            (10, 28),
+        ),
+        ("resolved_ir_hash", "resolved_ir_hash", (11, 19)),
+    ] {
+        for (value, refusal) in [
+            (
+                format!("sha256:{digits}"),
+                "hash hex body has `z` at index 1, which is not a lower-case hex digit",
+            ),
+            (digits.clone(), "hash is missing the `sha256:` prefix"),
+            (
+                "5".to_owned(),
+                "invalid type: integer `5`, expected a hash, `sha256:` and 64 lower-case hex digits",
+            ),
+            (
+                "[]".to_owned(),
+                "invalid type: sequence, expected a hash, `sha256:` and 64 lower-case hex digits",
+            ),
+        ] {
+            assert_refused_at(&with_field(&lock, key, &value), field, at, refusal);
+        }
+    }
+}
+
+#[test]
+fn a_number_the_lock_cannot_hold_is_refused_saying_what_the_field_holds() {
+    let lock = body(&lock_for_source());
+    let schema = "a whole `lock_schema_version` from 1 to 4294967295";
+    let data_version = "a whole `data_version` from -2147483648 to 2147483647";
+    for (key, field, at, value, refusal) in [
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "\"1\"",
+            format!("invalid type: string \"1\", expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "-1",
+            format!("invalid value: integer `-1`, expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "4294967296",
+            format!("invalid value: integer `4294967296`, expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "1.0",
+            format!("invalid type: floating point `1.0`, expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "~",
+            format!("invalid type: null, expected {schema}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "\"4189\"",
+            format!("invalid type: string \"4189\", expected {data_version}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "2147483648",
+            format!("invalid value: integer `2147483648`, expected {data_version}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "-2147483649",
+            format!("invalid value: integer `-2147483649`, expected {data_version}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "100000000000000000000",
+            format!("invalid value: integer `100000000000000000000`, expected {data_version}"),
+        ),
+    ] {
+        assert_refused_at(&with_field(&lock, key, value), field, at, &refusal);
+    }
+}
+
+#[test]
+fn an_origin_or_dims_that_is_not_three_whole_numbers_is_refused_at_its_value() {
+    let lock = body(&lock_for_source());
+    let coordinate = "a whole number from -2147483648 to 2147483647";
+    let extent = "a whole number from 0 to 4294967295";
+    let placement_origin = "  origin:\n  - 0\n  - 0\n  - 0\n";
+    let placement_dims = "  dims:\n  - 9\n  - 5\n  - 7\n";
+    for (from, to, field, at, refusal) in [
+        (
+            placement_origin,
+            "  origin:\n  - 0\n  - x\n  - 0\n",
+            "placements[0].origin[1]",
+            (23, 5),
+            format!("invalid type: string \"x\", expected {coordinate}"),
+        ),
+        (
+            placement_origin,
+            "  origin:\n  - 0\n  - 2147483648\n  - 0\n",
+            "placements[0].origin[1]",
+            (23, 5),
+            format!("invalid value: integer `2147483648`, expected {coordinate}"),
+        ),
+        (
+            placement_dims,
+            "  dims:\n  - 9\n  - -5\n  - 7\n",
+            "placements[0].dims[1]",
+            (27, 5),
+            format!("invalid value: integer `-5`, expected {extent}"),
+        ),
+        (
+            placement_dims,
+            "  dims: [9, 5]\n",
+            "placements[0].dims",
+            (25, 9),
+            "invalid length 2, expected `dims` of three whole numbers".to_owned(),
+        ),
+        (
+            placement_dims,
+            "  dims: [9, 5, 7, 1]\n",
+            "placements[0].dims",
+            (25, 9),
+            "invalid length 4, expected `dims` of three whole numbers".to_owned(),
+        ),
+        (
+            "  origin:\n  - 5\n  - 0\n  - 8\n",
+            "  origin: x\n",
+            "walkways[0].origin",
+            (38, 11),
+            "invalid type: string \"x\", expected an `origin` of three whole numbers".to_owned(),
+        ),
+        (
+            "  dims:\n  - 16\n  - 1\n  - 1\n",
+            "  dims: ~\n",
+            "walkways[0].dims",
+            (42, 9),
+            "invalid type: null, expected `dims` of three whole numbers".to_owned(),
+        ),
+    ] {
+        assert_refused_at(&with_text(&lock, from, to), field, at, &refusal);
+    }
+}
+
+#[test]
+fn an_edition_that_is_no_name_is_refused_naming_both_editions() {
+    let lock = body(&lock_for_source());
+    for (value, refusal) in [
+        ("jav", "unknown variant `jav`, expected `java` or `bedrock`"),
+        (
+            "[java]",
+            "invalid type: sequence, expected `java` or `bedrock`",
+        ),
+        (
+            "{java: 1}",
+            "invalid type: map, expected `java` or `bedrock`",
+        ),
+        ("~", "invalid type: null, expected `java` or `bedrock`"),
+    ] {
+        assert_refused_at(
+            &with_field(&lock, "  edition", value),
+            "target.edition",
+            (5, 12),
+            refusal,
+        );
+    }
+}
+
+#[test]
+fn a_tag_decides_what_kind_of_value_a_number_field_holds() {
+    let lock = body(&lock_for_source());
+    let schema = "a whole `lock_schema_version` from 1 to 4294967295";
+    let data_version = "a whole `data_version` from -2147483648 to 2147483647";
+    for (key, field, at, value, refusal) in [
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "!!str 1",
+            format!("invalid type: string \"1\", expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "!!str 5",
+            format!("invalid type: string \"5\", expected {schema}"),
+        ),
+        (
+            "lock_schema_version",
+            "lock_schema_version",
+            (1, 22),
+            "!foo 1",
+            format!("invalid type: value tagged `!foo`, expected {schema}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "!!float 4189",
+            format!("invalid type: floating point `4189.0`, expected {data_version}"),
+        ),
+        (
+            "  data_version",
+            "target.data_version",
+            (7, 17),
+            "!foo 4189",
+            format!("invalid type: value tagged `!foo`, expected {data_version}"),
+        ),
+    ] {
+        assert_refused_at(&with_field(&lock, key, value), field, at, &refusal);
+    }
+    assert_refused_at(
+        &with_text(
+            &lock,
+            "  origin:\n  - 5\n  - 0\n  - 8\n",
+            "  origin: !foo [5, 0, 8]\n",
+        ),
+        "walkways[0].origin",
+        (38, 11),
+        "invalid type: value tagged `!foo`, expected an `origin` of three whole numbers",
+    );
+    assert_eq!(
+        LockReading::from_body(&with_field(&lock, "  data_version", "!!int '4189'"), SOURCE),
+        read_as(true, None),
+    );
+    assert_eq!(
+        LockReading::from_body(
+            &with_field(&lock, "lock_schema_version", "!!int \"5\""),
+            SOURCE
+        ),
+        LockReading::NewerSchema {
+            lock_schema_version: 5,
+            supported: LOCK_SCHEMA_VERSION,
+        },
+    );
+}
+
+#[test]
+fn a_number_at_either_end_of_its_range_is_read_as_written() {
+    let lock = body(&lock_for_source());
+    for (data_version, origin, dims) in [
+        (i32::MAX, [i32::MIN, i32::MAX, 0], [0, u32::MAX, 0]),
+        (i32::MIN, [i32::MAX, 0, i32::MIN], [u32::MAX, 0, 0]),
+    ] {
+        let written = with_field(&lock, "  data_version", &data_version.to_string());
+        let written = with_text(
+            &written,
+            "  origin:\n  - 0\n  - 0\n  - 0\n",
+            &format!("  origin: {origin:?}\n"),
+        );
+        let written = with_text(
+            &written,
+            "  dims:\n  - 9\n  - 5\n  - 7\n",
+            &format!("  dims: {dims:?}\n"),
+        );
+        let read = Lockfile::from_yaml(&written).expect("both ends are in range");
+        assert_eq!(read.target.data_version, data_version);
+        assert_eq!(
+            (read.placements[0].origin, read.placements[0].dims),
+            (origin, dims)
+        );
+    }
+    let negative_zero = with_text(
+        &lock,
+        "  dims:\n  - 9\n  - 5\n  - 7\n",
+        "  dims: [-0, 5, 7]\n",
+    );
+    assert_eq!(
+        Lockfile::from_yaml(&negative_zero)
+            .expect("-0 is the whole number 0")
+            .placements[0]
+            .dims,
+        [0, 5, 7],
+    );
+    assert_eq!(
+        LockReading::from_body(
+            &with_field(&lock, "lock_schema_version", &u32::MAX.to_string()),
+            SOURCE
+        ),
+        LockReading::NewerSchema {
+            lock_schema_version: u32::MAX,
+            supported: LOCK_SCHEMA_VERSION,
+        },
+    );
+}
+
+/// `body` with `value` in place of the one that follows `before`, up to the end of its line, and
+/// the line and column where it starts.
+fn with_value_after(body: &str, before: &str, value: &str) -> (String, (usize, usize)) {
+    assert_eq!(
+        body.matches(before).count(),
+        1,
+        "premise: the lock holds {before:?} once"
+    );
+    let start = body.find(before).expect("checked above") + before.len();
+    let end = start + body[start..].find('\n').expect("a line ends");
+    let line = body[..start].matches('\n').count() + 1;
+    let column = start - body[..start].rfind('\n').map_or(0, |at| at + 1) + 1;
+    (
+        format!("{}{value}{}", &body[..start], &body[end..]),
+        (line, column),
+    )
+}
+
+const HASH: &str = "a hash, `sha256:` and 64 lower-case hex digits";
+const NAME: &str = "a name of ASCII letters, digits and `_`, other than `true` and `false`";
+
+/// Each field that records a scalar other than a number: its path, what comes before its value in
+/// [`lock_for_source`], and what a refusal says it holds.
+const UNNUMBERED_FIELDS: [(&str, &str, &str); 20] = [
+    ("source_hash", "\nsource_hash: ", HASH),
+    (
+        "cairn_version",
+        "\ncairn_version: ",
+        "a `cairn_version` naming a Cairn release, `YYYY.M` or `YYYY.M.PATCH`",
+    ),
+    ("target.edition", "\n  edition: ", "`java` or `bedrock`"),
+    (
+        "target.mc_version",
+        "\n  mc_version: ",
+        "an `mc_version` of printable ASCII characters, such as `1.21.4`",
+    ),
+    (
+        "inputs.registry_pack_hash",
+        "\n  registry_pack_hash: ",
+        HASH,
+    ),
+    (
+        "inputs.constraint_catalog_hash",
+        "\n  constraint_catalog_hash: ",
+        HASH,
+    ),
+    ("resolved_ir_hash", "\nresolved_ir_hash: ", HASH),
+    ("member_version_sensitivity[0].id", "\n- id: ", "text"),
+    (
+        "member_version_sensitivity[0].reason",
+        "\n  reason: ",
+        "text",
+    ),
+    (
+        "placements[0].site",
+        "\nplacements:\n- site: ",
+        "an identifier",
+    ),
+    ("placements[0].id", "\n  id: ", "an identifier"),
+    ("placements[0].def", "\n  def: ", NAME),
+    ("placements[0].theme", "\n  theme: ", NAME),
+    ("walkways[0].site", "\nwalkways:\n- site: ", "an identifier"),
+    (
+        "walkways[0].from.place",
+        "\n  from:\n    place: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].from.port",
+        "place: home1\n    port: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].to.place",
+        "\n  to:\n    place: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].to.port",
+        "place: home2\n    port: ",
+        "an identifier",
+    ),
+    (
+        "walkways[0].path_material",
+        "\n  path_material: ",
+        "a block id, `namespace:path`, such as `minecraft:gravel`",
+    ),
+    ("verified", "\nverified: ", "`true` or `false`"),
+];
+
+#[test]
+fn a_scalar_under_a_tag_of_the_documents_own_is_refused_saying_what_its_field_holds() {
+    let lock = body(&lock_for_source());
+    for (field, before, held) in UNNUMBERED_FIELDS {
+        for (value, shown) in [
+            ("!foo true", "!foo"),
+            ("!bedrock", "!bedrock"),
+            ("!<!foo> true", "!foo"),
+            ("!<foo> java", "!<foo>"),
+            ("!<foo> true", "!<foo>"),
+        ] {
+            let (tagged, at) = with_value_after(&lock, before, value);
+            assert_refused_at(
+                &tagged,
+                field,
+                at,
+                &format!("invalid type: value tagged `{shown}`, expected {held}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_text_field_holding_a_number_is_refused_tagged_or_not() {
+    let lock = body(&lock_for_source());
+    for (field, before, held) in UNNUMBERED_FIELDS {
+        if held == HASH || matches!(field, "verified" | "target.edition") {
+            continue;
+        }
+        for value in ["26.3", "5", "-5", "!!int 5", "!!float '26.3'"] {
+            let (numbered, at) = with_value_after(&lock, before, value);
+            assert_refused_at(
+                &numbered,
+                field,
+                at,
+                &format!("invalid type: number, not quoted text, expected {held}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_text_field_reads_what_the_str_tag_or_quotes_make_text() {
+    let lock = body(&lock_for_source());
+    let written = with_field(&lock, "cairn_version", "!!str 2026.10");
+    let written = with_field(&written, "  mc_version", "!!str 26.3");
+    let written = with_field(&written, "  def", "\"null\"");
+    let read = Lockfile::from_yaml(&written).expect("each is text");
+    assert_eq!(
+        (
+            read.cairn_version.as_str(),
+            read.target.mc_version.as_str(),
+            read.placements[0].def.as_str(),
+        ),
+        ("2026.10", "26.3", "null"),
+    );
+}
+
+#[test]
+fn a_verified_that_is_no_boolean_is_refused() {
+    let lock = body(&lock_for_source());
+    for (value, refusal) in [
+        (
+            "\"true\"",
+            "invalid type: string \"true\", expected `true` or `false`",
+        ),
+        (
+            "!!str false",
+            "invalid type: string \"false\", expected `true` or `false`",
+        ),
+        ("~", "invalid type: null, expected `true` or `false`"),
+        ("1", "invalid type: integer `1`, expected `true` or `false`"),
+    ] {
+        assert_refused_at(
+            &with_field(&lock, "verified", value),
+            "verified",
+            (12, 11),
+            refusal,
+        );
+    }
+}
+
+#[test]
+fn a_mapping_or_list_under_a_tag_of_the_documents_own_is_refused() {
+    let lock = body(&lock_for_source());
+    for tag in ["!foo", "!<foo>"] {
+        let refusal = format!(
+            "invalid type: value tagged `{tag}`, expected a value under no tag of the document's \
+             own"
+        );
+        for (field, before) in [
+            ("target", "\ntarget:"),
+            ("inputs", "\ninputs:"),
+            (
+                "member_version_sensitivity",
+                "\nmember_version_sensitivity:",
+            ),
+            ("placements", "\nplacements:"),
+            ("walkways", "\nwalkways:"),
+            ("walkways[0].from", "\n  from:"),
+            ("walkways[0].to", "\n  to:"),
+        ] {
+            let (tagged, (line, column)) = with_value_after(&lock, before, &format!(" {tag}"));
+            assert_refused_at(&tagged, field, (line, column + 1), &refusal);
+        }
+        let whole = format!("lockfile YAML: {refusal} at line 1 column 5");
+        assert_eq!(
+            LockReading::from_body(&format!("--- {tag}\n{lock}"), SOURCE),
+            invalid(&whole),
+        );
+    }
+}
+
+#[test]
+fn a_tag_directive_does_not_hide_a_tag_of_the_documents_own() {
+    let lock = body(&lock_for_source());
+    for (directive, tag) in [
+        ("%TAG ! tag:example.com,2026:", "!foo"),
+        ("%TAG  !e!\ttag:example.com,2026:", "!e!foo"),
+        ("%TAG !! tag:example.com,2026:", "!!foo"),
+    ] {
+        for (field, before, value, held) in [
+            (
+                "target.edition",
+                "\n  edition: ",
+                " java",
+                "`java` or `bedrock`",
+            ),
+            (
+                "target",
+                "\ntarget: ",
+                "",
+                "a value under no tag of the document's own",
+            ),
+        ] {
+            let spaced = lock.replace("\ntarget:\n", "\ntarget: \n");
+            let (tagged, (line, column)) =
+                with_value_after(&spaced, before, &format!("{tag}{value}"));
+            assert_refused_at(
+                &format!("{directive}\n---\n{tagged}"),
+                field,
+                (line + 2, column),
+                &format!(
+                    "invalid type: value tagged `!<tag:example.com,2026:foo>`, expected {held}"
+                ),
+            );
+        }
+    }
+}
+
+#[test]
+fn yamls_own_tags_are_read_however_they_are_written_and_text_may_look_like_a_tag() {
+    let lock = body(&lock_for_source());
+    let reason = "a !<b> and a %TAG ! c: d";
+    let written = with_field(&lock, "  mc_version", "!<tag:yaml.org,2002:str> 26.3");
+    let written = with_field(&written, "  data_version", "!y!int '4189'");
+    let written = with_field(&written, "  reason", &format!("'{reason}'"));
+    let read = Lockfile::from_yaml(&format!("%TAG !y! tag:yaml.org,2002:\n---\n{written}"))
+        .expect("no tag is the document's own");
+    assert_eq!(
+        (
+            read.target.mc_version.as_str(),
+            read.target.data_version,
+            read.member_version_sensitivity[0].reason.as_str(),
+        ),
+        ("26.3", 4189, reason),
+    );
 }
 
 #[test]
@@ -705,6 +1524,120 @@ fn a_lock_refused_only_for_an_identifier_still_reports_its_target() {
     assert_eq!(
         LockReading::from_body(&body, ""),
         read_as(false, Some(refused_site()))
+    );
+}
+
+#[test]
+fn an_identifier_holding_a_format_character_is_refused_and_quoted_escaped() {
+    for (id, ch, message) in [
+        (
+            "ev\u{202e}il",
+            '\u{202e}',
+            "identifier `ev\\u{202e}il` contains forbidden character `\\u{202e}`",
+        ),
+        (
+            "ev\u{200b}il",
+            '\u{200b}',
+            "identifier `ev\\u{200b}il` contains forbidden character `\\u{200b}`",
+        ),
+    ] {
+        let body = body(&lock_for_source()).replace("site: hamlet", &format!("site: {id}"));
+        let reading = LockReading::from_body(&body, SOURCE);
+        let refused = IdError::ForbiddenChar {
+            ident: id.to_owned(),
+            ch,
+        };
+        assert_eq!(reading, read_as(true, Some(refused)));
+        let carried = serde_json::to_value(&reading).expect("serialise");
+        assert_eq!(carried["refused_identifier"], message);
+    }
+}
+
+#[test]
+fn a_def_or_theme_no_source_can_spell_is_refused_as_an_identifier() {
+    let lock = body(&lock_for_source());
+    for field in ["  def", "  theme"] {
+        for (written, name, ch) in [
+            (r#""d\u200b""#, "d\u{200b}", '\u{200b}'),
+            (r#""d\nX""#, "d\nX", '\n'),
+            (r#""t\u202e""#, "t\u{202e}", '\u{202e}'),
+            ("a-b", "a-b", '-'),
+            ("小屋", "小屋", '小'),
+            ("5th", "5th", '5'),
+        ] {
+            let refused = IdError::ForbiddenChar {
+                ident: name.to_owned(),
+                ch,
+            };
+            assert_eq!(
+                LockReading::from_body(&with_field(&lock, field, written), SOURCE),
+                read_as(true, Some(refused)),
+                "{field}: {written}",
+            );
+        }
+        for name in ["true", "false"] {
+            let refused = IdError::Boolean {
+                ident: name.to_owned(),
+            };
+            assert_eq!(
+                LockReading::from_body(&with_field(&lock, field, &format!("'{name}'")), SOURCE),
+                read_as(true, Some(refused)),
+                "{field}: {name}",
+            );
+        }
+        assert_eq!(
+            LockReading::from_body(&with_field(&lock, field, "''"), SOURCE),
+            read_as(true, Some(IdError::Empty)),
+            "{field}",
+        );
+    }
+}
+
+#[test]
+fn a_path_material_that_is_no_block_id_is_refused() {
+    let lock = body(&lock_for_source());
+    for (written, quoted) in [
+        (r#""x\u202e\n""#, r"x\u{202e}\n"),
+        ("gravel", "gravel"),
+        ("'minecraft:'", "minecraft:"),
+        ("minecraft:gravel[axis=x]", "minecraft:gravel[axis=x]"),
+        ("''", ""),
+    ] {
+        let refused = with_field(&lock, "  path_material", written);
+        assert_eq!(
+            LockReading::from_body(&refused, SOURCE),
+            invalid(&format!(
+                "lockfile YAML: walkways[0].path_material: invalid value: string \"{quoted}\", \
+                 expected a block id, `namespace:path`, such as `minecraft:gravel` at line 37 \
+                 column 18"
+            )),
+            "{written}",
+        );
+    }
+}
+
+#[test]
+fn a_key_or_variant_the_schema_refuses_is_quoted_with_its_line_breaks_escaped() {
+    let lock = body(&lock_for_source());
+    let variant = with_field(
+        &lock,
+        "  edition",
+        r#""java\nW_PREVIOUSLY_VERIFIED_TARGET: forged""#,
+    );
+    let key = format!("{lock}\"x\\nW_FORGED: row\\u202e\": 1\n");
+    let [
+        LockReading::Unreadable { error: variant, .. },
+        LockReading::Unreadable { error: key, .. },
+    ] = [&variant, &key].map(|body| LockReading::from_body(body, SOURCE))
+    else {
+        panic!("both documents are refused");
+    };
+    assert_eq!(
+        [variant.as_str(), key.as_str()],
+        [
+            r"lockfile YAML: target.edition: unknown variant `java\nW_PREVIOUSLY_VERIFIED_TARGET: forged`, expected `java` or `bedrock` at line 5 column 12",
+            r"lockfile YAML: unknown field `x\nW_FORGED: row\u{202e}`, expected one of `lock_schema_version`, `source_hash`, `cairn_version`, `target`, `inputs`, `resolved_ir_hash`, `verified`, `member_version_sensitivity`, `placements`, `walkways` at line 46 column 1",
+        ],
     );
 }
 

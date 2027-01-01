@@ -78,6 +78,11 @@ A word the library does not hold is `E_PARSE` where it stands, and the message n
 stand there: `sig.a xnor sig.b` stops at `xnor`, and `toggle(sig.x)` at its `(`, naming the
 primitives the library calls or applies.
 
+An operand missing after `=`, `not` or an infix primitive, or inside grouping parentheses, is
+`E_PARSE` where the operand would be written, and the message names what it would follow and what
+is there instead, the end of the line included: `sig.a and` stops at the end of its line, expecting
+a signal after `and`, `sig.a or and sig.b` stops at the `and`, and `(sig.a or)` at its `)`.
+
 ### Tier 0 parts
 
 Four keywords place a redstone part by hand: `repeater`, `comparator`, `redstone_torch` and
@@ -132,8 +137,10 @@ such as `delay=5`, is `E_INVALID_MEMBER`.
 
 **What it is built from.** Each part has one block to be built from, its tier-1 token ([Materials
 and Themes](/spec/materials-themes/#tier-1-tokens)), and a `mat_slot=` on one is
-`W_IGNORED_ARGUMENT`. What a part stands or hangs on is not checked, as a lever's is not: a part
+`W_IGNORED_ARGUMENT`. What a part stands or hangs on is not refused, as a lever's is not: a part
 with no block under it, or a torch with none behind it, drops as soon as a block update reaches it.
+`cairn check` or `cairn compile` pinned to a target warns of the one as `W_UNSUPPORTED_BLOCK` and
+of the other as `W_NO_ATTACHMENT_FACE` ([Lint](/spec/lint/#constraint-checks)).
 
 **A part and the circuit.** A Tier 0 part is outside the netlist, so nothing reads what it does.
 The two never share a cell: a `circuit` reservation lies under the scope's base plane
@@ -243,10 +250,11 @@ Themes](/spec/materials-themes/#tier-1-tokens)), a piston from `@piston.default`
 `sticky=true`, `@piston.sticky`. No `mat_slot=` chooses among them, so one on it is
 `W_IGNORED_ARGUMENT`.
 
-**What a lever or button hangs on is not checked.** It is written against whatever the wall cell
-holds, and the build does not ask whether that block is one the game lets it hang on. Where no
-`walls` paints that cell, or paints it with a block whose face cannot hold one, the game drops the
-lever or button as soon as a block update reaches it.
+**What a lever or button hangs on is not refused.** It is written against whatever the wall cell
+holds, whether or not that block is one the game lets it hang on. Where no `walls` paints that
+cell, or paints it with a block whose face cannot hold one, the game drops the lever or button as
+soon as a block update reaches it, and `cairn check` or `cairn compile` pinned to a target warns
+`W_NO_ATTACHMENT_FACE` ([Lint](/spec/lint/#constraint-checks)).
 
 **Signal names.** Sensors emit into the `sig.` namespace and actuators read from it, so a name
 outside it can never be read, whether on the left of a `logic` line, in a sensor's `->` tail, or as
@@ -317,7 +325,37 @@ own cell ([§14.6](#146-edition-differences)), so the graph stays acyclic and pl
 topological order. A signal that reads itself back is still `E_LOGIC_CYCLE`, through a macro or not:
 `logic sig.q = latch(set=sig.a, reset=sig.q)` is a cycle the author wrote.
 
+The finding is reported at the cycle's first `logic` line in source order. Its message names the
+cycle from that line's signal, each signal reading the next, and a note at each other line of the
+cycle says what that line reads:
+
+```
+logic sig.q = sig.p and sig.a     # E_LOGIC_CYCLE: `sig.q` reads `sig.p`, which reads `sig.q`
+logic sig.p = delay(sig.q, 1)     # note: `sig.p` reads `sig.q` here
+```
+
+A cycle of more than four lines is named up to its fourth line, with a count of the lines from there
+back to the first, and only the lines it names carry notes. A line carries one such finding at most:
+where several cycles run through it, the finding names one of them, and the next is reported once
+that one is broken.
+
+A `logic` line that reads a signal nothing in its scope drives is `E_LOGIC_UNBOUND_SIGNAL`, and the
+message offers as a rename neither the signal the line defines nor any signal that reads it,
+directly or through other lines, since either would make the line read itself back.
+
+A `logic` line may stand before or after the lines it reads, and the graph is the same either way,
+but the order sets how deep lowering nests. Lines are lowered in the order written, and a line that
+reads one not yet lowered lowers it in place, inside its own expression. A line that reads a later
+line therefore nests every line it reaches that is not yet lowered, one level for each primitive a
+read sits inside and one for the read itself. Past the depth the message names, the chain is
+`E_LOGIC_NESTING_TOO_DEEP`, reported at its first line. The fix is to write each line after the ones
+it reads, so that no line is lowered inside another.
+
 ## 14.4 Time model
+
+A tick is a redstone tick: two game ticks, 0.1 s at 20 game ticks a second, the delay of a torch or
+a one-tick repeater. Every count of time in this chapter is in ticks, and so is every bound an
+assertion takes ([§14.7](#147-verification)).
 
 In v1 only the macros carry time: `delay`, `pulse`, `edge_rising`, `edge_falling`, `latch`, and
 `counter`. There is no tick operator to write. A macro's count is of stages, never of ticks. A
@@ -338,9 +376,10 @@ its Edition Cell's ticks, counted as every cell's are ([§14.6](#146-edition-dif
 `reset` wins: a `latch` whose `set` and `reset` are both on is off, and stays off when they turn off
 together. Every macro acts on an operand that holds each change for at least a stage, and what one
 does with an operand that changes back sooner is not specified; an edge and `pulse(x, 1)` are on for
-a whole stage, so either can drive any macro. A `latch` and a `counter` start off, as every macro
-does when the structure is built: the tile tier writes each cell in the state it settles to with its
-operands off.
+a whole stage, so either can drive any macro. A `counter` starts off, and so does a `latch`, unless
+its `set` is on and its `reset` off with every sensor off: the tile tier writes each cell in the
+state the circuit rests in with its sensors off, and no change an operand goes through before it
+rests sets a `latch` or steps a `counter`.
 
 **Delay is carried in neither the Logic IR nor the Netlist IR. It is determined for the first time
 in the Placement IR** ([§14.8](#148-connection-to-the-ir-and-phases)). `and` is logically
@@ -379,9 +418,12 @@ A scope needs the line once its logic has a cell to build or an actuator to driv
 one is `E_NO_CIRCUIT_REGION` at its first cell, or at its first actuator binding when it has no
 cell. A scope with no `size=WxH` has no footprint to reserve under, so its line is
 `E_NO_CIRCUIT_REGION` on that line. A line with no `region=` label, or with a `void=` that is not a
-whole number of at least 1, reserves nothing and is `E_INVALID_MEMBER` on that line
-([Lint](/spec/lint/#lowering)). Such logic in a `site` is `E_NO_CIRCUIT_REGION` too, since a `site`
-has no base plane to reserve under.
+whole number from 1 to 4294967295, reserves nothing and is `E_INVALID_MEMBER` on that line
+([Lint](/spec/lint/#lowering)), in every scope, a `def` no `place` reaches and a `struct` lowering
+skips included. On a line with a usable `region=`, a `void=` written wrong or left out gets a
+message that names that range, and the fix offers the fewest layers a reservation needs, `void=3`.
+Such logic in a `site` is `E_NO_CIRCUIT_REGION` too, since a `site` has no base plane to reserve
+under.
 
 **The reservation.** `void=N` reserves `N` layers under the base plane, across the whole footprint
 the struct is built on, the ring a roof's `overhang=` adds included. The built struct is `N`
@@ -394,16 +436,17 @@ A `void=` that takes the struct past the most blocks one structure holds, the vo
 The circuit lies in the top `min(N, 5)` of those layers, and any under them stay empty:
 
 - the **bottom** layer, laid whole with the circuit block, which everything over it stands on;
-- the **cells'** layer, which every cell's tile stands in, a `counter`'s rising one layer over it;
+- the **cells'** layer, which every cell's tile stands in;
 - up to **two** layers over that, where one signal's dust climbs over another's;
 - the **top** layer, directly under the floor, where the circuit meets the struct.
 
-So a reservation needs three layers, and four when its logic holds a `counter`, whose feedback
-crosses its own wire a layer up. A `void=` of fewer is `E_ROUTE_CONGESTION` on the `circuit` line,
-and the message names the count. The circuit block is `@circuit.block` ([Materials and
-Themes](/spec/materials-themes/#tier-1-tokens)), and it also fills every voxel of the top layer
-the circuit leaves empty under a block of the floor, except where a block would take a torch's
-power from under it or cut a climb of dust past it, which stays air.
+So a reservation needs three layers. A `void=` of fewer is `E_ROUTE_CONGESTION` on the `circuit`
+line, and the message names the count. The circuit block is `@circuit.block` ([Materials and
+Themes](/spec/materials-themes/#tier-1-tokens)), and it also fills every voxel of the top layer the
+circuit leaves empty, under a block of the floor row and under none alike. A voxel stays air only
+where a block would take a torch's power from under it, cut a climb of dust past it, or stand behind
+dust that joined nothing when a wire left it: the wire makes that dust a line, which points back
+into the voxel behind it and would power a block there.
 
 **Where the circuit meets the struct.** Each sensor whose signal something reads enters the
 circuit by a pad in the top layer under it, and each actuator a binding drives is driven by a
@@ -443,14 +486,24 @@ them cannot say of or that they disagree on. So such a check refuses a component
 target refuses it, since it reports what every target raises.
 
 A component anywhere else is `E_ROUTE_UNREACHABLE_COMPONENT` at its line: the message says where
-that kind of component reaches the layer under the floor, and the fix moves it there. So is a
-component at `y = 1` over a floor block that passes no power: the message names the block, a note
-points at the member that lays it, and the fix offers `y=0`, or a floor block that passes power,
-which alone helps a door. So is a `piston` looking down, which would push into the torch under it,
-and an actuator whose riser would drive another component as well. The cell the riser's torch
-powers, the actuator itself in the floor row or the block under it at `y = 1`, powers whatever
-stands beside it in the floor row or over it, so no other actuator or block that power moves, and no
-Tier 0 part or raw member, may stand there. A sensor may, since power moves no sensor.
+that kind of component reaches the layer under the floor, and the fix moves it there. An observer's
+fix names only what its line gets wrong: `facing=up` on one at `y = 0` or at `y = 1` over a floor
+block that passes power, the row or the floor block for one already looking up, and both for any
+other. A component at `y = 1` over a floor block that passes no power is refused the same way: the
+message names the block, a note points at the member that lays it, and the fix offers `y=0`, or a
+floor block that passes power, which alone helps a door. So is a `piston` looking down, which would
+push into the torch under it, and an actuator whose riser would drive another component as well. The
+cell the riser's torch powers, the actuator itself in the floor row or the block under it at
+`y = 1`, powers whatever stands beside it in the floor row or over it, so no other actuator or block
+that power moves, and no Tier 0 part or raw member, may stand there. A sensor may, since power moves
+no sensor, though its own power is bound by the rule below. Under an actuator at `y = 1` that cell
+is a floor block, which may not be one that power moves, whichever member lays it, nor one a Tier 0
+part or raw member lays: a `fill` of `@note_block` there would ring each time the riser drives the
+actuator. The message names that block, a note points at the member that lays it, and the fix offers
+`y=0`, which a door lacks, or what the floor block needs: a block that power does not move, or a
+member that is no Tier 0 part or raw member to lay it. When what stands beside that floor block is
+refused too, one finding names both, with a note at each member involved, and its fix moves the
+actuator or rebuilds both, since `y=0` or a new floor block alone would leave the other.
 
 ```text
 room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2 cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
@@ -466,18 +519,65 @@ room.crn:5:3:   note: the `minecraft:glass` under the pressure_plate `p` is laid
   note: Fix: set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`
 ```
 
+A `level` whose `y=` is above 0 stands each member under it that many rows over its own `y=`, so no
+`y=` the member is written with brings it down to the floor row. The message names the `level`
+beside the row, and the fix moves the component out of the `level` to the scope's top level. Where
+`level y=1` stands a pressure plate, an observer or an actuator but a door at `y = 1`, a row it
+reaches the circuit from, the fix first offers what that row needs: a floor block that passes power
+under it, or `facing=up` on an observer.
+
+```text
+room.crn:10:5: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2, under `level y=2`, cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it
+  note: Fix: move it out of the `level` to the scope's top level, and set `y=0` on it
+```
+
 Coupling reads the floor row and the row over it by block as well as by member: whatever member lays
 it, a block that **power moves** counts there as an actuator, and a block that **gives power** as a
 sensor. Power moves a door, a trapdoor, a fence gate, a note block, a redstone lamp, a piston, a
 dispenser, a dropper, a hopper, a crafter, a powered or activator rail, TNT, a bell, a copper bulb,
 a command block, a big dripleaf, and a dragon or piglin head. A redstone block, a lever, a button, a
 pressure plate, a tripwire hook, a trapped chest, a daylight detector, an observer, a target, a
-lectern, a detector rail, a sculk sensor and a lightning rod give power. Dust, a repeater, a
-comparator and a redstone torch do both, and a Tier 0 part or a raw member is taken to do both
-whatever its block. Either edition reads them by their canonical tokens' ids, and Bedrock also by
-the ids it writes in their place, such as `noteblock`, `trapdoor` and `golden_rail`. So a lamp
-driven from under the floor is refused when a trapdoor stands beside it, as it is when a second lamp
-does, and a floor of redstone blocks keeps the top layer's dust from under it.
+lectern, a detector rail, a sculk sensor, a calibrated sculk sensor and a lightning rod give power.
+Dust, a repeater, a comparator and a redstone torch do both, and a Tier 0 part or a raw member is
+taken to do both whatever its block. Either edition reads them by their canonical tokens' ids, and
+Bedrock also by the ids it writes in their place, such as `noteblock`, `trapdoor` and `golden_rail`.
+So a lamp driven from under the floor is refused when a trapdoor stands beside it, as it is when a
+second lamp does, and a floor of redstone blocks keeps the top layer's dust from under it.
+
+Nothing outside the circuit may power an actuator a riser drives, or the actuator would follow that
+power as well as its signal. A block that gives power, whatever member lays it and wherever it
+stands, gives power to each block beside it, but an observer only to the block at its back, a
+repeater or comparator only to the block in front of it, and a redstone torch not to the block it is
+attached to, under it when it stands or behind it when it hangs on a wall. It may also power blocks
+through: a pressure plate, a trapped chest, a lectern, a detector rail, a sculk sensor and a
+calibrated sculk sensor the block under it; a lever, a button, a tripwire hook and a lightning rod
+the block it hangs or stands on; an observer the block at its back; a repeater or comparator the
+block in front of it; and a redstone torch the block over it. A redstone block, a daylight detector
+and a target power none through. Dust gives power to the block under it and to each block it points
+into, and powers each of them through. The game decides where dust points from the blocks around it,
+as [Blockstate Model §6.1](/spec/blockstate/#connections) derives a dust's sides, so coupling
+derives them the same way, whatever sides the dust's state writes. The one exception is a dot, all
+four sides `none`, that nothing joins: Java keeps it a dot, which points into nothing, while
+Bedrock, which keeps no dot, makes it a cross like any lone dust. Where the target's table does not
+settle whether a block in the way of a diagonal conducts, the dust points only into the sides it
+points into whether the block does or not. A sensor member's cells are read as the sensor its
+keyword names, whichever block the target spells it with. A block powered through gives that power
+to each block beside it when the target's table says it passes power. Where the table cannot say, it
+passes none: there the compiler rather than the source is the incomplete side, so no error is raised
+([Lint §11.3](/spec/lint/#113-error-vs-warning)), and a check that pins no version refuses an
+actuator only where every target refuses it. A piston takes no power through its front. An actuator
+that a block giving power reaches, beside it or through a block beside it, is
+`E_ROUTE_UNREACHABLE_COMPONENT` at its line, with a note at the member that lays each such block,
+unless that block is a sensor whose signal drives the actuator unchanged, by its binding or through
+`logic` that only renames it: such a sensor only gives the actuator, earlier, the power the circuit
+gives it. A `fill` of `@redstone_block` beside a lamp is refused so, and so is a lever hung on the
+wall behind a lamp that `logic` drives with the lever's signal inverted:
+
+```text
+room.crn:8:3: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lamp `o` at y=0 cannot reach the circuit under the floor: a block outside the circuit gives it power as well, so it would not follow its signal alone
+room.crn:7:3:   note: a block laid here powers a block beside the lamp `o`, which gives it power from outside the circuit
+  note: Fix: move it, or what gives it power, so that no block that gives power stands beside it or powers a block beside it, other than a sensor whose signal drives it unchanged
+```
 
 The top layer stays clear of what the struct powers, since dust under a powered block reads that
 power. Dust runs there only under a **quiet** cell of the floor row: air or a block that no
@@ -487,29 +587,43 @@ under a cell its own sensor is the only one to power. A riser's upper torch hang
 lower torch powers, and that block stands only under a cell that holds no component, no block that
 power moves and no block that gives power.
 
+The layer under the top one stays clear of what the floor row powers through the top layer. A
+block of the floor row that **powers the block under it whole** powers the circuit block under it,
+and dust under that block reads it. Such a block is a pressure plate, a trapped chest, a lectern, a
+detector rail, a sculk sensor or calibrated sculk sensor, an observer with `facing=up`, a lever or
+button with `face=floor`, or a lightning rod with `facing=up`, which a rod with no `facing=` has.
+Dust in that layer runs only under a column whose floor-row cell holds none of them, but for a
+pad's own dust under its own sensor. Each is read by its block and its state, whatever member lays
+it, and a `pressure_plate` member is a pressure plate whatever block the target spells it with.
+
 The internal algorithm runs four stages for each edition, each on the layout the stage before it
 left. Every choice in them is ordered, so one source lays one circuit.
 
-1. **Placement.** The pads and risers are laid first, since each stands under its component. Each
-   is turned the way that fits beside the others with the end the circuit joins nearest the
-   middle of the reservation, and a component whose pad or riser fits no way is `E_ROUTE_CONGESTION` at its
+1. **Placement.** The pads and risers are laid first, since each stands under its component. Each is
+   turned the way that fits beside the others with the end the circuit joins nearest the middle of
+   the reservation, and a component whose pad or riser fits no way is `E_ROUTE_CONGESTION` at its
    line. Each cell's tile then follows, in the netlist's order, at the free spot nearest the tiles
    its nets join: the spot whose ports and outputs lie least far, in all, from those of the tiles
    already laid that share a net with it, then the least `z`, the least `x`, and the turns in the
    order east, south, west, north. A spot is free when the tile stays inside the reservation and
-   under its top layer, keeps a margin of clear columns from every other tile, and leaves every port
-   and output laid so far a side a wire can still reach it from. The cells are laid at margins of 2,
-   1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles they share nets with
-   is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at its `logic` line, and
-   the message names the columns its tile needs.
+   under its top layer, lays no dust in the layer under the top one under a block of the floor row
+   that powers the block under it whole, keeps a margin of clear columns from every other tile, and
+   leaves every port and output laid so far a side a wire can still reach it from. The cells are
+   laid at margins of 2, 1 and 0 columns, and the layout whose cells lie nearest, in all, the tiles
+   they share nets with is kept. A cell with no free spot at any margin is `E_ROUTE_CONGESTION` at
+   its `logic` line, and the message names the columns its tile needs. A tile the region holds in
+   no turn is offered only a wider `size=WxH`. Any other is also offered a deeper `void` while
+   `void` is under 5, since the pads and risers stand in the top two layers and come nearer the
+   cells' ports the shallower the reservation, and splitting the logic across several scopes where
+   the scope's logic has more than one cell.
 
-   A `pulse` of more than 6 stages or a `counter` of more than 4 is `E_ATTENUATION_LIMIT` at its
+   A `pulse` of more than 6 stages or a `counter` of more than 5 is `E_ATTENUATION_LIMIT` at its
    `logic` line before anything is laid. The operand inverted runs a block of dust past each of a
-   `pulse`'s repeaters and past every stage of a `counter`, on one strand that goes dark past 15
-   blocks; the message offers `x and not delay(x, n)` for a longer pulse. A `delay` lays its
-   repeaters in one row, two for each stage, so one whose row with its port and output is longer
-   than both sides of the struct is `E_ROUTE_CONGESTION` at its `logic` line before its cells are
-   laid.
+   `pulse`'s repeaters, and the lock of a `counter` past every stage, each on one strand that goes
+   dark past 15 blocks; the message offers `x and not delay(x, n)` for a longer pulse. A `delay`
+   lays its repeaters in one row, two for each stage, so one whose row with its port and output is
+   longer than both sides of the struct is `E_ROUTE_CONGESTION` at its `logic` line before its cells
+   are laid.
 2. **Routing.** Each net's dust runs from the tile that drives it to every input it feeds, along a
    layer and up and down staircases. It takes the cheapest path from the net's dust so far to the
    nearest input it has not reached, a step along a layer costing 1 and a step up or down 2. A step
@@ -525,6 +639,9 @@ left. Every choice in them is ordered, so one source lays one circuit.
    crossbar.crn:25:3: error[E_ROUTE_CONGESTION]: struct=crossbar: the sensor's signal finds no way to every input it feeds through the reservation (region 14x12, void=3) without running beside another signal's dust
      note: Fix: widen the struct's `size=WxH`, increase `void`, or split the logic across several scopes, each with its own `circuit` line
    ```
+
+   The fix offers a deeper `void` only while it is under 5, since the circuit lies in at most 5
+   layers.
 3. **Delay insertion.** A signal leaves a part that restores it, a pad, a torch, a repeater or a
    cell that restores strength ([§14.6](#146-edition-differences)), at strength 15, and loses one
    for each block of dust. The Java `ComparatorAND` restores nothing: it passes on the strength its
@@ -537,25 +654,34 @@ left. Every choice in them is ordered, so one source lays one circuit.
    repeater replaces a block of the net's own dust, at the spot nearest the input, on the way back
    to the part that last restored the signal, where a repeater fits: where the dust runs straight
    and level through three blocks, joins nothing else, still carries power into the repeater, and is
-   not driven from the side. Repeaters go in one at a time until every input reads what it needs. An
-   input that no such spot lifts far enough is `E_ATTENUATION_LIMIT` at the line of the tile that
-   reads it. The message names the input, the signal it reads and the strength it reads there and
-   needs. It names where the signal last starts, the nearest buffer repeater on the way or else the
-   part that drives the net, the strength it leaves there, which is 15 but for a Java
+   not driven from the side. A repeater this part's signal does not reach restores nothing of it, so
+   the way back runs on through it. Repeaters go in one at a time until every input reads what it
+   needs. A signal may leave a Java `ComparatorAND` too weak for an input its net feeds, with no
+   such spot in the net's dust. The comparator's rear input then needs the least strength above the
+   one it reads at which that net, with the buffers it takes, carries to every input what it needs,
+   and buffers go in the rear input's own net for that as for any other need. A stronger signal
+   takes its buffers at other spots, so the rear input may read more than that and leave the net
+   short again, and then needs the next such strength. Where another `ComparatorAND` drives the rear
+   input's net, its rear input may need more in turn. An input that no such spot lifts far enough,
+   in its own net or in those, is `E_ATTENUATION_LIMIT` at the line of the tile that reads it. The
+   message names the input, the signal it reads and the strength it reads there and needs. It names
+   where the signal last starts, the nearest buffer repeater the signal reaches on the way or else
+   the part that drives the net, the strength it leaves there, which is 15 but for a Java
    `ComparatorAND`, and the blocks of dust it runs over from there, the input's own included, saying
    they are more than the 15 a signal runs only where they are. It ends by saying that no block of
    that dust is a spot where a repeater fits. The fix offers moving a sensor that drives the net
-   nearer the input or lining it up with it, and a wider struct or a deeper `void` so the wire has
-   room for a repeater, which is all it offers where a cell drives the net, since the compiler
-   places cells.
+   nearer the input or lining it up with it, and a wider struct, or a deeper `void` while `void` is
+   under 5, so the wire has room for a repeater, which is all it offers where a cell drives the net,
+   since the compiler places cells.
 4. **Legalization.** Every part becomes the block it is built as, its id the target's for the part's
    token: `@redstone_dust.default` for dust, `@redstone_torch.wall` for a torch, `@repeater.default`
    for a repeater, `@comparator.default` for a comparator, and `@circuit.block` for every other
    block. Each is written in the state the circuit rests in with every sensor off, which this stage
-   finds by running the circuit until nothing changes: dust with its power and the sides it joins, a
-   torch lit or not, a repeater powered and locked or not, and a comparator, which only a Java
-   circuit lays ([§14.6](#146-edition-differences)), with the strength it outputs, which the
-   structure keeps in its block entity. A `latch`, a `counter` and every other macro start off
+   finds by running the circuit until nothing changes, each `latch` and `counter` held off until its
+   operands have come to rest: dust with its power and the sides it joins, a torch lit or not, a
+   repeater powered and locked or not, and a comparator, which only a Java circuit lays
+   ([§14.6](#146-edition-differences)), with the strength it outputs, which the structure keeps in
+   its block entity. So a `latch` and a `counter` start as the time model says
    ([§14.4](#144-time-model)). Bedrock keeps an unlit torch and a powered repeater or comparator in
    blocks of their own, such as `unlit_redstone_torch` and `powered_repeater`, and its build writes
    those. A target whose pack declares no block for one of these tokens is
@@ -613,7 +739,7 @@ its inputs carries ([§14.5](#145-place-and-route)):
 | EDGE_RISING | `TorchEdgeRising`, a `TorchPulse` of one stage | the same | 4 | restores |
 | EDGE_FALLING | `TorchEdgeFalling`, the torch NOR of `a` and of `not a` through a repeater | the same | 3 | restores |
 | LATCH | `TorchLatch`, two torch NORs each powered by the other | the same | `set` 4, `reset` 5 | restores |
-| COUNTER `n` | `RepeaterCounter`, `n` flip-flops of locking repeaters in a twisted ring | the same | 4 | restores |
+| COUNTER `n` | `RepeaterCounter`, `n` locking repeaters in a twisted ring | the same | 3 | restores |
 
 An operand of `xor` reaches its own NOR straight and the other through the NOR of the two, so its
 output settles once that path has, two torches after the operand changes. Each port of
@@ -643,22 +769,22 @@ A macro's cell is built of torches and repeaters alone, the same on both edition
   off through the output torch alone, and its fall, while `set` is on, turns it back on five ticks
   later, through the repeater and those three torches after it. The hold is what makes `reset` win:
   while `reset` is on or has just fallen, `set` reaches nothing.
-- **`RepeaterCounter`**: each stage is a master–slave flip-flop of two repeaters, the master locked
-  while `a` is on and the slave while it is off. Each stage feeds the next and the last feeds the
-  first through an inverter, a twisted ring of `n` stages that steps through `2n` states from all
-  off, so its last stage, the output, changes every `n` times `a` turns on. `a` enters by a
-  one-tick repeater of its own, so the slave's lock lifts three ticks after `a` turns on and its
-  repeater passes the master on a tick later, four ticks in all, and the master locks at three,
-  before any stage it reads from can change.
+- **`RepeaterCounter`**: each stage is a flip-flop of one repeater, locked but for two ticks each
+  time `a` turns on. Each stage feeds the next through another repeater and the last feeds the first
+  through a torch, a twisted ring of `n` stages that steps through `2n` states from all off, so its
+  last stage, the output, changes every `n` times `a` turns on. The locks read one line, lit by
+  `not a` and by `a` through three one-tick repeaters, so it is dark from one tick after `a` turns
+  on until three, and each lock follows it a tick later. A stage's lock thus lifts two ticks after
+  `a` turns on and its repeater passes on what it reads a tick later, three ticks in all. That
+  reaches the next stage a tick after, as the next stage locks again, so each time `a` turns on
+  moves the ring by one state, and two ticks at least before the lock can lift again when `a` holds
+  each change for a stage.
 
 Each Edition Cell's Physical Tile is its parts at full size: a block, torch, repeater, comparator or
 dust in each voxel, the voxel each port reads, and the dust its output leaves by, which placement
 lays turned a quarter at a time ([§14.5](#145-place-and-route)). A port reads its operand as a block
 it powers, a repeater it drives, or dust, and dust that carries the operand on inside the tile needs
-the strength to reach its end, so a port says how strong the wire into it must arrive. The dust of a
-`counter`'s `a` runs on far past its port, and a wire that steps down into the cells' layer may have
-no straight, level stretch near the port where a buffer fits, so `a` enters its tile by a one-tick
-repeater of its own, and the wire into it needs only 1, as the wire into any repeater does.
+the strength to reach its end, so a port says how strong the wire into it must arrive.
 
 - **Absorbed**: repeater, observer, comparator, and orientation, all cell-implementation
   differences.
@@ -677,25 +803,28 @@ checked against the structure as built for the edition:
   update reaches it. The finding is at the observer, with a note at the binding, and its fix names
   the order-free form of the same pulse, `edge_rising(sig.x) or edge_falling(sig.x)`.
 - **A piston or dispenser powered through the cell above it (QC), on Java.** A driven `piston` or
-  `dispenser` that a sensor powers through the cell above it and not directly, so it acts on that
-  power only once a block update reaches it. A sensor powers the cell above when it gives off a
-  signal into that cell, a `lever`, `button`, `pressure_plate` or `daylight` into every cell beside
-  it and an `observer` into the cell behind it, or when it powers whole a block beside that cell: a
-  `lever` or `button` the block it hangs on, a `pressure_plate` the block under it, and an
-  `observer` the block behind it. A block passes that power on when the target's `conductors`
-  table says it conducts, read as [§14.5](#145-place-and-route) reads it, with a version pinned or
-  not. Where the table cannot say, this check leans the other way from coupling, toward a finding:
-  any block but air, a sensor, a `piston` and a `door` is taken to pass it, a `lamp` and a
-  `dispenser` among them, since a finding too many is safer here than a circuit that waits on
-  update order unreported. A piston takes no power through its front. The finding is at the
-  actuator, with a note at the sensor. Bedrock has no quasi-connectivity, so this is no finding
-  there.
+  `dispenser` that a block outside the circuit powers through the cell above it and not directly, so
+  it acts on that power only once a block update reaches it. Any block that gives power is one,
+  whatever member lays it, a sensor, a redstone block, a [Tier 0 part](#tier-0-parts) or a raw
+  member's block, and its power reaches the cell above as it reaches an actuator in
+  [§14.5](#145-place-and-route): from beside that cell, or through a block beside it that it powers
+  through. A sensor whose signal drives the actuator unchanged is no such block, as there: it gives
+  the actuator no power the circuit does not give it too. A block passes power on when the target's
+  `conductors` table says it conducts, read as [§14.5](#145-place-and-route) reads it, with a
+  version pinned or not. Where the table cannot say, this check leans the other way from coupling,
+  toward a finding: any block but air, a sensor, a `piston` and a `door` is taken to pass it, a
+  `lamp` and a `dispenser` among them, since a finding too many is safer here than a circuit that
+  waits on update order unreported. A piston takes no power through its front. The finding is at the
+  actuator, with a note at the member that lays each such block. Bedrock has no quasi-connectivity,
+  so this is no finding there.
 
-A [Tier 0 part](#tier-0-parts) and a raw member are the author's, so neither is checked, and a
-sensor that also powers the component directly is no dependence on order and is not reported.
-Every command that builds a circuit runs the check before place-and-route
-([§14.8](#148-connection-to-the-ir-and-phases)). Here the lever two rows above the dispenser stands
-beside the cell above it:
+A [Tier 0 part](#tier-0-parts) and a raw member are the author's, so neither is checked as the
+component that reads another. A block that also powers the actuator directly is no dependence on
+order and is not reported here: [§14.5](#145-place-and-route) refuses it on either edition. Power
+that would reach the actuator through a block the table cannot say of is not counted so, since §14.5
+takes such a block to pass none. Every command that builds a circuit runs the check before
+place-and-route ([§14.8](#148-connection-to-the-ir-and-phases)). Here the lever two rows above the
+dispenser stands beside the cell above it:
 
 ```
 theme t:
@@ -715,7 +844,7 @@ struct s size=7x5
 dispenser.crn:8:3: error[E_NO_PORTABLE_IMPL]: struct=s: on java, the dispenser `p` also takes power from the lever `sw` through the cell above it, and acts on it only once a block update reaches it: this circuit requires update-order (quasi-connectivity) semantics
 dispenser.crn:9:3:   note: the lever `sw` powers the cell above the dispenser `p` from here
   note: bedrock has no quasi-connectivity, so this is no dependence on order there
-  note: Fix: move the lever `sw` so that neither it nor a block it powers whole stands beside the cell above the dispenser `p`, or redesign the logic to be order-independent; or build it by hand as raw members under an `@edition java` guard
+  note: Fix: move the lever `sw` so that no block that gives power, and no block it powers through, stands beside the cell above the dispenser `p`, or redesign the logic to be order-independent; or build it by hand as raw members under an `@edition java` guard
 ```
 
 On Bedrock the same source stops at place-and-route instead, since a lever three rows over the
@@ -881,7 +1010,9 @@ once for each wording the editions give it, as an `E_SIM_ASSERTION_FAILED` that 
 whose notes' spans is on a line under that edition's guard, and each edition's errors when every
 edition refuses the source and no error is reported otherwise
 ([Lint](/spec/lint/#113-error-vs-warning)), and `info` reports each edition's own under that
-edition. `cairn synth --experimental-logic-synth` prints each IR on the way.
+edition. The language server runs synthesis alone, since it lays no circuit, and reports what it
+finds where the passes before it report no error ([Lint](/spec/lint/#materials-and-targets)).
+`cairn synth --experimental-logic-synth` prints each IR on the way.
 
 The phase model ([Compilation Model](/spec/compilation/)) splits the step right after `fixtures` into
 `logic_synth → logic_place → logic_route`, because the I/O port coordinates are not fixed until

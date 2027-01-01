@@ -1,12 +1,14 @@
 //! The IR's entities as a Java structure's `entities` saves them: each with its point, its cell
 //! and its `nbt`, in the shape the target's `DataVersion` reads (`spec/entities` "Two tiers").
 
-use cairn_lang_core::block_array::{Billboard, Compass, Entity, EntityData, Face, Item, Trade};
+use cairn_lang_core::block_array::{
+    AtCell, Billboard, BlockArray, Compass, Entity, EntityData, Face, Item, Trade,
+};
 use cairn_lang_nbt::check_java_string;
 use cairn_lang_nbt::tag::{Compound, List, Tag};
 
-use super::{JavaStructureError, palette_entry, palette_entry_keys, text_component};
-use crate::nbt_text::{compound_of, first_unencodable, put_over};
+use super::{JavaStructureError, palette_entry, palette_entry_keys};
+use crate::nbt_text::{compound_of, first_unencodable, put_over, text_component};
 use crate::villager::saved_experience;
 
 /// The first `DataVersion` whose items are saved as data components, 1.20.5's.
@@ -24,22 +26,28 @@ const TRADE_USES: i32 = 12;
 /// How much a trade's price moves with demand and reputation.
 const TRADE_PRICE_MULTIPLIER: f32 = 0.05;
 
-/// Each entity of `entities` as one entry of `entities`, for `data_version`.
+/// Each entity of `block_array` as one entry of `entities`, for `data_version`.
 pub(super) fn entities_list(
-    entities: &[Entity],
+    block_array: &BlockArray,
     data_version: i32,
 ) -> Result<Vec<Compound>, JavaStructureError> {
-    entities
+    block_array
+        .entities
         .iter()
-        .map(|entity| entity_entry(entity, data_version))
+        .map(|entity| entity_entry(entity, block_array.at_cell(entity.block_pos), data_version))
         .collect()
 }
 
-fn entity_entry(entity: &Entity, data_version: i32) -> Result<Compound, JavaStructureError> {
+/// `entity`, whose cell an `at=` names `at`, as one entry of `entities`.
+fn entity_entry(
+    entity: &Entity,
+    at: AtCell,
+    data_version: i32,
+) -> Result<Compound, JavaStructureError> {
     let mut nbt = entity_nbt(entity, data_version);
     if let Some(written) = &entity.nbt {
         let tags = compound_of(written).ok_or_else(|| JavaStructureError::MalformedNbt {
-            pos: entity.block_pos,
+            at,
             text: written.clone(),
         })?;
         put_over(&mut nbt, tags);
@@ -47,7 +55,7 @@ fn entity_entry(entity: &Entity, data_version: i32) -> Result<Compound, JavaStru
     if let Some((text, source)) = first_unencodable(&nbt, check_java_string) {
         return Err(JavaStructureError::UnencodableEntity {
             id: entity.id.clone(),
-            pos: entity.block_pos,
+            at,
             text,
             source,
         });
@@ -130,7 +138,7 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             billboard,
             scale,
         } => {
-            display(&mut nbt, *facing, *billboard, *scale);
+            display(&mut nbt, *facing, *billboard, *scale, [0.0; 3]);
             nbt.insert(
                 "text",
                 Tag::String(text_component(&lines.join("\n"), data_version)),
@@ -141,7 +149,15 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             block,
             scale,
         } => {
-            display(&mut nbt, *facing, Billboard::Fixed, *scale);
+            // The game draws the block from the display's position toward its own +x, +y and +z.
+            let half = scale / 2.0;
+            display(
+                &mut nbt,
+                *facing,
+                Billboard::Fixed,
+                *scale,
+                [-half, 0.0, -half],
+            );
             let keys = palette_entry_keys(data_version);
             nbt.insert("block_state", Tag::Compound(palette_entry(block, keys)));
         }
@@ -150,15 +166,30 @@ fn entity_nbt(entity: &Entity, data_version: i32) -> Compound {
             item,
             scale,
         } => {
-            display(&mut nbt, *facing, Billboard::Fixed, *scale);
+            // The game draws the item centred on the display's position.
+            display(
+                &mut nbt,
+                *facing,
+                Billboard::Fixed,
+                *scale,
+                [0.0, scale / 2.0, 0.0],
+            );
             nbt.insert("item", Tag::Compound(item_stack(item, data_version)));
         }
     }
     nbt
 }
 
-/// What a display's `nbt` holds beside what it shows: its yaw, its billboard and its scale.
-fn display(nbt: &mut Compound, facing: Compass, billboard: Billboard, scale: f32) {
+/// What a display's `nbt` holds beside what it shows: its yaw, its billboard, and a
+/// `transformation` scaled by `scale` and moved by `translation`, which stands what it draws on
+/// the middle of its cell's floor (`spec/entities` "Displays").
+fn display(
+    nbt: &mut Compound,
+    facing: Compass,
+    billboard: Billboard,
+    scale: f32,
+    translation: [f32; 3],
+) {
     nbt.insert("Rotation", rotation(facing));
     nbt.insert("billboard", Tag::String(billboard.as_str().to_owned()));
     let floats = |values: &[f32]| {
@@ -170,7 +201,7 @@ fn display(nbt: &mut Compound, facing: Compass, billboard: Billboard, scale: f32
     let mut transformation = Compound::new();
     transformation.insert("left_rotation", floats(&[0.0, 0.0, 0.0, 1.0]));
     transformation.insert("right_rotation", floats(&[0.0, 0.0, 0.0, 1.0]));
-    transformation.insert("translation", floats(&[0.0, 0.0, 0.0]));
+    transformation.insert("translation", floats(&translation));
     transformation.insert("scale", floats(&[scale, scale, scale]));
     nbt.insert("transformation", Tag::Compound(transformation));
 }

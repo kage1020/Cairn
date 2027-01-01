@@ -51,6 +51,88 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "@cairn 2026.6 \"dr\taft\n",
         Reject,
     ),
+    // A closed quote is a string, which holds a tab like any other character.
+    (
+        "cairn_tab_in_closed_quote",
+        "@cairn 2026.6 \"dr\taft\"\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_closed_quote",
+        "@requires version>=1.21 \"a\tb\"\n",
+        Accept,
+    ),
+    (
+        "cairn_tab_after_closed_quote",
+        "@cairn 2026.6 \"draft\"\tx\n",
+        Reject,
+    ),
+    // Quotes pair left to right, so a quote after the tab opens no string around it.
+    (
+        "cairn_tab_between_closed_quotes",
+        "@cairn 2026.6 \"a\"\t\"b\"\n",
+        Reject,
+    ),
+    (
+        "requires_tab_between_closed_quotes",
+        "@requires version>=1.21 \"a\"\t\"b\"\n",
+        Reject,
+    ),
+    // And a quote inside a comment opens none either.
+    (
+        "cairn_tab_in_a_comment_after_a_closed_quote",
+        "@cairn 2026.6 \"draft\" # see \"notes\"\tlater\n",
+        Accept,
+    ),
+    // An unterminated quote takes the `#`, so the tab after it is in the value.
+    (
+        "cairn_tab_after_a_comment_sign_in_unterminated_quote",
+        "@cairn 2026.6 \"draft # see\tlater\n",
+        Reject,
+    ),
+    // An open brace does not take the `#`, so the tab after it is in the comment.
+    (
+        "cairn_tab_in_a_comment_behind_an_open_brace",
+        "@cairn 2026.6 a={ # see\tnotes\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_a_comment_behind_an_open_brace",
+        "@requires version>=1.21 x={a: # \tnote\n",
+        Accept,
+    ),
+    // Nor does the `'` of a word, or any `'` behind a compound's closing brace.
+    (
+        "requires_tab_in_a_comment_behind_an_apostrophe_in_a_brace",
+        "@requires x={it's # \tnote\n",
+        Accept,
+    ),
+    (
+        "requires_tab_in_a_comment_behind_an_apostrophe_past_a_refused_compound",
+        "@requires x={a:01} 'b # \tnote\n",
+        Accept,
+    ),
+    // Whitespace but a space is refused in a value like a tab; a byte-order mark is no whitespace.
+    (
+        "cairn_no_break_space_in_value",
+        "@cairn 2026.6 a\u{a0}b\n",
+        Reject,
+    ),
+    (
+        "cairn_ideographic_space_in_value",
+        "@cairn 2026.6 a\u{3000}b\n",
+        Reject,
+    ),
+    (
+        "cairn_form_feed_in_value",
+        "@cairn 2026.6 a\u{c}b\n",
+        Reject,
+    ),
+    (
+        "cairn_byte_order_mark_in_value",
+        "@cairn 2026.6 a\u{feff}b\n",
+        Accept,
+    ),
     (
         "requires_unlexable_operator",
         "@requires version~=1.21\n",
@@ -279,10 +361,53 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "edit window[0] set y=2\n@cairn 2026.06\n",
         Reject,
     ),
-    // Under a body the word is a member keyword, which `check` refuses as unknown.
+    // An `edit` line is a top-level line, so no body reads one, whatever follows the word.
     (
         "edit_indented",
         "struct s size=3x3\n  edit window side=front\n",
+        Reject,
+    ),
+    (
+        "edit_indented_selector",
+        "struct s size=3x3\n  edit floor[class=a] set mat_slot=g\n",
+        Reject,
+    ),
+    (
+        "edit_indented_address",
+        "def d size=3x3\n  edit window@front[0] set y=2\n",
+        Reject,
+    ),
+    (
+        "edit_under_a_guard",
+        "struct s size=3x3\n  @edition java\n    edit raw_block[0] set at=1,1,1\n",
+        Reject,
+    ),
+    ("edit_bare_in_a_body", "struct s size=3x3\n  edit\n", Reject),
+    (
+        "edit_as_a_member_keyword",
+        "struct s size=3x3\n  edit[class=a] mat_slot=g\n",
+        Reject,
+    ),
+    ("edit_in_a_site_body", "site s\n  edit x=1\n", Reject),
+    (
+        "edit_as_a_theme_row_keyword",
+        "theme t:\n  edit[class=a] -> mat_slot=g\n",
+        Reject,
+    ),
+    // Only the whole word is reserved.
+    (
+        "editor_as_a_member_keyword",
+        "struct s size=3x3\n  editor x=1\n",
+        Accept,
+    ),
+    (
+        "editor_as_a_theme_row_keyword",
+        "theme t:\n  editor[class=a] -> mat_slot=g\n",
+        Accept,
+    ),
+    (
+        "edit_as_a_name",
+        "struct s size=3x3\n  floor mat_slot=edit class=edit\n  lever id=l -> sig.edit\n",
         Accept,
     ),
     ("edit_no_set", "edit window[0] shape=arch\n", Reject),
@@ -338,6 +463,16 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "def_member_requires_unlexable",
         "def d size=2x2:\n  requires version~=1.21\n",
         Accept,
+    ),
+    (
+        "def_member_requires_tab_in_closed_quote",
+        "def d size=2x2:\n  requires version>=1.21 \"a\tb\"\n",
+        Accept,
+    ),
+    (
+        "def_member_requires_tab_between_closed_quotes",
+        "def d size=2x2:\n  requires version>=1.21 \"a\"\t\"b\"\n",
+        Reject,
     ),
     (
         "def_member_requires_no_value",
@@ -446,9 +581,30 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("member_leading_list", "site s:\n  place [1,2]\n", Reject),
+    // Brackets after the keyword, with a space between or none, read as one selector.
+    (
+        "member_chained_selector",
+        "struct s size=3x3\n  door[id=a][class=b] opened_by=sig.p\n",
+        Accept,
+    ),
+    (
+        "member_chained_selector_spaced",
+        "struct s size=3x3\n  door[id=a] [class=b]\n",
+        Accept,
+    ),
+    (
+        "member_chained_selector_non_attr",
+        "struct s size=3x3\n  door[id=a][1]\n",
+        Reject,
+    ),
     (
         "member_list_after_selector",
         "struct s size=3x3\n  door[side=front] [1,2]\n",
+        Reject,
+    ),
+    (
+        "member_list_after_a_selectors_argument",
+        "struct s size=3x3\n  door[side=front] at=[1,2]\n",
         Accept,
     ),
     (
@@ -1189,6 +1345,37 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         Reject,
     ),
     ("string_unterminated", "theme t:\n  slot a -> \"x\n", Reject),
+    (
+        "string_backslash_kept",
+        "theme t:\n  slot a -> \"C:\\\"\n",
+        Accept,
+    ),
+    (
+        "string_holds_a_hash_a_tab_and_non_ascii",
+        "theme t:\n  slot a -> \"#1\tcafé\"\n",
+        Accept,
+    ),
+    (
+        "string_single_quoted",
+        "theme t:\n  slot a -> 'x'\n",
+        Reject,
+    ),
+    // -- identifiers ------------------------------------------------------
+    (
+        "identifier_underscores_and_digits",
+        "struct _a_2 size=3x3\n  floor a=1\n",
+        Accept,
+    ),
+    (
+        "identifier_leading_digit",
+        "struct 2a size=3x3\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "identifier_non_ascii",
+        "struct café size=3x3\n  floor a=1\n",
+        Reject,
+    ),
     // -- coordinate triples ---------------------------------------------
     (
         "coordinate_triple",
@@ -1292,6 +1479,27 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "block_id_in_a_theme_selector",
         "theme t:\n  window[mat=minecraft:glass] -> frame=minecraft:stone\n",
         Accept,
+    ),
+    // Either half is a word, a boolean's included.
+    (
+        "block_id_true_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:true at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_false_path",
+        "struct s size=5x5\n  raw_block mat=minecraft:false at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_true_namespace",
+        "struct s size=5x5\n  raw_block mat=true:stone at=1,0,1\n",
+        Accept,
+    ),
+    (
+        "block_id_true_path_after_a_space",
+        "struct s size=5x5\n  raw_block mat=minecraft: true\n",
+        Reject,
     ),
     // A `:` ending a header line opens the body, so the name before it is no namespace.
     (
@@ -1763,6 +1971,22 @@ const FIXTURES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n\n\tfloor a=1\n",
         Reject,
     ),
+    // A tab is indentation on a blank or comment line too; other whitespace there is stray.
+    (
+        "tab_before_a_comment_line",
+        "struct s size=3x3\n\t# c\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "tab_alone_on_a_line",
+        "struct s size=3x3\n\t\n  floor a=1\n",
+        Reject,
+    ),
+    (
+        "form_feed_before_a_comment_line",
+        "struct s size=3x3\n\u{c}# c\n  floor a=1\n",
+        Reject,
+    ),
     // A legal level, refused by the grammar: a slot row opens no body.
     (
         "indent_under_a_slot_row",
@@ -2071,6 +2295,17 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
         "struct s size=3x3\n  logic s.out = delay(a.b, 4294967296)\n",
         Accept,
     ),
+    // The lexer refuses a size's extent past `u32`.
+    (
+        "size_width_out_of_range",
+        "struct s size=4294967296x3\n  floor mat_slot=f\n",
+        Accept,
+    ),
+    (
+        "size_height_out_of_range",
+        "struct s size=3x4294967296\n  floor mat_slot=f\n",
+        Accept,
+    ),
     // An assertion's bound is a `u32`, which the grammar's `integer` does not narrow to.
     (
         "within_bound_out_of_range",
@@ -2110,6 +2345,12 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
     (
         "coordinate_running_into_a_size",
         "struct s size=3x3\n  fill from=1,2,3x4\n",
+        Accept,
+    ),
+    // Likewise the bound ends at `4`, and `x4` is a word after the assertion.
+    (
+        "latency_bound_running_into_a_size",
+        "struct s size=3x3\n  assert latency(a.b -> c.d) <= 4x4\n",
         Accept,
     ),
     // -- a decimal that runs into a word ---------------------------------
@@ -2168,6 +2409,29 @@ const KNOWN_DIVERGENCES: &[(&str, &str, Verdict)] = &[
     (
         "theme_header_bare_value",
         "theme t dark:\n  slot a -> @b\n",
+        Reject,
+    ),
+    // -- a single-quoted string of a raw value's NBT compound ------------
+    // Core keeps the compound as one token. The grammar reads text, where a `'` that opens a string
+    // and a stray one look alike, so a tab in it, or in a comment behind its unpaired `"`, is refused.
+    (
+        "header_nbt_string_holding_a_tab",
+        "@requires feature={a:'\t'}\n",
+        Reject,
+    ),
+    (
+        "def_member_requires_nbt_string_holding_a_tab",
+        "def d size=2x2:\n  requires feature={a:'\t'}\n",
+        Reject,
+    ),
+    (
+        "header_tab_in_a_comment_behind_an_nbt_string_holding_a_quote",
+        "@requires feature={a:'\"'} # \tnote\n",
+        Reject,
+    ),
+    (
+        "header_tab_in_a_comment_behind_an_open_brace_and_a_string_holding_a_quote",
+        "@requires feature={'\"' # \tnote\n",
         Reject,
     ),
     // -- a state literal naming one property twice ----------------------
@@ -2938,25 +3202,303 @@ fn error_rows(node: tree_sitter::Node<'_>, out: &mut Vec<(usize, usize)>) {
     }
 }
 
-/// `_error_sentinel` is valid only in error recovery, where a scanner that answered would rewrite
-/// its layout state for a line the parse has discarded.
-#[test]
-fn a_broken_line_does_not_displace_the_lines_after_it() {
-    let mut parser = new_parser();
-    // An unterminated list runs on into the next declaration, where recovery starts.
-    let source = "struct s size=3x3\n  floor a=[1,\nstruct t size=3x3\n  d x=2\n";
+/// The line `byte` of `source` is on, from 0, each of `\r\n`, `\r` and `\n` ending one, since the
+/// runtime's rows count `\n` alone.
+fn line_at(source: &str, byte: usize) -> usize {
+    let before = &source.as_bytes()[..byte];
+    before
+        .iter()
+        .enumerate()
+        .filter(|&(at, byte)| {
+            *byte == b'\r' || (*byte == b'\n' && before.get(at.wrapping_sub(1)) != Some(&b'\r'))
+        })
+        .count()
+}
+
+/// What a parse of `source` recovers: each top-level node's kind with its first and last line,
+/// the first and last line of every `ERROR` and `MISSING` node, and every member at its depth.
+fn recovered(parser: &mut Parser, source: &str) -> Recovered {
     let tree = parser.parse(source, None).expect("parse produced no tree");
-    assert!(
-        tree.root_node().has_error(),
-        "the fixture is supposed to be malformed; it no longer is",
-    );
-    let mut placed = Vec::new();
-    grammar_members(tree.root_node(), source, 0, &mut placed);
-    assert_eq!(
-        placed,
-        vec![(1usize, "floor".to_owned())],
-        "recovery placed a member the source does not have there",
-    );
+    let root = tree.root_node();
+    let lines = |node: tree_sitter::Node<'_>| {
+        (
+            line_at(source, node.start_byte()),
+            line_at(source, node.end_byte()),
+        )
+    };
+    let mut cursor = root.walk();
+    let outline = root
+        .children(&mut cursor)
+        .map(|node| {
+            let (first, last) = lines(node);
+            (node.kind().to_owned(), first, last)
+        })
+        .collect();
+    let mut errors = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if node.is_error() || node.is_missing() {
+            errors.push(lines(node));
+        }
+        let mut cursor = node.walk();
+        pending.extend(node.children(&mut cursor));
+    }
+    errors.sort_unstable();
+    let mut members = Vec::new();
+    grammar_members(root, source, 0, &mut members);
+    Recovered {
+        outline,
+        errors,
+        members,
+    }
+}
+
+/// The parts of a recovered tree [`recovered`] reads, by line.
+#[derive(Debug, PartialEq, Eq)]
+struct Recovered {
+    outline: Vec<(String, usize, usize)>,
+    errors: Vec<(usize, usize)>,
+    members: Vec<(usize, String)>,
+}
+
+/// A source written with `\n`, then the outline, errors and members of its [`Recovered`].
+type Case<'a> = (
+    &'a str,
+    &'a [(&'a str, usize, usize)],
+    &'a [(usize, usize)],
+    &'a [(usize, &'a str)],
+);
+
+/// Each of `cases` recovered as its [`Recovered`] under every line ending.
+fn assert_recovered(cases: &[Case<'_>]) {
+    let mut parser = new_parser();
+    for &(lf, outline, errors, members) in cases {
+        let expected = Recovered {
+            outline: outline
+                .iter()
+                .map(|&(kind, first, last)| (kind.to_owned(), first, last))
+                .collect(),
+            errors: errors.to_vec(),
+            members: members
+                .iter()
+                .map(|&(depth, keyword)| (depth, keyword.to_owned()))
+                .collect(),
+        };
+        for ending in ["\n", "\r\n", "\r"] {
+            let source = lf.replace('\n', ending);
+            assert_eq!(recovered(&mut parser, &source), expected, "{source:?}");
+        }
+    }
+}
+
+/// Inside a body, the error a broken line opens ends at that line's break, so the next line parses
+/// as its own.
+#[test]
+fn a_broken_body_line_keeps_its_error_to_itself() {
+    assert_recovered(&[
+        (
+            "struct s size=3x3\n  floor a=[1,\nstruct t size=3x3\n  d x=2\n",
+            &[("struct_decl", 0, 2), ("struct_decl", 2, 4)],
+            &[(1, 1)],
+            &[(1, "floor"), (1, "d")],
+        ),
+        // Its break behind trailing spaces.
+        (
+            "struct s size=5x5\n  window@front[0] y=2   \n  door side=front\n",
+            &[("struct_decl", 0, 3)],
+            &[(1, 1), (1, 1)],
+            &[(1, "window"), (1, "door")],
+        ),
+        (
+            "struct s size=5x5\n  floor mat_slot=a\n  window@front[0] y=2\n  door side=front\n",
+            &[("struct_decl", 0, 4)],
+            &[(2, 2), (2, 2)],
+            &[(1, "floor"), (1, "window"), (1, "door")],
+        ),
+        // Back from a deeper line.
+        (
+            "struct s size=5x5\n  level y=0\n    floor a=1\n  window@front[0] \
+             y=2\n  door side=front\n",
+            &[("struct_decl", 0, 5)],
+            &[(3, 3), (3, 3)],
+            &[(1, "level"), (2, "floor"), (1, "window"), (1, "door")],
+        ),
+        (
+            "struct s size=5x5\n  floor mat_slot=a\n  edit window@front[0] set y=2\n  door \
+             side=front\n",
+            &[("struct_decl", 0, 4)],
+            &[(2, 2), (2, 2), (2, 2)],
+            &[(1, "floor"), (1, "window"), (1, "door")],
+        ),
+        // A refused indentation, whose error lands on the line above.
+        (
+            "struct s size=5x5\n  floor a=1\n   walls b=[1,\n  door x=1\n",
+            &[("struct_decl", 0, 4)],
+            &[(1, 2), (2, 2)],
+            &[(1, "floor"), (1, "walls"), (1, "door")],
+        ),
+        (
+            "struct s size=5x5\n  floor a=1\n\twalls b=[1,\n  door x=1\n",
+            &[("struct_decl", 0, 4)],
+            &[(1, 2), (2, 2), (2, 2)],
+            &[(1, "floor"), (1, "walls"), (1, "door")],
+        ),
+        (
+            "struct s size=5x5\n  level y=0\n    floor a=1\n   walls b=[1,\n  door x=1\n",
+            &[("struct_decl", 0, 5)],
+            &[(2, 3), (3, 3)],
+            &[(1, "level"), (2, "floor"), (2, "walls"), (1, "door")],
+        ),
+    ]);
+}
+
+/// A truth table cut short on its last line, at each point a row can stop, and the errors that
+/// leaves.
+const UNFINISHED_TABLES: [(&str, usize); 22] = [
+    ("{", 1),
+    ("{ 0", 1),
+    ("{ 0 ->", 1),
+    ("{ 0 -> 1", 1),
+    ("{ 0 -> 1;", 1),
+    ("{ 0 -> 1; 1 ->", 1),
+    // What no row takes there, and the missing `}`.
+    ("{ 0 -", 2),
+    ("{ 0 - 1", 2),
+    ("{ 0 -> 1; 1- -", 2),
+    ("{ 0 -> 1;;", 2),
+    ("{ ; # c", 2),
+    ("{ 2 -> 1", 2),
+    ("{ x", 2),
+    // What the header before the table would take.
+    ("{ c.d )", 2),
+    // A second word, and a third.
+    ("{ x c.d )", 2),
+    ("{ ; c.d )", 2),
+    ("{ c.d 01 truth", 3),
+    // A row behind a word.
+    ("{ x 01", 2),
+    ("{ [ 1 01", 2),
+    ("{ 0 { 01", 2),
+    // A quoted word, closed or not.
+    ("{ \"a c.d )\"", 2),
+    ("{ \"a c.d )", 2),
+];
+
+#[test]
+fn an_unfinished_truth_table_keeps_its_error_to_its_line() {
+    for (table, errors) in UNFINISHED_TABLES {
+        let source = format!(
+            "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}\n\n  \
+             # note\n  door side=front at=center\n  lamp id=m y=1\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 7)],
+            &vec![(2, 2); errors],
+            &[(1, "floor"), (1, "door"), (1, "lamp")],
+        )]);
+    }
+}
+
+#[test]
+fn an_unfinished_truth_table_ending_the_file_keeps_its_error_to_its_line() {
+    for (table, errors) in UNFINISHED_TABLES {
+        let source =
+            format!("struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {table}");
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 2)],
+            &vec![(2, 2); errors],
+            &[(1, "floor")],
+        )]);
+    }
+}
+
+/// A line indented past the `assert` stays in the table, whatever it starts with, closed or not.
+#[test]
+fn a_broken_line_in_a_truth_table_keeps_its_error_to_itself() {
+    let no_rows = [
+        ("    x", 1),
+        ("    x -> 1", 1),
+        ("    2", 1),
+        ("    floor c=d", 1),
+        ("    c.d )", 1),
+        ("    c.d ) x", 1),
+        ("    \"x }\" -> 1", 1),
+        ("    ;", 1),
+        ("   x", 1),
+        // The tab has an error of its own inside the line's.
+        ("\tx", 2),
+    ];
+    // A row around a brace pair, and one whose arrow is doubled.
+    let broken_rows = [("    {0} -> 1", 2), ("    0 -> -> 1", 1)];
+    let refused = || no_rows.iter().chain(&broken_rows);
+    for &(row, errors) in [("    101", 1), ("    101 ->", 1)].iter().chain(refused()) {
+        let source = format!(
+            "struct s size=5x5\n  assert truth(a.b, a.c, a.d -> e.f) {{\n{row}\n\n    \
+             # note\n    111 -> 1\n  }}\n  door side=front at=center\n"
+        );
+        assert_recovered(&[(
+            &source,
+            &[("struct_decl", 0, 8)],
+            &vec![(2, 2); errors],
+            &[(1, "door")],
+        )]);
+    }
+    for &(row, errors) in refused() {
+        for above in ["", " 0 -> 1"] {
+            let source = format!(
+                "struct s size=5x5\n  floor mat_slot=a\n  assert truth(a.b -> c.d) {{{above}\n\
+                 {row}\n\n  # note\n  door side=front at=center\n  lamp id=m y=1\n"
+            );
+            // The line's, and the missing `}`.
+            assert_recovered(&[(
+                &source,
+                &[("struct_decl", 0, 8)],
+                &vec![(3, 3); errors + 1],
+                &[(1, "floor"), (1, "door"), (1, "lamp")],
+            )]);
+        }
+    }
+}
+
+/// A broken top-level line's error starts at that line, past every declaration before it.
+#[test]
+fn a_broken_top_level_line_spares_the_declarations_before_it() {
+    assert_recovered(&[
+        (
+            "struct s size=3x3\n  floor a=b\nwindow@front[0] y=2\nstruct t size=3x3\n  d x=2\n",
+            &[
+                ("struct_decl", 0, 2),
+                ("ERROR", 2, 3),
+                ("struct_decl", 3, 5),
+            ],
+            &[(2, 3), (2, 3)],
+            &[(1, "floor"), (1, "d")],
+        ),
+        (
+            "struct s size=3x3\nfoo bar\nstruct t size=3x3\n  d x=2\n",
+            &[
+                ("struct_decl", 0, 1),
+                ("ERROR", 1, 2),
+                ("struct_decl", 2, 4),
+            ],
+            &[(1, 2), (1, 2)],
+            &[(1, "d")],
+        ),
+        (
+            "@cairn 2026.06\nstruct s size=3x3\n  floor a=b\nwindow@front[0] y=2\n",
+            &[("directive", 0, 0), ("struct_decl", 1, 3), ("ERROR", 3, 4)],
+            &[(3, 4), (3, 4)],
+            &[(1, "floor")],
+        ),
+        (
+            "struct s size=3x3\n  door x=2\nstruc t size=3x3\n  d x=2\n",
+            &[("struct_decl", 0, 2), ("ERROR", 2, 4)],
+            &[(2, 3), (2, 4), (3, 4)],
+            &[(1, "door")],
+        ),
+    ]);
 }
 
 /// A tab counts as zero leading spaces, so a scanner that answered would close bodies the author
@@ -3057,6 +3599,36 @@ fn a_bad_indent_errors_on_its_own_row() {
             tree.root_node().to_sexp(),
         );
     }
+}
+
+/// The line above holds only a comment, or nothing.
+#[test]
+fn a_refused_line_right_below_no_construct_recovers_the_same_under_every_line_ending() {
+    assert_recovered(&[
+        (
+            "site p:\n# c\n floor mat_slot=f\n",
+            &[("site_decl", 0, 1), ("comment", 1, 1), ("ERROR", 1, 3)],
+            &[(1, 2), (1, 3), (2, 3)],
+            &[],
+        ),
+        (
+            "struct s size=3x3\n  # c\n    theme t:\n",
+            &[
+                ("struct_decl", 0, 1),
+                ("comment", 1, 1),
+                ("ERROR", 1, 2),
+                ("theme_decl", 2, 3),
+            ],
+            &[(1, 2), (1, 2)],
+            &[],
+        ),
+        (
+            "\n\tfloor a=1\nsite p:\n",
+            &[("ERROR", 1, 3)],
+            &[(1, 1), (1, 2), (1, 3), (2, 3)],
+            &[],
+        ),
+    ]);
 }
 
 /// Every `member_stmt` in the tree, inside an `ERROR` or not.

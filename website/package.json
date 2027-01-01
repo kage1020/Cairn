@@ -18,22 +18,23 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.1",
-    "@shikijs/core": "4.6.0",
-    "@shikijs/engine-javascript": "4.6.0",
-    "@shikijs/themes": "4.6.0",
-    "astro": "^7.4.13",
-    "sharp": "^0.35.5",
-    "starlight-links-validator": "^0.27.0"
+    "@astrojs/starlight": "^0.43.4",
+    "@shikijs/core": "4.6.1",
+    "@shikijs/engine-javascript": "4.8.2",
+    "@shikijs/themes": "4.8.2",
+    "astro": "^7.5.3",
+    "sharp": "^0.35.6",
+    "starlight-links-validator": "^0.27.2"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "esbuild"
+      "esbuild",
+      "workerd"
     ]
   }
 }

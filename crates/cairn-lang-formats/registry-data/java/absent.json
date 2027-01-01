@@ -227,6 +227,50 @@
         "netherreactor"
       ],
       "reason": "the Nether reactor of the old Pocket Edition, or the glowing obsidian it lit; Bedrock still declares both, and Java never had either"
+    },
+    {
+      "ids": [
+        "info_update",
+        "info_update2"
+      ],
+      "reason": "an update block, a placeholder the old Pocket Edition put in place of a block it could not read, unused since; Bedrock still declares it, and Java has no such block"
+    },
+    {
+      "ids": [
+        "unknown"
+      ],
+      "reason": "the unknown block, which Bedrock puts in place of a block whose id or components it cannot read; Java has no such block"
+    },
+    {
+      "ids": [
+        "reserved6"
+      ],
+      "reason": "a reserved block of the old Pocket Edition, unused since; Bedrock still declares it, and Java has no such block"
+    },
+    {
+      "ids": [
+        "client_request_placeholder_block"
+      ],
+      "reason": "an invisible placeholder Bedrock holds a cell with while it loads the chunk's data; Java has no such block"
+    },
+    {
+      "ids": [
+        "invisible_bedrock"
+      ],
+      "reason": "invisible bedrock, an unbreakable block that cannot be seen, which Bedrock has beside its barrier; Java has no such block"
+    },
+    {
+      "ids": [
+        "deprecated_anvil"
+      ],
+      "reason": "an unused anvil variant, which Bedrock keeps as a block of its own; Java has no such block"
+    },
+    {
+      "ids": [
+        "deprecated_purpur_block_1",
+        "deprecated_purpur_block_2"
+      ],
+      "reason": "an unused purpur variant, chiseled or smooth, which Bedrock keeps as a block of its own; Java has no such block"
     }
   ]
 }

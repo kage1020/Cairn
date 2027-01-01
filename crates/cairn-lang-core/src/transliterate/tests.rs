@@ -3,8 +3,8 @@
 use indexmap::IndexMap;
 
 use super::{
-    BlockGrid, BlockGridError, GridEntry, GridUnit, Stamp, TransliterateError, Transliteration,
-    UnspellablePart, WrittenBody, transliterate, unit_names,
+    AirChunk, BlockGrid, BlockGridError, GridEntry, GridUnit, Stamp, TransliterateError,
+    Transliteration, UnspellablePart, WrittenBody, transliterate, unit_names,
 };
 use crate::CAIRN_VERSION;
 use crate::block_array::{
@@ -118,6 +118,7 @@ fn java() -> Stamp {
     Stamp {
         edition: Edition::Java,
         mc_version: "1.21.4".to_owned(),
+        saved_there: true,
         comment: vec!["from a test".to_owned()],
     }
 }
@@ -136,7 +137,11 @@ fn written(units: &[GridUnit]) -> Transliteration {
 }
 
 fn refused(units: &[GridUnit]) -> TransliterateError {
-    match transliterate(units, &java(), &Panes::new()) {
+    refused_at(&java(), units)
+}
+
+fn refused_at(stamp: &Stamp, units: &[GridUnit]) -> TransliterateError {
+    match transliterate(units, stamp, &Panes::new()) {
         Ok(out) => panic!("expected a refusal, wrote:\n{}", out.source),
         Err(error) => error,
     }
@@ -242,6 +247,29 @@ fn a_cell_whose_stored_connections_the_compile_would_not_derive_writes_them_all(
 }
 
 #[test]
+fn a_connection_state_the_grid_leaves_out_is_written_at_its_default_where_the_compile_derives_another()
+ {
+    let bare = GridEntry {
+        defaults: ["east", "north", "south", "west"]
+            .map(|side| (side.to_owned(), "false".to_owned()))
+            .into(),
+        ..GridEntry::exact(state("minecraft:glass_pane[waterlogged=false]"))
+    };
+    let out = written(&[unit(
+        "panes",
+        grid(Dims { x: 4, y: 1, z: 1 }, "sp.p", &[stone(), ('p', bare)]),
+    )]);
+    assert_eq!(
+        body(&out),
+        "struct panes size=4x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n  \
+           raw_block mat=minecraft:glass_pane[east=false,north=false,south=false,\
+           waterlogged=false,west=false] at=1,0,0 origin=imported\n  \
+           raw_block mat=minecraft:glass_pane[waterlogged=false] at=3,0,0 origin=imported\n"
+    );
+}
+
+#[test]
 fn a_state_at_its_default_or_one_the_target_does_not_read_is_left_out() {
     let log = GridEntry {
         state: state("minecraft:oak_log[axis=y,lit=false]"),
@@ -335,6 +363,268 @@ fn a_grid_past_the_chunk_footprint_is_written_as_a_site_of_full_height_columns()
     );
 }
 
+/// One character per cell of a grid of `dims` one block high, as [`grid`] reads them: stone at each
+/// of `stones`, given as `(x, z)`, and air elsewhere.
+fn flat(dims: Dims, stones: &[(u32, u32)]) -> String {
+    (0..dims.z)
+        .flat_map(|z| (0..dims.x).map(move |x| (x, z)))
+        .map(|cell| if stones.contains(&cell) { 's' } else { '.' })
+        .collect()
+}
+
+/// The names of the chunks of `unit` a transliteration leaves out.
+fn air_names(unit: &GridUnit) -> Vec<String> {
+    unit.air_chunks()
+        .into_iter()
+        .map(|chunk| chunk.name)
+        .collect()
+}
+
+#[test]
+fn a_chunk_of_air_alone_between_two_written_is_left_out_and_the_one_past_it_placed_at_its_gap() {
+    let dims = Dims { x: 97, y: 1, z: 1 };
+    let wide = unit(
+        "wide",
+        grid(dims, &flat(dims, &[(0, 0), (96, 0)]), &[stone()]),
+    );
+    let out = written(std::slice::from_ref(&wide));
+    assert_eq!(
+        body(&out),
+        "theme imported\n\
+         \n\
+         def wide_x0_z0 size=48x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         def wide_x2_z0 size=1x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         site wide\n  \
+           place id=wide_x0_z0 use=wide_x0_z0 theme=imported at=origin\n  \
+           place id=wide_x2_z0 use=wide_x2_z0 theme=imported east_of=wide_x0_z0 gap=48\n"
+    );
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: "wide".to_owned(),
+            chunks: vec!["wide_x0_z0".to_owned(), "wide_x2_z0".to_owned()],
+            lines: 2,
+        }]
+    );
+    assert_eq!(
+        wide.air_chunks(),
+        [AirChunk {
+            name: "wide_x1_z0".to_owned(),
+            origin: (48, 0, 0),
+            dims: Dims { x: 48, y: 1, z: 1 },
+        }]
+    );
+}
+
+#[test]
+fn the_first_column_and_row_holding_a_block_reach_back_over_the_air_before_them() {
+    let late = Dims { x: 49, y: 1, z: 1 };
+    let dims = Dims { x: 97, y: 1, z: 97 };
+    let units = [
+        unit("late", grid(late, &flat(late, &[(48, 0)]), &[stone()])),
+        unit(
+            "big",
+            grid(
+                dims,
+                &flat(dims, &[(50, 50), (96, 60), (60, 96)]),
+                &[stone()],
+            ),
+        ),
+    ];
+    let out = written(&units);
+    assert_eq!(
+        body(&out),
+        "theme imported\n\
+         \n\
+         def late_x1_z0 size=49x1\n  \
+           raw_block mat=minecraft:stone at=48,0,0 origin=imported\n\
+         \n\
+         site late\n  \
+           place id=late_x1_z0 use=late_x1_z0 theme=imported at=origin\n\
+         \n\
+         def big_x1_z1 size=96x96\n  \
+           raw_block mat=minecraft:stone at=50,0,50 origin=imported\n\
+         \n\
+         def big_x1_z2 size=96x1\n  \
+           raw_block mat=minecraft:stone at=60,0,0 origin=imported\n\
+         \n\
+         def big_x2_z1 size=1x96\n  \
+           raw_block mat=minecraft:stone at=0,0,60 origin=imported\n\
+         \n\
+         site big\n  \
+           place id=big_x1_z2 use=big_x1_z2 theme=imported at=origin\n  \
+           place id=big_x1_z1 use=big_x1_z1 theme=imported north_of=big_x1_z2 gap=0\n  \
+           place id=big_x2_z1 use=big_x2_z1 theme=imported east_of=big_x1_z1 gap=0\n"
+    );
+    assert_eq!(
+        units.each_ref().map(air_names),
+        [Vec::new(), vec!["big_x2_z2".to_owned()]]
+    );
+}
+
+#[test]
+fn a_chunk_is_placed_from_the_nearest_written_west_of_it_else_the_nearest_south_of_it() {
+    let row = Dims { x: 193, y: 1, z: 1 };
+    let column = Dims { x: 1, y: 1, z: 193 };
+    let units = [
+        unit(
+            "row",
+            grid(row, &flat(row, &[(0, 0), (48, 0), (192, 0)]), &[stone()]),
+        ),
+        unit(
+            "column",
+            grid(
+                column,
+                &flat(column, &[(0, 0), (0, 48), (0, 192)]),
+                &[stone()],
+            ),
+        ),
+    ];
+    let site = |out: &Transliteration, name: &str| -> Vec<String> {
+        let start = out.source.find(&format!("site {name}\n")).expect("a site");
+        out.source[start..]
+            .lines()
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .map(str::to_owned)
+            .collect()
+    };
+    let out = written(&units);
+    assert_eq!(
+        [site(&out, "row"), site(&out, "column")],
+        [
+            [
+                "  place id=row_x0_z0 use=row_x0_z0 theme=imported at=origin",
+                "  place id=row_x1_z0 use=row_x1_z0 theme=imported east_of=row_x0_z0 gap=0",
+                "  place id=row_x4_z0 use=row_x4_z0 theme=imported east_of=row_x1_z0 gap=96",
+            ],
+            [
+                "  place id=column_x0_z4 use=column_x0_z4 theme=imported at=origin",
+                "  place id=column_x0_z1 use=column_x0_z1 theme=imported north_of=column_x0_z4 \
+                 gap=96",
+                "  place id=column_x0_z0 use=column_x0_z0 theme=imported north_of=column_x0_z1 \
+                 gap=0",
+            ],
+        ]
+        .map(|lines| lines.map(str::to_owned).to_vec()),
+    );
+}
+
+#[test]
+fn a_site_whose_bottom_row_holding_a_block_is_not_the_grid_s_last_is_placed_from_that_row() {
+    let dims = Dims { x: 97, y: 1, z: 97 };
+    let big = unit(
+        "big",
+        grid(dims, &flat(dims, &[(0, 0), (96, 0)]), &[stone()]),
+    );
+    let out = written(std::slice::from_ref(&big));
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: "big".to_owned(),
+            chunks: vec!["big_x0_z0".to_owned(), "big_x2_z0".to_owned()],
+            lines: 2,
+        }]
+    );
+    let air = [
+        "x0_z1", "x0_z2", "x1_z0", "x1_z1", "x1_z2", "x2_z1", "x2_z2",
+    ];
+    assert_eq!(air_names(&big), air.map(|chunk| format!("big_{chunk}")));
+}
+
+#[test]
+fn a_chunk_with_no_chunk_written_west_of_it_is_placed_north_of_the_nearest_south_of_it() {
+    let dims = Dims { x: 97, y: 1, z: 97 };
+    let stones = [(0, 96), (96, 0), (96, 96)];
+    let big = unit("big", grid(dims, &flat(dims, &stones), &[stone()]));
+    let out = written(std::slice::from_ref(&big));
+    assert_eq!(
+        body(&out),
+        "theme imported\n\
+         \n\
+         def big_x0_z2 size=48x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         def big_x2_z0 size=1x48\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         def big_x2_z2 size=1x1\n  \
+           raw_block mat=minecraft:stone at=0,0,0 origin=imported\n\
+         \n\
+         site big\n  \
+           place id=big_x0_z2 use=big_x0_z2 theme=imported at=origin\n  \
+           place id=big_x2_z2 use=big_x2_z2 theme=imported east_of=big_x0_z2 gap=48\n  \
+           place id=big_x2_z0 use=big_x2_z0 theme=imported north_of=big_x2_z2 gap=48\n"
+    );
+    let air = ["x0_z0", "x0_z1", "x1_z0", "x1_z1", "x1_z2", "x2_z1"];
+    assert_eq!(air_names(&big), air.map(|chunk| format!("big_{chunk}")));
+}
+
+#[test]
+fn a_chunk_no_chunk_written_in_its_row_or_column_reaches_from_the_origin_is_refused() {
+    let dims = Dims { x: 97, y: 1, z: 97 };
+    let names = |chunks: &[&str]| -> Box<[String]> {
+        chunks.iter().map(|chunk| format!("big_{chunk}")).collect()
+    };
+    let corners = unit(
+        "big",
+        grid(dims, &flat(dims, &[(0, 0), (96, 96)]), &[stone()]),
+    );
+    let refusal = refused(&[corners]);
+    assert_eq!(
+        refusal,
+        TransliterateError::Unplaced {
+            unit: "big".to_owned(),
+            air: names(&[
+                "x0_z1", "x0_z2", "x1_z0", "x1_z1", "x1_z2", "x2_z0", "x2_z1"
+            ]),
+            origin: "big_x0_z0".to_owned(),
+            unplaced: names(&["x2_z2"]),
+        }
+    );
+    assert_eq!(
+        refusal.to_string(),
+        "`big` is wider or deeper than 48 blocks, so it is written as a `site` of chunks, and its \
+         chunks `big_x0_z1`, `big_x0_z2`, `big_x1_z0`, `big_x1_z1`, `big_x1_z2`, `big_x2_z0`, and \
+         `big_x2_z1` hold no block other than `minecraft:air` and `minecraft:structure_void`, so \
+         they are not written, since a scope that lowers to those alone does not build \
+         (`E_PARTIAL_BUILD`). That leaves `big_x2_z2` with no chunk west of it in its row or south of it in its column for an \
+         `east_of=` or `north_of=` to place it from, and `big_x0_z0` takes `at=origin`, so no \
+         `site` stands both where they stand. Fix: save the structure as parts no wider or \
+         deeper than 48 blocks, a file each, and import each"
+    );
+    let scattered = unit(
+        "big",
+        grid(dims, &flat(dims, &[(0, 0), (60, 60), (96, 96)]), &[stone()]),
+    );
+    let refusal = refused(&[scattered]);
+    assert_eq!(
+        refusal,
+        TransliterateError::Unplaced {
+            unit: "big".to_owned(),
+            air: names(&["x0_z1", "x0_z2", "x1_z0", "x1_z2", "x2_z0", "x2_z1"]),
+            origin: "big_x0_z0".to_owned(),
+            unplaced: names(&["x1_z1", "x2_z2"]),
+        }
+    );
+    assert_eq!(
+        refusal.to_string(),
+        "`big` is wider or deeper than 48 blocks, so it is written as a `site` of chunks, and its \
+         chunks `big_x0_z1`, `big_x0_z2`, `big_x1_z0`, `big_x1_z2`, `big_x2_z0`, and `big_x2_z1` \
+         hold no block other than `minecraft:air` and `minecraft:structure_void`, so they are not \
+         written, since a scope that lowers to those alone does not build (`E_PARTIAL_BUILD`). \
+         That leaves `big_x1_z1` and \
+         `big_x2_z2` each with no chunk west of it in its row or south of it in its column for an \
+         `east_of=` or `north_of=` to place it from, and `big_x0_z0` takes `at=origin`, so no \
+         `site` stands them all where they stand. Fix: save the structure as parts no wider or \
+         deeper than 48 blocks, a file each, and import each"
+    );
+}
+
 #[test]
 fn each_unit_is_written_as_its_own_body_in_the_order_given() {
     let out = written(&[
@@ -359,8 +649,12 @@ fn each_unit_is_written_as_its_own_body_in_the_order_given() {
 }
 
 #[test]
-fn a_grid_of_only_air_is_refused() {
-    let error = refused(&[unit("hollow", grid(Dims { x: 2, y: 1, z: 1 }, "..", &[]))]);
+fn a_grid_of_only_air_and_structure_voids_is_refused() {
+    let void = ('v', GridEntry::exact(state(BlockState::STRUCTURE_VOID_ID)));
+    let error = refused(&[unit(
+        "hollow",
+        grid(Dims { x: 2, y: 1, z: 1 }, ".v", &[void]),
+    )]);
     assert_eq!(
         error,
         TransliterateError::Empty {
@@ -369,7 +663,9 @@ fn a_grid_of_only_air_is_refused() {
     );
     assert_eq!(
         error.to_string(),
-        "`hollow` holds no block but air, so there is nothing to write"
+        "`hollow` holds no block other than `minecraft:air` and `minecraft:structure_void`, and a \
+         scope that lowers to those alone does not build (`E_PARTIAL_BUILD`), so there is nothing \
+         to write"
     );
 }
 
@@ -377,7 +673,7 @@ fn a_grid_of_only_air_is_refused() {
 fn a_block_whose_id_or_state_no_mat_spells_is_refused() {
     let cases = [
         ("create:andesite-casing", UnspellablePart::Id),
-        ("minecraft:true", UnspellablePart::Id),
+        ("minecraft:2x2", UnspellablePart::Id),
         ("stone", UnspellablePart::Id),
         (
             "minecraft:stone[note-id=1]",
@@ -469,6 +765,27 @@ fn a_grid_with_no_cell_is_refused_as_holding_nothing() {
     );
 }
 
+/// The written line parses, so the compile, not the spelling, is what refuses the block.
+#[test]
+fn a_block_id_whose_path_is_a_boolean_word_is_written() {
+    let error = refused(&[unit(
+        "odd",
+        grid(
+            Dims { x: 1, y: 1, z: 1 },
+            "t",
+            &[('t', GridEntry::exact(state("minecraft:true")))],
+        ),
+    )]);
+    let TransliterateError::Refused { source, errors, .. } = &error else {
+        panic!("expected the compile's refusal, got {error:?}");
+    };
+    let found: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|e| (e.code.as_str(), &source[e.span.clone()]))
+        .collect();
+    assert_eq!(found, [("E_UNKNOWN_ID", "minecraft:true")]);
+}
+
 #[test]
 fn a_block_the_target_does_not_declare_is_refused_with_the_compile_errors() {
     let error = refused(&[unit(
@@ -491,9 +808,8 @@ fn a_block_the_target_does_not_declare_is_refused_with_the_compile_errors() {
         error.to_string(),
         "the written source does not compile at the stamped target, java 1.21.4:\n  \
          error[E_UNKNOWN_ID]: `minecraft:dirt` is not a block in `test 1.0` (at `raw_block \
-         mat=minecraft:dirt at=0,0,0 origin=imported`)\nFix: open and save the file in java \
-         1.21.4, which renames a block an older release spelled otherwise, or replace each block \
-         no java 1.21.4 declares"
+         mat=minecraft:dirt at=0,0,0 origin=imported`)\nFix: replace each block java 1.21.4 does \
+         not declare"
     );
 }
 
@@ -545,6 +861,69 @@ fn a_unit_name_never_takes_a_chunk_name_of_a_unit_past_the_footprint() {
 }
 
 #[test]
+fn a_unit_name_is_cut_so_it_and_its_chunks_names_fit_an_artifacts_file_name() {
+    let one = Dims { x: 1, y: 1, z: 1 };
+    let wide = Dims {
+        x: 100,
+        y: 1,
+        z: 100,
+    };
+    let long = "a".repeat(300);
+    let split = format!("{}-{}", "b".repeat(238), "c".repeat(10));
+    assert_eq!(
+        unit_names([
+            (long.as_str(), one),
+            (long.as_str(), one),
+            (split.as_str(), one),
+            (long.as_str(), wide),
+        ]),
+        [
+            "a".repeat(239),
+            format!("{}_2", "a".repeat(237)),
+            "b".repeat(238),
+            "a".repeat(233),
+        ]
+    );
+}
+
+/// The written source is checked as it is written, so it compiles only if every name fits.
+#[test]
+fn a_unit_named_past_what_a_file_name_holds_writes_a_source_whose_artifacts_fit() {
+    let dims = Dims { x: 49, y: 2, z: 49 };
+    let cells = format!("{}{}", "s".repeat(49 * 49), ".".repeat(49 * 49));
+    let name = unit_names([("a".repeat(300).as_str(), dims)]).remove(0);
+    assert_eq!(name, "a".repeat(233));
+
+    let out = written(&[unit(&name, grid(dims, &cells, &[stone()]))]);
+
+    assert_eq!(
+        out.bodies,
+        [WrittenBody {
+            name: name.clone(),
+            chunks: ["x0_z0", "x0_z1", "x1_z0", "x1_z1"]
+                .map(|chunk| format!("{name}_{chunk}"))
+                .to_vec(),
+            lines: 8,
+        }]
+    );
+}
+
+#[test]
+fn a_grid_holds_a_block_where_a_voxel_names_any_but_minecraft_air_at_whichever_slot() {
+    let dims = Dims { x: 2, y: 1, z: 1 };
+    let legend = [
+        stone(),
+        ('a', GridEntry::exact(BlockState::air())),
+        ('c', GridEntry::exact(state("minecraft:cave_air"))),
+    ];
+    let holds = |cells: &str| grid(dims, cells, &legend).holds_block();
+    assert_eq!(
+        [holds(".."), holds("a."), holds(".s"), holds("c.")],
+        [false, false, true, true]
+    );
+}
+
+#[test]
 fn a_grid_as_wide_and_deep_as_the_chunk_footprint_is_written_as_one_struct() {
     let out = written(&[unit(
         "edge",
@@ -587,8 +966,37 @@ fn a_cell_no_raw_member_writes_as_the_grid_holds_it_is_refused() {
 }
 
 #[test]
-fn a_refusal_gives_one_fix_for_each_kind_of_error_raised() {
-    let error = refused(&[unit(
+fn a_refusal_offers_the_resave_only_for_a_block_of_the_games_own_namespace() {
+    let elsewhere = Stamp {
+        saved_there: false,
+        ..java()
+    };
+    let resave = "Fix: open and save the file in java 1.21.4, which renames a block an older \
+                  release spelled otherwise, or replace each block java 1.21.4 does not declare";
+    let replace = "Fix: replace each block java 1.21.4 does not declare";
+    for (first, second, fix) in [
+        ("mymod:thing", "mymod:other", replace),
+        ("mymod:thing", "minecraft:dirt", resave),
+    ] {
+        let units = [unit(
+            "odd",
+            grid(
+                Dims { x: 2, y: 1, z: 1 },
+                "ab",
+                &[
+                    ('a', GridEntry::exact(state(first))),
+                    ('b', GridEntry::exact(state(second))),
+                ],
+            ),
+        )];
+        let error = refused_at(&elsewhere, &units).to_string();
+        assert_eq!(error.lines().last(), Some(fix), "{first} and {second}");
+    }
+}
+
+#[test]
+fn a_refusal_gives_one_fix_for_each_kind_of_error_with_the_resave_a_file_saved_elsewhere_needs() {
+    let units = [unit(
         "odd",
         grid(
             Dims { x: 3, y: 1, z: 1 },
@@ -599,7 +1007,8 @@ fn a_refusal_gives_one_fix_for_each_kind_of_error_raised() {
                 ('t', GridEntry::exact(state("minecraft:oak_log[axis=x]"))),
             ],
         ),
-    )]);
+    )];
+    let error = refused(&units);
     let TransliterateError::Refused { source, errors, .. } = &error else {
         panic!("expected the compile's refusal, got {error:?}");
     };
@@ -614,17 +1023,30 @@ fn a_refusal_gives_one_fix_for_each_kind_of_error_raised() {
             ("E_STATE_DOMAIN", "minecraft:oak_log[axis=w]")
         ]
     );
-    assert_eq!(
-        error.to_string(),
-        "the written source does not compile at the stamped target, java 1.21.4:\n  \
+    let raised = "the written source does not compile at the stamped target, java 1.21.4:\n  \
          error[E_UNKNOWN_ID]: `minecraft:dirt` is not a block in `test 1.0` (at `raw_block \
          mat=minecraft:dirt at=0,0,0 origin=imported`)\n  error[E_STATE_DOMAIN]: \
          `minecraft:oak_log` takes no `axis=w` at test 1.0; `axis` takes x, y, z (at `raw_block \
-         mat=minecraft:oak_log[axis=w] at=1,0,0 origin=imported`)\nFix: open and save the file \
-         in java 1.21.4, which renames a block an older release spelled otherwise, or replace \
-         each block no java 1.21.4 declares\nFix: open and save the file in java 1.21.4, which \
-         rewrites a state an older release stored otherwise, or replace each state java 1.21.4 \
-         does not build"
+         mat=minecraft:oak_log[axis=w] at=1,0,0 origin=imported`)\n";
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{raised}Fix: replace each block java 1.21.4 does not declare\nFix: replace each \
+             state java 1.21.4 does not build"
+        )
+    );
+    let elsewhere = Stamp {
+        saved_there: false,
+        ..java()
+    };
+    assert_eq!(
+        refused_at(&elsewhere, &units).to_string(),
+        format!(
+            "{raised}Fix: open and save the file in java 1.21.4, which renames a block an older \
+             release spelled otherwise, or replace each block java 1.21.4 does not declare\nFix: \
+             open and save the file in java 1.21.4, which rewrites a state an older release \
+             stored otherwise, or replace each state java 1.21.4 does not build"
+        )
     );
 }
 

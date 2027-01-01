@@ -103,6 +103,28 @@ fn parse_requirement_names_the_part_that_is_wrong() {
 }
 
 #[test]
+fn a_refused_component_is_told_which_rule_it_breaks() {
+    for (component, rule) in [
+        ("4+b1", "holds `+`, not an ASCII letter or digit"),
+        ("4_1", "holds `_`, not an ASCII letter or digit"),
+        ("4\u{e9}", "holds `\u{e9}`, not an ASCII letter or digit"),
+        ("x", "does not begin with a digit"),
+        ("+4", "does not begin with a digit"),
+    ] {
+        let version = format!("1.21.{component}");
+        let floor = format!("version>={version}");
+        assert_eq!(
+            parse_requirement(&floor).map_err(|e| e.to_string()),
+            Err(format!(
+                "version `{version}` has the component `{component}`, which {rule}. A version is \
+                 dot-separated components of letters and digits, each beginning with a digit, as in \
+                 `1.21.4`, `1.21.4-rc1`, or `24w14a`"
+            )),
+        );
+    }
+}
+
+#[test]
 fn the_label_shapes_the_spec_names_are_accepted() {
     for raw in [
         "version>=1.21.4-rc1",
@@ -280,12 +302,28 @@ fn a_pre_release_sorts_below_its_release() {
 #[test]
 fn a_pre_release_tag_orders_its_numeric_runs_as_numbers() {
     assert_eq!(compare_versions("26.3-rc-2", "26.3-rc-10"), Ordering::Less);
-    assert_eq!(compare_versions("26.3-rc-1", "26.3-rc.1"), Ordering::Equal);
     assert_eq!(compare_versions("26.3-rc", "26.3-rc-1"), Ordering::Less);
     assert_eq!(compare_versions("1.13-pre2", "1.13-pre10"), Ordering::Less);
+}
+
+#[test]
+fn a_pre_release_tag_s_separators_and_letter_digit_boundaries_carry_no_information() {
+    for (left, right) in [
+        ("1.21.4-rc1", "1.21.4-rc-1"),
+        ("1.21.4-rc1", "1.21.4-rc.1"),
+        ("26.3-rc-1", "26.3-rc.1"),
+        ("26.3-rc-1", "26.3-rc1"),
+        ("26.3-snapshot-1", "26.3-snapshot1"),
+    ] {
+        assert_eq!(
+            compare_versions(left, right),
+            Ordering::Equal,
+            "{left} {right}"
+        );
+    }
     assert_eq!(
-        compare_versions("1.21.4-rc1", "1.21.4-rc-1"),
-        Ordering::Equal
+        compare_versions("1.21.4-rc1", "1.21.4-rc-2"),
+        Ordering::Less
     );
 }
 
@@ -368,6 +406,11 @@ fn compare_versions_is_a_total_order_on_input_the_grammar_refuses() {
                 compare_versions(a, b).reverse(),
                 compare_versions(b, a),
                 "not antisymmetric: {a:?} vs {b:?}",
+            );
+            assert_eq!(
+                normalized_label(a) == normalized_label(b),
+                compare_versions(a, b).is_eq(),
+                "normalized apart from the order: {a:?} vs {b:?}",
             );
             for &c in ALPHABET {
                 if compare_versions(a, b).is_le() && compare_versions(b, c).is_le() {

@@ -9,13 +9,15 @@ use std::io::Read;
 use cairn_lang_core::block_array::{
     BlockState, Dims, MAX_STRUCTURE_VOLUME, PALETTE_CAPACITY, PaletteIndex,
 };
+use cairn_lang_core::ids::shown_text;
 use cairn_lang_nbt::tag::{Compound, Tag};
 use cairn_lang_nbt::{Event, NbtReadError, NbtReader};
 use indexmap::IndexMap;
 use thiserror::Error;
 
 use super::STATE_SEPARATORS;
-use crate::read_stream::{Held, HeldError, lists_compounds, next_inside};
+use crate::block_id::namespaced;
+use crate::read_stream::{Held, HeldError, ReadOnce, lists_compounds, next_inside};
 use crate::volume::MAX_HELD_NBT;
 use crate::volume::{BlockVolume, StoredBlockEntity};
 
@@ -58,7 +60,7 @@ pub enum SchemReadError {
     #[error("{0}")]
     Nbt(#[from] NbtReadError),
     /// A field is absent, or not the shape the specification gives it.
-    #[error("`{path}` is missing or is not {expected}")]
+    #[error("`{}` is missing or is not {expected}", shown_text(path))]
     Malformed {
         /// The field, as `Schematic.Blocks.Palette`.
         path: String,
@@ -67,8 +69,9 @@ pub enum SchemReadError {
     },
     /// A field whose NBT, read whole, would take what the reader holds of the file past its limit.
     #[error(
-        "reading `{path}` takes the NBT this reader holds of one file past {limit} bytes; the \
-         file's entities, block entity data, palettes and metadata must fit together"
+        "reading `{}` takes the NBT this reader holds of one file past {limit} bytes; the \
+         file's entities, block entity data, palettes and metadata must fit together",
+        shown_text(path)
     )]
     HeldTooMuch {
         /// The field, as `Schematic.Entities[0]`.
@@ -77,7 +80,11 @@ pub enum SchemReadError {
         limit: usize,
     },
     /// A field away from where the file's `Version` keeps it.
-    #[error("`{path}` is not where a version {version} `.schem` keeps it, which is `{belongs}`")]
+    #[error(
+        "`{}` is not where a version {version} `.schem` keeps it, which is `{}`",
+        shown_text(path),
+        shown_text(belongs)
+    )]
     Misplaced {
         /// The field, as stored, such as `Schematic.Palette`.
         path: String,
@@ -86,16 +93,26 @@ pub enum SchemReadError {
         /// Where that version keeps it, such as `Schematic.Blocks.Palette`.
         belongs: String,
     },
-    /// A field, or a `Palette` key, stored a second time.
-    #[error("`{path}` is stored twice, where a compound holds each name once")]
+    /// A field, a `Palette` key, or a block entity's `Id`, `Pos` or version 3 `Data`, stored a
+    /// second time.
+    #[error(
+        "`{}` is stored twice, where a compound holds each name once",
+        shown_text(path)
+    )]
     Repeated {
         /// The field.
         path: String,
     },
     /// A `Version` outside the ones read.
     #[error(
-        "Sponge Schematic `Version` {version} is not one this reader reads (2 or 3); version 1 \
-         has no `DataVersion`"
+        "Sponge Schematic `Version` {version} is {}",
+        match *version {
+            1 => "not one this reader reads (2 or 3); version 1 has no `DataVersion`",
+            newer if newer > *VERSIONS.end() => {
+                "newer than this reader reads (2 or 3); a newer `cairn` may read it"
+            }
+            _ => "not one this reader reads (2 or 3)",
+        }
     )]
     UnsupportedVersion {
         /// The version.
@@ -119,8 +136,10 @@ pub enum SchemReadError {
     },
     /// Two `Palette` keys that spell one block state.
     #[error(
-        "`{path}` spells one block state as both `{first}` and `{second}`, where each state takes \
-         one index"
+        "`{path}` spells one block state as both `{}` and `{}`, where each state takes \
+         one index",
+        shown_text(first),
+        shown_text(second)
     )]
     DuplicateState {
         /// The palette's field.
@@ -132,8 +151,10 @@ pub enum SchemReadError {
     },
     /// Two `Palette` keys that map to one index.
     #[error(
-        "`{path}` maps both `{first}` and `{second}` to index {index}, where an index names one \
-         block state"
+        "`{path}` maps both `{}` and `{}` to index {index}, where an index names one \
+         block state",
+        shown_text(first),
+        shown_text(second)
     )]
     SharedIndex {
         /// The palette's field.
@@ -165,7 +186,8 @@ pub enum SchemReadError {
     },
     /// A block entity at the voxel of an earlier one.
     #[error(
-        "`{path}` is block entity {first}'s position too, where a voxel holds one block entity"
+        "`{}` is block entity {first}'s position too, where a voxel holds one block entity",
+        shown_text(path)
     )]
     DuplicatePosition {
         /// The later block entity's `Pos`, as `Schematic.Blocks.BlockEntities[3].Pos`.
@@ -392,24 +414,35 @@ struct ReadBlockEntity {
     pos: (u32, u32, u32),
     id: String,
     rest: Compound,
+    /// Whether the item stores `Data` twice, which only version 3 reads.
+    data_twice: bool,
 }
 
 /// The first part of a list that is not the shape the specification gives it.
 struct ListFault {
     /// The item and its field, or `None` for the list itself.
     item: Option<(usize, &'static str)>,
-    expected: &'static str,
+    /// What the part must be, or `None` for a field the item stores twice.
+    expected: Option<&'static str>,
 }
 
 impl ListFault {
     /// The refusal of the list at `path`.
     fn at(&self, path: &str) -> SchemReadError {
-        match self.item {
-            None => malformed(path, self.expected),
-            Some((index, field)) => malformed(format!("{path}[{index}].{field}"), self.expected),
+        let path = match self.item {
+            None => path.to_owned(),
+            Some((index, field)) => format!("{path}[{index}].{field}"),
+        };
+        match self.expected {
+            Some(expected) => malformed(path, expected),
+            None => SchemReadError::Repeated { path },
         }
     }
 }
+
+/// An item of a list the reader reads, or the field of it that is at fault and what it must be,
+/// `None` for one stored twice.
+type ReadItem<T> = Result<T, (&'static str, Option<&'static str>)>;
 
 /// Reads a gzip-wrapped `.schem`.
 ///
@@ -501,8 +534,11 @@ fn read_entries<R: Read>(
                         )?);
                     }
                     Field::Entities if fields.entities.is_none() => {
+                        let entity = |nbt: &mut NbtReader<R>, held: &mut Held, at: &str| {
+                            Ok(Ok(held.rest_of_compound(nbt, || at.to_owned())?))
+                        };
                         fields.entities =
-                            Some(each_compound(nbt, held, &path, element_type_id, Ok)?);
+                            Some(each_compound(nbt, held, &path, element_type_id, entity)?);
                     }
                     _ => nbt.skip_rest()?,
                 }
@@ -576,34 +612,37 @@ fn read_palette_entries<R: Read>(
     }
 }
 
-/// The items of the open list `path`, each a compound kept in `held` that `item` reads, or the
-/// first one it refuses, with the rest of the list skipped.
+/// The items of the open list `path`, each a compound `item` reads from the stream and keeps in
+/// `held`, or the first part it refuses, with the rest of the list skipped.
 fn each_compound<R: Read, T>(
     nbt: &mut NbtReader<R>,
     held: &mut Held,
     path: &str,
     element_type_id: u8,
-    item: impl Fn(Compound) -> Result<T, (&'static str, &'static str)>,
+    item: impl Fn(&mut NbtReader<R>, &mut Held, &str) -> Result<ReadItem<T>, SchemReadError>,
 ) -> Result<Result<Vec<T>, ListFault>, SchemReadError> {
     if !lists_compounds(element_type_id) {
         nbt.skip_rest()?;
         return Ok(Err(ListFault {
             item: None,
-            expected: "a list of compounds",
+            expected: Some("a list of compounds"),
         }));
     }
+    let depth = nbt.depth();
     let mut items = Vec::new();
     loop {
         match next_inside(nbt)? {
             Event::Compound { name: None } => {
-                match item(held.rest_of_compound(nbt, || format!("{path}[{}]", items.len()))?) {
+                match item(nbt, held, &format!("{path}[{}]", items.len()))? {
                     Ok(read) => items.push(read),
                     Err((field, expected)) => {
                         let fault = ListFault {
                             item: Some((items.len(), field)),
                             expected,
                         };
-                        nbt.skip_rest()?;
+                        while nbt.depth() >= depth {
+                            nbt.skip_rest()?;
+                        }
                         return Ok(Err(fault));
                     }
                 }
@@ -614,26 +653,77 @@ fn each_compound<R: Read, T>(
     }
 }
 
+/// An estimate of the memory a block entity's field takes beside its name and what it holds: its
+/// entry, and two slots of the index over the entries, each a `usize` and a control byte.
+const BLOCK_ENTITY_FIELD_BYTES: usize =
+    size_of::<(usize, String, Tag)>() + 2 * (size_of::<usize>() + 1);
+
+/// The open `BlockEntities` item at `path`, its fields kept in `held` as they are read, so an `Id`
+/// or `Pos` stored twice is refused rather than one of its copies read.
+fn read_block_entity<R: Read>(
+    nbt: &mut NbtReader<R>,
+    held: &mut Held,
+    path: &str,
+) -> Result<ReadItem<ReadBlockEntity>, SchemReadError> {
+    let mut stored = Compound::new();
+    let mut read_once = ReadOnce::new(["Id", "Pos", "Data"]);
+    let mut data_twice = false;
+    loop {
+        let event = next_inside(nbt)?;
+        match read_once.again(&event) {
+            Some("Data") => data_twice = true,
+            Some(field) => return Ok(Err((field, None))),
+            None => {}
+        }
+        let (name, tag) = match event {
+            Event::Compound { name: Some(name) }
+            | Event::List {
+                name: Some(name), ..
+            } => {
+                let tag = held.rest(nbt, || path.to_owned())?;
+                (name, tag)
+            }
+            Event::Value {
+                name: Some(name),
+                tag,
+            } => (name, tag),
+            Event::End => return Ok(block_entity(stored, data_twice)),
+            event => unreachable!("a compound's entries are named, got {event:?}"),
+        };
+        let text = match &tag {
+            Tag::String(text) => text.len(),
+            _ => 0,
+        };
+        held.charge(
+            BLOCK_ENTITY_FIELD_BYTES
+                .saturating_add(name.len())
+                .saturating_add(text),
+            || path.to_owned(),
+        )?;
+        stored.insert(name, tag);
+    }
+}
+
 /// A `BlockEntities` item's `Id` and `Pos`, or the field of it that is not the shape it must be.
-fn read_block_entity(
-    mut stored: Compound,
-) -> Result<ReadBlockEntity, (&'static str, &'static str)> {
+fn block_entity(mut stored: Compound, data_twice: bool) -> ReadItem<ReadBlockEntity> {
+    let shape = |field, expected| Err((field, Some(expected)));
     let Some(Tag::String(id)) = stored.entries.shift_remove("Id") else {
-        return Err(("Id", "a block entity id string"));
+        return shape("Id", "a block entity id string");
     };
     let Some(Tag::IntArray(pos)) = stored.entries.shift_remove("Pos") else {
-        return Err(("Pos", "an int array of three"));
+        return shape("Pos", "an int array of three");
     };
     let &[x, y, z] = pos.as_slice() else {
-        return Err(("Pos", "an int array of three"));
+        return shape("Pos", "an int array of three");
     };
     let [Ok(x), Ok(y), Ok(z)] = [x, y, z].map(u32::try_from) else {
-        return Err(("Pos", "three ints, each 0 or more"));
+        return shape("Pos", "three ints, each 0 or more");
     };
     Ok(ReadBlockEntity {
         pos: (x, y, z),
         id,
         rest: stored,
+        data_twice,
     })
 }
 
@@ -852,11 +942,7 @@ fn parse_state(spelled: &str) -> Option<BlockState> {
     if id.is_empty() {
         return None;
     }
-    let id = if id.contains(':') {
-        id.to_owned()
-    } else {
-        format!("minecraft:{id}")
-    };
+    let id = namespaced("minecraft", id);
     let mut properties = IndexMap::new();
     if !body.is_empty() {
         for pair in body.split(',') {
@@ -949,6 +1035,11 @@ fn stored_block_entities(
         first_at.insert(voxel, index);
         let data = match layout {
             Layout::V2 => read.rest,
+            Layout::V3 if read.data_twice => {
+                return Err(SchemReadError::Repeated {
+                    path: format!("{item}.Data"),
+                });
+            }
             Layout::V3 => kept_in_data(read.rest, version, &item)?,
         };
         block_entities.push(StoredBlockEntity {

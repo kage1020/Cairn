@@ -250,7 +250,11 @@ pub fn artifact_collision(file_name: &str, first: &str, scope: &str) -> RunLevel
 /// A palette entry's name, `id[key=value,...]`.
 #[must_use]
 pub(crate) fn palette_entry_name(id: &str, states: &str) -> String {
-    format!("{id}[{states}]")
+    if states.is_empty() {
+        id.to_owned()
+    } else {
+        format!("{id}[{states}]")
+    }
 }
 
 /// `W_INTENT_DEGRADED` for one intent the structure `scope` dropped.
@@ -290,7 +294,7 @@ pub fn floor_refusal_message(refusal: &Diagnostic) -> RunLevelMessage {
     }
 }
 
-/// `E_REQUIRES_CONFLICT`: a floor that admits no `edition` target declaring every id the build
+/// `E_REQUIRES_CONFLICT`: a floor that admits no `edition` target writing every id the build
 /// paints.
 #[must_use]
 pub(crate) fn requires_conflict(edition: Edition, conflict: &Conflict) -> RunLevelMessage {
@@ -305,14 +309,14 @@ pub(crate) fn requires_conflict(edition: Edition, conflict: &Conflict) -> RunLev
     notes.extend(ids.iter().map(|b| RunLevelNote::Note {
         at: Some(b.painted.span.start),
         text: format!(
-            "`{}` is last declared at {edition} {}",
+            "the last {edition} target that writes `{}` is {}",
             b.painted.id, b.version
         ),
     }));
     let replaced: Vec<String> = ids.iter().map(|b| format!("`{}`", b.painted.id)).collect();
     notes.push(RunLevelNote::Fix(format!(
         "lower the {} floor to {} or below, or replace {} with {} a {edition} target at or above \
-         {} declares",
+         {} writes",
         floor.keyword(),
         bounding.version,
         replaced.join(", "),
@@ -323,7 +327,7 @@ pub(crate) fn requires_conflict(edition: Edition, conflict: &Conflict) -> RunLev
         kind: RunLevelKind::RequiresConflict,
         at: RunLevelAt::Offset(floor.span.start),
         primary: format!(
-            "{} requires {}, but no {edition} target it admits declares `{}`, which this build \
+            "{} requires {}, but no {edition} target it admits writes `{}`, which this build \
              paints.",
             floor.declarer(),
             floor.rendered(),

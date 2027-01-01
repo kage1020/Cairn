@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -615,11 +616,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not targets:
             raise Refused(f"{shown(DATA_VERSIONS)} has no targetable Java version")
-        for target in targets:
-            lines = check_target(cairn, java, target, cache, work)
-            for line in lines:
-                print(line, file=sys.stderr, flush=True)
-            differ = differ or bool(lines)
+        # A data generator before 26.3 lingers for about a minute after its `--dev` run's work is
+        # done, so the targets run side by side; their differences still print in table order.
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            checks = [
+                pool.submit(check_target, cairn, java, target, cache, work) for target in targets
+            ]
+            for check in checks:
+                lines = check.result()
+                for line in lines:
+                    print(line, file=sys.stderr, flush=True)
+                differ = differ or bool(lines)
     except Refused as refusal:
         print(f"error: {refusal}", file=sys.stderr, flush=True)
         return 1

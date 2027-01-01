@@ -4,6 +4,7 @@ mod bedrock_conductors;
 mod circuit_advice;
 mod comment_length;
 mod diagnostic_catalog;
+mod editor_indent;
 mod editor_keywords;
 mod furniture_library;
 mod grammar_fields;
@@ -12,6 +13,7 @@ mod keyword_reference;
 mod logic_highlights;
 mod manifest;
 mod module_cycles;
+mod parity_fixtures;
 mod readme;
 mod session_refs;
 mod site_parity;
@@ -50,6 +52,7 @@ pub const RULES: &[Rule] = &[
     keyword_reference::RULE,
     grammar_fields::RULE,
     editor_keywords::RULE,
+    editor_indent::RULE,
     logic_highlights::RULE,
     comment_length::RULE,
     module_cycles::RULE,
@@ -57,9 +60,11 @@ pub const RULES: &[Rule] = &[
     state_keys::RULE,
     bedrock_conductors::RULE,
     furniture_library::RULE,
+    parity_fixtures::RULE,
 ];
 
 /// A fault a rule found, at a file and, when it has one, a line.
+#[derive(Debug)]
 pub struct Finding {
     path: PathBuf,
     line: Option<usize>,

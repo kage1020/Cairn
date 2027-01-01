@@ -23,11 +23,11 @@ fn extents(ir: &BlockArrayIr) -> BTreeMap<&str, (u32, u32, u32)> {
         .collect()
 }
 
-fn non_air_entries(ir: &BlockArrayIr) -> usize {
+fn counted_states(ir: &BlockArrayIr) -> usize {
     ir.structures
         .values()
         .flat_map(|ba| ba.palette.entries.iter())
-        .filter(|entry| entry.id != BlockState::AIR_ID)
+        .filter(|entry| entry.id != BlockState::AIR_ID && !entry.is_structure_void())
         .count()
 }
 
@@ -46,7 +46,13 @@ fn report_for(
     name: &str,
 ) -> PortabilityReport {
     match edition {
-        Edition::Java => portability_for_java(ir, pack.blocks(), pack.aliases(), pack.absent()),
+        Edition::Java => portability_for_java(
+            ir,
+            pack.blocks(),
+            pack.aliases(),
+            pack.absent(),
+            builtin_pack(Edition::Bedrock).states(),
+        ),
         Edition::Bedrock => portability_for_bedrock(
             ir,
             pack.blocks(),
@@ -102,10 +108,10 @@ fn the_reported_entry_count_matches_what_a_pinned_build_emits() {
                 );
                 assert_eq!(
                     reported as usize,
-                    non_air_entries(&built),
+                    counted_states(&built),
                     "{name}: `info` reports {reported} palette entries for {edition} but a build \
                      pinned to {version} emits {}",
-                    non_air_entries(&built),
+                    counted_states(&built),
                 );
                 assert_eq!(
                     extents(&unpinned),

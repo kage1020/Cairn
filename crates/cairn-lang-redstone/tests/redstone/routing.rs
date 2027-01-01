@@ -12,7 +12,10 @@ use cairn_lang_redstone::{
     CircuitLayout, LayoutStage, PlacedTile, ScopedCircuitLayout, TileKind, compile_routing,
 };
 
-use crate::common::{EXAMPLES, LONG_WIRE_SOURCE, built, findings, legalized, load_example, placed};
+use crate::common::{
+    EXAMPLES, LONG_WIRE_SOURCE, UNREAD_POWERING, built, coord, findings, legalized, load_example,
+    placed, routed, unread_over_a_circuit,
+};
 
 /// A lever and a plate through an `or` to a door down a 40-wide floor, with a raw block on the
 /// floor row beside where the wire would run straight.
@@ -62,6 +65,7 @@ fn routed_sources() -> Vec<String> {
             ]
             .map(|(token, y)| floor_row_with(token, y)),
         )
+        .chain(UNREAD_POWERING.map(|row| unread_over_a_circuit("trapped_chest", row)))
         .collect()
 }
 
@@ -145,11 +149,7 @@ fn components(built: &BlockArrayIr, key: &str) -> (Cells, Cells) {
                 (ends(&MOVED) || ends(&GIVING), ends(&GIVING))
             };
             for (x, y, z) in block.cells() {
-                let cell = (
-                    i32::try_from(x).expect("small"),
-                    i32::try_from(y).expect("small"),
-                    i32::try_from(z).expect("small"),
-                );
+                let cell = (coord(x), coord(y), coord(z));
                 if holds && y == 0 {
                     held.insert(cell);
                 }
@@ -208,6 +208,28 @@ fn a_signal_with_no_room_left_to_run_is_refused_on_its_driver() {
     );
 }
 
+/// The circuit lies in at most five layers, so past them a deeper `void` is no fix.
+#[test]
+fn a_signal_with_no_room_left_in_five_layers_is_not_offered_a_deeper_void() {
+    let source = load_example("crossbar.crn")
+        .replace("struct crossbar size=12x10", "struct crossbar size=8x6")
+        .replace("void=4", "void=5");
+    let out = compile_routing(&placed(&source, Edition::Java));
+    assert!(out.scoped.scopes.is_empty(), "a refused scope is left out");
+    assert_eq!(
+        findings(&source, &out.diagnostics),
+        [(
+            "E_ROUTE_CONGESTION",
+            "logic sig.f2 = sig.a or sig.b",
+            "struct=crossbar: the `RepeaterOR` cell's output finds no way to every input it feeds through the reservation (region 10x8, void=5) without running beside another signal's dust".to_owned(),
+            vec![(
+                None,
+                "Fix: widen the struct's `size=WxH`, or split the logic across several scopes, each with its own `circuit` line".to_owned(),
+            )],
+        )],
+    );
+}
+
 /// The top layer stays clear of what the struct powers, but for a pad's own dust under a cell
 /// only its sensor powers.
 #[test]
@@ -247,6 +269,35 @@ fn dust_runs_in_the_top_layer_only_under_a_floor_cell_nothing_powers_but_its_own
                     );
                 }
             }
+        }
+    }
+}
+
+/// The floor-row columns of each [`UNREAD_POWERING`] source whose blocks power the block under
+/// them whole: the unread block's, then the plate's whose signal the circuit reads.
+const UNREAD_POWERING_COLUMNS: [[(i32, i32); 2]; 5] = [
+    [(5, 2), (2, 12)],
+    [(5, 2), (2, 12)],
+    [(5, 2), (2, 12)],
+    [(11, 2), (2, 12)],
+    [(3, 2), (2, 12)],
+];
+
+/// No signal's wire runs in the layer under the top one under a floor-row block that powers the
+/// block under it whole.
+#[test]
+fn no_wire_runs_under_the_top_layer_under_a_floor_cell_that_powers_the_block_under_it_whole() {
+    for (row, powering) in UNREAD_POWERING.into_iter().zip(UNREAD_POWERING_COLUMNS) {
+        let source = unread_over_a_circuit("trapped_chest", row);
+        for edition in [Edition::Java, Edition::Bedrock] {
+            let layout = &routed(&source, edition).scopes[0].ir;
+            let under_top = layout.region.top() - 1;
+            let read: Vec<Voxel> = (layout.nets.iter())
+                .flat_map(|net| &net.wire.dust)
+                .filter(|at| at.y == under_top && powering.contains(&(at.x, at.z)))
+                .copied()
+                .collect();
+            assert_eq!(read, [], "{edition:?}: {}", row.0);
         }
     }
 }

@@ -38,6 +38,7 @@ fn hut() -> BlockArrayIr {
             nbt: None,
         }],
         source_scope: KEY.to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
     let floor = ResolvedMember {
@@ -238,6 +239,29 @@ fn a_circuit_raises_every_member_geometry_over_the_layers_it_reserves() {
     );
 }
 
+/// `ir` with `at=0,0,0` one cell in along x and z, as a roof's `overhang=1` puts it.
+fn in_from_an_overhang(mut ir: BlockArrayIr) -> BlockArrayIr {
+    ir.structures[KEY].at_origin = (1, 0, 1);
+    ir
+}
+
+#[test]
+fn a_circuit_names_its_cells_below_the_base_plane_and_leaves_the_bodys_cells_named_alike() {
+    let mut ir = in_from_an_overhang(hut());
+    assert_eq!(ir.attach_circuit(KEY, 2, &circuit(), 10..20, None), Ok(()));
+    let array = &ir.structures[KEY];
+    let named = |cell| array.at_cell(cell).to_string();
+    assert_eq!(
+        [
+            named((1, 0, 0)),
+            named((0, 1, 1)),
+            named((1, 2, 1)),
+            named((0, 3, 0))
+        ],
+        ["0,-2,-1", "-1,-1,0", "0,0,0", "-1,1,-1"],
+    );
+}
+
 #[test]
 fn a_circuit_declares_every_layer_it_reserves_and_holds_the_box_around_its_blocks() {
     let mut ir = hut();
@@ -333,21 +357,27 @@ fn a_refused_circuit_leaves_the_structure_as_it_was() {
             KEY,
             2,
             with((1, 2, 0), "OutputSignal"),
-            AttachError::OutOfBounds { at: (1, 2, 0) },
+            AttachError::OutOfBounds {
+                at: AtCell { x: 1, y: 0, z: 0 },
+            },
         ),
         (
             hut(),
             KEY,
             2,
             with((2, 0, 0), "OutputSignal"),
-            AttachError::OutOfBounds { at: (2, 0, 0) },
+            AttachError::OutOfBounds {
+                at: AtCell { x: 2, y: -2, z: 0 },
+            },
         ),
         (
             hut(),
             KEY,
             2,
             with((1, 1, 0), "OutputSignal"),
-            AttachError::Overlap { at: (1, 1, 0) },
+            AttachError::Overlap {
+                at: AtCell { x: 1, y: -1, z: 0 },
+            },
         ),
         (
             hut(),
@@ -355,8 +385,17 @@ fn a_refused_circuit_leaves_the_structure_as_it_was() {
             2,
             with((1, 1, 1), "x"),
             AttachError::PositionedField {
-                at: (1, 1, 1),
+                at: AtCell { x: 1, y: -1, z: 1 },
                 field: "x".to_owned(),
+            },
+        ),
+        (
+            in_from_an_overhang(hut()),
+            KEY,
+            2,
+            with((2, 0, 0), "OutputSignal"),
+            AttachError::OutOfBounds {
+                at: AtCell { x: 1, y: -2, z: -1 },
             },
         ),
     ] {

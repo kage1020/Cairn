@@ -24,6 +24,9 @@ pub enum StructureFileError {
     /// Gzip whose NBT does not decode, or whose gzip stream does not.
     #[error("does not decode as NBT: {0}")]
     Nbt(#[source] NbtReadError),
+    /// Another format's file, which the game does not load.
+    #[error("is a {0} schematic")]
+    Schematic(SchematicFormat),
     /// NBT whose root lacks a list a structure has.
     #[error("is not a structure file: its root has no {missing}")]
     NotAStructure {
@@ -33,6 +36,24 @@ pub enum StructureFileError {
     /// A structure with no integer `DataVersion` at its root.
     #[error("has no integer `DataVersion`")]
     NoDataVersion,
+}
+
+/// A format schematics are kept in outside the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchematicFormat {
+    /// Litematica's `.litematic`.
+    Litematic,
+    /// Sponge's `.schem`.
+    Schem,
+}
+
+impl fmt::Display for SchematicFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Litematic => "Litematica `.litematic`",
+            Self::Schem => "Sponge `.schem`",
+        })
+    }
 }
 
 /// A list a structure file's root holds.
@@ -103,6 +124,11 @@ pub fn read_structure_data_version(bytes: &[u8]) -> Result<i32, StructureFileErr
     .into_iter()
     .filter_map(|(held, list)| (!held).then_some(list))
     .collect();
+    if let Some(format) = stamp.schematic
+        && !missing.is_empty()
+    {
+        return Err(StructureFileError::Schematic(format));
+    }
     if !missing.is_empty() {
         return Err(StructureFileError::NotAStructure {
             missing: MissingLists(missing),
@@ -121,6 +147,18 @@ struct Stamp {
     data_version: Option<i32>,
     /// Whether the entry under each of [`LIST_KEYS`] is a list.
     lists: [bool; 4],
+    /// The schematic format whose root holds one of the entries.
+    schematic: Option<SchematicFormat>,
+}
+
+/// The format of the schematic whose root holds a compound or value under `key`: a `.schem` keeps
+/// everything in `Schematic` from version 3 on, and its blocks in `BlockData` before.
+fn schematic_holding(key: &str) -> Option<SchematicFormat> {
+    match key {
+        "Regions" => Some(SchematicFormat::Litematic),
+        "Schematic" | "BlockData" => Some(SchematicFormat::Schem),
+        _ => None,
+    }
 }
 
 fn read_stamp<R: Read>(mut nbt: NbtReader<R>) -> Result<Stamp, NbtReadError> {
@@ -135,6 +173,7 @@ fn read_stamp<R: Read>(mut nbt: NbtReader<R>) -> Result<Stamp, NbtReadError> {
         } else if let Some(at) = LIST_KEYS.iter().position(|key| *key == entry.name) {
             stamp.lists[at] = matches!(entry.body, Body::List);
         }
+        stamp.schematic = stamp.schematic.or_else(|| schematic_holding(&entry.name));
         Ok(())
     })?;
     // The gzip trailer is read past the root, and its checksum is what finds a corrupted body.

@@ -49,7 +49,7 @@ fn a_layout_whose_tiles_meet_is_refused_as_a_compiler_bug_naming_where() {
     assert_eq!(findings, []);
     let layout = &mut placed.scopes[0].ir;
     layout.tiles[1].origin = layout.tiles[0].origin;
-    let Err(Collision { at }) = Grid::of(layout) else {
+    let Err(Collision { .. }) = Grid::of(layout) else {
         panic!("the moved tile meets the one it was moved onto");
     };
     let span = layout.region.span.clone();
@@ -58,11 +58,8 @@ fn a_layout_whose_tiles_meet_is_refused_as_a_compiler_bug_naming_where() {
         out.diagnostics,
         [compiler_bug_at(
             span,
-            &format!(
-                "struct=crossbar: the circuit under this struct has a part at ({}, {}, {}) where \
-                 none fits",
-                at.x, at.y, at.z,
-            ),
+            "struct=crossbar: the circuit under this struct has a part at 4,-3,3 where none \
+             fits",
         )],
     );
     assert_eq!(out.scoped.scopes, []);

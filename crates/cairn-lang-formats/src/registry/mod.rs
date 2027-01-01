@@ -1,6 +1,7 @@
 //! Registry packs: the JSON files of `DataVersion`s, materials, block ids, aliases, absences,
-//! meanings, state maps, connection tables and conductor tables a compile depends on, and the
-//! constraint catalog beside them, each hashed into the lockfile so a build is reproducible.
+//! meanings, state maps, connection tables, conductor tables and default states a compile depends
+//! on, and the constraint catalog beside them, each hashed into the lockfile so a build is
+//! reproducible.
 
 pub mod absent;
 pub mod aliases;
@@ -9,6 +10,7 @@ pub mod conductors;
 pub mod connections;
 pub mod constraints;
 pub mod data_versions;
+pub mod defaults;
 pub mod hash;
 mod held;
 pub mod load;
@@ -17,6 +19,7 @@ pub mod materials;
 pub mod meanings;
 pub mod paintings;
 mod respelled;
+mod retired;
 pub mod states;
 
 pub use absent::{AbsentCatalog, AbsentEntry, AbsentError, AbsentIndex, SUPPORTED_ABSENT_SCHEMA};
@@ -39,6 +42,9 @@ pub use constraints::{
     SupportRow,
 };
 pub use data_versions::{DataVersionEntry, DataVersionTable};
+pub use defaults::{
+    DefaultIndex, DefaultRow, DefaultsCatalog, DefaultsError, SUPPORTED_DEFAULTS_SCHEMA,
+};
 pub use hash::pack_hash;
 pub use load::{
     BuiltinEditions, PackSource, PackView, RegistryError, RegistryPack, Respelling,
@@ -52,21 +58,14 @@ pub use paintings::{
     PaintingsError, SUPPORTED_PAINTINGS_SCHEMA,
 };
 pub use states::{
-    BedrockForm, CanonicalSpelling, DroppedState, EntityStates, SUPPORTED_SENSITIVITY_SCHEMA,
-    SUPPORTED_STATES_SCHEMA, SensitivityCatalog, SensitivityKind, StateMapIndex, StateRefusal,
-    StatesCatalog, StatesError, VersionStates,
+    BedrockForm, CanonicalSpelling, DroppedState, EntityStates, NoCanonicalSpelling,
+    SUPPORTED_SENSITIVITY_SCHEMA, SUPPORTED_STATES_SCHEMA, SensitivityCatalog, SensitivityKind,
+    StateMapIndex, StateRefusal, StatesCatalog, StatesError, VersionStates,
 };
 
 pub(crate) use respelled::{Respelled, respelled_at};
+pub(crate) use retired::retired_spellings;
 
-/// Prepends `namespace` to a component entry that does not carry one.
-pub(crate) fn namespaced(namespace: &str, block: &str) -> String {
-    if block.contains(':') {
-        block.to_owned()
-    } else {
-        format!("{namespace}:{block}")
-    }
-}
 pub use materials::{
     MaterialEntry, MaterialsCatalog, MaterialsError, MaterialsIndex, SUPPORTED_MATERIALS_SCHEMA,
 };

@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::held::{self, Held};
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `conductors.schema_version` this build reads.
 pub const SUPPORTED_CONDUCTORS_SCHEMA: u32 = 1;
@@ -203,6 +203,20 @@ impl ConductorIndex {
                     .map(|(key, value)| (key.as_str(), value.as_str()))
                     .chain(row.conducts.iter().flat_map(Held::named))
                     .map(move |(key, value)| (id.as_str(), key, value))
+            })
+    }
+
+    /// The defaults `mc_version`'s table gives its blocks, each as `(id, property, value)`.
+    pub(crate) fn defaults_at(&self, mc_version: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.by_version
+            .get(mc_version)
+            .into_iter()
+            .flatten()
+            .flat_map(|(id, &at)| {
+                self.rows[at]
+                    .defaults
+                    .iter()
+                    .map(move |(key, value)| (id.as_str(), key.as_str(), value.as_str()))
             })
     }
 

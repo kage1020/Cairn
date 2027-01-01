@@ -335,6 +335,46 @@ fn a_version_without_a_data_version_is_refused() {
         matches!(err, SchemReadError::UnsupportedVersion { version: 1 }),
         "got {err:?}"
     );
+    assert_eq!(
+        err.to_string(),
+        "Sponge Schematic `Version` 1 is not one this reader reads (2 or 3); version 1 has no \
+         `DataVersion`"
+    );
+}
+
+#[test]
+fn a_version_below_any_sponge_version_is_refused_with_no_reason_of_another() {
+    let refused: Vec<String> = [0, -1]
+        .into_iter()
+        .map(|version| {
+            let mut schematic = air_v3();
+            schematic.insert("Version", Tag::Int(version));
+            read_error(&v3_bytes(schematic)).to_string()
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            "Sponge Schematic `Version` 0 is not one this reader reads (2 or 3)",
+            "Sponge Schematic `Version` -1 is not one this reader reads (2 or 3)",
+        ]
+    );
+}
+
+#[test]
+fn a_version_newer_than_the_reader_says_a_newer_cairn_may_read_it() {
+    let mut schematic = air_v3();
+    schematic.insert("Version", Tag::Int(4));
+    let err = read_error(&v3_bytes(schematic));
+    assert!(
+        matches!(err, SchemReadError::UnsupportedVersion { version: 4 }),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "Sponge Schematic `Version` 4 is newer than this reader reads (2 or 3); a newer `cairn` \
+         may read it"
+    );
 }
 
 #[test]
@@ -759,9 +799,99 @@ fn a_field_or_palette_key_stored_twice_is_refused_by_its_path() {
     );
 }
 
+/// A one-voxel file of `version` whose one block entity holds `item`'s fields, its `again` field
+/// stored a second time after the others.
+fn storing_a_block_entity_field_twice(version: i32, item: &Compound, again: &str) -> Vec<u8> {
+    let block_entities = |list: &mut CompoundStream<'_, Vec<u8>>| {
+        list.list("BlockEntities", 10, 1, |list| {
+            list.compound(|entity| {
+                stream_entries(entity, item)?;
+                entity.tag(again, &item.entries[again])
+            })
+        })
+    };
+    if version == 2 {
+        let root = air_v2();
+        let mut uncompressed = Vec::new();
+        stream_java_uncompressed(&mut uncompressed, "Schematic", |inner| {
+            stream_entries(inner, &root)?;
+            block_entities(inner)
+        })
+        .expect("the root streams");
+        return gzip(&uncompressed);
+    }
+    let schematic = air_v3();
+    streamed(|root| {
+        root.compound("Schematic", |inner| {
+            for (name, tag) in &schematic.entries {
+                match tag {
+                    Tag::Compound(blocks) if name == "Blocks" => {
+                        inner.compound(name, |inner| {
+                            stream_entries(inner, blocks)?;
+                            block_entities(inner)
+                        })?;
+                    }
+                    _ => inner.tag(name, tag)?,
+                }
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Version 2 keeps a block entity's fields beside its `Id` and `Pos`, so a `Data` there is one of
+/// them and is not read.
+#[test]
+fn a_block_entity_field_the_reader_reads_stored_twice_is_refused_by_its_index_and_field() {
+    let item = compound([
+        ("Id", string("minecraft:chest")),
+        ("Pos", Tag::IntArray(vec![0, 0, 0])),
+        ("Data", Tag::Compound(Compound::new())),
+    ]);
+    let refused = |version, again| match read_schem(
+        storing_a_block_entity_field_twice(version, &item, again).as_slice(),
+    ) {
+        Err(SchemReadError::Repeated { path }) => path,
+        other => format!("not refused as stored twice: {other:?}"),
+    };
+    assert_eq!(
+        [
+            refused(3, "Id"),
+            refused(3, "Pos"),
+            refused(3, "Data"),
+            refused(2, "Id"),
+            refused(2, "Pos"),
+        ],
+        [
+            "Schematic.Blocks.BlockEntities[0].Id",
+            "Schematic.Blocks.BlockEntities[0].Pos",
+            "Schematic.Blocks.BlockEntities[0].Data",
+            "BlockEntities[0].Id",
+            "BlockEntities[0].Pos",
+        ]
+    );
+    let read = read_schem(storing_a_block_entity_field_twice(2, &item, "Data").as_slice())
+        .expect("a version 2 `Data` is a field of the block entity's own");
+    let kept: Vec<_> = read
+        .volume
+        .block_entities()
+        .iter()
+        .map(|entity| (entity.pos, entity.id.as_str(), entity.data.clone()))
+        .collect();
+    assert_eq!(
+        kept,
+        [(
+            (0, 0, 0),
+            "minecraft:chest",
+            compound([("Data", Tag::Compound(Compound::new()))])
+        )]
+    );
+}
+
 #[test]
 fn a_palette_that_spells_one_state_twice_or_shares_an_index_is_refused() {
     let unprefixed = schematic_v3([1, 1, 1], &[("stone", 0), ("minecraft:stone", 1)], &[0]);
+    let empty_namespace = schematic_v3([1, 1, 1], &[(":stone", 0), ("minecraft:stone", 1)], &[0]);
     let reordered = schematic_v3(
         [1, 1, 1],
         &[
@@ -770,7 +900,7 @@ fn a_palette_that_spells_one_state_twice_or_shares_an_index_is_refused() {
         ],
         &[0],
     );
-    let duplicates: Vec<(&str, String, String)> = [unprefixed, reordered]
+    let duplicates: Vec<(&str, String, String)> = [unprefixed, empty_namespace, reordered]
         .into_iter()
         .map(|schematic| match read_error(&v3_bytes(schematic)) {
             SchemReadError::DuplicateState {
@@ -787,6 +917,11 @@ fn a_palette_that_spells_one_state_twice_or_shares_an_index_is_refused() {
             (
                 "Schematic.Blocks.Palette",
                 "stone".to_owned(),
+                "minecraft:stone".to_owned()
+            ),
+            (
+                "Schematic.Blocks.Palette",
+                ":stone".to_owned(),
                 "minecraft:stone".to_owned()
             ),
             (
@@ -1235,4 +1370,13 @@ fn input_past_the_root_is_refused_in_the_stream_and_after_the_gzip_member() {
     let mut garbage = gzip(&uncompressed);
     garbage.extend(b"not a gzip member");
     assert_eq!(gzip_error(&garbage), std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn a_palette_key_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let palette = [("minecraft:stone", 0), ("a\nb\u{1b}[31m", 1)];
+    assert_eq!(
+        read_error(&v3_bytes(schematic_v3([1, 1, 1], &palette, &[0]))).to_string(),
+        r"`Schematic.Blocks.Palette.a\nb\u{1b}[31m` is missing or is not keyed by a block state, `namespace:id[name=value,...]`"
+    );
 }

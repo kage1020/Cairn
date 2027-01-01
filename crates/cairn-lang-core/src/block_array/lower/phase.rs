@@ -36,6 +36,18 @@ impl Phase {
             Self::Raw => 5,
         }
     }
+
+    /// The phase's name in `spec/compilation` "Phase evaluation".
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Massing => "massing",
+            Self::Envelope => "envelope",
+            Self::Openings => "openings",
+            Self::Fixtures => "fixtures",
+            Self::Fluids => "fluids",
+            Self::Raw => "raw",
+        }
+    }
 }
 
 #[cfg(test)]

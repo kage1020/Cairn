@@ -47,7 +47,8 @@ fn run(
     command: &str,
     arguments: &serde_json::Value,
 ) -> Result<serde_json::Value, CommandRefused> {
-    execute_command(store, json!({ "command": command, "arguments": arguments }))
+    let params = json!({ "command": command, "arguments": arguments });
+    Command::from_params(store, params)?.run()
 }
 
 /// The `file:` URI naming `path`, an absolute path.
@@ -319,7 +320,7 @@ fn each_refusal_says_what_the_command_takes() {
         ),
     );
     assert_eq!(
-        execute_command(&store, json!({ "arguments": [] })),
+        Command::from_params(&store, json!({ "arguments": [] })).and_then(|read| read.run()),
         invalid("malformed `workspace/executeCommand` params: missing field `command`"),
     );
 }
@@ -506,9 +507,10 @@ fn diff_blocks_answers_a_run_refused_whole_with_the_lines_that_refuse_it() {
             message: format!(
                 "`cairn.diffBlocks` has no report for {SHOP}, and no finding refused it:\n\
                  error[E_VERSION_CAP]: {}:1:1: this file requires version>=26.3 (target \
-                 1.21.4).\n  valid java targets: 26.3\n  fix: --target 26.3, or lower the \
-                 `@requires` floor\n  note: `cairn diff-blocks` builds the source at the stamp \
-                 of `s.nbt`, java 1.21.4, so its `@requires` must admit that target",
+                 1.21.4).\n  valid java targets: 26.3\n  fix: lower this floor to 1.21.4 or \
+                 below, or save `s.nbt` at java 26.3\n  note: `cairn diff-blocks` builds the \
+                 source at the stamp of `s.nbt`, java 1.21.4, so its floors must admit that \
+                 target",
                 shop_path().display()
             ),
         }),

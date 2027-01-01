@@ -7,12 +7,11 @@ use indexmap::IndexMap;
 
 use crate::ast::ValueKind;
 use crate::diagnostic::Diagnostic;
+use crate::ids::shown_text;
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
-use crate::block_array::args::{
-    diag_deferred_member_noted, diag_deferred_member_reason, diag_invalid_member, ident_or_ignore,
-};
+use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member, ident_or_ignore};
 use crate::block_array::geometry::{Declared, outer_face};
 use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
 use crate::block_array::{Bbox, BlockState};
@@ -109,9 +108,10 @@ fn lay_beam(
         })
         .collect();
     if cells.len() != run.columns.len() {
-        return Err(Box::new(diag_deferred_member_reason(
+        return Err(Box::new(diag_deferred_member_noted(
             member,
             "beam resolved to a voxel outside the struct's block array",
+            &ctx.array_note("beam"),
         )));
     }
     let mut properties = IndexMap::new();
@@ -215,7 +215,7 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
             format!("beam `at={dotref}` does not end in `.top`, the top a beam rests on"),
             known
                 .or_else(near)
-                .map(|head| did_you_mean(&format!("at={head}.top"))),
+                .map(|head| did_you_mean(&format!("at={}.top", shown_text(head)))),
         ));
     }
     if let Some(side) = side {
@@ -230,7 +230,7 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
             "beam `at={dotref}`: `{head}` is no wall side, and no `door` or `window` in this body \
              has `id={head}`"
         ),
-        near.map(|near| did_you_mean(&format!("at={near}.top"))),
+        near.map(|near| did_you_mean(&format!("at={}.top", shown_text(near)))),
     ))
 }
 
@@ -429,8 +429,7 @@ fn beam_block_id(
     };
     geometry_material_id(
         member,
-        ctx.scope,
-        ctx.registry,
+        ctx,
         resolved.as_ref(),
         || default_block_id(member, ctx.registry, BEAM_TOKEN, BEAM_BASE_ID),
         &GeometryMemberDescription {

@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::held::{self, Held};
-use super::namespaced;
+use crate::block_id::namespaced;
 
 /// The highest `connections.schema_version` this build reads.
 pub const SUPPORTED_CONNECTIONS_SCHEMA: u32 = 1;
@@ -52,7 +52,7 @@ pub struct ConnectionRow {
     /// The default state's value of each property the rules read.
     #[serde(default)]
     pub defaults: IndexMap<String, String>,
-    /// The faces their models cover whole.
+    /// Their sturdy faces.
     #[serde(default)]
     pub sturdy: Option<ByState>,
     /// What their bottoms cover of a wall below: `post`, and the directions of its sides.
@@ -273,6 +273,20 @@ impl ConnectionIndex {
                     .chain(row.covers.named())
                     .chain(row.dust.named())
                     .map(move |(key, value)| (id.as_str(), key, value))
+            })
+    }
+
+    /// The defaults `mc_version`'s table gives its blocks, each as `(id, property, value)`.
+    pub(crate) fn defaults_at(&self, mc_version: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.by_version
+            .get(mc_version)
+            .into_iter()
+            .flatten()
+            .flat_map(|(id, &at)| {
+                self.rows[at]
+                    .defaults
+                    .iter()
+                    .map(move |(key, value)| (id.as_str(), key.as_str(), value.as_str()))
             })
     }
 

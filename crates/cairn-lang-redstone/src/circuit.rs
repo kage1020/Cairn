@@ -26,7 +26,8 @@ const COMPARATOR_ENTITY: &str = "minecraft:comparator";
 
 /// Synthesizes, places, routes and legalizes every scope's `logic` for `edition`, its block ids
 /// and the blocks that pass power read from `registry`, and lays each circuit under the struct
-/// `built` holds for it, leaving `built` as it was when a phase reports an error.
+/// `built` holds for it, leaving `built` as it was when a phase reports an error and skipping,
+/// with no finding, a scope whose `circuit` line lowering refused into `built.diagnostics`.
 pub fn build_circuits(
     module: &IntentModule,
     built: &mut BlockArrayIr,
@@ -39,7 +40,7 @@ pub fn build_circuits(
         return found.all;
     }
     let netlist = compile_edition_netlist(&compile_netlist(&synth.scoped), edition);
-    if found.stop(verify_portable(module, built, edition, registry)) {
+    if found.stop(verify_portable(&netlist, module, built, registry)) {
         return found.all;
     }
     let placement = compile_placement(&netlist, module, built, registry);
@@ -130,11 +131,9 @@ fn laid(
         return Err(compiler_bug(
             layout.region.span.clone(),
             format!(
-                "{scope} a block of the circuit under this struct lies at ({x}, {y}, {z}), outside \
-                 the reservation",
-                x = block.at.x,
-                y = block.at.y,
-                z = block.at.z,
+                "{scope} a block of the circuit under this struct lies at {}, outside the \
+                 reservation",
+                layout.region.at_cell(block.at),
             ),
         ));
     };

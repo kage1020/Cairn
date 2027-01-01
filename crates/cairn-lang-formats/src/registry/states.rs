@@ -4,13 +4,15 @@
 //! "Folding the `(edition, version)` matrix").
 
 use std::collections::{HashMap, HashSet};
+use std::slice;
 
 use cairn_lang_core::block_array::BlockState;
 use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::blocks::{BlockStates, BlocksIndex, StateValue};
-use super::namespaced;
+use crate::block_id::namespaced;
+use inverse::Reading;
 
 /// The highest `states.schema_version` this build reads.
 pub const SUPPORTED_STATES_SCHEMA: u32 = 1;
@@ -162,6 +164,36 @@ struct VersionMap {
     refused_from: HashSet<String>,
 }
 
+impl VersionMap {
+    /// Whether `id` names its own Java block here, not a Bedrock spelling others map onto.
+    fn reads_as_java(&self, id: &str) -> bool {
+        self.refused_from.contains(id)
+            || self
+                .onto
+                .get(id)
+                .is_some_and(|forms| forms.iter().any(|(java, _)| java == id))
+            || (!self.onto.contains_key(id) && self.from.contains_key(id))
+    }
+
+    /// The Bedrock ids the Java block `java` is written as where `java` spells other Java blocks
+    /// here; `None` where it spells its own block or none.
+    fn displaced(&self, java: &str) -> Option<Vec<&str>> {
+        let forms = self.from.get(java).filter(|_| !self.reads_as_java(java))?;
+        Some(forms.iter().map(|(bedrock, _)| bedrock.as_str()).collect())
+    }
+}
+
+/// How a Java block's forms stand against those of the other Java blocks written as the same
+/// Bedrock ids at one version.
+struct Sharing<'a> {
+    /// The Bedrock ids its forms are written as, in the map's order.
+    ids: Vec<&'a str>,
+    /// Whether some form of it is one no other of those Java blocks takes.
+    apart: bool,
+    /// Whether some form of it is one another of those Java blocks takes too.
+    shared: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 struct KeyRows {
     named: HashMap<String, (SensitivityKind, String)>,
@@ -278,6 +310,18 @@ pub enum StatesError {
         first: String,
         /// The other.
         second: String,
+    },
+    /// A Java block whose id spells another Java block at one version has no Bedrock id of its own
+    /// there.
+    #[error(
+        "registry pack `states` maps another block onto `{java}` at `{mc_version}`, so it must map \
+         the java block `{java}` onto one id that no other block maps onto"
+    )]
+    Displaced {
+        /// The version.
+        mc_version: String,
+        /// The Java id.
+        java: String,
     },
     /// Two families of one Java block at one version give it different properties or defaults.
     #[error(
@@ -440,21 +484,24 @@ impl StateMapIndex {
             .sort_by(|a, _, b, _| order[a.as_str()].cmp(&order[b.as_str()]));
         index.check_partitions()?;
         index.check_classified()?;
+        index.check_displaced()?;
         Ok(index)
     }
 
     /// The map of `mc_version`, or `None` when the pack carries none for it.
     #[must_use]
-    pub fn at<'a>(&'a self, mc_version: &'a str) -> Option<VersionStates<'a>> {
-        self.by_version.get(mc_version).map(|map| VersionStates {
-            index: self,
-            mc_version,
-            map,
-        })
+    pub fn at(&self, mc_version: &str) -> Option<VersionStates<'_>> {
+        self.by_version
+            .get_key_value(mc_version)
+            .map(|(mc_version, map)| VersionStates {
+                index: self,
+                mc_version,
+                map,
+            })
     }
 
     /// Every version the index maps, oldest first as the block tables order them.
-    pub fn versions(&self) -> impl Iterator<Item = &str> {
+    pub fn versions(&self) -> impl DoubleEndedIterator<Item = &str> {
         self.by_version.keys().map(String::as_str)
     }
 
@@ -467,33 +514,100 @@ impl StateMapIndex {
                 map,
             };
             let names = map.onto.contains_key(&state.id) || states.writes_apart(&state.id);
-            (names && states.resolve(state).is_ok()).then_some(version.as_str())
+            (names && states.resolve_here(state).is_ok()).then_some(version.as_str())
         })
     }
 
-    /// The versions, but `skip`, whose map holds `key` on the Java block `java`, at `value` when
-    /// one is given, oldest first.
-    fn versions_holding(
-        &self,
-        skip: &str,
-        java: &str,
-        key: &str,
-        value: Option<&str>,
-    ) -> Vec<&str> {
-        self.by_version
-            .iter()
-            .filter(|(version, map)| {
-                *version != skip
-                    && map.from.get(java).is_some_and(|forms| {
-                        forms.iter().any(|(_, at)| {
-                            self.families[*at].java.get(key).is_some_and(|held| {
-                                value.is_none_or(|value| held.iter().any(|h| h == value))
-                            })
-                        })
-                    })
+    /// Each Java block some version writes as the Bedrock `id`, newest version first, spelled with
+    /// the states that pick `id` among the block's Bedrock forms and those `given`, Java's or
+    /// Bedrock's, fixes, where that spelling reads back as `id` there; only the blocks whose family
+    /// takes the most of `given` that any does.
+    #[must_use]
+    pub fn written_as(&self, id: &str, given: &IndexMap<String, String>) -> Vec<BlockState> {
+        let writing = || {
+            self.by_version.iter().rev().flat_map(|(version, map)| {
+                let forms = map.onto.get(id).into_iter().flatten();
+                forms.map(move |(java, at)| (version, map, java, *at))
             })
-            .map(|(version, _)| version.as_str())
-            .collect()
+        };
+        let mut readings: HashMap<usize, Reading> = HashMap::new();
+        for (_, _, _, at) in writing() {
+            readings
+                .entry(at)
+                .or_insert_with(|| inverse::reading(&self.families[at], given));
+        }
+        let most = readings.values().map(|reading| reading.taken).max();
+        let mut blocks: Vec<BlockState> = Vec::new();
+        for (version, map, java, at) in writing() {
+            let reading = &readings[&at];
+            if Some(reading.taken) != most || blocks.iter().any(|block| block.id == *java) {
+                continue;
+            }
+            let block = self.picked(map, java, id, at, &reading.states);
+            let reads_back = self
+                .at(version)
+                .is_some_and(|states| states.resolve_same(&block).is_ok_and(|form| form.id == id));
+            if reads_back {
+                blocks.push(block);
+            }
+        }
+        blocks
+    }
+
+    /// The Java block `java`, which `map` writes as `bedrock` through family `at`, spelled with
+    /// each state the family holds at one value that the block's other Bedrock forms hold at
+    /// another or holds apart from the block's default, and with those of `given` it holds.
+    fn picked(
+        &self,
+        map: &VersionMap,
+        java: &str,
+        bedrock: &str,
+        at: usize,
+        given: &IndexMap<String, String>,
+    ) -> BlockState {
+        let family = &self.families[at];
+        let others: Vec<&Family> = map
+            .from
+            .get(java)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter(|(other, _)| other != bedrock)
+            .map(|(_, other)| &self.families[*other])
+            .collect();
+        let mut block = BlockState::bare(java);
+        for (key, held) in &family.java {
+            let picks = !held.contains(&family.defaults[key])
+                || match held.as_slice() {
+                    [value] => others.iter().any(|other| {
+                        other
+                            .java
+                            .get(key)
+                            .is_some_and(|theirs| theirs.iter().any(|their| their != value))
+                    }),
+                    _ => false,
+                };
+            let value = match given.get(key) {
+                Some(value) if held.contains(value) => value,
+                _ if picks => &held[0],
+                _ => continue,
+            };
+            block.properties.insert(key.clone(), value.clone());
+        }
+        block.properties.sort_keys();
+        block
+    }
+
+    /// Whether some family `map` writes the Java block `java` through holds `key`, at `value`
+    /// when one is given.
+    fn holds(&self, map: &VersionMap, java: &str, key: &str, value: Option<&str>) -> bool {
+        map.from.get(java).is_some_and(|forms| {
+            forms.iter().any(|(_, at)| {
+                self.families[*at]
+                    .java
+                    .get(key)
+                    .is_some_and(|held| value.is_none_or(|value| held.iter().any(|h| h == value)))
+            })
+        })
     }
 
     /// Refuses two families of one Java block that disagree on its properties or defaults, or that
@@ -528,6 +642,29 @@ impl StateMapIndex {
                             });
                         }
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses a Java block whose id spells another at a version and that the version writes as
+    /// several Bedrock blocks, or as one that spells another Java block too, since no one id would
+    /// stand for it in a palette.
+    fn check_displaced(&self) -> Result<(), StatesError> {
+        for (version, map) in &self.by_version {
+            for java in map.from.keys() {
+                let Some(written) = map.displaced(java) else {
+                    continue;
+                };
+                let alone = written.iter().all(|id| {
+                    *id == written[0] && map.onto[*id].iter().all(|(own, _)| own == java)
+                });
+                if !alone {
+                    return Err(StatesError::Displaced {
+                        mc_version: version.clone(),
+                        java: java.clone(),
+                    });
                 }
             }
         }
@@ -803,7 +940,7 @@ pub struct DroppedState {
 pub enum StateRefusal {
     /// The version's map has no form for the entry's states; `reason` says why.
     Unmapped {
-        /// Why, as a clause.
+        /// Why, as a clause, which may name the other versions whose map writes the states.
         reason: String,
     },
     /// The entry carries a property its Java block does not have.
@@ -832,40 +969,143 @@ impl<'a> VersionStates<'a> {
     where
         'a: 's,
     {
-        if self.reads_as_own(id, given) {
-            return vec![id];
-        }
         let mut ids: Vec<&'s str> = Vec::new();
-        for (java, at) in self.map.onto.get(id).map_or(&[][..], Vec::as_slice) {
-            if self.index.families[*at].takes(given) && !ids.contains(&java.as_str()) {
+        for (java, _) in self.read_as(id, given) {
+            if !ids.contains(&java) {
                 ids.push(java);
             }
         }
         ids
     }
 
-    /// The canonical state of each block [`Self::java_ids`] reads `id` with the states `given` as:
-    /// `given` for its own Java block, else `given` filled in as the family of each Java block
-    /// mapped onto `id` fills it, `None` where that family leaves a property open.
+    /// The canonical states of each block [`Self::java_ids`] reads `id` with the states `given`
+    /// as: `given` for its own Java block, else `given` with each state it leaves out at the Java
+    /// default where the block's family holds it, else at each value the family holds.
     #[must_use]
     pub fn canonical_states<'s>(
         &self,
         id: &'s str,
         given: &IndexMap<String, String>,
-    ) -> Vec<(&'s str, Option<IndexMap<String, String>>)>
+    ) -> Vec<(&'s str, IndexMap<String, String>)>
+    where
+        'a: 's,
+    {
+        let mut states = Vec::new();
+        for (java, family) in self.read_as(id, given) {
+            match family {
+                Some(family) => states.extend(
+                    family
+                        .whole_states(given)
+                        .into_iter()
+                        .map(|whole| (java, whole)),
+                ),
+                None => states.push((java, given.clone())),
+            }
+        }
+        states
+    }
+
+    /// The default state of the canonical block `id` with the states `given` is read as, that of
+    /// each where one family writes several; `None` where [`Self::resolve`] cannot fill in a state
+    /// they leave out.
+    #[must_use]
+    pub fn default_state(
+        &self,
+        id: &str,
+        given: &IndexMap<String, String>,
+    ) -> Option<&'a IndexMap<String, String>> {
+        let index: &'a StateMapIndex = self.index;
+        let family = if self.reads_as_own(id, given) {
+            let &(_, at) = self.map.from.get(id)?.first()?;
+            &index.families[at]
+        } else {
+            let forms = self.map.onto.get(id)?;
+            let mut fitting = forms
+                .iter()
+                .map(|(_, at)| &index.families[*at])
+                .filter(|family| family.takes(given));
+            let family = fitting.next()?;
+            if fitting.any(|other| other != family) {
+                return None;
+            }
+            family.filled(given)?;
+            family
+        };
+        Some(&family.defaults)
+    }
+
+    /// Each Java block [`Self::java_ids`] reads `id` with the states `given` as, as the canonical
+    /// state a token writes to name it: `given`, and each other state every family mapping it onto
+    /// `id` holds at one value off the Java default. Its own Java block is left out where no family
+    /// of it takes `given`.
+    #[must_use]
+    pub fn token_states(&self, id: &str, given: &IndexMap<String, String>) -> Vec<BlockState> {
+        let mut read: Vec<BlockState> = Vec::new();
+        for (java, family) in self.read_as(id, given) {
+            let properties = match family {
+                Some(family) => {
+                    let mut pinned = given.clone();
+                    for (key, held) in &family.java {
+                        if let [value] = held.as_slice()
+                            && !given.contains_key(key)
+                            && family.defaults.get(key) != Some(value)
+                        {
+                            pinned.insert(key.clone(), value.clone());
+                        }
+                    }
+                    pinned
+                }
+                None if self.own_takes(java, given) => given.clone(),
+                None => continue,
+            };
+            match read.iter_mut().find(|state| state.id == java) {
+                Some(seen) => seen
+                    .properties
+                    .retain(|key, value| properties.get(key) == Some(value)),
+                None => read.push(BlockState {
+                    id: java.to_owned(),
+                    properties,
+                }),
+            }
+        }
+        for state in &mut read {
+            state.properties.sort_unstable_keys();
+        }
+        read
+    }
+
+    /// Whether some family of the Java block `java` takes `given`, or `given` is empty.
+    fn own_takes(&self, java: &str, given: &IndexMap<String, String>) -> bool {
+        given.is_empty()
+            || self
+                .map
+                .from
+                .get(java)
+                .is_some_and(|forms| forms.iter().any(|(_, at)| self.family(*at).takes(given)))
+    }
+
+    /// Each Java block `id` with the states `given` is read as here, with the family that maps it
+    /// onto `id`, or no family where `id` reads as its own Java block.
+    fn read_as<'s>(
+        &self,
+        id: &'s str,
+        given: &IndexMap<String, String>,
+    ) -> Vec<(&'s str, Option<&'a Family>)>
     where
         'a: 's,
     {
         if self.reads_as_own(id, given) {
-            return vec![(id, Some(given.clone()))];
+            return vec![(id, None)];
         }
+        let index: &'a StateMapIndex = self.index;
         self.map
             .onto
             .get(id)
             .map_or(&[][..], Vec::as_slice)
             .iter()
-            .filter(|(_, at)| self.index.families[*at].takes(given))
-            .map(|(java, at)| (java.as_str(), self.index.families[*at].filled(given)))
+            .map(|(java, at)| (java.as_str(), &index.families[*at]))
+            .filter(|(_, family)| family.takes(given))
+            .map(|(java, family)| (java, Some(family)))
             .collect()
     }
 
@@ -875,13 +1115,74 @@ impl<'a> VersionStates<'a> {
     /// which block it was (`spec/materials-themes` "Mappings across version and edition").
     #[must_use]
     pub fn writes_apart(&self, java: &str) -> bool {
-        let map: &VersionMap = self.map;
-        if map.onto.contains_key(java) || map.refused_from.contains(java) {
-            return false;
+        self.sharing(java).is_some_and(|sharing| !sharing.shared)
+    }
+
+    /// The Bedrock id this version writes the Java block `java` under, where `java` spells other
+    /// Java blocks here, as `stone_stairs` is Java's cobblestone stairs and Java's own are
+    /// `normal_stone_stairs`; `None` where `java` spells its own block or none.
+    #[must_use]
+    pub fn displaced(&self, java: &str) -> Option<&'a str> {
+        let map: &'a VersionMap = self.map;
+        map.displaced(java).and_then(|forms| forms.first().copied())
+    }
+
+    /// Each Java block this version writes as the Bedrock `id` in every form it takes, carrying
+    /// `key` at `value` in each, as `mossy_stone_bricks` is always
+    /// `stonebrick[stone_brick_type=mossy]`; empty where a block written as `id` holds `key` at
+    /// several values there, since the key then says how a block stands, not which it is.
+    #[must_use]
+    pub fn written_with(&self, id: &str, key: &str, value: &StateValue) -> Vec<&'a str> {
+        let map: &'a VersionMap = self.map;
+        let mut held: Vec<(&'a str, Option<StateValue>)> = Vec::new();
+        for (java, at) in map.onto.get(id).map_or(&[][..], Vec::as_slice) {
+            let family = self.family(*at);
+            for full in family.full_states() {
+                let here = family
+                    .bedrock_states(&full)
+                    .into_iter()
+                    .find_map(|(state, held)| (state == key).then_some(held));
+                match held.iter().find(|(seen, _)| *seen == java) {
+                    Some((_, seen)) if *seen != here => return Vec::new(),
+                    Some(_) => {}
+                    None => held.push((java, here)),
+                }
+            }
         }
-        let Some(forms) = map.from.get(java) else {
-            return false;
-        };
+        held.into_iter()
+            .filter(|(java, here)| {
+                here.as_ref() == Some(value)
+                    && !map.refused_from.contains(*java)
+                    && map
+                        .from
+                        .get(*java)
+                        .is_some_and(|forms| forms.iter().all(|(bedrock, _)| bedrock == id))
+            })
+            .map(|(java, _)| java)
+            .collect()
+    }
+
+    /// The Bedrock ids this version writes the Java block `java` as, where every form of it is one
+    /// another Java block mapped onto them takes too, so no id names it alone, as every dyed bed is
+    /// `bed`; empty when it writes any form apart, `java` is a Bedrock spelling here, the palette
+    /// refuses one of its pairs, or the map has no Java block `java`.
+    #[must_use]
+    pub fn written_with_others(&self, java: &str) -> Vec<&'a str> {
+        self.sharing(java)
+            .filter(|sharing| !sharing.apart)
+            .map(|sharing| sharing.ids)
+            .unwrap_or_default()
+    }
+
+    /// How the forms of the Java block `java` stand against those of the other Java blocks mapped
+    /// onto the Bedrock ids it is written as; `None` when `java` is a Bedrock spelling here, the
+    /// palette refuses one of its pairs, or the map has no Java block `java`.
+    fn sharing(&self, java: &str) -> Option<Sharing<'a>> {
+        let map: &'a VersionMap = self.map;
+        if map.onto.contains_key(java) || map.refused_from.contains(java) {
+            return None;
+        }
+        let forms = map.from.get(java)?;
         let mut theirs: HashSet<String> = HashSet::new();
         for (bedrock, _) in forms {
             for (other, at) in map.onto.get(bedrock).map_or(&[][..], Vec::as_slice) {
@@ -890,11 +1191,24 @@ impl<'a> VersionStates<'a> {
                 }
             }
         }
-        forms.iter().all(|(bedrock, at)| {
-            self.form_keys(bedrock, java, *at)
-                .iter()
-                .all(|key| !theirs.contains(key))
-        })
+        let mut sharing = Sharing {
+            ids: Vec::new(),
+            apart: false,
+            shared: false,
+        };
+        for (bedrock, at) in forms {
+            if !sharing.ids.contains(&bedrock.as_str()) {
+                sharing.ids.push(bedrock);
+            }
+            for key in self.form_keys(bedrock, java, *at) {
+                if theirs.contains(&key) {
+                    sharing.shared = true;
+                } else {
+                    sharing.apart = true;
+                }
+            }
+        }
+        Some(sharing)
     }
 
     /// The Bedrock id that writes `state` here when no family of its own id holds its states but
@@ -902,9 +1216,66 @@ impl<'a> VersionStates<'a> {
     /// is the unlit wall torch, `unlit_redstone_torch`; `None` otherwise.
     #[must_use]
     pub fn spelling(&self, state: &BlockState) -> Option<&'a str> {
-        if self.resolve(state).is_ok() {
+        if self.resolve_here(state).is_ok() {
             return None;
         }
+        self.spelled_apart(state).map(|(_, bedrock)| bedrock)
+    }
+
+    /// The Bedrock block this version writes the Java block `state` names as, spelled with the
+    /// states of `state` where they read back as that block alone and else with its whole state,
+    /// leaving out each pair outside the block's states; `None` when `state.id` names no such Java
+    /// block here, the map has no form for the states, or no spelling reads back as it.
+    #[must_use]
+    pub fn spelled_for(&self, state: &BlockState) -> Option<BlockState> {
+        let java = state.id.as_str();
+        if !self.map.reads_as_java(java) {
+            return None;
+        }
+        let mut state = state.clone();
+        let form = loop {
+            match self.resolve(&state) {
+                Ok(form) => break form,
+                Err(
+                    StateRefusal::UnknownProperty { key, .. }
+                    | StateRefusal::UnknownValue { key, .. },
+                ) => {
+                    state.properties.shift_remove(&key)?;
+                }
+                Err(StateRefusal::Unmapped { .. }) => return None,
+            }
+        };
+        if form.id == java {
+            return None;
+        }
+        let &(_, at) = self
+            .map
+            .from
+            .get(java)?
+            .iter()
+            .find(|(bedrock, _)| *bedrock == form.id)?;
+        let mut whole = self.family(at).defaults.clone();
+        whole.extend(state.properties.iter().map(|(k, v)| (k.clone(), v.clone())));
+        whole.sort_keys();
+        [state.properties.clone(), whole]
+            .into_iter()
+            .map(|properties| BlockState {
+                id: form.id.clone(),
+                properties,
+            })
+            .find(|spelled| {
+                self.java_ids(&spelled.id, &spelled.properties) == [java]
+                    && self.resolve(spelled).is_ok_and(|again| {
+                        (&again.id, &again.states, again.waterlogged)
+                            == (&form.id, &form.states, form.waterlogged)
+                    })
+            })
+    }
+
+    /// The one Java block mapped onto `state`'s id that has every property `state` names, with
+    /// the Bedrock id this version writes that block's `state` as; `None` when no one block has
+    /// them or no family of it holds the states.
+    fn spelled_apart(&self, state: &BlockState) -> Option<(&'a str, &'a str)> {
         let given = &state.properties;
         let map: &'a VersionMap = self.map;
         let mut named = map
@@ -928,7 +1299,34 @@ impl<'a> VersionStates<'a> {
         forms
             .iter()
             .find(|(_, at)| self.family(*at).holds(&full))
-            .map(|(bedrock, _)| bedrock.as_str())
+            .map(|(bedrock, _)| (java, bedrock.as_str()))
+    }
+
+    /// The Java blocks [`Self::canonical_domain`] reads `id` as here, or [`Self::token_domain`]
+    /// without `with_sharers`, each with a family of it; `None` as those are.
+    pub(super) fn java_families(
+        &self,
+        id: &str,
+        with_sharers: bool,
+    ) -> Option<Vec<(&'a str, usize)>> {
+        let map: &'a VersionMap = self.map;
+        let own = self.map.reads_as_java(id);
+        let mut families: Vec<(&'a str, usize)> = Vec::new();
+        if own {
+            let (java, forms) = map
+                .from
+                .get_key_value(id)
+                .filter(|_| !map.refused_from.contains(id))?;
+            families.extend(forms.iter().map(|(_, at)| (java.as_str(), *at)));
+        }
+        if (with_sharers || !own) && !map.refused_onto.contains(id) {
+            let onto = map.onto.get(id).into_iter().flatten();
+            families.extend(
+                onto.filter(|(java, _)| !own || java != id)
+                    .map(|(java, at)| (java.as_str(), *at)),
+            );
+        }
+        (!families.is_empty()).then_some(families)
     }
 }
 
@@ -947,11 +1345,29 @@ impl VersionStates<'_> {
     ///
     /// [`StateRefusal`] when the map has no form for the states, or they are not the block's.
     pub fn resolve(&self, state: &BlockState) -> Result<BedrockForm, StateRefusal> {
+        self.resolve_here(state)
+            .map_err(|unresolved| match unresolved {
+                Unresolved::Refused(refusal) => refusal,
+                Unresolved::Outside(outside) => {
+                    let Outside {
+                        java,
+                        key,
+                        value,
+                        refusal,
+                    } = *outside;
+                    self.elsewhere(state, &java, &key, value.as_deref())
+                        .unwrap_or(refusal)
+                }
+            })
+    }
+
+    /// [`Self::resolve`] with this version's map alone.
+    fn resolve_here(&self, state: &BlockState) -> Result<BedrockForm, Unresolved> {
         let id = state.id.as_str();
         if self.reads_as_own(id, &state.properties) {
-            self.resolve_same(id, &state.properties)
+            self.resolve_same(state)
         } else {
-            self.resolve_onto(id, &state.properties)
+            self.resolve_onto(state)
         }
     }
 
@@ -974,24 +1390,9 @@ impl VersionStates<'_> {
     }
 
     fn domain(&self, id: &str, with_sharers: bool) -> Option<IndexMap<String, Vec<String>>> {
-        let own = self.reads_as_java(id);
-        let (forms, refused) = if own {
-            (self.map.from.get(id), self.map.refused_from.contains(id))
-        } else {
-            (self.map.onto.get(id), self.map.refused_onto.contains(id))
-        };
-        let forms = forms.filter(|forms| !forms.is_empty() && !refused)?;
-        let others = self
-            .map
-            .onto
-            .get(id)
-            .filter(|_| with_sharers && own && !self.map.refused_onto.contains(id))
-            .into_iter()
-            .flatten()
-            .filter(|(java, _)| java != id);
         let mut domain: IndexMap<String, Vec<String>> = IndexMap::new();
-        for (_, at) in forms.iter().chain(others) {
-            for (key, held) in &self.family(*at).java {
+        for (_, at) in self.java_families(id, with_sharers)? {
+            for (key, held) in &self.family(at).java {
                 let values = domain.entry(key.clone()).or_default();
                 for value in held {
                     if !values.contains(value) {
@@ -1003,35 +1404,12 @@ impl VersionStates<'_> {
         Some(domain)
     }
 
-    /// Whether `id` names its own Java block here rather than a Bedrock spelling others map onto.
-    fn reads_as_java(&self, id: &str) -> bool {
-        self.map.refused_from.contains(id)
-            || self
-                .map
-                .onto
-                .get(id)
-                .is_some_and(|forms| forms.iter().any(|(java, _)| java == id))
-            || (!self.map.onto.contains_key(id) && self.map.from.contains_key(id))
-    }
-
     /// Every form the Java block `java` takes as `bedrock` through family `at`, as keys equal for
     /// one form whatever order a family keeps its states in.
     fn form_keys(&self, bedrock: &str, java: &str, at: usize) -> Vec<String> {
         let family = self.family(at);
-        let mut states: Vec<IndexMap<String, String>> = vec![IndexMap::new()];
-        for (key, held) in &family.java {
-            states = states
-                .into_iter()
-                .flat_map(|state| {
-                    held.iter().map(move |value| {
-                        let mut next = state.clone();
-                        next.insert(key.clone(), value.clone());
-                        next
-                    })
-                })
-                .collect();
-        }
-        states
+        family
+            .full_states()
             .iter()
             .map(|full| {
                 let form = self.form(bedrock, java, family, full, full);
@@ -1046,7 +1424,7 @@ impl VersionStates<'_> {
     /// one here, and that block has every property `given` carries or no other block mapped onto
     /// `id` has them.
     fn reads_as_own(&self, id: &str, given: &IndexMap<String, String>) -> bool {
-        if !self.reads_as_java(id) {
+        if !self.map.reads_as_java(id) {
             return false;
         }
         let own_takes = self
@@ -1073,16 +1451,14 @@ impl VersionStates<'_> {
         &self.index.families[at]
     }
 
-    fn resolve_same(
-        &self,
-        id: &str,
-        given: &IndexMap<String, String>,
-    ) -> Result<BedrockForm, StateRefusal> {
+    fn resolve_same(&self, state: &BlockState) -> Result<BedrockForm, Unresolved> {
+        let (id, given) = (state.id.as_str(), &state.properties);
         let forms = self.map.from.get(id).map_or(&[][..], Vec::as_slice);
         let Some(&(_, first)) = forms.first() else {
             return Err(StateRefusal::Unmapped {
                 reason: refused(id),
-            });
+            }
+            .into());
         };
         let defaults = &self.family(first).defaults;
         let unknown = given.keys().find(|key| !defaults.contains_key(*key));
@@ -1097,15 +1473,8 @@ impl VersionStates<'_> {
         if self.map.refused_from.contains(id) {
             return Err(StateRefusal::Unmapped {
                 reason: refused(id),
-            });
-        }
-        if let Some(key) = unknown {
-            return Err(self.elsewhere(&[id], key, None).unwrap_or_else(|| {
-                StateRefusal::UnknownProperty {
-                    key: key.clone(),
-                    valid: defaults.keys().cloned().collect(),
-                }
-            }));
+            }
+            .into());
         }
         let held = |key: &str| -> Vec<String> {
             let mut values: Vec<String> = Vec::new();
@@ -1118,54 +1487,155 @@ impl VersionStates<'_> {
             }
             values
         };
-        let outside = full.iter().find(|(key, value)| !held(key).contains(*value));
-        Err(match outside {
-            Some((key, value)) => self.elsewhere(&[id], key, Some(value)).unwrap_or_else(|| {
+        // A pair outside every block written as `id` is refused as `E_STATE_DOMAIN` refuses it,
+        // ahead of a pair only another of those blocks holds, wherever each sorts.
+        let domain = self.canonical_domain(id).unwrap_or_default();
+        let in_domain = |key: &str, value: &str| {
+            domain
+                .get(key)
+                .is_some_and(|held| held.iter().any(|h| h == value))
+        };
+        if let Some((key, _)) = given
+            .iter()
+            .find(|(key, value)| !defaults.contains_key(*key) && !in_domain(key, value))
+        {
+            return Err(Unresolved::outside(
+                vec![id.to_owned()],
+                key,
+                None,
+                StateRefusal::UnknownProperty {
+                    key: key.clone(),
+                    valid: defaults.keys().cloned().collect(),
+                },
+            ));
+        }
+        if let Some((key, value)) = full.iter().find(|(key, value)| !in_domain(key, value)) {
+            return Err(Unresolved::outside(
+                vec![id.to_owned()],
+                key,
+                Some(value),
                 StateRefusal::UnknownValue {
                     key: key.clone(),
                     value: value.clone(),
                     valid: held(key),
-                }
-            }),
+                },
+            ));
+        }
+        if let Some(key) = unknown {
+            return Err(Unresolved::outside(
+                vec![id.to_owned()],
+                key,
+                None,
+                StateRefusal::Unmapped {
+                    reason: held_by_sharers(id, key, &self.sharers_holding(id, key, None)),
+                },
+            ));
+        }
+        let outside = full.iter().find(|(key, value)| !held(key).contains(*value));
+        Err(match outside {
+            Some((key, value)) => Unresolved::outside(
+                vec![id.to_owned()],
+                key,
+                Some(value),
+                StateRefusal::Unmapped {
+                    reason: held_by_sharers(
+                        id,
+                        &format!("{key}={value}"),
+                        &self.sharers_holding(id, key, Some(value)),
+                    ),
+                },
+            ),
             // Each value is some family's, but no family holds them together.
             None => StateRefusal::Unmapped {
-                reason: format!(
-                    "no family of `{id}` there holds these states together, so the pack carries \
-                     no form for them"
-                ),
-            },
+                reason: held_apart(id),
+            }
+            .into(),
         })
     }
 
-    /// The refusal for `key`, at `value` when one is given, which no family of the Java blocks
-    /// `java` holds at this version but some other version's map does; `None` when none does.
-    fn elsewhere(&self, java: &[&str], key: &str, value: Option<&str>) -> Option<StateRefusal> {
-        java.iter().find_map(|java| {
-            let versions = self
-                .index
-                .versions_holding(self.mc_version, java, key, value);
-            let state = value.map_or_else(|| key.to_owned(), |value| format!("{key}={value}"));
+    /// The refusal naming the other versions whose map writes `state` and holds `key`, at `value`
+    /// when one is given, on a block of `java` whose families here lack it; `None` when every
+    /// block of `java` holds it here or no such version exists.
+    fn elsewhere(
+        &self,
+        state: &BlockState,
+        java: &[String],
+        key: &str,
+        value: Option<&str>,
+    ) -> Option<StateRefusal> {
+        let lacking: Vec<&String> = java
+            .iter()
+            .filter(|java| !self.index.holds(self.map, java, key, value))
+            .collect();
+        if lacking.is_empty() {
+            return None;
+        }
+        let writing: Vec<VersionStates<'_>> = self
+            .index
+            .by_version
+            .iter()
+            .filter(|(version, _)| *version != self.mc_version)
+            .map(|(version, map)| VersionStates {
+                index: self.index,
+                mc_version: version,
+                map,
+            })
+            .filter(|other| other.resolve_here(state).is_ok())
+            .collect();
+        let pair = value.map_or_else(|| key.to_owned(), |value| format!("{key}={value}"));
+        lacking.into_iter().find_map(|java| {
+            let versions: Vec<&str> = writing
+                .iter()
+                .filter(|other| self.index.holds(other.map, java, key, value))
+                .map(|other| other.mc_version)
+                .collect();
             (!versions.is_empty()).then(|| StateRefusal::Unmapped {
                 reason: format!(
                     "its state map there is read from a Java release whose `{java}` has no \
-                     `{state}`, which the map of {} holds",
+                     `{pair}`, which the map of {} holds",
                     and_list(&versions)
                 ),
             })
         })
     }
 
-    fn resolve_onto(
-        &self,
-        id: &str,
-        given: &IndexMap<String, String>,
-    ) -> Result<BedrockForm, StateRefusal> {
+    /// The Java blocks other than `id` that this version's map writes as `id` and whose states
+    /// hold `key`, at `value` when one is given.
+    fn sharers_holding(&self, id: &str, key: &str, value: Option<&str>) -> Vec<&str> {
+        self.map
+            .onto
+            .get(id)
+            .into_iter()
+            .flatten()
+            .filter(|(java, at)| {
+                java != id
+                    && self.family(*at).java.get(key).is_some_and(|held| {
+                        value.is_none_or(|value| held.iter().any(|h| h == value))
+                    })
+            })
+            .map(|(java, _)| java.as_str())
+            .collect()
+    }
+
+    /// Whether [`Self::canonical_domain`] holds `key=value` on `id`, so `E_STATE_DOMAIN` passes
+    /// the pair and a refusal of it is no form, not a value outside the block's states.
+    fn domain_holds(&self, id: &str, key: &str, value: &str) -> bool {
+        self.canonical_domain(id).is_some_and(|domain| {
+            domain
+                .get(key)
+                .is_some_and(|held| held.iter().any(|h| h == value))
+        })
+    }
+
+    fn resolve_onto(&self, state: &BlockState) -> Result<BedrockForm, Unresolved> {
+        let (id, given) = (state.id.as_str(), &state.properties);
         let forms = self.map.onto.get(id).map_or(&[][..], Vec::as_slice);
         if forms.is_empty() {
             if self.map.refused_onto.contains(id) {
                 return Err(StateRefusal::Unmapped {
                     reason: refused(id),
-                });
+                }
+                .into());
             }
             return bare_or(
                 id,
@@ -1174,7 +1644,8 @@ impl VersionStates<'_> {
                     "no Java block maps onto `{id}` there, so the canonical vocabulary names none \
                      of its states"
                 ),
-            );
+            )
+            .map_err(Unresolved::from);
         }
         let fitting: Vec<&(String, usize)> = forms
             .iter()
@@ -1184,38 +1655,36 @@ impl VersionStates<'_> {
             if self.map.refused_onto.contains(id) {
                 return Err(StateRefusal::Unmapped {
                     reason: refused(id),
-                });
+                }
+                .into());
             }
-            return Err(self.not_taken(id, given, forms));
+            return Err(self.not_taken(state, forms));
         };
         let family = self.family(at);
         if fitting
             .iter()
             .any(|(_, other)| self.family(*other) != family)
         {
-            return bare_or(id, given, several(id, &fitting));
+            return bare_or(id, given, several(id, &fitting)).map_err(Unresolved::from);
         }
         let Some(full) = family.filled(given) else {
-            return bare_or(id, given, several(id, &fitting));
+            return bare_or(id, given, several(id, &fitting)).map_err(Unresolved::from);
         };
         Ok(self.form(id, java, family, &full, given))
     }
 
-    /// Why no Java block mapped onto `id` takes `given`: a property or value none has, else that
-    /// several do and these states do not say which.
-    fn not_taken(
-        &self,
-        id: &str,
-        given: &IndexMap<String, String>,
-        forms: &[(String, usize)],
-    ) -> StateRefusal {
+    /// Why no Java block mapped onto `state`'s id takes its states: a property or value none has,
+    /// else that several do and these states do not say which.
+    fn not_taken(&self, state: &BlockState, forms: &[(String, usize)]) -> Unresolved {
+        let (id, given) = (state.id.as_str(), &state.properties);
         let families = || forms.iter().map(|(_, at)| self.family(*at));
-        let mut java: Vec<&str> = Vec::with_capacity(forms.len());
+        let mut java: Vec<String> = Vec::with_capacity(forms.len());
         for (name, _) in forms {
-            if !java.contains(&name.as_str()) {
-                java.push(name);
+            if !java.contains(name) {
+                java.push(name.clone());
             }
         }
+        let mut unwritten = None;
         for (key, value) in given {
             let mut valid: Vec<String> = Vec::new();
             for family in families() {
@@ -1234,27 +1703,44 @@ impl VersionStates<'_> {
                         }
                     }
                 }
-                return self.elsewhere(&java, key, None).unwrap_or_else(|| {
+                return Unresolved::outside(
+                    java,
+                    key,
+                    None,
                     StateRefusal::UnknownProperty {
                         key: key.clone(),
                         valid: keys,
-                    }
-                });
+                    },
+                );
             }
             if !valid.contains(value) {
-                return self.elsewhere(&java, key, Some(value)).unwrap_or_else(|| {
-                    StateRefusal::UnknownValue {
-                        key: key.clone(),
-                        value: value.clone(),
-                        valid,
-                    }
-                });
+                if self.domain_holds(id, key, value) {
+                    unwritten.get_or_insert((key, value));
+                    continue;
+                }
+                let refusal = StateRefusal::UnknownValue {
+                    key: key.clone(),
+                    value: value.clone(),
+                    valid,
+                };
+                return Unresolved::outside(java, key, Some(value), refusal);
             }
+        }
+        // `E_STATE_DOMAIN` passes every pair, so the refusal is that the map has no form.
+        if let Some((key, value)) = unwritten {
+            let reason = match self.spelled_apart(state) {
+                Some((java, bedrock)) => {
+                    format!("its state map there writes `{java}` with these states as `{bedrock}`")
+                }
+                None => held_apart(id),
+            };
+            return Unresolved::outside(java, key, Some(value), StateRefusal::Unmapped { reason });
         }
         let all: Vec<&(String, usize)> = forms.iter().collect();
         StateRefusal::Unmapped {
             reason: several(id, &all),
         }
+        .into()
     }
 
     fn form(
@@ -1308,6 +1794,76 @@ impl VersionStates<'_> {
     }
 }
 
+/// Why [`VersionStates::resolve_here`] has no form for an entry.
+enum Unresolved {
+    /// A refusal this version's map gives alone.
+    Refused(StateRefusal),
+    /// A property, at a value when one is given, that none of the families the entry reads as
+    /// holds here.
+    Outside(Box<Outside>),
+}
+
+/// The property of an [`Unresolved::Outside`], on the Java blocks `java`, which another version's
+/// map may write; `refusal` when none does.
+struct Outside {
+    java: Vec<String>,
+    key: String,
+    value: Option<String>,
+    refusal: StateRefusal,
+}
+
+impl Unresolved {
+    /// The refusal this version's map gives alone.
+    fn here(self) -> StateRefusal {
+        match self {
+            Self::Refused(refusal) => refusal,
+            Self::Outside(outside) => outside.refusal,
+        }
+    }
+
+    /// The [`Self::Outside`] of `key`, at `value` when one is given, on the Java blocks `java`.
+    fn outside(java: Vec<String>, key: &str, value: Option<&str>, refusal: StateRefusal) -> Self {
+        Self::Outside(Box::new(Outside {
+            java,
+            key: key.to_owned(),
+            value: value.map(str::to_owned),
+            refusal,
+        }))
+    }
+}
+
+impl From<StateRefusal> for Unresolved {
+    fn from(refusal: StateRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+/// Why `id` has no form for states each of whose values a block `id` may read as holds, but no
+/// family holds together.
+fn held_apart(id: &str) -> String {
+    format!(
+        "no family of `{id}` there holds these states together, so the pack carries no form for \
+         them"
+    )
+}
+
+/// Why the Java block `id` has no form for states holding `pair`, a property or `key=value` it
+/// lacks that only `holders`, other Java blocks written as `id`, hold.
+fn held_by_sharers(id: &str, pair: &str, holders: &[&str]) -> String {
+    let quoted: Vec<String> = holders.iter().map(|holder| format!("`{holder}`")).collect();
+    let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
+    let held = match quoted.as_slice() {
+        [one] => format!("only {one}, written as `{id}` too, has it"),
+        // The loader gives every family of a Java block one key set, so a pair the domain holds
+        // and the block's own lacks is some sharer's.
+        several => format!("only {}, written as `{id}` too, have it", and_list(several)),
+    };
+    format!(
+        "its state map there reads these states as the Java block `{id}`, which has no \
+         `{pair}`: {held}"
+    )
+}
+
 /// Why `id` has no form at a version whose palette refuses the states it maps to.
 fn refused(id: &str) -> String {
     format!(
@@ -1331,6 +1887,23 @@ fn several(id: &str, forms: &[&(String, usize)]) -> String {
 }
 
 impl Rule {
+    /// Whether the rule looks its value up by the Java property `key`.
+    fn reads(&self, key: &str) -> bool {
+        match self {
+            Self::Constant(_) => false,
+            Self::Lookup { reads, .. } => reads.iter().any(|read| read == key),
+        }
+    }
+
+    /// Each value the rule gives some state of its family.
+    fn values(&self) -> impl Iterator<Item = &StateValue> {
+        let (constant, looked_up) = match self {
+            Self::Constant(value) => (Some(value), None),
+            Self::Lookup { map, .. } => (None, Some(map.values())),
+        };
+        constant.into_iter().chain(looked_up.into_iter().flatten())
+    }
+
     /// The value the rule gives `full`, a whole state of its family's Java block, or `None` where a
     /// lookup maps no value for the combination its reads hold there.
     fn value(&self, full: &IndexMap<String, String>) -> Option<&StateValue> {
@@ -1345,6 +1918,24 @@ impl Rule {
 }
 
 impl Family {
+    /// Every whole state of the Java block the family holds.
+    fn full_states(&self) -> Vec<IndexMap<String, String>> {
+        let mut states: Vec<IndexMap<String, String>> = vec![IndexMap::new()];
+        for (key, held) in &self.java {
+            states = states
+                .into_iter()
+                .flat_map(|state| {
+                    held.iter().map(move |value| {
+                        let mut next = state.clone();
+                        next.insert(key.clone(), value.clone());
+                        next
+                    })
+                })
+                .collect();
+        }
+        states
+    }
+
     /// The Bedrock states the family writes for `full`, a whole state of the Java block it holds.
     fn bedrock_states(&self, full: &IndexMap<String, String>) -> Vec<(String, StateValue)> {
         self.states
@@ -1372,22 +1963,35 @@ impl Family {
             .all(|(key, value)| self.java.get(key).is_some_and(|held| held.contains(value)))
     }
 
-    /// The whole state `given`, part of one it takes, names: each other property at the Java
-    /// default where the family holds it, else at the one value it holds; `None` when it holds
-    /// several values of one and not the default.
+    /// The whole state `given`, part of one it takes, names, or `None` when the family leaves a
+    /// property open.
     fn filled(&self, given: &IndexMap<String, String>) -> Option<IndexMap<String, String>> {
-        self.java
-            .iter()
-            .map(|(key, held)| {
-                let value = match (given.get(key), &self.defaults[key]) {
-                    (Some(value), _) => value,
-                    (None, default) if held.contains(default) => default,
-                    (None, _) if held.len() == 1 => &held[0],
-                    (None, _) => return None,
-                };
-                Some((key.clone(), value.clone()))
-            })
-            .collect()
+        let mut whole = self.whole_states(given);
+        (whole.len() == 1).then(|| whole.remove(0))
+    }
+
+    /// Each whole state `given`, part of one it takes, may name: each other property at the Java
+    /// default where the family holds it, else at each value it holds.
+    fn whole_states(&self, given: &IndexMap<String, String>) -> Vec<IndexMap<String, String>> {
+        let mut whole = vec![IndexMap::new()];
+        for (key, held) in &self.java {
+            let values = match (given.get(key), &self.defaults[key]) {
+                (Some(value), _) => slice::from_ref(value),
+                (None, default) if held.contains(default) => slice::from_ref(default),
+                (None, _) => held.as_slice(),
+            };
+            whole = whole
+                .into_iter()
+                .flat_map(|state| {
+                    values.iter().map(move |value| {
+                        let mut state = state.clone();
+                        state.insert(key.clone(), value.clone());
+                        state
+                    })
+                })
+                .collect();
+        }
+        whole
     }
 }
 
@@ -1413,7 +2017,7 @@ fn bare_or(
 }
 
 /// `a`, `a and b`, `a, b and c`.
-fn and_list(names: &[&str]) -> String {
+pub(crate) fn and_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),
@@ -1440,4 +2044,5 @@ mod inverse;
 #[cfg(test)]
 mod tests;
 
-pub use inverse::CanonicalSpelling;
+pub(crate) use inverse::MOST_COMBINATIONS;
+pub use inverse::{CanonicalSpelling, NoCanonicalSpelling};

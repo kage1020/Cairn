@@ -7,13 +7,15 @@ use cairn_lang_core::block_array::{
 use cairn_lang_formats::data_version::{JavaTarget, resolve_java_target};
 use cairn_lang_formats::litematic::{
     LitematicMetadata, LitematicReadError, LitematicReadRegion, LitematicSchematic,
-    litematic_files, prepare_litematic, read_litematic,
+    MAX_LITEMATIC_VOLUME, litematic_files, prepare_litematic, read_litematic,
 };
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, List, Tag};
-use cairn_lang_nbt::{NbtReadError, write_java_uncompressed};
+use cairn_lang_nbt::{NbtReadError, stream_java_uncompressed, write_java_uncompressed};
 
-use crate::common::{array_of, comparator_array, gzip, ir_of, latest, lower_example, volume_of};
+use crate::common::{
+    array_of, comparator_array, gzip, ir_of, latest, lower_example, stream_storing_twice, volume_of,
+};
 
 fn target(version: &str) -> JavaTarget {
     resolve_java_target(version).expect("a targetable version")
@@ -236,6 +238,230 @@ fn a_tile_entity_keeps_every_field_but_its_id_and_position() {
 }
 
 #[test]
+fn a_second_tile_entity_at_one_voxel_is_refused_by_its_path() {
+    let entity = |id: &str, x: i32| {
+        let mut entity = Compound::new();
+        entity.insert("id", Tag::String(id.to_owned()));
+        for (axis, value) in [("x", x), ("y", 0), ("z", 0)] {
+            entity.insert(axis, Tag::Int(value));
+        }
+        entity
+    };
+    let mut stored = region([0, 0, 0], [2, 1, 1], vec![0]);
+    stored.insert(
+        "TileEntities",
+        Tag::List(List::of_compounds(vec![
+            entity("minecraft:chest", 1),
+            entity("minecraft:barrel", 0),
+            entity("minecraft:chest", 1),
+        ])),
+    );
+    let err = read_error(&litematic_with(7, stored));
+    assert!(
+        matches!(
+            &err,
+            LitematicReadError::DuplicatePosition { path, first: 0 }
+                if path == "Regions.r.TileEntities[2]"
+        ),
+        "got {err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "`Regions.r.TileEntities[2]` is at block entity 0's position too, where a voxel holds \
+         one block entity"
+    );
+}
+
+/// A root holding every field the reader reads, its one region `r` included.
+fn every_field() -> Compound {
+    let mut stored = region([0; 3], [1; 3], vec![0]);
+    stored.insert("TileEntities", Tag::List(List::of_compounds(Vec::new())));
+    stored.insert("Entities", Tag::List(List::of_compounds(Vec::new())));
+    let mut metadata = Compound::new();
+    for (name, tag) in [
+        ("Name", Tag::String("r".to_owned())),
+        ("Author", Tag::String("Cairn".to_owned())),
+        ("Description", Tag::String(String::new())),
+        ("RegionCount", Tag::Int(1)),
+        ("TotalVolume", Tag::Int(1)),
+        ("TotalBlocks", Tag::Int(0)),
+        ("EnclosingSize", xyz([1; 3])),
+    ] {
+        metadata.insert(name, tag);
+    }
+    let mut root = Compound::new();
+    root.insert("MinecraftDataVersion", Tag::Int(4189));
+    root.insert("Version", Tag::Int(7));
+    root.insert("SubVersion", Tag::Int(1));
+    root.insert("Metadata", Tag::Compound(metadata));
+    root.insert("Regions", regions_of(stored));
+    root
+}
+
+/// `root`, gzip-wrapped, with the entry at the dotted path `again` stored twice.
+fn storing_twice(root: &Compound, again: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    stream_java_uncompressed(&mut bytes, "", |stream| {
+        stream_storing_twice(stream, root, "", again)
+    })
+    .expect("the root writes");
+    gzip(&bytes)
+}
+
+#[test]
+fn a_field_or_region_stored_twice_is_refused_by_its_path() {
+    let root = every_field();
+    read_litematic(storing_twice(&root, "").as_slice()).expect("each field stored once reads");
+    let paths = [
+        "MinecraftDataVersion",
+        "Version",
+        "SubVersion",
+        "Metadata",
+        "Metadata.Name",
+        "Metadata.Author",
+        "Metadata.Description",
+        "Metadata.RegionCount",
+        "Metadata.TotalVolume",
+        "Metadata.TotalBlocks",
+        "Metadata.EnclosingSize",
+        "Regions",
+        "Regions.r",
+        "Regions.r.BlockStates",
+        "Regions.r.Position",
+        "Regions.r.BlockStatePalette",
+        "Regions.r.Size",
+        "Regions.r.TileEntities",
+        "Regions.r.Entities",
+    ];
+    let refused: Vec<String> = paths
+        .iter()
+        .map(|again| match read_error(&storing_twice(&root, again)) {
+            LitematicReadError::StoredTwice { path } => path,
+            other => format!("not refused as stored twice: {other:?}"),
+        })
+        .collect();
+    assert_eq!(refused, paths);
+    let message = LitematicReadError::StoredTwice {
+        path: "Regions.r".to_owned(),
+    }
+    .to_string();
+    assert_eq!(
+        message,
+        "`Regions.r` is stored twice, where a compound holds each name once"
+    );
+}
+
+/// Litematica keeps the last entry of a name, whichever type comes first. The `Version` after them
+/// is no root field, as the rest of `Regions` is skipped.
+#[test]
+fn a_region_name_stored_again_as_another_type_is_refused() {
+    let compound = Tag::Compound(region([0; 3], [1; 3], vec![0]));
+    let list = Tag::List(List::empty());
+    for (first, second) in [(&compound, &list), (&list, &compound)] {
+        let mut bytes = Vec::new();
+        stream_java_uncompressed(&mut bytes, "", |root| {
+            root.tag("MinecraftDataVersion", &Tag::Int(4189))?;
+            root.tag("Version", &Tag::Int(7))?;
+            root.tag("Metadata", &Tag::Compound(Compound::new()))?;
+            root.compound("Regions", |regions| {
+                regions.tag("r", first)?;
+                regions.tag("r", second)?;
+                regions.tag("Version", &Tag::Int(99))
+            })
+        })
+        .expect("the root writes");
+        let err = read_error(&gzip(&bytes));
+        assert!(
+            matches!(&err, LitematicReadError::StoredTwice { path } if path == "Regions.r"),
+            "{first:?} then {second:?}: got {err:?}"
+        );
+    }
+}
+
+/// An entry stored twice is refused only once the `Version` that would explain it reads.
+#[test]
+fn an_unsupported_version_is_reported_over_an_entry_stored_twice() {
+    let mut root = every_field();
+    root.entries.shift_remove("Version");
+    root.insert("Version", Tag::Int(99));
+    for again in [
+        "MinecraftDataVersion",
+        "SubVersion",
+        "Metadata",
+        "Metadata.Name",
+        "Metadata.EnclosingSize",
+        "Regions.r",
+        "Regions.r.Size",
+    ] {
+        let err = read_error(&storing_twice(&root, again));
+        assert!(
+            matches!(err, LitematicReadError::UnsupportedVersion { version: 99 }),
+            "{again}: got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn two_regions_may_each_hold_a_tile_entity_at_their_own_origin() {
+    let chest_at_origin = |position| {
+        let mut chest = Compound::new();
+        chest.insert("id", Tag::String("minecraft:chest".to_owned()));
+        for axis in ["x", "y", "z"] {
+            chest.insert(axis, Tag::Int(0));
+        }
+        let mut stored = region(position, [1, 1, 1], vec![0]);
+        stored.insert("TileEntities", Tag::List(List::of_compounds(vec![chest])));
+        Tag::Compound(stored)
+    };
+    let mut regions = Compound::new();
+    regions.insert("a", chest_at_origin([0, 0, 0]));
+    regions.insert("b", chest_at_origin([3, 0, 0]));
+    let bytes = gzip(&root_bytes(vec![
+        ("Version", Tag::Int(7)),
+        ("MinecraftDataVersion", Tag::Int(4189)),
+        ("Metadata", Tag::Compound(Compound::new())),
+        ("Regions", Tag::Compound(regions)),
+    ]));
+    let read = read_litematic(bytes.as_slice()).expect("the file reads");
+    let chest = StoredBlockEntity {
+        pos: (0, 0, 0),
+        id: "minecraft:chest".to_owned(),
+        data: Compound::new(),
+    };
+    assert_eq!(
+        read.regions
+            .iter()
+            .map(|region| (region.name.as_str(), region.volume.block_entities()))
+            .collect::<Vec<_>>(),
+        [("a", [chest.clone()].as_slice()), ("b", [chest].as_slice())],
+    );
+}
+
+#[test]
+fn a_palette_name_without_a_namespace_or_with_an_empty_one_is_read_in_minecraft() {
+    let mut stored = region([0, 0, 0], [1, 1, 1], vec![0]);
+    stored.insert(
+        "BlockStatePalette",
+        Tag::List(List::of_compounds(vec![
+            named("air"),
+            named("stone"),
+            named(":dirt"),
+            named("cairn:block_1"),
+        ])),
+    );
+    let read = read_litematic(litematic_with(7, stored).as_slice()).expect("the file reads");
+    assert_eq!(
+        read.regions[0].volume.palette(),
+        [
+            BlockState::air(),
+            BlockState::bare("minecraft:stone"),
+            BlockState::bare("minecraft:dirt"),
+            BlockState::bare("cairn:block_1"),
+        ]
+    );
+}
+
+#[test]
 fn fields_a_region_does_not_return_are_skipped() {
     let mut padded = region([0, 0, 0], [1, 1, 1], vec![0]);
     padded.insert(
@@ -260,13 +486,26 @@ fn versions_5_to_7_read_and_the_versions_around_them_are_refused() {
         })
         .collect();
     assert_eq!(read, [5, 6, 7]);
-    for version in [4, 8] {
-        let err = read_error(&litematic_with(version, region([0; 3], [1; 3], vec![0])));
-        assert!(
-            matches!(err, LitematicReadError::UnsupportedVersion { version: v } if v == version),
-            "version {version}: got {err:?}"
-        );
-    }
+    let refused: Vec<String> = [4, 8]
+        .into_iter()
+        .map(|version| {
+            let err = read_error(&litematic_with(version, region([0; 3], [1; 3], vec![0])));
+            assert!(
+                matches!(err, LitematicReadError::UnsupportedVersion { version: v } if v == version),
+                "version {version}: got {err:?}"
+            );
+            err.to_string()
+        })
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            "litematic `Version` 4 is not one this reader reads (5 to 7); a file older than 5 \
+             predates the flattening",
+            "litematic `Version` 8 is newer than this reader reads (5 to 7); a newer `cairn` may \
+             read it",
+        ]
+    );
 }
 
 #[test]
@@ -347,15 +586,20 @@ fn bits_set_past_the_last_voxel_are_refused() {
 }
 
 #[test]
-fn an_index_past_the_palette_is_refused_at_its_voxel() {
-    let err = read_error(&litematic_with(7, region([0; 3], [2, 1, 1], vec![0b11_00])));
-    assert!(
-        matches!(
-            &err,
-            LitematicReadError::PaletteIndexOutOfRange { region, voxel: 1, index: 3, len: 2 }
-                if region == "r"
-        ),
-        "got {err:?}"
+fn an_index_past_the_palette_is_refused_at_its_voxel_naming_the_indices_that_are_valid() {
+    let mut one_entry = region_with_palette(1);
+    one_entry.insert("BlockStates", Tag::LongArray(vec![0b10]));
+    assert_eq!(
+        [
+            read_error(&litematic_with(7, region([0; 3], [2, 1, 1], vec![0b11_00]))).to_string(),
+            read_error(&litematic_with(7, one_entry)).to_string(),
+        ],
+        [
+            "region `r` has palette index 3 at voxel 1, past the palette's end; an index is 0 to \
+             1, one of the palette's 2 entries",
+            "region `r` has palette index 2 at voxel 0, past the palette's end; an index is 0, \
+             the palette's one entry",
+        ],
     );
 }
 
@@ -369,6 +613,49 @@ fn a_region_past_the_block_array_budget_is_refused_before_its_states_are_decoded
                 if region == "r" && *volume == 257 * 256 * 256 && *limit == MAX_STRUCTURE_VOLUME
         ),
         "got {err:?}"
+    );
+}
+
+/// The gzip of a root whose `Regions` holds a region of air of each of `sizes`, named `r0` on.
+fn regions_of_air(sizes: &[[i32; 3]]) -> Vec<u8> {
+    let mut regions = Compound::new();
+    for (index, size) in sizes.iter().enumerate() {
+        let voxels: usize = size
+            .iter()
+            .map(|&axis| axis.unsigned_abs() as usize)
+            .product();
+        let states = vec![0; (voxels * 2).div_ceil(64)];
+        regions.insert(
+            format!("r{index}"),
+            Tag::Compound(region([0; 3], *size, states)),
+        );
+    }
+    gzip(&root_bytes(vec![
+        ("Version", Tag::Int(7)),
+        ("MinecraftDataVersion", Tag::Int(4189)),
+        ("Metadata", Tag::Compound(Compound::new())),
+        ("Regions", Tag::Compound(regions)),
+    ]))
+}
+
+#[test]
+fn a_region_that_takes_the_files_voxels_past_the_limit_is_refused_by_its_path() {
+    // Four full regions are the limit, so the refusal of the fifth is also their acceptance.
+    let full = [[256; 3]; 4];
+    assert_eq!(full.len() * MAX_STRUCTURE_VOLUME, MAX_LITEMATIC_VOLUME);
+    let err = read_error(&regions_of_air(&[&full[..], &[[1; 3], [2; 3]]].concat()));
+    assert!(
+        matches!(
+            &err,
+            LitematicReadError::RegionsTooLarge { path, limit: MAX_LITEMATIC_VOLUME }
+                if path == "Regions.r4"
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "`Regions.r4` takes the voxels of the file's regions past 67108864, the most this reader \
+         holds of one file; save some of its regions as a file of their own"
     );
 }
 
@@ -469,6 +756,49 @@ fn with_chest(mut region: Compound, id: Option<&str>, [x, y, z]: [i32; 3]) -> Co
 }
 
 #[test]
+fn a_block_entity_with_no_string_id_is_named_by_the_block_at_its_cell() {
+    // Air, stone, barrel and chest at two bits each, x fastest then z.
+    let mut region = region([0; 3], [2, 1, 2], vec![0b11_10_01_00]);
+    region.insert(
+        "BlockStatePalette",
+        Tag::List(List::of_compounds(
+            ["air", "stone", "barrel", "chest"]
+                .map(|id| named(&format!("minecraft:{id}")))
+                .to_vec(),
+        )),
+    );
+    let unnamed = |[x, y, z]: [i32; 3]| {
+        let Tag::Compound(at) = xyz([x, y, z]) else {
+            unreachable!("xyz builds a compound");
+        };
+        at
+    };
+    region.insert(
+        "TileEntities",
+        Tag::List(List::of_compounds(vec![
+            unnamed([0, 0, 1]),
+            unnamed([1, 0, 1]),
+        ])),
+    );
+    let read = read_litematic(litematic_with(7, region).as_slice()).expect("the file reads");
+    assert_eq!(
+        read.regions[0].volume.block_entities(),
+        [
+            StoredBlockEntity {
+                pos: (0, 0, 1),
+                id: "minecraft:barrel".to_owned(),
+                data: Compound::new(),
+            },
+            StoredBlockEntity {
+                pos: (1, 0, 1),
+                id: "minecraft:chest".to_owned(),
+                data: Compound::new(),
+            },
+        ]
+    );
+}
+
+#[test]
 fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
     let one = || region([0; 3], [1; 3], vec![0]);
     let mut no_position = one();
@@ -509,9 +839,9 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
         flat_properties,
         int_property,
         ints,
-        with_chest(one(), None, [0, 0, 0]),
         with_chest(one(), Some("minecraft:chest"), [0, -1, 0]),
         with_chest(one(), Some("minecraft:chest"), [0, 0, 1]),
+        with_chest(one(), None, [0, 0, 1]),
         no_states,
     ]
     .into_iter()
@@ -530,8 +860,11 @@ fn a_field_of_the_wrong_shape_is_refused_by_its_path() {
             "a string",
         ),
         ("Regions.r.BlockStatePalette", "a list of compounds"),
-        ("Regions.r.TileEntities[0].id", "a block entity id string"),
         ("Regions.r.TileEntities[0].y", "an int, 0 or more"),
+        (
+            "Regions.r.TileEntities[0].z",
+            "an int below the region's `Size` on that axis",
+        ),
         (
             "Regions.r.TileEntities[0].z",
             "an int below the region's `Size` on that axis",
@@ -643,4 +976,29 @@ fn input_past_the_root_is_refused_in_the_stream_and_after_the_gzip_member() {
     let mut garbage = gzip(&root);
     garbage.extend(b"not a gzip member");
     assert_eq!(gzip_error(&garbage), std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn a_region_name_that_would_change_the_line_is_escaped_in_the_refusal() {
+    let refused = |stored: Compound| {
+        let mut regions = Compound::new();
+        regions.insert("a\nb\u{1b}[31m", Tag::Compound(stored));
+        read_error(&gzip(&root_bytes(vec![
+            ("Version", Tag::Int(7)),
+            ("MinecraftDataVersion", Tag::Int(4189)),
+            ("Metadata", Tag::Compound(Compound::new())),
+            ("Regions", Tag::Compound(regions)),
+        ])))
+        .to_string()
+    };
+    assert_eq!(
+        [
+            refused(Compound::new()),
+            refused(region([0; 3], [257, 256, 256], vec![])),
+        ],
+        [
+            r"`Regions.a\nb\u{1b}[31m.Position` is missing or is not a compound of x, y and z ints",
+            r"region `a\nb\u{1b}[31m` holds 16842752 voxels, past the 16777216 a block array may hold",
+        ]
+    );
 }

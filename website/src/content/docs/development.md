@@ -14,10 +14,12 @@ language spec rather than the compiler, start at the [Specification](/spec/) and
 | Path | Contents |
 |---|---|
 | `Cargo.toml` | Workspace root: shared lints, release profile, MSRV. |
+| `.cargo/config.toml` | The `cargo eval` and `cargo xtask` aliases, and the optimized dependencies of the dev profile. |
 | `rust-toolchain.toml` | The exact Rust version CI runs, with `rustfmt` and `clippy`. |
 | `rustfmt.toml` | Edition 2024, `max_width = 100`. |
 | `crates/` | The Rust workspace (below). |
 | `eval/` | The evaluation harness and its prompt set ([below](#the-evaluation-harness)). |
+| `xtask/` | `cargo xtask lint`: the rules that hold files to each other. |
 | `editors/vscode/` | VS Code extension. |
 | `examples/` | Worked `.crn` examples. |
 | `website/` | This site: Astro + Starlight, including the specification, and the `cairn-lang-docs` crate that embeds its pages. |
@@ -29,13 +31,14 @@ Each crate maps back to the spec chapter it implements:
 | [`cairn-lang-core`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-core/README.md) | Parser, IR, resolver, lint | lib |
 | [`cairn-lang-cli`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-cli/README.md) | The `cairn` binary | bin |
 | [`cairn-lang-nbt`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-nbt/README.md) | Java / Bedrock NBT codec | lib |
-| [`cairn-lang-formats`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-formats/README.md) | `.nbt` / `.litematic` / `.schem` / `.mcstructure` writers and readers, the importer, registry packs, portability, the build every front end runs, the `cairn info` report, and the Java world a structure is installed into | lib |
+| [`cairn-lang-formats`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-formats/README.md) | `.nbt` / `.litematic` / `.schem` / `.mcstructure` writers and readers, the importer, registry packs, portability, the build every front end runs, the `cairn info` report and the `cairn diff-blocks` run built on it, and the Java world a structure is installed into | lib |
 | [`cairn-lang-redstone`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-redstone/README.md) | Logic synthesis, place-and-route, and the tick simulator that checks a circuit against its assertions | lib |
 | [`cairn-lang-lsp`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-lsp/README.md) | Language Server Protocol | lib + bin |
 | [`cairn-lang-wasm`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-wasm/README.md) | WebAssembly bindings, which run the [playground](/playground/) | cdylib + rlib |
 | [`cairn-lang-tree-sitter`](https://github.com/kage1020/Cairn/blob/main/crates/cairn-lang-tree-sitter/README.md) | Grammar for editor highlighting, also published to npm | lib |
 | [`cairn-lang-docs`](https://github.com/kage1020/Cairn/blob/main/website/rust/README.md) | This site's Markdown pages, embedded for `cairn docs` | lib |
 | `eval` | The harness the [Evaluation Framework](/spec/evaluation/) calls for, run as `cargo eval` | lib + bin, unpublished |
+| `xtask` | The repository's own lint rules, run as `cargo xtask lint` | bin, unpublished |
 
 ## Dependency rules
 
@@ -56,8 +59,9 @@ the `cairn` binary, so it measures what an author sees; nothing depends on it.
   IR**, then lays its own pads and owns its own IR layers
   ([Redstone §14.8](/spec/redstone#148-connection-to-the-ir-and-phases)).
 - **What the front ends report is built in a library.** `cairn-lang-formats`' `build` module holds
-  what a front end runs over a source for a build: the gate `cairn check` applies, the lowering at a
-  target, and the run-level refusals. Its `info` module builds the `cairn info` report on those
+  what a front end runs over a source for a build: the gate `cairn check` applies and everything it
+  reports, the lowering at a target, the circuits, laid or only synthesized, and the run-level
+  refusals. Its `info` module builds the `cairn info` report on those
   passes, and its `diff_blocks` module the `cairn diff-blocks` run. `cairn`, the language server and
   the playground all call them, so they report the same findings in the same words, and neither
   `cairn-lang-lsp` nor `cairn-lang-wasm` depends on `cairn-lang-cli`.
@@ -92,7 +96,9 @@ crate alone carries a copy of the workspace lints with `unsafe_code` at `deny`, 
 with `#![expect(unsafe_code)]`. `cargo xtask lint` keeps the exception that narrow:
 
 - its `manifest` rule fails if the workspace level is anything but `forbid`, if a crate does not
-  inherit the workspace lints, or if the tree-sitter copy differs from them in anything else;
+  inherit the workspace lints, or if the tree-sitter copy differs from them in anything else. It
+  also holds every published crate to the workspace `homepage`, the documentation site, which
+  cargo would flag as redundant if it named the repository;
 - its `unsafe-code` rule fails if an `allow`, `expect`, `warn` or `cfg_attr` attribute names
   `unsafe_code` outside that module.
 
@@ -106,29 +112,26 @@ CI runs these on Linux, macOS, and Windows, checks the workspace once more at th
 declared MSRV, and builds the API docs on Linux (below). Run them before opening a PR.
 
 ```sh
-cargo fmt --all -- --check
+export RUSTFLAGS="-D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build --workspace --locked
-cargo test --workspace --locked
-cargo test --workspace --locked -- --ignored
-cargo test -p cairn-lang-core --bench lowering
-cargo test -p cairn-lang-redstone --bench place_and_route
+cargo test --workspace --locked --no-fail-fast --all-targets -- --include-ignored
+cargo test --workspace --locked --no-fail-fast --doc
 ```
 
-`-- --ignored` runs the tests marked `#[ignore]` as too slow for a plain `cargo test`, such as the
-walk over every entry of the built-in Bedrock pack. `--workspace` does not select bench targets, so
-the last two run each bench once, as an untimed test.
+CI sets the same `RUSTFLAGS`, so any new warning fails a build of any target, the tests and benches
+included.
 
-CI's `Lint` job also runs `cargo xtask lint`, which compares files with each other rather than
-testing behaviour: README inventories, spec citations, the diagnostic catalog, the copies of the
+`--all-targets` adds the bench targets, which `--workspace` alone does not select, and runs each
+bench once, as an untimed test. It also leaves out the doctests, which the last command runs.
+`-- --include-ignored` adds the tests marked `#[ignore]` as too slow for a plain `cargo test`, such
+as the walk over every entry of the built-in Bedrock pack. `--no-fail-fast` runs every test target
+after one fails, so one run reports every failing crate.
+
+CI's `Lint` job runs `cargo fmt --all -- --check` once, since formatting does not depend on the
+platform. It also runs `cargo xtask lint`, which compares files with each other rather than testing
+behaviour: README inventories, spec citations, the diagnostic catalog, the copies of the
 version, and the lint configuration. `cargo xtask lint --list` names the rules, and each rule's
 module in `xtask/src/rules/` explains why it exists.
-
-CI sets `RUSTFLAGS=-D warnings`, so any new warning fails the build. To match it locally:
-
-```sh
-RUSTFLAGS="-D warnings" cargo build --workspace --locked
-```
 
 CI also builds the API docs twice on Linux, with rustdoc's warnings fatal, because clippy does not
 see a doc link to a private item or to a path that no longer resolves. The first run covers the
@@ -167,13 +170,12 @@ pnpm run build:wasm
 ```
 
 The script, `website/scripts/build-wasm.sh`, writes the module to `src/playground/pkg/`, which git
-ignores, and fails when the module outgrows the size budget it sets. `--install` installs rustup,
-the target and `wasm-pack` first where they are missing, as the deploy does. `pnpm build` bundles
-the module when it is there; without it the site still builds, and the playground says it was
-built without one.
+ignores, and prints the size of the module. `--install` installs rustup, the target and `wasm-pack`
+first where they are missing, as the deploy does. `pnpm build` bundles the module when it is there;
+without it the site still builds, and the playground says it was built without one.
 
-CI's `WebAssembly` job builds the module, holds it to the budget, and runs the tests that only a
-wasm32 build compiles, in Node:
+CI's `WebAssembly` job builds the module, and runs the tests that only a wasm32 build compiles, in
+Node:
 
 ```sh
 wasm-pack test --node crates/cairn-lang-wasm
@@ -231,24 +233,26 @@ maps, from GeyserMC's Java-to-Bedrock mappings, pinned the same way, and reads t
 the Java release each mapping follows to name its states, so the Bedrock run needs Java 25 as well.
 For both editions it derives `connections.json`, what each block is to the rules that join panes,
 fences and walls, from the block tags in the server jar of the Java release each version's states
-follow, the version itself on Java and the release its state map follows on Bedrock, and the block
-models in that release's client jar, which it downloads beside the server jar. For Java it derives
-`conductors.json` too, which block states conduct redstone power: it boots each version's server
-jar and asks every state through `.github/scripts/RedstoneConductors.java`, which it runs from its
-source with the jar's classes on the class path, so it needs a JDK rather than a bare Java runtime,
-and for a release that obfuscates its names it reads the names from the server mappings Mojang
-publishes beside the jar. Bedrock's `conductors.json` is written by hand, by the rule
-[Versioning and Editions §10.3](/spec/versioning-editions/#103-backend--data-tables) gives, and
-`cargo xtask lint bedrock-conductors` fails when a regenerated `states.json` names a Java conductor
-it leaves out: give the block a row, conducting or `"unsettled": true`, or record in
-`xtask/src/rules/bedrock_conductors.rs` the source that shows Bedrock makes it pass no power. It
-rewrites the edition's `blocks.json`, each targetable row's `data_version` on Java or
-`block_version` on Bedrock and `latest` in `data_versions.json`, Bedrock's `states.json`,
-`connections.json`, Java's `conductors.json`, and the `extracted` record in `pack.json`.
+follow, the version itself on Java and the release its state map follows on Bedrock, and from what
+that server says of every block state: which of its faces are sturdy and what it covers of a wall
+below it. For Java it derives `conductors.json` too, which block states conduct redstone power, from
+the same answers. To ask, it boots the server jar with `.github/scripts/BlockStateProbe.java`, which
+it runs from its source with the jar's classes on the class path, so both runs need a JDK rather
+than a bare Java runtime, and for a release that obfuscates its names it reads the names from the
+server mappings Mojang publishes beside the jar. Bedrock's `conductors.json` is written by hand, by
+the rule [Versioning and Editions §10.3](/spec/versioning-editions/#103-backend--data-tables) gives,
+and `cargo xtask lint bedrock-conductors` fails when a regenerated `states.json` names a Java
+conductor it leaves out: give the block a row, conducting or `"unsettled": true`, or record in
+`xtask/src/rules/bedrock_conductors.rs` the source that shows Bedrock makes it pass no power. For
+Java it also writes `defaults.json`, each block's default state, from the same
+`reports/blocks.json`, which marks one state of each block as its default. It rewrites the edition's
+`blocks.json`, each targetable row's `data_version` on Java or `block_version` on Bedrock and
+`latest` in `data_versions.json`, Bedrock's `states.json`, `connections.json`, Java's
+`conductors.json` and `defaults.json`, and the `extracted` record in `pack.json`.
 
 ```sh
 python3 .github/scripts/extract_registry.py java --java <path to a JDK 25>
-python3 .github/scripts/extract_registry.py bedrock --java <path to Java 25>
+python3 .github/scripts/extract_registry.py bedrock --java <path to a JDK 25>
 ```
 
 With `--check` it writes nothing and fails when a committed file differs from what the game says,
@@ -269,6 +273,13 @@ an id no Java version's `blocks.json` declares and a state value none gives the 
 or removed block fails the catalog's load test until its row follows. Its hash is its own, outside
 the pack hashes, and the `the_builtin_catalog_loads_and_hashes_its_text` snapshot moves with every
 edit.
+
+The retired spellings, the table in `src/registry/retired.rs` of `cairn-lang-formats`, are written
+by hand too: the ids releases older than any target used, each with the ids its blocks go by since
+([Versioning and
+Editions](/spec/versioning-editions/#which-registry-an-unknown-id-is-unknown-to)). Its tests refuse a
+listed id some version's `blocks.json` declares and a spelling none does. When a target is dropped,
+add a row for each id only it declared.
 
 ### The evaluation harness
 
@@ -300,9 +311,9 @@ and exits 1. Other flags:
   each with an `id` and its `replies` in order. The record's `backend` is then `replay`.
 
 Each conversation makes one to four requests, and an edit prompt whose base did not converge makes
-none, so the 50 prompts cost between 50 and 200 requests. Every request carries the English spec
-pages as a system prompt marked for caching, and the record's `usage` counts the input tokens
-written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
+none, so the 50 prompts, 38 of them generation prompts, cost between 38 and 200 requests. Every
+request carries the English spec pages as a system prompt marked for caching, and the record's
+`usage` counts the input tokens written to the cache, read from it and sent uncached. A reply cut off at `--max-tokens` or declined
 ends its conversation, and the rates leave that prompt out.
 
 `compare` takes a baseline record, then a proposal record, and refuses a record that stopped, one

@@ -111,8 +111,7 @@ fn column_block(
         MemberState::Refused => Ok(None),
         MemberState::Unbound => geometry_material_id(
             member,
-            ctx.scope,
-            ctx.registry,
+            ctx,
             None,
             || default_block_id(member, ctx.registry, COLUMN_TOKEN, COLUMN_BASE_ID),
             &GeometryMemberDescription {

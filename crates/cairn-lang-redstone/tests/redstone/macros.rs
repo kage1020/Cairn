@@ -213,6 +213,11 @@ fn a_signal_read_back_through_a_macro_is_still_a_cycle() {
         &src[out.diagnostics[0].span.clone()],
         "logic sig.out = latch(set=sig.a, reset=sig.out)",
     );
+    assert_eq!(
+        out.diagnostics[0].primary,
+        "struct=s: `logic sig.out = ...` depends on itself through the signal graph: `sig.out` \
+         reads itself",
+    );
     let notes: Vec<&str> = out.diagnostics[0]
         .notes
         .iter()

@@ -5,20 +5,21 @@ use std::borrow::Cow;
 use std::slice;
 
 use cairn_lang_core::block_array::BlockArrayIr;
-use cairn_lang_core::check::LineStarts;
+use cairn_lang_core::check::{DiagnosticData, LineStarts};
 use cairn_lang_core::voxel_diff::{DiffInput, DiffReport, diff};
-use cairn_lang_core::{Edition, diagnose_parse_failure, parse};
+use cairn_lang_core::{Diagnostic, Edition, parse};
 use serde::Serialize;
 
-use crate::bedrock_structure::frames_as_blocks;
+use crate::bedrock_structure::{ReadByIdAlone, read_back};
 use crate::build::artifact::prepare_artifact;
 use crate::build::finding::{Found, render_findings};
-use crate::build::lowering::{BuildRefusal, Lowered, lower_for_target};
+use crate::build::gate::parse_failure;
+use crate::build::lowering::{BuildRefusal, Lowered, lower_at_stamp, lower_for_target};
 use crate::build::run_level::{
-    RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
+    RunLevelKind, RunLevelMessage, RunLevelNote, floor_refusal_message, partial_build,
 };
 use crate::build::scopes::built_scopes;
-use crate::data_version::{ResolvedTarget, resolve_target};
+use crate::data_version::ResolvedTarget;
 use crate::import::DecodedStructure;
 use crate::info::FailureDocument;
 
@@ -52,6 +53,9 @@ pub struct Compared {
     pub document: DiffBlocksDocument,
     /// The `W_INTENT_DEGRADED` warnings of the stamp's backend on what the source builds.
     pub degraded: Vec<RunLevelMessage>,
+    /// The blocks the source builds that an import of what it saves writes by their id alone, which
+    /// the comparison reads so.
+    pub by_id_alone: Vec<ReadByIdAlone>,
 }
 
 /// Why a run compares nothing, in the order `cairn diff-blocks` checks.
@@ -135,7 +139,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(err) => {
             let lines = LineStarts::new(source);
             return refused(
-                vec![Found::Core(diagnose_parse_failure(source, &lines, &err))],
+                vec![Found::Core(parse_failure(source, &lines, &err))],
                 DiffBlocksRefusal::Findings {
                     conflicts: Vec::new(),
                 },
@@ -143,11 +147,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         }
     };
     let edition = structure.stamp.edition();
-    let lowered = lower_for_target(
-        &module,
-        edition,
-        resolve_target(edition, structure.stamp.mc_version()),
-    );
+    let lowered = lower_at_stamp(&module, structure.stamp.of_file(&structure.file_name));
     let findings: Vec<Found> = lowered
         .block_ir
         .diagnostics
@@ -165,11 +165,13 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
         Err(refusal) => return refused(findings, DiffBlocksRefusal::Backend(refusal)),
     };
     let build = |text: &str| build_candidate(text, edition, target);
+    let compared = structure.compared_bodies();
+    let (saved, by_id_alone) = as_saved(target, Cow::Borrowed(&lowered.block_ir));
     let report = diff(&DiffInput {
-        structure: structure.bodies(),
+        structure: compared.as_bodies(),
         source,
         module: &lowered.ir,
-        built: &as_saved(edition, Cow::Borrowed(&lowered.block_ir)),
+        built: &saved,
         build: &build,
     });
     DiffBlocksRun {
@@ -185,6 +187,7 @@ pub fn diff_blocks(source: &str, structure: &DecodedStructure) -> DiffBlocksRun 
                 report,
             },
             degraded,
+            by_id_alone,
         }),
     }
 }
@@ -210,7 +213,7 @@ fn compared_target<'a>(
         Err(BuildRefusal::Conflicts) => {
             Err(DiffBlocksRefusal::Conflicts(lowered.conflicts.clone()))
         }
-        Err(BuildRefusal::RunLevel(_)) if !lowered.dropped_scopes.is_empty() => {
+        Err(BuildRefusal::RunLevel(message)) if message.kind == RunLevelKind::PartialBuild => {
             Err(DiffBlocksRefusal::RunLevel(partial_build(
                 &lowered.dropped_scopes,
                 built_scopes(&lowered.block_ir),
@@ -219,17 +222,33 @@ fn compared_target<'a>(
         }
         Err(BuildRefusal::RunLevel(message)) => Err(DiffBlocksRefusal::RunLevel(message)),
         Err(BuildRefusal::Floor(refusal)) => {
-            let mut message = floor_refusal_message(refusal);
-            message.notes.push(RunLevelNote::note(format!(
-                "`cairn diff-blocks` builds the source at the stamp of `{}`, {} {}, so its \
-                 `@requires` must admit that target",
-                structure.file_name,
-                structure.stamp.edition(),
-                structure.stamp.mc_version(),
-            )));
-            Err(DiffBlocksRefusal::Floor(message))
+            Err(DiffBlocksRefusal::Floor(stamp_refusal(refusal, structure)))
         }
     }
+}
+
+/// `refusal` of the stamp of `structure` as `cairn diff-blocks` reports it: an `E_VERSION_CAP` fix
+/// that edits the source or resaves the file, then a note naming the stamp.
+fn stamp_refusal(refusal: &Diagnostic, structure: &DecodedStructure) -> RunLevelMessage {
+    let (file, stamp) = (&structure.file_name, &structure.stamp);
+    let (edition, version) = (stamp.edition(), stamp.mc_version());
+    let mut message = floor_refusal_message(refusal);
+    if let Some(DiagnosticData::VersionCap { valid, .. }) = &refusal.data {
+        // `E_VERSION_CAP`'s last note is its fix.
+        message.notes.pop();
+        let lower = format!("lower this floor to {version} or below");
+        message.notes.push(RunLevelNote::Fix(
+            match stamp.of_file(file).resave_at(valid) {
+                Some(target) => format!("{lower}, or save `{file}` at {edition} {target}"),
+                None => lower,
+            },
+        ));
+    }
+    message.notes.push(RunLevelNote::note(format!(
+        "`cairn diff-blocks` builds the source at the stamp of `{file}`, {edition} {version}, so \
+         its floors must admit that target",
+    )));
+    message
 }
 
 /// Each structure of `block_ir` checked by `target`'s backend as `cairn compile` checks it before
@@ -252,13 +271,24 @@ fn build_candidate(text: &str, edition: Edition, target: &ResolvedTarget) -> Opt
     if lowered.verdict().is_err() || checked_by_backend(&lowered.block_ir, target).is_err() {
         return None;
     }
-    Some(as_saved(edition, Cow::Owned(lowered.block_ir)).into_owned())
+    Some(
+        as_saved(target, Cow::Owned(lowered.block_ir))
+            .0
+            .into_owned(),
+    )
 }
 
-/// The blocks `block_ir` saves as on `edition`: on Bedrock, each item frame as its block.
-fn as_saved(edition: Edition, block_ir: Cow<'_, BlockArrayIr>) -> Cow<'_, BlockArrayIr> {
-    match edition {
-        Edition::Java => block_ir,
-        Edition::Bedrock => Cow::Owned(frames_as_blocks(&block_ir)),
+/// The blocks `block_ir` saves as at `target`, as an import reads them back, with those it reads
+/// by their id alone: on Bedrock, by [`read_back`].
+fn as_saved<'a>(
+    target: &ResolvedTarget,
+    block_ir: Cow<'a, BlockArrayIr>,
+) -> (Cow<'a, BlockArrayIr>, Vec<ReadByIdAlone>) {
+    match target {
+        ResolvedTarget::Java(_) => (block_ir, Vec::new()),
+        ResolvedTarget::Bedrock(target) => {
+            let read = read_back(&block_ir, target);
+            (Cow::Owned(read.block_ir), read.by_id_alone)
+        }
     }
 }

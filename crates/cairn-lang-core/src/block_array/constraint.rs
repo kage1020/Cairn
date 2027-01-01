@@ -87,7 +87,7 @@ impl Contents {
     #[must_use]
     pub fn of_id(id: &str) -> Self {
         match id {
-            BlockState::AIR_ID | "minecraft:cave_air" | "minecraft:void_air" => Self::Air,
+            _ if BlockState::is_air_id(id) => Self::Air,
             BlockState::WATER_ID => Self::Water,
             "minecraft:lava" => Self::Lava,
             _ => Self::Block,

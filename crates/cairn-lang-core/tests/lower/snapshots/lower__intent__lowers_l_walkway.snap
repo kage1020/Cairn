@@ -17,12 +17,15 @@ themes:
       wall:
         kind: Token
         value: cobblestone
+      roof:
+        kind: Token
+        value: spruce_stairs
     selectors: []
 defs:
   - name: cottage
     size:
-      w: 3
-      h: 3
+      w: 5
+      h: 5
     args: {}
     members:
       - id: floor
@@ -42,6 +45,9 @@ defs:
           height:
             kind: Int
             value: 3
+          to_roof:
+            kind: Bool
+            value: true
         intent_state: {}
       - id: entry
         address: "door@front[0]"
@@ -66,6 +72,16 @@ defs:
           at:
             kind: Ident
             value: center
+        intent_state: {}
+      - id: roof
+        address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: gable
         intent_state: {}
 sites:
   - name: duo

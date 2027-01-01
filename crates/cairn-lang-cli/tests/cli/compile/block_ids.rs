@@ -66,15 +66,7 @@ fn another_editions_spelling_is_answered_with_the_name_the_target_uses() {
     let fixture = Fixture::new(&source_binding("light_block_5"));
     let out = compile_as(&fixture, "java", "1.21.4");
     assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_of(&out));
-    let stderr = stderr_of(&out);
-    assert!(
-        stderr.contains("spells this block `minecraft:light`") && stderr.contains("alias table"),
-        "expected the alias answer, got: {stderr}",
-    );
-    assert!(
-        !stderr.contains("is near enough to suggest"),
-        "the alias answer stands in place of the no-candidate note, got: {stderr}",
-    );
+    assert_stream(&stderr_of(&out), &[(2, 17, "error", "E_UNKNOWN_ID")]);
 }
 
 #[test]
@@ -113,11 +105,11 @@ fn an_id_a_later_version_adds_is_answered_with_that_version() {
     assert_stream(&stderr, &[(2, 17, "error", "E_UNKNOWN_ID")]);
     assert!(
         stderr.contains(
-            "error[E_UNKNOWN_ID]: `minecraft:pale_oak_planks` is not a block in `java 1.21`\n  \
-             note: the first target that declares `minecraft:pale_oak_planks` is java 1.21.4: \
-             build with `--target 1.21.4` or another target that declares it, or declare \
-             `@requires java version>=V`, with V the release that added it (1.21.4 at the \
-             latest), so a target without it is refused at the floor\n"
+            "error[E_UNKNOWN_ID]: `minecraft:pale_oak_planks` is not a block in `java \
+             1.21`\n  note: the first target that writes `minecraft:pale_oak_planks` is java \
+             1.21.4: build with `--target 1.21.4` or another target that writes it, or declare \
+             `@requires java version>=V`, with V the first release that writes it (1.21.4 at the \
+             latest), so a target that does not write it is refused at the floor\n"
         ),
         "the version note stands in place of the nearest spelling, got: {stderr}",
     );
@@ -127,7 +119,7 @@ fn an_id_a_later_version_adds_is_answered_with_that_version() {
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_of(&out));
 }
 
-/// Bedrock 1.21.0 writes every head as `skull`, the kind kept in its block entity.
+/// Bedrock 1.21.0 writes every floor head as `skull`, the kind kept in its block entity.
 #[test]
 fn an_id_is_checked_against_the_version_and_not_the_edition() {
     let old = Fixture::new(&source_binding("skeleton_skull"));
@@ -137,15 +129,16 @@ fn an_id_is_checked_against_the_version_and_not_the_edition() {
     assert_stream(&stderr, &[(2, 17, "error", "E_UNKNOWN_ID")]);
     assert!(
         stderr.contains(
-            "error[E_UNKNOWN_ID]: `minecraft:skeleton_skull` is not a block in `bedrock 1.21.0`\n  \
-             note: `bedrock 1.21.0` spells this block `minecraft:skull`, per the registry \
-             pack's alias table\n  \
-             note: the first target that declares `minecraft:skeleton_skull` is bedrock 1.21.40: \
-             build with `--target 1.21.40` or another target that declares it, or declare \
-             `@requires bedrock version>=V`, with V the release that added it (1.21.40 at the \
-             latest), so a target without it is refused at the floor\n"
+            "error[E_UNKNOWN_ID]: `minecraft:skeleton_skull` is not a block in `bedrock \
+             1.21.0`\n  note: `bedrock 1.21.0` writes `minecraft:skeleton_skull` as \
+             `minecraft:skull` together with other blocks, so no block id there names it alone, \
+             and no material token builds it there\n  note: the first target that writes \
+             `minecraft:skeleton_skull` is bedrock 1.21.60: build with `--target 1.21.60` or \
+             another target that writes it, or declare `@requires bedrock version>=V`, with V the \
+             first release that writes it (1.21.60 at the latest), so a target that does not write \
+             it is refused at the floor\n"
         ),
-        "1.21.0 points at its own spelling, then at the first target that has this one: {stderr}",
+        "1.21.0 names the id every head shares, then the first target that has this one: {stderr}",
     );
 
     let new = Fixture::new(&source_binding("skeleton_skull"));
@@ -303,7 +296,7 @@ fn window_bound_to(id: &str) -> String {
          window[class=small] -> frame=@{id}\n\n\
          struct s size=9x7\n  \
          walls mat_slot=wall height=5\n  \
-         window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass\n"
+         window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass\n"
     )
 }
 

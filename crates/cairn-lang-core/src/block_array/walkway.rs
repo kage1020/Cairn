@@ -1,12 +1,11 @@
 //! Walkways for site `connect` rows: an L between two ports, or the shortest detour round
 //! whatever it hits, one block wide at the ports' Y.
 
-use std::collections::HashSet;
-use std::hash::BuildHasher;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ids::WalkwayScopeKey;
 
-use super::{BlockArray, BlockState, Dims, Palette, PaletteIndex};
+use super::{BlockArray, BlockState, Dims, Palette};
 
 /// Output of [`build_walkway_array`].
 #[derive(Debug, Clone, PartialEq)]
@@ -69,8 +68,8 @@ pub fn l_path_area(from: (i32, i32, i32), to: (i32, i32, i32)) -> u64 {
     u64::try_from(dx * dz).unwrap_or(u64::MAX)
 }
 
-/// Direction of a step, carried in the search state so the cost can count turns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Direction of a step onto a cell; a search state holds its [`STEP_DIRS`] index to count turns.
+#[derive(Debug, Clone, Copy)]
 enum StepDir {
     PosX,
     NegX,
@@ -79,12 +78,22 @@ enum StepDir {
 }
 
 impl StepDir {
-    /// The `(x, z)` cell one step away, or `None` past `i32`.
-    fn step(self, (x, z): (i32, i32)) -> Option<(i32, i32)> {
+    /// The step that undoes this one.
+    const fn reverse(self) -> Self {
         match self {
-            Self::PosX => Some((x.checked_add(1)?, z)),
+            Self::PosX => Self::NegX,
+            Self::NegX => Self::PosX,
+            Self::PosZ => Self::NegZ,
+            Self::NegZ => Self::PosZ,
+        }
+    }
+
+    /// The cell one step from `(x, z)` of `rect`, or `None` past its edge.
+    fn step(self, (x, z): (usize, usize), rect: &RectCells) -> Option<(usize, usize)> {
+        match self {
+            Self::PosX => (x + 1 < rect.width).then_some((x + 1, z)),
             Self::NegX => Some((x.checked_sub(1)?, z)),
-            Self::PosZ => Some((x, z.checked_add(1)?)),
+            Self::PosZ => (z + 1 < rect.depth).then_some((x, z + 1)),
             Self::NegZ => Some((x, z.checked_sub(1)?)),
         }
     }
@@ -92,6 +101,16 @@ impl StepDir {
 
 /// Fixed neighbour expansion order: reordering it changes which equal-cost detour lockfiles pin.
 const STEP_DIRS: [StepDir; 4] = [StepDir::PosX, StepDir::NegX, StepDir::PosZ, StepDir::NegZ];
+
+/// The `parent` of a state one step off the port, which no state precedes: past every
+/// [`STEP_DIRS`] index.
+const FROM_PORT: u8 = u8::MAX;
+
+/// The `best` of a state the search has not reached.
+const UNREACHED: (u32, u32) = (u32::MAX, u32::MAX);
+
+/// Most cells along each side of a tile a search lays its states in.
+const TILE: usize = 32;
 
 /// Why [`route_path`] found no detour, one variant per remedy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,46 +150,65 @@ pub struct SearchRect {
     pub max_z: i32,
 }
 
-/// The blocked-cell set with each plane's bounding rectangle, built once per site and plane.
-pub struct BlockedIndex<'a, S: BuildHasher> {
-    cells: &'a HashSet<(i32, i32, i32), S>,
-    /// Bounds `(min_x, max_x, min_z, max_z)` of each plane's blocked cells.
-    plane_bounds: std::collections::HashMap<i32, (i32, i32, i32, i32)>,
+/// Each plane's taken cells in rows, built once per site and plane.
+pub struct TakenIndex {
+    planes: HashMap<i32, TakenPlane>,
 }
 
-impl<'a, S: BuildHasher> BlockedIndex<'a, S> {
-    /// Index `cells` with a single linear scan.
-    #[must_use]
-    pub fn new(cells: &'a HashSet<(i32, i32, i32), S>) -> Self {
-        let mut plane_bounds: std::collections::HashMap<i32, (i32, i32, i32, i32)> =
-            std::collections::HashMap::new();
-        for &(x, y, z) in cells {
-            plane_bounds
-                .entry(y)
-                .and_modify(|(min_x, max_x, min_z, max_z)| {
-                    *min_x = (*min_x).min(x);
-                    *max_x = (*max_x).max(x);
-                    *min_z = (*min_z).min(z);
-                    *max_z = (*max_z).max(z);
-                })
-                .or_insert((x, x, z, z));
-        }
-        Self {
-            cells,
-            plane_bounds,
-        }
-    }
+/// The taken cells of one plane.
+struct TakenPlane {
+    /// Bounds `(min_x, max_x, min_z, max_z)` of the cells.
+    bounds: (i32, i32, i32, i32),
+    /// Each cell as `(z, x)`, in order, with whether it is shut to every walkway.
+    rows: Vec<((i32, i32), bool)>,
+}
 
-    fn contains(&self, cell: (i32, i32, i32)) -> bool {
-        self.cells.contains(&cell)
+impl TakenIndex {
+    /// Index `cells`, each given once with whether it is shut to every walkway, with a single
+    /// linear scan and a sort per plane.
+    #[must_use]
+    pub fn new(cells: impl IntoIterator<Item = ((i32, i32, i32), bool)>) -> Self {
+        let mut planes: HashMap<i32, TakenPlane> = HashMap::new();
+        for ((x, y, z), shut) in cells {
+            let plane = planes.entry(y).or_insert_with(|| TakenPlane {
+                bounds: (x, x, z, z),
+                rows: Vec::new(),
+            });
+            let (min_x, max_x, min_z, max_z) = &mut plane.bounds;
+            *min_x = (*min_x).min(x);
+            *max_x = (*max_x).max(x);
+            *min_z = (*min_z).min(z);
+            *max_z = (*max_z).max(z);
+            plane.rows.push(((z, x), shut));
+        }
+        for plane in planes.values_mut() {
+            plane.rows.sort_unstable();
+        }
+        Self { planes }
     }
 
     fn plane_bounds(&self, y: i32) -> Option<(i32, i32, i32, i32)> {
-        self.plane_bounds.get(&y).copied()
+        self.planes.get(&y).map(|plane| plane.bounds)
+    }
+
+    /// The `x` of each taken cell on plane `y` in row `z` from `min_x` to `max_x`, in order, with
+    /// whether it is shut to every walkway.
+    fn in_row(
+        &self,
+        y: i32,
+        z: i32,
+        (min_x, max_x): (i32, i32),
+    ) -> impl Iterator<Item = (i32, bool)> + '_ {
+        let rows = self.planes.get(&y).map_or(&[][..], |plane| &plane.rows[..]);
+        let first = rows.partition_point(|&(cell, _)| cell < (z, min_x));
+        rows[first..]
+            .iter()
+            .take_while(move |&&(cell, _)| cell <= (z, max_x))
+            .map(|&((_, x), shut)| (x, shut))
     }
 }
 
-/// The search rectangle: the walk plane's blocked cells and both endpoints, one cell wider.
+/// The search rectangle: the walk plane's taken cells and both endpoints, one cell wider.
 ///
 /// # Errors
 ///
@@ -179,16 +217,16 @@ fn search_rect(
     from: (i32, i32, i32),
     to: (i32, i32, i32),
     plane_bounds: Option<(i32, i32, i32, i32)>,
-) -> Result<(i32, i32, i32, i32), RoutePathError> {
+) -> Result<RectCells, RoutePathError> {
     let mut min_x = from.0.min(to.0);
     let mut max_x = from.0.max(to.0);
     let mut min_z = from.2.min(to.2);
     let mut max_z = from.2.max(to.2);
-    if let Some((blocked_min_x, blocked_max_x, blocked_min_z, blocked_max_z)) = plane_bounds {
-        min_x = min_x.min(blocked_min_x);
-        max_x = max_x.max(blocked_max_x);
-        min_z = min_z.min(blocked_min_z);
-        max_z = max_z.max(blocked_max_z);
+    if let Some((taken_min_x, taken_max_x, taken_min_z, taken_max_z)) = plane_bounds {
+        min_x = min_x.min(taken_min_x);
+        max_x = max_x.max(taken_max_x);
+        min_z = min_z.min(taken_min_z);
+        max_z = max_z.max(taken_max_z);
     }
     let (Some(min_x), Some(max_x), Some(min_z), Some(max_z)) = (
         min_x.checked_sub(1),
@@ -203,22 +241,72 @@ fn search_rect(
     let span_z = u64::try_from(i64::from(max_z) - i64::from(min_z) + 1)
         .expect("i32 bbox span is non-negative and fits u64");
     let area = span_x.saturating_mul(span_z);
+    let rect = SearchRect {
+        min_x,
+        max_x,
+        min_z,
+        max_z,
+    };
     if area > ROUTE_AREA_CAP {
         return Err(RoutePathError::AreaCapExceeded {
             area,
             cap: ROUTE_AREA_CAP,
-            rect: SearchRect {
-                min_x,
-                max_x,
-                min_z,
-                max_z,
-            },
+            rect,
         });
     }
-    Ok((min_x, max_x, min_z, max_z))
+    let capped = |span: u64| usize::try_from(span).expect("a span within the cap fits usize");
+    Ok(RectCells {
+        rect,
+        width: capped(span_x),
+        depth: capped(span_z),
+    })
 }
 
-/// Deterministic shortest detour between two world voxels at a shared Y, avoiding blocked cells.
+/// The cells of a search rectangle of at most [`ROUTE_AREA_CAP`] cells, each at its `(x, z)`
+/// offset from the rectangle's lowest corner and numbered along `x`, then `z`.
+struct RectCells {
+    rect: SearchRect,
+    /// Cells along `x`.
+    width: usize,
+    /// Cells along `z`.
+    depth: usize,
+}
+
+impl RectCells {
+    /// The offset of the world cell `(x, z)`, which lies in the rectangle.
+    fn offset(&self, (x, z): (i32, i32)) -> (usize, usize) {
+        debug_assert!(
+            (self.rect.min_x..=self.rect.max_x).contains(&x)
+                && (self.rect.min_z..=self.rect.max_z).contains(&z),
+            "({x}, {z}) lies outside {:?}",
+            self.rect,
+        );
+        let offset =
+            |value: i32, min: i32| usize::try_from(value.abs_diff(min)).expect("u32 fits usize");
+        (offset(x, self.rect.min_x), offset(z, self.rect.min_z))
+    }
+
+    /// The world `(x, z)` of the cell at `offset`, the inverse of [`Self::offset`].
+    fn world(&self, (x, z): (usize, usize)) -> (i32, i32) {
+        let at = |min: i32, offset: usize| {
+            i32::try_from(i64::from(min) + i64::try_from(offset).expect("a capped offset fits i64"))
+                .expect("a cell of the rectangle fits i32")
+        };
+        (at(self.rect.min_x, x), at(self.rect.min_z, z))
+    }
+
+    /// The number of the cell at `offset`.
+    const fn number(&self, (x, z): (usize, usize)) -> usize {
+        z * self.width + x
+    }
+
+    /// The offset of cell `number`, the inverse of [`Self::number`].
+    const fn numbered(&self, number: usize) -> (usize, usize) {
+        (number % self.width, number / self.width)
+    }
+}
+
+/// Deterministic shortest detour between two voxels at one Y, over no `taken` cell not `open`.
 ///
 /// Ties break on turn count, then `STEP_DIRS` order and queue order, never hash order.
 ///
@@ -229,23 +317,19 @@ fn search_rect(
 /// # Panics
 ///
 /// When a search invariant breaks, such as a cycle in the parent chain.
-pub fn route_path<S: BuildHasher>(
+pub fn route_path(
     from: (i32, i32, i32),
     to: (i32, i32, i32),
-    blocked: &BlockedIndex<'_, S>,
+    taken: &TakenIndex,
+    open: impl Fn((i32, i32, i32)) -> bool,
 ) -> Result<Vec<(i32, i32, i32)>, RoutePathError> {
-    use std::cmp::Reverse;
-    use std::collections::{BinaryHeap, HashMap};
-
-    type Cell = (i32, i32);
-
     let y = from.1;
     debug_assert_eq!(
         from.1, to.1,
         "walkway ports must share a Y; the router searches a single plane",
     );
-    let from_blocked = blocked.contains(from);
-    let to_blocked = blocked.contains(to);
+    let from_blocked = !open(from);
+    let to_blocked = !open(to);
     if from_blocked || to_blocked {
         return Err(RoutePathError::EndpointBlocked {
             from_blocked,
@@ -256,91 +340,198 @@ pub fn route_path<S: BuildHasher>(
         return Ok(vec![from]);
     }
 
-    let (min_x, max_x, min_z, max_z) = search_rect(from, to, blocked.plane_bounds(y))?;
-    let in_bounds = |(x, z): (i32, i32)| x >= min_x && x <= max_x && z >= min_z && z <= max_z;
+    let rect = search_rect(from, to, taken.plane_bounds(y))?;
+    // A state is a cell's number times four plus the `STEP_DIRS` index of the step onto it, and
+    // costs `(steps, turns)`; every state number and count is under 4 × `ROUTE_AREA_CAP`.
+    let state = |number: usize, dir: usize| number * 4 + dir;
+    let state_count = rect.width * rect.depth * 4;
+    let start = rect.offset((from.0, from.2));
+    let goal = rect.offset((to.0, to.2));
+    let mut cells = SearchCells::new(rect, taken, open, y);
+    // Each step adds one to `steps`, so the states queued at the next step count wait in buckets
+    // by turns, each in the order it was queued: the order of a queue on `(steps, turns, order)`.
+    let mut queued: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    let queue = |queued: &mut BTreeMap<u32, Vec<u32>>, turns: u32, state: usize| {
+        let state = u32::try_from(state).expect("a state of a capped rectangle fits u32");
+        queued.entry(turns).or_default().push(state);
+    };
 
-    let mut best: HashMap<(Cell, StepDir), (u32, u32)> = HashMap::new();
-    let mut parent: HashMap<(Cell, StepDir), (Cell, StepDir)> = HashMap::new();
-    // Every count (states, seq, path length) is at most 4 × `ROUTE_AREA_CAP`, inside `u32`.
-    let mut heap: BinaryHeap<Reverse<(u32, u32, u32)>> = BinaryHeap::new();
-    let mut states: Vec<(Cell, StepDir)> = Vec::new();
-
-    let start = (from.0, from.2);
-    let goal = (to.0, to.2);
-    for dir in STEP_DIRS {
-        let Some(cell) = dir.step(start) else {
+    for (dir, step) in STEP_DIRS.into_iter().enumerate() {
+        let Some(cell) = step.step(start, &cells.rect) else {
             continue;
         };
-        if !in_bounds(cell) || blocked.contains((cell.0, y, cell.1)) {
+        let first = cells.at(cell);
+        if !first.open {
             continue;
         }
         // First step off the port costs no turn regardless of heading.
-        let cost = (1, 0);
-        best.insert((cell, dir), cost);
-        let seq = u32::try_from(states.len()).expect("state count bounded by 4 * ROUTE_AREA_CAP");
-        states.push((cell, dir));
-        heap.push(Reverse((cost.0, cost.1, seq)));
+        first.best[dir] = (1, 0);
+        queue(&mut queued, 0, state(cells.rect.number(cell), dir));
     }
 
-    let mut goal_state: Option<(Cell, StepDir)> = None;
-    while let Some(Reverse((len, turns, seq))) = heap.pop() {
-        let (cell, dir) = states[usize::try_from(seq).expect("u32 fits usize")];
-        // Stale: a cheaper cost for this state was queued since.
-        if best.get(&(cell, dir)) != Some(&(len, turns)) {
-            continue;
-        }
-        if cell == goal {
-            goal_state = Some((cell, dir));
-            break;
-        }
-        for next_dir in STEP_DIRS {
-            let Some(next) = next_dir.step(cell) else {
-                continue;
-            };
-            if !in_bounds(next) || blocked.contains((next.0, y, next.1)) {
-                continue;
+    let mut goal_state: Option<usize> = None;
+    let mut len: u32 = 1;
+    'search: while !queued.is_empty() {
+        for (turns, states) in std::mem::take(&mut queued) {
+            for popped in states {
+                let popped = usize::try_from(popped).expect("u32 fits usize");
+                let (cell, dir) = (cells.rect.numbered(popped / 4), popped % 4);
+                // Stale: a cheaper cost for this state was queued since.
+                if cells.at(cell).best[dir] != (len, turns) {
+                    continue;
+                }
+                if cell == goal {
+                    goal_state = Some(popped);
+                    break 'search;
+                }
+                for (next_dir, step) in STEP_DIRS.into_iter().enumerate() {
+                    let Some(next) = step.step(cell, &cells.rect) else {
+                        continue;
+                    };
+                    let reached = cells.at(next);
+                    if !reached.open {
+                        continue;
+                    }
+                    let next_cost = (len + 1, turns + u32::from(next_dir != dir));
+                    // Strict `<`: on equality a later candidate would re-parent the state by
+                    // queue timing.
+                    if next_cost < reached.best[next_dir] {
+                        reached.best[next_dir] = next_cost;
+                        reached.parent[next_dir] = u8::try_from(dir).expect("a step index fits u8");
+                        queue(
+                            &mut queued,
+                            next_cost.1,
+                            state(cells.rect.number(next), next_dir),
+                        );
+                    }
+                }
             }
-            let next_cost = (len + 1, turns + u32::from(next_dir != dir));
-            let key = (next, next_dir);
-            // Strict `<`: on equality a later candidate would re-parent the state by heap timing.
-            if best.get(&key).is_none_or(|&c| next_cost < c) {
-                best.insert(key, next_cost);
-                parent.insert(key, (cell, dir));
-                let next_seq =
-                    u32::try_from(states.len()).expect("state count bounded by 4 * ROUTE_AREA_CAP");
-                states.push(key);
-                heap.push(Reverse((next_cost.0, next_cost.1, next_seq)));
-            }
         }
+        len += 1;
     }
 
-    let Some(mut state) = goal_state else {
+    let Some(mut at) = goal_state else {
         return Err(RoutePathError::TargetUnreachable);
     };
-    let mut cells = vec![(state.0.0, y, state.0.1)];
-    while let Some(&prev) = parent.get(&state) {
+    let mut path = vec![(to.0, y, to.2)];
+    loop {
+        let (cell, dir) = (cells.rect.numbered(at / 4), at % 4);
+        let parent = cells.at(cell).parent[dir];
+        if parent == FROM_PORT {
+            break;
+        }
         assert!(
-            cells.len() <= states.len(),
+            path.len() <= state_count,
             "walkway route reconstruction exceeded the state count — parent chain has a cycle",
         );
-        cells.push((prev.0.0, y, prev.0.1));
-        state = prev;
+        let prev = STEP_DIRS[dir]
+            .reverse()
+            .step(cell, &cells.rect)
+            .expect("a state's step was taken from a cell of the rectangle");
+        let (x, z) = cells.rect.world(prev);
+        path.push((x, y, z));
+        at = state(cells.rect.number(prev), usize::from(parent));
     }
-    cells.push(from);
-    cells.reverse();
-    Ok(cells)
+    path.push(from);
+    path.reverse();
+    Ok(path)
 }
 
-/// Lay `material` along `voxel_world` in an array over its bounding box; `blocked` cells stay air.
+/// What a search knows of one cell of its rectangle.
+#[derive(Clone, Copy)]
+struct CellSearch {
+    /// Whether a strip may cross the cell.
+    open: bool,
+    /// Per [`STEP_DIRS`] index of the step onto the cell, the cheapest `(steps, turns)` found.
+    best: [(u32, u32); 4],
+    /// Per [`STEP_DIRS`] index of the step onto the cell, that index of the step before it.
+    parent: [u8; 4],
+}
+
+/// The [`CellSearch`] of each cell of a search rectangle, in [`TILE`]-wide tiles laid as the
+/// search first reaches them, so a search holds memory for what it explores.
+struct SearchCells<'a, O: Fn((i32, i32, i32)) -> bool> {
+    rect: RectCells,
+    /// Tiles along `x`.
+    across: usize,
+    tiles: Vec<Option<Box<[CellSearch]>>>,
+    taken: &'a TakenIndex,
+    /// Whether the strip may cross a cell of `taken`.
+    open: O,
+    y: i32,
+}
+
+impl<'a, O: Fn((i32, i32, i32)) -> bool> SearchCells<'a, O> {
+    /// No tile of `rect`, on plane `y` with its `taken` cells, laid yet.
+    fn new(rect: RectCells, taken: &'a TakenIndex, open: O, y: i32) -> Self {
+        let across = rect.width.div_ceil(TILE);
+        let tiles = std::iter::repeat_with(|| None)
+            .take(across * rect.depth.div_ceil(TILE))
+            .collect();
+        Self {
+            rect,
+            across,
+            tiles,
+            taken,
+            open,
+            y,
+        }
+    }
+
+    /// The [`CellSearch`] of the cell at offset `(x, z)`, laying its tile first when the search
+    /// has not.
+    #[inline]
+    fn at(&mut self, (x, z): (usize, usize)) -> &mut CellSearch {
+        let (tile_x, tile_z) = (x / TILE, z / TILE);
+        let wide = TILE.min(self.rect.width - tile_x * TILE);
+        let (rect, taken, open, y) = (&self.rect, self.taken, &self.open, self.y);
+        let tile = self.tiles[tile_z * self.across + tile_x]
+            .get_or_insert_with(|| lay_tile(rect, taken, open, y, (tile_x, tile_z)));
+        &mut tile[(z % TILE) * wide + x % TILE]
+    }
+}
+
+/// The cells of tile `(tile_x, tile_z)` of `rect` on plane `y`, row by row, none reached yet.
+#[cold]
+#[inline(never)]
+fn lay_tile(
+    rect: &RectCells,
+    taken: &TakenIndex,
+    open: impl Fn((i32, i32, i32)) -> bool,
+    y: i32,
+    (tile_x, tile_z): (usize, usize),
+) -> Box<[CellSearch]> {
+    let (x0, z0) = (tile_x * TILE, tile_z * TILE);
+    let (wide, deep) = (TILE.min(rect.width - x0), TILE.min(rect.depth - z0));
+    let unreached = CellSearch {
+        open: true,
+        best: [UNREACHED; 4],
+        parent: [FROM_PORT; 4],
+    };
+    let mut tile = vec![unreached; wide * deep].into_boxed_slice();
+    let (min_x, _) = rect.world((x0, z0));
+    let (max_x, _) = rect.world((x0 + wide - 1, z0));
+    for row in 0..deep {
+        let (_, z) = rect.world((x0, z0 + row));
+        for (x, shut) in taken.in_row(y, z, (min_x, max_x)) {
+            let column = usize::try_from(x.abs_diff(min_x)).expect("u32 fits usize");
+            tile[row * wide + column].open = !shut && open((x, y, z));
+        }
+    }
+    tile
+}
+
+/// Lay `material` along the `open` cells of `voxel_world` in an array over its bounding box, every
+/// other cell of which is a structure void.
 ///
 /// # Panics
 ///
 /// When `voxel_world` is empty or its bounding box spans every `i32` on an axis.
 #[must_use]
-pub fn build_walkway_array<S: BuildHasher>(
+pub fn build_walkway_array(
     voxel_world: &[(i32, i32, i32)],
     material: BlockState,
-    blocked: &HashSet<(i32, i32, i32), S>,
+    open: impl Fn((i32, i32, i32)) -> bool,
     scope_key: &WalkwayScopeKey,
 ) -> WalkwayLayout {
     let first = voxel_world
@@ -370,17 +561,27 @@ pub fn build_walkway_array<S: BuildHasher>(
 
     let mut palette = Palette::new_with_air();
     let mat_idx = palette.intern(material);
-    let mut voxels = vec![PaletteIndex::AIR; dims.volume()];
+    let mut laid = vec![false; dims.volume()];
     let mut blocked_count: usize = 0;
     for &(wx, wy, wz) in voxel_world {
-        if blocked.contains(&(wx, wy, wz)) {
+        if !open((wx, wy, wz)) {
             blocked_count += 1;
             continue;
         }
         if let Some(i) = dims.index(wx.abs_diff(min_x), 0, wz.abs_diff(min_z)) {
-            voxels[i] = mat_idx;
+            laid[i] = true;
         }
     }
+    let void_idx = laid
+        .contains(&false)
+        .then(|| palette.intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID)));
+    let voxels = laid
+        .into_iter()
+        .map(|laid| match (laid, void_idx) {
+            (false, Some(void_idx)) => void_idx,
+            _ => mat_idx,
+        })
+        .collect();
     let mut array = BlockArray {
         dims,
         palette,
@@ -388,9 +589,9 @@ pub fn build_walkway_array<S: BuildHasher>(
         block_entities: Vec::new(),
         entities: Vec::new(),
         source_scope: scope_key.as_str().to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     };
-    // A no-op for one material; it keeps the documented palette order should walkways gain more.
     array.canonicalize_palette();
     WalkwayLayout {
         array,

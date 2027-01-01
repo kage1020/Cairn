@@ -3,19 +3,25 @@
 use std::path::PathBuf;
 
 use cairn_lang_core::block_array::{
-    BlockArray, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, Palette,
-    PaletteIndex, lower_to_block_array,
+    BlockArray, BlockArrayIr, BlockEntity, BlockEntityData, BlockState, Dims, Entity, EntityData,
+    Face, Palette, PaletteIndex, lower_to_block_array,
 };
 use cairn_lang_core::resolve::{DroppedIntent, declared_version_floors, versions_satisfying};
 use cairn_lang_core::{Edition, Severity, lower, parse, resolve};
-use cairn_lang_formats::bedrock_structure::{BedrockVolume, ParityNote};
+use cairn_lang_formats::bedrock_structure::{
+    BedrockVolume, ParityNote, build_mcstructure_tag, write_mcstructure,
+};
 use cairn_lang_formats::build::finding::Finding;
 use cairn_lang_formats::build::lowering::{BuildRefusal, lower_for_target};
-use cairn_lang_formats::data_version::{BedrockTarget, JavaTarget, resolve_target};
+use cairn_lang_formats::data_version::{
+    BedrockTarget, JavaTarget, resolve_bedrock_target, resolve_java_target, resolve_target,
+};
 use cairn_lang_formats::java_structure::build_structure_tag;
+use cairn_lang_formats::litematic::{LitematicFile, LitematicRegion, prepare_litematic};
 use cairn_lang_formats::registry::{RegistryPack, VersionStates, builtin_pack};
 use cairn_lang_formats::volume::{BlockVolume, StoredBlockEntity};
 use cairn_lang_nbt::tag::{Compound, Tag};
+use cairn_lang_nbt::{CompoundStream, NbtIoError};
 use indexmap::IndexMap;
 
 /// The repository's `examples/` directory.
@@ -27,7 +33,7 @@ pub fn examples_dir() -> PathBuf {
 }
 
 /// The number of `.crn` files `examples/` ships; bump it with the next example.
-pub const SHIPPED_EXAMPLES: usize = 17;
+pub const SHIPPED_EXAMPLES: usize = 28;
 
 /// Every `.crn` under `examples/`, as `(file name, source)` sorted by name, refusing any set but
 /// the shipped one, since a sweep over nothing passes.
@@ -145,6 +151,26 @@ pub fn compile_source(
         Err(BuildRefusal::Floor(finding)) => vec![finding.code.as_str().to_owned()],
     };
     Err(codes)
+}
+
+/// The struct `name` of `source`, lowered for `edition` at `mc_version` with one finding, the
+/// `E_INVALID_MEMBER` of a string longer than NBT holds, which leaves the string in the array.
+///
+/// # Panics
+///
+/// When it lowers with any other findings, or `source` has no struct `name`.
+pub fn lowered_with_an_overlong_string(
+    source: &str,
+    name: &str,
+    edition: Edition,
+    mc_version: &str,
+) -> BlockArray {
+    let mut ir = lower_source(source, edition, Some(mc_version));
+    let codes: Vec<&str> = ir.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["E_INVALID_MEMBER"], "{edition:?} {mc_version}");
+    ir.structures
+        .swap_remove(&format!("struct::{name}"))
+        .expect("the struct is lowered")
 }
 
 /// [`lower_source`] over the shipped example `name`.
@@ -411,6 +437,89 @@ pub fn states_for(target: &BedrockTarget) -> VersionStates<'_> {
         .expect("the built-in Bedrock pack maps every targetable version")
 }
 
+/// A 4×1×1 row of `tnt`, a structure void, `stone` and air, the void's palette entry between the
+/// two blocks'.
+pub fn row_with_a_structure_void() -> BlockArray {
+    let mut palette = Palette::new_with_air();
+    let tnt = palette.intern(BlockState::bare("minecraft:tnt"));
+    let void = palette.intern(BlockState::bare(BlockState::STRUCTURE_VOID_ID));
+    let stone = palette.intern(BlockState::bare("minecraft:stone"));
+    let mut array = BlockArray {
+        dims: Dims { x: 4, y: 1, z: 1 },
+        palette,
+        voxels: vec![tnt, void, stone, PaletteIndex::AIR],
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: "struct::row".to_owned(),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    };
+    array.canonicalize_palette();
+    array
+}
+
+/// An array named `name` of `dims` whose voxels, in `(y, z, x)` order, are the states `cells`
+/// spells as `id[key=value,...]`, `.` for air.
+///
+/// # Panics
+///
+/// When a state is not spelled `key=value`.
+pub fn spelled_array(name: &str, dims: Dims, cells: &[&str]) -> BlockArray {
+    let mut palette = Palette::new_with_air();
+    let voxels = cells
+        .iter()
+        .map(|spelled| {
+            if *spelled == "." {
+                return PaletteIndex::AIR;
+            }
+            let (id, rest) = spelled.split_once('[').unwrap_or((spelled, ""));
+            let mut state = BlockState::bare(id);
+            for pair in rest
+                .trim_end_matches(']')
+                .split(',')
+                .filter(|p| !p.is_empty())
+            {
+                let (key, value) = pair.split_once('=').expect("key=value");
+                state.properties.insert(key.to_owned(), value.to_owned());
+            }
+            palette.intern(state)
+        })
+        .collect();
+    BlockArray {
+        dims,
+        palette,
+        voxels,
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    }
+}
+
+/// The `.mcstructure` root `array` writes as at bedrock `version`.
+///
+/// # Panics
+///
+/// When `version` is not a shipped target, or the array does not write.
+pub fn mcstructure_root(array: &BlockArray, version: &str) -> Compound {
+    let target = resolve_bedrock_target(version).expect("a shipped target");
+    build_mcstructure_tag(array, &target, &states_for(&target))
+        .expect("the array writes")
+        .0
+}
+
+/// The bytes of a `.mcstructure` whose root is `root`.
+///
+/// # Panics
+///
+/// When the root does not write.
+pub fn mcstructure_bytes(root: &Compound) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_mcstructure(&mut bytes, root).expect("the root writes");
+    bytes
+}
+
 /// A block-array IR holding `array` alone, under its `source_scope`.
 pub fn ir_of(array: BlockArray) -> BlockArrayIr {
     BlockArrayIr {
@@ -419,6 +528,61 @@ pub fn ir_of(array: BlockArray) -> BlockArrayIr {
         walkways: IndexMap::new(),
         members: IndexMap::new(),
         diagnostics: Vec::new(),
+    }
+}
+
+/// `dims` over `voxels` air voxels, under `struct::grid`.
+pub fn grid(dims: Dims, voxels: usize) -> BlockArray {
+    BlockArray {
+        dims,
+        palette: Palette::new_with_air(),
+        voxels: vec![PaletteIndex::AIR; voxels],
+        block_entities: vec![],
+        entities: vec![],
+        source_scope: "struct::grid".to_owned(),
+        at_origin: (0, 0, 0),
+        derived: Vec::new(),
+    }
+}
+
+/// Grids of air that disagree with their dims, each under its label: `short` and `long` of 2×2×2,
+/// `empty with voxels` with no layer, and `overflowing`, whose voxel count overflows a `usize`.
+pub fn disagreeing_grids() -> [(&'static str, BlockArray); 4] {
+    let small = Dims { x: 2, y: 2, z: 2 };
+    // Each axis fits an `i32`, and the product overflows `usize`.
+    let huge = Dims {
+        x: 2_000_000_000,
+        y: 2_100_000_000,
+        z: i32::MAX.cast_unsigned(),
+    };
+    [
+        ("short", grid(small, 3)),
+        ("long", grid(small, 100)),
+        ("empty with voxels", grid(Dims { x: 2, y: 0, z: 3 }, 1)),
+        ("overflowing", grid(huge, 0)),
+    ]
+}
+
+/// The cell of `dims` farthest from the origin, at 0 on an axis of no cells.
+pub fn far_corner(dims: Dims) -> (u32, u32, u32) {
+    (
+        dims.x.saturating_sub(1),
+        dims.y.saturating_sub(1),
+        dims.z.saturating_sub(1),
+    )
+}
+
+/// An empty item frame facing north at `cell`.
+pub fn item_frame_at(cell: (u32, u32, u32)) -> Entity {
+    Entity {
+        id: "minecraft:item_frame".to_owned(),
+        pos: (f64::from(cell.0), f64::from(cell.1), f64::from(cell.2)),
+        block_pos: cell,
+        data: EntityData::ItemFrame {
+            facing: Face::North,
+            item: None,
+        },
+        nbt: None,
     }
 }
 
@@ -441,6 +605,7 @@ pub fn array_of(name: &str, dims: Dims, ids: &[&str], slots: &[u16]) -> BlockArr
         block_entities: vec![],
         entities: vec![],
         source_scope: format!("struct::{name}"),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -482,8 +647,18 @@ pub fn comparator_array(id: &str) -> BlockArray {
         }],
         entities: vec![],
         source_scope: "struct::comparator".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
+}
+
+/// `array` with its voxels replaced by a 2x3x4 grid of air, whose three sizes differ, keeping its
+/// palette and block entities.
+#[must_use]
+pub fn on_a_2x3x4_air_grid(mut array: BlockArray) -> BlockArray {
+    array.dims = Dims { x: 2, y: 3, z: 4 };
+    array.voxels = vec![PaletteIndex::AIR; array.dims.volume()];
+    array
 }
 
 /// A row of one voxel per entry of `slots`, under `struct::wide`, whose palette after air is
@@ -506,6 +681,7 @@ pub fn wide_array(len: usize, slots: &[u16]) -> BlockArray {
         block_entities: vec![],
         entities: vec![],
         source_scope: "struct::wide".to_owned(),
+        at_origin: (0, 0, 0),
         derived: Vec::new(),
     }
 }
@@ -561,6 +737,96 @@ pub fn volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
     .expect("a written array is a volume")
 }
 
+/// [`volume_of`] as a `.nbt` reads it back: a structure void, which `blocks` leaves out, reads as
+/// the air every written palette starts with, and its palette entry is gone.
+///
+/// # Panics
+///
+/// As [`volume_of`].
+pub fn nbt_volume_of(array: &BlockArray, target: &JavaTarget) -> BlockVolume {
+    let written = volume_of(array, target);
+    let mut kept = 0_u16..;
+    let slots: Vec<Option<PaletteIndex>> = written
+        .palette()
+        .iter()
+        .map(|state| {
+            (!state.is_structure_void()).then(|| PaletteIndex(kept.next().expect("a slot")))
+        })
+        .collect();
+    BlockVolume::new(
+        written.dims(),
+        written
+            .palette()
+            .iter()
+            .filter(|state| !state.is_structure_void())
+            .cloned()
+            .collect(),
+        written
+            .voxels()
+            .iter()
+            .map(|slot| slots[usize::from(slot.0)].unwrap_or(PaletteIndex::AIR))
+            .collect(),
+        written.block_entities().to_vec(),
+    )
+    .expect("a written array is a volume")
+}
+
+/// Per voxel of `array`, whether it holds a structure void, which a `.nbt`'s `blocks` lists
+/// nothing at; empty when none does, as a read-back's `voids` is.
+pub fn structure_voids(array: &BlockArray) -> Vec<bool> {
+    let voids: Vec<bool> = array
+        .voxels
+        .iter()
+        .map(|slot| array.palette.entries[usize::from(slot.0)].is_structure_void())
+        .collect();
+    if voids.contains(&true) {
+        voids
+    } else {
+        Vec::new()
+    }
+}
+
+/// Streams `compound`, whose entries sit at the dotted path `at`, in order into `stream`, the
+/// entry at the dotted path `again` stored a second time at the end of its compound, after the
+/// entries that follow the first.
+///
+/// # Errors
+///
+/// What `stream` refuses to write.
+pub fn stream_storing_twice<W: std::io::Write>(
+    stream: &mut CompoundStream<'_, W>,
+    compound: &Compound,
+    at: &str,
+    again: &str,
+) -> Result<(), NbtIoError> {
+    let path = |name: &str| {
+        if at.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{at}.{name}")
+        }
+    };
+    for (name, tag) in &compound.entries {
+        let path = path(name);
+        match tag {
+            Tag::Compound(entries) if again.starts_with(&format!("{path}.")) => {
+                stream.compound(name, |inner| {
+                    stream_storing_twice(inner, entries, &path, again)
+                })?;
+            }
+            _ => stream.tag(name, tag)?,
+        }
+    }
+    if let Some((name, tag)) = compound
+        .entries
+        .iter()
+        .find(|(name, _)| path(name) == again)
+    {
+        stream.tag(name, tag)?;
+    }
+    Ok(())
+}
+
 /// `bytes` as one gzip member.
 ///
 /// # Panics
@@ -571,4 +837,33 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(bytes).expect("the bytes compress");
     gz.finish().expect("the member closes")
+}
+
+/// A `.litematic` saved at Java 1.21.4 holding `regions` in order, each a name, the minimum corner
+/// it sits at and its array.
+///
+/// # Panics
+///
+/// When an array does not write as a region, or two regions share a name.
+pub fn litematic_bytes(regions: &[(&str, (i32, i32, i32), &BlockArray)]) -> Vec<u8> {
+    let file = LitematicFile {
+        scope: "site::regions".to_owned(),
+        stem: "regions".to_owned(),
+        regions: regions
+            .iter()
+            .map(|&(name, min_corner, block_array)| LitematicRegion {
+                scope: &block_array.source_scope,
+                name: name.to_owned(),
+                min_corner,
+                block_array,
+            })
+            .collect(),
+    };
+    let target = resolve_java_target("1.21.4").expect("a shipped target");
+    let mut bytes = Vec::new();
+    prepare_litematic(file, &target)
+        .expect("the file prepares")
+        .write_gzip(&mut bytes)
+        .expect("the file writes");
+    bytes
 }

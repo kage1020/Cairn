@@ -1,6 +1,8 @@
 //! Where a member sits in its body's block array and what it occupies there: its anchor, its
 //! declared and actual bboxes and its host face (`spec/entities` "Anchor conventions").
 
+use std::fmt;
+
 use serde::Serialize;
 
 use super::joins::Face;
@@ -8,6 +10,37 @@ use super::openings::WallSide;
 
 /// A cell of a block array, `(x, y, z)`.
 pub(crate) type Cell = (u32, u32, u32);
+
+/// A cell of a body's block array as an `at=` on a line directly in that body writes it, shown
+/// as `x,y,z` (`spec/lint` "Naming a cell").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AtCell {
+    /// Along x, from the low corner of the `size=` footprint.
+    pub x: i64,
+    /// Up from the base plane.
+    pub y: i64,
+    /// Along z, from the low corner of the `size=` footprint.
+    pub z: i64,
+}
+
+impl AtCell {
+    /// The array cell `(x, y, z)`, which may lie outside the array, named from `origin`, the
+    /// array cell `at=0,0,0` names.
+    #[must_use]
+    pub fn from_origin((x, y, z): (i64, i64, i64), origin: (u32, u32, u32)) -> Self {
+        Self {
+            x: x - i64::from(origin.0),
+            y: y - i64::from(origin.1),
+            z: z - i64::from(origin.2),
+        }
+    }
+}
+
+impl fmt::Display for AtCell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{},{},{}", self.x, self.y, self.z)
+    }
+}
 
 /// A box of cells, both corners included, whose `min` is at most its `max` on every axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]

@@ -20,7 +20,8 @@ struct s size=2x2
   walls height=4 mat_slot=wall
 ";
 
-/// A wall bound to Bedrock's spelling of the oak sign, which Java's alias table answers.
+/// A wall bound to Bedrock's spelling of the oak sign, which the Bedrock state map answers on
+/// Java.
 pub(crate) const SIGN: &str = "\
 theme t:
   slot wall -> @standing_sign

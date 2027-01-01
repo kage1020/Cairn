@@ -5,6 +5,9 @@ use cairn_lang_nbt::tag::{Compound, Tag};
 use indexmap::IndexMap;
 use thiserror::Error;
 
+use crate::block_id::namespaced;
+use crate::dims::{cell_span, outside_fix};
+
 /// The most memory, by the readers' estimate, that the NBT a reader holds whole of one file may
 /// take: its entities, its block entities' data, its palettes and its metadata
 /// (`spec/ecosystem-interop` "Import stamping and pitfalls").
@@ -43,7 +46,14 @@ pub enum VolumeError {
         len: usize,
     },
     /// A block entity on no voxel of the box.
-    #[error("block entity {index} sits at {pos:?}, outside the {dims:?} box")]
+    #[error(
+        "block entity {index} sits at {pos:?}, outside the {}x{}x{} box; {}. Fix: {}",
+        .dims.x,
+        .dims.y,
+        .dims.z,
+        cell_span((.dims.x, .dims.y, .dims.z), "box"),
+        outside_fix((.dims.x, .dims.y, .dims.z), "box")
+    )]
     BlockEntityOutside {
         /// Its position in the list.
         index: usize,
@@ -128,15 +138,27 @@ impl BlockVolume {
     }
 }
 
-/// A block entity as a structure file stores it.
+/// A block entity a structure file stores, named by the block at its cell when it stores no id.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredBlockEntity {
     /// Voxel coordinate, from the box's minimum corner.
     pub pos: (u32, u32, u32),
-    /// Block entity id, e.g. `minecraft:comparator`.
+    /// Block entity id, e.g. `minecraft:comparator`, or, when the file stores no string `id`, the id
+    /// of the block at its cell.
     pub id: String,
-    /// Its payload, without the id and position the file stores beside it.
+    /// Its payload, without the string `id` and the position the file stores beside it.
     pub data: Compound,
+}
+
+/// The string `id` a block entity's `data` stores, removed from it, or `None` with `data` untouched
+/// (`spec/ecosystem-interop` "Reverse direction: the compiler transliterates, an LLM lifts").
+pub(crate) fn take_block_entity_id(data: &mut Compound) -> Option<String> {
+    let Some(Tag::String(id)) = data.entries.get_mut("id") else {
+        return None;
+    };
+    let id = std::mem::take(id);
+    data.entries.shift_remove("id");
+    Some(id)
 }
 
 /// The field of a palette entry that keeps it from being a block state, and what belongs there.
@@ -148,7 +170,8 @@ pub(crate) struct NotABlockState {
     pub(crate) expected: &'static str,
 }
 
-/// A palette entry's block state, under either key pair the game has used.
+/// A palette entry's block state, under either key pair the game has used, its id read with
+/// `minecraft` for a namespace it leaves out.
 pub(crate) fn block_state_from_nbt(entry: &Compound) -> Result<BlockState, NotABlockState> {
     let (id_key, properties_key) = if entry.entries.contains_key("id") {
         ("id", "properties")
@@ -173,7 +196,7 @@ pub(crate) fn block_state_from_nbt(entry: &Compound) -> Result<BlockState, NotAB
         Some(_) => return Err(refuse(properties_key.to_owned(), "a compound of strings")),
     }
     Ok(BlockState {
-        id: id.clone(),
+        id: namespaced("minecraft", id),
         properties,
     })
 }

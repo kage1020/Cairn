@@ -1,0 +1,665 @@
+---
+source: crates/cairn-lang-core/tests/examples/parse.rs
+expression: module
+---
+headers:
+  - kind: Cairn
+    version: "2026.06"
+  - kind: Requires
+    requirement: version>=1.20
+items:
+  - kind: Def
+    name: basin
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 3
+            h: 3
+    body:
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: rim
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 0
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 0
+                z: 0
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: rim
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 2
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 0
+                z: 2
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: rim
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 1
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 0
+                y: 0
+                z: 1
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: rim
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 0
+                z: 1
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 0
+                z: 1
+  - kind: Theme
+    name: cloistered
+    body:
+      - kind: Slot
+        slot: lawn
+        value:
+          kind: Token
+          value: moss_block
+      - kind: Slot
+        slot: wall
+        value:
+          kind: Token
+          value: stone_bricks
+      - kind: Slot
+        slot: rim
+        value:
+          kind: Token
+          value: stone_brick_slab
+      - kind: Slot
+        slot: seat
+        value:
+          kind: Token
+          value: "stone_brick_slab[type=top]"
+      - kind: Slot
+        slot: hedge
+        value:
+          kind: Token
+          value: "oak_leaves[persistent=true]"
+      - kind: Slot
+        slot: trunk
+        value:
+          kind: Token
+          value: oak_log
+      - kind: Slot
+        slot: bloom
+        value:
+          kind: Token
+          value: poppy
+      - kind: Selector
+        keyword: walls
+        attrs:
+          - key: class
+            value:
+              kind: Ident
+              value: bound
+        bindings:
+          - key: trim
+            value:
+              kind: Token
+              value: mossy_stone_bricks
+  - kind: Struct
+    name: garden
+    args:
+      - key: size
+        value:
+          kind: Size
+          value:
+            w: 15
+            h: 11
+    body:
+      - kind: Generic
+        keyword: floor
+        args:
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: lawn
+      - kind: Generic
+        keyword: walls
+        args:
+          - key: class
+            value:
+              kind: Ident
+              value: bound
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: wall
+          - key: height
+            value:
+              kind: Int
+              value: 4
+      - kind: Generic
+        keyword: arch
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: gateway
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 10
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 8
+                y: 3
+                z: 10
+      - kind: Generic
+        keyword: place
+        args:
+          - key: use
+            value:
+              kind: Ident
+              value: basin
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 6
+                y: 1
+                z: 4
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: pool
+          - key: fluid
+            value:
+              kind: Ident
+              value: water
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 7
+                y: 1
+                z: 5
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 7
+                y: 1
+                z: 5
+      - kind: Generic
+        keyword: column
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: trunks
+          - key: at
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 1
+                z: 5
+          - key: height
+            value:
+              kind: Int
+              value: 2
+          - key: repeat
+            value:
+              kind: Int
+              value: 2
+          - key: step
+            value:
+              kind: Coord
+              value:
+                x: 8
+                y: 0
+                z: 0
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: trunk
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: crown_west
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: hedge
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 3
+                z: 4
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 4
+                z: 6
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: crown_east
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: hedge
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 10
+                y: 3
+                z: 4
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 12
+                y: 4
+                z: 6
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: hedge_west
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: hedge
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 1
+                z: 1
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 5
+                y: 1
+                z: 1
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: hedge_east
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: hedge
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 9
+                y: 1
+                z: 1
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 12
+                y: 1
+                z: 1
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: bed_west
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: bloom
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 2
+                y: 1
+                z: 9
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 3
+                y: 1
+                z: 9
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: bed_east
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: bloom
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 11
+                y: 1
+                z: 9
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 12
+                y: 1
+                z: 9
+      - kind: Generic
+        keyword: daylight
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: sun
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - back
+          - key: offset
+            value:
+              kind: Int
+              value: 7
+          - key: y
+            value:
+              kind: Int
+              value: 0
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - day
+      - kind: Generic
+        keyword: lever
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: switch
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - front
+          - key: offset
+            value:
+              kind: Int
+              value: 4
+          - key: y
+            value:
+              kind: Int
+              value: 0
+        binding:
+          kind: DotRef
+          value:
+            - sig
+            - switch
+      - kind: Generic
+        keyword: fill
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: seat
+          - key: mat_slot
+            value:
+              kind: Ident
+              value: seat
+          - key: from
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 9
+          - key: to
+            value:
+              kind: Coord
+              value:
+                x: 4
+                y: 1
+                z: 9
+      - kind: Logic
+        lhs:
+          - sig
+          - lit
+        rhs:
+          kind: Infix
+          value:
+            primitive: or
+            lhs:
+              kind: Prefix
+              value:
+                primitive: not
+                operand:
+                  kind: Ref
+                  value:
+                    - sig
+                    - day
+            rhs:
+              kind: Ref
+              value:
+                - sig
+                - switch
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: west_a
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: lit_by
+            value:
+              kind: DotRef
+              value:
+                - sig
+                - lit
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: west_b
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - left
+          - key: offset
+            value:
+              kind: Int
+              value: 8
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: lit_by
+            value:
+              kind: DotRef
+              value:
+                - sig
+                - lit
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: east_a
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 2
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: lit_by
+            value:
+              kind: DotRef
+              value:
+                - sig
+                - lit
+      - kind: Generic
+        keyword: lamp
+        args:
+          - key: id
+            value:
+              kind: Ident
+              value: east_b
+          - key: at
+            value:
+              kind: DotRef
+              value:
+                - inside
+                - right
+          - key: offset
+            value:
+              kind: Int
+              value: 8
+          - key: y
+            value:
+              kind: Int
+              value: 0
+          - key: lit_by
+            value:
+              kind: DotRef
+              value:
+                - sig
+                - lit
+      - kind: Generic
+        keyword: circuit
+        args:
+          - key: region
+            value:
+              kind: Ident
+              value: floor
+          - key: void
+            value:
+              kind: Int
+              value: 4
+      - kind: AssertTruth
+        inputs:
+          - - sig
+            - day
+          - - sig
+            - switch
+        output:
+          - sig
+          - lit
+        rows:
+          - inputs: "00"
+            output: true
+          - inputs: "01"
+            output: true
+          - inputs: "10"
+            output: false
+          - inputs: "11"
+            output: true

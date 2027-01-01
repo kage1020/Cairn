@@ -190,7 +190,7 @@ fn place_trapdoor(
     if canvas.try_paint(cell, || palette.intern(state)) {
         Ok(Some(stand))
     } else {
-        Err(Box::new(outside_the_array(TRAPDOOR, member)))
+        Err(Box::new(outside_the_array(TRAPDOOR, member, ctx)))
     }
 }
 
@@ -255,8 +255,7 @@ fn trapdoor_block_id(
     };
     geometry_material_id(
         member,
-        ctx.scope,
-        ctx.registry,
+        ctx,
         resolved.as_ref(),
         || default_block_id(member, ctx.registry, TRAPDOOR_TOKEN, TRAPDOOR_BASE_ID),
         &GeometryMemberDescription {

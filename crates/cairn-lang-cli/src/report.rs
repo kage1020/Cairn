@@ -4,8 +4,11 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use cairn_lang_core::check::{DiagnosticNote as Note, LineStarts};
-use cairn_lang_core::{ParseError, Severity, diagnose_parse_failure};
+use cairn_lang_core::ids::shown_text;
+use cairn_lang_core::suggest::code_span;
+use cairn_lang_core::{ParseError, Severity};
 use cairn_lang_formats::build::finding::{Finding, Found, render_findings};
+use cairn_lang_formats::build::gate::parse_failure;
 use cairn_lang_formats::build::run_level::{RunLevelAt, RunLevelMessage};
 use cairn_lang_formats::info::{FailureDocument, InfoSink};
 
@@ -30,8 +33,24 @@ impl InfoSink for Stderr<'_> {
     }
 
     fn line(&mut self, line: &str) {
-        eprintln!("{line}");
+        errln!("{line}");
     }
+}
+
+/// `path` in a code span, as [`shown_path`] writes it and quoted by [`code_span`].
+pub(crate) fn path_span(path: &Path) -> String {
+    code_span(&shown_path(path))
+}
+
+/// `path` as a message writes it: as [`shown_text`], with each `\` doubled where it could read as
+/// the start of an escape.
+pub(crate) fn shown_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    // On Windows a `\` only separates folders, so a path with no escape in it reads as it is.
+    if cfg!(windows) && shown_text(&text) == text {
+        return text;
+    }
+    shown_text(&text.replace('\\', r"\\"))
 }
 
 /// Report one finding and its notes on stderr, gcc-style.
@@ -41,7 +60,7 @@ pub(crate) fn report_diagnostic(
     lines: &LineStarts,
     d: &(impl Finding + ?Sized),
 ) {
-    eprintln!(
+    errln!(
         "{}:{}: {}[{}]: {}",
         file.display(),
         lines.position(source, d.span_start()),
@@ -71,7 +90,7 @@ pub(crate) fn report_diagnostics<D: Finding>(
 
 pub(crate) fn report_parse_failure(file: &Path, source: &str, err: &ParseError) {
     let lines = LineStarts::new(source);
-    let diagnostic = diagnose_parse_failure(source, &lines, err);
+    let diagnostic = parse_failure(source, &lines, err);
     report_diagnostic(file, source, &lines, &diagnostic);
 }
 
@@ -83,7 +102,7 @@ pub(crate) fn print_json<T: serde::Serialize>(what: &str, value: &T) -> Result<(
             Ok(())
         }
         Err(err) => {
-            eprintln!("error: failed to serialise {what} as JSON: {err}");
+            errln!("error: failed to serialise {what} as JSON: {err}");
             Err(ExitCode::from(1))
         }
     }
@@ -121,7 +140,7 @@ pub(crate) fn report_run_level(
     message: &RunLevelMessage,
 ) {
     for line in message.lines(&file.display().to_string(), source, lines) {
-        eprintln!("{line}");
+        errln!("{line}");
     }
 }
 
@@ -137,9 +156,9 @@ fn report_notes(file: &Path, source: &str, lines: &LineStarts, notes: &[Note]) {
         match note.span.as_ref() {
             Some(span) => {
                 let pos = lines.position(source, span.start);
-                eprintln!("{}:{}:   note: {}", file.display(), pos, note.message);
+                errln!("{}:{}:   note: {}", file.display(), pos, note.message);
             }
-            None => eprintln!("  note: {}", note.message),
+            None => errln!("  note: {}", note.message),
         }
     }
 }

@@ -63,6 +63,10 @@ items:
             value:
               kind: Int
               value: 4
+          - key: to_roof
+            value:
+              kind: Bool
+              value: true
       - kind: Generic
         keyword: door
         args:
@@ -97,7 +101,7 @@ items:
             value:
               kind: Size
               value:
-                w: 2
+                w: 1
                 h: 2
           - key: sym
             value:

@@ -90,6 +90,15 @@ fn a_roof_that_draws_still_widens_the_footprint() {
 }
 
 #[test]
+fn of_two_roofs_the_largest_overhang_widens_the_footprint_and_the_tallest_rise_raises_it() {
+    let source = format!(
+        "{THEME}struct s size=5x5\n  walls mat_slot=wall height=3\n  \
+         roof kind=gable mat_slot=roof overhang=1\n  roof kind=flat mat_slot=roof overhang=2\n"
+    );
+    assert_eq!(dims_of(&lowered(&source), "struct::s"), (9, 9, 9));
+}
+
+#[test]
 fn a_shed_with_no_slope_to_does_not_widen_the_footprint() {
     let line = "  roof kind=shed mat_slot=roof overhang=3\n";
     let source = format!("{THEME}struct s size=5x5\n  walls mat_slot=wall height=3\n{line}");

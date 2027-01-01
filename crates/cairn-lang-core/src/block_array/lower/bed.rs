@@ -18,7 +18,8 @@ use super::cell_box::Cell;
 use super::fixture::{
     Anchor, Fixture, Refusal, Toward, fixture_cell, outside_the_array, written_facing,
 };
-use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id, path_of};
+use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
+use super::id_path::path_of;
 use super::members::{MemberState, StructCtx, default_block_id, resolve_member_state};
 use super::stand::{COMPASS_FACES, Stand, stand_of, triple_cell};
 
@@ -146,7 +147,7 @@ fn place_bed(
         .iter()
         .any(|&(x, y, z)| ctx.dims.index(x, y, z).is_none())
     {
-        return Err(Box::new(outside_the_array(BED, member)));
+        return Err(Box::new(outside_the_array(BED, member, ctx)));
     }
     canvas.declare(Declared {
         anchor: head,
@@ -306,8 +307,7 @@ fn bed_block(
     let mut fell_back = false;
     let id = geometry_material_id(
         member,
-        ctx.scope,
-        ctx.registry,
+        ctx,
         resolved.as_ref(),
         || {
             fell_back = true;

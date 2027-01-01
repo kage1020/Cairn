@@ -2,8 +2,9 @@
 //! (`spec/versioning-editions` "Provenance and lock").
 
 use std::path::{Path, PathBuf};
+use std::{fmt, fs, io};
 
-use crate::file_identity::{NamedFile, Reach, Unidentified};
+use crate::file_identity::{NamedFile, Reach, Unidentified, is_absent};
 
 /// One of the paths a file is written through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,76 +84,98 @@ pub fn reserved_paths(final_path: &Path) -> [PathBuf; 3] {
     [final_path.to_path_buf(), staged, backup]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// A scratch path that already holds an entry, or that the file system cannot look at.
+#[derive(Debug)]
+pub struct OccupiedScratch {
+    /// The scratch path.
+    pub path: PathBuf,
+    /// Why the path could not be looked at, or `None` for an entry there.
+    pub unlookable: Option<io::Error>,
+}
 
-    #[test]
-    fn a_file_is_written_through_its_path_with_tmp_and_with_bak_added() {
-        assert_eq!(
-            reserved_paths(Path::new("out/hut.nbt")),
-            [
-                PathBuf::from("out/hut.nbt"),
-                PathBuf::from("out/hut.nbt.tmp"),
-                PathBuf::from("out/hut.nbt.bak"),
-            ],
-        );
-        assert_eq!(
-            scratch_paths(Path::new("out/hut.nbt")),
-            [
-                PathBuf::from("out/hut.nbt.tmp"),
-                PathBuf::from("out/hut.nbt.bak"),
-            ],
-        );
-    }
+/// Each scratch path beside `final_path` that holds an entry, a symbolic link included, or that
+/// the file system cannot look at.
+#[must_use]
+pub fn occupied_scratch(final_path: &Path) -> Vec<OccupiedScratch> {
+    scratch_paths(final_path)
+        .into_iter()
+        .filter_map(|path| {
+            let unlookable = match fs::symlink_metadata(&path) {
+                // Under a file where a directory should be, another check or the write reports
+                // the real fault.
+                Err(err) if is_absent(&err) => return None,
+                Ok(_) => None,
+                Err(err) => Some(err),
+            };
+            Some(OccupiedScratch { path, unlookable })
+        })
+        .collect()
+}
 
-    #[test]
-    fn the_path_reaching_a_file_is_the_first_that_names_it() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        for name in ["hut.nbt", "notes.tmp", "notes.bak"] {
-            std::fs::write(dir.path().join(name), "").expect("write file");
+/// The nearest of `path` and the entries above it that exists, a symbolic link included, or
+/// `None` when only the current directory does.
+#[must_use]
+pub fn nearest_entry(path: &Path) -> Option<&Path> {
+    // A relative path's last ancestor is empty, which names the current directory.
+    path.ancestors()
+        .take_while(|ancestor| !ancestor.as_os_str().is_empty())
+        .find(|ancestor| fs::symlink_metadata(ancestor).is_ok())
+}
+
+/// Why no file can be written at a path, whatever else is there, worded to follow the path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotAFile {
+    /// A directory is there, or a link to one.
+    Directory,
+    /// The path ends in a separator.
+    TrailingSeparator,
+    /// The path is empty or its last component is `.` or `..`.
+    Unnamed,
+}
+
+impl NotAFile {
+    /// Why no file can be written at `path`, or `None` when its spelling and what is there allow
+    /// one.
+    #[must_use]
+    pub fn at(path: &Path) -> Option<Self> {
+        if path.is_dir() {
+            Some(Self::Directory)
+        } else if ends_in_separator(path) {
+            Some(Self::TrailingSeparator)
+        } else if path.file_name().is_none() || ends_in_dot_component(path) {
+            Some(Self::Unnamed)
+        } else {
+            None
         }
-        let reached = |file: &str, final_path: &str| {
-            let file = NamedFile::at(&dir.path().join(file))
-                .expect("identified")
-                .expect("there");
-            WritePath::reaching(&file, &dir.path().join(final_path)).expect("identified")
-        };
-        let by_name = |path| {
-            Some(Reached {
-                path,
-                by: Reach::Name,
-            })
-        };
-
-        assert_eq!(reached("hut.nbt", "hut.nbt"), by_name(WritePath::Final));
-        assert_eq!(
-            reached("notes.tmp", "notes"),
-            by_name(WritePath::Scratch(Scratch::Staged))
-        );
-        assert_eq!(
-            reached("notes.bak", "notes"),
-            by_name(WritePath::Scratch(Scratch::Backup))
-        );
-        assert_eq!(reached("hut.nbt", "./hut.nbt"), by_name(WritePath::Final));
-        assert_eq!(reached("hut.nbt", "hut"), None);
-        assert_eq!(reached("notes.tmp", "notes.tmp"), by_name(WritePath::Final));
-    }
-
-    #[test]
-    fn a_scratch_path_linked_to_a_file_reaches_it_through_the_link() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let source = dir.path().join("hut.crn");
-        std::fs::write(&source, "").expect("write file");
-        std::fs::hard_link(&source, dir.path().join("hut.nbt.tmp")).expect("hard link");
-        let source = NamedFile::at(&source).expect("identified").expect("there");
-
-        assert_eq!(
-            WritePath::reaching(&source, &dir.path().join("hut.nbt")).expect("identified"),
-            Some(Reached {
-                path: WritePath::Scratch(Scratch::Staged),
-                by: Reach::Link,
-            }),
-        );
     }
 }
+
+impl fmt::Display for NotAFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Directory => "is a directory",
+            Self::TrailingSeparator => "ends in a separator as a directory's path does",
+            Self::Unnamed => "names no file",
+        })
+    }
+}
+
+/// Whether `path` ends in a `.` component, which [`Path::file_name`] passes over.
+fn ends_in_dot_component(path: &Path) -> bool {
+    matches!(
+        path.as_os_str().as_encoded_bytes(),
+        [.., before, b'.'] if std::path::is_separator(char::from(*before))
+    )
+}
+
+/// Whether `path` is spelled with a separator at its end, which asks for a directory.
+#[must_use]
+pub fn ends_in_separator(path: &Path) -> bool {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|&byte| std::path::is_separator(char::from(byte)))
+}
+
+#[cfg(test)]
+mod tests;

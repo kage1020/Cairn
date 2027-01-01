@@ -111,6 +111,8 @@ jobs:
       - run: pnpm run check
       - run: pnpm test
       - run: pnpm run build
+      - name: Bundle the Worker that serves it
+        run: pnpm --dir worker run deploy --dry-run
 
       # `cairn docs` prints the pages cairn-lang-docs embeds, so they must be the ones just built.
       - name: Embedded pages match the build

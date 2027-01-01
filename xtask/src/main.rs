@@ -1,5 +1,6 @@
 //! Repository checks for the Cairn workspace that neither rustc nor clippy can express.
 
+mod logic_library;
 mod markdown;
 mod repo;
 mod rules;

@@ -1,8 +1,10 @@
 //! Which file a path reaches, as the file system tells one file from another.
 
 use std::ffi::OsStr;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use cairn_lang_core::caseless_name_key;
 
 /// A file or directory as the file system tells it apart, the same for every path that reaches it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -80,6 +82,21 @@ pub struct Unidentified {
     pub error: io::Error,
 }
 
+impl Unidentified {
+    /// Whether the file system takes no such path, so that no file can be written there.
+    #[must_use]
+    pub fn is_untakable(&self) -> bool {
+        is_untakable(&self.error)
+    }
+}
+
+/// Whether `err`, from looking at or opening a path, says that the file system takes no such path,
+/// as one whose name is too long.
+#[must_use]
+pub fn is_untakable(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::InvalidFilename
+}
+
 /// A file as one path names it.
 #[derive(Debug, Clone)]
 pub struct NamedFile {
@@ -94,10 +111,14 @@ impl NamedFile {
     ///
     /// An [`Unidentified`] when the file system cannot say what `path` reaches.
     pub fn at(path: &Path) -> Result<Option<Self>, Unidentified> {
-        Ok(identity_if_any(path)?.map(|file| Self {
-            path: path.to_path_buf(),
-            file,
-        }))
+        match identity_if_any(path) {
+            Ok(file) => Ok(file.map(|file| Self {
+                path: path.to_path_buf(),
+                file,
+            })),
+            Err(unidentified) if unidentified.is_untakable() => Ok(None),
+            Err(unidentified) => Err(unidentified),
+        }
     }
 
     /// How `path` reaches this file, or `None` when it reaches another file or nothing.
@@ -112,6 +133,7 @@ impl NamedFile {
         let by_name = match (self.path.file_name(), path.file_name()) {
             (Some(own), Some(other)) if folded(own) == folded(other) => {
                 identity(parent(&self.path))? == identity(parent(path))?
+                    && (own == other || !lists_both(parent(path), own, other))
             }
             _ => false,
         };
@@ -162,12 +184,27 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// `name` without the trailing dots and spaces Windows drops, in lower case, so two spellings of
-/// one entry fold alike.
+/// `name` without the trailing dots and spaces Windows drops, as its [`caseless_name_key`].
 fn folded(name: &OsStr) -> String {
-    name.to_string_lossy()
-        .trim_end_matches(['.', ' '])
-        .to_lowercase()
+    caseless_name_key(name.to_string_lossy().trim_end_matches(['.', ' ']))
+}
+
+/// Whether `dir` lists both `own` and `other`, spelled as they are, as entries of their own.
+fn lists_both(dir: &Path, own: &OsStr, other: &OsStr) -> bool {
+    // A directory that cannot be listed leaves the folded names to decide.
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let (mut own_listed, mut other_listed) = (false, false);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        own_listed |= name == own;
+        other_listed |= name == other;
+        if own_listed && other_listed {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

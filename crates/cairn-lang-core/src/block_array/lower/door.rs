@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use crate::diagnostic::Diagnostic;
 use crate::intent::{BindingKey, Member};
 
-use crate::block_array::args::diag_deferred_member_reason;
+use crate::block_array::args::diag_deferred_member_noted;
 use crate::block_array::geometry::{Declared, outer_face};
 use crate::block_array::openings::{DOOR_HEIGHT, WallSide, wall_local_to_grid};
 use crate::block_array::roof::inward_compass;
@@ -141,9 +141,10 @@ fn stand_door(
              with `wall_local_to_grid`",
             side_name(side),
         );
-        diagnostics.push(diag_deferred_member_reason(
+        diagnostics.push(diag_deferred_member_noted(
             member,
             "door resolved to cells outside the struct's block array",
+            &ctx.array_note("door"),
         ));
         return None;
     };
@@ -201,16 +202,15 @@ pub(super) fn hang_doors(
     });
 }
 
-/// The members of `hung` that hold one of their door's two cells, a later opening having taken
-/// the other.
-pub(super) fn split_doors(hung: &[HungDoor], canvas: &Canvas) -> Vec<u32> {
+/// The members of `hung` that hold `held` of their door's two cells on `canvas`.
+pub(super) fn doors_holding(hung: &[HungDoor], held: usize, canvas: &Canvas) -> Vec<u32> {
     hung.iter()
         .filter(|door| {
             door.cells()
                 .into_iter()
                 .filter(|&(_, pos)| canvas.owner_at(pos) == Some(door.member))
                 .count()
-                == 1
+                == held
         })
         .map(|door| door.member)
         .collect()

@@ -20,6 +20,9 @@ themes:
       glass:
         kind: Token
         value: glass_pane
+      roof:
+        kind: Token
+        value: spruce_stairs
     selectors: []
 defs:
   - name: cottage
@@ -45,6 +48,9 @@ defs:
           height:
             kind: Int
             value: 4
+          to_roof:
+            kind: Bool
+            value: true
         intent_state: {}
       - id: entry
         address: "door@front[0]"
@@ -78,6 +84,16 @@ defs:
             value:
               w: 1
               h: 1
+        intent_state: {}
+      - id: roof
+        address: "roof[0]"
+        role:
+          kind: Roof
+        mat_slot: roof
+        arguments:
+          kind:
+            kind: Ident
+            value: gable
         intent_state: {}
 sites:
   - name: pair

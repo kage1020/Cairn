@@ -27,7 +27,7 @@ pub(crate) fn run_parse(file: &Path, format: ParseFormat) -> ExitCode {
                 Err(code) => code,
             },
             Err(err) => {
-                eprintln!("error: failed to serialise AST as JSON: {err}");
+                errln!("error: failed to serialise AST as JSON: {err}");
                 ExitCode::from(1)
             }
         },

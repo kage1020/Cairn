@@ -38,7 +38,7 @@ struct cottage size=9x7
   floor  mat_slot=floor
   walls  class=outer mat_slot=wall height=4
   door   side=front at=center
-  window class=small side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window class=small side=front offset=2 y=2 size=1x2 sym=true mat_slot=glass
   roof   kind=gable mat_slot=roof overhang=1
 ```
 
@@ -88,13 +88,13 @@ cottage.crn:6:17: error[E_UNKNOWN_ID]: `minecraft:cobblestoen` is not a block in
 $ cairn info cottage.crn
 registry compatibility:    1.20 .. latest
 inferred range:            Java: 0.0 .. latest   Bedrock: 0.0 .. latest
-edition portability:       Java: portable: 12  degraded: 0  unsupported: 0   Bedrock: portable: 12  degraded: 0  unsupported: 0
+edition portability:       Java: portable: 10  degraded: 0  unsupported: 0   Bedrock: portable: 10  degraded: 0  unsupported: 0
 respelled:                 Java: none   Bedrock: none
 buildable targets:         Java: 1.20.4, 1.21, 1.21.4, 26.3   Bedrock: 1.21.0, 1.21.40, 1.21.60, 1.26.60
 intended targets:          (none declared)
 semantic-sensitive:        Java: (none)   Bedrock: (none)
 recommended test targets:  Java: 1.20.4, 26.3   Bedrock: 1.21.0, 1.26.60
-verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.11.0
+verified target:           bedrock 1.21.60/block version 18168865, source unchanged, written by Cairn 2026.12.0
 ```
 
 ## いま使える機能
@@ -136,7 +136,7 @@ verified target:           bedrock 1.21.60/block version 18168865, source unchan
 ドキュメントは英語版の <https://cairn.kage1020.com/> を基準とします。日本語訳は `/ja/<path>/` の下にあります (<https://cairn.kage1020.com/ja/>)。
 
 - [チュートリアル](https://cairn.kage1020.com/ja/tutorial/): インストールから、ワールドに構造ファイルを置くまでの最短ルート。
-- [サンプル](examples/): `cottage` / `themed-tower` / `village` / `redstone-door` と、メンバーを 1 つずつ扱う小さなファイル。
+- [サンプル](examples/): `farmhouse` / `vault` / `farmstead` などの家具まで置いた建築、チュートリアルで扱う `cottage` / `themed-tower` / `village` / `redstone-door`、メンバーを 1 つずつ扱う小さなファイル。
 - [仕様](https://cairn.kage1020.com/ja/spec/): 規範となるリファレンス。全章に共通の[用語集](https://cairn.kage1020.com/ja/spec/glossary/)もあります。
 - [開発者ガイド](https://cairn.kage1020.com/development/): ワークスペースの構成、依存関係のルール、ビルド・テスト・lint のコマンド (英語のみ)。
 - [ロードマップ](https://cairn.kage1020.com/ja/roadmap/): 各月の目標。

@@ -1,14 +1,14 @@
 //! Painting one member of the paint set with the generator its role names.
 
 use crate::diagnostic::Diagnostic;
-use crate::intent::{BindingKey, Member, MemberRole};
+use crate::intent::{Member, MemberRole};
 
 use crate::block_array::geometry::Declared;
 
 use super::arch::fill_arch;
 use super::beam::fill_beam;
 use super::bed::fill_bed;
-use super::canvas::{LazySlot, MemberCanvas, ScopePalette};
+use super::canvas::{MemberCanvas, ScopePalette};
 use super::cell_box::Shape;
 use super::chest::fill_chest;
 use super::column::fill_column;
@@ -20,7 +20,7 @@ use super::door::{HungDoor, fill_door};
 use super::fill::fill_material;
 use super::frame::Frame;
 use super::hanging::{fill_item_frame, fill_painting};
-use super::members::{StructCtx, bound_block, palette_index_for, resolve_member_state};
+use super::members::{StructCtx, palette_index_for};
 use super::note_block::fill_note_block;
 use super::part::{Part, fill_part};
 use super::place::fill_place;
@@ -28,10 +28,10 @@ use super::plate::fill_pressure_plate;
 use super::raw::fill_raw;
 use super::roof_fill::fill_roof;
 use super::sign::fill_sign;
-use super::sizing::wall_height;
 use super::stair::fill_stair;
 use super::standing::{fill_armor_stand, fill_spawn, fill_trade, fill_villager};
 use super::trapdoor::fill_trapdoor;
+use super::walls::fill_walls;
 use super::window::fill_window;
 
 /// What the openings phase leaves to finish once every opening is cut.
@@ -250,60 +250,6 @@ fn fill_floor(
             let x = ctx.overhang + x_local;
             let z = ctx.overhang + z_local;
             canvas.paint((x, y, z), || idx);
-        }
-    }
-}
-
-fn fill_walls(
-    member: &Member,
-    y_offset: u32,
-    ctx: &StructCtx<'_>,
-    palette: &mut ScopePalette,
-    canvas: &mut MemberCanvas<'_>,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    let trim = bound_block(member, BindingKey::Trim, ctx, diagnostics);
-    let Some(height) = wall_height(member, diagnostics) else {
-        return;
-    };
-    let Some(state) = resolve_member_state(
-        member,
-        ctx.scope,
-        ctx.registry,
-        diagnostics,
-        ctx.theme_missing,
-    )
-    .bound() else {
-        return;
-    };
-    let mut wall = LazySlot::new(state);
-    let mut trim = trim.map(LazySlot::new);
-    // One above the base plane the floor owns; the cap only guards a stray `height=`.
-    let start = 1u32.saturating_add(y_offset);
-    let end = height
-        .saturating_add(y_offset)
-        .min(ctx.dims.y.saturating_sub(1));
-    canvas.declare(Declared::boxed(ctx.footprint_box(start, end), None));
-    for y in start..=end {
-        for z_local in 0..ctx.interior_h {
-            for x_local in 0..ctx.interior_w {
-                let on_edge = x_local == 0
-                    || x_local + 1 == ctx.interior_w
-                    || z_local == 0
-                    || z_local + 1 == ctx.interior_h;
-                if !on_edge {
-                    continue;
-                }
-                let corner = (x_local == 0 || x_local + 1 == ctx.interior_w)
-                    && (z_local == 0 || z_local + 1 == ctx.interior_h);
-                let slot = match &mut trim {
-                    Some(trim) if corner => trim,
-                    _ => &mut wall,
-                };
-                let x = ctx.overhang + x_local;
-                let z = ctx.overhang + z_local;
-                canvas.paint((x, y, z), || slot.intern(palette));
-            }
         }
     }
 }

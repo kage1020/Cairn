@@ -5,17 +5,18 @@
 //! The context is read from the text, not a parse: a document mid-keystroke rarely parses, and
 //! Cairn is line-oriented (`spec/syntax` "Lexical").
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::OnceLock;
 
 use cairn_lang_core::Edition;
 use cairn_lang_core::Span;
-use cairn_lang_core::ast::ItemKind;
+use cairn_lang_core::ast::{BodyLevel, ItemKind, NonMemberKeyword};
+use cairn_lang_core::block_array::BlockState;
 use cairn_lang_core::intent::{BindingKey, BodyKind, MemberRole, role_of};
 use cairn_lang_core::lex::scan_line;
 use cairn_lang_core::parse::{EDIT, SET};
 use cairn_lang_formats::builtin_pack;
-use cairn_lang_formats::registry::MaterialsIndex;
+use cairn_lang_formats::registry::{MaterialsIndex, PackView};
 
 use crate::line_index::LineIndex;
 
@@ -25,12 +26,19 @@ enum Context {
     TopLevelKeyword { replace: Span },
     /// The word after an `edit` line's target: `set`.
     EditSet { replace: Span },
-    /// First word of an indented line in an item body: a member keyword that body reads.
-    MemberKeyword { replace: Span, body: BodyKind },
+    /// The word after `edit`: the member keyword of the line the patch edits.
+    EditTarget { replace: Span },
+    /// First word of an indented line in the body of an item of `kind`, standing at `level`: a
+    /// member keyword that body reads (in a `theme`, `slot` or a selector's), or another keyword
+    /// whose line stands there.
+    MemberKeyword {
+        replace: Span,
+        kind: ItemKind,
+        level: BodyLevel,
+        members: Members,
+    },
     /// First word of an indented line under a header that does not resolve: any member keyword.
     UnscopedMemberKeyword { replace: Span },
-    /// First word of an indented line in a `theme` body: `slot` or a selector's member keyword.
-    ThemeBodyKeyword { replace: Span },
     /// A key position right of a `theme` selector row's arrow: a key that row's keyword binds and
     /// the row does not bind yet.
     BindingKey {
@@ -50,6 +58,28 @@ enum Context {
     GuardedMemberKeyword { replace: Span },
     /// First word of a line indented under a `raw_repeat`: a raw member it writes again.
     RepeatedMemberKeyword { replace: Span },
+}
+
+/// Which of the members its item's body reads a body line may hold (`spec/syntax` "Nesting").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Members {
+    /// All of them, at the body's own level.
+    Every,
+    /// Those a `level` groups, under one of the body's own.
+    Grouped,
+    /// None, under a member that groups nothing.
+    Nothing,
+}
+
+impl Members {
+    /// Whether a line may hold the member `keyword` opens.
+    fn admit(self, keyword: &str) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Grouped => !matches!(role_of(keyword), MemberRole::Level | MemberRole::Circuit),
+            Self::Nothing => false,
+        }
+    }
 }
 
 /// A `slot NAME -> TARGET` declaration found by the document scan.
@@ -92,13 +122,25 @@ pub fn completions(
             &replace,
             std::iter::once((SET, "keys the edit sets")),
         )),
-        Some(Context::MemberKeyword { replace, body }) => whole(keyword_items(
+        Some(Context::EditTarget { replace }) => whole(keyword_items(
             &index,
             source,
             &replace,
-            body.allowed_keywords()
+            member_commands(BodyKind::Geometry),
+        )),
+        Some(Context::MemberKeyword {
+            replace,
+            kind,
+            level,
+            members,
+        }) => whole(keyword_items(
+            &index,
+            source,
+            &replace,
+            body_keywords(kind)
                 .into_iter()
-                .map(|kw| (kw, "member command")),
+                .filter(|(keyword, _)| members.admit(keyword))
+                .chain(non_member_keywords(kind, level)),
         )),
         Some(Context::UnscopedMemberKeyword { replace }) => whole(keyword_items(
             &index,
@@ -107,16 +149,6 @@ pub fn completions(
             cairn_lang_core::intent::known_keywords()
                 .iter()
                 .map(|kw| (*kw, "member command")),
-        )),
-        Some(Context::ThemeBodyKeyword { replace }) => whole(keyword_items(
-            &index,
-            source,
-            &replace,
-            std::iter::once(("slot", "slot binding")).chain(
-                cairn_lang_core::intent::known_keywords()
-                    .iter()
-                    .map(|kw| (*kw, "theme selector")),
-            ),
         )),
         Some(Context::BindingKey { replace, keys }) => {
             whole(binding_key_items(&index, source, &replace, keys))
@@ -152,6 +184,52 @@ pub fn completions(
                 .map(|kw| (*kw, "repeated raw member")),
         )),
     })
+}
+
+/// Each member keyword a `body` reads, with its completion detail.
+fn member_commands(body: BodyKind) -> impl Iterator<Item = (&'static str, &'static str)> {
+    body.allowed_keywords()
+        .into_iter()
+        .map(|kw| (kw, "member command"))
+}
+
+/// Each member keyword the body of an item of `kind` reads, with its completion detail.
+fn body_keywords(kind: ItemKind) -> Vec<(&'static str, &'static str)> {
+    match kind {
+        ItemKind::Theme => std::iter::once(("slot", "slot binding"))
+            .chain(
+                cairn_lang_core::intent::known_keywords()
+                    .iter()
+                    .map(|kw| (*kw, "theme selector")),
+            )
+            .collect(),
+        ItemKind::Site => member_commands(BodyKind::Site).collect(),
+        ItemKind::Struct | ItemKind::Def => member_commands(BodyKind::Geometry).collect(),
+    }
+}
+
+/// Each keyword other than a member's whose line stands in the body of an item of `kind` at
+/// `level`, with its completion detail.
+fn non_member_keywords(
+    kind: ItemKind,
+    level: BodyLevel,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    NonMemberKeyword::ALL
+        .into_iter()
+        .filter(move |keyword| keyword.stands_in(kind, level))
+        // A `site` reads these lines, but has no base plane to lay a circuit under.
+        .filter(move |keyword| {
+            kind != ItemKind::Site
+                || !matches!(keyword, NonMemberKeyword::Logic | NonMemberKeyword::Assert)
+        })
+        .map(|keyword| {
+            let detail = match keyword {
+                NonMemberKeyword::Logic => "logic binding",
+                NonMemberKeyword::Assert => "assertion",
+                NonMemberKeyword::Requires => "version floor",
+            };
+            (keyword.keyword(), detail)
+        })
 }
 
 /// Each keyword whose line an `@edition` guard may hold, with its completion detail.
@@ -254,29 +332,69 @@ fn context_at(source: &str, offset: usize) -> Option<Context> {
     if indent == 0 {
         return Some(Context::TopLevelKeyword { replace });
     }
-    let parent = parent_line(&outside, indent);
-    if parent.is_some_and(|line| line_keyword(line) == "raw_repeat")
-        && matches!(enclosing_item_keyword(&outside), Some("struct" | "def"))
+    body_line_context(&outside, indent, replace)
+}
+
+/// What the first word of a line indented `indent` after `lines` takes: a word of the line it
+/// stands under, or of the item whose body holds it.
+fn body_line_context(lines: &[&str], indent: usize, replace: Span) -> Option<Context> {
+    let parent = parent_line(lines, indent);
+    if parent.is_some_and(|(_, line)| line_keyword(line) == "raw_repeat")
+        && matches!(enclosing_item_keyword(lines), Some("struct" | "def"))
     {
         return Some(Context::RepeatedMemberKeyword { replace });
     }
-    if parent.is_some_and(opens_a_guard) {
+    if parent.is_some_and(|(_, line)| opens_a_guard(line)) {
         // What a guard holds is misplaced in a `site` body, guarded or not.
-        return (enclosing_item_keyword(&outside) != Some("site"))
+        return (enclosing_item_keyword(lines) != Some("site"))
             .then_some(Context::GuardedMemberKeyword { replace });
     }
-    match enclosing_item_keyword(&outside) {
-        Some("theme") => Some(Context::ThemeBodyKeyword { replace }),
-        Some("site") => Some(Context::MemberKeyword {
-            replace,
-            body: BodyKind::Site,
-        }),
-        Some("struct" | "def") => Some(Context::MemberKeyword {
-            replace,
-            body: BodyKind::Geometry,
-        }),
-        _ => Some(Context::UnscopedMemberKeyword { replace }),
+    let Some(kind) = ItemKind::ALL
+        .into_iter()
+        .find(|kind| enclosing_item_keyword(lines) == Some(kind.keyword()))
+    else {
+        return Some(Context::UnscopedMemberKeyword { replace });
+    };
+    let members = match parent.filter(|(own, _)| *own > 0) {
+        None => Members::Every,
+        Some((_, line)) if !holds_lines(line, kind) => return None,
+        Some((own, line))
+            if matches!(role_of(line_keyword(line)), MemberRole::Level)
+                && kind != ItemKind::Site
+                && body_level(lines, own) == BodyLevel::Own =>
+        {
+            Members::Grouped
+        }
+        Some(_) => Members::Nothing,
+    };
+    Some(Context::MemberKeyword {
+        replace,
+        kind,
+        level: body_level(lines, indent),
+        members,
+    })
+}
+
+/// Whether the parser reads a line indented under `line`, one of the body of an item of `kind`.
+fn holds_lines(line: &str, kind: ItemKind) -> bool {
+    kind != ItemKind::Theme
+        && NonMemberKeyword::ALL
+            .iter()
+            .all(|statement| statement.keyword() != line_keyword(line))
+}
+
+/// Where a line indented `indent` after `lines` stands in its item's body.
+fn body_level(lines: &[&str], indent: usize) -> BodyLevel {
+    let mut level = BodyLevel::Own;
+    let mut below = indent;
+    while let Some((own, line)) = parent_line(lines, below).filter(|(own, _)| *own > 0) {
+        if opens_a_guard(line) {
+            return BodyLevel::UnderGuard;
+        }
+        level = BodyLevel::UnderMember;
+        below = own;
     }
+    level
 }
 
 /// The keys a theme selector row's keyword binds that the row does not, when `before` is the row
@@ -326,10 +444,7 @@ fn edit_line_context(rest: &str, replace: Span) -> Option<Context> {
         return None;
     }
     match words_outside_brackets(rest)?.as_slice() {
-        [] => Some(Context::MemberKeyword {
-            replace,
-            body: BodyKind::Geometry,
-        }),
+        [] => Some(Context::EditTarget { replace }),
         [_target] => Some(Context::EditSet { replace }),
         _ => None,
     }
@@ -432,7 +547,7 @@ fn guard_may_open(lines: &[&str], indent: usize) -> bool {
     matches!(
         enclosing_item_keyword(lines),
         Some("struct" | "def" | "site")
-    ) && !parent_line(lines, indent).is_some_and(opens_a_guard)
+    ) && !parent_line(lines, indent).is_some_and(|(_, line)| opens_a_guard(line))
 }
 
 /// Whether `line`, trimmed, is an `@edition` guard's own.
@@ -441,12 +556,14 @@ fn opens_a_guard(line: &str) -> bool {
         .is_some_and(|rest| line_keyword(rest) == "edition")
 }
 
-/// The last non-blank, non-comment line of `lines` indented less than `indent`, trimmed.
-fn parent_line<'a>(lines: &[&'a str], indent: usize) -> Option<&'a str> {
+/// The last non-blank, non-comment line of `lines` indented less than `indent`: its indent, and
+/// the line trimmed.
+fn parent_line<'a>(lines: &[&'a str], indent: usize) -> Option<(usize, &'a str)> {
     lines.iter().rev().find_map(|line| {
         let code = comment_start(line).map_or(*line, |i| &line[..i]);
         let trimmed = code.trim_start();
-        (!trimmed.is_empty() && code.len() - trimmed.len() < indent).then_some(trimmed)
+        let own = code.len() - trimmed.len();
+        (!trimmed.is_empty() && own < indent).then_some((own, trimmed))
     })
 }
 
@@ -628,7 +745,7 @@ struct MaterialCandidate {
 }
 
 /// The built-in catalogs' abstract tokens, Java's first, each with what it resolves to in each
-/// edition: the default id, then any version that spells it otherwise.
+/// edition: the default id, then each `overrides` row's version and block.
 fn abstract_tokens() -> &'static [MaterialCandidate] {
     static TOKENS: OnceLock<Vec<MaterialCandidate>> = OnceLock::new();
     TOKENS.get_or_init(|| {
@@ -651,8 +768,8 @@ fn abstract_tokens() -> &'static [MaterialCandidate] {
     })
 }
 
-/// What `token` resolves to in `edition`'s `catalog`, as `java minecraft:stone_bricks` or
-/// `bedrock minecraft:stone_bricks (1.21.0: minecraft:stonebrick)`, or `None` without the token.
+/// What `token` resolves to in `edition`'s `catalog`, as `java minecraft:stone_bricks`, followed
+/// by `(version: id, ...)` for each `overrides` row, or `None` without the token.
 fn resolution_in(edition: Edition, catalog: &MaterialsIndex, token: &str) -> Option<String> {
     let mut default = None;
     let mut overrides = Vec::new();
@@ -672,37 +789,51 @@ fn resolution_in(edition: Edition, catalog: &MaterialsIndex, token: &str) -> Opt
 }
 
 /// Every canonical id a built-in pack's blocks table declares, Java's and Bedrock's, sorted, each
-/// with the editions and versions that declare it.
+/// with the editions and versions that build it, under its own id or another.
 fn canonical_ids() -> &'static [MaterialCandidate] {
     static IDS: OnceLock<Vec<MaterialCandidate>> = OnceLock::new();
     IDS.get_or_init(|| {
-        let mut declared: BTreeMap<&str, Vec<(Edition, Vec<&str>)>> = BTreeMap::new();
-        for edition in [Edition::Java, Edition::Bedrock] {
-            for (version, ids) in builtin_pack(edition).blocks().ids_by_version() {
-                for id in ids {
-                    let editions = declared.entry(id).or_default();
-                    match editions.last_mut() {
-                        Some((seen, versions)) if *seen == edition => versions.push(version),
-                        _ => editions.push((edition, vec![version])),
-                    }
-                }
-            }
-        }
+        let targets: Vec<(Edition, Vec<(&str, PackView<'_>)>)> = [Edition::Java, Edition::Bedrock]
+            .into_iter()
+            .map(|edition| {
+                let pack = builtin_pack(edition);
+                let views = pack
+                    .blocks()
+                    .versions()
+                    .map(|version| (version, pack.view(Some(version))))
+                    .collect();
+                (edition, views)
+            })
+            .collect();
+        let declared: BTreeSet<&str> = [Edition::Java, Edition::Bedrock]
+            .into_iter()
+            .flat_map(|edition| builtin_pack(edition).blocks().declared_ids())
+            .collect();
         declared
             .into_iter()
-            .map(|(id, editions)| MaterialCandidate {
+            .map(|id| MaterialCandidate {
                 // Built-in canonical tokens are written without `minecraft:`.
                 label: id.strip_prefix("minecraft:").unwrap_or(id).to_owned(),
-                detail: editions
+                detail: targets
                     .iter()
-                    .map(|(edition, versions)| {
-                        format!("{} {}", edition.as_str(), versions.join(", "))
-                    })
+                    .filter_map(|(edition, views)| built_at(id, *edition, views))
                     .collect::<Vec<_>>()
                     .join("; "),
             })
             .collect()
     })
+}
+
+/// The versions of `views` that build the canonical block `id`, as `java 1.21.4, 26.3`, or `None`
+/// when none does.
+fn built_at(id: &str, edition: Edition, views: &[(&str, PackView<'_>)]) -> Option<String> {
+    let token = BlockState::bare(id);
+    let versions: Vec<&str> = views
+        .iter()
+        .filter(|(_, view)| view.written_id(&token).is_some())
+        .map(|(version, _)| *version)
+        .collect();
+    (!versions.is_empty()).then(|| format!("{} {}", edition.as_str(), versions.join(", ")))
 }
 
 /// How `label` matches the token typed so far: `Some(0)` when it starts with it, `Some(1)` when

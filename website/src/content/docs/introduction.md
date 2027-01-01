@@ -54,7 +54,8 @@ English page in one file.
 
 ## Status
 
-Cairn is at the design stage, draft `2026.06`. The language is being designed in the open, and the
-reference compiler already builds Java and Bedrock structure files from one source. The most useful
+Cairn's specification left draft with `2027.1`, and what it marks [Stable](/spec/compatibility/)
+now changes only after a release that warns. The language is designed in the open, and the
+reference compiler builds Java and Bedrock structure files from one source. The most useful
 contributions right now are design critique, concrete proposals, and worked examples. See
 [`CONTRIBUTING.md`](https://github.com/kage1020/Cairn/blob/main/CONTRIBUTING.md).

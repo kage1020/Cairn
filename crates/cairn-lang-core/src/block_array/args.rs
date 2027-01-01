@@ -1,5 +1,7 @@
 //! Readers for a member's `key=` arguments, and the findings a read raises.
 
+use std::borrow::Cow;
+
 use crate::ast::ValueKind;
 use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::error::Span;
@@ -55,12 +57,7 @@ pub(super) fn read_or_ignore<'m, T>(
     };
     match read(&raw.value.kind) {
         Some(v) => Ok(Some(v)),
-        None => Err(UnreadArgument {
-            span: member_or_slot_span(member, raw),
-            key,
-            written: raw.value.describe(),
-            expected,
-        }),
+        None => Err(UnreadArgument::of(member, key, raw, expected)),
     }
 }
 
@@ -110,7 +107,8 @@ pub(super) fn strings_or_ignore(
                 },
                 key,
                 written: item.describe(),
-                expected,
+                expected: expected.into(),
+                notes: Vec::new(),
             }),
         })
         .collect::<Result<_, _>>()
@@ -125,26 +123,49 @@ pub(super) struct UnreadArgument {
     /// The value as [`crate::ast::Value::describe`] renders it.
     written: String,
     /// What the reader accepts, worded to complete "`key=` must be …".
-    expected: &'static str,
+    expected: Cow<'static, str>,
+    /// How to write the value instead.
+    pub(super) notes: Vec<String>,
 }
 
 impl UnreadArgument {
-    /// The `W_IGNORED_ARGUMENT` for this value, with `consequence` as its note.
+    /// The value `raw` of `key=` on `member`, whose reader accepts `expected`.
+    pub(super) fn of(
+        member: &Member,
+        key: &'static str,
+        raw: &ValueWithSpan,
+        expected: impl Into<Cow<'static, str>>,
+    ) -> Self {
+        Self {
+            span: member_or_slot_span(member, raw),
+            key,
+            written: raw.value.describe(),
+            expected: expected.into(),
+            notes: Vec::new(),
+        }
+    }
+
+    /// The `W_IGNORED_ARGUMENT` for this value, with `consequence` as its last note.
     pub(super) fn report(self, consequence: &str) -> Diagnostic {
         let Self {
             span,
             key,
             written,
             expected,
+            mut notes,
         } = self;
+        notes.push(consequence.to_owned());
         Diagnostic {
             code: DiagnosticCode::IgnoredArgument,
             span,
             primary: format!("`{key}=` must be {expected}, not {written}; the value was ignored"),
-            notes: vec![DiagnosticNote {
-                span: None,
-                message: consequence.to_owned(),
-            }],
+            notes: notes
+                .into_iter()
+                .map(|message| DiagnosticNote {
+                    span: None,
+                    message,
+                })
+                .collect(),
             data: None,
         }
     }
@@ -180,26 +201,6 @@ pub(super) fn size_value(member: &Member, key: &str) -> Option<(u32, u32)> {
         ValueKind::Size { w, h } => Some((w.get(), h.get())),
         _ => None,
     }
-}
-
-/// The note [`diag_deferred_member_reason`] gives, listing the roles lowering draws.
-const DRAWN_ROLES: &str = "block-array lowering currently voxelises floor, walls, fill (from=x,y,z \
-     to=x,y,z with mat_slot= or fluid=water), door, window, roof (kind=gable|shed|hip|flat), stair \
-     (kind=stairs), pressure_plate, lever, button, daylight, observer, lamp, piston, dispenser and \
-     chest (at=<side>.outside|inside.<side>), trapdoor, sign, bed, repeater, comparator, \
-     redstone_torch and redstone_dust (at=x,y,z or at=<side>.outside|inside.<side>), note_block \
-     (at=x,y,z), painting, item_frame, armor_stand, villager, text_display, block_display, \
-     item_display, hologram and spawn (at=x,y,z or at=<side>.outside|inside.<side>), trade \
-     (villager=<id>), beam (kind=pillar at=<side>.top|<id>.top), column (at=x,y,z height=N), \
-     arch (from=x,y,z to=x,y,z), raw_block (mat=<namespace:path> at=x,y,z) and raw_fill \
-     (mat=<namespace:path> from=x,y,z to=x,y,z), and level y=N grouping, and recognises circuit \
-     region=<label> void=<N> (u32, N>=1) plus actuator patches such as door[id=<name>] \
-     opened_by=sig.<name>; other roles will be added as their lowering rules are spec'd";
-
-/// The `W_DEFERRED_MEMBER` for a member lowering does not draw, with `reason` as its primary and
-/// the note listing the roles lowering draws.
-pub(super) fn diag_deferred_member_reason(member: &Member, reason: &str) -> Diagnostic {
-    diag_deferred_member_noted(member, reason, DRAWN_ROLES)
 }
 
 /// A `W_DEFERRED_MEMBER` on `member` with `reason` as its primary and `note` as its one note.

@@ -2,8 +2,10 @@
 //! block tables, Bedrock's from the canonical vocabulary its state map reads
 //! (`spec/versioning-editions` "A state is checked against its block's states at the target").
 
+use std::fmt::Write as _;
+
 use cairn_lang_core::block_array::{
-    BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
+    BlockArrayIr, BlockState, DomainFault, OutOfDomain, StateDomain, TargetRegistry,
 };
 use cairn_lang_core::{DiagnosticCode, Edition};
 use cairn_lang_formats::registry::builtin_pack;
@@ -167,6 +169,30 @@ fn a_bedrock_state_is_checked_against_the_canonical_states_its_map_reads() {
 }
 
 #[test]
+fn a_property_split_over_several_bedrock_blocks_lists_its_values_as_java_does() {
+    let levels: Vec<String> = (0..16).map(|level| level.to_string()).collect();
+    let pack = builtin_pack(Edition::Bedrock);
+    for version in supported_versions(pack) {
+        let view = pack.view(Some(version));
+        for (id, key, values) in [
+            ("light", "level", levels.clone()),
+            ("water", "level", levels.clone()),
+            ("oak_slab", "type", owned(&["top", "bottom", "double"])),
+            ("furnace", "lit", owned(&["true", "false"])),
+        ] {
+            let written = state(id, &[(key, "none")]);
+            let refused = outside(key, "none", DomainFault::ValueOutside { values }, &[]);
+            assert_eq!(view.state_domain(&written), refused, "{id} at {version}");
+            assert_eq!(
+                view.token_state_domain(&written),
+                refused,
+                "the token {id} at {version}",
+            );
+        }
+    }
+}
+
+#[test]
 fn a_bedrock_id_that_is_its_own_java_block_takes_the_states_of_every_block_it_reads_as() {
     assert_eq!(
         domain(
@@ -306,4 +332,422 @@ fn an_unpinned_view_leaves_every_state_to_a_pinned_one() {
             "{edition:?}",
         );
     }
+}
+
+/// Each finding of `out` as its code, the text of `source` it points at, its message and notes.
+fn findings<'a>(
+    source: &'a str,
+    out: &'a BlockArrayIr,
+) -> Vec<(DiagnosticCode, &'a str, &'a str, Vec<&'a str>)> {
+    out.diagnostics
+        .iter()
+        .map(|d| {
+            let notes = d.notes.iter().map(|n| n.message.as_str()).collect();
+            (d.code, &source[d.span.clone()], d.primary.as_str(), notes)
+        })
+        .collect()
+}
+
+/// Each state the palette of `out`'s one structure holds, as the palette prints it.
+fn palette(out: &BlockArrayIr) -> Vec<String> {
+    let [array] = out.structures.values().collect::<Vec<_>>()[..] else {
+        panic!("one structure, got {}", out.structures.len());
+    };
+    array
+        .palette
+        .entries
+        .iter()
+        .map(|entry| {
+            if entry.properties.is_empty() {
+                entry.id.clone()
+            } else {
+                format!("{}[{}]", entry.id, entry.properties_text())
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_beam_on_a_block_bedrock_writes_beside_its_pillar_is_built_from_the_default_beam() {
+    for token in ["quartz_block", "purpur_block"] {
+        let source = format!(
+            "theme t:\n  slot w -> @stone\n  slot frame -> @{token}\n\nstruct hut size=5x5\n  \
+             walls mat_slot=w height=3\n  beam kind=pillar mat_slot=frame at=front.top\n"
+        );
+        let binding = format!("@{token}");
+        let refusal = format!(
+            "beam derives `axis` from the wall it lies along and `minecraft:{token}` is not a \
+             pillar, so those states have nowhere to go"
+        );
+        for edition in [Edition::Java, Edition::Bedrock] {
+            for version in supported_versions(builtin_pack(edition)) {
+                let out = lower_source(&source, edition, Some(version));
+                assert_eq!(
+                    findings(&source, &out),
+                    [(
+                        DiagnosticCode::IncompatibleMaterial,
+                        binding.as_str(),
+                        refusal.as_str(),
+                        vec![
+                            "bind the slot to a block whose `axis` takes `x`, `y` and `z`, such \
+                             as a log — the registry pack's `beam.default` resolves to one",
+                            "reached through `mat_slot=frame`, so every member reading that slot \
+                             has it too",
+                        ],
+                    )],
+                    "{token} at {edition} {version}",
+                );
+                assert_eq!(
+                    palette(&out),
+                    [
+                        "minecraft:air",
+                        "minecraft:oak_log[axis=x]",
+                        "minecraft:stone",
+                    ],
+                    "{token} at {edition} {version}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_raw_block_bedrock_writes_beside_its_pillar_takes_the_pillars_axis() {
+    let source = "struct s size=2x1\n  raw_block mat=minecraft:quartz_block[axis=x] at=0,0,0\n  \
+                  raw_block mat=minecraft:purpur_block[axis=z] at=1,0,0\n";
+    let out = lower_source(source, Edition::Bedrock, Some("1.21.0"));
+    assert_eq!(out.diagnostics, []);
+    assert_eq!(
+        palette(&out),
+        [
+            "minecraft:air",
+            "minecraft:purpur_block[axis=z]",
+            "minecraft:quartz_block[axis=x]",
+        ],
+    );
+}
+
+#[test]
+fn a_wall_torch_takes_the_facing_its_palette_entry_holds_on_every_target() {
+    let source = "theme t:\n  slot wall -> @cobblestone\n\nstruct s size=5x5\n  \
+                  walls mat_slot=wall height=3\n  redstone_torch at=inside.back offset=1 y=2\n";
+    for (edition, torch) in [
+        (Edition::Java, "minecraft:redstone_wall_torch[facing=south]"),
+        (Edition::Bedrock, "minecraft:redstone_torch[facing=south]"),
+    ] {
+        for version in supported_versions(builtin_pack(edition)) {
+            let out = lower_source(source, edition, Some(version));
+            assert_eq!(out.diagnostics, [], "{edition} {version}");
+            assert_eq!(
+                palette(&out),
+                ["minecraft:air", "minecraft:cobblestone", torch],
+                "{edition} {version}",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bedrock_variant_state_on_a_raw_block_is_answered_with_the_token_that_writes_it() {
+    let source = "struct s size=4x1\n  \
+                  raw_block mat=minecraft:stonebrick[stone_brick_type=mossy] at=0,0,0\n  \
+                  raw_block mat=minecraft:sand[sand_type=red] at=1,0,0\n  \
+                  raw_block mat=minecraft:stonebrick[stone_brick_type=smooth] at=2,0,0\n  \
+                  raw_block mat=minecraft:mossy_stone_bricks at=3,0,0\n";
+    let out = lower_source(source, Edition::Bedrock, Some("1.21.0"));
+    let why = |key: &str, id: &str| {
+        format!(
+            "`{key}` is bedrock 1.21.0's own name for a state of `minecraft:{id}`, but a state \
+             literal names the block's canonical states, which the state map writes as bedrock \
+             1.21.0's"
+        )
+    };
+    let (stonebrick, sand) = (
+        why("stone_brick_type", "stonebrick"),
+        why("sand_type", "sand"),
+    );
+    assert_eq!(
+        findings(source, &out),
+        [
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:stonebrick[stone_brick_type=mossy]",
+                "`minecraft:stonebrick` has no state `stone_brick_type` at bedrock 1.21.0; it \
+                 takes no state",
+                vec![
+                    stonebrick.as_str(),
+                    "bedrock 1.21.0 writes `minecraft:mossy_stone_bricks` as \
+                     `minecraft:stonebrick[stone_brick_type=mossy]`: bind the canonical token \
+                     `@mossy_stone_bricks` to a theme slot instead",
+                ],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:sand[sand_type=red]",
+                "`minecraft:sand` has no state `sand_type` at bedrock 1.21.0; it takes no state",
+                vec![
+                    sand.as_str(),
+                    "bedrock 1.21.0 writes `minecraft:red_sand` as `minecraft:sand[sand_type=red]`: \
+                     bind the canonical token `@red_sand` to a theme slot instead",
+                ],
+            ),
+            // No Java block is Bedrock's smooth stone bricks, so only the state can go.
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:stonebrick[stone_brick_type=smooth]",
+                "`minecraft:stonebrick` has no state `stone_brick_type` at bedrock 1.21.0; it \
+                 takes no state",
+                vec![
+                    stonebrick.as_str(),
+                    "remove `stone_brick_type` from the state literal",
+                ],
+            ),
+            (
+                DiagnosticCode::UnknownId,
+                "minecraft:mossy_stone_bricks",
+                "`minecraft:mossy_stone_bricks` is not a block in `bedrock 1.21.0`",
+                // The alias, `stonebrick`, builds plain stone bricks without the state.
+                vec![
+                    "the canonical token `@mossy_stone_bricks` writes this block at `bedrock \
+                     1.21.0`, where a raw block cannot: bind it to a theme slot instead",
+                    "the first target that writes `minecraft:mossy_stone_bricks` is bedrock \
+                     1.21.40: build with `--target 1.21.40` or another target that writes it, or \
+                     declare `@requires bedrock version>=V`, with V the first release that writes \
+                     it (1.21.40 at the latest), so a target that does not write it is refused at \
+                     the floor",
+                ],
+            ),
+        ],
+    );
+}
+
+/// A source raising one `raw_block` of each of `mats` along `x`.
+fn raw_blocks(mats: &[&str]) -> String {
+    let mut source = format!("struct s size={}x1\n", mats.len());
+    for (x, mat) in mats.iter().enumerate() {
+        writeln!(source, "  raw_block mat={mat} at={x},0,0").expect("a String takes every write");
+    }
+    source
+}
+
+/// Each finding of `out` as its code, the text of `source` it points at and its notes.
+fn noted<'a>(
+    source: &'a str,
+    out: &'a BlockArrayIr,
+) -> Vec<(DiagnosticCode, &'a str, Vec<&'a str>)> {
+    findings(source, out)
+        .into_iter()
+        .map(|(code, at, _, notes)| (code, at, notes))
+        .collect()
+}
+
+/// The note saying `key` is bedrock 1.21.0's own name for a state of `id`.
+fn own_name(key: &str, id: &str) -> String {
+    format!(
+        "`{key}` is bedrock 1.21.0's own name for a state of `minecraft:{id}`, but a state literal \
+         names the block's canonical states, which the state map writes as bedrock 1.21.0's"
+    )
+}
+
+#[test]
+fn a_bedrock_state_a_block_is_written_with_or_that_says_how_it_stands_is_removed() {
+    let rows = [
+        ("sand", "sand_type", "normal"),
+        ("anvil", "damage", "undamaged"),
+        ("kelp", "kelp_age", "0"),
+        ("stone_button", "facing_direction", "2"),
+        ("stone_button", "facing_direction", "3"),
+        ("quartz_block", "pillar_axis", "x"),
+        ("melon_stem", "growth", "7"),
+        ("cauldron", "fill_level", "6"),
+        (
+            "double_stone_block_slab2",
+            "stone_slab_type_2",
+            "red_sandstone",
+        ),
+    ];
+    let mats: Vec<String> = rows
+        .iter()
+        .map(|(id, key, value)| format!("minecraft:{id}[{key}={value}]"))
+        .collect();
+    let source = raw_blocks(&mats.iter().map(String::as_str).collect::<Vec<_>>());
+    let out = lower_source(&source, Edition::Bedrock, Some("1.21.0"));
+    let why: Vec<String> = rows.iter().map(|(id, key, _)| own_name(key, id)).collect();
+    let removed: Vec<String> = rows
+        .iter()
+        .map(|(id, key, _)| match *id {
+            "sand" => format!("remove `{key}` from the state literal"),
+            _ => format!(
+                "remove `{key}` from the state literal, or correct it to a state bedrock 1.21.0 \
+                 takes"
+            ),
+        })
+        .collect();
+    assert_eq!(
+        noted(&source, &out),
+        mats.iter()
+            .zip(why.iter().zip(&removed))
+            .map(|(mat, (why, removed))| {
+                (
+                    DiagnosticCode::StateDomain,
+                    mat.as_str(),
+                    vec![why.as_str(), removed.as_str()],
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+}
+
+#[test]
+fn bedrock_variant_states_in_one_literal_name_only_the_blocks_that_carry_them_all() {
+    let source = raw_blocks(&[
+        "minecraft:coral_fan_hang[coral_hang_type_bit=true]",
+        "minecraft:coral_fan_hang[dead_bit=1]",
+        "minecraft:coral_fan_hang[coral_hang_type_bit=true,dead_bit=true]",
+    ]);
+    let out = lower_source(&source, Edition::Bedrock, Some("1.21.0"));
+    let (hang, dead) = (
+        own_name("coral_hang_type_bit", "coral_fan_hang"),
+        own_name("dead_bit", "coral_fan_hang"),
+    );
+    let both = "bedrock 1.21.0 writes `minecraft:dead_brain_coral_wall_fan` as \
+                `minecraft:coral_fan_hang[coral_hang_type_bit=true,dead_bit=true]`: bind the \
+                canonical token `@dead_brain_coral_wall_fan` to a theme slot instead";
+    assert_eq!(
+        noted(&source, &out),
+        [
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:coral_fan_hang[coral_hang_type_bit=true]",
+                vec![
+                    hang.as_str(),
+                    "bedrock 1.21.0 writes `minecraft:dead_brain_coral_wall_fan`, \
+                     `minecraft:brain_coral_wall_fan` as \
+                     `minecraft:coral_fan_hang[coral_hang_type_bit=true]`: bind one of the \
+                     canonical tokens `@dead_brain_coral_wall_fan`, `@brain_coral_wall_fan` to a \
+                     theme slot instead",
+                ],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:coral_fan_hang[dead_bit=1]",
+                vec![
+                    dead.as_str(),
+                    "bedrock 1.21.0 writes `minecraft:dead_tube_coral_wall_fan`, \
+                     `minecraft:dead_brain_coral_wall_fan` as \
+                     `minecraft:coral_fan_hang[dead_bit=1]`: bind one of the canonical tokens \
+                     `@dead_tube_coral_wall_fan`, `@dead_brain_coral_wall_fan` to a theme slot \
+                     instead",
+                ],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:coral_fan_hang[coral_hang_type_bit=true,dead_bit=true]",
+                vec![hang.as_str(), both],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:coral_fan_hang[coral_hang_type_bit=true,dead_bit=true]",
+                vec![dead.as_str(), both],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_bedrock_state_named_off_the_block_table_is_not_answered_as_the_targets_own() {
+    let source = raw_blocks(&[
+        "minecraft:stonebrick[stone_brick_type=mosy]",
+        "minecraft:stonebrick[stone_brick_typ=mossy]",
+        "minecraft:bell[attachment=hanging]",
+    ]);
+    let out = lower_source(&source, Edition::Bedrock, Some("1.21.0"));
+    let why = own_name("stone_brick_type", "stonebrick");
+    assert_eq!(
+        noted(&source, &out),
+        [
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:stonebrick[stone_brick_type=mosy]",
+                vec![
+                    why.as_str(),
+                    "`mosy` is none of the values bedrock 1.21.0 gives `stone_brick_type`, which \
+                     are default, mossy, cracked, chiseled, smooth",
+                    "did you mean `stone_brick_type=mossy`?",
+                    "correct `stone_brick_type` to one of its values",
+                ],
+            ),
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:stonebrick[stone_brick_typ=mossy]",
+                vec!["remove `stone_brick_typ` from the state literal"],
+            ),
+            // A canonical state's value, not a state the canonical vocabulary lacks.
+            (
+                DiagnosticCode::StateDomain,
+                "minecraft:bell[attachment=hanging]",
+                vec![
+                    "correct the state literal to a value bedrock 1.21.0 takes, or leave \
+                     `attachment` out for the block's default",
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_bedrock_variant_state_on_a_token_names_the_token_to_write_in_its_place() {
+    let source = "theme t:\n  slot f -> @sand[sand_type=red]\n\n\
+                  struct s size=3x3\n  floor mat_slot=f\n";
+    let out = lower_source(source, Edition::Bedrock, Some("1.21.0"));
+    let why = own_name("sand_type", "sand");
+    assert_eq!(
+        noted(source, &out),
+        [(
+            DiagnosticCode::StateDomain,
+            "@sand[sand_type=red]",
+            vec![
+                why.as_str(),
+                "bedrock 1.21.0 writes `minecraft:red_sand` as `minecraft:sand[sand_type=red]`: \
+                 write the canonical token `@red_sand` in its place",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn a_raw_block_whose_token_the_target_spells_otherwise_keeps_the_alias_and_no_token_note() {
+    let source = raw_blocks(&["minecraft:chain"]);
+    let out = lower_source(&source, Edition::Bedrock, Some("1.26.60"));
+    assert_eq!(
+        noted(&source, &out),
+        [(
+            DiagnosticCode::UnknownId,
+            "minecraft:chain",
+            vec![
+                "`bedrock 1.26.60` spells this block `minecraft:iron_chain`, per the registry \
+                 pack's alias table",
+                "the last target that writes `minecraft:chain` is bedrock 1.21.60: build with \
+                 `--target 1.21.60` or another target that writes it, or pick a block `bedrock \
+                 1.26.60` has",
+            ],
+        )],
+    );
+}
+
+#[test]
+fn the_token_a_bedrock_variant_state_names_builds_that_block() {
+    let source = "theme t:\n  slot a -> @mossy_stone_bricks\n  slot b -> @red_sand\n\
+                  struct s size=2x1\n  fill mat_slot=a from=0,0,0 to=0,0,0\n  \
+                  fill mat_slot=b from=1,0,0 to=1,0,0\n";
+    let out = lower_source(source, Edition::Bedrock, Some("1.21.0"));
+    assert_eq!(findings(source, &out), []);
+    assert_eq!(
+        palette(&out),
+        [
+            "minecraft:air",
+            "minecraft:mossy_stone_bricks",
+            "minecraft:red_sand"
+        ],
+    );
 }

@@ -31,6 +31,8 @@ Language support for [Cairn](https://github.com/kage1020/Cairn) (`.crn`) inside 
 
 A change to `cairn.edition` or `cairn.target` re-checks every open document, with no reload. A setting the server refuses, such as a target the edition does not ship, is shown as an error message. The quick-fix for a target below a floor the file declares, in an `@requires` header or a part's `requires` line (`E_VERSION_CAP`), can set `cairn.target` to the lowest target the floors admit. It writes the setting where `cairn.target` is already set, or else where `cairn.edition` is, and refuses with an error message when `cairn.edition` has changed since the fix was offered.
 
+`.crn` files indent with two spaces, the one width Cairn reads as a level ([Syntax](https://cairn.kage1020.com/spec/syntax/#511-literals-and-separators)): the extension sets `editor.tabSize` to 2, `editor.insertSpaces` on and `editor.detectIndentation` off for them, and a `[cairn]` block in your own settings overrides that. Enter indents the line after one that opens a body, and a truth table's `}` outdents.
+
 ## Development
 
 Requires Node.js ≥ 22 and `pnpm`.

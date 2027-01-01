@@ -4,8 +4,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use cairn_lang_core::Edition;
+use cairn_lang_core::ast::Item;
 use cairn_lang_core::lock::{HashHex, Lockfile};
+use cairn_lang_core::{Edition, parse};
 use tempfile::TempDir;
 
 use crate::common::{
@@ -630,20 +631,36 @@ fn compile_all_examples_exit_zero() {
     }
 }
 
-/// `(example, the artifact its one struct writes)` for every example with no `W_DEFERRED_MEMBER`.
-const DEFER_FREE_EXAMPLES: &[(&str, &str)] = &[
-    ("cottage.crn", "cottage.nbt"),
-    ("themed-tower.crn", "keep.nbt"),
-    ("redstone-door.crn", "gatehouse.nbt"),
-    ("control-room.crn", "control_room.nbt"),
-    ("roof-shed.crn", "roof_shed.nbt"),
-    ("roof-hip.crn", "roof_hip.nbt"),
-    ("roof-flat.crn", "roof_flat.nbt"),
-];
+/// `(example, the artifact its one struct writes)` for every example that builds one `struct` and
+/// no `site`.
+fn one_struct_examples() -> Vec<(PathBuf, String)> {
+    crn_examples()
+        .into_iter()
+        .filter_map(|path| {
+            let source = fs::read_to_string(&path).expect("read example");
+            let module = parse(&source).expect("an example parses");
+            let mut structs = module.items.iter().filter_map(|item| match item {
+                Item::Struct { name, .. } => Some(name),
+                _ => None,
+            });
+            let has_site = module
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Site { .. }));
+            match (structs.next(), structs.next(), has_site) {
+                (Some(name), None, false) => Some((path, format!("{name}.nbt"))),
+                _ => None,
+            }
+        })
+        .collect()
+}
 
 #[test]
-fn covered_examples_compile_without_deferred_warnings() {
-    for (name, artifact) in DEFER_FREE_EXAMPLES {
+fn every_one_struct_example_compiles_without_deferred_warnings() {
+    let examples = one_struct_examples();
+    assert!(!examples.is_empty(), "the examples hold one-struct sources");
+    for (path, artifact) in &examples {
+        let name = path.file_name().unwrap().to_str().unwrap();
         let (_tmp_src, src) = example_in_tempdir(name);
         let out_dir = TempDir::new().expect("out tempdir");
         let result = cairn(
@@ -962,7 +979,7 @@ fn unknown_def_in_place_errors_with_suggestion() {
         &reported,
         &[
             (3, 1, "warning", "W_UNUSED_DEF"),
-            (10, 3, "error", "E_UNRESOLVED_PLACE_REF"),
+            (10, 22, "error", "E_UNRESOLVED_PLACE_REF"),
         ],
     );
     assert!(
@@ -994,7 +1011,7 @@ fn unknown_theme_in_place_errors_with_suggestion() {
     let result = cairn("check", &[src.to_str().unwrap()]);
     let reported = String::from_utf8(result.stderr).expect("utf-8");
     assert!(!result.status.success(), "reported={reported}");
-    assert_stream(&reported, &[(10, 3, "error", "E_UNRESOLVED_THEME_REF")]);
+    assert_stream(&reported, &[(10, 36, "error", "E_UNRESOLVED_THEME_REF")]);
     assert!(
         reported.contains("did you mean `medieval`?"),
         "reported should suggest the closest theme name; got: {reported}",
@@ -1137,9 +1154,10 @@ fn a_reference_above_the_row_refused_for_its_id_names_no_prior_place() {
         owned(&[(11, "E_UNRESOLVED_PLACE_REF"), (12, "E_INVALID_PLACE_ID")]),
         "reported={reported}",
     );
-    assert!(
-        reported.contains("declare the target above this line"),
-        "the forward reference keeps its ordering note; got: {reported}",
+    assert_eq!(
+        note_rows(&reported),
+        [12],
+        "the forward reference is noted at the row further down; reported={reported}",
     );
 }
 
@@ -1185,13 +1203,19 @@ fn a_reference_to_a_refused_id_declared_twice_points_at_the_first_row() {
     );
 }
 
-/// `place id=ID` refused on `shown` by `check`, and by `compile`, which writes nothing.
-fn assert_place_id_refused(id: &str, shown: &str) {
-    assert_place_id_refused_because(id, &format!("it contains `{shown}`"));
+/// `place id=a{ch}b` refused by `check` for `ch`, which a message writes as `shown`, and by
+/// `compile`, which writes nothing.
+fn assert_place_id_refused(ch: char, shown: &str) {
+    assert_place_id_refused_because(
+        &format!("a{ch}b"),
+        &format!("a{shown}b"),
+        &format!("it contains `{shown}`"),
+    );
 }
 
-/// `place id=ID` refused by `check` for `reason`, and by `compile`, which writes nothing.
-fn assert_place_id_refused_because(id: &str, reason: &str) {
+/// `place id=ID`, which a message writes as `quoted`, refused by `check` for `reason`, and by
+/// `compile`, which writes nothing.
+fn assert_place_id_refused_because(id: &str, quoted: &str, reason: &str) {
     let tmp = TempDir::new().expect("tempdir");
     let out = tmp.path().join("out");
     let src = write_source(
@@ -1200,7 +1224,7 @@ fn assert_place_id_refused_because(id: &str, reason: &str) {
         &site_with_rows(&[&format!("place id=\"{id}\" use=hut theme=t at=origin")]),
     );
     let refusal = format!(
-        "error[E_INVALID_PLACE_ID]: `place id={id}` in site `s` is not a usable id: {reason}\n"
+        "error[E_INVALID_PLACE_ID]: `place id={quoted}` in site `s` is not a usable id: {reason}\n"
     );
 
     let checked = cairn("check", &[src.to_str().unwrap()]);
@@ -1235,54 +1259,60 @@ fn assert_place_id_refused_because(id: &str, reason: &str) {
 
 #[test]
 fn a_place_id_carrying_a_star_is_refused_on_every_host() {
-    assert_place_id_refused("a*b", "*");
+    assert_place_id_refused('*', "*");
 }
 
 #[test]
 fn a_place_id_carrying_a_pipe_is_refused_on_every_host() {
-    assert_place_id_refused("a|b", "|");
+    assert_place_id_refused('|', "|");
 }
 
 #[test]
 fn a_place_id_carrying_a_question_mark_is_refused_on_every_host() {
-    assert_place_id_refused("a?b", "?");
+    assert_place_id_refused('?', "?");
 }
 
 #[test]
 fn a_place_id_carrying_a_less_than_sign_is_refused_on_every_host() {
-    assert_place_id_refused("a<b", "<");
+    assert_place_id_refused('<', "<");
 }
 
 #[test]
 fn a_place_id_carrying_a_greater_than_sign_is_refused_on_every_host() {
-    assert_place_id_refused("a>b", ">");
+    assert_place_id_refused('>', ">");
 }
 
 #[test]
 fn a_place_id_carrying_a_control_windows_reserves_is_refused_and_escaped() {
-    assert_place_id_refused("a\u{1}b", "\\u{1}");
+    assert_place_id_refused('\u{1}', "\\u{1}");
 }
 
-// Controls past U+001F and whitespace other than a space print wrongly, so they are refused too.
+// Controls past U+001F, format characters and whitespace other than a space print wrongly, so they
+// are refused too.
 
 #[test]
 fn a_place_id_carrying_a_control_windows_allows_is_refused_as_illegible() {
-    assert_place_id_refused("a\u{85}b", "\\u{85}");
+    assert_place_id_refused('\u{85}', "\\u{85}");
 }
 
 #[test]
 fn a_place_id_carrying_a_no_break_space_is_refused_and_escaped() {
-    assert_place_id_refused("a\u{a0}b", "\\u{a0}");
+    assert_place_id_refused('\u{a0}', "\\u{a0}");
 }
 
 #[test]
 fn a_place_id_carrying_an_ideographic_space_is_refused_and_escaped() {
-    assert_place_id_refused("a\u{3000}b", "\\u{3000}");
+    assert_place_id_refused('\u{3000}', "\\u{3000}");
+}
+
+#[test]
+fn a_place_id_carrying_a_right_to_left_override_is_refused_and_escaped() {
+    assert_place_id_refused('\u{202e}', "\\u{202e}");
 }
 
 #[test]
 fn a_place_id_named_after_a_windows_device_is_refused_on_every_host() {
-    assert_place_id_refused_because("COM²", "it is a device name Windows reserves");
+    assert_place_id_refused_because("COM²", "COM²", "it is a device name Windows reserves");
 }
 
 #[test]
@@ -1374,7 +1404,7 @@ fn unknown_def_in_place_compile_exits_nonzero() {
         &stderr,
         &[
             (3, 1, "warning", "W_UNUSED_DEF"),
-            (10, 3, "error", "E_UNRESOLVED_PLACE_REF"),
+            (10, 22, "error", "E_UNRESOLVED_PLACE_REF"),
         ],
     );
     assert!(
@@ -1649,8 +1679,8 @@ fn a_connect_pair_is_lost_once_and_only_when_no_row_laid_it() {
 }
 
 #[test]
-fn a_walkway_whose_every_cell_is_blocked_is_lost_rather_than_written_as_air() {
-    // Two huts touching, each door port buried under the other's floor: the walkway is all air.
+fn a_walkway_whose_every_cell_is_blocked_is_lost_rather_than_written_empty() {
+    // Two huts touching, each door port buried under the other's floor: the walkway lays no cell.
     let fixture = Fixture::new(concat!(
         "theme t:\n",
         "  slot wall -> @cobblestone\n",

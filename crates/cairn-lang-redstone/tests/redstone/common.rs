@@ -26,10 +26,13 @@ pub fn load_example(name: &str) -> String {
 }
 
 /// The examples whose circuits build, each with its struct.
-pub const EXAMPLES: [(&str, &str); 3] = [
+pub const EXAMPLES: [(&str, &str); 6] = [
     ("redstone-door.crn", "gatehouse"),
     ("control-room.crn", "control_room"),
     ("crossbar.crn", "crossbar"),
+    ("longhouse.crn", "longhouse"),
+    ("garden.crn", "garden"),
+    ("vault.crn", "vault"),
 ];
 
 pub fn synth_source(source: &str) -> SynthOutput {
@@ -98,6 +101,22 @@ struct reach size=40x6
   circuit region=floor void=4
 ";
 
+/// A lamp at the back of a `size` floor lit through `logic` from levers `sig.a` and `sig.b` at
+/// the front and `sig.s` at the left, `asserts` after the region.
+pub fn lit_lamp(size: &str, logic: &str, asserts: &str) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n\n\
+         struct s size={size}\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  \
+         lever id=in0 at=inside.front offset=1 y=0 -> sig.a\n  \
+         lever id=in1 at=inside.front offset=3 y=0 -> sig.b\n  \
+         lever id=in2 at=inside.left offset=1 y=0 -> sig.s\n  \
+         lamp id=out0 at=inside.back offset=1 y=1 lit_by=sig.o\n  \
+         logic sig.o = {logic}\n  \
+         circuit region=floor void=4\n{asserts}"
+    )
+}
+
 /// A door opened straight off a plate at the far end of a 40-wide floor: a wire and no cell.
 pub const IDENTITY_WIRE_SOURCE: &str = "\
 theme t:
@@ -111,6 +130,52 @@ struct pass size=40x6
   door[id=d] opened_by=sig.a
   circuit region=floor void=3
 ";
+
+/// A floor-row cell of the theme's `chest` slot over the wire [`unread_over_a_circuit`] lays, with
+/// its logic and `void=`.
+pub const UNREAD_FILL: (&str, &str, u32) = ("fill mat_slot=chest from=4,0,1 to=4,0,1", "sig.b", 4);
+
+/// Floor-row blocks that power the block under them whole and that nothing reads, each with the
+/// logic and the `void=` of the circuit [`unread_over_a_circuit`] would lay under it: a wire, a
+/// riser's dust or a cell's.
+pub const UNREAD_POWERING: [(&str, &str, u32); 5] = [
+    (
+        "pressure_plate id=sa at=inside.back offset=11 y=0",
+        "sig.b",
+        4,
+    ),
+    (
+        "observer id=sa at=inside.back offset=11 y=0 facing=up",
+        "sig.b",
+        4,
+    ),
+    UNREAD_FILL,
+    (
+        "pressure_plate id=sa at=inside.back offset=5 y=0",
+        "sig.b",
+        4,
+    ),
+    (
+        "pressure_plate id=sa at=inside.back offset=13 y=0",
+        "not sig.b",
+        3,
+    ),
+];
+
+/// The plate `sb`'s signal run through `logic` to a lamp, with `unread`'s floor-row cell over the
+/// circuit and the theme's `chest` slot laying `@{chest}`.
+pub fn unread_over_a_circuit(chest: &str, (unread, logic, void): (&str, &str, u32)) -> String {
+    format!(
+        "theme t:\n  slot wall -> @cobblestone\n  slot chest -> @{chest}\n\
+         struct s size=16x14\n  floor mat_slot=wall\n  walls mat_slot=wall height=4\n  \
+         roof kind=flat mat_slot=wall overhang=1\n  \
+         {unread}\n  \
+         pressure_plate id=sb at=inside.left offset=11 y=0 -> sig.b\n  \
+         lamp id=o at=inside.back offset=2 y=0 lit_by=sig.o\n  \
+         logic sig.o = {logic}\n  \
+         circuit region=floor void={void}\n"
+    )
+}
 
 /// The fix of a refusal no layout the stages before accept should reach.
 pub const COMPILER_BUG_FIX: &str = "Fix: report this as a compiler bug, with the struct; meanwhile \
@@ -188,13 +253,37 @@ impl TargetRegistry for Named {
 
 /// `intent` built for `edition` against [`Named`].
 pub fn built(intent: &IntentModule, edition: Edition) -> BlockArrayIr {
-    lower_to_block_array(intent, &resolve(intent, Some(edition)), Some(&Named))
+    built_against(intent, edition, &Named)
+}
+
+/// `intent` built for `edition` against `target`.
+pub fn built_against(
+    intent: &IntentModule,
+    edition: Edition,
+    target: &dyn TargetRegistry,
+) -> BlockArrayIr {
+    lower_to_block_array(intent, &resolve(intent, Some(edition)), Some(target))
+}
+
+/// A coordinate of a fixture's small array, as a layout's voxels hold it.
+pub fn coord(value: u32) -> i32 {
+    i32::try_from(value).expect("small")
 }
 
 /// The placement pass over `source`, its findings kept.
 pub fn placement_of(source: &str, edition: Edition) -> PlacementOutput {
+    placement_against(source, edition, &Named)
+}
+
+/// The placement pass over `source`, built and placed against `target`.
+pub fn placement_against(
+    source: &str,
+    edition: Edition,
+    target: &dyn TargetRegistry,
+) -> PlacementOutput {
     let (netlist, intent) = edition_netlist_from_source(source, edition);
-    compile_placement(&netlist, &intent, &built(&intent, edition), Some(&Named))
+    let built = built_against(&intent, edition, target);
+    compile_placement(&netlist, &intent, &built, Some(target))
 }
 
 /// The placement pass over `source`, its findings kept, failing on any error lowering reports.
@@ -264,7 +353,7 @@ pub fn cells(layout: &CircuitLayout) -> Vec<(EditionCell, Vec<CellPortDriver>)> 
                         port,
                         net: layout.nets[input.net].source,
                     }),
-                    _ => None,
+                    TilePort::Actuator => None,
                 })
                 .collect();
             Some((cell, drivers))

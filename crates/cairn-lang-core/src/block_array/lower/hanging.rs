@@ -9,17 +9,22 @@ use crate::diagnostic::{Diagnostic, DiagnosticCode, DiagnosticNote};
 use crate::intent::Member;
 use crate::suggest::{did_you_mean, nearest_match};
 
-use crate::block_array::args::{UnreadArgument, diag_invalid_member, read_or_ignore};
+use crate::block_array::args::{
+    UnreadArgument, diag_deferred_member_noted, diag_invalid_member, read_or_ignore,
+};
+use crate::block_array::geometry::Declared;
 use crate::block_array::material::{PaintingLookup, is_stand_in};
-use crate::block_array::{BlockState, Compass, Entity, EntityData, PaletteIndex};
+use crate::block_array::{
+    Bbox, BlockArray, BlockState, Compass, Entity, EntityData, PaletteIndex, StampedFile,
+};
 
 use super::canvas::{Canvas, MemberCanvas};
-use super::constraints::{Grid, note, written};
+use super::constraints::{Surroundings, note};
 use super::entity::{
-    EVERY_FACE, Hold, declare_box, hanging_point, item_of, nbt_of, place, place_one, report_unread,
+    EVERY_FACE, Hold, Spot, hanging_point, item_of, nbt_of, place, place_one, report_unread, spot,
 };
 use super::fixture::{Fixture, Refusal};
-use super::members::StructCtx;
+use super::members::{RowFit, StructCtx};
 use super::stand::COMPASS_FACES;
 
 /// How a painting's findings name it.
@@ -71,16 +76,6 @@ fn hang_painting(
     unread: &mut Vec<UnreadArgument>,
 ) -> Result<(), Refusal> {
     let name = variant_of(member)?;
-    let placed = place(
-        PAINTING,
-        Hold::Hangs {
-            faces: &COMPASS_FACES,
-        },
-        member,
-        y_offset,
-        ctx,
-        unread,
-    )?;
     let (spelling, width, height) = match ctx
         .registry
         .map_or(PaintingLookup::Unrecorded, |registry| {
@@ -92,13 +87,37 @@ fn hang_painting(
             known,
             elsewhere,
         } => {
+            let stamped = ctx.registry.and_then(|registry| registry.stamped_file());
             return Err(Box::new(unknown_variant(
-                member, name, &registry, &known, &elsewhere,
+                member, name, &registry, &known, &elsewhere, stamped,
             )));
         }
         PaintingLookup::Unrecorded => (None, NonZeroU32::MIN, NonZeroU32::MIN),
     };
-    let facing = placed.compass();
+    let mut spot = spot(
+        PAINTING,
+        Hold::Hangs {
+            faces: &COMPASS_FACES,
+        },
+        member,
+        y_offset,
+        ctx,
+        unread,
+    )?;
+    let facing = Compass::of(spot.facing).expect("a painting hangs on a compass face");
+    // The whole painting is judged before its first cell's deferral, so its own fault is an error.
+    let painting = Painting {
+        member,
+        name,
+        width,
+        height,
+        facing,
+        y_offset,
+    };
+    if let Some(refusal) = painting.refusal(&mut spot, ctx) {
+        return Err(refusal);
+    }
+    let placed = spot.placed(ctx)?;
     let right = facing.counter_clockwise().face();
     let at = |across: u32, up: u32| {
         let (dx, _, dz) = right.step();
@@ -111,18 +130,15 @@ fn hang_painting(
             u32::try_from(z).ok()?,
         ))
     };
-    let outside = || Box::new(super::fixture::outside_the_array(PAINTING, member));
-    let far = at(width.get() - 1, height.get() - 1).ok_or_else(outside)?;
-    declare_box(
-        PAINTING,
-        member,
-        ctx,
-        canvas,
-        placed.cell,
-        far,
-        placed.host_face,
-    )?;
-    let hung = at((width.get() - 1) / 2, (height.get() - 1) / 2).ok_or_else(outside)?;
+    let far = at(width.get() - 1, height.get() - 1)
+        .expect("a painting no finding refuses lies inside the block array");
+    canvas.declare(Declared {
+        anchor: placed.cell,
+        bbox: Bbox::spanning(placed.cell, far),
+        host_face: placed.host_face,
+    });
+    let hung = at((width.get() - 1) / 2, (height.get() - 1) / 2)
+        .expect("the painting's cell lies between its first and its far one");
     canvas.place_entity(
         member.span.start,
         Entity {
@@ -166,6 +182,203 @@ fn painting_point(
     )
 }
 
+/// A painting's line, read as far as the cells it covers.
+struct Painting<'a> {
+    member: &'a Member,
+    /// The name its `variant=` writes.
+    name: &'a str,
+    width: NonZeroU32,
+    height: NonZeroU32,
+    facing: Compass,
+    /// The `y` of the `level` it hangs under.
+    y_offset: u32,
+}
+
+/// How far a painting's cells run past the struct, as written or as built.
+#[derive(Debug, Clone, Copy)]
+struct Overrun {
+    /// Its columns past the struct's end along the way it runs.
+    columns: u64,
+    /// Its rows above the struct's top row.
+    rows: u64,
+}
+
+impl Overrun {
+    /// What leaves, as a primary names it: "its last 2 columns and its top row leave".
+    fn leaving(self) -> Option<String> {
+        let mut leaving = Vec::new();
+        if self.columns > 0 {
+            leaving.push(match self.columns {
+                1 => "its last column".to_owned(),
+                n => format!("its last {n} columns"),
+            });
+        }
+        if self.rows > 0 {
+            leaving.push(match self.rows {
+                1 => "its top row".to_owned(),
+                n => format!("its top {n} rows"),
+            });
+        }
+        let verb = if leaving.len() > 1 || self.columns > 1 || self.rows > 1 {
+            "leave"
+        } else {
+            "leaves"
+        };
+        (!leaving.is_empty()).then(|| format!("{} {verb}", leaving.join(" and ")))
+    }
+}
+
+/// The note on a painting a `roof` whose overhang draws nothing keeps out.
+const UNDRAWN_OVERHANG: &str = "a `roof` written with an `overhang=` wide enough to hold the \
+                                painting draws nothing; it hangs once that roof draws";
+
+impl Painting<'_> {
+    /// The finding on the painting hung at `spot` when a cell of it lies outside the struct's
+    /// block array: its own line's fault when the struct as written does not hold it either, a
+    /// deferral when only an unbuilt member keeps it out (`spec/entities` "Hanging entities").
+    fn refusal(&self, spot: &mut Spot, ctx: &StructCtx<'_>) -> Option<Refusal> {
+        let (x, y, z) = spot.cell.local;
+        let (dx, _, dz) = self.facing.counter_clockwise().face().step();
+        // The way its columns run, and the axis across it, which its one cell spans.
+        let (from, step, length, depth, across) = if dx == 0 {
+            (z, dz, ctx.interior_h, x, ctx.interior_w)
+        } else {
+            (x, dx, ctx.interior_w, z, ctx.interior_h)
+        };
+        let width = u64::from(self.width.get());
+        let columns_past = |overhang: u32| {
+            let ring = i64::from(overhang);
+            let inside = if step > 0 {
+                i64::from(length) + ring - from
+            } else {
+                from + ring + 1
+            };
+            width.saturating_sub(u64::try_from(inside).unwrap_or(0))
+        };
+        let top = y + u64::from(self.height.get()) - 1;
+        let rows_past = |rows: u32| (top + 1).saturating_sub(u64::from(rows));
+        let ring = i64::from(ctx.overhang);
+        let off_the_ring = depth < -ring || depth >= i64::from(across) + ring;
+        let roof_waits = off_the_ring || columns_past(ctx.overhang) > 0;
+        let fit = ctx.row_fit(
+            top,
+            &format!("row {top}"),
+            if roof_waits {
+                "its top row lies inside"
+            } else {
+                "the painting hangs"
+            },
+        );
+        let written = Overrun {
+            columns: columns_past(ctx.written.overhang),
+            rows: if fit == RowFit::Above {
+                rows_past(ctx.written.height)
+            } else {
+                0
+            },
+        };
+        if let Some(leaving) = written.leaving() {
+            return Some(self.at_fault(&leaving, written, top, ctx));
+        }
+        let mut notes = Vec::new();
+        if let RowFit::Waits(note) = fit {
+            notes.push(note);
+        }
+        if roof_waits {
+            notes.push(if notes.is_empty() {
+                UNDRAWN_OVERHANG.to_owned()
+            } else {
+                "a `roof` written with an `overhang=` wide enough to hold the painting draws \
+                 nothing too; it hangs once that roof draws as well"
+                    .to_owned()
+            });
+        }
+        let first = notes.first()?;
+        let built = Overrun {
+            columns: columns_past(ctx.overhang),
+            rows: rows_past(ctx.dims.y),
+        };
+        let mut deferral = match built.leaving() {
+            Some(leaving) => Box::new(diag_deferred_member_noted(
+                self.member,
+                &format!("{} the struct's block array", self.covers(&leaving)),
+                first,
+            )),
+            // Only the overhang its first cell hangs in is missing, as that cell's deferral says.
+            None => spot
+                .cell
+                .waits
+                .take()
+                .expect("a cell off the overhang ring the struct as built draws is deferred"),
+        };
+        deferral.notes = notes.iter().map(|text| note(text)).collect();
+        Some(deferral)
+    }
+
+    /// "painting `variant=pointer` covers 4 by 4 cells, so" and `leaving`.
+    fn covers(&self, leaving: &str) -> String {
+        format!(
+            "painting `variant={}` covers {} by {} cells, so {leaving}",
+            self.name, self.width, self.height,
+        )
+    }
+
+    /// The `E_INVALID_MEMBER` on a painting whose `written` overrun of the struct as written
+    /// `leaving` names, with its top row at `top`.
+    fn at_fault(&self, leaving: &str, written: Overrun, top: u64, ctx: &StructCtx<'_>) -> Refusal {
+        let member = self.member;
+        let structure = &ctx.written;
+        let side = |length: u32| length.saturating_add(structure.overhang.saturating_mul(2));
+        let (size_x, size_z) = (side(ctx.interior_w), side(ctx.interior_h));
+        let along = if self.facing.counter_clockwise().face().step().0 == 0 {
+            size_z
+        } else {
+            size_x
+        };
+        let width = self.width.get();
+        let fits = (written.columns == 0 || width <= along)
+            && (written.rows == 0
+                || self.height.get() <= structure.height.saturating_sub(self.y_offset));
+        let by_the_wall = !matches!(
+            member.written("at").map(|raw| &raw.value.kind),
+            Some(ValueKind::Coord { .. })
+        );
+        let shift = match (by_the_wall, written.columns > 0, written.rows > 0) {
+            _ if !fits => "",
+            (false, ..) => ", or move it with `at=`",
+            (true, true, true) => {
+                ", or move it along the wall with `offset=` and lower it with `y=`"
+            }
+            (true, true, false) => ", or move it along the wall with `offset=`",
+            (true, false, _) => ", or lower it with `y=`",
+        };
+        let mut notes = vec![format!(
+            "a painting runs right and up from the cell its line names, seen from in front of \
+             it, and the struct as written is {size_x}x{}x{size_z} cells; hang a smaller \
+             `variant=`{shift}, so that every cell of it lies inside",
+            structure.height,
+        )];
+        if written.rows > 0 {
+            notes.extend(ctx.unread_roof_note());
+        }
+        let built = ctx.dims.y;
+        let reached = top.min(u64::from(structure.height.saturating_sub(1)));
+        if u64::from(built) <= reached {
+            let rows = if u64::from(built) == reached {
+                format!("row {built} waits")
+            } else {
+                format!("rows {built} to {reached} wait")
+            };
+            notes.push(format!("{rows} on {}", ctx.shortfall().members()));
+        }
+        Box::new(diag_invalid_member(
+            member,
+            format!("{} the struct", self.covers(leaving)),
+            notes,
+        ))
+    }
+}
+
 /// The name a painting's `variant=` writes, or the refusal of a line that writes none.
 fn variant_of(member: &Member) -> Result<&str, Refusal> {
     match member.written("variant").map(|raw| &raw.value.kind) {
@@ -187,13 +400,15 @@ fn variant_of(member: &Member) -> Result<&str, Refusal> {
     }
 }
 
-/// The `E_INVALID_MEMBER` for a variant `registry` has no painting of.
+/// The `E_INVALID_MEMBER` for a variant `registry` has no painting of, `stamped` being the file
+/// whose stamp pins it.
 fn unknown_variant(
     member: &Member,
     name: &str,
     registry: &str,
     known: &[String],
     elsewhere: &[String],
+    stamped: Option<&StampedFile>,
 ) -> Diagnostic {
     let mut notes = Vec::new();
     if elsewhere.is_empty() {
@@ -206,8 +421,14 @@ fn unknown_variant(
             known.join(", ")
         ));
     } else {
+        let build = match stamped {
+            Some(file) => file
+                .resave(elsewhere)
+                .map_or_else(String::new, |save| format!("{save}, or ")),
+            None => "pass a `--target` that has it, or ".to_owned(),
+        };
         notes.push(format!(
-            "`{name}` is a painting of {}: pass a `--target` that has it, or pick another",
+            "`{name}` is a painting of {}: {build}pick another",
             elsewhere.join(", ")
         ));
     }
@@ -235,7 +456,7 @@ pub(super) fn fill_item_frame(
         ctx,
         &mut unread,
     );
-    let item = item_of(member, "item", &mut unread);
+    let item = item_of(member, "item", ctx.registry, &mut unread);
     let glowing = read_or_ignore(
         member,
         "glowing",
@@ -277,18 +498,17 @@ pub(super) fn fill_item_frame(
     });
 }
 
-/// Remove from `placed`, with an `E_FRAME_CELL_TAKEN` each, every item frame whose cell of `grid`
+/// Remove from `placed`, with an `E_FRAME_CELL_TAKEN` each, every item frame whose cell of `array`
 /// holds a block, or a frame `placed` keeps before it, and reword for an unbuilt frame each of its
 /// `W_IGNORED_ARGUMENT`s among the body's findings, which start at `raised`.
 pub(super) fn refuse_taken_frame_cells(
     flattened: &[(u32, &Member)],
     canvas: &Canvas,
-    grid: &Grid<'_>,
+    array: &BlockArray,
     placed: &mut Vec<(u32, Entity)>,
     raised: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let array = grid.array;
     let mut hung: HashMap<(u32, u32, u32), (&Member, String)> = HashMap::new();
     let mut refused = Vec::new();
     placed.retain(|(index, entity)| {
@@ -315,7 +535,7 @@ pub(super) fn refuse_taken_frame_cells(
             hung.insert(cell, (member, entity.id.clone()));
             return true;
         };
-        diagnostics.push(diag_frame_cell_taken(member, entity, grid, &taker));
+        diagnostics.push(diag_frame_cell_taken(member, entity, array, &taker));
         refused.push(member.span.clone());
         false
     });
@@ -325,8 +545,9 @@ pub(super) fn refuse_taken_frame_cells(
             && refused
                 .iter()
                 .any(|line| line.start <= finding.span.start && finding.span.end <= line.end)
+            && let Some(consequence) = finding.notes.last_mut()
         {
-            finding.notes = vec![note(NOT_BUILT)];
+            *consequence = note(NOT_BUILT);
         }
     }
 }
@@ -342,14 +563,14 @@ enum Taker<'a> {
 fn diag_frame_cell_taken(
     member: &Member,
     entity: &Entity,
-    grid: &Grid<'_>,
+    array: &BlockArray,
     taker: &Taker<'_>,
 ) -> Diagnostic {
-    let cell = grid.named(entity.block_pos);
+    let cell = array.named(entity.block_pos);
     let (holds, (by, said), fix) = match *taker {
         Taker::Block(state, by) => {
             // Only a target's pack names the block a stand-in becomes.
-            let block = (!is_stand_in(state)).then(|| format!("`{}`", written(state)));
+            let block = (!is_stand_in(state)).then(|| format!("`{}`", state.literal()));
             let block = block.as_deref().unwrap_or("a block");
             (
                 format!("a cell that holds {block}"),
