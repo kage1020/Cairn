@@ -20,7 +20,7 @@
   "dependencies": {
     "@astrojs/starlight": "^0.43.4",
     "@shikijs/core": "4.6.1",
-    "@shikijs/engine-javascript": "4.6.1",
+    "@shikijs/engine-javascript": "4.8.2",
     "@shikijs/themes": "4.6.1",
     "astro": "^7.5.3",
     "sharp": "^0.35.6",
