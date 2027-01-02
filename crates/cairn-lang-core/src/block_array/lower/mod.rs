@@ -1,9 +1,9 @@
 //! Intent IR → block-array IR lowering, total: what cannot lower is a warning, not a failure.
 //!
-//! Members paint in `spec/compilation` "Phase evaluation" order, after [`flatten_members`] folds
+//! Members paint in `spec/compilation` "Phase evaluation" order, after a [`PaintSet`] folds
 //! `level` blocks into one list.
 //!
-//! [`flatten_members`]: members::flatten_members
+//! [`PaintSet`]: paint_set::PaintSet
 
 mod anchor;
 mod arch;
@@ -30,6 +30,7 @@ mod flight;
 mod frame;
 mod geometry_material;
 mod hanging;
+mod hull;
 mod id_path;
 mod members;
 mod note_block;
@@ -38,6 +39,7 @@ mod opening;
 mod overlap;
 mod overlong;
 mod paint;
+mod paint_set;
 mod part;
 mod phase;
 mod place;
@@ -45,7 +47,9 @@ mod plate;
 mod raw;
 mod repeat;
 mod ripple;
+mod roof_cells;
 mod roof_fill;
+mod roof_join;
 mod roof_kind;
 mod rows;
 mod sign;
@@ -79,8 +83,7 @@ use super::args::diag_deferred_member_noted;
 use super::material::TargetRegistry;
 use super::roof::{FLAT_BASE_ID, STAIR_BASE_ID};
 use super::{
-    BlockArray, BlockArrayIr, BlockState, Footprint, PALETTE_CAPACITY, Placement, ResolvedMember,
-    Walkway,
+    BlockArray, BlockArrayIr, BlockState, PALETTE_CAPACITY, Placement, ResolvedMember, Walkway,
 };
 
 use anchor::{GapOutcome, prior_not_lowered, report_unread_gap, resolve_place_anchor};
@@ -373,7 +376,7 @@ fn lower_site<'a>(
                 anchor,
                 walls: lowered.walls,
                 cut: lowered.cut,
-                footprint: Footprint::of_size(def_size),
+                tracts: lowered.tracts,
                 judged: lowered.judged,
                 placement: Placement {
                     site: placement_site,

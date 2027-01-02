@@ -461,15 +461,19 @@ the building on both sides of it ([§5.4](/spec/syntax/#54-selectors)): its row 
 `W_DEFERRED_MEMBER` whose note names that wall.
 
 **Where a port sits.** One block outside the member's `side=` wall, on the base row of the `level`
-it stands under: `place_origin.1 + N` under `level y=N`, and the placement's ground row
-`place_origin.1` for a member of the body. For a door, that is the row its threshold stands on.
-`front` / `back` / `left` / `right` map to `+z` / `-z` / `-x` / `+x` ([§9.3.1](#931-coordinate-convention)).
-The wall-local offset comes from:
+it stands under: `place_origin.1 + N` under `level y=N` or a `level` whose `at=` names row `N`, and
+the placement's ground row `place_origin.1` for a member of the body. For a door, that is the row
+its threshold stands on. `front` / `back` / `left` / `right` map to `+z` / `-z` / `-x` / `+x`
+([§9.3.1](#931-coordinate-convention)). The wall-local offset comes from:
 
 - a `door`'s column, from its `at=` anchor or its `offset=` ([§5.4](/spec/syntax/#54-selectors)).
 - a `window`'s geometric centre, `offset + size.w / 2`, where `offset` is the window's first
   column, read the way the cut reads it: an absent `offset=` as `0`, and an `anchor=` naming a
   later column moving it left ([§5.4](/spec/syntax/#54-selectors)).
+
+Under a `level` on a footprint of its own ([Compilation Model
+§4.7](/spec/compilation/#a-level-on-its-own-footprint)) the wall, and the offset along it, are that
+level's, so the door of a wing opens into the corner the wing and the house leave between them.
 
 The placement's overhang shifts the port out into the overhang ring beyond the outer face. A
 `window`'s authored `y=` does **not** lift the port off its level's base row: the walkway is a
@@ -488,10 +492,10 @@ offset + size.w ≤ wall_length                          # window, horizontal
 every row of N + y … N + y + size.h - 1 in one course  # window, vertical
 ```
 
-There `N` is the `y=` of the `level` the member stands under, `0` in the body, and `offset` and `y`
-are the window's first column and lowest row, which its `anchor=` moves off the values written
-([§5.4](/spec/syntax/#54-selectors)). A member under a `level` whose `y=` does not read builds
-nothing, and its port is refused with a note at that `level`.
+There `N` is the base row of the `level` the member stands under, `0` in the body, and `offset` and
+`y` are the window's first column and lowest row, which its `anchor=` moves off the values written
+([§5.4](/spec/syntax/#54-selectors)). A member under a `level` whose `y=`, `at=` or `size=` does not
+read builds nothing, and its port is refused with a note at that `level`.
 
 Those are the rules a port reads for itself. It also anchors only on an opening the openings pass
 actually cut. A `window` left uncut by an argument only the cut reads (`repeat=` or `step=`,
@@ -520,12 +524,12 @@ A port that cannot be placed drops its row with a `W_DEFERRED_MEMBER` carrying o
 endpoint, naming the one rule that endpoint broke: the `side=` or `at=` it was written with, the
 inner wall its `side=` names, the window argument it lacks or wrote in the wrong shape, how far its
 rectangle runs past the wall, which rows the masonry does and does not cover, that the openings pass
-did not cut it, or that the `level` it stands under has a `y=` that does not read. The note points
-at the member's line, or for that last rule at the `level`'s line; the `E_UNSUPPORTED_NESTING` on
-the `level`'s members says why its `y=` does not read. When the fault is a `side=` that names no
-wall, an argument or the masonry, that line carries the member's own finding too, worded from the
-same reading of the argument, so the two never disagree about what was written. A port pushed past
-the coordinate range by its `place` has no member line to point at and says so on the row alone.
+did not cut it, or that the `level` it stands under is not placed. The note points at the member's
+line, or for that last rule at the `level`'s line; the finding on the `level` or on its members says
+why it is not. When the fault is a `side=` that names no wall, an argument or the masonry, that line
+carries the member's own finding too, worded from the same reading of the argument, so the two never
+disagree about what was written. A port pushed past the coordinate range by its `place` has no
+member line to point at and says so on the row alone.
 
 **How the path runs.** A Manhattan L, x-axis leg then z-axis leg, at the two ports' shared Y. 3D
 path search over staircases and multi-level walkways is out of scope by design. Two ports on
@@ -539,21 +543,23 @@ what its site builds under it, so at a pinned target a bridge of a block that fa
 The strip's row is its plane, and every cell a placement of its site takes up on that plane is in
 the way. On a row from its ground row to its top, a placement takes up every cell of its `size=`
 footprint, the room inside its walls as much as the walls, so a strip neither crosses a room nor
-runs in at a window. Outside the footprint, a placement the walkway does not join takes up the rest
-of its box too, the overhang ring under its eaves, where its file writes air above the ground row,
-and a strip keeps the same distance on every row. One of the two
-it joins takes up only the blocks it builds in that ring, such as an eave, and leaves the rest open,
-since its own ports stand there. A placement whose top is below the row takes up none of it, so a
-strip can bridge over a lower building. When the L would cross a taken cell, the compiler searches
-that plane for a detour: the shortest route around the obstacle, and among equal-length routes the
-one with the fewest turns, with deterministic tie-breaking so the same source always lays the same
-strip.
+runs in at a window. With `level`s on footprints of their own, it takes up those of each from the
+level's base row to its roof, and the cells of its `size=` from the lowest row of a `floor` or
+`walls` that stands on it. Outside the footprint, a placement the walkway does not join takes up the
+rest of its box too, the overhang ring under its eaves, where its file writes air above the ground
+row, and a strip keeps the same distance on every row. One of the two it joins takes up only the
+blocks it builds in that ring, such as an eave, and leaves the rest open, since its own ports stand
+there. A placement whose top is below the row takes up none of it, so a strip can bridge over a
+lower building. When the L would cross a taken cell, the compiler searches that plane for a detour:
+the shortest route around the obstacle, and among equal-length routes the one with the fewest turns,
+with deterministic tie-breaking so the same source always lays the same strip.
 
 The row falls back to the straight L, with the colliding cells skipped, only when no unobstructed
 route exists at all:
 
-- a port stands on a cell another placement of its site takes up, or on a block its own
-  placement lays on the port cell;
+- a port stands on a cell another placement of its site takes up, on a block its own placement lays
+  on the port cell, or inside a footprint of its own placement, as the door of a keep that opens on
+  its courtyard does;
 - the target is fully enclosed;
 - the search goes past the router's area cap.
 

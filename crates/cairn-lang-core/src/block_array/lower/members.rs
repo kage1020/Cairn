@@ -8,20 +8,21 @@ use crate::intent::{BindingKey, DefIr, Member, MemberRole, ValueWithSpan};
 use crate::prose::and_list;
 use crate::resolve::{LibraryRow, ScopeResolution, form_word, member_form};
 
-use crate::block_array::args::{
-    diag_deferred_member_noted, diag_invalid_member, member_or_slot_span,
-};
+use crate::block_array::args::{diag_invalid_member, member_or_slot_span};
+use crate::block_array::geometry::{Cell, Plot};
 use crate::block_array::material::{
     IdOrigin, MaterialDeferred, TargetRegistry, resolve_block_state, validated_spelling,
 };
+use crate::block_array::openings::WallSide;
 pub(super) use crate::block_array::openings::side_name;
 use crate::block_array::wall_column::WallColumn;
 use crate::block_array::{Bbox, BlockState, Dims, PaletteIndex};
 
 use super::canvas::ScopePalette;
+use super::hull::Hulls;
 use super::phase::Phase;
-use super::repeat::{Repeat, Repeats, diag_empty_repeat, read_repeat};
-use super::roof_kind::roof_line_refused;
+use super::repeat::{Repeat, Repeats};
+use super::roof_cells::RoofSeat;
 use super::softened::softened_unbuilt;
 use super::storey::Storey;
 use super::token_diag::{
@@ -30,7 +31,7 @@ use super::token_diag::{
 };
 use super::written::Written;
 
-/// Per-body context every member painter reads.
+/// What a member's painter reads of its body, and of the section of it the member stands in.
 pub(super) struct StructCtx<'a> {
     pub(super) scope: Option<&'a ScopeResolution>,
     pub(super) registry: Option<&'a dyn TargetRegistry>,
@@ -38,9 +39,16 @@ pub(super) struct StructCtx<'a> {
     pub(super) defs: &'a [DefIr],
     pub(super) theme_missing: bool,
     pub(super) dims: Dims,
+    /// The array cell `at=0,0,0` on a line in the body names.
+    pub(super) at_origin: Cell,
+    /// The array columns the section's `size=` covers.
+    pub(super) footprint: Plot,
+    /// The `level` that writes that footprint, `None` for the body's own section.
+    pub(super) level: Option<&'a Member>,
+    /// The row the section is measured from, `0` for the body's own.
+    pub(super) base: u32,
+    /// How many columns its roofs reach past the footprint.
     pub(super) overhang: u32,
-    pub(super) interior_w: u32,
-    pub(super) interior_h: u32,
     /// The row a roof seats on: the walls' highest, or with no walls the columns', `0` with neither.
     /// A cut checks [`StructCtx::wall_column`] instead.
     pub(super) seat: u32,
@@ -52,29 +60,62 @@ pub(super) struct StructCtx<'a> {
     pub(super) wall_column: WallColumn,
     /// The `(level y, height)` of each `walls` member that paints.
     pub(super) painting_walls: Vec<(u32, u32)>,
-    /// Whether the walls that end at [`Self::seat`] carry on up to the roof.
-    pub(super) walls_rise: bool,
+    /// Which section keeps each cell of the body's walls, floors and roofs.
+    pub(super) hulls: &'a Hulls,
+    /// The section's index in [`Self::hulls`].
+    pub(super) index: usize,
     /// The struct as written, which a member's own line is judged against.
     pub(super) written: Written,
     /// The span start of each member a well-formed actuator patch binds a signal to.
-    pub(super) patched: HashSet<usize>,
+    pub(super) patched: &'a HashSet<usize>,
     /// The copies of each raw member a `raw_repeat` holds.
-    pub(super) repeats: Repeats,
-    /// Every `door` and `window` of the paint set, with its level's `y` offset, for a `beam` to
-    /// rest on.
-    pub(super) openings: Vec<(u32, &'a Member)>,
-    /// Every `villager` of the paint set, for a `trade` to name.
-    pub(super) villagers: Vec<&'a Member>,
+    pub(super) repeats: &'a Repeats,
     /// The body's `level`s, for a `staircase` or `ladder` to climb to.
-    pub(super) storeys: Vec<Storey<'a>>,
-    /// The flattened paint list, each member with its level's `y` offset, in the order a canvas
+    pub(super) storeys: &'a [Storey<'a>],
+    /// The body's paint set, each member with its level's `y` offset, in the order a canvas
     /// numbers them.
-    pub(super) paint_set: Vec<(u32, &'a Member)>,
+    pub(super) paint_set: &'a [(u32, &'a Member)],
+    /// The index in [`Self::paint_set`] of each member of the section, in order.
+    pub(super) own_members: Vec<u32>,
     /// The span start of each member built from its default, its binding missing or refused.
-    pub(super) defaulted: RefCell<HashSet<usize>>,
+    pub(super) defaulted: &'a RefCell<HashSet<usize>>,
 }
 
-impl StructCtx<'_> {
+/// The [`StructCtx`] each member of a body is painted with.
+pub(super) struct Contexts<'a> {
+    /// One per section of the body, its own first.
+    pub(super) sections: Vec<StructCtx<'a>>,
+    /// Per member of the paint set, its section's index in [`Self::sections`].
+    pub(super) section_of: &'a [usize],
+}
+
+impl<'a> Contexts<'a> {
+    /// The context of the section the member at `index` of the paint set stands in.
+    pub(super) fn of(&self, index: u32) -> &StructCtx<'a> {
+        &self.sections[self.section_of[index as usize]]
+    }
+
+    /// The member at `index` of the paint set, with its level's `y` offset.
+    pub(super) fn member(&self, index: u32) -> (u32, &'a Member) {
+        self.sections[0].paint_set[index as usize]
+    }
+
+    /// Every `door` and `window` of the body, with the context of its section and its level's `y`
+    /// offset.
+    pub(super) fn openings(
+        &self,
+    ) -> impl Iterator<Item = (&StructCtx<'a>, (u32, &'a Member))> + '_ {
+        let sections = self.sections.iter();
+        sections.flat_map(|ctx| ctx.openings().map(move |opening| (ctx, opening)))
+    }
+
+    /// The context of the body's own section.
+    pub(super) fn body(&self) -> &StructCtx<'a> {
+        &self.sections[0]
+    }
+}
+
+impl<'a> StructCtx<'a> {
     /// Record that `member` is built from its default.
     pub(super) fn built_from_default(&self, member: &Member) {
         self.defaulted.borrow_mut().insert(member.span.start);
@@ -97,17 +138,108 @@ impl StructCtx<'_> {
         )
     }
 
-    /// The cells over the body's `size=` footprint from row `low` to row `high`.
+    /// Where the section's roofs are drawn.
+    pub(super) fn roof_seat(&self) -> RoofSeat {
+        RoofSeat {
+            footprint: self.footprint,
+            overhang: self.overhang,
+            row: self.seat,
+        }
+    }
+
+    /// The cells over the footprint from row `low` to row `high`.
     pub(super) fn footprint_box(&self, low: u32, high: u32) -> Bbox {
-        let o = self.overhang;
+        let Plot { low: (x, z), w, h } = self.footprint;
         Bbox::spanning(
-            (o, low, o),
+            (x, low, z),
             (
-                o.saturating_add(self.interior_w).saturating_sub(1),
+                x.saturating_add(w).saturating_sub(1),
                 high,
-                o.saturating_add(self.interior_h).saturating_sub(1),
+                z.saturating_add(h).saturating_sub(1),
             ),
         )
+    }
+
+    /// The cell `u` columns along the `side` wall on row `y`, or `None` past the wall's end or the
+    /// block array's top.
+    pub(super) fn wall_cell(&self, side: WallSide, u: u32, y: u32) -> Option<Cell> {
+        let (x, z) = self.footprint.wall_column(side, u)?;
+        (y < self.dims.y).then_some((x, y, z))
+    }
+
+    /// How many columns the block array holds past the `side` wall.
+    pub(super) fn room(&self, side: WallSide) -> u32 {
+        let Plot { low: (x, z), w, h } = self.footprint;
+        match side {
+            WallSide::Left => x,
+            WallSide::Back => z,
+            WallSide::Right => self.dims.x.saturating_sub(x.saturating_add(w)),
+            WallSide::Front => self.dims.z.saturating_sub(z.saturating_add(h)),
+        }
+    }
+
+    /// [`Self::room`] in the struct as written.
+    pub(super) fn written_room(&self, side: WallSide) -> u32 {
+        self.room(side)
+            .saturating_sub(self.at_origin.0)
+            .saturating_add(self.written.ring)
+    }
+
+    /// The footprint, from the low corner of the body's `size=`.
+    pub(super) fn body_footprint(&self) -> Plot {
+        let (x, z) = self.footprint.low;
+        Plot {
+            low: (x - self.at_origin.0, z - self.at_origin.2),
+            ..self.footprint
+        }
+    }
+
+    /// What the footprint belongs to, as a message names it: "struct" or "level".
+    pub(super) fn footed(&self) -> &'static str {
+        match self.level {
+            None => "struct",
+            Some(_) => "level",
+        }
+    }
+
+    /// The `level` with the base row `y`, as a message names it to a member under it:
+    /// `` `level y=4` `` or `` `level at=3,4,0` ``.
+    pub(super) fn level_named(&self, y: u32) -> String {
+        match self.level {
+            None => format!("`level y={y}`"),
+            Some(level) => format!("`level {}`", level.level_placing()),
+        }
+    }
+
+    /// Where a roof over the footprint is written, completing "a `roof` in …".
+    pub(super) fn roof_home(&self) -> &'static str {
+        match self.level {
+            None => "the struct's body",
+            Some(_) => "its `level`",
+        }
+    }
+
+    /// The members of the section, each after its index in [`Self::paint_set`] and with its level's
+    /// `y` offset.
+    pub(super) fn section(&self) -> impl Iterator<Item = (u32, (u32, &'a Member))> + '_ {
+        self.own_members
+            .iter()
+            .map(|&index| (index, self.paint_set[index as usize]))
+    }
+
+    /// Every `villager` of the body, for a `trade` to name.
+    pub(super) fn villagers(&self) -> impl Iterator<Item = &'a Member> + '_ {
+        self.paint_set
+            .iter()
+            .map(|(_, member)| *member)
+            .filter(|member| matches!(member.role, MemberRole::Villager))
+    }
+
+    /// Every `door` and `window` of the section, with its level's `y` offset.
+    pub(super) fn openings(&self) -> impl Iterator<Item = (u32, &'a Member)> + '_ {
+        self.section()
+            .map(|(_, placed)| placed)
+            .filter(|(_, member)| matches!(member.role, MemberRole::Door | MemberRole::Window))
     }
 
     /// The note on a refusal above the struct as written when a roof whose shape does not read
@@ -290,7 +422,7 @@ pub(super) fn member_disposition(member: &Member) -> MemberDisposition {
         MemberRole::Circuit => MemberDisposition::Reserves,
         MemberRole::Connect | MemberRole::Other(_) => MemberDisposition::Refused,
         MemberRole::Level | MemberRole::RawRepeat => unreachable!(
-            "`{}` members must be flattened before phase-bucketing (see `flatten_members`)",
+            "`{}` members must be flattened before phase-bucketing (see `PaintSet`)",
             member.role.keyword(),
         ),
     }
@@ -308,144 +440,6 @@ pub(super) fn unplaced_walls_note(rows: &str, outcome: &str) -> String {
     format!(
         "a `level` that is not placed holds a `walls` member that may reach {rows}; {outcome} once \
          that `level` is placed"
-    )
-}
-
-/// The note on a `level` with no `y=`, saying what one is.
-const LEVEL_Y_FORM: &str = "write `level y=N`, where `N` is a non-negative integer: the members \
-                            under it are measured from row `N`, as the members of the body are \
-                            from row 0";
-
-/// The `E_INVALID_MEMBER` on a `level` whose `y=` is missing or not a non-negative integer.
-fn level_offset_refusal(level: &Member) -> Diagnostic {
-    let primary = match level.arguments.get("y") {
-        Some(raw) => format!(
-            "level `y=` must be a non-negative integer that fits in u32, not {}",
-            raw.value.describe(),
-        ),
-        None => "level has no `y=`, so nothing says which row its members stand on".to_owned(),
-    };
-    diag_invalid_member(level, primary, vec![LEVEL_Y_FORM.to_owned()])
-}
-
-/// Flatten `level` and `raw_repeat` blocks into the body's paint set, each member with its level's
-/// `y` offset, and the copies of each raw member a `raw_repeat` holds.
-///
-/// Sizing reads the same list, so the volume and the paint agree on which members count.
-pub(super) fn flatten_members<'a>(
-    members: &'a [Member],
-    diagnostics: &mut Vec<Diagnostic>,
-) -> (Vec<(u32, &'a Member)>, Repeats) {
-    let mut out: Vec<(u32, &'a Member)> = Vec::new();
-    let mut repeats = Repeats::new();
-    let roofed_at = roofed_at(members);
-    for member in members {
-        if matches!(member.role, MemberRole::Level) {
-            let Some(y_offset) = member.nonneg_u32("y") else {
-                // `check` refuses a level with members under it and no offset as
-                // `E_UNSUPPORTED_NESTING`.
-                if member.children.members.is_empty() {
-                    diagnostics.push(level_offset_refusal(member));
-                }
-                continue;
-            };
-            for child in &member.children.members {
-                // `check` refuses a level inside a level as `E_UNSUPPORTED_NESTING`.
-                if matches!(child.role, MemberRole::Level) {
-                    continue;
-                }
-                if matches!(child.role, MemberRole::Roof) && y_offset != roofed_at {
-                    // A roof's own line is read first, so the deferral hides none of its faults.
-                    if !roof_line_refused(child, diagnostics) {
-                        diagnostics.push(diag_deferred_member_noted(
-                            child,
-                            "a `roof` over a lower storey is not yet supported",
-                            &lower_roof_note(roofed_at),
-                        ));
-                    }
-                    continue;
-                }
-                push_painted(y_offset, child, &mut out, &mut repeats, diagnostics);
-            }
-        } else {
-            push_painted(0, member, &mut out, &mut repeats, diagnostics);
-        }
-    }
-    (out, repeats)
-}
-
-/// Add `member` to the paint set at `y_offset`, or for a `raw_repeat`, the raw members under it
-/// with its copies.
-fn push_painted<'a>(
-    y_offset: u32,
-    member: &'a Member,
-    out: &mut Vec<(u32, &'a Member)>,
-    repeats: &mut Repeats,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    if !matches!(member.role, MemberRole::RawRepeat) {
-        out.push((y_offset, member));
-        return;
-    }
-    let repeat = match read_repeat(member) {
-        Ok(repeat) => repeat,
-        Err(refusal) => {
-            diagnostics.push(*refusal);
-            return;
-        }
-    };
-    if !member
-        .children
-        .members
-        .iter()
-        .any(|child| child.role.is_repeatable())
-    {
-        diagnostics.push(diag_empty_repeat(member));
-        return;
-    }
-    // `check` refuses any other line under a `raw_repeat` as `E_UNSUPPORTED_NESTING`.
-    for child in member
-        .children
-        .members
-        .iter()
-        .filter(|child| child.role.is_repeatable())
-    {
-        repeats.insert(child.span.start, repeat);
-        out.push((y_offset, child));
-    }
-}
-
-/// The `y` offset of the `roof` members that are built: `0` while the body writes one, else that of
-/// the highest `level` that does.
-fn roofed_at(members: &[Member]) -> u32 {
-    let offset_of = |member: &Member| match member.role {
-        MemberRole::Roof => Some(0),
-        MemberRole::Level => member
-            .children
-            .members
-            .iter()
-            .any(|child| matches!(child.role, MemberRole::Roof))
-            .then(|| member.nonneg_u32("y"))
-            .flatten(),
-        _ => None,
-    };
-    let offsets: Vec<u32> = members.iter().filter_map(offset_of).collect();
-    if offsets.contains(&0) {
-        return 0;
-    }
-    offsets.into_iter().max().unwrap_or(0)
-}
-
-/// The note on a `roof` left unbuilt for the one written at `roofed_at`.
-fn lower_roof_note(roofed_at: u32) -> String {
-    let built = match roofed_at {
-        0 => "the `roof` in the body".to_owned(),
-        y => format!("the `roof` under `level y={y}`"),
-    };
-    format!(
-        "a struct's `roof` seats on its tallest walls, and this one has {built}; a second roof, \
-         over a lower storey, is reserved for a later extension, so remove this one or lay it \
-         with a `fill`"
     )
 }
 
@@ -760,6 +754,24 @@ pub(super) fn palette_index_for(
     resolve_member_state(member, scope, registry, diagnostics, theme_missing)
         .bound()
         .map(|state| palette.intern(state))
+}
+
+/// Whether the pinned target refuses the material of `member`, which then is not built.
+pub(super) fn material_refused(
+    member: &Member,
+    scope: Option<&ScopeResolution>,
+    registry: Option<&dyn TargetRegistry>,
+    theme_missing: bool,
+) -> bool {
+    let mut ignored_diagnostics = Vec::new();
+    let state = resolve_member_state(
+        member,
+        scope,
+        registry,
+        &mut ignored_diagnostics,
+        theme_missing,
+    );
+    matches!(state, MemberState::Refused)
 }
 
 /// Whether this member will put a block anywhere, asked as the massing phase paints it.

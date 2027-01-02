@@ -158,13 +158,13 @@ the volume: a box outside the footprint, or above every row the struct as writte
 A `staircase` and a `ladder` climb from the storey they are written in, the body or a `level`, to a
 `level` above it. `at=inside.<side>` names the wall they climb along and `offset=` the cell of it
 they start from, `0` being the wall's left end as seen from outside and its corners being no cell
-inside it. `to_level=` names the level by its `id=`, and without one they climb to the next one up.
-Both start on the row above the base row of their storey and end on the base row of the level they
-climb to, level with a `floor` there. A `staircase` lays one stair a row, each a cell further along
-the wall than the one below and facing the way it climbs: toward the right end of the wall as seen
-from outside, or with `facing=left` toward the left. A `ladder` stands one column of ladder on the
-wall, facing away from it, and a rung with no wall behind it is `W_NO_ATTACHMENT_FACE`
-([Lint](/spec/lint/)).
+inside it. `to_level=` names the level by its `id=`, and without one they climb to the next one up
+whose footprint holds the cell they come up in, that of the last step or the top rung. Both start on
+the row above the base row of their storey and end on the base row of the level they climb to, level
+with a `floor` there. A `staircase` lays one stair a row, each a cell further along the wall than
+the one below and facing the way it climbs: toward the right end of the wall as seen from outside,
+or with `facing=left` toward the left. A `ladder` stands one column of ladder on the wall, facing
+away from it, and a rung with no wall behind it is `W_NO_ATTACHMENT_FACE` ([Lint](/spec/lint/)).
 
 Both are built in `openings` and cut their own way through the floors. A player climbing from one
 stair to the next takes the three rows over the one they leave, so a staircase MUST have those three
@@ -176,10 +176,10 @@ in the way, such as a `roof`, a `column`, a step of another `staircase` or `ladd
 standing on the floor climbed to, is `E_INVALID_MEMBER`, and so is a step in a cell a `door` opens
 onto. A staircase too long for the wall from its `offset=` is `E_INVALID_MEMBER`, naming the offsets
 it fits from, or the length of wall it needs where it fits from none. So is a line with no
-`offset=`, one whose `at=` is any other anchor, one with no `level` above it, one whose `to_level=`
-names no `level` of the body or one no higher than its own storey, and any other identifier for
-`facing=`. A `facing=` that is no identifier is `W_IGNORED_ARGUMENT` and read as if the key were not
-written.
+`offset=`, one whose `at=` is any other anchor, one with no `level` above it whose footprint holds
+the cell it comes up in, one whose `to_level=` names no such `level` of the body or one no higher
+than its own storey, and any other identifier for `facing=`. A `facing=` that is no identifier is
+`W_IGNORED_ARGUMENT` and read as if the key were not written.
 
 The staircase's `mat_slot=` names its stair, and a staircase without one is built from the registry
 pack's `@staircase.default`. The block MUST be a stair, one whose id ends in `_stairs`; any other is

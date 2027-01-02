@@ -10,6 +10,7 @@ mod constraint;
 mod entity;
 mod geometry;
 mod joins;
+mod level;
 mod lower;
 mod material;
 mod openings;
@@ -52,7 +53,7 @@ use crate::error::Span;
 use crate::ids::{
     PlaceId, SiteName, WalkwayEndpoint, WalkwayScopeKey, artifact_stem, walkway_artifact_stem,
 };
-use crate::intent::{MemberAddress, MemberRole, Size, role_of};
+use crate::intent::{MemberAddress, MemberRole, role_of};
 use crate::resolve::Resolution;
 
 /// Lowered block-array IR for a whole [`crate::intent::IntentModule`].
@@ -290,14 +291,6 @@ pub struct Footprint {
 }
 
 impl Footprint {
-    /// The footprint a `size=WxH` covers, `W` east to west and `H` north to south.
-    pub(crate) const fn of_size(size: &Size) -> Self {
-        Self {
-            x: size.w.get(),
-            z: size.h.get(),
-        }
-    }
-
     /// The [`Dims`] of this footprint, one block high.
     #[must_use]
     pub fn to_dims_y1(self) -> Dims {

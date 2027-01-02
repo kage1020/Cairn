@@ -10,7 +10,7 @@ use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
 use crate::block_array::joins::Face;
-use crate::block_array::openings::{WallSide, wall_cell, wall_length};
+use crate::block_array::openings::WallSide;
 
 use super::cell_box::Named;
 use super::circuit::names_a_signal;
@@ -473,7 +473,7 @@ pub(super) fn fixture_spot(
     let y_world = row.world();
     // The fixture's own line is asked first, so its fault is an error even when another member is
     // missing too.
-    let length = wall_length(side, ctx.interior_w, ctx.interior_h);
+    let length = ctx.footprint.wall_length(side);
     if offset >= length {
         return Err(Box::new(past_the_wall(
             fixture, member, anchor, offset, length, ctx,
@@ -495,7 +495,7 @@ pub(super) fn fixture_spot(
         )));
     }
     let outside = matches!(anchor, Anchor::Outside(_));
-    if outside && ctx.written.overhang == 0 {
+    if outside && ctx.written_room(side) == 0 {
         return Err(Box::new(no_exterior_voxel(
             fixture, member, side, length, row, ctx,
         )));
@@ -503,14 +503,17 @@ pub(super) fn fixture_spot(
     // From here the repair is on another member, so the fixture only defers.
     let waits = displaced(fixture, side, row, outside, fit, ctx)
         .map(|(primary, note)| Box::new(diag_deferred_member_noted(member, &primary, &note)));
-    let (wall_x, wall_z) = wall_cell(side, offset, ctx.interior_w, ctx.interior_h)
+    let (wall_x, wall_z) = ctx
+        .footprint
+        .wall_column(side, offset)
         .expect("the offset lies on the wall");
+    let from_the_low = |at: u32, low: u32| i64::from(at) - i64::from(low);
     let (dx, dz) = side.outward_normal();
     let step = if outside { 1 } else { -1 };
     let local = (
-        i64::from(wall_x) + i64::from(dx) * step,
+        from_the_low(wall_x, ctx.footprint.low.0) + i64::from(dx) * step,
         u64::from(y_world),
-        i64::from(wall_z) + i64::from(dz) * step,
+        from_the_low(wall_z, ctx.footprint.low.1) + i64::from(dz) * step,
     );
     Ok((anchor, Named { local, waits }))
 }
@@ -527,10 +530,10 @@ fn displaced(
 ) -> Option<(String, String)> {
     if let RowFit::Waits(note) = fit {
         Some((row_past_the_struct(fixture, row, ctx), note))
-    } else if outside && ctx.overhang == 0 {
+    } else if outside && ctx.room(side) == 0 {
         // An overhang a roof is written with and does not draw is the roof's to repair.
         Some((
-            no_exterior_primary(fixture, side, row),
+            no_exterior_primary(fixture, side, row, ctx),
             format!(
                 "a `roof` written with an `overhang=` draws nothing, so the struct has no overhang \
                  to hold the {}; it fits once that roof draws",
@@ -572,14 +575,14 @@ impl Row {
     }
 
     /// The row as a message names it: `y=N`, or under a raised level the level and world row too.
-    fn named(self) -> String {
+    fn named(self, ctx: &StructCtx<'_>) -> String {
         if self.level == 0 {
             format!("y={}", self.y)
         } else {
             format!(
-                "y={} under `level y={}` (row {})",
+                "y={} under {} (row {})",
                 self.y,
-                self.level,
+                ctx.level_named(self.level),
                 self.world()
             )
         }
@@ -591,7 +594,7 @@ fn row_past_the_struct(fixture: Fixture, row: Row, ctx: &StructCtx<'_>) -> Strin
     format!(
         "{} {} does not fit in the struct (dims.y={})",
         fixture.keyword,
-        row.named(),
+        row.named(ctx),
         ctx.dims.y,
     )
 }
@@ -618,11 +621,15 @@ fn above_the_struct(
         format!("{}, the struct's top row", runs_to(top))
     } else if let Some(highest) = top.checked_sub(level) {
         format!(
-            "{} under `level y={level}`, the struct's top row being {top}",
+            "{} under {}, the struct's top row being {top}",
             runs_to(highest),
+            ctx.level_named(level),
         )
     } else {
-        format!("the struct's top row is {top}, below this {noun}'s `level y={level}`")
+        format!(
+            "the struct's top row is {top}, below this {noun}'s {}",
+            ctx.level_named(level),
+        )
     }];
     notes.extend(ctx.unread_roof_note());
     let built = ctx.dims.y;
@@ -651,11 +658,11 @@ fn above_the_struct(
 /// written with an overhang.
 fn outside_needs_a_roof(fixture: Fixture, anchor: Anchor, ctx: &StructCtx<'_>) -> Option<String> {
     match anchor {
-        Anchor::Outside(side) if ctx.written.overhang == 0 => Some(format!(
-            "an `at={}.outside` {} also needs a `roof` in the struct's body with an \
-             `overhang=` of at least 1",
+        Anchor::Outside(side) if ctx.written_room(side) == 0 => Some(format!(
+            "an `at={}.outside` {} also needs a `roof` in {} with an `overhang=` of at least 1",
             side_name(side),
             fixture.noun,
+            ctx.roof_home(),
         )),
         _ => None,
     }
@@ -708,7 +715,7 @@ fn past_the_wall(
 
 /// The size axes of `ctx` under 3, each with its extent, `w` before `h`.
 pub(super) fn thin_axes(ctx: &StructCtx<'_>) -> Vec<(&'static str, u32)> {
-    [("w", ctx.interior_w), ("h", ctx.interior_h)]
+    [("w", ctx.footprint.w), ("h", ctx.footprint.h)]
         .into_iter()
         .filter(|&(_, extent)| extent < 3)
         .collect()
@@ -741,12 +748,12 @@ fn inside_offsets(length: u32) -> String {
 }
 
 /// The primary of an `at=<side>.outside` fixture with no exterior voxel beside it.
-fn no_exterior_primary(fixture: Fixture, side: WallSide, row: Row) -> String {
+fn no_exterior_primary(fixture: Fixture, side: WallSide, row: Row, ctx: &StructCtx<'_>) -> String {
     format!(
         "{} `at={}.outside` at {} has no exterior voxel to sit on",
         fixture.keyword,
         side_name(side),
-        row.named(),
+        row.named(ctx),
     )
 }
 
@@ -760,7 +767,10 @@ fn no_exterior_voxel(
     row: Row,
     ctx: &StructCtx<'_>,
 ) -> Diagnostic {
-    let roof = "give a `roof` in the struct's body an `overhang=` of at least 1";
+    let roof = format!(
+        "give a `roof` in {} an `overhang=` of at least 1",
+        ctx.roof_home(),
+    );
     let fix = if thin_axes(ctx).is_empty() {
         // On row 0 an inside fixture would replace a floor block, one below the floor's top.
         let (raised, on_the_floor) = if row.world() == 0 && ctx.written.floor {
@@ -774,11 +784,11 @@ fn no_exterior_voxel(
             inside_offsets(length),
         )
     } else {
-        roof.to_owned()
+        roof
     };
     diag_invalid_member(
         member,
-        no_exterior_primary(fixture, side, row),
+        no_exterior_primary(fixture, side, row, ctx),
         vec![
             "no roof on this struct draws an overhang, so it has no voxel outside its walls"
                 .to_owned(),
@@ -834,7 +844,7 @@ fn inside_refusal(
         String::new()
     };
     // `<side>.outside` finds a cell only in a drawn overhang.
-    let outside = if ctx.overhang > 0 && y < ctx.dims.y {
+    let outside = if ctx.room(side) > 0 && y < ctx.dims.y {
         format!(", or anchor the {} with `at={name}.outside`", fixture.noun)
     } else {
         String::new()

@@ -16,7 +16,7 @@ use cairn_lang_core::{
 use indexmap::IndexMap;
 
 /// The number of `.crn` files `examples/` ships, pinned so a sweep cannot pass over fewer.
-pub const SHIPPED_EXAMPLES: usize = 30;
+pub const SHIPPED_EXAMPLES: usize = 31;
 
 /// `n` blocks, as a painting's side.
 ///

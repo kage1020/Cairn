@@ -154,7 +154,50 @@ stairs, so the kitchen needs no door.
 
 Read on: [Syntax](/spec/syntax/#54-selectors).
 
-## 4. Redstone as a signal graph
+## 4. More than one box
+
+`size=` is one rectangle.
+[`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) is an L with a tower
+at its corner, and gives each box a `level` of its own.
+
+```
+struct manor size=19x14
+  level id=hall at=4,0,0 size=15x8
+    floor  mat_slot=floor
+    walls  class=frame mat_slot=wall height=5
+    roof   kind=gable mat_slot=roof overhang=1
+    door   id=entry side=front offset=5 mat_slot=door
+    ...
+  level id=wing at=12,0,6 size=7x8
+    floor  mat_slot=floor
+    walls  class=frame mat_slot=wall height=4
+    roof   kind=gable mat_slot=roof overhang=1
+    ...
+  level id=tower at=0,0,1 size=6x6
+    walls  mat_slot=keep height=6
+    ladder at=inside.left offset=1 to_level=lookout
+    ...
+  level id=lookout at=0,6,1 size=6x6
+    ...
+```
+
+**`level at=x,y,z size=WxH` is a box of its own.** `at=` is its low corner: how far right of the
+struct's left edge, how many rows up, and how far in front of its back edge. The members under it
+read that box as they would a struct's `size=`, so the hall's door stands at column 5 of the hall's
+front wall, and each `roof` covers its own box and seats on its own walls. The struct's `size=` is
+the rectangle round all of them.
+
+**Boxes that overlap open into one room.** The wing starts two rows inside the hall, so neither
+builds a wall between the two, and their roofs meet in a valley. Where boxes meet in one row of
+cells they share the wall there, so overlap them by two rows for one room.
+
+**A box may stand on another.** `at=0,6,1` puts the lookout on row 6, on top of the tower's walls,
+where it has windows and a roof of its own. A box smaller than the one below it is set back from it,
+and a larger one juts out over it.
+
+Read on: [Compilation Model](/spec/compilation/#a-level-on-its-own-footprint).
+
+## 5. Redstone as a signal graph
 
 Instead of placing dust and repeaters, you declare what depends on what.
 [`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn):
@@ -219,7 +262,7 @@ a driven piston a lever powers through the cell above it.
 
 Read on: [Redstone](/spec/redstone/).
 
-## 5. Several buildings
+## 6. Several buildings
 
 Once one cottage works, reuse it.
 [`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn):

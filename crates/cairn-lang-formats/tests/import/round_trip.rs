@@ -341,11 +341,12 @@ fn block_entities_reported(import: &RawImport, file: &Written<'_>, format: Impor
 /// Each example with a block the import reads back by its id alone at Bedrock 1.21.0: a raw
 /// block cannot name the state that picks one kind of stone bricks out of that version's
 /// `stonebrick`, so the import writes it bare, as it does any `@stone_bricks` there.
-const STONE_BRICKS_AT_1_21_0: [(&str, &str); 8] = [
+const STONE_BRICKS_AT_1_21_0: [(&str, &str); 9] = [
     ("control-room.crn", "minecraft:stone_bricks"),
     ("farmstead.crn", "minecraft:stone_bricks"),
     ("garden.crn", "minecraft:mossy_stone_bricks"),
     ("garden.crn", "minecraft:stone_bricks"),
+    ("manor.crn", "minecraft:stone_bricks"),
     ("vault.crn", "minecraft:chiseled_stone_bricks"),
     ("vault.crn", "minecraft:stone_bricks"),
     ("watchtower.crn", "minecraft:chiseled_stone_bricks"),

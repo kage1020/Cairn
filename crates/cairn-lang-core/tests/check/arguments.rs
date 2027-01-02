@@ -549,7 +549,7 @@ const SWEEP: &[(&str, &str)] = &[
         "ladder",
         "  ladder id=la class=c at=inside.back offset=1 to_level=l\n",
     ),
-    ("level", "  level id=l class=c y=0\n"),
+    ("level", "  level id=l class=c y=0 at=0,0,0 size=3x3\n"),
     (
         "pressure_plate",
         "  pressure_plate id=p class=c mat_slot=m at=front.outside offset=0 y=0\n",

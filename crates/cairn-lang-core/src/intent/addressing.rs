@@ -4,7 +4,10 @@
 use crate::ast::{Value, ValueKind};
 use crate::edition::Edition;
 
-use super::{AddressSegment, Member, MemberAddress, Size, ValueWithSpan, patched_actuator};
+use super::{AddressSegment, Member, MemberAddress, MemberRole, ValueWithSpan, patched_actuator};
+
+/// A footprint's width along x and depth along z.
+type Footprint = (u32, u32);
 
 /// One coordinate of a [`Position`]; a value the line writes in a shape no step reads sorts last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -18,7 +21,7 @@ enum Coordinate {
 struct Position {
     /// Along its wall: `offset=`, or the column an `at=` door anchor names.
     column: Coordinate,
-    /// `y=`.
+    /// `y=`, or the `y` of the cell a `level`'s `at=` names.
     row: Coordinate,
     /// The low corner of the cell a coordinate `at=` names, or of the box `from=` and `to=` span,
     /// `(y, z, x)`.
@@ -56,7 +59,7 @@ struct Key {
 /// the top of the body when there is none, in a body of `footprint`.
 pub(super) fn assign_addresses(
     members: &mut [Member],
-    footprint: Option<&Size>,
+    footprint: Option<Footprint>,
     parent: Option<&MemberAddress>,
 ) {
     let mut keyed: Vec<(usize, Key)> = members
@@ -84,6 +87,7 @@ pub(super) fn assign_addresses(
     }
     for member in members.iter_mut() {
         if let Some(address) = member.address.clone() {
+            let footprint = footprint_under(member, footprint);
             assign_addresses(&mut member.children.members, footprint, Some(&address));
         }
     }
@@ -91,12 +95,13 @@ pub(super) fn assign_addresses(
 
 /// Where `member` comes in the count, or `None` for an actuator patch, which stands nowhere: it
 /// acts on the member its `[selector]` picks.
-fn key(member: &Member, footprint: Option<&Size>) -> Option<Key> {
+fn key(member: &Member, footprint: Option<Footprint>) -> Option<Key> {
     if patched_actuator(member).is_some() {
         return None;
     }
     let side = side(member);
     let position = position(member, side.as_deref(), footprint);
+    let footprint = footprint_under(member, footprint);
     let mut nested: Vec<Key> = member
         .children
         .members
@@ -113,6 +118,16 @@ fn key(member: &Member, footprint: Option<&Size>) -> Option<Key> {
     })
 }
 
+/// The footprint the members nested under `member` stand on, in a body of `footprint`.
+fn footprint_under(member: &Member, footprint: Option<Footprint>) -> Option<Footprint> {
+    match member.written("size").map(|size| &size.value.kind) {
+        Some(ValueKind::Size { w, h }) if member.role == MemberRole::Level => {
+            Some((w.get(), h.get()))
+        }
+        _ => footprint,
+    }
+}
+
 /// The wall a member's line puts it on (`side=front`) or against (`at=inside.front`), or the
 /// opening a beam rests on (`at=entry.top`).
 fn side(member: &Member) -> Option<String> {
@@ -124,13 +139,16 @@ fn side(member: &Member) -> Option<String> {
     wall("side").or_else(|| wall("at"))
 }
 
-fn position(member: &Member, side: Option<&str>, footprint: Option<&Size>) -> Position {
+fn position(member: &Member, side: Option<&str>, footprint: Option<Footprint>) -> Position {
     let (low, high) = corners(member);
+    let row = match member.written("y") {
+        Some(y) => whole_number(y),
+        None if member.role == MemberRole::Level => low[0],
+        None => Coordinate::Read(0),
+    };
     Position {
         column: column(member, side, footprint),
-        row: member
-            .written("y")
-            .map_or(Coordinate::Read(0), whole_number),
+        row,
         low,
         high,
     }
@@ -144,7 +162,7 @@ fn whole_number(value: &ValueWithSpan) -> Coordinate {
     }
 }
 
-fn column(member: &Member, side: Option<&str>, footprint: Option<&Size>) -> Coordinate {
+fn column(member: &Member, side: Option<&str>, footprint: Option<Footprint>) -> Coordinate {
     if let Some(offset) = member.written("offset") {
         return whole_number(offset);
     }
@@ -160,10 +178,10 @@ fn column(member: &Member, side: Option<&str>, footprint: Option<&Size>) -> Coor
 }
 
 /// The column a door anchor stands in on `side`, as `spec/syntax` "Selectors" places it.
-fn anchor_column(anchor: &str, side: Option<&str>, footprint: Option<&Size>) -> Coordinate {
+fn anchor_column(anchor: &str, side: Option<&str>, footprint: Option<Footprint>) -> Coordinate {
     let length = match (side, footprint) {
-        (Some("front" | "back"), Some(footprint)) => Some(u64::from(footprint.w.get())),
-        (Some("left" | "right"), Some(footprint)) => Some(u64::from(footprint.h.get())),
+        (Some("front" | "back"), Some((width, _))) => Some(u64::from(width)),
+        (Some("left" | "right"), Some((_, depth))) => Some(u64::from(depth)),
         _ => None,
     };
     match (anchor, length) {

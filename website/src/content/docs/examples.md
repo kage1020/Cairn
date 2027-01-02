@@ -4,9 +4,9 @@ description: Worked .crn files, from whole builds to small files that put one pa
 ---
 
 Every file lives in [`examples/`](https://github.com/kage1020/Cairn/tree/main/examples). The first
-group is whole builds, furnished and made to be walked into. The rest are intentionally minimal,
-one part of the language to a file, and the [Tutorial](/tutorial/) walks through the five under
-[Start here](#start-here).
+group is whole builds, furnished and made to be walked into. The rest are intentionally minimal, one
+part of the language to a file. The [Tutorial](/tutorial/) walks through the five under [Start
+here](#start-here) and through `manor.crn`.
 
 > Every file here compiles with the current compiler, and a file with `logic` gets its circuit built
 > under its floor.
@@ -16,6 +16,7 @@ one part of the language to a file, and the [Tutorial](/tutorial/) walks through
 | File | Shows |
 |---|---|
 | [`farmhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/farmhouse.crn) | A timber-framed house on a stone footing, under a hip roof: corner posts and frames round the openings from the theme's selector rows, a step round the footing from `stair` bands, the furniture library, and a chimney written as a `def` placed in the body, which is laid after the roof and so comes through it. |
+| [`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) | A building of more than one box: a hall, a wing and a corner tower, each a `level` with a footprint, walls and a roof of its own by `at=` and `size=`. Where they overlap they open into one room and their roofs meet in a valley. The tower's upper storey stands on it clear of the hall's roof, and a porch seats its roof on two posts. |
 | [`watchtower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/watchtower.crn) | Three storeys stacked by `level`, two of stone and a timber lookout: a `floor` in each, slits and openings left unglazed, and a `ladder` that climbs to the lookout by its `to_level=`, through the floor between. |
 | [`longhouse.crn`](https://github.com/kage1020/Cairn/blob/main/examples/longhouse.crn) | A hall with a door at each end and, inside each, a lever under a side table. `xor` makes the two a two-way switch, so either one changes the lamps in the floor. Posts from `column`, and a `def` of the file placed as benches and boards. |
 | [`garden.crn`](https://github.com/kage1020/Cairn/blob/main/examples/garden.crn) | A walled garden with no roof: a gateway from `arch`, a basin from a `def`, trees and hedges from `fill`. Its lamps read the sky: `not` turns the daylight sensor's signal into night, and `or` lets the lever under the seat by the gate light them by day. |

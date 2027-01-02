@@ -8,8 +8,9 @@ use indexmap::IndexMap;
 use crate::error::Span;
 use crate::ids::SiteName;
 
-use crate::block_array::wall_column::WallColumn;
-use crate::block_array::{BlockArray, Dims, Footprint, PaletteIndex, Placement};
+use crate::block_array::geometry::Tract;
+use crate::block_array::wall_column::SectionWalls;
+use crate::block_array::{BlockArray, PaletteIndex, Placement};
 
 use super::anchor::PlaceAnchor;
 
@@ -27,11 +28,11 @@ pub(super) struct PlacedBody {
     /// The origin selector the row was placed by.
     pub(super) anchor: PlaceAnchor,
     /// The rows this body's `walls` painted, as the openings phase cut against them.
-    pub(super) walls: WallColumn,
+    pub(super) walls: SectionWalls,
     /// The doors and windows the openings phase cut, by member span.
     pub(super) cut: HashSet<Span>,
-    /// The `def`'s `size=`: the outer face of its walls, centred in the array's overhang ring.
-    pub(super) footprint: Footprint,
+    /// What its sections take up, in its block array.
+    pub(super) tracts: Vec<Tract>,
     /// Whether the constraint checks judged its body.
     pub(super) judged: bool,
 }
@@ -83,9 +84,9 @@ impl FloorOwner {
 pub(super) enum Holding {
     /// A block, as an index into its palette.
     Block(PaletteIndex),
-    /// No block, inside its footprint.
+    /// No block, in a cell one of its sections takes up.
     Room,
-    /// No block, in the overhang ring round its footprint, where its own ports stand.
+    /// No block, outside them, where its own ports stand.
     Eaves,
 }
 
@@ -111,9 +112,7 @@ pub(super) fn collect_floor_cells(
     let mut extents: IndexMap<String, FloorExtent> = IndexMap::new();
     for (index, (key, body)) in placed.iter().enumerate() {
         let PlacedBody {
-            placement,
-            footprint,
-            ..
+            placement, tracts, ..
         } = body;
         if placement.site != *site {
             continue;
@@ -132,7 +131,6 @@ pub(super) fn collect_floor_cells(
         else {
             continue;
         };
-        let encloses = in_footprint(ba.dims, *footprint);
         for z in 0..ba.dims.z {
             for x in 0..ba.dims.x {
                 let Some(i) = ba.dims.index(x, row, z) else {
@@ -148,7 +146,7 @@ pub(super) fn collect_floor_cells(
                 let state = &ba.palette.entries[usize::from(voxel.0)];
                 let holds = if voxel != PaletteIndex::AIR && !state.is_structure_void() {
                     Holding::Block(voxel)
-                } else if encloses(x, z) {
+                } else if tracts.iter().any(|tract| tract.holds((x, row, z))) {
                     Holding::Room
                 } else {
                     Holding::Eaves
@@ -193,15 +191,4 @@ pub(super) fn collect_floor_cells(
         }
     }
     FloorPlan { owners, extents }
-}
-
-/// Whether array column `(x, z)` of a body of `dims` is inside `footprint`, with the overhang
-/// ring around it as wide on every side.
-fn in_footprint(dims: Dims, footprint: Footprint) -> impl Fn(u32, u32) -> bool {
-    let ring_x = dims.x.saturating_sub(footprint.x) / 2;
-    let ring_z = dims.z.saturating_sub(footprint.z) / 2;
-    move |x, z| {
-        (ring_x..ring_x.saturating_add(footprint.x)).contains(&x)
-            && (ring_z..ring_z.saturating_add(footprint.z)).contains(&z)
-    }
 }

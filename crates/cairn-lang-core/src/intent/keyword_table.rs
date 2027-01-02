@@ -515,7 +515,7 @@ impl MemberRole {
             Self::Arch => &["from", "to", "axis", "repeat", "step"],
             Self::Staircase => &["at", "offset", "facing", "to_level"],
             Self::Ladder => &["at", "offset", "to_level"],
-            Self::Level => &["y"],
+            Self::Level => &["at", "size", "y"],
             Self::PressurePlate | Self::Lever | Self::Button | Self::Daylight => {
                 &["at", "offset", "y"]
             }

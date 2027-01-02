@@ -13,14 +13,15 @@ use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member, ident_or_ignore};
 use crate::block_array::geometry::{Declared, outer_face};
-use crate::block_array::openings::{WallSide, wall_length};
+use crate::block_array::openings::WallSide;
 use crate::block_array::{Bbox, BlockState};
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::fixture::Refusal;
 use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
 use super::members::{
-    MemberState, StructCtx, default_block_id, resolve_member_state, side_name, unplaced_walls_note,
+    Contexts, MemberState, StructCtx, default_block_id, resolve_member_state, side_name,
+    unplaced_walls_note,
 };
 use super::opened_wall::OpenedWall;
 use super::opening::placed_opening;
@@ -44,20 +45,21 @@ const ANCHORS: &str = "write `at=<side>.top` to lay the beam along the top row o
 /// The side names an anchor takes.
 const SIDES: [&str; 4] = ["front", "back", "left", "right"];
 
-/// Lay a `beam` where its `at=` names, along its wall unless its line turns it.
+/// Lay the `beam` at `index` of the paint set where its `at=` names, along its wall unless its line
+/// turns it.
 pub(super) fn fill_beam(
-    member: &Member,
-    y_offset: u32,
-    ctx: &StructCtx<'_>,
+    index: u32,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let (_, member) = contexts.member(index);
     let (axis, unread) = match ident_or_ignore(member, "axis", "`x`, `y` or `z`") {
         Ok(axis) => (axis, None),
         Err(argument) => (None, Some(argument)),
     };
-    let not_laid = match lay_beam(member, axis, y_offset, ctx, palette, canvas, diagnostics) {
+    let not_laid = match lay_beam(index, axis, contexts, palette, canvas, diagnostics) {
         Ok(true) => None,
         Ok(false) => Some(
             "this beam is not laid either way — see the finding on the material its `mat_slot=` \
@@ -76,27 +78,32 @@ pub(super) fn fill_beam(
 /// [`fill_beam`], answering whether the beam was laid, or the finding that refuses it; a state
 /// literal the target refuses is reported where it is written and lays nothing.
 fn lay_beam(
-    member: &Member,
+    index: u32,
     axis: Option<&str>,
-    y_offset: u32,
-    ctx: &StructCtx<'_>,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<bool, Refusal> {
+    let (y_offset, member) = contexts.member(index);
+    let ctx = contexts.of(index);
     beam_kind(member)?;
     let axis = word(member, "axis", axis, &["x", "y", "z"])?;
-    let run = match rest_of(member, ctx)? {
-        Rest::WallTop(side) => wall_top_run(member, side, y_offset, ctx)?,
-        Rest::Opening { opening, level } => opening_run(member, opening, level, ctx)?,
+    let (run, footprint) = match rest_of(member, contexts)? {
+        Rest::WallTop(side) => (wall_top_run(member, side, y_offset, ctx)?, ctx),
+        Rest::Opening {
+            opening,
+            level,
+            footprint,
+        } => (opening_run(member, opening, level, footprint)?, footprint),
     };
     let Some(id) = beam_block_id(member, axis.is_some(), ctx, diagnostics)? else {
         return Ok(false);
     };
-    let cells: Vec<_> = run
+    let mut cells: Vec<_> = run
         .columns
         .iter()
-        .filter_map(|&u| run.wall.cell(u, run.row, ctx))
+        .filter_map(|&u| run.wall.cell(u, run.row, footprint))
         .collect();
     if cells.len() != run.columns.len() {
         return Err(Box::new(diag_deferred_member_noted(
@@ -104,6 +111,12 @@ fn lay_beam(
             "beam resolved to a voxel outside the struct's block array",
             &ctx.array_note("beam"),
         )));
+    }
+    if let OpenedWall::Outer(side) = run.wall {
+        cells.retain(|&cell| ctx.hulls.walled_by(cell).is_some());
+        if cells.is_empty() {
+            return Err(Box::new(wall_left_out(member, side, run.row)));
+        }
     }
     let mut properties = IndexMap::new();
     let axis = axis.unwrap_or_else(|| along(run.wall.seen_as()));
@@ -120,6 +133,20 @@ fn lay_beam(
         canvas.paint(cell, || index);
     }
     Ok(true)
+}
+
+/// The refusal of a beam along a wall no cell of which is built on `row`.
+fn wall_left_out(member: &Member, side: WallSide, row: u32) -> Diagnostic {
+    let name = side_name(side);
+    diag_invalid_member(
+        member,
+        format!("beam lies on row {row} of the {name} wall, and none of that row is built"),
+        vec![
+            "footprints that overlap open into one room, so no wall of one stands inside another; \
+             lay the beam along a wall that stands, or drop it"
+                .to_owned(),
+        ],
+    )
 }
 
 /// The refusal of a beam whose `kind=` is missing or names no beam.
@@ -151,15 +178,19 @@ fn beam_kind(member: &Member) -> Result<(), Refusal> {
 }
 
 /// What a beam's `at=` rests it on.
-enum Rest<'a> {
+enum Rest<'c, 'a> {
     /// The top row of a wall.
     WallTop(WallSide),
-    /// The row above a `door` or `window`, written under `level y=level`.
-    Opening { opening: &'a Member, level: u32 },
+    /// The row above a `door` or `window` in a wall of `footprint`, written under `level y=level`.
+    Opening {
+        opening: &'a Member,
+        level: u32,
+        footprint: &'c StructCtx<'a>,
+    },
 }
 
 /// Parse a beam's `at=`, or the refusal of one that names nothing it rests on.
-fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal> {
+fn rest_of<'c, 'a>(member: &Member, contexts: &'c Contexts<'a>) -> Result<Rest<'c, 'a>, Refusal> {
     let refuse = |primary: String, hint: Option<String>| {
         let mut notes = vec![ANCHORS.to_owned()];
         notes.extend(hint);
@@ -190,15 +221,14 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
         ));
     };
     let ids = || {
-        ctx.openings
-            .iter()
-            .filter_map(|(_, opening)| opening.id.as_deref())
+        contexts
+            .openings()
+            .filter_map(|(_, (_, opening))| opening.id.as_deref())
     };
     let side = WallSide::from_ident(head);
-    let opening = ctx
-        .openings
-        .iter()
-        .find(|(_, opening)| opening.id.as_deref() == Some(head.as_str()));
+    let opening = contexts
+        .openings()
+        .find(|(_, (_, opening))| opening.id.as_deref() == Some(head.as_str()));
     let near = || nearest_match(head, SIDES.into_iter().chain(ids()));
     if tail != "top" {
         let known = (side.is_some() || opening.is_some()).then_some(head.as_str());
@@ -212,8 +242,12 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
     if let Some(side) = side {
         return Ok(Rest::WallTop(side));
     }
-    if let Some(&(level, opening)) = opening {
-        return Ok(Rest::Opening { opening, level });
+    if let Some((footprint, (level, opening))) = opening {
+        return Ok(Rest::Opening {
+            opening,
+            level,
+            footprint,
+        });
     }
     let near = near();
     Err(refuse(
@@ -240,7 +274,7 @@ fn between_corners(
     side: WallSide,
     ctx: &StructCtx<'_>,
 ) -> Result<u32, Refusal> {
-    let length = wall_length(side, ctx.interior_w, ctx.interior_h);
+    let length = ctx.footprint.wall_length(side);
     if length >= 3 {
         return Ok(length);
     }
@@ -281,7 +315,7 @@ fn wall_top_run(
         let base = if y_offset == 0 {
             "the struct's base".to_owned()
         } else {
-            format!("`level y={y_offset}`")
+            ctx.level_named(y_offset)
         };
         return Err(Box::new(diag_invalid_member(
             member,

@@ -119,7 +119,40 @@ struct bungalow size=13x9
 
 続きは[構文](/ja/spec/syntax/#54-セレクタ)で。
 
-## 4. レッドストーンを信号のグラフとして書く
+## 4. 箱 1 つに収まらない建物
+
+`size=` は 1 つの長方形です。[`manor.crn`](https://github.com/kage1020/Cairn/blob/main/examples/manor.crn) は角に塔のある L 字の屋敷で、箱ごとに `level` を 1 つ使います。
+
+```
+struct manor size=19x14
+  level id=hall at=4,0,0 size=15x8
+    floor  mat_slot=floor
+    walls  class=frame mat_slot=wall height=5
+    roof   kind=gable mat_slot=roof overhang=1
+    door   id=entry side=front offset=5 mat_slot=door
+    ...
+  level id=wing at=12,0,6 size=7x8
+    floor  mat_slot=floor
+    walls  class=frame mat_slot=wall height=4
+    roof   kind=gable mat_slot=roof overhang=1
+    ...
+  level id=tower at=0,0,1 size=6x6
+    walls  mat_slot=keep height=6
+    ladder at=inside.left offset=1 to_level=lookout
+    ...
+  level id=lookout at=0,6,1 size=6x6
+    ...
+```
+
+**`level at=x,y,z size=WxH` は、それだけで 1 つの箱です。** `at=` は小さい側の角で、struct の左端から右へ何セル、何段上、後ろの端から手前へ何セルかを書きます。その下のメンバーは、struct の `size=` の代わりにこの箱を読みます。だから広間のドアは広間の前の壁の 5 列目に立ち、`roof` はそれぞれ自分の箱を覆って自分の壁に載ります。struct の `size=` は、全部を囲む長方形です。
+
+**重なった箱は 1 つの部屋につながります。** 翼は広間の中へ 2 列入ったところから始まるので、どちらも間に壁を作らず、屋根は谷で出会います。1 列だけ重なる箱は、そこの壁を共有して部屋が分かれます。1 つの部屋にするには 2 列重ねてください。
+
+**箱は別の箱の上にも立ちます。** `at=0,6,1` は見張り台を段 6、つまり塔の壁の上に置き、見張り台は自分の窓と屋根を持ちます。下の箱より小さければ引っ込んだ階に、大きければ張り出した階になります。
+
+続きは[コンパイルモデル](/ja/spec/compilation/#自分の敷地を持つ-level)で。
+
+## 5. レッドストーンを信号のグラフとして書く
 
 ダストやリピーターを置く代わりに、何が何に依存するかを宣言します ([`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn))。
 
@@ -157,7 +190,7 @@ struct gatehouse size=7x5
 
 続きは[レッドストーン](/ja/spec/redstone/)で。
 
-## 5. 複数の建物を並べる
+## 6. 複数の建物を並べる
 
 コテージが 1 棟できたら、あとは使い回すだけです ([`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn))。
 

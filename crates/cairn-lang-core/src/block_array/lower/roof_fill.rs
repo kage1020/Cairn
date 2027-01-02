@@ -1,23 +1,21 @@
-//! Painting a `roof` member, and the cells one draws.
+//! Painting a `roof` member.
 
 use std::convert::Infallible;
 
 use crate::diagnostic::Diagnostic;
 use crate::intent::Member;
 
+use crate::block_array::PaletteIndex;
+use crate::block_array::args::diag_invalid_member;
 use crate::block_array::geometry::{Cell, Declared};
 use crate::block_array::joins::Face;
-use crate::block_array::openings::WallSide;
-use crate::block_array::roof::{
-    GableVoxel, HipVoxel, RoofKind, RoofVoxel, flat_block_state, flat_voxels, gable_ridge_axis,
-    gable_stair_state, gable_voxels, hip_stair_state, hip_voxels, shed_stair_state, shed_voxels,
-};
-use crate::block_array::{BlockState, PaletteIndex};
+use crate::block_array::roof::RoofBlock;
 
 use super::canvas::{MemberCanvas, ScopePalette};
 use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
 use super::members::{MemberState, StructCtx, resolve_member_state};
-use super::roof_kind::{roof_draws, roof_line_refused, roof_rise, slope_to_of};
+use super::roof_cells::roof_cells;
+use super::roof_kind::{roof_draws, roof_line_refused, roof_rise};
 
 pub(super) fn fill_roof(
     member: &Member,
@@ -30,10 +28,12 @@ pub(super) fn fill_roof(
     if roof_line_refused(member, diagnostics) {
         return;
     }
-    let (Some(kind), Some(rise), Some(drawn)) = (
+    let seat = ctx.roof_seat();
+    let (roof_w, roof_h) = seat.size();
+    let (Some(kind), Some(rise), Some(cells)) = (
         roof_draws(member),
-        roof_rise(member, ctx.dims.x, ctx.dims.z),
-        Drawn::of(member, ctx),
+        roof_rise(member, roof_w, roof_h),
+        roof_cells(member, seat),
     ) else {
         debug_assert!(false, "a roof its line does not refuse draws");
         return;
@@ -62,121 +62,52 @@ pub(super) fn fill_roof(
         diagnostics,
     );
 
-    let (roof_w, roof_h, seat) = (ctx.dims.x, ctx.dims.z, ctx.seat);
+    let kept: Vec<(Cell, RoofBlock, RoofBlock)> = cells
+        .iter()
+        .filter_map(|&(cell, drawn)| {
+            let block = ctx.hulls.roofed_with(ctx.index, cell, drawn)?;
+            Some((cell, drawn, block))
+        })
+        .collect();
+    if kept.is_empty()
+        && cells
+            .iter()
+            .any(|&(cell, _)| !ctx.hulls.keeps_roof(ctx.index, cell))
+    {
+        diagnostics.push(nothing_left(member));
+        return;
+    }
     canvas.declare(Declared::boxed(
-        ctx.footprint_box(seat.saturating_add(1), seat.saturating_add(rise)),
+        ctx.footprint_box(seat.row.saturating_add(1), seat.row.saturating_add(rise)),
         Some(Face::Up),
     ));
-    match drawn {
-        Drawn::Gable(voxels) => {
-            let ridge_axis = gable_ridge_axis(roof_w, roof_h);
-            paint_roof(
-                voxels,
-                |face| gable_stair_state(ridge_axis, face),
-                &base_id,
-                palette,
-                canvas,
-            );
-        }
-        Drawn::Shed(cells, slope_to) => paint_roof(
-            one_face(cells),
-            |()| shed_stair_state(slope_to),
-            &base_id,
-            palette,
-            canvas,
-        ),
-        Drawn::Hip(voxels) => paint_roof(voxels, hip_stair_state, &base_id, palette, canvas),
-        Drawn::Flat(cells) => paint_roof(
-            one_face(cells),
-            |()| flat_block_state(),
-            &base_id,
-            palette,
-            canvas,
-        ),
-    }
-}
-
-/// `cells` as the voxels of a roof built of one state.
-fn one_face(cells: Vec<Cell>) -> impl Iterator<Item = RoofVoxel<()>> {
-    cells.into_iter().map(|pos| RoofVoxel { pos, face: () })
-}
-
-/// The voxels a roof that draws paints, by its kind.
-enum Drawn {
-    Gable(Vec<GableVoxel>),
-    /// With the wall its slope rises toward.
-    Shed(Vec<Cell>, WallSide),
-    Hip(Vec<HipVoxel>),
-    Flat(Vec<Cell>),
-}
-
-impl Drawn {
-    /// The voxels `member` draws over the body of `ctx`, or `None` when it draws nothing.
-    fn of(member: &Member, ctx: &StructCtx<'_>) -> Option<Self> {
-        let (roof_w, roof_h, seat) = (ctx.dims.x, ctx.dims.z, ctx.seat);
-        Some(match roof_draws(member)? {
-            RoofKind::Gable => Self::Gable(gable_voxels(roof_w, roof_h, seat)),
-            RoofKind::Shed => {
-                let slope_to = slope_to_of(member)?;
-                Self::Shed(shed_voxels(roof_w, roof_h, seat, slope_to), slope_to)
-            }
-            RoofKind::Hip => Self::Hip(hip_voxels(roof_w, roof_h, seat)),
-            RoofKind::Flat => Self::Flat(flat_voxels(roof_w, roof_h, seat)),
-        })
-    }
-
-    fn cells(self) -> Vec<Cell> {
-        fn positions<F>(voxels: Vec<RoofVoxel<F>>) -> Vec<Cell> {
-            voxels.into_iter().map(|voxel| voxel.pos).collect()
-        }
-        match self {
-            Self::Gable(voxels) => positions(voxels),
-            Self::Hip(voxels) => positions(voxels),
-            Self::Shed(cells, _) | Self::Flat(cells) => cells,
-        }
-    }
-}
-
-/// The cells the roof `member` draws over the body of `ctx`: none when it draws nothing.
-pub(super) fn roof_cells(member: &Member, ctx: &StructCtx<'_>) -> Vec<Cell> {
-    match Drawn::of(member, ctx) {
-        Some(drawn) if !material_refused(member, ctx) => drawn.cells(),
-        _ => Vec::new(),
-    }
-}
-
-/// Whether the pinned target refuses the material of the roof `member`, which then is not built.
-fn material_refused(member: &Member, ctx: &StructCtx<'_>) -> bool {
-    let mut reported_where_the_roof_is_painted = Vec::new();
-    let state = resolve_member_state(
-        member,
-        ctx.scope,
-        ctx.registry,
-        &mut reported_where_the_roof_is_painted,
-        ctx.theme_missing,
-    );
-    matches!(state, MemberState::Refused)
-}
-
-/// Paint a roof's voxels, interning each face's state under `base_id` on first use only.
-fn paint_roof<F: Copy + PartialEq>(
-    voxels: impl IntoIterator<Item = RoofVoxel<F>>,
-    state_of: impl Fn(F) -> BlockState,
-    base_id: &str,
-    palette: &mut ScopePalette,
-    canvas: &mut MemberCanvas<'_>,
-) {
-    let mut claimed: Vec<(F, PaletteIndex)> = Vec::new();
-    for RoofVoxel { pos, face } in voxels {
-        canvas.paint(pos, || {
-            if let Some(&(_, idx)) = claimed.iter().find(|(seen, _)| *seen == face) {
+    let mut claimed: Vec<(RoofBlock, PaletteIndex)> = Vec::new();
+    for (cell, drawn, block) in kept {
+        canvas.paint(cell, || {
+            if let Some(&(_, idx)) = claimed.iter().find(|(seen, _)| *seen == block) {
                 return idx;
             }
-            let mut state = state_of(face);
-            base_id.clone_into(&mut state.id);
-            let idx = palette.intern(state);
-            claimed.push((face, idx));
+            // A cell no stair closes, under a roof with no full block of its own.
+            let filled = (block == RoofBlock::Full && drawn != block)
+                .then(|| ctx.hulls.masonry(ctx.index))
+                .flatten();
+            let idx = palette.intern(filled.cloned().unwrap_or_else(|| block.state(&base_id)));
+            claimed.push((block, idx));
             idx
         });
     }
+}
+
+/// The refusal of a roof whose every cell another section of the body keeps.
+fn nothing_left(member: &Member) -> Diagnostic {
+    diag_invalid_member(
+        member,
+        "none of this roof is built: the rooms, walls and floors of the body's other levels take \
+         every cell it draws"
+            .to_owned(),
+        vec![
+            "remove it, or give it an `overhang=` that reaches past the walls that stand on it"
+                .to_owned(),
+        ],
+    )
 }

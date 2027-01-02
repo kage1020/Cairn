@@ -14,7 +14,8 @@ fn port_at(
     walls: &WallColumn,
 ) -> Result<(i32, i32, i32), PortRejection> {
     let cut: HashSet<Span> = def.port_candidates().map(|(_, m)| m.span.clone()).collect();
-    port_world_position(origin, dims, def, id, walls, &cut)
+    let walls = SectionWalls::of([(None, walls.clone())]);
+    port_world_position(origin, dims, def, id, &walls, &cut)
 }
 
 /// The column the fixture's top-level `walls` declare, whether or not their materials resolve.
@@ -893,11 +894,12 @@ fn port_world_position_refuses_an_opening_the_openings_pass_did_not_cut() {
     let def = ir.defs.first().expect("def lowered");
     let dims = Dims { x: 3, y: 5, z: 3 };
     let walls = declared_column(def);
+    let body_walls = SectionWalls::of([(None, walls.clone())]);
     let none: HashSet<Span> = HashSet::new();
     for (id, role) in [("e", "door"), ("l", "window")] {
         assert!(
             matches!(
-                port_world_position((0, 0, 0), dims, def, &pid(id), &walls, &none),
+                port_world_position((0, 0, 0), dims, def, &pid(id), &body_walls, &none),
                 Err(PortRejection::NotCut { role: r, .. }) if r == role,
             ),
             "`{id}` was not cut",
@@ -926,7 +928,7 @@ fn every_rejection() -> Vec<PortRejection> {
             member: 0..0,
         },
         PortRejection::DoorPastTopRow {
-            level_y: 0,
+            level: String::new(),
             walls: WallColumn::default(),
             member: 0..0,
         },
@@ -953,6 +955,7 @@ fn every_rejection() -> Vec<PortRejection> {
         },
         PortRejection::WindowPastTopRow {
             row: 0,
+            level: String::new(),
             level_y: 0,
             height: 0,
             walls: WallColumn::default(),
@@ -1002,7 +1005,7 @@ fn samples(r: &PortRejection) -> Vec<PortRejection> {
             })
             .collect(),
         PortRejection::DoorPastTopRow { .. } => vec![PortRejection::DoorPastTopRow {
-            level_y: u32::MAX,
+            level: "y=4294967295".to_owned(),
             walls: WallColumn::from_walls([(0, 3)]),
             member: span.clone(),
         }],
@@ -1031,6 +1034,7 @@ fn samples(r: &PortRejection) -> Vec<PortRejection> {
             .into_iter()
             .map(|(row, level_y)| PortRejection::WindowPastTopRow {
                 row,
+                level: format!("y={level_y}"),
                 level_y,
                 height: 2,
                 walls: WallColumn::from_walls([(0, 3)]),
@@ -1173,7 +1177,7 @@ fn every_rejection_note_renders_in_full() {
                            middle_right, top_left, top_center, top_right";
     let expected: Vec<(String, bool)> = vec![
         ("`a.p` names no door or window of its `def` body or of a `level` directly in it".to_owned(), false),
-        ("`a.p` is under a `level` whose `y=` does not read, so none of its members is built — the `E_UNSUPPORTED_NESTING` on that `level`'s members says why".to_owned(), true),
+        ("`a.p` is under a `level` whose line does not say where it stands, so none of its members is built — the finding on that `level`, or on its members, says why".to_owned(), true),
         (format!("`a.p` has no `side=` (expected one of front, back, left, right){OWN}"), true),
         (format!("`a.p` has `side=frnt`, which is not one of front, back, left, right{OWN}"), true),
         (format!("`a.p` has `side=3`, which is not one of front, back, left, right{OWN}"), true),

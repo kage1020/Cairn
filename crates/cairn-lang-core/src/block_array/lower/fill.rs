@@ -16,7 +16,7 @@ use crate::block_array::{BlockState, PaletteIndex};
 
 use super::canvas::{Canvas, MemberCanvas, ScopePalette};
 use super::cell_box::{CellBox, Shape, written_cells};
-use super::members::{StructCtx, palette_index_for};
+use super::members::{Contexts, StructCtx, palette_index_for};
 use super::waterlogged::WATERLOGGED;
 
 /// The note on a fill refused for its `fluid=`, naming the one fluid there is.
@@ -61,12 +61,13 @@ pub(super) fn fill_material(
 /// Pour each `fill` of the `fluids` phase into the cells its box holds on `canvas`.
 pub(super) fn pour_fluids(
     bucket: Vec<(u32, u32, &Member)>,
-    ctx: &StructCtx<'_>,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut Canvas,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for (index, y_offset, member) in bucket {
+        let ctx = contexts.of(index);
         if let Some(cells) = water_box(member, y_offset, ctx, diagnostics) {
             pour_water(index, cells, ctx.registry, palette, canvas);
         }

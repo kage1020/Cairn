@@ -22,7 +22,7 @@ use super::fill::fill_material;
 use super::flight::fill_flight;
 use super::frame::Frame;
 use super::hanging::{fill_item_frame, fill_painting};
-use super::members::{StructCtx, resolve_member_state};
+use super::members::{Contexts, StructCtx, resolve_member_state};
 use super::note_block::fill_note_block;
 use super::part::{Part, fill_part};
 use super::place::fill_place;
@@ -33,7 +33,7 @@ use super::sign::fill_sign;
 use super::stair::fill_stair;
 use super::standing::{fill_armor_stand, fill_spawn, fill_trade, fill_villager};
 use super::trapdoor::fill_trapdoor;
-use super::walls::{closed_columns, fill_walls};
+use super::walls::fill_walls;
 use super::window::fill_window;
 
 /// What the openings phase leaves to finish once every opening is cut.
@@ -45,21 +45,22 @@ pub(super) struct Openings {
     pub(super) frames: Vec<Frame>,
 }
 
-/// Paint one member of the paint set with the generator its role names; a `door` that stands, and
-/// the frame of an opening that was cut, are added to `openings`.
+/// Paint the member at `index` of the paint set with the generator its role names; a `door` that
+/// stands, and the frame of an opening that was cut, are added to `openings`.
 #[expect(
     clippy::too_many_lines,
     reason = "one arm per member role, each calling that role's generator"
 )]
 pub(super) fn paint_member(
-    member: &Member,
-    y_offset: u32,
-    ctx: &StructCtx<'_>,
+    index: u32,
+    contexts: &Contexts<'_>,
     palette: &mut ScopePalette,
     canvas: &mut MemberCanvas<'_>,
     openings: &mut Openings,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let (y_offset, member) = contexts.member(index);
+    let ctx = contexts.of(index);
     match &member.role {
         MemberRole::Floor => fill_floor(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Walls => fill_walls(member, y_offset, ctx, palette, canvas, diagnostics),
@@ -67,11 +68,11 @@ pub(super) fn paint_member(
         // A roof seats on the tallest walls, whichever `level` writes it.
         MemberRole::Roof => fill_roof(member, ctx, palette, canvas, diagnostics),
         MemberRole::Stair => fill_stair(member, y_offset, ctx, palette, canvas, diagnostics),
-        MemberRole::Beam => fill_beam(member, y_offset, ctx, palette, canvas, diagnostics),
+        MemberRole::Beam => fill_beam(index, contexts, palette, canvas, diagnostics),
         MemberRole::Column => fill_column(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Arch => fill_arch(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Staircase | MemberRole::Ladder => {
-            fill_flight(member, y_offset, ctx, palette, canvas, diagnostics);
+            fill_flight(index, contexts, palette, canvas, diagnostics);
         }
         MemberRole::Place => fill_place(member, y_offset, ctx, palette, canvas, diagnostics),
         MemberRole::Door => {
@@ -251,12 +252,9 @@ fn fill_floor(
     let Some(state) = resolved.bound() else {
         return;
     };
-    let closed = closed_columns(y, ctx);
-    let laid: Vec<Cell> = (0..ctx.interior_h)
-        .flat_map(|z| (0..ctx.interior_w).map(move |x| (x, z)))
-        .map(|(x, z)| (ctx.overhang + x, ctx.overhang + z))
-        .filter(|column| !closed.contains(column))
-        .map(|(x, z)| (x, y, z))
+    let cells = ctx.footprint.columns().map(|(x, z)| (x, y, z));
+    let laid: Vec<Cell> = cells
+        .filter(|&cell| ctx.hulls.lays_floor(ctx.index, cell))
         .collect();
     if laid.is_empty() {
         diagnostics.push(diag_invalid_member(

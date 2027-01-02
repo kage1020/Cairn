@@ -12,8 +12,9 @@ use crate::suggest::{did_you_mean, nearest_match};
 use crate::block_array::args::{
     UnreadArgument, diag_deferred_member_noted, diag_invalid_member, read_or_ignore,
 };
-use crate::block_array::geometry::Declared;
+use crate::block_array::geometry::{Declared, Plot};
 use crate::block_array::material::{PaintingLookup, is_stand_in};
+use crate::block_array::openings::WallSide;
 use crate::block_array::{
     Bbox, BlockArray, BlockState, Compass, Entity, EntityData, PaletteIndex, StampedFile,
 };
@@ -237,29 +238,31 @@ impl Painting<'_> {
     /// block array: its own line's fault when the struct as written does not hold it either, a
     /// deferral when only an unbuilt member keeps it out (`spec/entities` "Hanging entities").
     fn refusal(&self, spot: &mut Spot, ctx: &StructCtx<'_>) -> Option<Refusal> {
+        const X: (WallSide, WallSide) = (WallSide::Left, WallSide::Right);
+        const Z: (WallSide, WallSide) = (WallSide::Back, WallSide::Front);
         let (x, y, z) = spot.cell.local;
         let (dx, _, dz) = self.facing.counter_clockwise().face().step();
         // The way its columns run, and the axis across it, which its one cell spans.
-        let (from, step, length, depth, across) = if dx == 0 {
-            (z, dz, ctx.interior_h, x, ctx.interior_w)
+        let Plot { w, h, .. } = ctx.footprint;
+        let (from, step, length, ends, depth, across, faces) = if dx == 0 {
+            (z, dz, h, Z, x, w, X)
         } else {
-            (x, dx, ctx.interior_w, z, ctx.interior_h)
+            (x, dx, w, X, z, h, Z)
         };
         let width = u64::from(self.width.get());
-        let columns_past = |overhang: u32| {
-            let ring = i64::from(overhang);
+        let columns_past = |room: &dyn Fn(WallSide) -> u32| {
             let inside = if step > 0 {
-                i64::from(length) + ring - from
+                i64::from(length) + i64::from(room(ends.1)) - from
             } else {
-                from + ring + 1
+                from + i64::from(room(ends.0)) + 1
             };
             width.saturating_sub(u64::try_from(inside).unwrap_or(0))
         };
         let top = y + u64::from(self.height.get()) - 1;
         let rows_past = |rows: u32| (top + 1).saturating_sub(u64::from(rows));
-        let ring = i64::from(ctx.overhang);
-        let off_the_ring = depth < -ring || depth >= i64::from(across) + ring;
-        let roof_waits = off_the_ring || columns_past(ctx.overhang) > 0;
+        let off_the_ring = depth < -i64::from(ctx.room(faces.0))
+            || depth >= i64::from(across) + i64::from(ctx.room(faces.1));
+        let roof_waits = off_the_ring || columns_past(&|side| ctx.room(side)) > 0;
         let fit = ctx.row_fit(
             top,
             &format!("row {top}"),
@@ -270,7 +273,7 @@ impl Painting<'_> {
             },
         );
         let written = Overrun {
-            columns: columns_past(ctx.written.overhang),
+            columns: columns_past(&|side| ctx.written_room(side)),
             rows: if fit == RowFit::Above {
                 rows_past(ctx.written.height)
             } else {
@@ -295,7 +298,7 @@ impl Painting<'_> {
         }
         let first = notes.first()?;
         let built = Overrun {
-            columns: columns_past(ctx.overhang),
+            columns: columns_past(&|side| ctx.room(side)),
             rows: rows_past(ctx.dims.y),
         };
         let mut deferral = match built.leaving() {
@@ -328,8 +331,12 @@ impl Painting<'_> {
     fn at_fault(&self, leaving: &str, written: Overrun, top: u64, ctx: &StructCtx<'_>) -> Refusal {
         let member = self.member;
         let structure = &ctx.written;
-        let side = |length: u32| length.saturating_add(structure.overhang.saturating_mul(2));
-        let (size_x, size_z) = (side(ctx.interior_w), side(ctx.interior_h));
+        let side = |built: u32| {
+            built
+                .saturating_sub(ctx.at_origin.0.saturating_mul(2))
+                .saturating_add(structure.ring.saturating_mul(2))
+        };
+        let (size_x, size_z) = (side(ctx.dims.x), side(ctx.dims.z));
         let along = if self.facing.counter_clockwise().face().step().0 == 0 {
             size_z
         } else {

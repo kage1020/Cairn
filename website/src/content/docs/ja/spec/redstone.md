@@ -229,7 +229,7 @@ room.crn:5:3:   note: the `minecraft:glass` under the pressure_plate `p` is laid
   note: Fix: set `y=0` on it, or build the floor under it of a block that passes power, such as `@stone`
 ```
 
-`y=` が 0 より大きい `level` は、その下のメンバーを、メンバー自身の `y=` よりその行数だけ上に立てるので、メンバーにどの `y=` を書いても床の行までは下がりません。メッセージは行と並べてその `level` を示し、修正案は部品を `level` の外、スコープの最上位へ移す方法です。`level y=1` が感圧板、オブザーバー、ドア以外のアクチュエーターを、回路に届く行 `y = 1` に立てる場合は、修正案はまずその行で足りないもの、つまり下に動力を通す床のブロックを置くことか、オブザーバーに `facing=up` を書くことを挙げます。
+基準の段が 0 より上の `level` は、その下のメンバーを、メンバー自身の `y=` よりその行数だけ上に立てるので、メンバーにどの `y=` を書いても床の行までは下がりません。メッセージは行と並べてその `level` を示し、修正案は部品を `level` の外、スコープの最上位へ移す方法です。`level y=1` が感圧板、オブザーバー、ドア以外のアクチュエーターを、回路に届く行 `y = 1` に立てる場合は、修正案はまずその行で足りないもの、つまり下に動力を通す床のブロックを置くことか、オブザーバーに `facing=up` を書くことを挙げます。
 
 ```text
 room.crn:10:5: error[E_ROUTE_UNREACHABLE_COMPONENT]: struct=room: the lever `l` at y=2, under `level y=2`, cannot reach the circuit under the floor: a lever or button reaches the layer under the floor only from the floor row `y = 0`, the row over it

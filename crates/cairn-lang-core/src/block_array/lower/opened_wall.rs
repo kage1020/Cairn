@@ -10,9 +10,7 @@ use crate::prose::and_list;
 use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member};
-use crate::block_array::openings::{
-    DOOR_HEIGHT, DoorColumn, WallSide, WindowArgs, wall_length, wall_local_to_grid, written_column,
-};
+use crate::block_array::openings::{DOOR_HEIGHT, DoorColumn, WallSide, WindowArgs, written_column};
 
 use super::cell_box::{Cell, CellBox, Shape, written_cells};
 use super::fixture::Refusal;
@@ -87,7 +85,7 @@ impl OpenedWall {
     /// How many columns the wall is long.
     pub(super) fn length(self, ctx: &StructCtx<'_>) -> u32 {
         match self {
-            Self::Outer(side) => wall_length(side, ctx.interior_w, ctx.interior_h),
+            Self::Outer(side) => ctx.footprint.wall_length(side),
             Self::Inner(wall) => wall.length(),
         }
     }
@@ -95,15 +93,7 @@ impl OpenedWall {
     /// The cell at column `u` on row `y`, or `None` past the wall's end or the block array's top.
     pub(super) fn cell(self, u: u32, y: u32, ctx: &StructCtx<'_>) -> Option<Cell> {
         match self {
-            Self::Outer(side) => wall_local_to_grid(
-                side,
-                u,
-                y,
-                ctx.overhang,
-                ctx.interior_w,
-                ctx.interior_h,
-                ctx.dims,
-            ),
+            Self::Outer(side) => ctx.wall_cell(side, u, y),
             Self::Inner(wall) => (u < wall.length() && y < ctx.dims.y).then(|| wall.cell(u, y)),
         }
     }
@@ -325,10 +315,10 @@ pub(super) fn opened_wall(member: &Member, ctx: &StructCtx<'_>) -> Result<Opened
     if let Some(side) = WallSide::from_ident(name) {
         return Ok(OpenedWall::Outer(side));
     }
-    let named = (0..)
-        .zip(&ctx.paint_set)
+    let named = ctx
+        .section()
         .find(|(_, (_, other))| other.id.as_deref() == Some(name));
-    let Some((fill, &(level, wall))) = named else {
+    let Some((fill, (level, wall))) = named else {
         let near = nearest_match(
             name,
             ["front", "back", "left", "right"]
@@ -355,9 +345,8 @@ fn no_wall(member: &Member, primary: String, near: Option<&str>, ctx: &StructCtx
 
 /// The `id=` of every `fill` of the paint set an opening can be cut in.
 fn inner_walls<'a>(ctx: &StructCtx<'a>) -> Vec<&'a str> {
-    (0..)
-        .zip(&ctx.paint_set)
-        .filter_map(|(index, &(level, fill))| {
+    ctx.section()
+        .filter_map(|(index, (level, fill))| {
             let id = fill.id.as_deref()?;
             inner_wall(fill, id, index, fill, level, ctx).ok()?;
             Some(id)
@@ -420,24 +409,18 @@ fn inner_wall(
         own: (0, 0),
     };
     let beside_walls = (low.1..=high.1).any(|y| ctx.written.walls.course_at(y).is_some());
-    let mut own = (0..wall.length())
-        .filter(|&u| !(beside_walls && on_footprint_edge(wall.cell(u, low.1), ctx)));
+    let mut own = (0..wall.length()).filter(|&u| {
+        let (x, _, z) = wall.cell(u, low.1);
+        !(beside_walls && ctx.footprint.on_edge((x, z)))
+    });
     let Some(first) = own.next() else {
         return refuse(
             "a `fill` that lies in the struct's own walls, not an inner wall".to_owned(),
         );
     };
-    let last = own.last().unwrap_or(first);
+    let last = own.next_back().unwrap_or(first);
     Ok(InnerWall {
         own: (first, last),
         ..wall
     })
-}
-
-/// Whether `cell` is over the edge of the `size=` footprint, where the struct's walls stand.
-fn on_footprint_edge((x, _, z): Cell, ctx: &StructCtx<'_>) -> bool {
-    let on_edge = |at: u32, size: u32| {
-        at == ctx.overhang || at == ctx.overhang.saturating_add(size).saturating_sub(1)
-    };
-    on_edge(x, ctx.interior_w) || on_edge(z, ctx.interior_h)
 }

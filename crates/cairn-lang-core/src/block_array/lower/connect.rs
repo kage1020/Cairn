@@ -692,15 +692,18 @@ fn buried_port_clause(
             continue;
         };
         if owner.placement == placement {
-            let block = match owner.holds {
-                Holding::Block(voxel) => site
-                    .structures
-                    .get(key)
-                    .and_then(|ba| ba.palette.entries.get(usize::from(voxel.0))),
-                Holding::Room | Holding::Eaves => None,
+            let Holding::Block(voxel) = owner.holds else {
+                return format!(
+                    "port `{port}` stands inside its own placement {}, which a walkway runs round; \
+                     move that door/window to a wall that opens out of it",
+                    placement_label(&body.placement),
+                );
             };
-            // INVARIANT: a port stands outside its own footprint, so its own placement takes up
-            // the port cell only with a block, read from its own array and palette.
+            let block = site
+                .structures
+                .get(key)
+                .and_then(|ba| ba.palette.entries.get(usize::from(voxel.0)));
+            // INVARIANT: the voxel was read from the same array and palette.
             debug_assert!(
                 block.is_some(),
                 "cell {cell:?} of `{key}` is {owner:?}, which names no block of its palette",

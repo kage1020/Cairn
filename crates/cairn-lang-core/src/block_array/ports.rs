@@ -12,21 +12,20 @@ use crate::ids::PortId;
 use crate::intent::{DefIr, Member, MemberRole};
 
 use super::Dims;
+use super::geometry::Plot;
+use super::level::{LevelPlace, level_place};
 use super::openings::{
     DOOR_HEIGHT, DoorColumnFault, WallSide, WindowArgFault, WindowArgs, Written, door_base_row,
-    door_column, read_window_args, wall_length, wall_local_to_grid,
+    door_column, read_window_args,
 };
-use super::wall_column::WallColumn;
-
-/// Wall-local `v` every port anchors at, whatever the member's `y=`.
-const PORT_GROUND_V: u32 = 0;
+use super::wall_column::{SectionWalls, WallColumn};
 
 /// Why [`port_world_position`] placed no port, one variant per refusal in the order it asks.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum PortRejection {
     /// No door or window of the `def` body, or of a `level` in it, carries the port's `id=`.
     UnknownMember,
-    /// The member is under a `level` whose `y=` does not read, so nothing of it is built.
+    /// The member is under a `level` whose line places no members, so nothing of it is built.
     LevelUnread { level: Span },
     /// `side=` is missing or does not name a cardinal wall.
     Side { written: Written, member: Span },
@@ -39,9 +38,10 @@ pub(super) enum PortRejection {
         fault: DoorColumnFault,
         member: Span,
     },
-    /// The row a door under `level y=level_y` opens at is past the highest a build can address.
+    /// The row a door under the `level` placed by `level` opens at is past the highest a build can
+    /// address.
     DoorPastTopRow {
-        level_y: u32,
+        level: String,
         walls: WallColumn,
         member: Span,
     },
@@ -69,10 +69,11 @@ pub(super) enum PortRejection {
         wall_length: u32,
         member: Span,
     },
-    /// A window's rows, from its lowest `row` under `level y=level_y`, run past the highest row a
-    /// build can address.
+    /// A window's rows, from its lowest `row` under the `level` placed by `level` on `level_y`, run
+    /// past the highest row a build can address.
     WindowPastTopRow {
         row: u32,
+        level: String,
         level_y: u32,
         height: u32,
         walls: WallColumn,
@@ -136,9 +137,9 @@ impl PortRejection {
                 "names no door or window of its `def` body or of a `level` directly in it"
                     .to_owned()
             }
-            Self::LevelUnread { .. } => "is under a `level` whose `y=` does not read, so none of \
-                                          its members is built — the `E_UNSUPPORTED_NESTING` on \
-                                          that `level`'s members says why"
+            Self::LevelUnread { .. } => "is under a `level` whose line does not say where it \
+                                          stands, so none of its members is built — the finding on \
+                                          that `level`, or on its members, says why"
                 .to_owned(),
             Self::Side { written, .. } => side_fault(written),
             Self::InnerWall { wall, .. } => format!(
@@ -149,8 +150,8 @@ impl PortRejection {
                 "belongs to a `def` with no `size=`, so its walls have no length".to_owned()
             }
             Self::DoorColumn { fault, .. } => format!("is a door that {}", fault.clause()),
-            Self::DoorPastTopRow { level_y, walls, .. } => format!(
-                "is a door under `level y={level_y}`, which opens past the highest row a build can \
+            Self::DoorPastTopRow { level, walls, .. } => format!(
+                "is a door under `level {level}`, which opens past the highest row a build can \
                  address (the walls occupy {walls})",
             ),
             Self::DoorNoWalls { .. } => format!("is a door with no wall to open: {NO_WALLS}"),
@@ -185,6 +186,7 @@ impl PortRejection {
             ),
             Self::WindowPastTopRow {
                 row,
+                level,
                 level_y,
                 height,
                 walls,
@@ -195,7 +197,7 @@ impl PortRejection {
                      can address (the walls occupy {walls})",
                 ),
                 None => format!(
-                    "is a window under `level y={level_y}` whose rows from y={row} run past the \
+                    "is a window under `level {level}` whose rows from y={row} run past the \
                      highest row a build can address (the walls occupy {walls})",
                 ),
             },
@@ -245,29 +247,33 @@ pub(super) fn port_world_position<S: BuildHasher>(
     place_dims: Dims,
     def: &DefIr,
     port_id: &PortId,
-    walls: &WallColumn,
+    walls: &SectionWalls,
     cut: &HashSet<Span, S>,
 ) -> Result<(i32, i32, i32), PortRejection> {
     let (level, member) = port_member(def, port_id)?;
-    let level_y = level.unwrap_or(0);
+    let def_size = def.size.as_ref().map(|size| (size.w.get(), size.h.get()));
+    let place = level.map(|level| level_of(level, def_size)).transpose()?;
+    let (level_y, walls) = (place.map_or(0, |place| place.y), walls.under(level));
     let side = member
         .ident_value("side")
         .and_then(WallSide::from_ident)
         .ok_or_else(|| side_rejection(def, member))?;
-    let def_size = def.size.as_ref().ok_or(PortRejection::Sizeless)?;
-    let interior_w = def_size.w.get();
-    let interior_h = def_size.h.get();
-    let overhang_x = place_dims.x.saturating_sub(interior_w) / 2;
-    let overhang_z = place_dims.z.saturating_sub(interior_h) / 2;
-    let overhang = overhang_x.max(overhang_z);
-    let len = wall_length(side, interior_w, interior_h);
-    let (wall_x, wall_z) = if matches!(member.role, MemberRole::Door) {
+    let def_size = def_size.ok_or(PortRejection::Sizeless)?;
+    let footprint = place
+        .and_then(|place| place.footprint)
+        .unwrap_or(Plot::of_size(def_size));
+    let ring = (
+        place_dims.x.saturating_sub(def_size.0) / 2,
+        place_dims.z.saturating_sub(def_size.1) / 2,
+    );
+    let len = footprint.wall_length(side);
+    let u = if matches!(member.role, MemberRole::Door) {
         let u = door_column(member, side, len).map_err(|fault| PortRejection::DoorColumn {
             fault,
             member: member.span.clone(),
         })?;
         let base = door_base_row(level_y).ok_or_else(|| PortRejection::DoorPastTopRow {
-            level_y,
+            level: level.map_or_else(String::new, Member::level_placing),
             walls: walls.clone(),
             member: member.span.clone(),
         })?;
@@ -292,33 +298,20 @@ pub(super) fn port_world_position<S: BuildHasher>(
             });
         }
         opening_was_cut(member, "door", cut)?;
-        wall_world_xz(
-            side,
-            u,
-            overhang,
-            interior_w,
-            interior_h,
-            place_dims,
-            place_origin,
-        )
-        .ok_or(PortRejection::OutOfRange)?
+        u
     } else {
-        let u = window_center_offset(member, level_y, len, walls)?;
+        let u = window_center_offset(member, (level, level_y), len, walls)?;
         opening_was_cut(member, "window", cut)?;
-        wall_world_xz(
-            side,
-            u,
-            overhang,
-            interior_w,
-            interior_h,
-            place_dims,
-            place_origin,
-        )
-        .ok_or(PortRejection::OutOfRange)?
+        u
     };
-    let (nx, nz) = side.outward_normal();
-    let x = wall_x.checked_add(nx).ok_or(PortRejection::OutOfRange)?;
-    let z = wall_z.checked_add(nz).ok_or(PortRejection::OutOfRange)?;
+    let (x, z) = footprint
+        .wall_column(side, u)
+        .and_then(|column| in_world(column, ring, place_origin))
+        .and_then(|(x, z)| {
+            let (out_x, out_z) = side.outward_normal();
+            Some((x.checked_add(out_x)?, z.checked_add(out_z)?))
+        })
+        .ok_or(PortRejection::OutOfRange)?;
     let y = i32::try_from(level_y)
         .ok()
         .and_then(|level_y| place_origin.1.checked_add(level_y))
@@ -347,25 +340,24 @@ fn has_fill(def: &DefIr, name: &str) -> bool {
     })
 }
 
-/// The door or window of `def` carrying `port_id`, in its body or directly under one of its
-/// `level`s, with the `y=` of that `level`, `None` in the body.
+/// The door or window of `def` carrying `port_id`, with the `level` it is written directly under,
+/// `None` in the body.
 fn port_member<'d>(
     def: &'d DefIr,
     port_id: &PortId,
-) -> Result<(Option<u32>, &'d Member), PortRejection> {
-    let (level, member) = def
-        .port_candidates()
+) -> Result<(Option<&'d Member>, &'d Member), PortRejection> {
+    def.port_candidates()
         .find(|(_, m)| m.id.as_deref() == Some(port_id.as_str()))
-        .ok_or(PortRejection::UnknownMember)?;
-    let Some(level) = level else {
-        return Ok((None, member));
-    };
-    let level_y = level
-        .nonneg_u32("y")
-        .ok_or_else(|| PortRejection::LevelUnread {
+        .ok_or(PortRejection::UnknownMember)
+}
+
+/// Where `level` stands in a `def` of `size`, a footprint of its own read only with one.
+fn level_of(level: &Member, size: Option<(u32, u32)>) -> Result<LevelPlace, PortRejection> {
+    level_place(level, size.unwrap_or((u32::MAX, u32::MAX))).map_err(|_| {
+        PortRejection::LevelUnread {
             level: level.span.clone(),
-        })?;
-    Ok((Some(level_y), member))
+        }
+    })
 }
 
 /// Refuse a port on an opening the openings pass did not cut.
@@ -385,12 +377,12 @@ fn opening_was_cut<S: BuildHasher>(
 }
 
 /// A window port's wall-local `u`, its rectangle's centre: its first column plus `size.w / 2`,
-/// for a window under a `level` whose `y=` is `level_y`.
+/// for a window under a `level` whose base row is `level_y`.
 ///
 /// Bounds are checked in the cut's order, so a window wrong both ways gets its own line's reason.
 fn window_center_offset(
     member: &Member,
-    level_y: u32,
+    (level, level_y): (Option<&Member>, u32),
     len: u32,
     wall_column: &WallColumn,
 ) -> Result<u32, PortRejection> {
@@ -414,6 +406,7 @@ fn window_center_offset(
         .filter(|y| y.checked_add(sh.saturating_sub(1)).is_some())
         .ok_or_else(|| PortRejection::WindowPastTopRow {
             row: args.row,
+            level: level.map_or_else(String::new, Member::level_placing),
             level_y,
             height: sh,
             walls: wall_column.clone(),
@@ -435,28 +428,16 @@ fn window_center_offset(
     Ok(offset + sw / 2)
 }
 
-/// The world `(x, z)` of wall-local `u`, or `None` on overflow.
-fn wall_world_xz(
-    side: WallSide,
-    u: u32,
-    overhang: u32,
-    interior_w: u32,
-    interior_h: u32,
-    place_dims: Dims,
-    origin: (i32, i32, i32),
-) -> Option<(i32, i32)> {
-    let (grid_x, _, grid_z) = wall_local_to_grid(
-        side,
-        u,
-        PORT_GROUND_V,
-        overhang,
-        interior_w,
-        interior_h,
-        place_dims,
-    )?;
-    let grid_x = i32::try_from(grid_x).ok()?;
-    let grid_z = i32::try_from(grid_z).ok()?;
-    Some((origin.0.checked_add(grid_x)?, origin.2.checked_add(grid_z)?))
+/// The world `(x, z)` of a `column` of a placement at `origin` whose footprint lies `ring` columns
+/// into its block array, or `None` on overflow.
+fn in_world(column: (u32, u32), ring: (u32, u32), origin: (i32, i32, i32)) -> Option<(i32, i32)> {
+    let world = |origin: i32, ring: u32, at: u32| {
+        origin.checked_add(i32::try_from(ring.checked_add(at)?).ok()?)
+    };
+    Some((
+        world(origin.0, ring.0, column.0)?,
+        world(origin.2, ring.1, column.1)?,
+    ))
 }
 
 #[cfg(test)]

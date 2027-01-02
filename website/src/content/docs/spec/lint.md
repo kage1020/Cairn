@@ -90,19 +90,21 @@ report that line as well. A `level` that groups nothing, such as one inside anot
 `E_UNSUPPORTED_NESTING` as well: that finding is about the blocks its members lose, and a `circuit`
 line writes none.
 
-`E_UNSUPPORTED_NESTING`: only `level y=N` inside a `struct` or `def` groups members, a `raw_repeat`
+`E_UNSUPPORTED_NESTING`: only a `level` inside a `struct` or `def` groups members, a `raw_repeat`
 holds only the `raw_block` and `raw_fill` lines it writes again, and a `site` body is a flat list. A
 line under a `raw_repeat` that is neither is reported on its own, with a note at the `raw_repeat`.
-Reported once per dropped subtree, at its root. A `level` directly in a `struct` or `def` body
-whose `y=` is missing or not a non-negative integer groups nothing either. The members under it are
-reported once, in a finding that names that `y=` and notes the `level`, and the `level`'s own line
-draws no `E_INVALID_MEMBER`, since one `y=` repairs both. One with nothing under it has no members
-to report, so its line is `E_INVALID_MEMBER` instead ([Lowering](#lowering)). A `level` inside
-another `level` with no member, `logic` or `assert` line under it groups nothing and builds nothing.
-When the outer `level` groups its members, the inner one is `E_UNSUPPORTED_NESTING` at its own
-line, whatever its `y=`; when the outer one is dropped too, the inner one is among the members that
-finding reports. A line under it that an `@edition` guard refuses counts as none, since no other
-check reads a refused line.
+Reported once per dropped subtree, at its root. A `level` directly in a `struct` or `def` body that
+writes neither `y=` nor `at=`, or a value in one that gives no row, groups nothing either. The
+members under it are reported once, in a finding that names that key and notes the `level`, and the
+`level`'s own line draws no `E_INVALID_MEMBER`, since one `y=` or `at=` repairs both. One whose row
+reads and whose footprint does not ([Compilation Model
+§4.7](/spec/compilation/#a-level-on-its-own-footprint)) is `E_INVALID_MEMBER` at its own line. One
+with nothing under it has no members to report, so its line is `E_INVALID_MEMBER` instead
+([Lowering](#lowering)). A `level` inside another `level` with no member, `logic` or `assert` line
+under it groups nothing and builds nothing. When the outer `level` groups its members, the inner one
+is `E_UNSUPPORTED_NESTING` at its own line, whatever its `y=` or `at=`; when the outer one is
+dropped too, the inner one is among the members that finding reports. A line under it that an
+`@edition` guard refuses counts as none, since no other check reads a refused line.
 
 `E_SEMANTIC_IN_EDITION_GUARD`: the semantic layer is edition-neutral, so a guard holds only the
 escape hatch. Reported once at the outermost refused line, with a note at the guard and one at each
@@ -687,17 +689,17 @@ the author to a line that is correct.
 `W_STRUCT_NO_SIZE` and `W_DEF_NO_SIZE` are one rule split by what carries it, so a filter matching
 on `code` can tell a struct that will not build from a template that will not instantiate.
 
-`W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=`,
-`level y=` and the rows a member names itself are each range-checked on their own, and this is the
-product of them being out of reach ([Compilation Model
+`W_STRUCTURE_TOO_LARGE` fires on a *combination*: `size=`, `walls height=`, `roof overhang=`, a
+`level`'s `y=` or `at=` and the rows a member names itself are each range-checked on their own, and
+this is the product of them being out of reach ([Compilation Model
 §4.7](/spec/compilation/#47-level-grouping-and-volume-derivation)). The finding gives the extent
 exactly, however far past `u32` an axis reaches, or only the footprint when the base row alone holds
 more voxels than the maximum. Its notes name what sets each axis: `size=` and the roof with the
-largest `overhang=` for X and Z, and for Y the walls whose top row is highest, with their `level y=`
+largest `overhang=` for X and Z, and for Y the walls whose top row is highest, with their `level`
 and the roof that rises most over them, the `column` that roof seats on or the roof alone when no
 walls stand, or the member whose own rows reach highest, with the last of its copies when they step
-up. It is a warning rather than an error, matching the two above: the scope is skipped and the rest of the
-build is unaffected.
+up. It is a warning rather than an error, matching the two above: the scope is skipped and the rest
+of the build is unaffected.
 
 `W_PALETTE_TOO_LARGE` is the same kind of limit on what a scope paints rather than where. Every
 state a member writes counts, including one a later member covers, so the limit is on the states
@@ -740,24 +742,25 @@ a `struct` or `def` body, is not deferred: lowering builds nothing for it and ad
 ([§11.3](#113-error-vs-warning)): the member is dropped with nothing in its place, and the
 incomplete side is its own line rather than the compiler. A line does that with an argument the
 member cannot be built without left out or unreadable (a `window` with no `y=`, a `level` written
-directly in a `struct` or `def` body with nothing under it whose `y=` is not a non-negative integer,
-`walls` with no positive `height=`, a `raw_block` whose `mat=` is no block id, a `raw_repeat` with
-no `count=` or `step=` or with no raw member under it), a value outside the ones its key takes (a
-`roof kind=` that names no kind, `side=middle`, an eave `stair` whose `half=` is an identifier other
-than `top` or `bottom`, a `raw_repeat` `count=` below 1 or a `step=0,0,0` over more than one copy, a
-raw member's `origin=` other than `imported`), a string longer than the target's NBT holds
-([Entities §8.1](/spec/entities/#81-two-tiers)), or arguments that put it outside its struct as
-written: a `window` past the end of its wall, a `door` or `window` whose rows no course of the walls
-holds, an eave `stair` above the struct or on one where no `roof` has an `overhang=` of at least 1,
-an `arch` above it, or a `fill`, a `column`, a raw member or another line with a cell outside its
-footprint, by any copy a `repeat=` or a `raw_repeat` writes ([Syntax
-§5.1.1](/spec/syntax/#511-literals-and-separators)). The
-struct as written is every member at the size its line asks for, whether or not it builds: a `roof`
-that draws nothing still rises and overhangs as its line says, and an unreadable value counts as the
-default its `W_IGNORED_ARGUMENT` puts in its place. A `roof` whose `kind=` or `slope_to=` does not
-read may rise as far as any roof on its footprint, and `walls` under a `level` that is not placed
-may hold any row, so a member only they could hold is deferred to them. A `circuit` line that
-reserves no region and an actuator patch that binds no component are refused the same way. [Redstone
+directly in a `struct` or `def` body with nothing under it that gives no row, or one whose footprint
+does not read or reaches past the struct's, `walls` with no positive `height=`, a `raw_block` whose
+`mat=` is no block id, a `raw_repeat` with no `count=` or `step=` or with no raw member under it), a
+value outside the ones its key takes (a `roof kind=` that names no kind, `side=middle`, an eave
+`stair` whose `half=` is an identifier other than `top` or `bottom`, a `raw_repeat` `count=` below 1
+or a `step=0,0,0` over more than one copy, a raw member's `origin=` other than `imported`), a string
+longer than the target's NBT holds ([Entities §8.1](/spec/entities/#81-two-tiers)), or arguments
+that put it outside its struct as written: a `window` past the end of its wall, a `door` or `window`
+whose rows no course of the walls holds or where another footprint's room leaves its wall out
+([Compilation Model §4.7](/spec/compilation/#overlapping-footprints)), an eave `stair` above the
+struct or on one where no `roof` has an `overhang=` of at least 1, an `arch` above it, or a `fill`,
+a `column`, a raw member or another line with a cell outside its footprint, by any copy a `repeat=`
+or a `raw_repeat` writes ([Syntax §5.1.1](/spec/syntax/#511-literals-and-separators)). The struct as
+written is every member at the size its line asks for, whether or not it builds: a `roof` that draws
+nothing still rises and overhangs as its line says, and an unreadable value counts as the default
+its `W_IGNORED_ARGUMENT` puts in its place. A `roof` whose `kind=` or `slope_to=` does not read may
+rise as far as any roof on its footprint, and `walls` under a `level` that is not placed may hold
+any row, so a member only they could hold is deferred to them. A `circuit` line that reserves no
+region and an actuator patch that binds no component are refused the same way. [Redstone
 §14.2](/spec/redstone/#142-signal-binding) lists the lines that put a `pressure_plate` nowhere,
 which put a `chest`, a `trapdoor` set by a wall and every other sensor or actuator but `door`
 nowhere too, and for a sensor or actuator the drop reaches past the block array as well: its binding
