@@ -12,16 +12,17 @@ use crate::block_array::args::{
 };
 use crate::block_array::openings::{
     DOOR_HEIGHT, WallSide, WindowArgs, corner_anchor, door_base_row, door_column, read_window_args,
-    wall_length,
 };
+use crate::block_array::roof::inward_compass;
 
 use super::fixture::Refusal;
 use super::geometry_material::{Family, GeometryMemberDescription, geometry_material_id};
 use super::members::{
-    MemberState, StructCtx, UNPAINTED_COURSE, default_block_id, resolve_member_state, side_name,
-    side_of, unplaced_walls_note,
+    MemberState, StructCtx, UNPAINTED_COURSE, default_block_id, resolve_member_state,
+    unplaced_walls_note,
 };
-use super::stand::word;
+use super::opened_wall::{OpenedWall, opened_wall};
+use super::stand::{COMPASS_FACES, word};
 
 /// The outlines a window's `shape=` takes.
 const SHAPES: [&str; 2] = ["rect", "arch"];
@@ -58,9 +59,10 @@ impl Hinge {
     }
 }
 
-/// The `hinge=` and `open=` a door's line writes, read before anything can refuse it.
+/// The states a door's line writes, read before anything can refuse it.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DoorStates<'m> {
+    pub(super) facing: Option<&'m str>,
     pub(super) hinge: Option<&'m str>,
     pub(super) open: bool,
 }
@@ -71,6 +73,14 @@ pub(super) fn read_door_states(
     member: &Member,
 ) -> (DoorStates<'_>, Vec<(UnreadArgument, &'static str)>) {
     let mut unread = Vec::new();
+    let facing = ident_or_ignore(member, "facing", "`north`, `south`, `east` or `west`")
+        .unwrap_or_else(|argument| {
+            unread.push((
+                argument,
+                "the door is built with the `facing` its wall gives",
+            ));
+            None
+        });
     let hinge = ident_or_ignore(member, "hinge", "`left` or `right`").unwrap_or_else(|argument| {
         unread.push((
             argument,
@@ -95,6 +105,7 @@ pub(super) fn read_door_states(
         None
     });
     let states = DoorStates {
+        facing,
         hinge,
         open: open.unwrap_or(false),
     };
@@ -104,7 +115,9 @@ pub(super) fn read_door_states(
 /// Where a door's line stands its door block.
 #[derive(Debug, Clone)]
 pub(super) struct DoorPlan {
-    pub(super) side: WallSide,
+    pub(super) wall: OpenedWall,
+    /// The outer wall whose outward face looks the way the door's outside does.
+    pub(super) outside: WallSide,
     /// Its column along the wall.
     pub(super) at: u32,
     /// The row it opens at, from the struct's base.
@@ -126,18 +139,17 @@ pub(super) fn plan_door(
     ctx: &StructCtx<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<DoorPlan> {
-    let side = side_of(member, diagnostics);
-    let at = side.and_then(|side| {
-        let length = wall_length(side, ctx.interior_w, ctx.interior_h);
-        diagnostics.extend(corner_anchor(member, side, length));
-        door_column(member, side, length)
-            .map_err(|fault| {
-                diagnostics.push(diag_invalid_member(
-                    member,
-                    fault.refusal(),
-                    vec![fault.fix(length)],
-                ));
-            })
+    let wall = opened_wall(member, ctx)
+        .map_err(|refusal| diagnostics.push(*refusal))
+        .ok();
+    let at = wall.and_then(|wall| {
+        plan_column(member, wall, ctx, diagnostics)
+            .map_err(|refusal| diagnostics.push(*refusal))
+            .ok()
+    });
+    let outside = wall.and_then(|wall| {
+        door_outside(member, written.facing, wall)
+            .map_err(|refusal| diagnostics.push(*refusal))
             .ok()
     });
     let hinge = written.hinge.map(|name| {
@@ -150,32 +162,91 @@ pub(super) fn plan_door(
             ));
         })
     });
-    let line = match (side, at, hinge.transpose()) {
-        (Some(side), Some(at), Ok(hinge)) => Some((side, at, hinge)),
+    let line = match (wall, at, outside, hinge.transpose()) {
+        (Some(wall), Some(at), Some(outside), Ok(hinge)) => Some((wall, at, outside, hinge)),
         _ => None,
     };
-    // Judged against the course holding the door's rows, never the tallest wall row.
     let base_row = door_base_row(y_offset);
-    let in_course = line.is_some()
-        && base_row.is_some_and(|row| ctx.wall_column.contains_rows(row, DOOR_HEIGHT));
-    if line.is_some() && !in_course {
-        diagnostics.push(door_course_refusal(member, base_row, y_offset, ctx));
-    }
+    let outside_the_wall = line.and_then(|(wall, ..)| match wall {
+        // Judged against the course holding the door's rows, never the tallest wall row.
+        OpenedWall::Outer(_) => (!base_row
+            .is_some_and(|row| ctx.wall_column.contains_rows(row, DOOR_HEIGHT)))
+        .then(|| door_course_refusal(member, base_row, y_offset, ctx)),
+        OpenedWall::Inner(wall) => wall.door_rows_refusal(member, base_row, ctx),
+    });
+    let in_wall = line.is_some() && outside_the_wall.is_none();
+    diagnostics.extend(outside_the_wall);
     let id = door_block_id(member, ctx, diagnostics)
         .map_err(|refusal| diagnostics.push(*refusal))
         .ok()
         .flatten();
-    let (Some((side, at, hinge)), true, Some(id), Some(base_row)) = (line, in_course, id, base_row)
+    let (Some((wall, at, outside, hinge)), true, Some(id), Some(base_row)) =
+        (line, in_wall, id, base_row)
     else {
         return None;
     };
     Some(DoorPlan {
-        side,
+        wall,
+        outside,
         at,
         base_row,
         hinge,
         id,
     })
+}
+
+/// The column along `wall` a door's line names, or the refusal of a line that names none the door
+/// can stand in.
+fn plan_column(
+    member: &Member,
+    wall: OpenedWall,
+    ctx: &StructCtx<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<u32, Refusal> {
+    let side = match wall {
+        OpenedWall::Outer(side) => side,
+        OpenedWall::Inner(inner) => return inner.door_column(member, ctx),
+    };
+    let length = wall.length(ctx);
+    diagnostics.extend(corner_anchor(member, side, length));
+    door_column(member, side, length).map_err(|fault| {
+        Box::new(diag_invalid_member(
+            member,
+            fault.refusal(),
+            vec![fault.fix(length)],
+        ))
+    })
+}
+
+/// The outer wall whose outward face looks the way the outside of a door in `wall` does, as its
+/// `facing=` turns it, or the refusal of a `facing=` that does not look through the wall.
+fn door_outside(
+    member: &Member,
+    facing: Option<&str>,
+    wall: OpenedWall,
+) -> Result<WallSide, Refusal> {
+    let Some(name) = facing else {
+        return Ok(wall.seen_as());
+    };
+    let through = [wall.seen_as(), wall.seen_as().opposite()];
+    if let Some(outside) = through
+        .into_iter()
+        .find(|&outside| inward_compass(outside).as_str() == name)
+    {
+        return Ok(outside);
+    }
+    let words = through.map(|outside| inward_compass(outside).as_str());
+    if COMPASS_FACES.iter().any(|face| face.as_str() == name) {
+        return Err(Box::new(diag_invalid_member(
+            member,
+            format!("door `facing={name}` looks along the wall the door is cut in"),
+            vec![format!(
+                "a door faces through its wall: write `facing={}` or `facing={}`, or drop it",
+                words[0], words[1],
+            )],
+        )));
+    }
+    word(member, "facing", Some(name), &words).map(|_| wall.seen_as())
 }
 
 /// The block a door is built from: its `mat_slot=`, or the pack's default door; `None` for a
@@ -357,6 +428,21 @@ fn window_arch(member: &Member, shape: Option<&str>, args: WindowArgs) -> Result
     )))
 }
 
+/// The refusal of a series of arched windows `width` wide whose `step=` lays each over the last.
+fn overlapping_arches(member: &Member, width: u32, step: u32) -> Diagnostic {
+    diag_invalid_member(
+        member,
+        format!(
+            "window `shape=arch` with `step={step}` and a `size=` {width} wide cuts each copy \
+             over the one before"
+        ),
+        vec![format!(
+            "copies of an arched window share no column, or one cuts the ends the other leaves to \
+             the wall: give `step=` at least {width}, or drop `shape=arch`"
+        )],
+    )
+}
+
 /// What a window's line cuts.
 #[derive(Debug, Clone)]
 pub(super) enum WindowPlan {
@@ -371,7 +457,7 @@ pub(super) enum WindowPlan {
 /// The rectangles a window's line cuts, all on one wall and the same rows.
 #[derive(Debug, Clone)]
 pub(super) struct WindowCut {
-    pub(super) side: WallSide,
+    pub(super) wall: OpenedWall,
     /// Its lowest row, from the struct's base.
     pub(super) row: u32,
     pub(super) height: u32,
@@ -397,8 +483,12 @@ pub(super) fn plan_window(
     ctx: &StructCtx<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> WindowPlan {
-    let Some(side) = side_of(member, diagnostics) else {
-        return WindowPlan::Refused;
+    let wall = match opened_wall(member, ctx) {
+        Ok(wall) => wall,
+        Err(refusal) => {
+            diagnostics.push(*refusal);
+            return WindowPlan::Refused;
+        }
     };
     let args = match read_window_args(member) {
         Ok(args) => args,
@@ -424,23 +514,16 @@ pub(super) fn plan_window(
         return WindowPlan::Refused;
     };
     if arch && repeat > 1 && step < sw {
-        diagnostics.push(diag_invalid_member(
-            member,
-            format!(
-                "window `shape=arch` with `step={step}` and a `size=` {sw} wide cuts each copy \
-                 over the one before"
-            ),
-            vec![format!(
-                "copies of an arched window share no column, or one cuts the ends the other \
-                 leaves to the wall: give `step=` at least {sw}, or drop `shape=arch`"
-            )],
-        ));
+        diagnostics.push(overlapping_arches(member, sw, step));
         return WindowPlan::Refused;
     }
-    let len = wall_length(side, ctx.interior_w, ctx.interior_h);
-    let refusal = window_span_refusal(side, args, (repeat, step), len)
+    let len = wall.length(ctx);
+    let refusal = window_span_refusal(wall.name(ctx), args, (repeat, step), len)
         .map(|(reason, fix)| diag_invalid_member(member, reason, vec![fix]))
-        .or_else(|| window_course_refusal(member, args, (y_start, y_offset), ctx));
+        .or_else(|| match wall {
+            OpenedWall::Outer(_) => window_course_refusal(member, args, (y_start, y_offset), ctx),
+            OpenedWall::Inner(inner) => inner.window_rows_refusal(member, args, y_start, ctx),
+        });
     // The window's own line is asked before what the pass does not lower yet.
     let own_fault = refusal
         .as_ref()
@@ -454,7 +537,7 @@ pub(super) fn plan_window(
         return WindowPlan::Refused;
     }
     let Some(y_start) = y_start else {
-        // INVARIANT: `window_course_refusal` refuses a window whose rows start past `u32`.
+        // INVARIANT: each wall refuses a window whose rows start past `u32`.
         debug_assert!(
             false,
             "window rows past `u32` under `level y={y_offset}` were not refused"
@@ -482,11 +565,11 @@ pub(super) fn plan_window(
         .collect();
     let mirror = (sym == Some(true)).then(|| (mirror_column(args, len), sw));
     if mirror.is_some() {
-        stamps
-            .extend(window_mirror(member, side, args, len, diagnostics).map(|mirror| (mirror, sw)));
+        let mirrored = window_mirror(member, wall.name(ctx), args, len, diagnostics);
+        stamps.extend(mirrored.map(|mirror| (mirror, sw)));
     }
     WindowPlan::Cut(WindowCut {
-        side,
+        wall,
         row: y_start,
         height: sh,
         stamps,
@@ -565,10 +648,10 @@ fn series_mirror_deferral(
     }
 }
 
-/// Why a window series does not fit along its `len`-long wall and how to make it fit, or `None`
+/// Why a window series does not fit along its `wall`, `len` long, and how to make it fit, or `None`
 /// when it does.
 fn window_span_refusal(
-    side: WallSide,
+    wall: &str,
     args: WindowArgs,
     (repeat, step): (u32, u32),
     len: u32,
@@ -593,8 +676,7 @@ fn window_span_refusal(
         };
         (
             format!(
-                "window extends beyond the `{}` wall (offset={}{} size={sw}x{sh} repeat={repeat} step={step}, wall length={len})",
-                side_name(side),
+                "window extends beyond the `{wall}` wall (offset={}{} size={sw}x{sh} repeat={repeat} step={step}, wall length={len})",
                 args.offset(),
                 args.anchor_written(),
             ),
@@ -700,11 +782,11 @@ fn window_course_refusal(
     Some(diag_invalid_member(member, primary, vec![fix.to_owned()]))
 }
 
-/// The offset of a `sym=true` window's mirror across the middle of its wall, or `None` after the
-/// finding that skips it.
+/// The offset of a `sym=true` window's mirror across the middle of its `wall`, `len` long, or
+/// `None` after the finding that skips it.
 fn window_mirror(
     member: &Member,
-    side: WallSide,
+    wall: &str,
     args: WindowArgs,
     len: u32,
     diagnostics: &mut Vec<Diagnostic>,
@@ -740,10 +822,9 @@ fn window_mirror(
         diagnostics.push(diag_deferred_member_noted(
             member,
             &format!(
-                "`sym=true` window at offset={}{} size={sw}x{sh} on the `{}` wall {relation} its mirror (wall length={len}); the mirror was skipped",
+                "`sym=true` window at offset={}{} size={sw}x{sh} on the `{wall}` wall {relation} its mirror (wall length={len}); the mirror was skipped",
                 args.offset(),
                 args.anchor_written(),
-                side_name(side),
             ),
             &note,
         ));
@@ -760,7 +841,7 @@ fn mirror_column(args: WindowArgs, len: u32) -> u32 {
 /// The part of its wall an opening cuts, as a `beam` laid over it reads it.
 #[derive(Debug, Clone)]
 pub(super) struct Opening {
-    pub(super) side: WallSide,
+    pub(super) wall: OpenedWall,
     /// Its highest row, from the struct's base.
     pub(super) top: u32,
     /// The `(offset, width)` of each rectangle it cuts.
@@ -779,7 +860,7 @@ pub(super) fn placed_opening(
         let (states, _) = read_door_states(member);
         let door = plan_door(member, states, y_offset, ctx, &mut reported_on_its_line)?;
         return Some(Opening {
-            side: door.side,
+            wall: door.wall,
             top: door.base_row.saturating_add(DOOR_HEIGHT - 1),
             stamps: vec![(door.at, 1)],
         });
@@ -788,7 +869,7 @@ pub(super) fn placed_opening(
     let (shape, _) = read_shape(member);
     match plan_window(member, sym, shape, y_offset, ctx, &mut reported_on_its_line) {
         WindowPlan::Cut(cut) => Some(Opening {
-            side: cut.side,
+            wall: cut.wall,
             top: cut.row.saturating_add(cut.height.saturating_sub(1)),
             stamps: cut.stamps,
         }),

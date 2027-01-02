@@ -325,7 +325,8 @@ alike.
 
 Keep nesting shallow: `struct` / `def` / `level` / `theme` / `site`. Deep nesting increases LLM
 generation errors. (`room` is not on this list, so writing one is `E_UNKNOWN_KEYWORD`: a room is
-laid out with `inside.<side>` and the furniture library. See [Open Issues
+walled off with an inner wall ([§5.4](#54-selectors)) and laid out with `inside.<side>` and the
+furniture library. See [Open Issues
 §15.1](/spec/open-issues/#151-choices-to-settle-at-implementation-time).)
 
 Inside a body, `level y=N` is the only member that groups other members, and only in a `struct` or a
@@ -476,6 +477,27 @@ end. In a `size=WxH` body, the column `offset=N` names is:
 In a `size=7x7` struct, `chest at=inside.back offset=1` stands at `x = 5`, and `offset=5` at
 `x = 1`.
 
+**Inner walls.** The `side=` of a `door` or `window` names one of the four walls, or the `id=` of an
+inner wall: a `fill` of a material, in the same body, whose box is one cell thick along `x` or `z`
+and longer than that along the other.
+
+```
+fill   id=mid from=1,1,4 to=7,4,4 mat_slot=plaster   # a wall across the house
+door   id=between side=mid at=center                 # the way through it
+window side=mid offset=0 y=2 size=1x1                # a hatch at its low x end
+```
+
+An inner wall along `x` is read as the `front` wall is and one along `z` as the `left` wall is, so
+its `offset=0` is the end of lowest `x` or `z`. `wall_length` is the length of its box, and the rows
+of its box are the one course it has, whichever `level` each of the two lines stands under. Where
+its box lies over the edge of the `size=` footprint on a row the `walls` are written to hold, that
+column belongs to the outer wall, and no door stands in it. A wall name is read before an id, so
+`side=front` never names a `fill id=front`.
+
+A `side=` that is missing or names no wall is `E_INVALID_MEMBER`. So is one that names a member
+other than a `fill`, a `fill` that pours water or is not one cell thick, or a `fill` that lies in
+the outer walls. An opening in a `fill` that is not built is `W_DEFERRED_MEMBER`.
+
 **`anchor=` window anchors.** `offset=` and `y=` place one cell of a window, and `anchor=` names
 which, seen from outside the wall:
 
@@ -539,14 +561,17 @@ column between its corners. `at=` takes an anchor and nothing else, so `at=3` is
 finding names `offset=3` when column 3 lies between the corners, and the columns `offset=` takes
 otherwise.
 
-From 2027.3.0, `at=left` names the first column between the corners, `u = 1`, and `at=right` the
-last, `u = wall_length - 2`, and a wall with no such column refuses both. Until then each is
-reported as `W_DEPRECATED`, whose note gives the `offset=` that stands the door there in every
-release ([Compatibility Tiers §C.3](/spec/compatibility/#c3-how-a-break-is-communicated)).
+On an inner wall, `offset=N` names any column the outer walls do not take, and `at=left` and
+`at=right` name the first and the last of them.
+
+On an outer wall, from 2027.3.0, `at=left` names the first column between the corners, `u = 1`, and
+`at=right` the last, `u = wall_length - 2`, and a wall with no such column refuses both. Until then
+each is reported as `W_DEPRECATED`, whose note gives the `offset=` that stands the door there in
+every release ([Compatibility Tiers §C.3](/spec/compatibility/#c3-how-a-break-is-communicated)).
 
 A door names its column once. A door with neither key, with both, with an `at=` that names no
-anchor, or with an `offset=` that is not a column between the corners is `E_INVALID_MEMBER` and
-cuts nothing. The same column resolves both the door and any `connect` walkway anchored to it
+anchor, or whose column is not one its wall lets a door stand in is `E_INVALID_MEMBER` and cuts
+nothing. The same column resolves both the door and any `connect` walkway anchored to it
 ([§9.3.5](/spec/components-editing-sites/#935-ports-and-connect)).
 
 **Which rows a door opens.** A door under `level y=N` opens at row `N + 1`, the row above that
@@ -697,23 +722,28 @@ server shows the entry's own line on hover.
     it; with `false`, the walls end at those rows and leave what is above them open. See
     [Compilation Model §4.3](/spec/compilation/#43-gable-roof-voxel-rules).
 - **`fill`.** A box of its material, or of water poured once the blocks it may hold are placed.
-  See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged).
+  See [Blockstate Model §6.3](/spec/blockstate/#63-waterlogged). One cell thick and with an `id=`,
+  it is an inner wall, which a `door` or `window` is cut in. See [§5.4](#54-selectors).
   - **`from=`.** One corner of the box, a coordinate triple.
   - **`to=`.** The opposite corner of the box, a coordinate triple.
   - **`fluid=`.** The fluid it pours in place of a material: `water`.
   - **`kind=`.** The kind of water it pours: `source`.
 - **`door`.** A door cut into a wall, two rows tall. See [§5.4](#54-selectors).
-  - **`side=`.** The wall it is cut in: `front`, `back`, `left` or `right`.
+  - **`side=`.** The wall it is cut in: `front`, `back`, `left` or `right`, or the `id=` of an inner
+    wall, a `fill` one cell thick.
   - **`at=`.** Where along the wall it is cut: `center`, `left` or `right`.
   - **`offset=`.** In place of `at=`, the column it is cut in, between the wall's corners, counted
     from the wall's left end as seen from outside.
   - **`opened_by=`.** The signal that opens it. See
     [Redstone §14.2](/spec/redstone/#142-signal-binding).
+  - **`facing=`.** The way it faces through its wall, `north`, `south`, `east` or `west`, in place
+    of the derived way.
   - **`hinge=`.** The side its hinge is on, `left` or `right`, in place of the derived side.
   - **`open=`.** Whether it is built open, `true`, or closed, `false`.
 - **`window`.** An opening cut into a wall and filled with its `mat_slot=` material, or left open
   without one. See [§5.4](#54-selectors).
-  - **`side=`.** The wall it is cut in: `front`, `back`, `left` or `right`.
+  - **`side=`.** The wall it is cut in: `front`, `back`, `left` or `right`, or the `id=` of an inner
+    wall, a `fill` one cell thick.
   - **`y=`.** The row of the cell its `anchor=` names, counted from the floor: its lowest row
     without one.
   - **`offset=`.** The column of the cell its `anchor=` names, counted from the wall's left end as

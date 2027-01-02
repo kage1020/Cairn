@@ -179,6 +179,7 @@ fn roof_undersides(end: u32, ctx: &StructCtx<'_>) -> HashMap<(u32, u32), u32> {
     let roofs = ctx
         .paint_set
         .iter()
+        .map(|&(_, member)| member)
         .filter(|member| matches!(member.role, MemberRole::Roof));
     for (x, y, z) in roofs.flat_map(|roof| roof_cells(roof, ctx)) {
         undersides

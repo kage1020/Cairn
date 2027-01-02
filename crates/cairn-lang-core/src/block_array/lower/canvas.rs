@@ -1,6 +1,6 @@
 //! The grid and the palette one body is painted into.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use indexmap::IndexMap;
 
@@ -381,20 +381,6 @@ impl Canvas {
     /// The palette slot `pos` holds, or `None` outside the grid.
     pub(super) fn slot_at(&self, pos: (u32, u32, u32)) -> Option<PaletteIndex> {
         Some(self.voxels[self.dims.index(pos.0, pos.1, pos.2)?])
-    }
-
-    /// Every cell one of `members` of the flattened paint list wrote last.
-    pub(super) fn cells_owned_by(&self, members: &[u32]) -> HashSet<(u32, u32, u32)> {
-        self.owners
-            .iter()
-            .enumerate()
-            .filter(|(_, owner)| {
-                owner
-                    .checked_sub(1)
-                    .is_some_and(|member| members.contains(&member))
-            })
-            .filter_map(|(i, _)| self.dims.position(i))
-            .collect()
     }
 
     /// What member `index` of the flattened paint list declared, or `None` if it declared nothing.

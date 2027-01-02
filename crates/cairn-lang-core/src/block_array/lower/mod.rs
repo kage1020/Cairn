@@ -32,6 +32,7 @@ mod hanging;
 mod id_path;
 mod members;
 mod note_block;
+mod opened_wall;
 mod opening;
 mod overlap;
 mod overlong;

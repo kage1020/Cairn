@@ -1,0 +1,44 @@
+@cairn 2026.06
+@requires version>=1.20
+
+# A one-storey house of three rooms: a hall along the front, and a bedroom and a kitchen
+# behind it.
+# Demonstrates: inner walls, each a fill one cell thick with an id=; a door and windows cut in
+# them by naming that id in side=; facing= turning a door to open the other way; and an arch
+# left open as a wide way between two rooms.
+
+theme bright:
+  slot floor  -> @oak_planks
+  slot wall   -> @white_terracotta
+  slot inner  -> @birch_planks
+  slot roof   -> @smooth_stone_slab
+  slot glass  -> @glass_pane
+  slot cot    -> @bed.blue
+  slot spring -> @birch_stairs
+
+struct bungalow size=13x9
+  floor  mat_slot=floor
+  walls  mat_slot=wall height=4
+  roof   kind=flat mat_slot=roof overhang=1
+  door   id=entry side=front at=center
+  window side=front offset=2 y=2 size=2x2 sym=true mat_slot=glass
+  window side=back  offset=2 y=2 size=3x2 sym=true mat_slot=glass
+
+  # across divides the hall from the two rooms behind it, and between divides those two.
+  fill id=across  from=1,1,4 to=11,4,4 mat_slot=inner
+  fill id=between from=6,1,1 to=6,4,3  mat_slot=inner
+
+  # offset= counts from the wall's low x end, the column x=1 here. Without facing=south the
+  # door would open into the bedroom; with it, it opens into the hall.
+  door   id=bedroom side=across offset=2 facing=south
+  # A pane between the kitchen and the bedroom, above the bed.
+  window side=between offset=1 y=3 size=1x1 mat_slot=glass
+  arch   id=kitchen from=8,1,4 to=10,3,4 mat_slot=spring
+
+  bed   at=inside.left offset=2 y=1 mat_slot=cot
+  chest at=inside.back offset=9 y=1
+  place use=furnace        at=inside.right offset=6 y=1
+  place use=crafting_table at=inside.right offset=7 y=1
+  place use=table at=8,1,2
+  place use=chair at=9,1,2 facing=west
+  place use=lantern at=6,4,6

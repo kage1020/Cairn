@@ -677,6 +677,20 @@ fn port_world_position_refuses_a_non_cardinal_side_with_what_was_written() {
 }
 
 #[test]
+fn port_world_position_refuses_an_opening_in_an_inner_wall() {
+    for fill in [
+        "  fill id=mid from=0,1,1 to=2,3,1 mat_slot=w\n",
+        "  level y=0\n    fill id=mid from=0,1,1 to=2,3,1 mat_slot=w\n",
+    ] {
+        let body = format!("  walls mat_slot=w height=3\n  door id=e side=mid at=center\n{fill}");
+        assert!(matches!(
+            port_in(&body, "e"),
+            Err(PortRejection::InnerWall { ref wall, .. }) if wall == "mid",
+        ));
+    }
+}
+
+#[test]
 fn port_world_position_refuses_a_door_with_no_column_as_absent() {
     assert!(matches!(
         port_in("  walls mat_slot=w height=3\n  door id=e side=front\n", "e"),
@@ -902,6 +916,10 @@ fn every_rejection() -> Vec<PortRejection> {
             written: Written::Absent,
             member: 0..0,
         },
+        PortRejection::InnerWall {
+            wall: String::new(),
+            member: 0..0,
+        },
         PortRejection::Sizeless,
         PortRejection::DoorColumn {
             fault: DoorColumnFault::Both,
@@ -971,6 +989,10 @@ fn samples(r: &PortRejection) -> Vec<PortRejection> {
                 member: span.clone(),
             })
             .collect(),
+        PortRejection::InnerWall { .. } => vec![PortRejection::InnerWall {
+            wall: "mid".to_owned(),
+            member: span.clone(),
+        }],
         PortRejection::Sizeless => vec![PortRejection::Sizeless],
         PortRejection::DoorColumn { .. } => door_column_samples()
             .into_iter()
@@ -1156,6 +1178,7 @@ fn every_rejection_note_renders_in_full() {
         (format!("`a.p` has `side=frnt`, which is not one of front, back, left, right{OWN}"), true),
         (format!("`a.p` has `side=3`, which is not one of front, back, left, right{OWN}"), true),
         (format!("`a.p` has a `side=` that is coordinate `1,2,3`, not one of front, back, left, right{OWN}"), true),
+        ("`a.p` opens the inner wall `mid`, and a walkway ends at an opening in one of the four outer walls".to_owned(), true),
         ("`a.p` belongs to a `def` with no `size=`, so its walls have no length".to_owned(), false),
         (format!("`a.p` is a door that has no `at=` or `offset=`{OWN}"), true),
         (format!("`a.p` is a door that has `at=middle`, which is not one of center, left, right{OWN}"), true),

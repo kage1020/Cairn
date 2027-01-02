@@ -26,6 +26,7 @@ description: 実際の .crn ファイル集。家具まで置いた建築から�
 |---|---|
 | [`cottage.crn`](https://github.com/kage1020/Cairn/blob/main/examples/cottage.crn) | 実用的な最小のビルド。`struct`、`theme`、スロット。 |
 | [`themed-tower.crn`](https://github.com/kage1020/Cairn/blob/main/examples/themed-tower.crn) | 抽象マテリアルトークン、階ごとの `level`、上書きによる意図への昇格。 |
+| [`bungalow.crn`](https://github.com/kage1020/Cairn/blob/main/examples/bungalow.crn) | 1 つの階に 3 部屋。`fill` の内壁、壁の `id=` を指して切り込むドアと窓、台所へ広く抜ける `arch`。 |
 | [`redstone-door.crn`](https://github.com/kage1020/Cairn/blob/main/examples/redstone-door.crn) | 論理で書くレッドストーン。信号の割り当て、`circuit` 領域、アサーション。 |
 | [`village.crn`](https://github.com/kage1020/Cairn/blob/main/examples/village.crn) | `site` と位置関係で結ぶ `connect` による、複数の建物の配置。 |
 

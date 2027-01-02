@@ -13,7 +13,7 @@ use crate::suggest::{did_you_mean, nearest_match};
 
 use crate::block_array::args::{diag_deferred_member_noted, diag_invalid_member, ident_or_ignore};
 use crate::block_array::geometry::{Declared, outer_face};
-use crate::block_array::openings::{WallSide, wall_length, wall_local_to_grid};
+use crate::block_array::openings::{WallSide, wall_length};
 use crate::block_array::{Bbox, BlockState};
 
 use super::canvas::{MemberCanvas, ScopePalette};
@@ -22,6 +22,7 @@ use super::geometry_material::{Family, GeometryMemberDescription, geometry_mater
 use super::members::{
     MemberState, StructCtx, default_block_id, resolve_member_state, side_name, unplaced_walls_note,
 };
+use super::opened_wall::OpenedWall;
 use super::opening::placed_opening;
 use super::stand::word;
 
@@ -95,17 +96,7 @@ fn lay_beam(
     let cells: Vec<_> = run
         .columns
         .iter()
-        .filter_map(|&u| {
-            wall_local_to_grid(
-                run.side,
-                u,
-                run.row,
-                ctx.overhang,
-                ctx.interior_w,
-                ctx.interior_h,
-                ctx.dims,
-            )
-        })
+        .filter_map(|&u| run.wall.cell(u, run.row, ctx))
         .collect();
     if cells.len() != run.columns.len() {
         return Err(Box::new(diag_deferred_member_noted(
@@ -115,14 +106,14 @@ fn lay_beam(
         )));
     }
     let mut properties = IndexMap::new();
-    let axis = axis.unwrap_or_else(|| along(run.side));
+    let axis = axis.unwrap_or_else(|| along(run.wall.seen_as()));
     properties.insert("axis".to_owned(), axis.to_owned());
     let index = palette.intern(BlockState { id, properties });
     if let (Some(&anchor), Some(bbox)) = (cells.first(), Bbox::around(cells.iter().copied())) {
         canvas.declare(Declared {
             anchor,
             bbox,
-            host_face: Some(outer_face(run.side)),
+            host_face: Some(outer_face(run.wall.seen_as())),
         });
     }
     for cell in cells {
@@ -236,7 +227,7 @@ fn rest_of<'a>(member: &Member, ctx: &StructCtx<'a>) -> Result<Rest<'a>, Refusal
 
 /// Where a beam lies: the wall it runs along, the row, and its cells' `u` along that wall.
 struct Run {
-    side: WallSide,
+    wall: OpenedWall,
     row: u32,
     columns: BTreeSet<u32>,
 }
@@ -316,14 +307,14 @@ fn wall_top_run(
         )));
     }
     Ok(Run {
-        side,
+        wall: OpenedWall::Outer(side),
         row: written,
         columns: (1..length - 1).collect(),
     })
 }
 
 /// The row above the opening `opening` cuts, written under `level y=level`, across its columns and
-/// one more on each side, between the wall's corners.
+/// one more on each side, off the columns its wall shares with another.
 fn opening_run(
     member: &Member,
     opening: &Member,
@@ -344,15 +335,31 @@ fn opening_run(
             ),
         )));
     };
-    let length = between_corners(member, &anchor, cut.side, ctx)?;
+    if let OpenedWall::Outer(side) = cut.wall {
+        between_corners(member, &anchor, side, ctx)?;
+    }
+    let own = cut.wall.own_columns(ctx);
     let columns: BTreeSet<u32> = cut
         .stamps
         .into_iter()
         .flat_map(|(offset, width)| offset.saturating_sub(1)..=offset.saturating_add(width))
-        .filter(|&u| u >= 1 && u + 1 < length)
+        .filter(|u| own.contains(u))
         .collect();
     let row = cut.top.saturating_add(1);
-    if ctx.wall_column.course_top_at(row).is_none() {
+    if cut.wall.course_at(row, ctx).is_none() {
+        if let OpenedWall::Inner(_) = cut.wall {
+            let wall = cut.wall.name(ctx);
+            return Err(Box::new(diag_invalid_member(
+                member,
+                format!(
+                    "beam `{anchor}` would lie on row {row}, above the {keyword}, and the \
+                     `{wall}` wall does not reach that row"
+                ),
+                vec![format!(
+                    "raise the `fill` with `id={wall}` to reach row {row}, or lower the {keyword}"
+                )],
+            )));
+        }
         return Err(no_wall(
             member,
             &anchor,
@@ -366,7 +373,7 @@ fn opening_run(
         ));
     }
     Ok(Run {
-        side: cut.side,
+        wall: cut.wall,
         row,
         columns,
     })
