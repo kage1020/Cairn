@@ -308,8 +308,8 @@ storey does not widen the footprint, and its height does not raise `Dims.y`. The
 every way a member drops out: a `roof` with no `kind=`, a `shed` with no `slope_to=` and a `roof`
 whose `footprint=` or `bounds=` takes a value other than its one
 ([Entities §8.2](/spec/entities/#82-anchor-conventions)) do not widen the footprint, and `walls`, a
-`floor` or a `fill` whose material does not resolve do not raise `Dims.y`, nor does a line
-refused for a cell outside the footprint.
+`floor` or a `fill` whose material does not resolve do not raise `Dims.y`, nor does a `hologram` or
+a `place` that waits on a theme, nor a line that is refused, whatever it is refused for.
 
 So nothing has to hold a build up to its height. A gate of two `column`s and a `fill` across them
 needs no `walls`, and a chimney, a parapet or a flagpole stands above the roof, which seats where it

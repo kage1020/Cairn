@@ -445,6 +445,16 @@ impl Canvas {
         self.owners[index].checked_sub(1)
     }
 
+    /// Whether the member at `index` of the flattened paint list, the last to paint, put a block or
+    /// an entity anywhere.
+    pub(super) fn built(&self, index: u32) -> bool {
+        self.wrote.get(index as usize).copied().unwrap_or(false)
+            || self
+                .entities
+                .last()
+                .is_some_and(|&(member, _, _)| member == index)
+    }
+
     /// Borrow the canvas as the member at `index` of the flattened paint list sees it.
     pub(super) fn for_member(&mut self, index: u32) -> MemberCanvas<'_> {
         debug_assert!(

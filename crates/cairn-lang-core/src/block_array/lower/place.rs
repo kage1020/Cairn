@@ -49,7 +49,8 @@ pub(super) fn fill_place(
         return;
     };
     let (stand, painted) = match placing.built(canvas) {
-        Ok(built) => built,
+        Ok(Some(built)) => built,
+        Ok(None) => return,
         Err(refusal) => {
             diagnostics.push(*refusal);
             return;
@@ -64,8 +65,6 @@ pub(super) fn fill_place(
     let scope = ctx
         .scope
         .and_then(|scope| scope.placed.get(&member.span.start));
-    // The library's theme binds every slot its defs read, so a body with no theme still builds it.
-    let theme_missing = ctx.theme_missing && !placing.library();
     let reader = if placing.library() {
         SlotReader::Library(&placing.def.name)
     } else {
@@ -73,14 +72,7 @@ pub(super) fn fill_place(
     };
     for (fill, cells) in painted {
         let mut raised = Vec::new();
-        let state = resolve_slot_state(
-            fill,
-            reader,
-            scope,
-            ctx.registry,
-            &mut raised,
-            theme_missing,
-        );
+        let state = resolve_slot_state(fill, reader, scope, ctx.registry, &mut raised, false);
         if placing.library() {
             // A library line is no line of the file, so its findings stand on the `place`.
             for finding in &mut raised {
@@ -117,10 +109,11 @@ pub(super) fn reads_a_slot(member: &Member, defs: &[DefIr]) -> bool {
 }
 
 /// The highest row the def a body's `place` line names takes above its `level`, or `None` for a
-/// line that names no row or a def no body builds.
+/// line whose `at=` or `y=` names no row, or a def no body builds.
 pub(super) fn def_top(member: &Member, defs: &[DefIr]) -> Option<u64> {
     let base = match member.arguments.get("at").map(|at| &at.value.kind)? {
         ValueKind::Coord { y, .. } => *y,
+        ValueKind::DotRef(_) if member.written("y").is_none() => 0,
         ValueKind::DotRef(_) => u64::from(member.nonneg_u32("y")?),
         _ => return None,
     };
@@ -293,11 +286,15 @@ impl<'a> Placing<'a> {
         is_library(self.placed)
     }
 
-    /// Where the def stands and the body cells each of its lines paints, or the finding that
-    /// leaves it unbuilt.
-    fn built(&self, canvas: &MemberCanvas<'_>) -> Result<(Stand, Painted<'a>), Refusal> {
+    /// Where the def stands and the body cells each of its lines paints, `None` for one of the
+    /// file's in a body with no theme, or the finding that leaves it unbuilt.
+    fn built(&self, canvas: &MemberCanvas<'_>) -> Result<Option<(Stand, Painted<'a>)>, Refusal> {
         let boxes = fills_of(self.member, self.placed)?;
         let stand = self.stand()?;
+        // The library's theme binds every slot its defs read; only the body's binds the file's.
+        if self.ctx.theme_missing && !self.library() {
+            return Ok(None);
+        }
         let painted: Painted<'a> = boxes
             .iter()
             .map(|&(line, fill)| {
@@ -306,7 +303,7 @@ impl<'a> Placing<'a> {
             })
             .collect();
         self.clear_of_openings(&painted, canvas)?;
-        Ok((stand, painted))
+        Ok(Some((stand, painted)))
     }
 
     /// Where the line stands the def, or the refusal of an `at=`, `offset=`, `y=` or `facing=`

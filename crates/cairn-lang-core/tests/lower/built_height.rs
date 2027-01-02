@@ -44,6 +44,10 @@ fn each_member_that_names_its_own_rows_raises_the_struct_to_the_highest() {
             "fill from=0,0,0 to=4,0,2 mat_slot=wall\n  place use=table at=1,1,1",
             3,
         ),
+        (
+            "fill from=0,0,0 to=4,0,2 mat_slot=wall\n  place use=bookcase at=inside.back offset=2",
+            3,
+        ),
         ("level y=5\n    fill from=0,1,0 to=4,1,0 mat_slot=wall", 7),
         ("raw_block mat=minecraft:stone at=1,4,1 origin=imported", 5),
     ] {
@@ -75,13 +79,117 @@ fn a_member_that_hangs_on_a_wall_or_cuts_one_raises_nothing() {
 }
 
 #[test]
-fn a_member_that_builds_nothing_raises_nothing() {
-    let unbound = "fill from=0,0,0 to=4,8,2 mat_slot=nothing";
-    let outside = "fill from=0,0,0 to=9,8,2 mat_slot=wall";
-    for line in [unbound, outside] {
-        let src = held(&format!("walls mat_slot=wall height=2\n  {line}"));
-        assert_eq!(only_structure(&lowered(&src)).dims.y, 3, "{line}");
+fn every_member_that_stands_at_a_triple_raises_the_struct_to_its_row() {
+    for line in [
+        "repeater at=1,4,1 facing=north",
+        "comparator at=1,4,1 facing=north",
+        "redstone_torch at=1,4,1",
+        "redstone_dust at=1,4,1",
+        "trapdoor at=1,4,1 facing=north",
+        "note_block at=1,4,1",
+        "sign at=1,4,1 text=\"up\"",
+        "bed at=1,4,1 facing=east",
+        "painting at=1,4,1 facing=north variant=kebab",
+        "item_frame at=1,4,1 facing=north",
+        "armor_stand at=1,4,1",
+        "villager at=1,4,1",
+        "text_display at=1,4,1 text=\"up\"",
+        "block_display at=1,4,1 mat_slot=wall",
+        "item_display at=1,4,1 item=apple",
+        "hologram at=1,4,1 mat_slot=label text=\"up\"",
+        "spawn at=1,4,1 type=cat",
+    ] {
+        let src = held(line).replace("\n\n", "\n  slot label -> text_display\n\n");
+        let out = lowered(&src);
+        assert_eq!(findings(&src, &out), [], "{line}");
+        assert_eq!(only_structure(&out).dims.y, 5, "{line}");
     }
+}
+
+/// The height of a 7x5 struct under `theme` holding `walls` three rows high and `line`, and every
+/// finding on `line`, then every one on the plate beside it on row 6, told by `true`.
+fn beside_a_plate(theme: &str, line: &str) -> (u32, Vec<(DiagnosticCode, bool)>) {
+    let src = format!(
+        "{theme}def post size=1x1:\n  fill mat_slot=post from=0,0,0 to=0,5,0\n\n\
+         struct s size=7x5\n  walls mat_slot=wall height=3\n  \
+         pressure_plate at=inside.front offset=2 y=6\n  {line}\n",
+    );
+    let out = lowered(&src);
+    let mut found: Vec<_> = out
+        .diagnostics
+        .iter()
+        .filter(|d| d.code != DiagnosticCode::NoThemeBound)
+        .map(|d| (d.code, slice(&src, d).starts_with("pressure_plate")))
+        .collect();
+    found.sort_by_key(|&(_, plate)| plate);
+    (only_structure(&out).dims.y, found)
+}
+
+#[test]
+fn a_refused_member_raises_nothing() {
+    for line in [
+        "fill from=0,0,0 to=9,8,2 mat_slot=wall",
+        "fill fluid=lava from=1,0,1 to=1,9,1",
+        "raw_block mat=@stone at=1,9,1",
+        "note_block at=1,9,1 note=99",
+        "item_frame at=1,9,1",
+        "chest at=1,9,1",
+        "button at=1,9,1",
+        "place use=table at=9,9,9",
+        "place use=table at=1,9,1 facing=up",
+        "place use=table at=inside.back offset=0 y=9",
+        "place use=table at=front.outside offset=2 y=9",
+    ] {
+        assert_eq!(
+            beside_a_plate(THEME, line),
+            (
+                4,
+                vec![
+                    (DiagnosticCode::InvalidMember, false),
+                    (DiagnosticCode::InvalidMember, true),
+                ],
+            ),
+            "{line}",
+        );
+    }
+}
+
+#[test]
+fn a_member_that_waits_on_a_slot_raises_nothing() {
+    for (theme, line, rows) in [
+        (THEME, "fill from=1,0,1 to=1,9,1 mat_slot=nothing", 4),
+        ("", "hologram at=1,9,1 mat_slot=label text=\"up\"", 1),
+        ("", "place use=post at=1,9,1", 1),
+        ("", "place use=post at=inside.back offset=2 y=9", 1),
+        ("", "block_display at=1,5000000000,1 mat_slot=post", 1),
+    ] {
+        assert_eq!(
+            beside_a_plate(theme, line),
+            (rows, vec![(DiagnosticCode::DeferredMember, true)]),
+            "{line}",
+        );
+    }
+}
+
+#[test]
+fn every_refused_member_leaves_the_struct_at_the_height_of_the_ones_that_build() {
+    let src = held(
+        "note_block at=1,9,1 note=99\n  raw_block mat=minecraft:stone at=1,4,1\n  \
+         place use=table at=9,7,9",
+    );
+    let out = lowered(&src);
+    let found: Vec<_> = findings(&src, &out)
+        .into_iter()
+        .map(|(code, at, ..)| (code, at))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (DiagnosticCode::InvalidMember, "note_block at=1,9,1 note=99"),
+            (DiagnosticCode::InvalidMember, "place use=table at=9,7,9"),
+        ],
+    );
+    assert_eq!(only_structure(&out).dims.y, 5);
 }
 
 #[test]
@@ -170,9 +278,29 @@ fn a_member_above_a_fill_that_paints_nothing_waits_on_that_fill() {
             plate,
             "pressure_plate y=6 does not fit in the struct (dims.y=3)",
             vec![
-                "a `floor` or `fill` that would reach this row paints nothing; the plate fits once \
-                 that member's material resolves to a block",
+                "a `fill` that would reach this row builds nothing; the plate fits once every slot \
+                 it reads resolves",
             ],
         )],
+    );
+}
+
+#[test]
+fn a_member_above_unpainted_walls_waits_on_them_and_not_on_a_floor_below_it() {
+    let plate = "pressure_plate at=inside.front offset=2 y=2";
+    let src =
+        format!("struct s size=7x5\n  floor mat_slot=f\n  walls mat_slot=w height=3\n  {plate}\n");
+    let out = lowered(&src);
+    let found: Vec<_> = findings(&src, &out)
+        .into_iter()
+        .filter(|(_, at, ..)| *at == plate)
+        .map(|(.., notes)| notes)
+        .collect();
+    assert_eq!(
+        found,
+        [vec![
+            "a `walls` member that would reach this row paints nothing; the plate fits once that \
+             member's material resolves to a block",
+        ]],
     );
 }
