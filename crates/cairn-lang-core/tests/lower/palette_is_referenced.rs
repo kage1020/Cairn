@@ -43,40 +43,16 @@ fn no_shipped_example_ships_a_palette_entry_it_does_not_use() {
 }
 
 #[test]
-fn a_gable_too_small_for_a_high_apex_does_not_intern_one() {
-    // 3x3 leaves one ridge voxel, so only three of the four gable faces are emitted.
-    let ir = lowered(
-        "theme t:\n  \
-         slot wall -> @cobblestone\n  \
-         slot roof -> @spruce_stairs\n\n\
-         struct t size=3x3\n  \
-         walls mat_slot=wall height=2\n  \
-         roof kind=gable mat_slot=roof\n",
-    );
-    assert_every_entry_is_used("3x3 gable", &ir);
-
-    let ba = ir.structures.values().next().expect("one structure");
-    assert!(
-        ba.palette
-            .entries
-            .iter()
-            .any(|s| s.id == "minecraft:spruce_stairs"),
-        "the roof must reach the palette for this test to mean anything",
-    );
-}
-
-#[test]
-fn a_shed_shallow_enough_to_be_all_apex_does_not_intern_a_slope() {
-    // A one-deep slope span is a single layer, and that layer is the apex.
+fn a_gable_of_one_row_does_not_intern_the_high_slope() {
     let ir = lowered(
         "theme t:\n  \
          slot wall -> @cobblestone\n  \
          slot roof -> @spruce_stairs\n\n\
          struct t size=3x1\n  \
          walls mat_slot=wall height=2\n  \
-         roof kind=shed slope_to=front mat_slot=roof\n",
+         roof kind=gable mat_slot=roof\n",
     );
-    assert_every_entry_is_used("3x1 shed", &ir);
+    assert_every_entry_is_used("3x1 gable", &ir);
 
     let ba = ir.structures.values().next().expect("one structure");
     assert!(

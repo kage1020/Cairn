@@ -1,6 +1,6 @@
-//! A roof's first course sits on the wall top even when it is the only course, and an even-span
-//! gable's or hip's cap pair faces outward: `spec/compilation` "Hip roof voxel rules" and "Gable
-//! roof voxel rules".
+//! A roof's first course sits on the wall top even when it is the only course, and the top course
+//! of a gable or hip is laid as the slopes below it: `spec/compilation` "Hip roof voxel rules" and
+//! "Gable roof voxel rules".
 
 use cairn_lang_core::block_array::{BlockArray, BlockArrayIr, BlockState, lower_to_block_array};
 use cairn_lang_core::{lower, parse, resolve};
@@ -136,7 +136,7 @@ fn a_gable_one_course_tall_seats_both_slopes_on_the_wall() {
 
 #[test]
 fn a_gable_over_a_one_deep_footprint_emits_its_row_once() {
-    // Span 1: both slopes converge on layer 0, which is neither an apex nor a pair.
+    // Span 1: both slopes converge on layer 0.
     let out = roof("6x1", "gable");
     let ba = structure(&out);
     for x in 0..6 {
@@ -145,107 +145,104 @@ fn a_gable_over_a_one_deep_footprint_emits_its_row_once() {
     assert_eq!(stair_states(ba), [("south", "bottom", "straight")]);
 }
 
-// ------------------------------- the even-span cap faces away from the ridge
+// ------------------------------- an even span's top rows face the ridge
 
 #[test]
-fn an_even_span_gable_caps_the_ridge_with_a_pair_facing_outward() {
-    // Slopes at y=4 on z=0 and z=3, and the cap pair at y=5 on z=1 and z=2.
+fn an_even_span_gable_meets_in_a_pair_facing_the_ridge() {
+    // Slopes at y=4 on z=0 and z=3, and the top pair at y=5 on z=1 and z=2.
     let out = roof("6x4", "gable");
     let ba = structure(&out);
     for x in 0..6 {
         assert_eq!(stair_at(ba, x, 4, 0), ("south", "bottom", "straight"));
         assert_eq!(stair_at(ba, x, 4, 3), ("north", "bottom", "straight"));
-        assert_eq!(stair_at(ba, x, 5, 1), ("north", "top", "straight"));
-        assert_eq!(stair_at(ba, x, 5, 2), ("south", "top", "straight"));
+        assert_eq!(stair_at(ba, x, 5, 1), ("south", "bottom", "straight"));
+        assert_eq!(stair_at(ba, x, 5, 2), ("north", "bottom", "straight"));
     }
 }
 
 #[test]
-fn an_even_span_gable_on_a_z_ridge_mirrors_the_outward_pair() {
-    // The ridge runs along z, so the cap pair straddles x=1 and x=2.
+fn an_even_span_gable_on_a_z_ridge_mirrors_the_pair() {
+    // The ridge runs along z, so the top pair straddles x=1 and x=2.
     let out = roof("4x6", "gable");
     let ba = structure(&out);
     for z in 0..6 {
         assert_eq!(stair_at(ba, 0, 4, z), ("east", "bottom", "straight"));
         assert_eq!(stair_at(ba, 3, 4, z), ("west", "bottom", "straight"));
-        assert_eq!(stair_at(ba, 1, 5, z), ("west", "top", "straight"));
-        assert_eq!(stair_at(ba, 2, 5, z), ("east", "top", "straight"));
+        assert_eq!(stair_at(ba, 1, 5, z), ("east", "bottom", "straight"));
+        assert_eq!(stair_at(ba, 2, 5, z), ("west", "bottom", "straight"));
     }
 }
 
 #[test]
-fn an_odd_span_gable_keeps_the_low_slope_facing_on_its_single_cap() {
-    // `spec/compilation` "Gable roof voxel rules": a single apex cap uses the low-slope facing.
+fn an_odd_span_gable_meets_in_one_row_of_the_low_slope() {
     let out = roof("7x5", "gable");
     let ba = structure(&out);
     for x in 0..7 {
-        assert_eq!(stair_at(ba, x, 6, 2), ("south", "top", "straight"));
+        assert_eq!(stair_at(ba, x, 6, 2), ("south", "bottom", "straight"));
     }
     assert_eq!(
         stair_states(ba),
         [
             ("north", "bottom", "straight"),
             ("south", "bottom", "straight"),
-            ("south", "top", "straight"),
         ],
-        "an odd span emits three faces and never the apex pair",
     );
 }
 
 #[test]
-fn a_hip_taller_than_one_course_frames_below_and_caps_with_an_outward_pair() {
-    // The frame at y=4 and the `half=top` ridge band at y=5.
+fn a_hip_taller_than_one_course_frames_below_and_meets_in_a_pair_facing_the_ridge() {
+    // The frame at y=4 and the ridge band at y=5.
     let out = roof("8x4", "hip");
     let ba = structure(&out);
     assert_eq!(stair_at(ba, 0, 4, 0), ("south", "bottom", "outer_left"));
     assert_eq!(stair_at(ba, 0, 4, 1), ("east", "bottom", "straight"));
     assert_eq!(stair_at(ba, 7, 4, 3), ("north", "bottom", "outer_left"));
     for x in 1..7 {
-        assert_eq!(stair_at(ba, x, 5, 1), ("north", "top", "straight"));
-        assert_eq!(stair_at(ba, x, 5, 2), ("south", "top", "straight"));
+        assert_eq!(stair_at(ba, x, 5, 1), ("south", "bottom", "straight"));
+        assert_eq!(stair_at(ba, x, 5, 2), ("north", "bottom", "straight"));
     }
 }
 
 #[test]
-fn an_even_span_hip_on_a_z_ridge_mirrors_the_outward_pair() {
+fn an_even_span_hip_on_a_z_ridge_mirrors_the_pair() {
     let out = roof("4x8", "hip");
     let ba = structure(&out);
     for z in 1..7 {
-        assert_eq!(stair_at(ba, 1, 5, z), ("west", "top", "straight"));
-        assert_eq!(stair_at(ba, 2, 5, z), ("east", "top", "straight"));
+        assert_eq!(stair_at(ba, 1, 5, z), ("east", "bottom", "straight"));
+        assert_eq!(stair_at(ba, 2, 5, z), ("west", "bottom", "straight"));
     }
 }
 
 #[test]
-fn a_square_even_span_hip_caps_with_the_x_ridge_pair() {
+fn a_square_even_span_hip_meets_as_an_x_ridge() {
     let out = roof("4x4", "hip");
     let ba = structure(&out);
     for x in 1..3 {
-        assert_eq!(stair_at(ba, x, 5, 1), ("north", "top", "straight"));
-        assert_eq!(stair_at(ba, x, 5, 2), ("south", "top", "straight"));
+        assert_eq!(stair_at(ba, x, 5, 1), ("south", "bottom", "straight"));
+        assert_eq!(stair_at(ba, x, 5, 2), ("north", "bottom", "straight"));
     }
 }
 
-// ----------------------------------------- an odd-span hip caps with one row
+// ------------------------------------------ an odd-span hip meets in one row
 
 #[test]
-fn an_odd_square_hip_caps_with_a_single_apex_cell() {
-    // Three layers on a 5x5: frames at y=4 and y=5, one apex cell at y=6.
+fn an_odd_square_hip_meets_in_a_single_cell() {
+    // Three layers on a 5x5: frames at y=4 and y=5, one cell at y=6.
     let out = roof("5x5", "hip");
     let ba = structure(&out);
     assert_eq!(stair_at(ba, 0, 4, 0), ("south", "bottom", "outer_left"));
     assert_eq!(stair_at(ba, 1, 5, 1), ("south", "bottom", "outer_left"));
-    assert_eq!(stair_at(ba, 2, 6, 2), ("south", "top", "straight"));
+    assert_eq!(stair_at(ba, 2, 6, 2), ("south", "bottom", "straight"));
     assert_eq!(state_at(ba, 1, 6, 2).id, BlockState::AIR_ID);
 }
 
 #[test]
-fn an_odd_span_rectangular_hip_caps_with_a_ridge_row() {
+fn an_odd_span_rectangular_hip_meets_in_a_ridge_row() {
     // 9x5: frames at y=4 and y=5, and a five-cell ridge along x at y=6.
     let out = roof("9x5", "hip");
     let ba = structure(&out);
     for x in 2..7 {
-        assert_eq!(stair_at(ba, x, 6, 2), ("south", "top", "straight"));
+        assert_eq!(stair_at(ba, x, 6, 2), ("south", "bottom", "straight"));
     }
     assert_eq!(state_at(ba, 1, 6, 2).id, BlockState::AIR_ID);
     assert_eq!(state_at(ba, 7, 6, 2).id, BlockState::AIR_ID);

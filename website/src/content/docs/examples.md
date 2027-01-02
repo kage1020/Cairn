@@ -43,7 +43,7 @@ air there.
 | File | Shows |
 |---|---|
 | [`roof-shed.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-shed.crn) | `kind=shed slope_to=front`: a single slope rising toward the front wall, with `to_roof=true` carrying the walls up under it. |
-| [`roof-hip.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-hip.crn) | `kind=hip` on a square footprint: four slopes onto one apex cap. |
+| [`roof-hip.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-hip.crn) | `kind=hip` on a square footprint: four slopes onto one stair. |
 | [`roof-flat.crn`](https://github.com/kage1020/Cairn/blob/main/examples/roof-flat.crn) | `kind=flat`: a single deck layer, with the overhang extending it past the walls. |
 
 ## Walkways and ports

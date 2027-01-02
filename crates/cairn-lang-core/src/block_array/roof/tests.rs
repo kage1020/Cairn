@@ -42,7 +42,7 @@ fn gable_extra_height_ceils_half_span() {
 
 #[test]
 fn cottage_dimensions_produce_99_voxels() {
-    // An 11x9 box: four layers of two 11-stair rows, then one apex row.
+    // An 11x9 box: four layers of two 11-stair rows, then one ridge row.
     let voxels = gable_voxels(11, 9, 4);
     let expected: usize = 4 * 2 * 11 + 11;
     assert_eq!(voxels.len(), expected);
@@ -82,36 +82,36 @@ fn cottage_layer_zero_uses_low_and_high_slope_faces() {
 }
 
 #[test]
-fn odd_span_apex_caps_with_single_top_stair() {
-    let voxels = gable_voxels(11, 9, 4);
-    let apex_row: Vec<&GableVoxel> = voxels.iter().filter(|v| v.pos.1 == 9).collect();
-    assert_eq!(apex_row.len(), 11);
-    for v in &apex_row {
-        assert_eq!(v.face, StairFace::Apex);
-        assert_eq!(v.pos.2, 4);
-    }
-    let state = gable_stair_state(Axis::X, StairFace::Apex);
-    assert_eq!(state.properties.get("half").unwrap(), "top");
-    assert_eq!(state.properties.get("facing").unwrap(), "south");
+fn an_odd_span_meets_in_one_low_slope_row() {
+    let ridge: Vec<GableVoxel> = gable_voxels(11, 9, 4)
+        .into_iter()
+        .filter(|v| v.pos.1 == 9)
+        .collect();
+    let expected: Vec<GableVoxel> = (0..11)
+        .map(|x| GableVoxel {
+            pos: (x, 9, 4),
+            face: StairFace::LowSlope,
+        })
+        .collect();
+    assert_eq!(ridge, expected);
 }
 
 #[test]
-fn even_span_apex_caps_both_rows_with_half_top() {
-    let voxels = gable_voxels(8, 4, 4);
-    let apex: Vec<&GableVoxel> = voxels.iter().filter(|v| v.pos.1 == 6).collect();
-    assert_eq!(apex.len(), 16);
-    let z_values: Vec<u32> = apex.iter().map(|v| v.pos.2).collect();
-    assert!(z_values.contains(&1), "low apex row at z=1 missing");
-    assert!(z_values.contains(&2), "high apex row at z=2 missing");
-    for v in apex {
-        assert!(matches!(v.face, StairFace::ApexLow | StairFace::ApexHigh));
-        let state = gable_stair_state(Axis::X, v.face);
-        assert_eq!(
-            state.properties.get("half").unwrap(),
-            "top",
-            "even-span apex must use half=top",
-        );
-    }
+fn an_even_span_meets_in_a_row_of_each_slope() {
+    let ridge: Vec<GableVoxel> = gable_voxels(8, 4, 4)
+        .into_iter()
+        .filter(|v| v.pos.1 == 6)
+        .collect();
+    let expected: Vec<GableVoxel> = [(1, StairFace::LowSlope), (2, StairFace::HighSlope)]
+        .into_iter()
+        .flat_map(|(z, face)| {
+            (0..8).map(move |x| GableVoxel {
+                pos: (x, 6, z),
+                face,
+            })
+        })
+        .collect();
+    assert_eq!(ridge, expected);
 }
 
 #[test]
@@ -177,37 +177,33 @@ fn shed_extra_height_equals_slope_span() {
 
 #[test]
 fn shed_voxels_climb_one_layer_per_step_toward_high_side() {
-    let voxels = shed_voxels(5, 4, 4, WallSide::Front);
-    assert_eq!(voxels.len(), 4 * 5);
-    let l0: Vec<&ShedVoxel> = voxels.iter().filter(|v| v.pos.1 == 5).collect();
-    assert_eq!(l0.len(), 5);
-    for v in &l0 {
-        assert_eq!(v.pos.2, 0, "layer 0 sits at the low edge (z=0)");
-        assert_eq!(v.face, ShedFace::Slope);
-    }
-    let apex: Vec<&ShedVoxel> = voxels.iter().filter(|v| v.pos.1 == 8).collect();
-    assert_eq!(apex.len(), 5);
-    for v in &apex {
-        assert_eq!(v.pos.2, 3, "apex sits at the high edge (z=slope_span-1)");
-        assert_eq!(v.face, ShedFace::Apex);
-    }
-    let slope_state = shed_stair_state(WallSide::Front, ShedFace::Slope);
-    assert_eq!(slope_state.properties.get("facing").unwrap(), "south");
-    assert_eq!(slope_state.properties.get("half").unwrap(), "bottom");
-    let apex_state = shed_stair_state(WallSide::Front, ShedFace::Apex);
-    assert_eq!(apex_state.properties.get("half").unwrap(), "top");
+    let expected: Vec<(u32, u32, u32)> = (0..4)
+        .flat_map(|layer| (0..5).map(move |x| (x, 5 + layer, layer)))
+        .collect();
+    assert_eq!(shed_voxels(5, 4, 4, WallSide::Front), expected);
 }
 
 #[test]
 fn shed_voxels_left_high_runs_along_x() {
-    let voxels = shed_voxels(4, 5, 3, WallSide::Left);
-    let l0: Vec<&ShedVoxel> = voxels.iter().filter(|v| v.pos.1 == 4).collect();
-    assert_eq!(l0.len(), 5);
-    for v in &l0 {
-        assert_eq!(v.pos.0, 3, "low side at x=3 for slope_to=left");
-    }
-    let state = shed_stair_state(WallSide::Left, ShedFace::Slope);
-    assert_eq!(state.properties.get("facing").unwrap(), "west");
+    let expected: Vec<(u32, u32, u32)> = (0..4)
+        .flat_map(|layer| (0..5).map(move |z| (3 - layer, 4 + layer, z)))
+        .collect();
+    assert_eq!(shed_voxels(4, 5, 3, WallSide::Left), expected);
+}
+
+#[test]
+fn a_shed_is_one_stair_facing_its_high_side() {
+    let states = [
+        WallSide::Front,
+        WallSide::Back,
+        WallSide::Left,
+        WallSide::Right,
+    ]
+    .map(|side| facing_half_shape(&shed_stair_state(side)));
+    assert_eq!(
+        states,
+        ["south", "north", "west", "east"].map(|facing| format!("{facing} bottom straight")),
+    );
 }
 
 #[test]
@@ -217,90 +213,56 @@ fn hip_extra_height_matches_gable_short_span_formula() {
     assert_eq!(hip_extra_height(5, 5), 3);
 }
 
-/// The apex layer's `(x, z)` cells and faces, in emission order.
-fn hip_apex(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<((u32, u32), HipFace)> {
-    let apex_y = wall_top + hip_extra_height(roof_w, roof_h);
+/// The top layer's `(x, z)` cells and faces, in emission order.
+fn hip_ridge(roof_w: u32, roof_h: u32, wall_top: u32) -> Vec<((u32, u32), HipFace)> {
+    let ridge_y = wall_top + hip_extra_height(roof_w, roof_h);
     hip_voxels(roof_w, roof_h, wall_top)
         .into_iter()
-        .filter(|v| v.pos.1 == apex_y)
+        .filter(|v| v.pos.1 == ridge_y)
         .map(|v| ((v.pos.0, v.pos.2), v.face))
         .collect()
 }
 
-fn facing_and_half(ridge_axis: Axis, face: HipFace) -> (String, String) {
-    let state = hip_stair_state(ridge_axis, face);
-    (
-        state.properties["facing"].clone(),
-        state.properties["half"].clone(),
-    )
+fn facing_half_shape(state: &BlockState) -> String {
+    ["facing", "half", "shape"]
+        .map(|name| state.properties[name].as_str())
+        .join(" ")
 }
 
 #[test]
-fn hip_square_5x5_caps_with_single_apex_cell() {
-    assert_eq!(hip_apex(5, 5, 4), [((2, 2), HipFace::Apex)]);
+fn a_square_hip_meets_as_an_x_ridge() {
+    assert_eq!(hip_ridge(5, 5, 4), [((2, 2), HipFace::SlopeNorth)]);
     assert_eq!(
-        facing_and_half(Axis::X, HipFace::Apex),
-        ("south".to_owned(), "top".to_owned()),
-    );
-}
-
-#[test]
-fn hip_square_4x4_caps_with_the_x_ridge_pair() {
-    assert_eq!(
-        hip_apex(4, 4, 3),
+        hip_ridge(4, 4, 3),
         [
-            ((1, 1), HipFace::ApexLow),
-            ((1, 2), HipFace::ApexHigh),
-            ((2, 1), HipFace::ApexLow),
-            ((2, 2), HipFace::ApexHigh),
+            ((1, 1), HipFace::SlopeNorth),
+            ((1, 2), HipFace::SlopeSouth),
+            ((2, 1), HipFace::SlopeNorth),
+            ((2, 2), HipFace::SlopeSouth),
         ],
     );
 }
 
 #[test]
-fn hip_even_short_span_band_rows_face_away_from_an_x_ridge() {
-    let apex = hip_apex(8, 4, 4);
-    let expected: Vec<((u32, u32), HipFace)> = (1..=6)
-        .flat_map(|x| [((x, 1), HipFace::ApexLow), ((x, 2), HipFace::ApexHigh)])
+fn an_even_short_span_hip_meets_in_two_rows_facing_the_ridge() {
+    let x_ridge: Vec<((u32, u32), HipFace)> = (1..=6)
+        .flat_map(|x| [((x, 1), HipFace::SlopeNorth), ((x, 2), HipFace::SlopeSouth)])
         .collect();
-    assert_eq!(apex, expected);
-    assert_eq!(
-        facing_and_half(Axis::X, HipFace::ApexLow),
-        ("north".to_owned(), "top".to_owned()),
-    );
-    assert_eq!(
-        facing_and_half(Axis::X, HipFace::ApexHigh),
-        ("south".to_owned(), "top".to_owned()),
-    );
+    assert_eq!(hip_ridge(8, 4, 4), x_ridge);
+    let z_ridge: Vec<((u32, u32), HipFace)> = (1..=6)
+        .flat_map(|z| [((1, z), HipFace::SlopeWest), ((2, z), HipFace::SlopeEast)])
+        .collect();
+    assert_eq!(hip_ridge(4, 8, 4), z_ridge);
 }
 
 #[test]
-fn hip_even_short_span_band_rows_face_away_from_a_z_ridge() {
-    let apex = hip_apex(4, 8, 4);
-    let expected: Vec<((u32, u32), HipFace)> = (1..=6)
-        .flat_map(|z| [((1, z), HipFace::ApexLow), ((2, z), HipFace::ApexHigh)])
-        .collect();
-    assert_eq!(apex, expected);
-    assert_eq!(
-        facing_and_half(Axis::Z, HipFace::ApexLow),
-        ("west".to_owned(), "top".to_owned()),
-    );
-    assert_eq!(
-        facing_and_half(Axis::Z, HipFace::ApexHigh),
-        ("east".to_owned(), "top".to_owned()),
-    );
-}
-
-#[test]
-fn hip_odd_short_span_band_is_one_row_with_the_low_slope_facing() {
-    let expected: Vec<((u32, u32), HipFace)> = (2..=6).map(|x| ((x, 2), HipFace::Apex)).collect();
-    assert_eq!(hip_apex(9, 5, 4), expected);
-    let expected: Vec<((u32, u32), HipFace)> = (2..=6).map(|z| ((2, z), HipFace::Apex)).collect();
-    assert_eq!(hip_apex(5, 9, 4), expected);
-    assert_eq!(
-        facing_and_half(Axis::Z, HipFace::Apex),
-        ("east".to_owned(), "top".to_owned()),
-    );
+fn an_odd_short_span_hip_meets_in_one_low_slope_row() {
+    let x_ridge: Vec<((u32, u32), HipFace)> =
+        (2..=6).map(|x| ((x, 2), HipFace::SlopeNorth)).collect();
+    assert_eq!(hip_ridge(9, 5, 4), x_ridge);
+    let z_ridge: Vec<((u32, u32), HipFace)> =
+        (2..=6).map(|z| ((2, z), HipFace::SlopeWest)).collect();
+    assert_eq!(hip_ridge(5, 9, 4), z_ridge);
 }
 
 #[test]
@@ -327,15 +289,31 @@ fn hip_layer_zero_has_four_corners_and_four_edge_rows() {
 }
 
 #[test]
-fn hip_corner_state_uses_outer_left_or_right() {
-    let nw = hip_stair_state(Axis::X, HipFace::CornerNorthWest);
-    assert_eq!(nw.properties.get("facing").unwrap(), "south");
-    assert_eq!(nw.properties.get("shape").unwrap(), "outer_left");
-    let ne = hip_stair_state(Axis::X, HipFace::CornerNorthEast);
-    assert_eq!(ne.properties.get("shape").unwrap(), "outer_right");
-    let sw = hip_stair_state(Axis::X, HipFace::CornerSouthWest);
-    assert_eq!(sw.properties.get("facing").unwrap(), "north");
-    assert_eq!(sw.properties.get("shape").unwrap(), "outer_right");
+fn hip_stairs_face_the_ridge_and_turn_at_the_corners() {
+    let states = [
+        HipFace::SlopeNorth,
+        HipFace::SlopeSouth,
+        HipFace::SlopeWest,
+        HipFace::SlopeEast,
+        HipFace::CornerNorthWest,
+        HipFace::CornerNorthEast,
+        HipFace::CornerSouthWest,
+        HipFace::CornerSouthEast,
+    ]
+    .map(|face| facing_half_shape(&hip_stair_state(face)));
+    assert_eq!(
+        states,
+        [
+            "south bottom straight",
+            "north bottom straight",
+            "east bottom straight",
+            "west bottom straight",
+            "south bottom outer_left",
+            "south bottom outer_right",
+            "north bottom outer_right",
+            "north bottom outer_left",
+        ],
+    );
 }
 
 #[test]

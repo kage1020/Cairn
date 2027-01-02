@@ -2607,9 +2607,8 @@ fn gable_roof_places_stairs_with_facing() {
     assert_eq!(north_eave.properties.get("half").unwrap(), "bottom");
     let south_eave = block_state_at(ba, 0, 5, 8);
     assert_eq!(south_eave.properties.get("facing").unwrap(), "north");
-    let apex = block_state_at(ba, 0, 9, 4);
-    assert_eq!(apex.properties.get("half").unwrap(), "top");
-    assert_eq!(apex.properties.get("facing").unwrap(), "south");
+    let ridge = block_state_at(ba, 0, 9, 4);
+    assert_eq!(ridge, north_eave);
 }
 
 /// The two cells of a door standing at `(x, y, z)`, lower then upper, each as `id[states]`.
@@ -2771,8 +2770,8 @@ fn shed_roof_voxelises_with_slope_to_front() {
     assert_eq!(layer0.id, "minecraft:spruce_stairs");
     assert_eq!(layer0.properties.get("facing").unwrap(), "south");
     assert_eq!(layer0.properties.get("half").unwrap(), "bottom");
-    let apex = block_state_at(ba, 0, 8, 4);
-    assert_eq!(apex.properties.get("half").unwrap(), "top");
+    let top = block_state_at(ba, 0, 8, 4);
+    assert_eq!(top, layer0);
 }
 
 #[test]
@@ -2798,9 +2797,12 @@ fn hip_roof_voxelises_square_footprint() {
     let out = lowered(src);
     let ba = out.structures.get("struct::s").unwrap();
     assert_eq!(ba.dims.y, 7);
-    let apex = block_state_at(ba, 2, 6, 2);
-    assert_eq!(apex.id, "minecraft:spruce_stairs");
-    assert_eq!(apex.properties.get("half").unwrap(), "top");
+    let peak = block_state_at(ba, 2, 6, 2);
+    assert_eq!(peak.id, "minecraft:spruce_stairs");
+    assert_eq!(
+        peak.properties_text(),
+        "facing=south,half=bottom,shape=straight"
+    );
     let nw_corner = block_state_at(ba, 0, 4, 0);
     assert_eq!(nw_corner.properties.get("shape").unwrap(), "outer_left");
     assert_eq!(nw_corner.properties.get("facing").unwrap(), "south");
@@ -3149,21 +3151,6 @@ fn gable_with_matching_mat_slot_stays_silent() {
     );
 }
 
-#[test]
-fn even_span_gable_apex_uses_half_top() {
-    // An even span needs two `half=top` rows, or the ridge leaves an open V.
-    let src = theme_t!(
-        "w",
-        "  slot r -> @spruce_stairs\n\nstruct s size=8x4\n  walls mat_slot=w height=4\n  roof kind=gable mat_slot=r\n"
-    );
-    let out = lowered(src);
-    let ba = out.structures.get("struct::s").unwrap();
-    let apex_low = block_state_at(ba, 0, 6, 1);
-    let apex_high = block_state_at(ba, 0, 6, 2);
-    assert_eq!(apex_low.properties.get("half").unwrap(), "top");
-    assert_eq!(apex_high.properties.get("half").unwrap(), "top");
-}
-
 /// The caller `debug_assert!`s on the list, so asserting on it pins what a release build does.
 #[test]
 fn a_slot_no_write_ever_named_is_kept_rather_than_swept_out() {
@@ -3247,21 +3234,6 @@ fn block_entities_in_one_cell_keep_the_order_they_were_set() {
 fn painting_outside_the_volume_is_not_a_silent_drop() {
     let mut canvas = Canvas::new(Dims { x: 2, y: 2, z: 2 }, vec![Some(Phase::Massing)]);
     canvas.for_member(0).paint((2, 0, 0), || PaletteIndex(1));
-}
-
-#[test]
-fn even_span_gable_apex_rows_face_away_from_the_ridge() {
-    // Inward-facing caps would leave a half-block undercut along the outer face.
-    let src = theme_t!(
-        "w",
-        "  slot r -> @spruce_stairs\n\nstruct s size=8x4\n  walls mat_slot=w height=4\n  roof kind=gable mat_slot=r\n"
-    );
-    let out = lowered(src);
-    let ba = out.structures.get("struct::s").unwrap();
-    let apex_low = block_state_at(ba, 0, 6, 1);
-    let apex_high = block_state_at(ba, 0, 6, 2);
-    assert_eq!(apex_low.properties.get("facing").unwrap(), "north");
-    assert_eq!(apex_high.properties.get("facing").unwrap(), "south");
 }
 
 #[test]

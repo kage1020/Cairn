@@ -3,7 +3,7 @@
 
 # Minimum hip-roof example.
 # Demonstrates: kind=hip on a square footprint, four slopes converging on
-# a single apex cap.
+# a single stair.
 
 theme pavilion:
   slot floor -> @oak_planks

@@ -1,6 +1,7 @@
 //! `cottage.crn` lowers to the expected volume: the inflated dims, the door,
 //! window and roof voxels, the whole palette, and no deferred member.
 
+use cairn_lang_core::block_array::BlockState;
 use cairn_lang_core::check::DiagnosticCode;
 
 use crate::common::{door_at, lowered, oak_door, read_example};
@@ -28,17 +29,6 @@ fn cottage_palette_contains_all_five_materials() {
     assert!(ids.contains(&"minecraft:cobblestone"));
     assert!(ids.contains(&"minecraft:spruce_stairs"));
     assert!(ids.contains(&"minecraft:glass_pane"));
-    // Each (facing, half) pair is its own palette entry.
-    let stair_entries = ba
-        .palette
-        .entries
-        .iter()
-        .filter(|s| s.id == "minecraft:spruce_stairs")
-        .count();
-    assert!(
-        stair_entries >= 3,
-        "expected at least 3 spruce_stairs blockstates (north slope, south slope, apex), got {stair_entries}",
-    );
 }
 
 #[test]
@@ -140,29 +130,23 @@ fn cottage_end_walls_rise_under_the_gable_to_the_ridge() {
 }
 
 #[test]
-fn cottage_roof_palette_includes_stairs_with_facing() {
+fn cottage_roof_is_two_slopes_facing_the_ridge() {
     let out = lowered(&read_example("cottage.crn"));
     let ba = out.structures.get("struct::cottage").unwrap();
-    // The north and south slopes, and the `half=top` apex cap.
-    let mut north_slope = false;
-    let mut south_slope = false;
-    let mut apex = false;
-    for entry in &ba.palette.entries {
-        if entry.id != "minecraft:spruce_stairs" {
-            continue;
-        }
-        let facing = entry.properties.get("facing").map(String::as_str);
-        let half = entry.properties.get("half").map(String::as_str);
-        match (facing, half) {
-            (Some("south"), Some("bottom")) => north_slope = true,
-            (Some("north"), Some("bottom")) => south_slope = true,
-            (_, Some("top")) => apex = true,
-            _ => {}
-        }
-    }
-    assert!(north_slope, "missing north-slope stair entry");
-    assert!(south_slope, "missing south-slope stair entry");
-    assert!(apex, "missing apex stair entry");
+    let stairs: Vec<String> = ba
+        .palette
+        .entries
+        .iter()
+        .filter(|entry| entry.id == "minecraft:spruce_stairs")
+        .map(BlockState::properties_text)
+        .collect();
+    assert_eq!(
+        stairs,
+        [
+            "facing=north,half=bottom,shape=straight",
+            "facing=south,half=bottom,shape=straight",
+        ],
+    );
 }
 
 #[test]

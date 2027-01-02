@@ -9,9 +9,8 @@ use crate::block_array::geometry::{Cell, Declared};
 use crate::block_array::joins::Face;
 use crate::block_array::openings::WallSide;
 use crate::block_array::roof::{
-    GableVoxel, HipVoxel, RoofKind, RoofVoxel, ShedVoxel, flat_block_state, flat_voxels,
-    gable_ridge_axis, gable_stair_state, gable_voxels, hip_stair_state, hip_voxels,
-    shed_stair_state, shed_voxels,
+    GableVoxel, HipVoxel, RoofKind, RoofVoxel, flat_block_state, flat_voxels, gable_ridge_axis,
+    gable_stair_state, gable_voxels, hip_stair_state, hip_voxels, shed_stair_state, shed_voxels,
 };
 use crate::block_array::{BlockState, PaletteIndex};
 
@@ -79,27 +78,16 @@ pub(super) fn fill_roof(
                 canvas,
             );
         }
-        Drawn::Shed(voxels, slope_to) => paint_roof(
-            voxels,
-            |face| shed_stair_state(slope_to, face),
+        Drawn::Shed(cells, slope_to) => paint_roof(
+            one_face(cells),
+            |()| shed_stair_state(slope_to),
             &base_id,
             palette,
             canvas,
         ),
-        Drawn::Hip(voxels) => {
-            // Hip takes gable's ridge rule (`spec/compilation` "Hip roof voxel rules").
-            let ridge_axis = gable_ridge_axis(roof_w, roof_h);
-            paint_roof(
-                voxels,
-                |face| hip_stair_state(ridge_axis, face),
-                &base_id,
-                palette,
-                canvas,
-            );
-        }
-        // A deck is one material, so its voxels share the one face `()`.
+        Drawn::Hip(voxels) => paint_roof(voxels, hip_stair_state, &base_id, palette, canvas),
         Drawn::Flat(cells) => paint_roof(
-            cells.into_iter().map(|pos| RoofVoxel { pos, face: () }),
+            one_face(cells),
             |()| flat_block_state(),
             &base_id,
             palette,
@@ -108,11 +96,16 @@ pub(super) fn fill_roof(
     }
 }
 
+/// `cells` as the voxels of a roof built of one state.
+fn one_face(cells: Vec<Cell>) -> impl Iterator<Item = RoofVoxel<()>> {
+    cells.into_iter().map(|pos| RoofVoxel { pos, face: () })
+}
+
 /// The voxels a roof that draws paints, by its kind.
 enum Drawn {
     Gable(Vec<GableVoxel>),
     /// With the wall its slope rises toward.
-    Shed(Vec<ShedVoxel>, WallSide),
+    Shed(Vec<Cell>, WallSide),
     Hip(Vec<HipVoxel>),
     Flat(Vec<Cell>),
 }
@@ -138,9 +131,8 @@ impl Drawn {
         }
         match self {
             Self::Gable(voxels) => positions(voxels),
-            Self::Shed(voxels, _) => positions(voxels),
             Self::Hip(voxels) => positions(voxels),
-            Self::Flat(cells) => cells,
+            Self::Shed(cells, _) | Self::Flat(cells) => cells,
         }
     }
 }
