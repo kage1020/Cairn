@@ -820,16 +820,22 @@ server shows the entry's own line on hover.
   - **`at=`.** The wall and the face of it: `inside.<side>` or `<side>.outside`.
   - **`offset=`.** The wall column it is beside.
   - **`y=`.** The row it is on.
-- **`lever`.** A lever on a wall, a sensor. See
+- **`lever`.** A lever on a wall or the floor by it, a sensor. See
   [Redstone §14.2](/spec/redstone/#142-signal-binding).
   - **`at=`.** The wall and the face of it: `inside.<side>` or `<side>.outside`.
   - **`offset=`.** The wall column it is beside.
   - **`y=`.** The row it is on.
-- **`button`.** A button on a wall, a sensor. See
+  - **`facing=`.** The way it points, in place of away from the wall: `in`, `out`, `left`,
+    `right`, `up` to stand on the block under it, or `down`. See
+    [Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override).
+- **`button`.** A button on a wall or the floor by it, a sensor. See
   [Redstone §14.2](/spec/redstone/#142-signal-binding).
   - **`at=`.** The wall and the face of it: `inside.<side>` or `<side>.outside`.
   - **`offset=`.** The wall column it is beside.
   - **`y=`.** The row it is on.
+  - **`facing=`.** The way it points, in place of away from the wall: `in`, `out`, `left`,
+    `right`, `up` to stand on the block under it, or `down`. See
+    [Blockstate Model §6.1](/spec/blockstate/#61-derive-by-default-promote-on-override).
 - **`daylight`.** A daylight detector by a wall, a sensor. See
   [Redstone §14.2](/spec/redstone/#142-signal-binding).
   - **`at=`.** The wall and the face of it: `inside.<side>` or `<side>.outside`.

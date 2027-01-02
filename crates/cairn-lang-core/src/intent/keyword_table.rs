@@ -516,10 +516,10 @@ impl MemberRole {
             Self::Staircase => &["at", "offset", "facing", "to_level"],
             Self::Ladder => &["at", "offset", "to_level"],
             Self::Level => &["at", "size", "y"],
-            Self::PressurePlate | Self::Lever | Self::Button | Self::Daylight => {
-                &["at", "offset", "y"]
+            Self::PressurePlate | Self::Daylight => &["at", "offset", "y"],
+            Self::Lever | Self::Button | Self::Observer | Self::RedstoneTorch | Self::Bed => {
+                &["at", "offset", "y", "facing"]
             }
-            Self::Observer | Self::RedstoneTorch | Self::Bed => &["at", "offset", "y", "facing"],
             Self::Lamp => &["at", "offset", "y", "lit_by"],
             Self::Piston => &["at", "offset", "y", "powered_by", "facing", "sticky"],
             Self::Dispenser => &["at", "offset", "y", "fired_by", "facing"],
@@ -647,7 +647,9 @@ impl MemberRole {
             Self::Beam => &["axis"],
             Self::Trapdoor => &["facing", "half", "open", "waterlogged"],
             Self::NoteBlock => &["note", "instrument"],
-            Self::Observer
+            Self::Lever
+            | Self::Button
+            | Self::Observer
             | Self::Piston
             | Self::Dispenser
             | Self::RedstoneTorch
@@ -667,8 +669,6 @@ impl MemberRole {
             | Self::Ladder
             | Self::Level
             | Self::PressurePlate
-            | Self::Lever
-            | Self::Button
             | Self::Daylight
             | Self::Lamp
             | Self::Circuit

@@ -90,10 +90,14 @@ fn a_component_out_of_reach_is_named_by_its_id_escaped() {
         "E_ROUTE_UNREACHABLE_COMPONENT",
         lever,
         "struct=room: the lever `ev\\u{202e}il` at y=2 cannot reach the circuit under the floor: \
-         a lever or button reaches the layer under the floor only from the floor row `y = 0`, \
-         the row over it"
+         a lever or button reaches the layer under the floor from the floor row `y = 0`, or from \
+         `y = 1` standing up, `facing=up`, on a block that passes power, which it powers whole"
             .to_owned(),
-        vec![(None, "Fix: set `y=0` on it".to_owned())],
+        vec![(
+            None,
+            "Fix: set `y=1 facing=up` on it over a floor block that passes power, or `y=0`"
+                .to_owned(),
+        )],
     )];
     assert_eq!(
         findings(&src, &placement_of(&src, Edition::Java).diagnostics),
