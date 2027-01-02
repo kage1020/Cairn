@@ -72,6 +72,12 @@ export async function respond(request: Request, assets: Assets): Promise<Respons
     if (variant.ok) return asMarkdown(variant, method);
   }
   const response = await assets.fetch(request);
-  if (response.status === 404) return markdown ? notFound(url, method) : varyOnAccept(response);
+  if (response.status === 404) {
+    if (markdown) return notFound(url, method);
+    // `_headers` types a `.md` or `.txt` path by its name, the 404 page served there included.
+    const page = varyOnAccept(response);
+    page.headers.set("Content-Type", "text/html; charset=utf-8");
+    return page;
+  }
   return isPage ? varyOnAccept(response) : response;
 }
